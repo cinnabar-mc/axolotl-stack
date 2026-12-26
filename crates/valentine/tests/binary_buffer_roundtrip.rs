@@ -6,12 +6,12 @@
 //! on decode and is re-encoded as `EF BF BD`; encode and decode corrupt
 //! symmetrically and `assert_eq!(value, decoded)` still passes. The assertions
 //! below therefore check the *encoded bytes*, not just the round-trip.
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 
 use bytes::{Buf, BytesMut};
 
 use valentine::bedrock::codec::BedrockCodec;
-use valentine::bedrock::protocol::v1_26_51::{
+use valentine::bedrock::protocol::v1_26_70::{
     ChunkPos, DimensionType, GameRule, GameRuleRuleValue, LevelChunkPacket,
 };
 
@@ -95,7 +95,7 @@ fn level_chunk_decode_shares_contiguous_payload() {
 
 #[test]
 fn frame_encoding_preserves_adjacent_entries_across_prefix_width_changes() {
-    use valentine::bedrock::protocol::v1_26_51::{McpePacketArgs, McpePacketData};
+    use valentine::bedrock::protocol::v1_26_70::{McpePacketArgs, McpePacketData};
 
     for capacity in [0, 1, 127, 128, 16_383, 16_384, 65_536] {
         let mut output = BytesMut::with_capacity(capacity);

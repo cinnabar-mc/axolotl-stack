@@ -1,4 +1,4 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 //! Packets exchanged with BDS 1.26.51 (offline, creative, flat world) by a
 //! gophertunnel-fork client with identity `8b8d7d29-25ef-4d61-8c7d-897a10c72a91`,
 //! recorded on 2026-10-24 (`fixtures/conformance/wire_probe.jsonl`, packet
@@ -14,7 +14,7 @@
 //!   `NONE` (-9).
 
 use bytes::Bytes;
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len())

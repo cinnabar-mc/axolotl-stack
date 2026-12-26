@@ -62,7 +62,7 @@ pub struct ActorDataFlagComponent {
 impl crate::bedrock::codec::BedrockSized for ActorDataFlagComponent {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::bitset_encoded_size(&self.actor_flag_bitset_data, 131);
+        size += crate::bedrock::codec::bitset_encoded_size(&self.actor_flag_bitset_data, 133);
         size
     }
 }
@@ -71,7 +71,7 @@ impl crate::bedrock::codec::BedrockCodec for ActorDataFlagComponent {
     const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::encode_bitset(&self.actor_flag_bitset_data, 131, buf)?;
+        crate::bedrock::codec::encode_bitset(&self.actor_flag_bitset_data, 133, buf)?;
         Ok(())
     }
     #[inline]
@@ -80,7 +80,7 @@ impl crate::bedrock::codec::BedrockCodec for ActorDataFlagComponent {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let actor_flag_bitset_data = crate::bedrock::codec::decode_bitset::<_, 3>(buf, 131)?;
+        let actor_flag_bitset_data = crate::bedrock::codec::decode_bitset::<_, 3>(buf, 133)?;
         Ok(Self {
             actor_flag_bitset_data,
         })
@@ -316,10 +316,61 @@ impl crate::bedrock::codec::BedrockCodec for AdventureSettings {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct AgentCapabilities {
+    pub can_modify_blocks: Option<bool>,
+}
+impl crate::bedrock::codec::BedrockSized for AgentCapabilities {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            1usize
+                + match &self.can_modify_blocks {
+                    Some(_v) => 1usize,
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for AgentCapabilities {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        match &self.can_modify_blocks {
+            Some(v) => {
+                buf.put_u8(1);
+                (*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let can_modify_blocks = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            }
+        };
+        Ok(Self { can_modify_blocks })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SkinImage {
     pub width: u32,
     pub height: u32,
-    pub image_bytes: Vec<u8>,
+    pub image_bytes: bytes::Bytes,
 }
 impl crate::bedrock::codec::BedrockSized for SkinImage {
     fn encoded_size(&self) -> usize {
@@ -330,10 +381,7 @@ impl crate::bedrock::codec::BedrockSized for SkinImage {
             let _len = (&self.image_bytes).len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
-            )) + (&self.image_bytes)
-                .iter()
-                .map(|_item| 1usize)
-                .sum::<usize>()
+            )) + _len
         };
         size
     }
@@ -345,11 +393,10 @@ impl crate::bedrock::codec::BedrockCodec for SkinImage {
         let _ = buf;
         crate::bedrock::codec::U32LE(self.width).encode(buf)?;
         crate::bedrock::codec::U32LE(self.height).encode(buf)?;
-        let len = self.image_bytes.len();
+        let bytes: &[u8] = (&self.image_bytes).as_ref();
+        let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        for item in &self.image_bytes {
-            (*item).encode(buf)?;
-        }
+        buf.put_slice(bytes);
         Ok(())
     }
     #[inline]
@@ -371,7 +418,13 @@ impl crate::bedrock::codec::BedrockCodec for SkinImage {
                     (),
                 )?
                 .0) as usize;
-            crate::bedrock::codec::decode_u8_vec(buf, len)?
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::ArrayLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            buf.copy_to_bytes(len)
         };
         Ok(Self {
             width,
@@ -1331,11 +1384,11 @@ impl crate::bedrock::codec::BedrockCodec
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct BoolAttributeDatajson {
+pub struct EasBoolAttributeData {
     pub value: bool,
     pub operation: crate::bedrock::codec::BedrockString,
 }
-impl crate::bedrock::codec::BedrockSized for BoolAttributeDatajson {
+impl crate::bedrock::codec::BedrockSized for EasBoolAttributeData {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += 1usize;
@@ -1348,7 +1401,7 @@ impl crate::bedrock::codec::BedrockSized for BoolAttributeDatajson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for BoolAttributeDatajson {
+impl crate::bedrock::codec::BedrockCodec for EasBoolAttributeData {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 2usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -1386,13 +1439,13 @@ impl crate::bedrock::codec::BedrockCodec for BoolAttributeDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct FloatAttributeDatajson {
+pub struct EasFloatAttributeData {
     pub value: f32,
     pub operation: crate::bedrock::codec::BedrockString,
     pub constraint_min: Option<f32>,
     pub constraint_max: Option<f32>,
 }
-impl crate::bedrock::codec::BedrockSized for FloatAttributeDatajson {
+impl crate::bedrock::codec::BedrockSized for EasFloatAttributeData {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += 4usize;
@@ -1419,7 +1472,7 @@ impl crate::bedrock::codec::BedrockSized for FloatAttributeDatajson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for FloatAttributeDatajson {
+impl crate::bedrock::codec::BedrockCodec for EasFloatAttributeData {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 7usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -1506,11 +1559,11 @@ impl crate::bedrock::codec::BedrockCodec for FloatAttributeDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ColorAttributeDatajson {
+pub struct EasColorAttributeData {
     pub value: [i32; 4],
     pub operation: crate::bedrock::codec::BedrockString,
 }
-impl crate::bedrock::codec::BedrockSized for ColorAttributeDatajson {
+impl crate::bedrock::codec::BedrockSized for EasColorAttributeData {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += (&self.value).iter().map(|_item| 4usize).sum::<usize>();
@@ -1523,7 +1576,7 @@ impl crate::bedrock::codec::BedrockSized for ColorAttributeDatajson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ColorAttributeDatajson {
+impl crate::bedrock::codec::BedrockCodec for EasColorAttributeData {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 17usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -1572,57 +1625,146 @@ impl crate::bedrock::codec::BedrockCodec for ColorAttributeDatajson {
         Ok(Self { value, operation })
     }
 }
-#[derive(Debug, Clone, PartialEq)]
-pub enum EasEnvironmentAttributeDataFromAttribute {
-    BoolAttributeData(BoolAttributeDatajson),
-    FloatAttributeData(FloatAttributeDatajson),
-    ColorAttributeData(ColorAttributeDatajson),
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EasStringAttributeData {
+    pub value: crate::bedrock::codec::BedrockString,
+    pub operation: crate::bedrock::codec::BedrockString,
 }
-impl Default for EasEnvironmentAttributeDataFromAttribute {
+impl crate::bedrock::codec::BedrockSized for EasStringAttributeData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.value).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.operation).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasStringAttributeData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 2usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.value).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.operation).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let value = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let operation = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self { value, operation })
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasConstantAttributeDataAttribute {
+    BoolAttributeData(EasBoolAttributeData),
+    FloatAttributeData(EasFloatAttributeData),
+    ColorAttributeData(EasColorAttributeData),
+    StringAttributeData(EasStringAttributeData),
+}
+impl Default for EasConstantAttributeDataAttribute {
     fn default() -> Self {
         Self::BoolAttributeData(Default::default())
     }
 }
-impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataFromAttribute {
+impl crate::bedrock::codec::BedrockSized for EasConstantAttributeDataAttribute {
     fn encoded_size(&self) -> usize {
         match self {
-            EasEnvironmentAttributeDataFromAttribute::BoolAttributeData(value) => {
+            EasConstantAttributeDataAttribute::BoolAttributeData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     0 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            EasEnvironmentAttributeDataFromAttribute::FloatAttributeData(value) => {
+            EasConstantAttributeDataAttribute::FloatAttributeData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     1 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            EasEnvironmentAttributeDataFromAttribute::ColorAttributeData(value) => {
+            EasConstantAttributeDataAttribute::ColorAttributeData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasConstantAttributeDataAttribute::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    3 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
         }
     }
 }
-impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataFromAttribute {
+impl crate::bedrock::codec::BedrockCodec for EasConstantAttributeDataAttribute {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 3usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         match self {
-            EasEnvironmentAttributeDataFromAttribute::BoolAttributeData(value) => {
+            EasConstantAttributeDataAttribute::BoolAttributeData(value) => {
                 let control_value = 0 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            EasEnvironmentAttributeDataFromAttribute::FloatAttributeData(value) => {
+            EasConstantAttributeDataAttribute::FloatAttributeData(value) => {
                 let control_value = 1 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            EasEnvironmentAttributeDataFromAttribute::ColorAttributeData(value) => {
+            EasConstantAttributeDataAttribute::ColorAttributeData(value) => {
                 let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasConstantAttributeDataAttribute::StringAttributeData(value) => {
+                let control_value = 3 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
@@ -1641,83 +1783,743 @@ impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataFromAttr
             )?
             .0 as i64;
         match control_value {
-            0 => Ok(EasEnvironmentAttributeDataFromAttribute::BoolAttributeData(
-                <BoolAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            0 => Ok(EasConstantAttributeDataAttribute::BoolAttributeData(
+                <EasBoolAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
+            1 => Ok(EasConstantAttributeDataAttribute::FloatAttributeData(
+                <EasFloatAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            2 => Ok(EasConstantAttributeDataAttribute::ColorAttributeData(
+                <EasColorAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            3 => Ok(EasConstantAttributeDataAttribute::StringAttributeData(
+                <EasStringAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                enum_name: stringify!(EasConstantAttributeDataAttribute),
+                value: control_value,
+            }),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EasConstantAttributeData {
+    pub attribute: EasConstantAttributeDataAttribute,
+}
+impl crate::bedrock::codec::BedrockSized for EasConstantAttributeData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.attribute);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasConstantAttributeData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.attribute.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let attribute =
+            <EasConstantAttributeDataAttribute as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        Ok(Self { attribute })
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasTransitionAttributeDataFromAttribute {
+    BoolAttributeData(EasBoolAttributeData),
+    FloatAttributeData(EasFloatAttributeData),
+    ColorAttributeData(EasColorAttributeData),
+    StringAttributeData(EasStringAttributeData),
+}
+impl Default for EasTransitionAttributeDataFromAttribute {
+    fn default() -> Self {
+        Self::BoolAttributeData(Default::default())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionAttributeDataFromAttribute {
+    fn encoded_size(&self) -> usize {
+        match self {
+            EasTransitionAttributeDataFromAttribute::BoolAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    0 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasTransitionAttributeDataFromAttribute::FloatAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    1 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasTransitionAttributeDataFromAttribute::ColorAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasTransitionAttributeDataFromAttribute::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    3 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+        }
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasTransitionAttributeDataFromAttribute {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            EasTransitionAttributeDataFromAttribute::BoolAttributeData(value) => {
+                let control_value = 0 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasTransitionAttributeDataFromAttribute::FloatAttributeData(value) => {
+                let control_value = 1 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasTransitionAttributeDataFromAttribute::ColorAttributeData(value) => {
+                let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasTransitionAttributeDataFromAttribute::StringAttributeData(value) => {
+                let control_value = 3 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+        }
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let control_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0 as i64;
+        match control_value {
+            0 => Ok(EasTransitionAttributeDataFromAttribute::BoolAttributeData(
+                <EasBoolAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            1 => Ok(EasTransitionAttributeDataFromAttribute::FloatAttributeData(
+                <EasFloatAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            2 => Ok(EasTransitionAttributeDataFromAttribute::ColorAttributeData(
+                <EasColorAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            3 => Ok(
+                EasTransitionAttributeDataFromAttribute::StringAttributeData(
+                    <EasStringAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                ),
+            ),
+            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                enum_name: stringify!(EasTransitionAttributeDataFromAttribute),
+                value: control_value,
+            }),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasTransitionAttributeDataToAttribute {
+    BoolAttributeData(EasBoolAttributeData),
+    FloatAttributeData(EasFloatAttributeData),
+    ColorAttributeData(EasColorAttributeData),
+    StringAttributeData(EasStringAttributeData),
+}
+impl Default for EasTransitionAttributeDataToAttribute {
+    fn default() -> Self {
+        Self::BoolAttributeData(Default::default())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionAttributeDataToAttribute {
+    fn encoded_size(&self) -> usize {
+        match self {
+            EasTransitionAttributeDataToAttribute::BoolAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    0 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasTransitionAttributeDataToAttribute::FloatAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    1 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasTransitionAttributeDataToAttribute::ColorAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasTransitionAttributeDataToAttribute::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    3 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+        }
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasTransitionAttributeDataToAttribute {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            EasTransitionAttributeDataToAttribute::BoolAttributeData(value) => {
+                let control_value = 0 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasTransitionAttributeDataToAttribute::FloatAttributeData(value) => {
+                let control_value = 1 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasTransitionAttributeDataToAttribute::ColorAttributeData(value) => {
+                let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasTransitionAttributeDataToAttribute::StringAttributeData(value) => {
+                let control_value = 3 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+        }
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let control_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0 as i64;
+        match control_value {
+            0 => Ok(EasTransitionAttributeDataToAttribute::BoolAttributeData(
+                <EasBoolAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            1 => Ok(EasTransitionAttributeDataToAttribute::FloatAttributeData(
+                <EasFloatAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            2 => Ok(EasTransitionAttributeDataToAttribute::ColorAttributeData(
+                <EasColorAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            3 => Ok(EasTransitionAttributeDataToAttribute::StringAttributeData(
+                <EasStringAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+            )),
+            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                enum_name: stringify!(EasTransitionAttributeDataToAttribute),
+                value: control_value,
+            }),
+        }
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsEasingType {
+    Linear,
+    Spring,
+    InQuad,
+    OutQuad,
+    InOutQuad,
+    InCubic,
+    OutCubic,
+    InOutCubic,
+    InQuart,
+    OutQuart,
+    InOutQuart,
+    InQuint,
+    OutQuint,
+    InOutQuint,
+    InSine,
+    OutSine,
+    InOutSine,
+    InExpo,
+    OutExpo,
+    InOutExpo,
+    InCirc,
+    OutCirc,
+    InOutCirc,
+    InBounce,
+    OutBounce,
+    InOutBounce,
+    InBack,
+    OutBack,
+    InOutBack,
+    InElastic,
+    OutElastic,
+    InOutElastic,
+    Unknown(i32),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsEasingType {
+    fn encoded_size(&self) -> usize {
+        let _val: i32 = match self {
+            EnumsEasingType::Linear => 0,
+            EnumsEasingType::Spring => 1,
+            EnumsEasingType::InQuad => 2,
+            EnumsEasingType::OutQuad => 3,
+            EnumsEasingType::InOutQuad => 4,
+            EnumsEasingType::InCubic => 5,
+            EnumsEasingType::OutCubic => 6,
+            EnumsEasingType::InOutCubic => 7,
+            EnumsEasingType::InQuart => 8,
+            EnumsEasingType::OutQuart => 9,
+            EnumsEasingType::InOutQuart => 10,
+            EnumsEasingType::InQuint => 11,
+            EnumsEasingType::OutQuint => 12,
+            EnumsEasingType::InOutQuint => 13,
+            EnumsEasingType::InSine => 14,
+            EnumsEasingType::OutSine => 15,
+            EnumsEasingType::InOutSine => 16,
+            EnumsEasingType::InExpo => 17,
+            EnumsEasingType::OutExpo => 18,
+            EnumsEasingType::InOutExpo => 19,
+            EnumsEasingType::InCirc => 20,
+            EnumsEasingType::OutCirc => 21,
+            EnumsEasingType::InOutCirc => 22,
+            EnumsEasingType::InBounce => 23,
+            EnumsEasingType::OutBounce => 24,
+            EnumsEasingType::InOutBounce => 25,
+            EnumsEasingType::InBack => 26,
+            EnumsEasingType::OutBack => 27,
+            EnumsEasingType::InOutBack => 28,
+            EnumsEasingType::InElastic => 29,
+            EnumsEasingType::OutElastic => 30,
+            EnumsEasingType::InOutElastic => 31,
+            EnumsEasingType::Unknown(v) => *v,
+        };
+        crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
+            _val as i32,
+        ))
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsEasingType {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: i32 = match self {
+            EnumsEasingType::Linear => 0,
+            EnumsEasingType::Spring => 1,
+            EnumsEasingType::InQuad => 2,
+            EnumsEasingType::OutQuad => 3,
+            EnumsEasingType::InOutQuad => 4,
+            EnumsEasingType::InCubic => 5,
+            EnumsEasingType::OutCubic => 6,
+            EnumsEasingType::InOutCubic => 7,
+            EnumsEasingType::InQuart => 8,
+            EnumsEasingType::OutQuart => 9,
+            EnumsEasingType::InOutQuart => 10,
+            EnumsEasingType::InQuint => 11,
+            EnumsEasingType::OutQuint => 12,
+            EnumsEasingType::InOutQuint => 13,
+            EnumsEasingType::InSine => 14,
+            EnumsEasingType::OutSine => 15,
+            EnumsEasingType::InOutSine => 16,
+            EnumsEasingType::InExpo => 17,
+            EnumsEasingType::OutExpo => 18,
+            EnumsEasingType::InOutExpo => 19,
+            EnumsEasingType::InCirc => 20,
+            EnumsEasingType::OutCirc => 21,
+            EnumsEasingType::InOutCirc => 22,
+            EnumsEasingType::InBounce => 23,
+            EnumsEasingType::OutBounce => 24,
+            EnumsEasingType::InOutBounce => 25,
+            EnumsEasingType::InBack => 26,
+            EnumsEasingType::OutBack => 27,
+            EnumsEasingType::InOutBack => 28,
+            EnumsEasingType::InElastic => 29,
+            EnumsEasingType::OutElastic => 30,
+            EnumsEasingType::InOutElastic => 31,
+            EnumsEasingType::Unknown(v) => *v,
+        };
+        crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
+    }
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let raw = <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let val = raw.0 as i32;
+        match val {
+            0 => Ok(EnumsEasingType::Linear),
+            1 => Ok(EnumsEasingType::Spring),
+            2 => Ok(EnumsEasingType::InQuad),
+            3 => Ok(EnumsEasingType::OutQuad),
+            4 => Ok(EnumsEasingType::InOutQuad),
+            5 => Ok(EnumsEasingType::InCubic),
+            6 => Ok(EnumsEasingType::OutCubic),
+            7 => Ok(EnumsEasingType::InOutCubic),
+            8 => Ok(EnumsEasingType::InQuart),
+            9 => Ok(EnumsEasingType::OutQuart),
+            10 => Ok(EnumsEasingType::InOutQuart),
+            11 => Ok(EnumsEasingType::InQuint),
+            12 => Ok(EnumsEasingType::OutQuint),
+            13 => Ok(EnumsEasingType::InOutQuint),
+            14 => Ok(EnumsEasingType::InSine),
+            15 => Ok(EnumsEasingType::OutSine),
+            16 => Ok(EnumsEasingType::InOutSine),
+            17 => Ok(EnumsEasingType::InExpo),
+            18 => Ok(EnumsEasingType::OutExpo),
+            19 => Ok(EnumsEasingType::InOutExpo),
+            20 => Ok(EnumsEasingType::InCirc),
+            21 => Ok(EnumsEasingType::OutCirc),
+            22 => Ok(EnumsEasingType::InOutCirc),
+            23 => Ok(EnumsEasingType::InBounce),
+            24 => Ok(EnumsEasingType::OutBounce),
+            25 => Ok(EnumsEasingType::InOutBounce),
+            26 => Ok(EnumsEasingType::InBack),
+            27 => Ok(EnumsEasingType::OutBack),
+            28 => Ok(EnumsEasingType::InOutBack),
+            29 => Ok(EnumsEasingType::InElastic),
+            30 => Ok(EnumsEasingType::OutElastic),
+            31 => Ok(EnumsEasingType::InOutElastic),
+            other => Ok(EnumsEasingType::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsEasingType {
+    fn default() -> Self {
+        Self::Linear
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EasTransitionSettingsData {
+    pub total_transition_ticks: u32,
+    pub current_transition_ticks: u32,
+    pub easing: EnumsEasingType,
+    pub clock_name: crate::bedrock::codec::BedrockString,
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionSettingsData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+            self.total_transition_ticks,
+        ));
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+            self.current_transition_ticks,
+        ));
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.easing);
+        size += {
+            let _len = (&self.clock_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasTransitionSettingsData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 4usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(self.total_transition_ticks).encode(buf)?;
+        crate::bedrock::codec::VarUInt(self.current_transition_ticks).encode(buf)?;
+        self.easing.encode(buf)?;
+        let bytes = (&self.clock_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let total_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let current_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let easing = <EnumsEasingType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let clock_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self {
+            total_transition_ticks,
+            current_transition_ticks,
+            easing,
+            clock_name,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EasTransitionAttributeData {
+    pub from_attribute: EasTransitionAttributeDataFromAttribute,
+    pub to_attribute: EasTransitionAttributeDataToAttribute,
+    pub settings: EasTransitionSettingsData,
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionAttributeData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.from_attribute);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.to_attribute);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.settings);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasTransitionAttributeData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 10usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.from_attribute.encode(buf)?;
+        self.to_attribute.encode(buf)?;
+        self.settings.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let from_attribute = <EasTransitionAttributeDataFromAttribute as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let to_attribute =
+            <EasTransitionAttributeDataToAttribute as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        let settings =
+            <EasTransitionSettingsData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            from_attribute,
+            to_attribute,
+            settings,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasNoiseTransitionAttributeDataFromAttribute {
+    BoolAttributeData(EasBoolAttributeData),
+    FloatAttributeData(EasFloatAttributeData),
+    ColorAttributeData(EasColorAttributeData),
+    StringAttributeData(EasStringAttributeData),
+}
+impl Default for EasNoiseTransitionAttributeDataFromAttribute {
+    fn default() -> Self {
+        Self::BoolAttributeData(Default::default())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionAttributeDataFromAttribute {
+    fn encoded_size(&self) -> usize {
+        match self {
+            EasNoiseTransitionAttributeDataFromAttribute::BoolAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    0 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasNoiseTransitionAttributeDataFromAttribute::FloatAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    1 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasNoiseTransitionAttributeDataFromAttribute::ColorAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasNoiseTransitionAttributeDataFromAttribute::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    3 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+        }
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasNoiseTransitionAttributeDataFromAttribute {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            EasNoiseTransitionAttributeDataFromAttribute::BoolAttributeData(value) => {
+                let control_value = 0 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasNoiseTransitionAttributeDataFromAttribute::FloatAttributeData(value) => {
+                let control_value = 1 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasNoiseTransitionAttributeDataFromAttribute::ColorAttributeData(value) => {
+                let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasNoiseTransitionAttributeDataFromAttribute::StringAttributeData(value) => {
+                let control_value = 3 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+        }
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let control_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0 as i64;
+        match control_value {
+            0 => Ok(
+                EasNoiseTransitionAttributeDataFromAttribute::BoolAttributeData(
+                    <EasBoolAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+                ),
+            ),
             1 => Ok(
-                EasEnvironmentAttributeDataFromAttribute::FloatAttributeData(
-                    <FloatAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(
+                EasNoiseTransitionAttributeDataFromAttribute::FloatAttributeData(
+                    <EasFloatAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
                         buf,
                         (),
                     )?,
                 ),
             ),
             2 => Ok(
-                EasEnvironmentAttributeDataFromAttribute::ColorAttributeData(
-                    <ColorAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(
+                EasNoiseTransitionAttributeDataFromAttribute::ColorAttributeData(
+                    <EasColorAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                ),
+            ),
+            3 => Ok(
+                EasNoiseTransitionAttributeDataFromAttribute::StringAttributeData(
+                    <EasStringAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
                         buf,
                         (),
                     )?,
                 ),
             ),
             _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(EasEnvironmentAttributeDataFromAttribute),
+                enum_name: stringify!(EasNoiseTransitionAttributeDataFromAttribute),
                 value: control_value,
             }),
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum EasEnvironmentAttributeDataAttribute {
-    BoolAttributeData(BoolAttributeDatajson),
-    FloatAttributeData(FloatAttributeDatajson),
-    ColorAttributeData(ColorAttributeDatajson),
+pub enum EasNoiseTransitionAttributeDataToAttribute {
+    BoolAttributeData(EasBoolAttributeData),
+    FloatAttributeData(EasFloatAttributeData),
+    ColorAttributeData(EasColorAttributeData),
+    StringAttributeData(EasStringAttributeData),
 }
-impl Default for EasEnvironmentAttributeDataAttribute {
+impl Default for EasNoiseTransitionAttributeDataToAttribute {
     fn default() -> Self {
         Self::BoolAttributeData(Default::default())
     }
 }
-impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataAttribute {
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionAttributeDataToAttribute {
     fn encoded_size(&self) -> usize {
         match self {
-            EasEnvironmentAttributeDataAttribute::BoolAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttribute::BoolAttributeData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     0 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            EasEnvironmentAttributeDataAttribute::FloatAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttribute::FloatAttributeData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     1 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            EasEnvironmentAttributeDataAttribute::ColorAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttribute::ColorAttributeData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            EasNoiseTransitionAttributeDataToAttribute::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    3 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
         }
     }
 }
-impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataAttribute {
+impl crate::bedrock::codec::BedrockCodec for EasNoiseTransitionAttributeDataToAttribute {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 3usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         match self {
-            EasEnvironmentAttributeDataAttribute::BoolAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttribute::BoolAttributeData(value) => {
                 let control_value = 0 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            EasEnvironmentAttributeDataAttribute::FloatAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttribute::FloatAttributeData(value) => {
                 let control_value = 1 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            EasEnvironmentAttributeDataAttribute::ColorAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttribute::ColorAttributeData(value) => {
                 let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            EasNoiseTransitionAttributeDataToAttribute::StringAttributeData(value) => {
+                let control_value = 3 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
@@ -1736,102 +2538,37 @@ impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataAttribut
             )?
             .0 as i64;
         match control_value {
-            0 => Ok(EasEnvironmentAttributeDataAttribute::BoolAttributeData(
-                <BoolAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(EasEnvironmentAttributeDataAttribute::FloatAttributeData(
-                <FloatAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(EasEnvironmentAttributeDataAttribute::ColorAttributeData(
-                <ColorAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
+            0 => Ok(
+                EasNoiseTransitionAttributeDataToAttribute::BoolAttributeData(
+                    <EasBoolAttributeData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+                ),
+            ),
+            1 => Ok(
+                EasNoiseTransitionAttributeDataToAttribute::FloatAttributeData(
+                    <EasFloatAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                ),
+            ),
+            2 => Ok(
+                EasNoiseTransitionAttributeDataToAttribute::ColorAttributeData(
+                    <EasColorAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                ),
+            ),
+            3 => Ok(
+                EasNoiseTransitionAttributeDataToAttribute::StringAttributeData(
+                    <EasStringAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                ),
+            ),
             _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(EasEnvironmentAttributeDataAttribute),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum EasEnvironmentAttributeDataToAttribute {
-    BoolAttributeData(BoolAttributeDatajson),
-    FloatAttributeData(FloatAttributeDatajson),
-    ColorAttributeData(ColorAttributeDatajson),
-}
-impl Default for EasEnvironmentAttributeDataToAttribute {
-    fn default() -> Self {
-        Self::BoolAttributeData(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataToAttribute {
-    fn encoded_size(&self) -> usize {
-        match self {
-            EasEnvironmentAttributeDataToAttribute::BoolAttributeData(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            EasEnvironmentAttributeDataToAttribute::FloatAttributeData(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            EasEnvironmentAttributeDataToAttribute::ColorAttributeData(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataToAttribute {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 3usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            EasEnvironmentAttributeDataToAttribute::BoolAttributeData(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            EasEnvironmentAttributeDataToAttribute::FloatAttributeData(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            EasEnvironmentAttributeDataToAttribute::ColorAttributeData(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(EasEnvironmentAttributeDataToAttribute::BoolAttributeData(
-                <BoolAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(EasEnvironmentAttributeDataToAttribute::FloatAttributeData(
-                <FloatAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(EasEnvironmentAttributeDataToAttribute::ColorAttributeData(
-                <ColorAttributeDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(EasEnvironmentAttributeDataToAttribute),
+                enum_name: stringify!(EasNoiseTransitionAttributeDataToAttribute),
                 value: control_value,
             }),
         }
@@ -1839,13 +2576,13 @@ impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataToAttrib
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsEasNoiseAlignmentType {
-    Minlocaltransitionend,
+    MinLocalTransitionEnd,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsEasNoiseAlignmentType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsEasNoiseAlignmentType::Minlocaltransitionend => 0,
+            EnumsEasNoiseAlignmentType::MinLocalTransitionEnd => 0,
             EnumsEasNoiseAlignmentType::Unknown(v) => *v,
         };
         1usize
@@ -1855,7 +2592,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEasNoiseAlignmentType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsEasNoiseAlignmentType::Minlocaltransitionend => 0,
+            EnumsEasNoiseAlignmentType::MinLocalTransitionEnd => 0,
             EnumsEasNoiseAlignmentType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -1867,14 +2604,14 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEasNoiseAlignmentType {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsEasNoiseAlignmentType::Minlocaltransitionend),
+            0 => Ok(EnumsEasNoiseAlignmentType::MinLocalTransitionEnd),
             other => Ok(EnumsEasNoiseAlignmentType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsEasNoiseAlignmentType {
     fn default() -> Self {
-        Self::Minlocaltransitionend
+        Self::MinLocalTransitionEnd
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -1919,17 +2656,301 @@ impl crate::bedrock::codec::BedrockCodec for EasNoiseAlignment {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct EasNoiseTransitionSettingsData {
+    pub total_transition_ticks: u32,
+    pub current_transition_ticks: u32,
+    pub easing: EnumsEasingType,
+    pub clock_name: crate::bedrock::codec::BedrockString,
+    pub local_transition_ticks: u32,
+    pub noise_name: crate::bedrock::codec::BedrockString,
+    pub noise_alignment: EasNoiseAlignment,
+}
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionSettingsData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+            self.total_transition_ticks,
+        ));
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+            self.current_transition_ticks,
+        ));
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.easing);
+        size += {
+            let _len = (&self.clock_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+            self.local_transition_ticks,
+        ));
+        size += {
+            let _len = (&self.noise_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.noise_alignment);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasNoiseTransitionSettingsData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 8usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(self.total_transition_ticks).encode(buf)?;
+        crate::bedrock::codec::VarUInt(self.current_transition_ticks).encode(buf)?;
+        self.easing.encode(buf)?;
+        let bytes = (&self.clock_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        crate::bedrock::codec::VarUInt(self.local_transition_ticks).encode(buf)?;
+        let bytes = (&self.noise_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        self.noise_alignment.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let total_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let current_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let easing = <EnumsEasingType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let clock_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let local_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let noise_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let noise_alignment =
+            <EasNoiseAlignment as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            total_transition_ticks,
+            current_transition_ticks,
+            easing,
+            clock_name,
+            local_transition_ticks,
+            noise_name,
+            noise_alignment,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct EasNoiseTransitionAttributeData {
+    pub from_attribute: EasNoiseTransitionAttributeDataFromAttribute,
+    pub to_attribute: EasNoiseTransitionAttributeDataToAttribute,
+    pub settings: EasNoiseTransitionSettingsData,
+}
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionAttributeData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.from_attribute);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.to_attribute);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.settings);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasNoiseTransitionAttributeData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 14usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.from_attribute.encode(buf)?;
+        self.to_attribute.encode(buf)?;
+        self.settings.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let from_attribute = <EasNoiseTransitionAttributeDataFromAttribute as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let to_attribute = <EasNoiseTransitionAttributeDataToAttribute as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let settings =
+            <EasNoiseTransitionSettingsData as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        Ok(Self {
+            from_attribute,
+            to_attribute,
+            settings,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasEnvironmentAttributeDataPayload {
+    ConstantAttributeData(Box<EasConstantAttributeData>),
+    TransitionAttributeData(Box<EasTransitionAttributeData>),
+    NoiseTransitionAttributeData(Box<EasNoiseTransitionAttributeData>),
+}
+impl Default for EasEnvironmentAttributeDataPayload {
+    fn default() -> Self {
+        Self::ConstantAttributeData(Box::new(Default::default()))
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataPayload {
+    fn encoded_size(&self) -> usize {
+        match self {
+            EasEnvironmentAttributeDataPayload::ConstantAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    0 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value.as_ref())
+            }
+            EasEnvironmentAttributeDataPayload::TransitionAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    1 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value.as_ref())
+            }
+            EasEnvironmentAttributeDataPayload::NoiseTransitionAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value.as_ref())
+            }
+        }
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeDataPayload {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 4usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            EasEnvironmentAttributeDataPayload::ConstantAttributeData(value) => {
+                let control_value = 0 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.as_ref().encode(buf)?;
+                Ok(())
+            }
+            EasEnvironmentAttributeDataPayload::TransitionAttributeData(value) => {
+                let control_value = 1 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.as_ref().encode(buf)?;
+                Ok(())
+            }
+            EasEnvironmentAttributeDataPayload::NoiseTransitionAttributeData(value) => {
+                let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.as_ref().encode(buf)?;
+                Ok(())
+            }
+        }
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let control_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0 as i64;
+        match control_value {
+            0 => {
+                Ok(
+                    EasEnvironmentAttributeDataPayload::ConstantAttributeData(
+                        Box::new(
+                            <EasConstantAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                                buf,
+                                (),
+                            )?,
+                        ),
+                    ),
+                )
+            }
+            1 => {
+                Ok(
+                    EasEnvironmentAttributeDataPayload::TransitionAttributeData(
+                        Box::new(
+                            <EasTransitionAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                                buf,
+                                (),
+                            )?,
+                        ),
+                    ),
+                )
+            }
+            2 => {
+                Ok(
+                    EasEnvironmentAttributeDataPayload::NoiseTransitionAttributeData(
+                        Box::new(
+                            <EasNoiseTransitionAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
+                                buf,
+                                (),
+                            )?,
+                        ),
+                    ),
+                )
+            }
+            _ => {
+                Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                    enum_name: stringify!(EasEnvironmentAttributeDataPayload),
+                    value: control_value,
+                })
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct EasEnvironmentAttributeData {
     pub attribute_name: crate::bedrock::codec::BedrockString,
-    pub from_attribute: Option<EasEnvironmentAttributeDataFromAttribute>,
-    pub attribute: EasEnvironmentAttributeDataAttribute,
-    pub to_attribute: Option<EasEnvironmentAttributeDataToAttribute>,
-    pub current_transition_ticks: u32,
-    pub total_transition_ticks: u32,
-    pub easing: crate::bedrock::codec::BedrockString,
-    pub local_transition_ticks: u32,
-    pub noise_transition: bool,
-    pub noise_alignment: EasNoiseAlignment,
+    pub payload: EasEnvironmentAttributeDataPayload,
 }
 impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeData {
     fn encoded_size(&self) -> usize {
@@ -1940,68 +2961,20 @@ impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeData {
                 _len as u32,
             )) + _len
         };
-        size += {
-            1usize
-                + match &self.from_attribute {
-                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
-                    None => 0usize,
-                }
-        };
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.attribute);
-        size += {
-            1usize
-                + match &self.to_attribute {
-                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
-                    None => 0usize,
-                }
-        };
-        size += 4usize;
-        size += 4usize;
-        size += {
-            let _len = (&self.easing).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += 4usize;
-        size += 1usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.noise_alignment);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.payload);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeData {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 22usize;
+    const MIN_ENCODED_SIZE: usize = 5usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.attribute_name).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
-        match &self.from_attribute {
-            Some(v) => {
-                buf.put_u8(1);
-                v.encode(buf)?;
-            }
-            None => buf.put_u8(0),
-        }
-        self.attribute.encode(buf)?;
-        match &self.to_attribute {
-            Some(v) => {
-                buf.put_u8(1);
-                v.encode(buf)?;
-            }
-            None => buf.put_u8(0),
-        }
-        crate::bedrock::codec::U32LE(self.current_transition_ticks).encode(buf)?;
-        crate::bedrock::codec::U32LE(self.total_transition_ticks).encode(buf)?;
-        let bytes = (&self.easing).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        crate::bedrock::codec::U32LE(self.local_transition_ticks).encode(buf)?;
-        self.noise_transition.encode(buf)?;
-        self.noise_alignment.encode(buf)?;
+        self.payload.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -2025,82 +2998,20 @@ impl crate::bedrock::codec::BedrockCodec for EasEnvironmentAttributeData {
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let from_attribute = {
-            let present = u8::decode(buf, ())?;
-            if present != 0 {
-                Some(
-                    <EasEnvironmentAttributeDataFromAttribute as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?,
-                )
-            } else {
-                None
-            }
-        };
-        let attribute =
-            <EasEnvironmentAttributeDataAttribute as crate::bedrock::codec::BedrockCodec>::decode(
+        let payload =
+            <EasEnvironmentAttributeDataPayload as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
                 (),
             )?;
-        let to_attribute = {
-            let present = u8::decode(buf, ())?;
-            if present != 0 {
-                Some(
-                    <EasEnvironmentAttributeDataToAttribute as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?,
-                )
-            } else {
-                None
-            }
-        };
-        let current_transition_ticks =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let total_transition_ticks =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let easing = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let local_transition_ticks =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let noise_transition = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let noise_alignment =
-            <EasNoiseAlignment as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             attribute_name,
-            from_attribute,
-            attribute,
-            to_attribute,
-            current_transition_ticks,
-            total_transition_ticks,
-            easing,
-            local_transition_ticks,
-            noise_transition,
-            noise_alignment,
+            payload,
         })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EasAttributeLayerData {
     pub name: crate::bedrock::codec::BedrockString,
-    pub noise_name: Option<crate::bedrock::codec::BedrockString>,
     pub dimension: DimensionType,
     pub settings: EasAttributeLayerSettings,
     pub attributes: Vec<EasEnvironmentAttributeData>,
@@ -2113,18 +3024,6 @@ impl crate::bedrock::codec::BedrockSized for EasAttributeLayerData {
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
-        };
-        size += {
-            1usize
-                + match &self.noise_name {
-                    Some(_v) => {
-                        let _len = (_v).as_bytes().len();
-                        crate::bedrock::codec::BedrockSized::encoded_size(
-                            &crate::bedrock::codec::VarUInt(_len as u32),
-                        ) + _len
-                    }
-                    None => 0usize,
-                }
         };
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension);
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.settings);
@@ -2142,23 +3041,13 @@ impl crate::bedrock::codec::BedrockSized for EasAttributeLayerData {
 }
 impl crate::bedrock::codec::BedrockCodec for EasAttributeLayerData {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 14usize;
+    const MIN_ENCODED_SIZE: usize = 13usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.name).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
-        match &self.noise_name {
-            Some(v) => {
-                buf.put_u8(1);
-                let bytes = (v).as_bytes();
-                let len = bytes.len();
-                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-                buf.put_slice(bytes);
-            }
-            None => buf.put_u8(0),
-        }
         self.dimension.encode(buf)?;
         self.settings.encode(buf)?;
         let len = self.attributes.len();
@@ -2189,27 +3078,6 @@ impl crate::bedrock::codec::BedrockCodec for EasAttributeLayerData {
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let noise_name = {
-            let present = u8::decode(buf, ())?;
-            if present != 0 {
-                Some({
-                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                            buf,
-                            (),
-                        )?
-                        .0) as usize;
-                    if buf.remaining() < len {
-                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                            declared: len,
-                            available: buf.remaining(),
-                        });
-                    }
-                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-                })
-            } else {
-                None
-            }
-        };
         let dimension = <DimensionType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let settings =
             <EasAttributeLayerSettings as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
@@ -2221,7 +3089,7 @@ impl crate::bedrock::codec::BedrockCodec for EasAttributeLayerData {
                 )?
                 .0) as usize;
             let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(22usize))?;
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(5usize))?;
             for _ in 0..len {
                 tmp_vec.push(
                     <EasEnvironmentAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
@@ -2234,7 +3102,6 @@ impl crate::bedrock::codec::BedrockCodec for EasAttributeLayerData {
         };
         Ok(Self {
             name,
-            noise_name,
             dimension,
             settings,
             attributes,
@@ -2286,7 +3153,7 @@ impl crate::bedrock::codec::BedrockCodec for AttributeLayerSyncPacketDataUpdateA
                 )?
                 .0) as usize;
             let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(14usize))?;
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(13usize))?;
             for _ in 0..len {
                 tmp_vec.push(
                     <EasAttributeLayerData as crate::bedrock::codec::BedrockCodec>::decode(
@@ -2380,7 +3247,7 @@ impl crate::bedrock::codec::BedrockCodec
                 )?
                 .0) as usize;
             let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(22usize))?;
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(5usize))?;
             for _ in 0..len {
                 tmp_vec.push(
                     <EasEnvironmentAttributeData as crate::bedrock::codec::BedrockCodec>::decode(
@@ -2399,39 +3266,30 @@ impl crate::bedrock::codec::BedrockCodec
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct AvailableCommandsPacketPayloadParamData {
-    pub name: crate::bedrock::codec::BedrockString,
-    pub parse_symbol: u32,
-    pub is_optional: bool,
-    pub options: u8,
+pub struct AudioSignedAudioContent {
+    pub compact_jwt: crate::bedrock::codec::BedrockString,
 }
-impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketPayloadParamData {
+impl crate::bedrock::codec::BedrockSized for AudioSignedAudioContent {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
-            let _len = (&self.name).as_bytes().len();
+            let _len = (&self.compact_jwt).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
         };
-        size += 4usize;
-        size += 1usize;
-        size += 1usize;
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadParamData {
+impl crate::bedrock::codec::BedrockCodec for AudioSignedAudioContent {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 7usize;
+    const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        let bytes = (&self.name).as_bytes();
+        let bytes = (&self.compact_jwt).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
-        crate::bedrock::codec::U32LE(self.parse_symbol).encode(buf)?;
-        self.is_optional.encode(buf)?;
-        self.options.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -2440,7 +3298,7 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadParam
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let name = {
+        let compact_jwt = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                     buf,
@@ -2455,51 +3313,43 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadParam
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let parse_symbol =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let is_optional = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let options = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        Ok(Self {
-            name,
-            parse_symbol,
-            is_optional,
-            options,
-        })
+        Ok(Self { compact_jwt })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct AvailableCommandsPacketPayloadOverloadData {
-    pub is_chaining: bool,
-    pub parameter_data: Vec<AvailableCommandsPacketPayloadParamData>,
+pub struct AudioContentRegistrationEntry {
+    pub audio_content_id: crate::bedrock::codec::BedrockString,
+    pub shared_metadata: AudioSignedAudioContent,
+    pub server_content: AudioSignedAudioContent,
+    pub playback_content: AudioSignedAudioContent,
 }
-impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketPayloadOverloadData {
+impl crate::bedrock::codec::BedrockSized for AudioContentRegistrationEntry {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += 1usize;
         size += {
-            let _len = (&self.parameter_data).len();
+            let _len = (&self.audio_content_id).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
-            )) + (&self.parameter_data)
-                .iter()
-                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                .sum::<usize>()
+            )) + _len
         };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.shared_metadata);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.server_content);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.playback_content);
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadOverloadData {
+impl crate::bedrock::codec::BedrockCodec for AudioContentRegistrationEntry {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 2usize;
+    const MIN_ENCODED_SIZE: usize = 4usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        self.is_chaining.encode(buf)?;
-        let len = self.parameter_data.len();
+        let bytes = (&self.audio_content_id).as_bytes();
+        let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        for item in &self.parameter_data {
-            item.encode(buf)?;
-        }
+        buf.put_slice(bytes);
+        self.shared_metadata.encode(buf)?;
+        self.server_content.encode(buf)?;
+        self.playback_content.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -2508,223 +3358,32 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadOverl
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let is_chaining = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let parameter_data = {
+        let audio_content_id = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                     buf,
                     (),
                 )?
                 .0) as usize;
-            let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(7usize))?;
-            for _ in 0..len {
-                tmp_vec
-                    .push(
-                        <AvailableCommandsPacketPayloadParamData as crate::bedrock::codec::BedrockCodec>::decode(
-                            buf,
-                            (),
-                        )?,
-                    );
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
             }
-            tmp_vec
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
+        let shared_metadata =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let server_content =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let playback_content =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
-            is_chaining,
-            parameter_data,
-        })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct AvailableCommandsPacketCommandDatajson {
-    pub name: crate::bedrock::codec::BedrockString,
-    pub description: crate::bedrock::codec::BedrockString,
-    pub flags: u16,
-    pub permission_level: crate::bedrock::codec::BedrockString,
-    pub alias_enum: i32,
-    pub command_data_chained_subcommand_indexes: Vec<u32>,
-    pub overloads: Vec<AvailableCommandsPacketPayloadOverloadData>,
-}
-impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketCommandDatajson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.name).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.description).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += 2usize;
-        size += {
-            let _len = (&self.permission_level).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += 4usize;
-        size += {
-            let _len = (&self.command_data_chained_subcommand_indexes).len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + (&self.command_data_chained_subcommand_indexes)
-                .iter()
-                .map(|_item| 4usize)
-                .sum::<usize>()
-        };
-        size += {
-            let _len = (&self.overloads).len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + (&self.overloads)
-                .iter()
-                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                .sum::<usize>()
-        };
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketCommandDatajson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 11usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.name).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.description).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        crate::bedrock::codec::U16LE(self.flags).encode(buf)?;
-        let bytes = (&self.permission_level).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        crate::bedrock::codec::I32LE(self.alias_enum).encode(buf)?;
-        let len = self.command_data_chained_subcommand_indexes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        for item in &self.command_data_chained_subcommand_indexes {
-            crate::bedrock::codec::U32LE(*item).encode(buf)?;
-        }
-        let len = self.overloads.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        for item in &self.overloads {
-            item.encode(buf)?;
-        }
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let name = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let description = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let flags =
-            <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let permission_level = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let alias_enum =
-            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let command_data_chained_subcommand_indexes = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(4usize))?;
-            for _ in 0..len {
-                tmp_vec.push(
-                    <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0,
-                );
-            }
-            tmp_vec
-        };
-        let overloads = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(2usize))?;
-            for _ in 0..len {
-                tmp_vec
-                    .push(
-                        <AvailableCommandsPacketPayloadOverloadData as crate::bedrock::codec::BedrockCodec>::decode(
-                            buf,
-                            (),
-                        )?,
-                    );
-            }
-            tmp_vec
-        };
-        Ok(Self {
-            name,
-            description,
-            flags,
-            permission_level,
-            alias_enum,
-            command_data_chained_subcommand_indexes,
-            overloads,
+            audio_content_id,
+            shared_metadata,
+            server_content,
+            playback_content,
         })
     }
 }
@@ -2868,6 +3527,336 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadChain
         Ok(Self {
             name,
             sub_commandvalues,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AvailableCommandsPacketPayloadParamData {
+    pub name: crate::bedrock::codec::BedrockString,
+    pub parse_symbol: u32,
+    pub is_optional: bool,
+    pub options: u8,
+}
+impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketPayloadParamData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += 4usize;
+        size += 1usize;
+        size += 1usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadParamData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 7usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        crate::bedrock::codec::U32LE(self.parse_symbol).encode(buf)?;
+        self.is_optional.encode(buf)?;
+        self.options.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let parse_symbol =
+            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let is_optional = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let options = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            name,
+            parse_symbol,
+            is_optional,
+            options,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AvailableCommandsPacketPayloadOverloadData {
+    pub is_chaining: bool,
+    pub parameter_data: Vec<AvailableCommandsPacketPayloadParamData>,
+}
+impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketPayloadOverloadData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 1usize;
+        size += {
+            let _len = (&self.parameter_data).len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + (&self.parameter_data)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadOverloadData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 2usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.is_chaining.encode(buf)?;
+        let len = self.parameter_data.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        for item in &self.parameter_data {
+            item.encode(buf)?;
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let is_chaining = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let parameter_data = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            let mut tmp_vec =
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(7usize))?;
+            for _ in 0..len {
+                tmp_vec
+                    .push(
+                        <AvailableCommandsPacketPayloadParamData as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    );
+            }
+            tmp_vec
+        };
+        Ok(Self {
+            is_chaining,
+            parameter_data,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct AvailableCommandsPacketPayloadCommandData {
+    pub name: crate::bedrock::codec::BedrockString,
+    pub description: crate::bedrock::codec::BedrockString,
+    pub flags: u16,
+    pub permission_level: crate::bedrock::codec::BedrockString,
+    pub alias_enum: i32,
+    pub command_data_chained_subcommand_indexes: Vec<u32>,
+    pub overloads: Vec<AvailableCommandsPacketPayloadOverloadData>,
+}
+impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketPayloadCommandData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.description).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += 2usize;
+        size += {
+            let _len = (&self.permission_level).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += 4usize;
+        size += {
+            let _len = (&self.command_data_chained_subcommand_indexes).len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + (&self.command_data_chained_subcommand_indexes)
+                .iter()
+                .map(|_item| 4usize)
+                .sum::<usize>()
+        };
+        size += {
+            let _len = (&self.overloads).len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + (&self.overloads)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadCommandData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 11usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.description).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        crate::bedrock::codec::U16LE(self.flags).encode(buf)?;
+        let bytes = (&self.permission_level).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        crate::bedrock::codec::I32LE(self.alias_enum).encode(buf)?;
+        let len = self.command_data_chained_subcommand_indexes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        for item in &self.command_data_chained_subcommand_indexes {
+            crate::bedrock::codec::U32LE(*item).encode(buf)?;
+        }
+        let len = self.overloads.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        for item in &self.overloads {
+            item.encode(buf)?;
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let description = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let flags =
+            <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let permission_level = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let alias_enum =
+            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let command_data_chained_subcommand_indexes = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            let mut tmp_vec =
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(4usize))?;
+            for _ in 0..len {
+                tmp_vec.push(
+                    <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                );
+            }
+            tmp_vec
+        };
+        let overloads = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            let mut tmp_vec =
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(2usize))?;
+            for _ in 0..len {
+                tmp_vec
+                    .push(
+                        <AvailableCommandsPacketPayloadOverloadData as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    );
+            }
+            tmp_vec
+        };
+        Ok(Self {
+            name,
+            description,
+            flags,
+            permission_level,
+            alias_enum,
+            command_data_chained_subcommand_indexes,
+            overloads,
         })
     }
 }
@@ -3126,147 +4115,60 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacketPayloadSoftE
         })
     }
 }
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct CerealDynamicValueMapItem {
-    pub key: crate::bedrock::codec::BedrockString,
-    pub value: CerealDynamicValue,
-}
-impl crate::bedrock::codec::BedrockSized for CerealDynamicValueMapItem {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.key).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.value);
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for CerealDynamicValueMapItem {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 5usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.key).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        self.value.encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let key = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let value = <CerealDynamicValue as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        Ok(Self { key, value })
-    }
-}
 #[derive(Debug, Clone, PartialEq)]
-pub enum CerealDynamicValue {
-    None,
-    Bool(bool),
-    Int64(i64),
+pub enum BedrockDduiDataStoreChangeTheNewVariableValue {
     Double(f64),
+    Bool(bool),
     String(crate::bedrock::codec::BedrockString),
-    List(Vec<CerealDynamicValue>),
-    Map(Vec<CerealDynamicValueMapItem>),
 }
-impl Default for CerealDynamicValue {
+impl Default for BedrockDduiDataStoreChangeTheNewVariableValue {
     fn default() -> Self {
-        Self::None
+        Self::Double(Default::default())
     }
 }
-impl crate::bedrock::codec::BedrockSized for CerealDynamicValue {
+impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreChangeTheNewVariableValue {
     fn encoded_size(&self) -> usize {
         match self {
-            CerealDynamicValue::None => 4usize,
-            CerealDynamicValue::Bool(value) => {
+            BedrockDduiDataStoreChangeTheNewVariableValue::Double(value) => {
                 let _ = value;
-                4usize + 1usize
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    0 as u32,
+                )) + 8usize
             }
-            CerealDynamicValue::Int64(value) => {
+            BedrockDduiDataStoreChangeTheNewVariableValue::Bool(value) => {
                 let _ = value;
-                4usize + 8usize
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    1 as u32,
+                )) + 1usize
             }
-            CerealDynamicValue::Double(value) => {
-                let _ = value;
-                4usize + 8usize
-            }
-            CerealDynamicValue::String(value) => {
-                4usize + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            CerealDynamicValue::List(value) => {
-                4usize + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            CerealDynamicValue::Map(value) => {
-                4usize + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            BedrockDduiDataStoreChangeTheNewVariableValue::String(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    2 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
         }
     }
 }
-impl crate::bedrock::codec::BedrockCodec for CerealDynamicValue {
+impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreChangeTheNewVariableValue {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 4usize;
+    const MIN_ENCODED_SIZE: usize = 2usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         match self {
-            CerealDynamicValue::None => {
+            BedrockDduiDataStoreChangeTheNewVariableValue::Double(value) => {
                 let control_value = 0 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
-                Ok(())
-            }
-            CerealDynamicValue::Bool(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            CerealDynamicValue::Int64(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
-                crate::bedrock::codec::I64LE(*value).encode(buf)?;
-                Ok(())
-            }
-            CerealDynamicValue::Double(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 crate::bedrock::codec::F64LE(*value).encode(buf)?;
                 Ok(())
             }
-            CerealDynamicValue::String(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
+            BedrockDduiDataStoreChangeTheNewVariableValue::Bool(value) => {
+                let control_value = 1 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            CerealDynamicValue::List(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            CerealDynamicValue::Map(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::I32LE(control_value as i32).encode(buf)?;
+            BedrockDduiDataStoreChangeTheNewVariableValue::String(value) => {
+                let control_value = 2 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
@@ -3277,33 +4179,16 @@ impl crate::bedrock::codec::BedrockCodec for CerealDynamicValue {
         buf: &mut B,
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _depth_guard = crate::bedrock::codec::RecursiveDecodeGuard::enter()?;
         let control_value =
-            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0 as i64;
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0 as i64;
         match control_value {
-            0 => Ok(CerealDynamicValue::None),
-            1 => {
+            0 => {
                 Ok(
-                    CerealDynamicValue::Bool(
-                        <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-                    ),
-                )
-            }
-            2 => {
-                Ok(
-                    CerealDynamicValue::Int64(
-                        <crate::bedrock::codec::I64LE as crate::bedrock::codec::BedrockCodec>::decode(
-                                buf,
-                                (),
-                            )?
-                            .0,
-                    ),
-                )
-            }
-            3 => {
-                Ok(
-                    CerealDynamicValue::Double(
+                    BedrockDduiDataStoreChangeTheNewVariableValue::Double(
                         <crate::bedrock::codec::F64LE as crate::bedrock::codec::BedrockCodec>::decode(
                                 buf,
                                 (),
@@ -3312,9 +4197,16 @@ impl crate::bedrock::codec::BedrockCodec for CerealDynamicValue {
                     ),
                 )
             }
-            4 => {
+            1 => {
                 Ok(
-                    CerealDynamicValue::String(
+                    BedrockDduiDataStoreChangeTheNewVariableValue::Bool(
+                        <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+                    ),
+                )
+            }
+            2 => {
+                Ok(
+                    BedrockDduiDataStoreChangeTheNewVariableValue::String(
                         <crate::bedrock::codec::BedrockString as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
@@ -3322,27 +4214,9 @@ impl crate::bedrock::codec::BedrockCodec for CerealDynamicValue {
                     ),
                 )
             }
-            5 => {
-                Ok(
-                    CerealDynamicValue::List(
-                        <Vec<
-                            CerealDynamicValue,
-                        > as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-                    ),
-                )
-            }
-            6 => {
-                Ok(
-                    CerealDynamicValue::Map(
-                        <Vec<
-                            CerealDynamicValueMapItem,
-                        > as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-                    ),
-                )
-            }
             _ => {
                 Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                    enum_name: stringify!(CerealDynamicValue),
+                    enum_name: stringify!(BedrockDduiDataStoreChangeTheNewVariableValue),
                     value: control_value,
                 })
             }
@@ -3351,46 +4225,35 @@ impl crate::bedrock::codec::BedrockCodec for CerealDynamicValue {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BedrockDduiDataStoreChange {
-    pub data_store_name: crate::bedrock::codec::BedrockString,
-    pub property: crate::bedrock::codec::BedrockString,
+    pub variable_name: crate::bedrock::codec::BedrockString,
     pub update_count: u32,
-    pub the_new_property_value: CerealDynamicValue,
+    pub the_new_variable_value: BedrockDduiDataStoreChangeTheNewVariableValue,
 }
 impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreChange {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
-            let _len = (&self.data_store_name).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.property).as_bytes().len();
+            let _len = (&self.variable_name).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
         };
         size += 4usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.the_new_property_value);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.the_new_variable_value);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreChange {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 10usize;
+    const MIN_ENCODED_SIZE: usize = 7usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        let bytes = (&self.data_store_name).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.property).as_bytes();
+        let bytes = (&self.variable_name).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
         crate::bedrock::codec::U32LE(self.update_count).encode(buf)?;
-        self.the_new_property_value.encode(buf)?;
+        self.the_new_variable_value.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -3399,22 +4262,7 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreChange {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let data_store_name = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let property = {
+        let variable_name = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                     buf,
@@ -3432,25 +4280,26 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreChange {
         let update_count =
             <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        let the_new_property_value =
-            <CerealDynamicValue as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let the_new_variable_value = <BedrockDduiDataStoreChangeTheNewVariableValue as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
         Ok(Self {
-            data_store_name,
-            property,
+            variable_name,
             update_count,
-            the_new_property_value,
+            the_new_variable_value,
         })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BedrockDduiDataStoreRemoval {
-    pub data_store_name: crate::bedrock::codec::BedrockString,
+    pub variable_name: crate::bedrock::codec::BedrockString,
 }
 impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreRemoval {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
-            let _len = (&self.data_store_name).as_bytes().len();
+            let _len = (&self.variable_name).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
@@ -3463,7 +4312,7 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreRemoval {
     const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        let bytes = (&self.data_store_name).as_bytes();
+        let bytes = (&self.variable_name).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
@@ -3475,7 +4324,7 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreRemoval {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let data_store_name = {
+        let variable_name = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                     buf,
@@ -3490,7 +4339,7 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreRemoval {
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        Ok(Self { data_store_name })
+        Ok(Self { variable_name })
     }
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -3603,60 +4452,35 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreUpdateData {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct BedrockDduiDataStoreUpdate {
-    pub data_store_name: crate::bedrock::codec::BedrockString,
-    pub property: crate::bedrock::codec::BedrockString,
-    pub path: crate::bedrock::codec::BedrockString,
+    pub variable_name: crate::bedrock::codec::BedrockString,
     pub data: BedrockDduiDataStoreUpdateData,
-    pub property_update_count: u32,
-    pub path_update_count: u32,
+    pub update_count: u32,
 }
 impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreUpdate {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
-            let _len = (&self.data_store_name).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.property).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.path).as_bytes().len();
+            let _len = (&self.variable_name).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
         };
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.data);
         size += 4usize;
-        size += 4usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreUpdate {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 13usize;
+    const MIN_ENCODED_SIZE: usize = 7usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        let bytes = (&self.data_store_name).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.property).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.path).as_bytes();
+        let bytes = (&self.variable_name).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
         self.data.encode(buf)?;
-        crate::bedrock::codec::U32LE(self.property_update_count).encode(buf)?;
-        crate::bedrock::codec::U32LE(self.path_update_count).encode(buf)?;
+        crate::bedrock::codec::U32LE(self.update_count).encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -3665,37 +4489,7 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreUpdate {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let data_store_name = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let property = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let path = {
+        let variable_name = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                     buf,
@@ -3714,19 +4508,13 @@ impl crate::bedrock::codec::BedrockCodec for BedrockDduiDataStoreUpdate {
             buf,
             (),
         )?;
-        let property_update_count =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let path_update_count =
+        let update_count =
             <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         Ok(Self {
-            data_store_name,
-            property,
-            path,
+            variable_name,
             data,
-            property_update_count,
-            path_update_count,
+            update_count,
         })
     }
 }
@@ -4285,24 +5073,24 @@ impl crate::bedrock::codec::BedrockCodec for BiomeConditionalTransformationData 
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSharedTypesv12110RandomDistributionType {
-    Singlevalued,
+    SingleValued,
     Uniform,
     Gaussian,
-    Inversegaussian,
-    Fixedgrid,
-    Jitteredgrid,
+    InverseGaussian,
+    FixedGrid,
+    JitteredGrid,
     Triangle,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSharedTypesv12110RandomDistributionType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsSharedTypesv12110RandomDistributionType::Singlevalued => 0,
+            EnumsSharedTypesv12110RandomDistributionType::SingleValued => 0,
             EnumsSharedTypesv12110RandomDistributionType::Uniform => 1,
             EnumsSharedTypesv12110RandomDistributionType::Gaussian => 2,
-            EnumsSharedTypesv12110RandomDistributionType::Inversegaussian => 3,
-            EnumsSharedTypesv12110RandomDistributionType::Fixedgrid => 4,
-            EnumsSharedTypesv12110RandomDistributionType::Jitteredgrid => 5,
+            EnumsSharedTypesv12110RandomDistributionType::InverseGaussian => 3,
+            EnumsSharedTypesv12110RandomDistributionType::FixedGrid => 4,
+            EnumsSharedTypesv12110RandomDistributionType::JitteredGrid => 5,
             EnumsSharedTypesv12110RandomDistributionType::Triangle => 6,
             EnumsSharedTypesv12110RandomDistributionType::Unknown(v) => *v,
         };
@@ -4315,12 +5103,12 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypesv12110RandomDistrib
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsSharedTypesv12110RandomDistributionType::Singlevalued => 0,
+            EnumsSharedTypesv12110RandomDistributionType::SingleValued => 0,
             EnumsSharedTypesv12110RandomDistributionType::Uniform => 1,
             EnumsSharedTypesv12110RandomDistributionType::Gaussian => 2,
-            EnumsSharedTypesv12110RandomDistributionType::Inversegaussian => 3,
-            EnumsSharedTypesv12110RandomDistributionType::Fixedgrid => 4,
-            EnumsSharedTypesv12110RandomDistributionType::Jitteredgrid => 5,
+            EnumsSharedTypesv12110RandomDistributionType::InverseGaussian => 3,
+            EnumsSharedTypesv12110RandomDistributionType::FixedGrid => 4,
+            EnumsSharedTypesv12110RandomDistributionType::JitteredGrid => 5,
             EnumsSharedTypesv12110RandomDistributionType::Triangle => 6,
             EnumsSharedTypesv12110RandomDistributionType::Unknown(v) => *v,
         };
@@ -4336,12 +5124,12 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypesv12110RandomDistrib
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsSharedTypesv12110RandomDistributionType::Singlevalued),
+            0 => Ok(EnumsSharedTypesv12110RandomDistributionType::SingleValued),
             1 => Ok(EnumsSharedTypesv12110RandomDistributionType::Uniform),
             2 => Ok(EnumsSharedTypesv12110RandomDistributionType::Gaussian),
-            3 => Ok(EnumsSharedTypesv12110RandomDistributionType::Inversegaussian),
-            4 => Ok(EnumsSharedTypesv12110RandomDistributionType::Fixedgrid),
-            5 => Ok(EnumsSharedTypesv12110RandomDistributionType::Jitteredgrid),
+            3 => Ok(EnumsSharedTypesv12110RandomDistributionType::InverseGaussian),
+            4 => Ok(EnumsSharedTypesv12110RandomDistributionType::FixedGrid),
+            5 => Ok(EnumsSharedTypesv12110RandomDistributionType::JitteredGrid),
             6 => Ok(EnumsSharedTypesv12110RandomDistributionType::Triangle),
             other => Ok(EnumsSharedTypesv12110RandomDistributionType::Unknown(other)),
         }
@@ -4349,7 +5137,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypesv12110RandomDistrib
 }
 impl Default for EnumsSharedTypesv12110RandomDistributionType {
     fn default() -> Self {
-        Self::Singlevalued
+        Self::SingleValued
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -8770,35 +9558,34 @@ impl Default for EnumsSharedTypesv12190CameraPresetAudioListener {
 pub enum EnumsCameraAimAssistTargetMode {
     Angle,
     Distance,
-    Unknown(i32),
+    Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsCameraAimAssistTargetMode {
     fn encoded_size(&self) -> usize {
-        let _val: i32 = match self {
+        let _val: u8 = match self {
             EnumsCameraAimAssistTargetMode::Angle => 0,
             EnumsCameraAimAssistTargetMode::Distance => 1,
             EnumsCameraAimAssistTargetMode::Unknown(v) => *v,
         };
-        4usize
+        1usize
     }
 }
 impl crate::bedrock::codec::BedrockCodec for EnumsCameraAimAssistTargetMode {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let val: i32 = match self {
+        let val: u8 = match self {
             EnumsCameraAimAssistTargetMode::Angle => 0,
             EnumsCameraAimAssistTargetMode::Distance => 1,
             EnumsCameraAimAssistTargetMode::Unknown(v) => *v,
         };
-        crate::bedrock::codec::I32LE(val as i32).encode(buf)
+        val.encode(buf)
     }
+    #[inline]
     fn decode<B: bytes::Buf>(
         buf: &mut B,
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let raw =
-            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let val = raw.0 as i32;
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsCameraAimAssistTargetMode::Angle),
             1 => Ok(EnumsCameraAimAssistTargetMode::Distance),
@@ -9813,14 +10600,14 @@ impl crate::bedrock::codec::BedrockCodec for ScoreboardId {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ChangeEntityScorejson {
+pub struct ChangeEntityScore {
     pub action: crate::bedrock::codec::BedrockString,
     pub scoreboard_id: ScoreboardId,
     pub objective_name: crate::bedrock::codec::BedrockString,
     pub score_value: i32,
     pub actor_id: ActorUniqueId,
 }
-impl crate::bedrock::codec::BedrockSized for ChangeEntityScorejson {
+impl crate::bedrock::codec::BedrockSized for ChangeEntityScore {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -9841,7 +10628,7 @@ impl crate::bedrock::codec::BedrockSized for ChangeEntityScorejson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ChangeEntityScorejson {
+impl crate::bedrock::codec::BedrockCodec for ChangeEntityScore {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 8usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -9910,14 +10697,14 @@ impl crate::bedrock::codec::BedrockCodec for ChangeEntityScorejson {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ChangeFakePlayerScorejson {
+pub struct ChangeFakePlayerScore {
     pub action: crate::bedrock::codec::BedrockString,
     pub scoreboard_id: ScoreboardId,
     pub objective_name: crate::bedrock::codec::BedrockString,
     pub score_value: i32,
     pub fake_player_name: crate::bedrock::codec::BedrockString,
 }
-impl crate::bedrock::codec::BedrockSized for ChangeFakePlayerScorejson {
+impl crate::bedrock::codec::BedrockSized for ChangeFakePlayerScore {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -9943,7 +10730,7 @@ impl crate::bedrock::codec::BedrockSized for ChangeFakePlayerScorejson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ChangeFakePlayerScorejson {
+impl crate::bedrock::codec::BedrockCodec for ChangeFakePlayerScore {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 8usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -10065,14 +10852,14 @@ impl crate::bedrock::codec::BedrockCodec for PlayerScoreboardId {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ChangePlayerScorejson {
+pub struct ChangePlayerScore {
     pub action: crate::bedrock::codec::BedrockString,
     pub scoreboard_id: ScoreboardId,
     pub objective_name: crate::bedrock::codec::BedrockString,
     pub score_value: i32,
     pub player_unique_id: PlayerScoreboardId,
 }
-impl crate::bedrock::codec::BedrockSized for ChangePlayerScorejson {
+impl crate::bedrock::codec::BedrockSized for ChangePlayerScore {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -10093,7 +10880,7 @@ impl crate::bedrock::codec::BedrockSized for ChangePlayerScorejson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ChangePlayerScorejson {
+impl crate::bedrock::codec::BedrockCodec for ChangePlayerScore {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 8usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -10163,6 +10950,427 @@ impl crate::bedrock::codec::BedrockCodec for ChangePlayerScorejson {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChatPacketPayloadChatFormatting {
+    pub name_prefix: Option<crate::bedrock::codec::BedrockString>,
+    pub name_postfix: Option<crate::bedrock::codec::BedrockString>,
+    pub message_prefix: Option<crate::bedrock::codec::BedrockString>,
+    pub message_postfix: Option<crate::bedrock::codec::BedrockString>,
+}
+impl crate::bedrock::codec::BedrockSized for ChatPacketPayloadChatFormatting {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            1usize
+                + match &self.name_prefix {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.name_postfix {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.message_prefix {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.message_postfix {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ChatPacketPayloadChatFormatting {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 4usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        match &self.name_prefix {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.name_postfix {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.message_prefix {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.message_postfix {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let name_prefix = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let name_postfix = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let message_prefix = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let message_postfix = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            name_prefix,
+            name_postfix,
+            message_prefix,
+            message_postfix,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChatPacketPayloadSignedChat {
+    pub key_id: crate::bedrock::codec::BedrockString,
+    pub sender_id: crate::bedrock::codec::BedrockString,
+    pub message_id: crate::bedrock::codec::BedrockString,
+    pub scan_text: crate::bedrock::codec::BedrockString,
+    pub redacted_text: crate::bedrock::codec::BedrockString,
+    pub author_name: crate::bedrock::codec::BedrockString,
+    pub signature: crate::bedrock::codec::BedrockString,
+}
+impl crate::bedrock::codec::BedrockSized for ChatPacketPayloadSignedChat {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.key_id).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.sender_id).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.message_id).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.scan_text).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.redacted_text).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.author_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.signature).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ChatPacketPayloadSignedChat {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 7usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.key_id).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.sender_id).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.message_id).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.scan_text).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.redacted_text).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.author_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.signature).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let key_id = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let sender_id = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let message_id = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let scan_text = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let redacted_text = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let author_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let signature = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self {
+            key_id,
+            sender_id,
+            message_id,
+            scan_text,
+            redacted_text,
+            author_name,
+            signature,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ChunkPos {
     pub x: i32,
     pub z: i32,
@@ -10205,57 +11413,6 @@ impl crate::bedrock::codec::BedrockCodec for ChunkPos {
         )?
         .0;
         Ok(Self { x, z })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ClearOverridejson {
-    pub type_: crate::bedrock::codec::BedrockString,
-}
-impl crate::bedrock::codec::BedrockSized for ClearOverridejson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.type_).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClearOverridejson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.type_).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let type_ = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        Ok(Self { type_ })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -10442,15 +11599,14 @@ impl crate::bedrock::codec::BedrockCodec for CommandBlockUpdatePacketPayloadEnti
         Ok(Self { target_runtime_id })
     }
 }
-pub type MceUuiDjson = uuid::Uuid;
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct CommandOriginDatajson {
+pub struct CommandOriginData {
     pub type_: crate::bedrock::codec::BedrockString,
-    pub uuid: MceUuiDjson,
+    pub uuid: uuid::Uuid,
     pub request_id: crate::bedrock::codec::BedrockString,
     pub player_id: i64,
 }
-impl crate::bedrock::codec::BedrockSized for CommandOriginDatajson {
+impl crate::bedrock::codec::BedrockSized for CommandOriginData {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -10459,7 +11615,7 @@ impl crate::bedrock::codec::BedrockSized for CommandOriginDatajson {
                 _len as u32,
             )) + _len
         };
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid);
+        size += 16usize;
         size += {
             let _len = (&self.request_id).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -10470,7 +11626,7 @@ impl crate::bedrock::codec::BedrockSized for CommandOriginDatajson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for CommandOriginDatajson {
+impl crate::bedrock::codec::BedrockCodec for CommandOriginData {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 26usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -10508,7 +11664,7 @@ impl crate::bedrock::codec::BedrockCodec for CommandOriginDatajson {
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let request_id = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -10536,12 +11692,13 @@ impl crate::bedrock::codec::BedrockCodec for CommandOriginDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct CommandOutputMessagejson {
+pub struct CommandOutputMessage {
     pub message_id: crate::bedrock::codec::BedrockString,
     pub successful: bool,
     pub parameters: Vec<crate::bedrock::codec::BedrockString>,
+    pub raw_message: Option<crate::bedrock::codec::BedrockString>,
 }
-impl crate::bedrock::codec::BedrockSized for CommandOutputMessagejson {
+impl crate::bedrock::codec::BedrockSized for CommandOutputMessage {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -10565,12 +11722,24 @@ impl crate::bedrock::codec::BedrockSized for CommandOutputMessagejson {
                 })
                 .sum::<usize>()
         };
+        size += {
+            1usize
+                + match &self.raw_message {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for CommandOutputMessagejson {
+impl crate::bedrock::codec::BedrockCodec for CommandOutputMessage {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 3usize;
+    const MIN_ENCODED_SIZE: usize = 4usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.message_id).as_bytes();
@@ -10585,6 +11754,16 @@ impl crate::bedrock::codec::BedrockCodec for CommandOutputMessagejson {
             let len = bytes.len();
             crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
             buf.put_slice(bytes);
+        }
+        match &self.raw_message {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
         }
         Ok(())
     }
@@ -10640,21 +11819,43 @@ impl crate::bedrock::codec::BedrockCodec for CommandOutputMessagejson {
             }
             tmp_vec
         };
+        let raw_message = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
         Ok(Self {
             message_id,
             successful,
             parameters,
+            raw_message,
         })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct CommandOutputjson {
+pub struct CommandOutput {
     pub output_type: crate::bedrock::codec::BedrockString,
     pub success_count: u32,
-    pub output_messages: Vec<CommandOutputMessagejson>,
+    pub output_messages: Vec<CommandOutputMessage>,
     pub data_set: Option<crate::bedrock::codec::BedrockString>,
 }
-impl crate::bedrock::codec::BedrockSized for CommandOutputjson {
+impl crate::bedrock::codec::BedrockSized for CommandOutput {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -10688,7 +11889,7 @@ impl crate::bedrock::codec::BedrockSized for CommandOutputjson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for CommandOutputjson {
+impl crate::bedrock::codec::BedrockCodec for CommandOutput {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 7usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -10747,13 +11948,10 @@ impl crate::bedrock::codec::BedrockCodec for CommandOutputjson {
                 )?
                 .0) as usize;
             let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(3usize))?;
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(4usize))?;
             for _ in 0..len {
                 tmp_vec.push(
-                    <CommandOutputMessagejson as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?,
+                    <CommandOutputMessage as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
                 );
             }
             tmp_vec
@@ -10949,7 +12147,7 @@ pub enum EnumsSharedTypesCreativeItemCategory {
     Nature,
     Equipment,
     Items,
-    Itemcommandonly,
+    ItemCommandOnly,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSharedTypesCreativeItemCategory {
@@ -10959,7 +12157,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsSharedTypesCreativeItemCategor
             EnumsSharedTypesCreativeItemCategory::Nature => 2,
             EnumsSharedTypesCreativeItemCategory::Equipment => 3,
             EnumsSharedTypesCreativeItemCategory::Items => 4,
-            EnumsSharedTypesCreativeItemCategory::Itemcommandonly => 5,
+            EnumsSharedTypesCreativeItemCategory::ItemCommandOnly => 5,
             EnumsSharedTypesCreativeItemCategory::Unknown(v) => *v,
         };
         1usize
@@ -10973,7 +12171,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypesCreativeItemCategor
             EnumsSharedTypesCreativeItemCategory::Nature => 2,
             EnumsSharedTypesCreativeItemCategory::Equipment => 3,
             EnumsSharedTypesCreativeItemCategory::Items => 4,
-            EnumsSharedTypesCreativeItemCategory::Itemcommandonly => 5,
+            EnumsSharedTypesCreativeItemCategory::ItemCommandOnly => 5,
             EnumsSharedTypesCreativeItemCategory::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -10989,7 +12187,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypesCreativeItemCategor
             2 => Ok(EnumsSharedTypesCreativeItemCategory::Nature),
             3 => Ok(EnumsSharedTypesCreativeItemCategory::Equipment),
             4 => Ok(EnumsSharedTypesCreativeItemCategory::Items),
-            5 => Ok(EnumsSharedTypesCreativeItemCategory::Itemcommandonly),
+            5 => Ok(EnumsSharedTypesCreativeItemCategory::ItemCommandOnly),
             other => Ok(EnumsSharedTypesCreativeItemCategory::Unknown(other)),
         }
     }
@@ -11308,7 +12506,7 @@ pub enum EnumsDataItemType {
     Int,
     Float,
     String,
-    Compoundtag,
+    CompoundTag,
     Pos,
     Int64,
     Vec3,
@@ -11322,7 +12520,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsDataItemType {
             EnumsDataItemType::Int => 2,
             EnumsDataItemType::Float => 3,
             EnumsDataItemType::String => 4,
-            EnumsDataItemType::Compoundtag => 5,
+            EnumsDataItemType::CompoundTag => 5,
             EnumsDataItemType::Pos => 6,
             EnumsDataItemType::Int64 => 7,
             EnumsDataItemType::Vec3 => 8,
@@ -11340,7 +12538,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsDataItemType {
             EnumsDataItemType::Int => 2,
             EnumsDataItemType::Float => 3,
             EnumsDataItemType::String => 4,
-            EnumsDataItemType::Compoundtag => 5,
+            EnumsDataItemType::CompoundTag => 5,
             EnumsDataItemType::Pos => 6,
             EnumsDataItemType::Int64 => 7,
             EnumsDataItemType::Vec3 => 8,
@@ -11360,7 +12558,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsDataItemType {
             2 => Ok(EnumsDataItemType::Int),
             3 => Ok(EnumsDataItemType::Float),
             4 => Ok(EnumsDataItemType::String),
-            5 => Ok(EnumsDataItemType::Compoundtag),
+            5 => Ok(EnumsDataItemType::CompoundTag),
             6 => Ok(EnumsDataItemType::Pos),
             7 => Ok(EnumsDataItemType::Int64),
             8 => Ok(EnumsDataItemType::Vec3),
@@ -11935,7 +13133,7 @@ pub enum EnumsGeneratorType {
     Overworld,
     Flat,
     Nether,
-    Theend,
+    TheEnd,
     Void,
     Undefined,
     Unknown(i32),
@@ -11947,7 +13145,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsGeneratorType {
             EnumsGeneratorType::Overworld => 1,
             EnumsGeneratorType::Flat => 2,
             EnumsGeneratorType::Nether => 3,
-            EnumsGeneratorType::Theend => 4,
+            EnumsGeneratorType::TheEnd => 4,
             EnumsGeneratorType::Void => 5,
             EnumsGeneratorType::Undefined => 6,
             EnumsGeneratorType::Unknown(v) => *v,
@@ -11965,7 +13163,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGeneratorType {
             EnumsGeneratorType::Overworld => 1,
             EnumsGeneratorType::Flat => 2,
             EnumsGeneratorType::Nether => 3,
-            EnumsGeneratorType::Theend => 4,
+            EnumsGeneratorType::TheEnd => 4,
             EnumsGeneratorType::Void => 5,
             EnumsGeneratorType::Undefined => 6,
             EnumsGeneratorType::Unknown(v) => *v,
@@ -11986,7 +13184,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGeneratorType {
             1 => Ok(EnumsGeneratorType::Overworld),
             2 => Ok(EnumsGeneratorType::Flat),
             3 => Ok(EnumsGeneratorType::Nether),
-            4 => Ok(EnumsGeneratorType::Theend),
+            4 => Ok(EnumsGeneratorType::TheEnd),
             5 => Ok(EnumsGeneratorType::Void),
             6 => Ok(EnumsGeneratorType::Undefined),
             other => Ok(EnumsGeneratorType::Unknown(other)),
@@ -12004,8 +13202,10 @@ pub struct DimensionDefinitionGroupDimensionDefinition {
     pub height_range: i32,
     pub generator_type: EnumsGeneratorType,
     pub dimension_type: DimensionType,
-    pub pack_id: MceUuiDjson,
+    pub pack_id: uuid::Uuid,
     pub default_biome: crate::bedrock::codec::BedrockString,
+    pub cloud_height: i32,
+    pub render_clouds: bool,
 }
 impl crate::bedrock::codec::BedrockSized for DimensionDefinitionGroupDimensionDefinition {
     fn encoded_size(&self) -> usize {
@@ -12018,19 +13218,23 @@ impl crate::bedrock::codec::BedrockSized for DimensionDefinitionGroupDimensionDe
         );
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.generator_type);
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension_type);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_id);
+        size += 16usize;
         size += {
             let _len = (&self.default_biome).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
         };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(
+            &crate::bedrock::codec::ZigZag32(self.cloud_height),
+        );
+        size += 1usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for DimensionDefinitionGroupDimensionDefinition {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 21usize;
+    const MIN_ENCODED_SIZE: usize = 23usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         crate::bedrock::codec::ZigZag32(self.minimum_y).encode(buf)?;
@@ -12042,6 +13246,8 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDefinitionGroupDimensionDe
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
+        crate::bedrock::codec::ZigZag32(self.cloud_height).encode(buf)?;
+        self.render_clouds.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -12066,7 +13272,7 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDefinitionGroupDimensionDe
             <EnumsGeneratorType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let dimension_type =
             <DimensionType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let pack_id = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let pack_id = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let default_biome = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -12082,6 +13288,13 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDefinitionGroupDimensionDe
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
+        let cloud_height =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let render_clouds = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             minimum_y,
             height_range,
@@ -12089,6 +13302,8 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDefinitionGroupDimensionDe
             dimension_type,
             pack_id,
             default_biome,
+            cloud_height,
+            render_clouds,
         })
     }
 }
@@ -12704,7 +13919,7 @@ pub struct EducationLevelSettings {
     pub disablelegacytitlebar: bool,
     pub post_process_filter: crate::bedrock::codec::BedrockString,
     pub screenshot_border_resource_path: crate::bedrock::codec::BedrockString,
-    pub agent_capabilities: Option<bool>,
+    pub agent_capabilities: Option<AgentCapabilities>,
     pub local_settings: EducationLocalLevelSettings,
     pub deprecated_always_false: bool,
     pub external_link_settings: Option<ExternalLinkSettings>,
@@ -12741,7 +13956,7 @@ impl crate::bedrock::codec::BedrockSized for EducationLevelSettings {
         size += {
             1usize
                 + match &self.agent_capabilities {
-                    Some(_v) => 1usize,
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
                     None => 0usize,
                 }
         };
@@ -12783,7 +13998,7 @@ impl crate::bedrock::codec::BedrockCodec for EducationLevelSettings {
         match &self.agent_capabilities {
             Some(v) => {
                 buf.put_u8(1);
-                (*v).encode(buf)?;
+                v.encode(buf)?;
             }
             None => buf.put_u8(0),
         }
@@ -12870,10 +14085,7 @@ impl crate::bedrock::codec::BedrockCodec for EducationLevelSettings {
         let agent_capabilities = {
             let present = u8::decode(buf, ())?;
             if present != 0 {
-                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?)
+                Some(<AgentCapabilities as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?)
             } else {
                 None
             }
@@ -12943,154 +14155,154 @@ impl crate::bedrock::codec::BedrockCodec for EllipsoidDataPayload {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EnumsEnchantType {
+pub enum EnumsEnchantmentType {
     Protection,
-    Fireprotection,
-    Featherfalling,
-    Blastprotection,
-    Projectileprotection,
+    FireProtection,
+    FeatherFalling,
+    BlastProtection,
+    ProjectileProtection,
     Thorns,
     Respiration,
-    Depthstrider,
-    Aquaaffinity,
+    DepthStrider,
+    AquaAffinity,
     Sharpness,
     Smite,
-    Baneofarthropods,
+    BaneOfArthropods,
     Knockback,
-    Fireaspect,
+    FireAspect,
     Looting,
     Efficiency,
-    Silktouch,
+    SilkTouch,
     Unbreaking,
     Fortune,
     Power,
     Punch,
     Flame,
     Infinity,
-    Luckofthesea,
+    LuckOfTheSea,
     Lure,
-    Frostwalker,
+    FrostWalker,
     Mending,
-    Curseofbinding,
-    Curseofvanishing,
+    CurseOfBinding,
+    CurseOfVanishing,
     Impaling,
     Riptide,
     Loyalty,
     Channeling,
     Multishot,
     Piercing,
-    Quickcharge,
-    Soulspeed,
-    Swiftsneak,
-    Windburst,
+    QuickCharge,
+    SoulSpeed,
+    SwiftSneak,
+    WindBurst,
     Density,
     Breach,
     Lunge,
-    Numenchantments,
-    Invalidenchantment,
+    NumEnchantments,
+    InvalidEnchantment,
     Unknown(u8),
 }
-impl crate::bedrock::codec::BedrockSized for EnumsEnchantType {
+impl crate::bedrock::codec::BedrockSized for EnumsEnchantmentType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsEnchantType::Protection => 0,
-            EnumsEnchantType::Fireprotection => 1,
-            EnumsEnchantType::Featherfalling => 2,
-            EnumsEnchantType::Blastprotection => 3,
-            EnumsEnchantType::Projectileprotection => 4,
-            EnumsEnchantType::Thorns => 5,
-            EnumsEnchantType::Respiration => 6,
-            EnumsEnchantType::Depthstrider => 7,
-            EnumsEnchantType::Aquaaffinity => 8,
-            EnumsEnchantType::Sharpness => 9,
-            EnumsEnchantType::Smite => 10,
-            EnumsEnchantType::Baneofarthropods => 11,
-            EnumsEnchantType::Knockback => 12,
-            EnumsEnchantType::Fireaspect => 13,
-            EnumsEnchantType::Looting => 14,
-            EnumsEnchantType::Efficiency => 15,
-            EnumsEnchantType::Silktouch => 16,
-            EnumsEnchantType::Unbreaking => 17,
-            EnumsEnchantType::Fortune => 18,
-            EnumsEnchantType::Power => 19,
-            EnumsEnchantType::Punch => 20,
-            EnumsEnchantType::Flame => 21,
-            EnumsEnchantType::Infinity => 22,
-            EnumsEnchantType::Luckofthesea => 23,
-            EnumsEnchantType::Lure => 24,
-            EnumsEnchantType::Frostwalker => 25,
-            EnumsEnchantType::Mending => 26,
-            EnumsEnchantType::Curseofbinding => 27,
-            EnumsEnchantType::Curseofvanishing => 28,
-            EnumsEnchantType::Impaling => 29,
-            EnumsEnchantType::Riptide => 30,
-            EnumsEnchantType::Loyalty => 31,
-            EnumsEnchantType::Channeling => 32,
-            EnumsEnchantType::Multishot => 33,
-            EnumsEnchantType::Piercing => 34,
-            EnumsEnchantType::Quickcharge => 35,
-            EnumsEnchantType::Soulspeed => 36,
-            EnumsEnchantType::Swiftsneak => 37,
-            EnumsEnchantType::Windburst => 38,
-            EnumsEnchantType::Density => 39,
-            EnumsEnchantType::Breach => 40,
-            EnumsEnchantType::Lunge => 41,
-            EnumsEnchantType::Numenchantments => 42,
-            EnumsEnchantType::Invalidenchantment => 43,
-            EnumsEnchantType::Unknown(v) => *v,
+            EnumsEnchantmentType::Protection => 0,
+            EnumsEnchantmentType::FireProtection => 1,
+            EnumsEnchantmentType::FeatherFalling => 2,
+            EnumsEnchantmentType::BlastProtection => 3,
+            EnumsEnchantmentType::ProjectileProtection => 4,
+            EnumsEnchantmentType::Thorns => 5,
+            EnumsEnchantmentType::Respiration => 6,
+            EnumsEnchantmentType::DepthStrider => 7,
+            EnumsEnchantmentType::AquaAffinity => 8,
+            EnumsEnchantmentType::Sharpness => 9,
+            EnumsEnchantmentType::Smite => 10,
+            EnumsEnchantmentType::BaneOfArthropods => 11,
+            EnumsEnchantmentType::Knockback => 12,
+            EnumsEnchantmentType::FireAspect => 13,
+            EnumsEnchantmentType::Looting => 14,
+            EnumsEnchantmentType::Efficiency => 15,
+            EnumsEnchantmentType::SilkTouch => 16,
+            EnumsEnchantmentType::Unbreaking => 17,
+            EnumsEnchantmentType::Fortune => 18,
+            EnumsEnchantmentType::Power => 19,
+            EnumsEnchantmentType::Punch => 20,
+            EnumsEnchantmentType::Flame => 21,
+            EnumsEnchantmentType::Infinity => 22,
+            EnumsEnchantmentType::LuckOfTheSea => 23,
+            EnumsEnchantmentType::Lure => 24,
+            EnumsEnchantmentType::FrostWalker => 25,
+            EnumsEnchantmentType::Mending => 26,
+            EnumsEnchantmentType::CurseOfBinding => 27,
+            EnumsEnchantmentType::CurseOfVanishing => 28,
+            EnumsEnchantmentType::Impaling => 29,
+            EnumsEnchantmentType::Riptide => 30,
+            EnumsEnchantmentType::Loyalty => 31,
+            EnumsEnchantmentType::Channeling => 32,
+            EnumsEnchantmentType::Multishot => 33,
+            EnumsEnchantmentType::Piercing => 34,
+            EnumsEnchantmentType::QuickCharge => 35,
+            EnumsEnchantmentType::SoulSpeed => 36,
+            EnumsEnchantmentType::SwiftSneak => 37,
+            EnumsEnchantmentType::WindBurst => 38,
+            EnumsEnchantmentType::Density => 39,
+            EnumsEnchantmentType::Breach => 40,
+            EnumsEnchantmentType::Lunge => 41,
+            EnumsEnchantmentType::NumEnchantments => 42,
+            EnumsEnchantmentType::InvalidEnchantment => 43,
+            EnumsEnchantmentType::Unknown(v) => *v,
         };
         1usize
     }
 }
-impl crate::bedrock::codec::BedrockCodec for EnumsEnchantType {
+impl crate::bedrock::codec::BedrockCodec for EnumsEnchantmentType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsEnchantType::Protection => 0,
-            EnumsEnchantType::Fireprotection => 1,
-            EnumsEnchantType::Featherfalling => 2,
-            EnumsEnchantType::Blastprotection => 3,
-            EnumsEnchantType::Projectileprotection => 4,
-            EnumsEnchantType::Thorns => 5,
-            EnumsEnchantType::Respiration => 6,
-            EnumsEnchantType::Depthstrider => 7,
-            EnumsEnchantType::Aquaaffinity => 8,
-            EnumsEnchantType::Sharpness => 9,
-            EnumsEnchantType::Smite => 10,
-            EnumsEnchantType::Baneofarthropods => 11,
-            EnumsEnchantType::Knockback => 12,
-            EnumsEnchantType::Fireaspect => 13,
-            EnumsEnchantType::Looting => 14,
-            EnumsEnchantType::Efficiency => 15,
-            EnumsEnchantType::Silktouch => 16,
-            EnumsEnchantType::Unbreaking => 17,
-            EnumsEnchantType::Fortune => 18,
-            EnumsEnchantType::Power => 19,
-            EnumsEnchantType::Punch => 20,
-            EnumsEnchantType::Flame => 21,
-            EnumsEnchantType::Infinity => 22,
-            EnumsEnchantType::Luckofthesea => 23,
-            EnumsEnchantType::Lure => 24,
-            EnumsEnchantType::Frostwalker => 25,
-            EnumsEnchantType::Mending => 26,
-            EnumsEnchantType::Curseofbinding => 27,
-            EnumsEnchantType::Curseofvanishing => 28,
-            EnumsEnchantType::Impaling => 29,
-            EnumsEnchantType::Riptide => 30,
-            EnumsEnchantType::Loyalty => 31,
-            EnumsEnchantType::Channeling => 32,
-            EnumsEnchantType::Multishot => 33,
-            EnumsEnchantType::Piercing => 34,
-            EnumsEnchantType::Quickcharge => 35,
-            EnumsEnchantType::Soulspeed => 36,
-            EnumsEnchantType::Swiftsneak => 37,
-            EnumsEnchantType::Windburst => 38,
-            EnumsEnchantType::Density => 39,
-            EnumsEnchantType::Breach => 40,
-            EnumsEnchantType::Lunge => 41,
-            EnumsEnchantType::Numenchantments => 42,
-            EnumsEnchantType::Invalidenchantment => 43,
-            EnumsEnchantType::Unknown(v) => *v,
+            EnumsEnchantmentType::Protection => 0,
+            EnumsEnchantmentType::FireProtection => 1,
+            EnumsEnchantmentType::FeatherFalling => 2,
+            EnumsEnchantmentType::BlastProtection => 3,
+            EnumsEnchantmentType::ProjectileProtection => 4,
+            EnumsEnchantmentType::Thorns => 5,
+            EnumsEnchantmentType::Respiration => 6,
+            EnumsEnchantmentType::DepthStrider => 7,
+            EnumsEnchantmentType::AquaAffinity => 8,
+            EnumsEnchantmentType::Sharpness => 9,
+            EnumsEnchantmentType::Smite => 10,
+            EnumsEnchantmentType::BaneOfArthropods => 11,
+            EnumsEnchantmentType::Knockback => 12,
+            EnumsEnchantmentType::FireAspect => 13,
+            EnumsEnchantmentType::Looting => 14,
+            EnumsEnchantmentType::Efficiency => 15,
+            EnumsEnchantmentType::SilkTouch => 16,
+            EnumsEnchantmentType::Unbreaking => 17,
+            EnumsEnchantmentType::Fortune => 18,
+            EnumsEnchantmentType::Power => 19,
+            EnumsEnchantmentType::Punch => 20,
+            EnumsEnchantmentType::Flame => 21,
+            EnumsEnchantmentType::Infinity => 22,
+            EnumsEnchantmentType::LuckOfTheSea => 23,
+            EnumsEnchantmentType::Lure => 24,
+            EnumsEnchantmentType::FrostWalker => 25,
+            EnumsEnchantmentType::Mending => 26,
+            EnumsEnchantmentType::CurseOfBinding => 27,
+            EnumsEnchantmentType::CurseOfVanishing => 28,
+            EnumsEnchantmentType::Impaling => 29,
+            EnumsEnchantmentType::Riptide => 30,
+            EnumsEnchantmentType::Loyalty => 31,
+            EnumsEnchantmentType::Channeling => 32,
+            EnumsEnchantmentType::Multishot => 33,
+            EnumsEnchantmentType::Piercing => 34,
+            EnumsEnchantmentType::QuickCharge => 35,
+            EnumsEnchantmentType::SoulSpeed => 36,
+            EnumsEnchantmentType::SwiftSneak => 37,
+            EnumsEnchantmentType::WindBurst => 38,
+            EnumsEnchantmentType::Density => 39,
+            EnumsEnchantmentType::Breach => 40,
+            EnumsEnchantmentType::Lunge => 41,
+            EnumsEnchantmentType::NumEnchantments => 42,
+            EnumsEnchantmentType::InvalidEnchantment => 43,
+            EnumsEnchantmentType::Unknown(v) => *v,
         };
         val.encode(buf)
     }
@@ -13100,62 +14312,62 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEnchantType {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsEnchantType::Protection),
-            1 => Ok(EnumsEnchantType::Fireprotection),
-            2 => Ok(EnumsEnchantType::Featherfalling),
-            3 => Ok(EnumsEnchantType::Blastprotection),
-            4 => Ok(EnumsEnchantType::Projectileprotection),
-            5 => Ok(EnumsEnchantType::Thorns),
-            6 => Ok(EnumsEnchantType::Respiration),
-            7 => Ok(EnumsEnchantType::Depthstrider),
-            8 => Ok(EnumsEnchantType::Aquaaffinity),
-            9 => Ok(EnumsEnchantType::Sharpness),
-            10 => Ok(EnumsEnchantType::Smite),
-            11 => Ok(EnumsEnchantType::Baneofarthropods),
-            12 => Ok(EnumsEnchantType::Knockback),
-            13 => Ok(EnumsEnchantType::Fireaspect),
-            14 => Ok(EnumsEnchantType::Looting),
-            15 => Ok(EnumsEnchantType::Efficiency),
-            16 => Ok(EnumsEnchantType::Silktouch),
-            17 => Ok(EnumsEnchantType::Unbreaking),
-            18 => Ok(EnumsEnchantType::Fortune),
-            19 => Ok(EnumsEnchantType::Power),
-            20 => Ok(EnumsEnchantType::Punch),
-            21 => Ok(EnumsEnchantType::Flame),
-            22 => Ok(EnumsEnchantType::Infinity),
-            23 => Ok(EnumsEnchantType::Luckofthesea),
-            24 => Ok(EnumsEnchantType::Lure),
-            25 => Ok(EnumsEnchantType::Frostwalker),
-            26 => Ok(EnumsEnchantType::Mending),
-            27 => Ok(EnumsEnchantType::Curseofbinding),
-            28 => Ok(EnumsEnchantType::Curseofvanishing),
-            29 => Ok(EnumsEnchantType::Impaling),
-            30 => Ok(EnumsEnchantType::Riptide),
-            31 => Ok(EnumsEnchantType::Loyalty),
-            32 => Ok(EnumsEnchantType::Channeling),
-            33 => Ok(EnumsEnchantType::Multishot),
-            34 => Ok(EnumsEnchantType::Piercing),
-            35 => Ok(EnumsEnchantType::Quickcharge),
-            36 => Ok(EnumsEnchantType::Soulspeed),
-            37 => Ok(EnumsEnchantType::Swiftsneak),
-            38 => Ok(EnumsEnchantType::Windburst),
-            39 => Ok(EnumsEnchantType::Density),
-            40 => Ok(EnumsEnchantType::Breach),
-            41 => Ok(EnumsEnchantType::Lunge),
-            42 => Ok(EnumsEnchantType::Numenchantments),
-            43 => Ok(EnumsEnchantType::Invalidenchantment),
-            other => Ok(EnumsEnchantType::Unknown(other)),
+            0 => Ok(EnumsEnchantmentType::Protection),
+            1 => Ok(EnumsEnchantmentType::FireProtection),
+            2 => Ok(EnumsEnchantmentType::FeatherFalling),
+            3 => Ok(EnumsEnchantmentType::BlastProtection),
+            4 => Ok(EnumsEnchantmentType::ProjectileProtection),
+            5 => Ok(EnumsEnchantmentType::Thorns),
+            6 => Ok(EnumsEnchantmentType::Respiration),
+            7 => Ok(EnumsEnchantmentType::DepthStrider),
+            8 => Ok(EnumsEnchantmentType::AquaAffinity),
+            9 => Ok(EnumsEnchantmentType::Sharpness),
+            10 => Ok(EnumsEnchantmentType::Smite),
+            11 => Ok(EnumsEnchantmentType::BaneOfArthropods),
+            12 => Ok(EnumsEnchantmentType::Knockback),
+            13 => Ok(EnumsEnchantmentType::FireAspect),
+            14 => Ok(EnumsEnchantmentType::Looting),
+            15 => Ok(EnumsEnchantmentType::Efficiency),
+            16 => Ok(EnumsEnchantmentType::SilkTouch),
+            17 => Ok(EnumsEnchantmentType::Unbreaking),
+            18 => Ok(EnumsEnchantmentType::Fortune),
+            19 => Ok(EnumsEnchantmentType::Power),
+            20 => Ok(EnumsEnchantmentType::Punch),
+            21 => Ok(EnumsEnchantmentType::Flame),
+            22 => Ok(EnumsEnchantmentType::Infinity),
+            23 => Ok(EnumsEnchantmentType::LuckOfTheSea),
+            24 => Ok(EnumsEnchantmentType::Lure),
+            25 => Ok(EnumsEnchantmentType::FrostWalker),
+            26 => Ok(EnumsEnchantmentType::Mending),
+            27 => Ok(EnumsEnchantmentType::CurseOfBinding),
+            28 => Ok(EnumsEnchantmentType::CurseOfVanishing),
+            29 => Ok(EnumsEnchantmentType::Impaling),
+            30 => Ok(EnumsEnchantmentType::Riptide),
+            31 => Ok(EnumsEnchantmentType::Loyalty),
+            32 => Ok(EnumsEnchantmentType::Channeling),
+            33 => Ok(EnumsEnchantmentType::Multishot),
+            34 => Ok(EnumsEnchantmentType::Piercing),
+            35 => Ok(EnumsEnchantmentType::QuickCharge),
+            36 => Ok(EnumsEnchantmentType::SoulSpeed),
+            37 => Ok(EnumsEnchantmentType::SwiftSneak),
+            38 => Ok(EnumsEnchantmentType::WindBurst),
+            39 => Ok(EnumsEnchantmentType::Density),
+            40 => Ok(EnumsEnchantmentType::Breach),
+            41 => Ok(EnumsEnchantmentType::Lunge),
+            42 => Ok(EnumsEnchantmentType::NumEnchantments),
+            43 => Ok(EnumsEnchantmentType::InvalidEnchantment),
+            other => Ok(EnumsEnchantmentType::Unknown(other)),
         }
     }
 }
-impl Default for EnumsEnchantType {
+impl Default for EnumsEnchantmentType {
     fn default() -> Self {
         Self::Protection
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EnchantmentInstance {
-    pub enchant_type: EnumsEnchantType,
+    pub enchant_type: EnumsEnchantmentType,
     pub enchant_level: u8,
 }
 impl crate::bedrock::codec::BedrockSized for EnchantmentInstance {
@@ -13182,48 +14394,12 @@ impl crate::bedrock::codec::BedrockCodec for EnchantmentInstance {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let enchant_type =
-            <EnumsEnchantType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+            <EnumsEnchantmentType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let enchant_level = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             enchant_type,
             enchant_level,
         })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct EntityNetId {
-    pub raw_id: u32,
-}
-impl crate::bedrock::codec::BedrockSized for EntityNetId {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-            self.raw_id,
-        ));
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for EntityNetId {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(self.raw_id).encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let raw_id =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
-        Ok(Self { raw_id })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -13428,204 +14604,157 @@ impl crate::bedrock::codec::BedrockCodec for FeatureRegistryFeatureBinaryJsonFor
         })
     }
 }
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct FloatOverridejson {
-    pub type_: crate::bedrock::codec::BedrockString,
-    pub value: f32,
-}
-impl crate::bedrock::codec::BedrockSized for FloatOverridejson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.type_).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += 4usize;
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for FloatOverridejson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 5usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.type_).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        crate::bedrock::codec::F32LE(self.value).encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let type_ = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let value =
-            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        Ok(Self { type_, value })
-    }
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsContainerEnumName {
-    Anvilinputcontainer,
-    Anvilmaterialcontainer,
-    Anvilresultpreviewcontainer,
-    Smithingtableinputcontainer,
-    Smithingtablematerialcontainer,
-    Smithingtableresultpreviewcontainer,
-    Armorcontainer,
-    Levelentitycontainer,
-    Beaconpaymentcontainer,
-    Brewingstandinputcontainer,
-    Brewingstandresultcontainer,
-    Brewingstandfuelcontainer,
-    Combinedhotbarandinventorycontainer,
-    Craftinginputcontainer,
-    Craftingoutputpreviewcontainer,
-    Recipeconstructioncontainer,
-    Recipenaturecontainer,
-    Recipeitemscontainer,
-    Recipesearchcontainer,
-    Recipesearchbarcontainer,
-    Recipeequipmentcontainer,
-    Recipebookcontainer,
-    Enchantinginputcontainer,
-    Enchantingmaterialcontainer,
-    Furnacefuelcontainer,
-    Furnaceingredientcontainer,
-    Furnaceresultcontainer,
-    Horseequipcontainer,
-    Hotbarcontainer,
-    Inventorycontainer,
-    Shulkerboxcontainer,
-    Tradeingredient1Container,
-    Tradeingredient2Container,
-    Traderesultpreviewcontainer,
-    Offhandcontainer,
-    Compoundcreatorinput,
-    Compoundcreatoroutputpreview,
-    Elementconstructoroutputpreview,
-    Materialreducerinput,
-    Materialreduceroutput,
-    Labtableinput,
-    Loominputcontainer,
-    Loomdyecontainer,
-    Loommaterialcontainer,
-    Loomresultpreviewcontainer,
-    Blastfurnaceingredientcontainer,
-    Smokeringredientcontainer,
+    AnvilInputContainer,
+    AnvilMaterialContainer,
+    AnvilResultPreviewContainer,
+    SmithingTableInputContainer,
+    SmithingTableMaterialContainer,
+    SmithingTableResultPreviewContainer,
+    ArmorContainer,
+    LevelEntityContainer,
+    BeaconPaymentContainer,
+    BrewingStandInputContainer,
+    BrewingStandResultContainer,
+    BrewingStandFuelContainer,
+    CombinedHotbarAndInventoryContainer,
+    CraftingInputContainer,
+    CraftingOutputPreviewContainer,
+    RecipeConstructionContainer,
+    RecipeNatureContainer,
+    RecipeItemsContainer,
+    RecipeSearchContainer,
+    RecipeSearchBarContainer,
+    RecipeEquipmentContainer,
+    RecipeBookContainer,
+    EnchantingInputContainer,
+    EnchantingMaterialContainer,
+    FurnaceFuelContainer,
+    FurnaceIngredientContainer,
+    FurnaceResultContainer,
+    HorseEquipContainer,
+    HotbarContainer,
+    InventoryContainer,
+    ShulkerBoxContainer,
+    TradeIngredient1Container,
+    TradeIngredient2Container,
+    TradeResultPreviewContainer,
+    OffhandContainer,
+    CompoundCreatorInput,
+    CompoundCreatorOutputPreview,
+    ElementConstructorOutputPreview,
+    MaterialReducerInput,
+    MaterialReducerOutput,
+    LabTableInput,
+    LoomInputContainer,
+    LoomDyeContainer,
+    LoomMaterialContainer,
+    LoomResultPreviewContainer,
+    BlastFurnaceIngredientContainer,
+    SmokerIngredientContainer,
     Trade2Ingredient1Container,
     Trade2Ingredient2Container,
-    Trade2Resultpreviewcontainer,
-    Grindstoneinputcontainer,
-    Grindstoneadditionalcontainer,
-    Grindstoneresultpreviewcontainer,
-    Stonecutterinputcontainer,
-    Stonecutterresultpreviewcontainer,
-    Cartographyinputcontainer,
-    Cartographyadditionalcontainer,
-    Cartographyresultpreviewcontainer,
-    Barrelcontainer,
-    Cursorcontainer,
-    Createdoutputcontainer,
-    Smithingtabletemplatecontainer,
-    Crafterlevelentitycontainer,
-    Dynamiccontainer,
-    Recipefoodcontainer,
-    Recipeblockscontainer,
-    Recipefurnaceitemscontainer,
+    Trade2ResultPreviewContainer,
+    GrindstoneInputContainer,
+    GrindstoneAdditionalContainer,
+    GrindstoneResultPreviewContainer,
+    StonecutterInputContainer,
+    StonecutterResultPreviewContainer,
+    CartographyInputContainer,
+    CartographyAdditionalContainer,
+    CartographyResultPreviewContainer,
+    BarrelContainer,
+    CursorContainer,
+    CreatedOutputContainer,
+    SmithingTableTemplateContainer,
+    CrafterLevelEntityContainer,
+    DynamicContainer,
+    RecipeFoodContainer,
+    RecipeBlocksContainer,
+    RecipeFurnaceItemsContainer,
+    DiscPressBlockContainer,
+    DiscPressDyeContainer,
+    DiscPressDiscContainer,
+    DiscPressResultPreviewContainer,
+    VirtualContainer,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsContainerEnumName {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsContainerEnumName::Anvilinputcontainer => 0,
-            EnumsContainerEnumName::Anvilmaterialcontainer => 1,
-            EnumsContainerEnumName::Anvilresultpreviewcontainer => 2,
-            EnumsContainerEnumName::Smithingtableinputcontainer => 3,
-            EnumsContainerEnumName::Smithingtablematerialcontainer => 4,
-            EnumsContainerEnumName::Smithingtableresultpreviewcontainer => 5,
-            EnumsContainerEnumName::Armorcontainer => 6,
-            EnumsContainerEnumName::Levelentitycontainer => 7,
-            EnumsContainerEnumName::Beaconpaymentcontainer => 8,
-            EnumsContainerEnumName::Brewingstandinputcontainer => 9,
-            EnumsContainerEnumName::Brewingstandresultcontainer => 10,
-            EnumsContainerEnumName::Brewingstandfuelcontainer => 11,
-            EnumsContainerEnumName::Combinedhotbarandinventorycontainer => 12,
-            EnumsContainerEnumName::Craftinginputcontainer => 13,
-            EnumsContainerEnumName::Craftingoutputpreviewcontainer => 14,
-            EnumsContainerEnumName::Recipeconstructioncontainer => 15,
-            EnumsContainerEnumName::Recipenaturecontainer => 16,
-            EnumsContainerEnumName::Recipeitemscontainer => 17,
-            EnumsContainerEnumName::Recipesearchcontainer => 18,
-            EnumsContainerEnumName::Recipesearchbarcontainer => 19,
-            EnumsContainerEnumName::Recipeequipmentcontainer => 20,
-            EnumsContainerEnumName::Recipebookcontainer => 21,
-            EnumsContainerEnumName::Enchantinginputcontainer => 22,
-            EnumsContainerEnumName::Enchantingmaterialcontainer => 23,
-            EnumsContainerEnumName::Furnacefuelcontainer => 24,
-            EnumsContainerEnumName::Furnaceingredientcontainer => 25,
-            EnumsContainerEnumName::Furnaceresultcontainer => 26,
-            EnumsContainerEnumName::Horseequipcontainer => 27,
-            EnumsContainerEnumName::Hotbarcontainer => 28,
-            EnumsContainerEnumName::Inventorycontainer => 29,
-            EnumsContainerEnumName::Shulkerboxcontainer => 30,
-            EnumsContainerEnumName::Tradeingredient1Container => 31,
-            EnumsContainerEnumName::Tradeingredient2Container => 32,
-            EnumsContainerEnumName::Traderesultpreviewcontainer => 33,
-            EnumsContainerEnumName::Offhandcontainer => 34,
-            EnumsContainerEnumName::Compoundcreatorinput => 35,
-            EnumsContainerEnumName::Compoundcreatoroutputpreview => 36,
-            EnumsContainerEnumName::Elementconstructoroutputpreview => 37,
-            EnumsContainerEnumName::Materialreducerinput => 38,
-            EnumsContainerEnumName::Materialreduceroutput => 39,
-            EnumsContainerEnumName::Labtableinput => 40,
-            EnumsContainerEnumName::Loominputcontainer => 41,
-            EnumsContainerEnumName::Loomdyecontainer => 42,
-            EnumsContainerEnumName::Loommaterialcontainer => 43,
-            EnumsContainerEnumName::Loomresultpreviewcontainer => 44,
-            EnumsContainerEnumName::Blastfurnaceingredientcontainer => 45,
-            EnumsContainerEnumName::Smokeringredientcontainer => 46,
+            EnumsContainerEnumName::AnvilInputContainer => 0,
+            EnumsContainerEnumName::AnvilMaterialContainer => 1,
+            EnumsContainerEnumName::AnvilResultPreviewContainer => 2,
+            EnumsContainerEnumName::SmithingTableInputContainer => 3,
+            EnumsContainerEnumName::SmithingTableMaterialContainer => 4,
+            EnumsContainerEnumName::SmithingTableResultPreviewContainer => 5,
+            EnumsContainerEnumName::ArmorContainer => 6,
+            EnumsContainerEnumName::LevelEntityContainer => 7,
+            EnumsContainerEnumName::BeaconPaymentContainer => 8,
+            EnumsContainerEnumName::BrewingStandInputContainer => 9,
+            EnumsContainerEnumName::BrewingStandResultContainer => 10,
+            EnumsContainerEnumName::BrewingStandFuelContainer => 11,
+            EnumsContainerEnumName::CombinedHotbarAndInventoryContainer => 12,
+            EnumsContainerEnumName::CraftingInputContainer => 13,
+            EnumsContainerEnumName::CraftingOutputPreviewContainer => 14,
+            EnumsContainerEnumName::RecipeConstructionContainer => 15,
+            EnumsContainerEnumName::RecipeNatureContainer => 16,
+            EnumsContainerEnumName::RecipeItemsContainer => 17,
+            EnumsContainerEnumName::RecipeSearchContainer => 18,
+            EnumsContainerEnumName::RecipeSearchBarContainer => 19,
+            EnumsContainerEnumName::RecipeEquipmentContainer => 20,
+            EnumsContainerEnumName::RecipeBookContainer => 21,
+            EnumsContainerEnumName::EnchantingInputContainer => 22,
+            EnumsContainerEnumName::EnchantingMaterialContainer => 23,
+            EnumsContainerEnumName::FurnaceFuelContainer => 24,
+            EnumsContainerEnumName::FurnaceIngredientContainer => 25,
+            EnumsContainerEnumName::FurnaceResultContainer => 26,
+            EnumsContainerEnumName::HorseEquipContainer => 27,
+            EnumsContainerEnumName::HotbarContainer => 28,
+            EnumsContainerEnumName::InventoryContainer => 29,
+            EnumsContainerEnumName::ShulkerBoxContainer => 30,
+            EnumsContainerEnumName::TradeIngredient1Container => 31,
+            EnumsContainerEnumName::TradeIngredient2Container => 32,
+            EnumsContainerEnumName::TradeResultPreviewContainer => 33,
+            EnumsContainerEnumName::OffhandContainer => 34,
+            EnumsContainerEnumName::CompoundCreatorInput => 35,
+            EnumsContainerEnumName::CompoundCreatorOutputPreview => 36,
+            EnumsContainerEnumName::ElementConstructorOutputPreview => 37,
+            EnumsContainerEnumName::MaterialReducerInput => 38,
+            EnumsContainerEnumName::MaterialReducerOutput => 39,
+            EnumsContainerEnumName::LabTableInput => 40,
+            EnumsContainerEnumName::LoomInputContainer => 41,
+            EnumsContainerEnumName::LoomDyeContainer => 42,
+            EnumsContainerEnumName::LoomMaterialContainer => 43,
+            EnumsContainerEnumName::LoomResultPreviewContainer => 44,
+            EnumsContainerEnumName::BlastFurnaceIngredientContainer => 45,
+            EnumsContainerEnumName::SmokerIngredientContainer => 46,
             EnumsContainerEnumName::Trade2Ingredient1Container => 47,
             EnumsContainerEnumName::Trade2Ingredient2Container => 48,
-            EnumsContainerEnumName::Trade2Resultpreviewcontainer => 49,
-            EnumsContainerEnumName::Grindstoneinputcontainer => 50,
-            EnumsContainerEnumName::Grindstoneadditionalcontainer => 51,
-            EnumsContainerEnumName::Grindstoneresultpreviewcontainer => 52,
-            EnumsContainerEnumName::Stonecutterinputcontainer => 53,
-            EnumsContainerEnumName::Stonecutterresultpreviewcontainer => 54,
-            EnumsContainerEnumName::Cartographyinputcontainer => 55,
-            EnumsContainerEnumName::Cartographyadditionalcontainer => 56,
-            EnumsContainerEnumName::Cartographyresultpreviewcontainer => 57,
-            EnumsContainerEnumName::Barrelcontainer => 58,
-            EnumsContainerEnumName::Cursorcontainer => 59,
-            EnumsContainerEnumName::Createdoutputcontainer => 60,
-            EnumsContainerEnumName::Smithingtabletemplatecontainer => 61,
-            EnumsContainerEnumName::Crafterlevelentitycontainer => 62,
-            EnumsContainerEnumName::Dynamiccontainer => 63,
-            EnumsContainerEnumName::Recipefoodcontainer => 64,
-            EnumsContainerEnumName::Recipeblockscontainer => 65,
-            EnumsContainerEnumName::Recipefurnaceitemscontainer => 66,
+            EnumsContainerEnumName::Trade2ResultPreviewContainer => 49,
+            EnumsContainerEnumName::GrindstoneInputContainer => 50,
+            EnumsContainerEnumName::GrindstoneAdditionalContainer => 51,
+            EnumsContainerEnumName::GrindstoneResultPreviewContainer => 52,
+            EnumsContainerEnumName::StonecutterInputContainer => 53,
+            EnumsContainerEnumName::StonecutterResultPreviewContainer => 54,
+            EnumsContainerEnumName::CartographyInputContainer => 55,
+            EnumsContainerEnumName::CartographyAdditionalContainer => 56,
+            EnumsContainerEnumName::CartographyResultPreviewContainer => 57,
+            EnumsContainerEnumName::BarrelContainer => 58,
+            EnumsContainerEnumName::CursorContainer => 59,
+            EnumsContainerEnumName::CreatedOutputContainer => 60,
+            EnumsContainerEnumName::SmithingTableTemplateContainer => 61,
+            EnumsContainerEnumName::CrafterLevelEntityContainer => 62,
+            EnumsContainerEnumName::DynamicContainer => 63,
+            EnumsContainerEnumName::RecipeFoodContainer => 64,
+            EnumsContainerEnumName::RecipeBlocksContainer => 65,
+            EnumsContainerEnumName::RecipeFurnaceItemsContainer => 66,
+            EnumsContainerEnumName::DiscPressBlockContainer => 67,
+            EnumsContainerEnumName::DiscPressDyeContainer => 68,
+            EnumsContainerEnumName::DiscPressDiscContainer => 69,
+            EnumsContainerEnumName::DiscPressResultPreviewContainer => 70,
+            EnumsContainerEnumName::VirtualContainer => 71,
             EnumsContainerEnumName::Unknown(v) => *v,
         };
         1usize
@@ -13635,73 +14764,78 @@ impl crate::bedrock::codec::BedrockCodec for EnumsContainerEnumName {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsContainerEnumName::Anvilinputcontainer => 0,
-            EnumsContainerEnumName::Anvilmaterialcontainer => 1,
-            EnumsContainerEnumName::Anvilresultpreviewcontainer => 2,
-            EnumsContainerEnumName::Smithingtableinputcontainer => 3,
-            EnumsContainerEnumName::Smithingtablematerialcontainer => 4,
-            EnumsContainerEnumName::Smithingtableresultpreviewcontainer => 5,
-            EnumsContainerEnumName::Armorcontainer => 6,
-            EnumsContainerEnumName::Levelentitycontainer => 7,
-            EnumsContainerEnumName::Beaconpaymentcontainer => 8,
-            EnumsContainerEnumName::Brewingstandinputcontainer => 9,
-            EnumsContainerEnumName::Brewingstandresultcontainer => 10,
-            EnumsContainerEnumName::Brewingstandfuelcontainer => 11,
-            EnumsContainerEnumName::Combinedhotbarandinventorycontainer => 12,
-            EnumsContainerEnumName::Craftinginputcontainer => 13,
-            EnumsContainerEnumName::Craftingoutputpreviewcontainer => 14,
-            EnumsContainerEnumName::Recipeconstructioncontainer => 15,
-            EnumsContainerEnumName::Recipenaturecontainer => 16,
-            EnumsContainerEnumName::Recipeitemscontainer => 17,
-            EnumsContainerEnumName::Recipesearchcontainer => 18,
-            EnumsContainerEnumName::Recipesearchbarcontainer => 19,
-            EnumsContainerEnumName::Recipeequipmentcontainer => 20,
-            EnumsContainerEnumName::Recipebookcontainer => 21,
-            EnumsContainerEnumName::Enchantinginputcontainer => 22,
-            EnumsContainerEnumName::Enchantingmaterialcontainer => 23,
-            EnumsContainerEnumName::Furnacefuelcontainer => 24,
-            EnumsContainerEnumName::Furnaceingredientcontainer => 25,
-            EnumsContainerEnumName::Furnaceresultcontainer => 26,
-            EnumsContainerEnumName::Horseequipcontainer => 27,
-            EnumsContainerEnumName::Hotbarcontainer => 28,
-            EnumsContainerEnumName::Inventorycontainer => 29,
-            EnumsContainerEnumName::Shulkerboxcontainer => 30,
-            EnumsContainerEnumName::Tradeingredient1Container => 31,
-            EnumsContainerEnumName::Tradeingredient2Container => 32,
-            EnumsContainerEnumName::Traderesultpreviewcontainer => 33,
-            EnumsContainerEnumName::Offhandcontainer => 34,
-            EnumsContainerEnumName::Compoundcreatorinput => 35,
-            EnumsContainerEnumName::Compoundcreatoroutputpreview => 36,
-            EnumsContainerEnumName::Elementconstructoroutputpreview => 37,
-            EnumsContainerEnumName::Materialreducerinput => 38,
-            EnumsContainerEnumName::Materialreduceroutput => 39,
-            EnumsContainerEnumName::Labtableinput => 40,
-            EnumsContainerEnumName::Loominputcontainer => 41,
-            EnumsContainerEnumName::Loomdyecontainer => 42,
-            EnumsContainerEnumName::Loommaterialcontainer => 43,
-            EnumsContainerEnumName::Loomresultpreviewcontainer => 44,
-            EnumsContainerEnumName::Blastfurnaceingredientcontainer => 45,
-            EnumsContainerEnumName::Smokeringredientcontainer => 46,
+            EnumsContainerEnumName::AnvilInputContainer => 0,
+            EnumsContainerEnumName::AnvilMaterialContainer => 1,
+            EnumsContainerEnumName::AnvilResultPreviewContainer => 2,
+            EnumsContainerEnumName::SmithingTableInputContainer => 3,
+            EnumsContainerEnumName::SmithingTableMaterialContainer => 4,
+            EnumsContainerEnumName::SmithingTableResultPreviewContainer => 5,
+            EnumsContainerEnumName::ArmorContainer => 6,
+            EnumsContainerEnumName::LevelEntityContainer => 7,
+            EnumsContainerEnumName::BeaconPaymentContainer => 8,
+            EnumsContainerEnumName::BrewingStandInputContainer => 9,
+            EnumsContainerEnumName::BrewingStandResultContainer => 10,
+            EnumsContainerEnumName::BrewingStandFuelContainer => 11,
+            EnumsContainerEnumName::CombinedHotbarAndInventoryContainer => 12,
+            EnumsContainerEnumName::CraftingInputContainer => 13,
+            EnumsContainerEnumName::CraftingOutputPreviewContainer => 14,
+            EnumsContainerEnumName::RecipeConstructionContainer => 15,
+            EnumsContainerEnumName::RecipeNatureContainer => 16,
+            EnumsContainerEnumName::RecipeItemsContainer => 17,
+            EnumsContainerEnumName::RecipeSearchContainer => 18,
+            EnumsContainerEnumName::RecipeSearchBarContainer => 19,
+            EnumsContainerEnumName::RecipeEquipmentContainer => 20,
+            EnumsContainerEnumName::RecipeBookContainer => 21,
+            EnumsContainerEnumName::EnchantingInputContainer => 22,
+            EnumsContainerEnumName::EnchantingMaterialContainer => 23,
+            EnumsContainerEnumName::FurnaceFuelContainer => 24,
+            EnumsContainerEnumName::FurnaceIngredientContainer => 25,
+            EnumsContainerEnumName::FurnaceResultContainer => 26,
+            EnumsContainerEnumName::HorseEquipContainer => 27,
+            EnumsContainerEnumName::HotbarContainer => 28,
+            EnumsContainerEnumName::InventoryContainer => 29,
+            EnumsContainerEnumName::ShulkerBoxContainer => 30,
+            EnumsContainerEnumName::TradeIngredient1Container => 31,
+            EnumsContainerEnumName::TradeIngredient2Container => 32,
+            EnumsContainerEnumName::TradeResultPreviewContainer => 33,
+            EnumsContainerEnumName::OffhandContainer => 34,
+            EnumsContainerEnumName::CompoundCreatorInput => 35,
+            EnumsContainerEnumName::CompoundCreatorOutputPreview => 36,
+            EnumsContainerEnumName::ElementConstructorOutputPreview => 37,
+            EnumsContainerEnumName::MaterialReducerInput => 38,
+            EnumsContainerEnumName::MaterialReducerOutput => 39,
+            EnumsContainerEnumName::LabTableInput => 40,
+            EnumsContainerEnumName::LoomInputContainer => 41,
+            EnumsContainerEnumName::LoomDyeContainer => 42,
+            EnumsContainerEnumName::LoomMaterialContainer => 43,
+            EnumsContainerEnumName::LoomResultPreviewContainer => 44,
+            EnumsContainerEnumName::BlastFurnaceIngredientContainer => 45,
+            EnumsContainerEnumName::SmokerIngredientContainer => 46,
             EnumsContainerEnumName::Trade2Ingredient1Container => 47,
             EnumsContainerEnumName::Trade2Ingredient2Container => 48,
-            EnumsContainerEnumName::Trade2Resultpreviewcontainer => 49,
-            EnumsContainerEnumName::Grindstoneinputcontainer => 50,
-            EnumsContainerEnumName::Grindstoneadditionalcontainer => 51,
-            EnumsContainerEnumName::Grindstoneresultpreviewcontainer => 52,
-            EnumsContainerEnumName::Stonecutterinputcontainer => 53,
-            EnumsContainerEnumName::Stonecutterresultpreviewcontainer => 54,
-            EnumsContainerEnumName::Cartographyinputcontainer => 55,
-            EnumsContainerEnumName::Cartographyadditionalcontainer => 56,
-            EnumsContainerEnumName::Cartographyresultpreviewcontainer => 57,
-            EnumsContainerEnumName::Barrelcontainer => 58,
-            EnumsContainerEnumName::Cursorcontainer => 59,
-            EnumsContainerEnumName::Createdoutputcontainer => 60,
-            EnumsContainerEnumName::Smithingtabletemplatecontainer => 61,
-            EnumsContainerEnumName::Crafterlevelentitycontainer => 62,
-            EnumsContainerEnumName::Dynamiccontainer => 63,
-            EnumsContainerEnumName::Recipefoodcontainer => 64,
-            EnumsContainerEnumName::Recipeblockscontainer => 65,
-            EnumsContainerEnumName::Recipefurnaceitemscontainer => 66,
+            EnumsContainerEnumName::Trade2ResultPreviewContainer => 49,
+            EnumsContainerEnumName::GrindstoneInputContainer => 50,
+            EnumsContainerEnumName::GrindstoneAdditionalContainer => 51,
+            EnumsContainerEnumName::GrindstoneResultPreviewContainer => 52,
+            EnumsContainerEnumName::StonecutterInputContainer => 53,
+            EnumsContainerEnumName::StonecutterResultPreviewContainer => 54,
+            EnumsContainerEnumName::CartographyInputContainer => 55,
+            EnumsContainerEnumName::CartographyAdditionalContainer => 56,
+            EnumsContainerEnumName::CartographyResultPreviewContainer => 57,
+            EnumsContainerEnumName::BarrelContainer => 58,
+            EnumsContainerEnumName::CursorContainer => 59,
+            EnumsContainerEnumName::CreatedOutputContainer => 60,
+            EnumsContainerEnumName::SmithingTableTemplateContainer => 61,
+            EnumsContainerEnumName::CrafterLevelEntityContainer => 62,
+            EnumsContainerEnumName::DynamicContainer => 63,
+            EnumsContainerEnumName::RecipeFoodContainer => 64,
+            EnumsContainerEnumName::RecipeBlocksContainer => 65,
+            EnumsContainerEnumName::RecipeFurnaceItemsContainer => 66,
+            EnumsContainerEnumName::DiscPressBlockContainer => 67,
+            EnumsContainerEnumName::DiscPressDyeContainer => 68,
+            EnumsContainerEnumName::DiscPressDiscContainer => 69,
+            EnumsContainerEnumName::DiscPressResultPreviewContainer => 70,
+            EnumsContainerEnumName::VirtualContainer => 71,
             EnumsContainerEnumName::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -13712,80 +14846,85 @@ impl crate::bedrock::codec::BedrockCodec for EnumsContainerEnumName {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsContainerEnumName::Anvilinputcontainer),
-            1 => Ok(EnumsContainerEnumName::Anvilmaterialcontainer),
-            2 => Ok(EnumsContainerEnumName::Anvilresultpreviewcontainer),
-            3 => Ok(EnumsContainerEnumName::Smithingtableinputcontainer),
-            4 => Ok(EnumsContainerEnumName::Smithingtablematerialcontainer),
-            5 => Ok(EnumsContainerEnumName::Smithingtableresultpreviewcontainer),
-            6 => Ok(EnumsContainerEnumName::Armorcontainer),
-            7 => Ok(EnumsContainerEnumName::Levelentitycontainer),
-            8 => Ok(EnumsContainerEnumName::Beaconpaymentcontainer),
-            9 => Ok(EnumsContainerEnumName::Brewingstandinputcontainer),
-            10 => Ok(EnumsContainerEnumName::Brewingstandresultcontainer),
-            11 => Ok(EnumsContainerEnumName::Brewingstandfuelcontainer),
-            12 => Ok(EnumsContainerEnumName::Combinedhotbarandinventorycontainer),
-            13 => Ok(EnumsContainerEnumName::Craftinginputcontainer),
-            14 => Ok(EnumsContainerEnumName::Craftingoutputpreviewcontainer),
-            15 => Ok(EnumsContainerEnumName::Recipeconstructioncontainer),
-            16 => Ok(EnumsContainerEnumName::Recipenaturecontainer),
-            17 => Ok(EnumsContainerEnumName::Recipeitemscontainer),
-            18 => Ok(EnumsContainerEnumName::Recipesearchcontainer),
-            19 => Ok(EnumsContainerEnumName::Recipesearchbarcontainer),
-            20 => Ok(EnumsContainerEnumName::Recipeequipmentcontainer),
-            21 => Ok(EnumsContainerEnumName::Recipebookcontainer),
-            22 => Ok(EnumsContainerEnumName::Enchantinginputcontainer),
-            23 => Ok(EnumsContainerEnumName::Enchantingmaterialcontainer),
-            24 => Ok(EnumsContainerEnumName::Furnacefuelcontainer),
-            25 => Ok(EnumsContainerEnumName::Furnaceingredientcontainer),
-            26 => Ok(EnumsContainerEnumName::Furnaceresultcontainer),
-            27 => Ok(EnumsContainerEnumName::Horseequipcontainer),
-            28 => Ok(EnumsContainerEnumName::Hotbarcontainer),
-            29 => Ok(EnumsContainerEnumName::Inventorycontainer),
-            30 => Ok(EnumsContainerEnumName::Shulkerboxcontainer),
-            31 => Ok(EnumsContainerEnumName::Tradeingredient1Container),
-            32 => Ok(EnumsContainerEnumName::Tradeingredient2Container),
-            33 => Ok(EnumsContainerEnumName::Traderesultpreviewcontainer),
-            34 => Ok(EnumsContainerEnumName::Offhandcontainer),
-            35 => Ok(EnumsContainerEnumName::Compoundcreatorinput),
-            36 => Ok(EnumsContainerEnumName::Compoundcreatoroutputpreview),
-            37 => Ok(EnumsContainerEnumName::Elementconstructoroutputpreview),
-            38 => Ok(EnumsContainerEnumName::Materialreducerinput),
-            39 => Ok(EnumsContainerEnumName::Materialreduceroutput),
-            40 => Ok(EnumsContainerEnumName::Labtableinput),
-            41 => Ok(EnumsContainerEnumName::Loominputcontainer),
-            42 => Ok(EnumsContainerEnumName::Loomdyecontainer),
-            43 => Ok(EnumsContainerEnumName::Loommaterialcontainer),
-            44 => Ok(EnumsContainerEnumName::Loomresultpreviewcontainer),
-            45 => Ok(EnumsContainerEnumName::Blastfurnaceingredientcontainer),
-            46 => Ok(EnumsContainerEnumName::Smokeringredientcontainer),
+            0 => Ok(EnumsContainerEnumName::AnvilInputContainer),
+            1 => Ok(EnumsContainerEnumName::AnvilMaterialContainer),
+            2 => Ok(EnumsContainerEnumName::AnvilResultPreviewContainer),
+            3 => Ok(EnumsContainerEnumName::SmithingTableInputContainer),
+            4 => Ok(EnumsContainerEnumName::SmithingTableMaterialContainer),
+            5 => Ok(EnumsContainerEnumName::SmithingTableResultPreviewContainer),
+            6 => Ok(EnumsContainerEnumName::ArmorContainer),
+            7 => Ok(EnumsContainerEnumName::LevelEntityContainer),
+            8 => Ok(EnumsContainerEnumName::BeaconPaymentContainer),
+            9 => Ok(EnumsContainerEnumName::BrewingStandInputContainer),
+            10 => Ok(EnumsContainerEnumName::BrewingStandResultContainer),
+            11 => Ok(EnumsContainerEnumName::BrewingStandFuelContainer),
+            12 => Ok(EnumsContainerEnumName::CombinedHotbarAndInventoryContainer),
+            13 => Ok(EnumsContainerEnumName::CraftingInputContainer),
+            14 => Ok(EnumsContainerEnumName::CraftingOutputPreviewContainer),
+            15 => Ok(EnumsContainerEnumName::RecipeConstructionContainer),
+            16 => Ok(EnumsContainerEnumName::RecipeNatureContainer),
+            17 => Ok(EnumsContainerEnumName::RecipeItemsContainer),
+            18 => Ok(EnumsContainerEnumName::RecipeSearchContainer),
+            19 => Ok(EnumsContainerEnumName::RecipeSearchBarContainer),
+            20 => Ok(EnumsContainerEnumName::RecipeEquipmentContainer),
+            21 => Ok(EnumsContainerEnumName::RecipeBookContainer),
+            22 => Ok(EnumsContainerEnumName::EnchantingInputContainer),
+            23 => Ok(EnumsContainerEnumName::EnchantingMaterialContainer),
+            24 => Ok(EnumsContainerEnumName::FurnaceFuelContainer),
+            25 => Ok(EnumsContainerEnumName::FurnaceIngredientContainer),
+            26 => Ok(EnumsContainerEnumName::FurnaceResultContainer),
+            27 => Ok(EnumsContainerEnumName::HorseEquipContainer),
+            28 => Ok(EnumsContainerEnumName::HotbarContainer),
+            29 => Ok(EnumsContainerEnumName::InventoryContainer),
+            30 => Ok(EnumsContainerEnumName::ShulkerBoxContainer),
+            31 => Ok(EnumsContainerEnumName::TradeIngredient1Container),
+            32 => Ok(EnumsContainerEnumName::TradeIngredient2Container),
+            33 => Ok(EnumsContainerEnumName::TradeResultPreviewContainer),
+            34 => Ok(EnumsContainerEnumName::OffhandContainer),
+            35 => Ok(EnumsContainerEnumName::CompoundCreatorInput),
+            36 => Ok(EnumsContainerEnumName::CompoundCreatorOutputPreview),
+            37 => Ok(EnumsContainerEnumName::ElementConstructorOutputPreview),
+            38 => Ok(EnumsContainerEnumName::MaterialReducerInput),
+            39 => Ok(EnumsContainerEnumName::MaterialReducerOutput),
+            40 => Ok(EnumsContainerEnumName::LabTableInput),
+            41 => Ok(EnumsContainerEnumName::LoomInputContainer),
+            42 => Ok(EnumsContainerEnumName::LoomDyeContainer),
+            43 => Ok(EnumsContainerEnumName::LoomMaterialContainer),
+            44 => Ok(EnumsContainerEnumName::LoomResultPreviewContainer),
+            45 => Ok(EnumsContainerEnumName::BlastFurnaceIngredientContainer),
+            46 => Ok(EnumsContainerEnumName::SmokerIngredientContainer),
             47 => Ok(EnumsContainerEnumName::Trade2Ingredient1Container),
             48 => Ok(EnumsContainerEnumName::Trade2Ingredient2Container),
-            49 => Ok(EnumsContainerEnumName::Trade2Resultpreviewcontainer),
-            50 => Ok(EnumsContainerEnumName::Grindstoneinputcontainer),
-            51 => Ok(EnumsContainerEnumName::Grindstoneadditionalcontainer),
-            52 => Ok(EnumsContainerEnumName::Grindstoneresultpreviewcontainer),
-            53 => Ok(EnumsContainerEnumName::Stonecutterinputcontainer),
-            54 => Ok(EnumsContainerEnumName::Stonecutterresultpreviewcontainer),
-            55 => Ok(EnumsContainerEnumName::Cartographyinputcontainer),
-            56 => Ok(EnumsContainerEnumName::Cartographyadditionalcontainer),
-            57 => Ok(EnumsContainerEnumName::Cartographyresultpreviewcontainer),
-            58 => Ok(EnumsContainerEnumName::Barrelcontainer),
-            59 => Ok(EnumsContainerEnumName::Cursorcontainer),
-            60 => Ok(EnumsContainerEnumName::Createdoutputcontainer),
-            61 => Ok(EnumsContainerEnumName::Smithingtabletemplatecontainer),
-            62 => Ok(EnumsContainerEnumName::Crafterlevelentitycontainer),
-            63 => Ok(EnumsContainerEnumName::Dynamiccontainer),
-            64 => Ok(EnumsContainerEnumName::Recipefoodcontainer),
-            65 => Ok(EnumsContainerEnumName::Recipeblockscontainer),
-            66 => Ok(EnumsContainerEnumName::Recipefurnaceitemscontainer),
+            49 => Ok(EnumsContainerEnumName::Trade2ResultPreviewContainer),
+            50 => Ok(EnumsContainerEnumName::GrindstoneInputContainer),
+            51 => Ok(EnumsContainerEnumName::GrindstoneAdditionalContainer),
+            52 => Ok(EnumsContainerEnumName::GrindstoneResultPreviewContainer),
+            53 => Ok(EnumsContainerEnumName::StonecutterInputContainer),
+            54 => Ok(EnumsContainerEnumName::StonecutterResultPreviewContainer),
+            55 => Ok(EnumsContainerEnumName::CartographyInputContainer),
+            56 => Ok(EnumsContainerEnumName::CartographyAdditionalContainer),
+            57 => Ok(EnumsContainerEnumName::CartographyResultPreviewContainer),
+            58 => Ok(EnumsContainerEnumName::BarrelContainer),
+            59 => Ok(EnumsContainerEnumName::CursorContainer),
+            60 => Ok(EnumsContainerEnumName::CreatedOutputContainer),
+            61 => Ok(EnumsContainerEnumName::SmithingTableTemplateContainer),
+            62 => Ok(EnumsContainerEnumName::CrafterLevelEntityContainer),
+            63 => Ok(EnumsContainerEnumName::DynamicContainer),
+            64 => Ok(EnumsContainerEnumName::RecipeFoodContainer),
+            65 => Ok(EnumsContainerEnumName::RecipeBlocksContainer),
+            66 => Ok(EnumsContainerEnumName::RecipeFurnaceItemsContainer),
+            67 => Ok(EnumsContainerEnumName::DiscPressBlockContainer),
+            68 => Ok(EnumsContainerEnumName::DiscPressDyeContainer),
+            69 => Ok(EnumsContainerEnumName::DiscPressDiscContainer),
+            70 => Ok(EnumsContainerEnumName::DiscPressResultPreviewContainer),
+            71 => Ok(EnumsContainerEnumName::VirtualContainer),
             other => Ok(EnumsContainerEnumName::Unknown(other)),
         }
     }
 }
 impl Default for EnumsContainerEnumName {
     fn default() -> Self {
-        Self::Anvilinputcontainer
+        Self::AnvilInputContainer
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -13853,10 +14992,10 @@ impl crate::bedrock::codec::BedrockCodec for FullContainerName {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsFurnaceLeftTabIndex {
     None,
-    Recipefood,
-    Recipeitems,
-    Recipeblocks,
-    Recipesearch,
+    RecipeFood,
+    RecipeItems,
+    RecipeBlocks,
+    RecipeSearch,
     Inventory,
     Unknown(i32),
 }
@@ -13864,10 +15003,10 @@ impl crate::bedrock::codec::BedrockSized for EnumsFurnaceLeftTabIndex {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsFurnaceLeftTabIndex::None => 0,
-            EnumsFurnaceLeftTabIndex::Recipefood => 1,
-            EnumsFurnaceLeftTabIndex::Recipeitems => 2,
-            EnumsFurnaceLeftTabIndex::Recipeblocks => 3,
-            EnumsFurnaceLeftTabIndex::Recipesearch => 4,
+            EnumsFurnaceLeftTabIndex::RecipeFood => 1,
+            EnumsFurnaceLeftTabIndex::RecipeItems => 2,
+            EnumsFurnaceLeftTabIndex::RecipeBlocks => 3,
+            EnumsFurnaceLeftTabIndex::RecipeSearch => 4,
             EnumsFurnaceLeftTabIndex::Inventory => 5,
             EnumsFurnaceLeftTabIndex::Unknown(v) => *v,
         };
@@ -13881,10 +15020,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsFurnaceLeftTabIndex {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsFurnaceLeftTabIndex::None => 0,
-            EnumsFurnaceLeftTabIndex::Recipefood => 1,
-            EnumsFurnaceLeftTabIndex::Recipeitems => 2,
-            EnumsFurnaceLeftTabIndex::Recipeblocks => 3,
-            EnumsFurnaceLeftTabIndex::Recipesearch => 4,
+            EnumsFurnaceLeftTabIndex::RecipeFood => 1,
+            EnumsFurnaceLeftTabIndex::RecipeItems => 2,
+            EnumsFurnaceLeftTabIndex::RecipeBlocks => 3,
+            EnumsFurnaceLeftTabIndex::RecipeSearch => 4,
             EnumsFurnaceLeftTabIndex::Inventory => 5,
             EnumsFurnaceLeftTabIndex::Unknown(v) => *v,
         };
@@ -13901,10 +15040,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsFurnaceLeftTabIndex {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsFurnaceLeftTabIndex::None),
-            1 => Ok(EnumsFurnaceLeftTabIndex::Recipefood),
-            2 => Ok(EnumsFurnaceLeftTabIndex::Recipeitems),
-            3 => Ok(EnumsFurnaceLeftTabIndex::Recipeblocks),
-            4 => Ok(EnumsFurnaceLeftTabIndex::Recipesearch),
+            1 => Ok(EnumsFurnaceLeftTabIndex::RecipeFood),
+            2 => Ok(EnumsFurnaceLeftTabIndex::RecipeItems),
+            3 => Ok(EnumsFurnaceLeftTabIndex::RecipeBlocks),
+            4 => Ok(EnumsFurnaceLeftTabIndex::RecipeSearch),
             5 => Ok(EnumsFurnaceLeftTabIndex::Inventory),
             other => Ok(EnumsFurnaceLeftTabIndex::Unknown(other)),
         }
@@ -13918,7 +15057,7 @@ impl Default for EnumsFurnaceLeftTabIndex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsFurnaceLayout {
     None,
-    Inventoryonly,
+    InventoryOnly,
     Default,
     Unknown(i32),
 }
@@ -13926,7 +15065,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsFurnaceLayout {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsFurnaceLayout::None => 0,
-            EnumsFurnaceLayout::Inventoryonly => 1,
+            EnumsFurnaceLayout::InventoryOnly => 1,
             EnumsFurnaceLayout::Default => 2,
             EnumsFurnaceLayout::Unknown(v) => *v,
         };
@@ -13940,7 +15079,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsFurnaceLayout {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsFurnaceLayout::None => 0,
-            EnumsFurnaceLayout::Inventoryonly => 1,
+            EnumsFurnaceLayout::InventoryOnly => 1,
             EnumsFurnaceLayout::Default => 2,
             EnumsFurnaceLayout::Unknown(v) => *v,
         };
@@ -13957,7 +15096,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsFurnaceLayout {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsFurnaceLayout::None),
-            1 => Ok(EnumsFurnaceLayout::Inventoryonly),
+            1 => Ok(EnumsFurnaceLayout::InventoryOnly),
             2 => Ok(EnumsFurnaceLayout::Default),
             other => Ok(EnumsFurnaceLayout::Unknown(other)),
         }
@@ -14237,80 +15376,23 @@ impl crate::bedrock::codec::BedrockCodec for GameRulesChangedPacketData {
         Ok(Self { rules_list })
     }
 }
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct IntOverridejson {
-    pub type_: crate::bedrock::codec::BedrockString,
-    pub value: i32,
-}
-impl crate::bedrock::codec::BedrockSized for IntOverridejson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.type_).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += 4usize;
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for IntOverridejson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 5usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.type_).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        crate::bedrock::codec::I32LE(self.value).encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let type_ = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let value =
-            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        Ok(Self { type_, value })
-    }
-}
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsInventorySourceType {
-    Containerinventory,
-    Globalinventory,
-    Worldinteraction,
-    Creativeinventory,
-    Nonimplementedfeaturetodo,
+    ContainerInventory,
+    GlobalInventory,
+    WorldInteraction,
+    CreativeInventory,
+    NonImplementedFeatureTodo,
     Unknown(u32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsInventorySourceType {
     fn encoded_size(&self) -> usize {
         let _val: u32 = match self {
-            EnumsInventorySourceType::Containerinventory => 0,
-            EnumsInventorySourceType::Globalinventory => 1,
-            EnumsInventorySourceType::Worldinteraction => 2,
-            EnumsInventorySourceType::Creativeinventory => 3,
-            EnumsInventorySourceType::Nonimplementedfeaturetodo => 99999,
+            EnumsInventorySourceType::ContainerInventory => 0,
+            EnumsInventorySourceType::GlobalInventory => 1,
+            EnumsInventorySourceType::WorldInteraction => 2,
+            EnumsInventorySourceType::CreativeInventory => 3,
+            EnumsInventorySourceType::NonImplementedFeatureTodo => 99999,
             EnumsInventorySourceType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -14322,11 +15404,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventorySourceType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u32 = match self {
-            EnumsInventorySourceType::Containerinventory => 0,
-            EnumsInventorySourceType::Globalinventory => 1,
-            EnumsInventorySourceType::Worldinteraction => 2,
-            EnumsInventorySourceType::Creativeinventory => 3,
-            EnumsInventorySourceType::Nonimplementedfeaturetodo => 99999,
+            EnumsInventorySourceType::ContainerInventory => 0,
+            EnumsInventorySourceType::GlobalInventory => 1,
+            EnumsInventorySourceType::WorldInteraction => 2,
+            EnumsInventorySourceType::CreativeInventory => 3,
+            EnumsInventorySourceType::NonImplementedFeatureTodo => 99999,
             EnumsInventorySourceType::Unknown(v) => *v,
         };
         crate::bedrock::codec::VarUInt(val as u32).encode(buf)
@@ -14341,31 +15423,31 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventorySourceType {
         )?;
         let val = raw.0 as u32;
         match val {
-            0 => Ok(EnumsInventorySourceType::Containerinventory),
-            1 => Ok(EnumsInventorySourceType::Globalinventory),
-            2 => Ok(EnumsInventorySourceType::Worldinteraction),
-            3 => Ok(EnumsInventorySourceType::Creativeinventory),
-            99999 => Ok(EnumsInventorySourceType::Nonimplementedfeaturetodo),
+            0 => Ok(EnumsInventorySourceType::ContainerInventory),
+            1 => Ok(EnumsInventorySourceType::GlobalInventory),
+            2 => Ok(EnumsInventorySourceType::WorldInteraction),
+            3 => Ok(EnumsInventorySourceType::CreativeInventory),
+            99999 => Ok(EnumsInventorySourceType::NonImplementedFeatureTodo),
             other => Ok(EnumsInventorySourceType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsInventorySourceType {
     fn default() -> Self {
-        Self::Containerinventory
+        Self::ContainerInventory
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsInventorySourceInventorySourceFlags {
-    Noflag,
-    Worldinteractionrandom,
+    NoFlag,
+    WorldInteractionRandom,
     Unknown(u32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsInventorySourceInventorySourceFlags {
     fn encoded_size(&self) -> usize {
         let _val: u32 = match self {
-            EnumsInventorySourceInventorySourceFlags::Noflag => 0,
-            EnumsInventorySourceInventorySourceFlags::Worldinteractionrandom => 1,
+            EnumsInventorySourceInventorySourceFlags::NoFlag => 0,
+            EnumsInventorySourceInventorySourceFlags::WorldInteractionRandom => 1,
             EnumsInventorySourceInventorySourceFlags::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -14377,8 +15459,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventorySourceInventorySource
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u32 = match self {
-            EnumsInventorySourceInventorySourceFlags::Noflag => 0,
-            EnumsInventorySourceInventorySourceFlags::Worldinteractionrandom => 1,
+            EnumsInventorySourceInventorySourceFlags::NoFlag => 0,
+            EnumsInventorySourceInventorySourceFlags::WorldInteractionRandom => 1,
             EnumsInventorySourceInventorySourceFlags::Unknown(v) => *v,
         };
         crate::bedrock::codec::VarUInt(val as u32).encode(buf)
@@ -14393,15 +15475,15 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventorySourceInventorySource
         )?;
         let val = raw.0 as u32;
         match val {
-            0 => Ok(EnumsInventorySourceInventorySourceFlags::Noflag),
-            1 => Ok(EnumsInventorySourceInventorySourceFlags::Worldinteractionrandom),
+            0 => Ok(EnumsInventorySourceInventorySourceFlags::NoFlag),
+            1 => Ok(EnumsInventorySourceInventorySourceFlags::WorldInteractionRandom),
             other => Ok(EnumsInventorySourceInventorySourceFlags::Unknown(other)),
         }
     }
 }
 impl Default for EnumsInventorySourceInventorySourceFlags {
     fn default() -> Self {
-        Self::Noflag
+        Self::NoFlag
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -14762,11 +15844,11 @@ impl crate::bedrock::codec::BedrockCodec for InventoryMismatchData {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsInventoryLeftTabIndex {
     None,
-    Recipeconstruction,
-    Recipeequipment,
-    Recipeitems,
-    Recipenature,
-    Recipesearch,
+    RecipeConstruction,
+    RecipeEquipment,
+    RecipeItems,
+    RecipeNature,
+    RecipeSearch,
     Survival,
     Unknown(i32),
 }
@@ -14774,11 +15856,11 @@ impl crate::bedrock::codec::BedrockSized for EnumsInventoryLeftTabIndex {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsInventoryLeftTabIndex::None => 0,
-            EnumsInventoryLeftTabIndex::Recipeconstruction => 1,
-            EnumsInventoryLeftTabIndex::Recipeequipment => 2,
-            EnumsInventoryLeftTabIndex::Recipeitems => 3,
-            EnumsInventoryLeftTabIndex::Recipenature => 4,
-            EnumsInventoryLeftTabIndex::Recipesearch => 5,
+            EnumsInventoryLeftTabIndex::RecipeConstruction => 1,
+            EnumsInventoryLeftTabIndex::RecipeEquipment => 2,
+            EnumsInventoryLeftTabIndex::RecipeItems => 3,
+            EnumsInventoryLeftTabIndex::RecipeNature => 4,
+            EnumsInventoryLeftTabIndex::RecipeSearch => 5,
             EnumsInventoryLeftTabIndex::Survival => 6,
             EnumsInventoryLeftTabIndex::Unknown(v) => *v,
         };
@@ -14792,11 +15874,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventoryLeftTabIndex {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsInventoryLeftTabIndex::None => 0,
-            EnumsInventoryLeftTabIndex::Recipeconstruction => 1,
-            EnumsInventoryLeftTabIndex::Recipeequipment => 2,
-            EnumsInventoryLeftTabIndex::Recipeitems => 3,
-            EnumsInventoryLeftTabIndex::Recipenature => 4,
-            EnumsInventoryLeftTabIndex::Recipesearch => 5,
+            EnumsInventoryLeftTabIndex::RecipeConstruction => 1,
+            EnumsInventoryLeftTabIndex::RecipeEquipment => 2,
+            EnumsInventoryLeftTabIndex::RecipeItems => 3,
+            EnumsInventoryLeftTabIndex::RecipeNature => 4,
+            EnumsInventoryLeftTabIndex::RecipeSearch => 5,
             EnumsInventoryLeftTabIndex::Survival => 6,
             EnumsInventoryLeftTabIndex::Unknown(v) => *v,
         };
@@ -14813,11 +15895,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventoryLeftTabIndex {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsInventoryLeftTabIndex::None),
-            1 => Ok(EnumsInventoryLeftTabIndex::Recipeconstruction),
-            2 => Ok(EnumsInventoryLeftTabIndex::Recipeequipment),
-            3 => Ok(EnumsInventoryLeftTabIndex::Recipeitems),
-            4 => Ok(EnumsInventoryLeftTabIndex::Recipenature),
-            5 => Ok(EnumsInventoryLeftTabIndex::Recipesearch),
+            1 => Ok(EnumsInventoryLeftTabIndex::RecipeConstruction),
+            2 => Ok(EnumsInventoryLeftTabIndex::RecipeEquipment),
+            3 => Ok(EnumsInventoryLeftTabIndex::RecipeItems),
+            4 => Ok(EnumsInventoryLeftTabIndex::RecipeNature),
+            5 => Ok(EnumsInventoryLeftTabIndex::RecipeSearch),
             6 => Ok(EnumsInventoryLeftTabIndex::Survival),
             other => Ok(EnumsInventoryLeftTabIndex::Unknown(other)),
         }
@@ -14831,7 +15913,7 @@ impl Default for EnumsInventoryLeftTabIndex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsInventoryRightTabIndex {
     None,
-    Fullscreen,
+    FullScreen,
     Crafting,
     Armor,
     Unknown(i32),
@@ -14840,7 +15922,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsInventoryRightTabIndex {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsInventoryRightTabIndex::None => 0,
-            EnumsInventoryRightTabIndex::Fullscreen => 1,
+            EnumsInventoryRightTabIndex::FullScreen => 1,
             EnumsInventoryRightTabIndex::Crafting => 2,
             EnumsInventoryRightTabIndex::Armor => 3,
             EnumsInventoryRightTabIndex::Unknown(v) => *v,
@@ -14855,7 +15937,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventoryRightTabIndex {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsInventoryRightTabIndex::None => 0,
-            EnumsInventoryRightTabIndex::Fullscreen => 1,
+            EnumsInventoryRightTabIndex::FullScreen => 1,
             EnumsInventoryRightTabIndex::Crafting => 2,
             EnumsInventoryRightTabIndex::Armor => 3,
             EnumsInventoryRightTabIndex::Unknown(v) => *v,
@@ -14873,7 +15955,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventoryRightTabIndex {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsInventoryRightTabIndex::None),
-            1 => Ok(EnumsInventoryRightTabIndex::Fullscreen),
+            1 => Ok(EnumsInventoryRightTabIndex::FullScreen),
             2 => Ok(EnumsInventoryRightTabIndex::Crafting),
             3 => Ok(EnumsInventoryRightTabIndex::Armor),
             other => Ok(EnumsInventoryRightTabIndex::Unknown(other)),
@@ -14888,18 +15970,18 @@ impl Default for EnumsInventoryRightTabIndex {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsInventoryLayout {
     None,
-    Inventoryonly,
+    InventoryOnly,
     Default,
-    Recipebookonly,
+    RecipeBookOnly,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsInventoryLayout {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsInventoryLayout::None => 0,
-            EnumsInventoryLayout::Inventoryonly => 1,
+            EnumsInventoryLayout::InventoryOnly => 1,
             EnumsInventoryLayout::Default => 2,
-            EnumsInventoryLayout::Recipebookonly => 3,
+            EnumsInventoryLayout::RecipeBookOnly => 3,
             EnumsInventoryLayout::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -14912,9 +15994,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventoryLayout {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsInventoryLayout::None => 0,
-            EnumsInventoryLayout::Inventoryonly => 1,
+            EnumsInventoryLayout::InventoryOnly => 1,
             EnumsInventoryLayout::Default => 2,
-            EnumsInventoryLayout::Recipebookonly => 3,
+            EnumsInventoryLayout::RecipeBookOnly => 3,
             EnumsInventoryLayout::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -14930,9 +16012,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInventoryLayout {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsInventoryLayout::None),
-            1 => Ok(EnumsInventoryLayout::Inventoryonly),
+            1 => Ok(EnumsInventoryLayout::InventoryOnly),
             2 => Ok(EnumsInventoryLayout::Default),
-            3 => Ok(EnumsInventoryLayout::Recipebookonly),
+            3 => Ok(EnumsInventoryLayout::RecipeBookOnly),
             other => Ok(EnumsInventoryLayout::Unknown(other)),
         }
     }
@@ -14997,11 +16079,10 @@ impl crate::bedrock::codec::BedrockCodec for InventoryOptions {
         })
     }
 }
-pub type HashedStringjson = crate::bedrock::codec::BedrockString;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsItemVersion {
     Legacy,
-    Datadriven,
+    DataDriven,
     None,
     Unknown(i32),
 }
@@ -15009,7 +16090,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsItemVersion {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsItemVersion::Legacy => 0,
-            EnumsItemVersion::Datadriven => 1,
+            EnumsItemVersion::DataDriven => 1,
             EnumsItemVersion::None => 2,
             EnumsItemVersion::Unknown(v) => *v,
         };
@@ -15023,7 +16104,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemVersion {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsItemVersion::Legacy => 0,
-            EnumsItemVersion::Datadriven => 1,
+            EnumsItemVersion::DataDriven => 1,
             EnumsItemVersion::None => 2,
             EnumsItemVersion::Unknown(v) => *v,
         };
@@ -15040,7 +16121,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemVersion {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsItemVersion::Legacy),
-            1 => Ok(EnumsItemVersion::Datadriven),
+            1 => Ok(EnumsItemVersion::DataDriven),
             2 => Ok(EnumsItemVersion::None),
             other => Ok(EnumsItemVersion::Unknown(other)),
         }
@@ -15053,7 +16134,7 @@ impl Default for EnumsItemVersion {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemData {
-    pub item_name: HashedStringjson,
+    pub item_name: crate::bedrock::codec::BedrockString,
     pub item_id: i16,
     pub is_component_based: bool,
     pub item_version: EnumsItemVersion,
@@ -15097,21 +16178,19 @@ impl crate::bedrock::codec::BedrockCodec for ItemData {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let item_name = {
-            let res: HashedStringjson = {
-                let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0) as usize;
-                if buf.remaining() < len {
-                    return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                        declared: len,
-                        available: buf.remaining(),
-                    });
-                }
-                crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-            };
-            res
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         let item_id =
             <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
@@ -15368,6 +16447,50 @@ impl Default for EnumsItemReleaseInventoryTransactionActionType {
         Self::Release
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsHandSlot {
+    Mainhand,
+    Offhand,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsHandSlot {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsHandSlot::Mainhand => 0,
+            EnumsHandSlot::Offhand => 1,
+            EnumsHandSlot::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsHandSlot {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsHandSlot::Mainhand => 0,
+            EnumsHandSlot::Offhand => 1,
+            EnumsHandSlot::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsHandSlot::Mainhand),
+            1 => Ok(EnumsHandSlot::Offhand),
+            other => Ok(EnumsHandSlot::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsHandSlot {
+    fn default() -> Self {
+        Self::Mainhand
+    }
+}
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemReleaseInventoryTransaction {
     pub actions: InventoryTransaction,
@@ -15375,6 +16498,7 @@ pub struct ItemReleaseInventoryTransaction {
     pub slot: i32,
     pub item: CerealizerNetworkItemStackDescriptorSerializedData,
     pub from_position: Vec3,
+    pub hand: EnumsHandSlot,
 }
 impl crate::bedrock::codec::BedrockSized for ItemReleaseInventoryTransaction {
     fn encoded_size(&self) -> usize {
@@ -15386,12 +16510,13 @@ impl crate::bedrock::codec::BedrockSized for ItemReleaseInventoryTransaction {
         );
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.item);
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.from_position);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.hand);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for ItemReleaseInventoryTransaction {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 23usize;
+    const MIN_ENCODED_SIZE: usize = 24usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.actions.encode(buf)?;
@@ -15399,6 +16524,7 @@ impl crate::bedrock::codec::BedrockCodec for ItemReleaseInventoryTransaction {
         crate::bedrock::codec::ZigZag32(self.slot).encode(buf)?;
         self.item.encode(buf)?;
         self.from_position.encode(buf)?;
+        self.hand.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -15424,12 +16550,14 @@ impl crate::bedrock::codec::BedrockCodec for ItemReleaseInventoryTransaction {
             (),
         )?;
         let from_position = <Vec3 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let hand = <EnumsHandSlot as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             actions,
             action_type,
             slot,
             item,
             from_position,
+            hand,
         })
     }
 }
@@ -15442,19 +16570,20 @@ pub enum EnumsItemStackRequestActionType {
     Destroy,
     Consume,
     Create,
-    Placeinitemcontainer,
-    Takefromitemcontainer,
-    Screenlabtablecombine,
-    Screenbeaconpayment,
-    Screenhudmineblock,
-    Craftrecipe,
-    Craftrecipeauto,
-    Craftcreative,
-    Craftrecipeoptional,
-    Craftrepairanddisenchant,
-    Craftloom,
-    Craftnonimplemented,
-    Craftresults,
+    PlaceInItemContainer,
+    TakeFromItemContainer,
+    ScreenLabTableCombine,
+    ScreenBeaconPayment,
+    ScreenHudMineBlock,
+    CraftRecipe,
+    CraftRecipeAuto,
+    CraftCreative,
+    CraftRecipeOptional,
+    CraftRepairAndDisenchant,
+    CraftLoom,
+    CraftDiscPress,
+    CraftNonImplemented,
+    CraftResults,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsItemStackRequestActionType {
@@ -15467,19 +16596,20 @@ impl crate::bedrock::codec::BedrockSized for EnumsItemStackRequestActionType {
             EnumsItemStackRequestActionType::Destroy => 4,
             EnumsItemStackRequestActionType::Consume => 5,
             EnumsItemStackRequestActionType::Create => 6,
-            EnumsItemStackRequestActionType::Placeinitemcontainer => 7,
-            EnumsItemStackRequestActionType::Takefromitemcontainer => 8,
-            EnumsItemStackRequestActionType::Screenlabtablecombine => 9,
-            EnumsItemStackRequestActionType::Screenbeaconpayment => 10,
-            EnumsItemStackRequestActionType::Screenhudmineblock => 11,
-            EnumsItemStackRequestActionType::Craftrecipe => 12,
-            EnumsItemStackRequestActionType::Craftrecipeauto => 13,
-            EnumsItemStackRequestActionType::Craftcreative => 14,
-            EnumsItemStackRequestActionType::Craftrecipeoptional => 15,
-            EnumsItemStackRequestActionType::Craftrepairanddisenchant => 16,
-            EnumsItemStackRequestActionType::Craftloom => 17,
-            EnumsItemStackRequestActionType::Craftnonimplemented => 18,
-            EnumsItemStackRequestActionType::Craftresults => 19,
+            EnumsItemStackRequestActionType::PlaceInItemContainer => 7,
+            EnumsItemStackRequestActionType::TakeFromItemContainer => 8,
+            EnumsItemStackRequestActionType::ScreenLabTableCombine => 9,
+            EnumsItemStackRequestActionType::ScreenBeaconPayment => 10,
+            EnumsItemStackRequestActionType::ScreenHudMineBlock => 11,
+            EnumsItemStackRequestActionType::CraftRecipe => 12,
+            EnumsItemStackRequestActionType::CraftRecipeAuto => 13,
+            EnumsItemStackRequestActionType::CraftCreative => 14,
+            EnumsItemStackRequestActionType::CraftRecipeOptional => 15,
+            EnumsItemStackRequestActionType::CraftRepairAndDisenchant => 16,
+            EnumsItemStackRequestActionType::CraftLoom => 17,
+            EnumsItemStackRequestActionType::CraftDiscPress => 18,
+            EnumsItemStackRequestActionType::CraftNonImplemented => 19,
+            EnumsItemStackRequestActionType::CraftResults => 20,
             EnumsItemStackRequestActionType::Unknown(v) => *v,
         };
         1usize
@@ -15496,19 +16626,20 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemStackRequestActionType {
             EnumsItemStackRequestActionType::Destroy => 4,
             EnumsItemStackRequestActionType::Consume => 5,
             EnumsItemStackRequestActionType::Create => 6,
-            EnumsItemStackRequestActionType::Placeinitemcontainer => 7,
-            EnumsItemStackRequestActionType::Takefromitemcontainer => 8,
-            EnumsItemStackRequestActionType::Screenlabtablecombine => 9,
-            EnumsItemStackRequestActionType::Screenbeaconpayment => 10,
-            EnumsItemStackRequestActionType::Screenhudmineblock => 11,
-            EnumsItemStackRequestActionType::Craftrecipe => 12,
-            EnumsItemStackRequestActionType::Craftrecipeauto => 13,
-            EnumsItemStackRequestActionType::Craftcreative => 14,
-            EnumsItemStackRequestActionType::Craftrecipeoptional => 15,
-            EnumsItemStackRequestActionType::Craftrepairanddisenchant => 16,
-            EnumsItemStackRequestActionType::Craftloom => 17,
-            EnumsItemStackRequestActionType::Craftnonimplemented => 18,
-            EnumsItemStackRequestActionType::Craftresults => 19,
+            EnumsItemStackRequestActionType::PlaceInItemContainer => 7,
+            EnumsItemStackRequestActionType::TakeFromItemContainer => 8,
+            EnumsItemStackRequestActionType::ScreenLabTableCombine => 9,
+            EnumsItemStackRequestActionType::ScreenBeaconPayment => 10,
+            EnumsItemStackRequestActionType::ScreenHudMineBlock => 11,
+            EnumsItemStackRequestActionType::CraftRecipe => 12,
+            EnumsItemStackRequestActionType::CraftRecipeAuto => 13,
+            EnumsItemStackRequestActionType::CraftCreative => 14,
+            EnumsItemStackRequestActionType::CraftRecipeOptional => 15,
+            EnumsItemStackRequestActionType::CraftRepairAndDisenchant => 16,
+            EnumsItemStackRequestActionType::CraftLoom => 17,
+            EnumsItemStackRequestActionType::CraftDiscPress => 18,
+            EnumsItemStackRequestActionType::CraftNonImplemented => 19,
+            EnumsItemStackRequestActionType::CraftResults => 20,
             EnumsItemStackRequestActionType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -15526,19 +16657,20 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemStackRequestActionType {
             4 => Ok(EnumsItemStackRequestActionType::Destroy),
             5 => Ok(EnumsItemStackRequestActionType::Consume),
             6 => Ok(EnumsItemStackRequestActionType::Create),
-            7 => Ok(EnumsItemStackRequestActionType::Placeinitemcontainer),
-            8 => Ok(EnumsItemStackRequestActionType::Takefromitemcontainer),
-            9 => Ok(EnumsItemStackRequestActionType::Screenlabtablecombine),
-            10 => Ok(EnumsItemStackRequestActionType::Screenbeaconpayment),
-            11 => Ok(EnumsItemStackRequestActionType::Screenhudmineblock),
-            12 => Ok(EnumsItemStackRequestActionType::Craftrecipe),
-            13 => Ok(EnumsItemStackRequestActionType::Craftrecipeauto),
-            14 => Ok(EnumsItemStackRequestActionType::Craftcreative),
-            15 => Ok(EnumsItemStackRequestActionType::Craftrecipeoptional),
-            16 => Ok(EnumsItemStackRequestActionType::Craftrepairanddisenchant),
-            17 => Ok(EnumsItemStackRequestActionType::Craftloom),
-            18 => Ok(EnumsItemStackRequestActionType::Craftnonimplemented),
-            19 => Ok(EnumsItemStackRequestActionType::Craftresults),
+            7 => Ok(EnumsItemStackRequestActionType::PlaceInItemContainer),
+            8 => Ok(EnumsItemStackRequestActionType::TakeFromItemContainer),
+            9 => Ok(EnumsItemStackRequestActionType::ScreenLabTableCombine),
+            10 => Ok(EnumsItemStackRequestActionType::ScreenBeaconPayment),
+            11 => Ok(EnumsItemStackRequestActionType::ScreenHudMineBlock),
+            12 => Ok(EnumsItemStackRequestActionType::CraftRecipe),
+            13 => Ok(EnumsItemStackRequestActionType::CraftRecipeAuto),
+            14 => Ok(EnumsItemStackRequestActionType::CraftCreative),
+            15 => Ok(EnumsItemStackRequestActionType::CraftRecipeOptional),
+            16 => Ok(EnumsItemStackRequestActionType::CraftRepairAndDisenchant),
+            17 => Ok(EnumsItemStackRequestActionType::CraftLoom),
+            18 => Ok(EnumsItemStackRequestActionType::CraftDiscPress),
+            19 => Ok(EnumsItemStackRequestActionType::CraftNonImplemented),
+            20 => Ok(EnumsItemStackRequestActionType::CraftResults),
             other => Ok(EnumsItemStackRequestActionType::Unknown(other)),
         }
     }
@@ -15753,6 +16885,73 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealCraftCreative
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct ItemStackRequestCerealCraftDiscPressActionData {
+    pub actiontype: EnumsItemStackRequestActionType,
+    pub track_sound_event_id: crate::bedrock::codec::BedrockString,
+    pub num_crafts: u8,
+}
+impl crate::bedrock::codec::BedrockSized for ItemStackRequestCerealCraftDiscPressActionData {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.actiontype);
+        size += {
+            let _len = (&self.track_sound_event_id).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += 1usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealCraftDiscPressActionData {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.actiontype.encode(buf)?;
+        let bytes = (&self.track_sound_event_id).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        self.num_crafts.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let actiontype =
+            <EnumsItemStackRequestActionType as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        let track_sound_event_id = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let num_crafts = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            actiontype,
+            track_sound_event_id,
+            num_crafts,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ItemStackRequestCerealCraftLoomActionData {
     pub actiontype: EnumsItemStackRequestActionType,
     pub pattern_name_id: crate::bedrock::codec::BedrockString,
@@ -15904,18 +17103,18 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealCraftRecipeAc
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsItemStackRequestCerealItemDescriptorType {
     Empty,
-    Itemname,
+    ItemName,
     Molang,
-    Itemtag,
+    ItemTag,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsItemStackRequestCerealItemDescriptorType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsItemStackRequestCerealItemDescriptorType::Empty => 0,
-            EnumsItemStackRequestCerealItemDescriptorType::Itemname => 1,
+            EnumsItemStackRequestCerealItemDescriptorType::ItemName => 1,
             EnumsItemStackRequestCerealItemDescriptorType::Molang => 2,
-            EnumsItemStackRequestCerealItemDescriptorType::Itemtag => 3,
+            EnumsItemStackRequestCerealItemDescriptorType::ItemTag => 3,
             EnumsItemStackRequestCerealItemDescriptorType::Unknown(v) => *v,
         };
         1usize
@@ -15926,9 +17125,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemStackRequestCerealItemDesc
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsItemStackRequestCerealItemDescriptorType::Empty => 0,
-            EnumsItemStackRequestCerealItemDescriptorType::Itemname => 1,
+            EnumsItemStackRequestCerealItemDescriptorType::ItemName => 1,
             EnumsItemStackRequestCerealItemDescriptorType::Molang => 2,
-            EnumsItemStackRequestCerealItemDescriptorType::Itemtag => 3,
+            EnumsItemStackRequestCerealItemDescriptorType::ItemTag => 3,
             EnumsItemStackRequestCerealItemDescriptorType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -15941,9 +17140,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemStackRequestCerealItemDesc
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsItemStackRequestCerealItemDescriptorType::Empty),
-            1 => Ok(EnumsItemStackRequestCerealItemDescriptorType::Itemname),
+            1 => Ok(EnumsItemStackRequestCerealItemDescriptorType::ItemName),
             2 => Ok(EnumsItemStackRequestCerealItemDescriptorType::Molang),
-            3 => Ok(EnumsItemStackRequestCerealItemDescriptorType::Itemtag),
+            3 => Ok(EnumsItemStackRequestCerealItemDescriptorType::ItemTag),
             other => Ok(EnumsItemStackRequestCerealItemDescriptorType::Unknown(
                 other,
             )),
@@ -16063,42 +17262,42 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealItemNameDescr
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsMolangVersion {
     Invalid,
-    Beforeversioning,
+    BeforeVersioning,
     Initial,
-    Fixeditemremainingusedurationquery,
-    Expressionerrormessages,
-    Unexpectedoperatorerrors,
-    Conditionaloperatorassociativity,
-    Comparisonandlogicaloperatorprecedence,
-    Dividebynegativevalue,
-    Fixedcapeflapamountquery,
-    Queryblockpropertyrenamedtostate,
-    Deprecateoldblockquerynames,
-    Deprecatedsnifferandcamelqueries,
-    Leafsupportinginfirstsolidblockbelow,
+    FixedItemRemainingUseDurationQuery,
+    ExpressionErrorMessages,
+    UnexpectedOperatorErrors,
+    ConditionalOperatorAssociativity,
+    ComparisonAndLogicalOperatorPrecedence,
+    DivideByNegativeValue,
+    FixedCapeFlapAmountQuery,
+    QueryBlockPropertyRenamedToState,
+    DeprecateOldBlockQueryNames,
+    DeprecatedSnifferAndCamelQueries,
+    LeafSupportingInFirstSolidBlockBelow,
     Latest,
-    Numvalidversions,
+    NumValidVersions,
     Unknown(i16),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsMolangVersion {
     fn encoded_size(&self) -> usize {
         let _val: i16 = match self {
             EnumsMolangVersion::Invalid => -1,
-            EnumsMolangVersion::Beforeversioning => 0,
+            EnumsMolangVersion::BeforeVersioning => 0,
             EnumsMolangVersion::Initial => 1,
-            EnumsMolangVersion::Fixeditemremainingusedurationquery => 2,
-            EnumsMolangVersion::Expressionerrormessages => 3,
-            EnumsMolangVersion::Unexpectedoperatorerrors => 4,
-            EnumsMolangVersion::Conditionaloperatorassociativity => 5,
-            EnumsMolangVersion::Comparisonandlogicaloperatorprecedence => 6,
-            EnumsMolangVersion::Dividebynegativevalue => 7,
-            EnumsMolangVersion::Fixedcapeflapamountquery => 8,
-            EnumsMolangVersion::Queryblockpropertyrenamedtostate => 9,
-            EnumsMolangVersion::Deprecateoldblockquerynames => 10,
-            EnumsMolangVersion::Deprecatedsnifferandcamelqueries => 11,
-            EnumsMolangVersion::Leafsupportinginfirstsolidblockbelow => 12,
+            EnumsMolangVersion::FixedItemRemainingUseDurationQuery => 2,
+            EnumsMolangVersion::ExpressionErrorMessages => 3,
+            EnumsMolangVersion::UnexpectedOperatorErrors => 4,
+            EnumsMolangVersion::ConditionalOperatorAssociativity => 5,
+            EnumsMolangVersion::ComparisonAndLogicalOperatorPrecedence => 6,
+            EnumsMolangVersion::DivideByNegativeValue => 7,
+            EnumsMolangVersion::FixedCapeFlapAmountQuery => 8,
+            EnumsMolangVersion::QueryBlockPropertyRenamedToState => 9,
+            EnumsMolangVersion::DeprecateOldBlockQueryNames => 10,
+            EnumsMolangVersion::DeprecatedSnifferAndCamelQueries => 11,
+            EnumsMolangVersion::LeafSupportingInFirstSolidBlockBelow => 12,
             EnumsMolangVersion::Latest => 13,
-            EnumsMolangVersion::Numvalidversions => 14,
+            EnumsMolangVersion::NumValidVersions => 14,
             EnumsMolangVersion::Unknown(v) => *v,
         };
         2usize
@@ -16109,21 +17308,21 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMolangVersion {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i16 = match self {
             EnumsMolangVersion::Invalid => -1,
-            EnumsMolangVersion::Beforeversioning => 0,
+            EnumsMolangVersion::BeforeVersioning => 0,
             EnumsMolangVersion::Initial => 1,
-            EnumsMolangVersion::Fixeditemremainingusedurationquery => 2,
-            EnumsMolangVersion::Expressionerrormessages => 3,
-            EnumsMolangVersion::Unexpectedoperatorerrors => 4,
-            EnumsMolangVersion::Conditionaloperatorassociativity => 5,
-            EnumsMolangVersion::Comparisonandlogicaloperatorprecedence => 6,
-            EnumsMolangVersion::Dividebynegativevalue => 7,
-            EnumsMolangVersion::Fixedcapeflapamountquery => 8,
-            EnumsMolangVersion::Queryblockpropertyrenamedtostate => 9,
-            EnumsMolangVersion::Deprecateoldblockquerynames => 10,
-            EnumsMolangVersion::Deprecatedsnifferandcamelqueries => 11,
-            EnumsMolangVersion::Leafsupportinginfirstsolidblockbelow => 12,
+            EnumsMolangVersion::FixedItemRemainingUseDurationQuery => 2,
+            EnumsMolangVersion::ExpressionErrorMessages => 3,
+            EnumsMolangVersion::UnexpectedOperatorErrors => 4,
+            EnumsMolangVersion::ConditionalOperatorAssociativity => 5,
+            EnumsMolangVersion::ComparisonAndLogicalOperatorPrecedence => 6,
+            EnumsMolangVersion::DivideByNegativeValue => 7,
+            EnumsMolangVersion::FixedCapeFlapAmountQuery => 8,
+            EnumsMolangVersion::QueryBlockPropertyRenamedToState => 9,
+            EnumsMolangVersion::DeprecateOldBlockQueryNames => 10,
+            EnumsMolangVersion::DeprecatedSnifferAndCamelQueries => 11,
+            EnumsMolangVersion::LeafSupportingInFirstSolidBlockBelow => 12,
             EnumsMolangVersion::Latest => 13,
-            EnumsMolangVersion::Numvalidversions => 14,
+            EnumsMolangVersion::NumValidVersions => 14,
             EnumsMolangVersion::Unknown(v) => *v,
         };
         crate::bedrock::codec::I16LE(val as i16).encode(buf)
@@ -16137,21 +17336,21 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMolangVersion {
         let val = raw.0 as i16;
         match val {
             -1 => Ok(EnumsMolangVersion::Invalid),
-            0 => Ok(EnumsMolangVersion::Beforeversioning),
+            0 => Ok(EnumsMolangVersion::BeforeVersioning),
             1 => Ok(EnumsMolangVersion::Initial),
-            2 => Ok(EnumsMolangVersion::Fixeditemremainingusedurationquery),
-            3 => Ok(EnumsMolangVersion::Expressionerrormessages),
-            4 => Ok(EnumsMolangVersion::Unexpectedoperatorerrors),
-            5 => Ok(EnumsMolangVersion::Conditionaloperatorassociativity),
-            6 => Ok(EnumsMolangVersion::Comparisonandlogicaloperatorprecedence),
-            7 => Ok(EnumsMolangVersion::Dividebynegativevalue),
-            8 => Ok(EnumsMolangVersion::Fixedcapeflapamountquery),
-            9 => Ok(EnumsMolangVersion::Queryblockpropertyrenamedtostate),
-            10 => Ok(EnumsMolangVersion::Deprecateoldblockquerynames),
-            11 => Ok(EnumsMolangVersion::Deprecatedsnifferandcamelqueries),
-            12 => Ok(EnumsMolangVersion::Leafsupportinginfirstsolidblockbelow),
+            2 => Ok(EnumsMolangVersion::FixedItemRemainingUseDurationQuery),
+            3 => Ok(EnumsMolangVersion::ExpressionErrorMessages),
+            4 => Ok(EnumsMolangVersion::UnexpectedOperatorErrors),
+            5 => Ok(EnumsMolangVersion::ConditionalOperatorAssociativity),
+            6 => Ok(EnumsMolangVersion::ComparisonAndLogicalOperatorPrecedence),
+            7 => Ok(EnumsMolangVersion::DivideByNegativeValue),
+            8 => Ok(EnumsMolangVersion::FixedCapeFlapAmountQuery),
+            9 => Ok(EnumsMolangVersion::QueryBlockPropertyRenamedToState),
+            10 => Ok(EnumsMolangVersion::DeprecateOldBlockQueryNames),
+            11 => Ok(EnumsMolangVersion::DeprecatedSnifferAndCamelQueries),
+            12 => Ok(EnumsMolangVersion::LeafSupportingInFirstSolidBlockBelow),
             13 => Ok(EnumsMolangVersion::Latest),
-            14 => Ok(EnumsMolangVersion::Numvalidversions),
+            14 => Ok(EnumsMolangVersion::NumValidVersions),
             other => Ok(EnumsMolangVersion::Unknown(other)),
         }
     }
@@ -17457,6 +18656,7 @@ pub enum ItemStackRequestCerealRequestDataActionsItem {
     CraftRecipeOptionalActionData(ItemStackRequestCerealCraftRecipeOptionalActionData),
     CraftRepairAndDisenchantActionData(ItemStackRequestCerealCraftRepairAndDisenchantActionData),
     CraftLoomActionData(ItemStackRequestCerealCraftLoomActionData),
+    CraftDiscPressActionData(ItemStackRequestCerealCraftDiscPressActionData),
     CraftNonImplementedActionData(ItemStackRequestCerealCraftNonImplementedActionData),
     CraftResultsActionData(ItemStackRequestCerealCraftResultsActionData),
 }
@@ -17550,14 +18750,19 @@ impl crate::bedrock::codec::BedrockSized for ItemStackRequestCerealRequestDataAc
                     15 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ItemStackRequestCerealRequestDataActionsItem::CraftNonImplementedActionData(value) => {
+            ItemStackRequestCerealRequestDataActionsItem::CraftDiscPressActionData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     16 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ItemStackRequestCerealRequestDataActionsItem::CraftResultsActionData(value) => {
+            ItemStackRequestCerealRequestDataActionsItem::CraftNonImplementedActionData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     17 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            ItemStackRequestCerealRequestDataActionsItem::CraftResultsActionData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    18 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
         }
@@ -17666,14 +18871,20 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealRequestDataAc
                 value.encode(buf)?;
                 Ok(())
             }
-            ItemStackRequestCerealRequestDataActionsItem::CraftNonImplementedActionData(value) => {
+            ItemStackRequestCerealRequestDataActionsItem::CraftDiscPressActionData(value) => {
                 let control_value = 16 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ItemStackRequestCerealRequestDataActionsItem::CraftResultsActionData(value) => {
+            ItemStackRequestCerealRequestDataActionsItem::CraftNonImplementedActionData(value) => {
                 let control_value = 17 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            ItemStackRequestCerealRequestDataActionsItem::CraftResultsActionData(value) => {
+                let control_value = 18 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
@@ -17854,6 +19065,16 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealRequestDataAc
             }
             16 => {
                 Ok(
+                    ItemStackRequestCerealRequestDataActionsItem::CraftDiscPressActionData(
+                        <ItemStackRequestCerealCraftDiscPressActionData as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            17 => {
+                Ok(
                     ItemStackRequestCerealRequestDataActionsItem::CraftNonImplementedActionData(
                         <ItemStackRequestCerealCraftNonImplementedActionData as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
@@ -17862,7 +19083,7 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealRequestDataAc
                     ),
                 )
             }
-            17 => {
+            18 => {
                 Ok(
                     ItemStackRequestCerealRequestDataActionsItem::CraftResultsActionData(
                         <ItemStackRequestCerealCraftResultsActionData as crate::bedrock::codec::BedrockCodec>::decode(
@@ -17884,44 +19105,44 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestCerealRequestDataAc
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsTextProcessingEventOrigin {
     Unknown,
-    Serverchatpublic,
-    Serverchatwhisper,
-    Signtext,
-    Anviltext,
-    Bookandquilltext,
-    Commandblocktext,
-    Blockactordatatext,
-    Joineventtext,
-    Leaveeventtext,
-    Slashcommandchat,
-    Cartographytext,
-    Kickcommand,
-    Titlecommand,
-    Summoncommand,
-    Serverform,
-    Datadrivenui,
+    ServerChatPublic,
+    ServerChatWhisper,
+    SignText,
+    AnvilText,
+    BookAndQuillText,
+    CommandBlockText,
+    BlockActorDataText,
+    JoinEventText,
+    LeaveEventText,
+    SlashCommandChat,
+    CartographyText,
+    KickCommand,
+    TitleCommand,
+    SummonCommand,
+    ServerForm,
+    DataDrivenUi,
     UnknownValue(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsTextProcessingEventOrigin {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsTextProcessingEventOrigin::Unknown => -1,
-            EnumsTextProcessingEventOrigin::Serverchatpublic => 0,
-            EnumsTextProcessingEventOrigin::Serverchatwhisper => 1,
-            EnumsTextProcessingEventOrigin::Signtext => 2,
-            EnumsTextProcessingEventOrigin::Anviltext => 3,
-            EnumsTextProcessingEventOrigin::Bookandquilltext => 4,
-            EnumsTextProcessingEventOrigin::Commandblocktext => 5,
-            EnumsTextProcessingEventOrigin::Blockactordatatext => 6,
-            EnumsTextProcessingEventOrigin::Joineventtext => 7,
-            EnumsTextProcessingEventOrigin::Leaveeventtext => 8,
-            EnumsTextProcessingEventOrigin::Slashcommandchat => 9,
-            EnumsTextProcessingEventOrigin::Cartographytext => 10,
-            EnumsTextProcessingEventOrigin::Kickcommand => 11,
-            EnumsTextProcessingEventOrigin::Titlecommand => 12,
-            EnumsTextProcessingEventOrigin::Summoncommand => 13,
-            EnumsTextProcessingEventOrigin::Serverform => 14,
-            EnumsTextProcessingEventOrigin::Datadrivenui => 15,
+            EnumsTextProcessingEventOrigin::ServerChatPublic => 0,
+            EnumsTextProcessingEventOrigin::ServerChatWhisper => 1,
+            EnumsTextProcessingEventOrigin::SignText => 2,
+            EnumsTextProcessingEventOrigin::AnvilText => 3,
+            EnumsTextProcessingEventOrigin::BookAndQuillText => 4,
+            EnumsTextProcessingEventOrigin::CommandBlockText => 5,
+            EnumsTextProcessingEventOrigin::BlockActorDataText => 6,
+            EnumsTextProcessingEventOrigin::JoinEventText => 7,
+            EnumsTextProcessingEventOrigin::LeaveEventText => 8,
+            EnumsTextProcessingEventOrigin::SlashCommandChat => 9,
+            EnumsTextProcessingEventOrigin::CartographyText => 10,
+            EnumsTextProcessingEventOrigin::KickCommand => 11,
+            EnumsTextProcessingEventOrigin::TitleCommand => 12,
+            EnumsTextProcessingEventOrigin::SummonCommand => 13,
+            EnumsTextProcessingEventOrigin::ServerForm => 14,
+            EnumsTextProcessingEventOrigin::DataDrivenUi => 15,
             EnumsTextProcessingEventOrigin::UnknownValue(v) => *v,
         };
         4usize
@@ -17932,22 +19153,22 @@ impl crate::bedrock::codec::BedrockCodec for EnumsTextProcessingEventOrigin {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsTextProcessingEventOrigin::Unknown => -1,
-            EnumsTextProcessingEventOrigin::Serverchatpublic => 0,
-            EnumsTextProcessingEventOrigin::Serverchatwhisper => 1,
-            EnumsTextProcessingEventOrigin::Signtext => 2,
-            EnumsTextProcessingEventOrigin::Anviltext => 3,
-            EnumsTextProcessingEventOrigin::Bookandquilltext => 4,
-            EnumsTextProcessingEventOrigin::Commandblocktext => 5,
-            EnumsTextProcessingEventOrigin::Blockactordatatext => 6,
-            EnumsTextProcessingEventOrigin::Joineventtext => 7,
-            EnumsTextProcessingEventOrigin::Leaveeventtext => 8,
-            EnumsTextProcessingEventOrigin::Slashcommandchat => 9,
-            EnumsTextProcessingEventOrigin::Cartographytext => 10,
-            EnumsTextProcessingEventOrigin::Kickcommand => 11,
-            EnumsTextProcessingEventOrigin::Titlecommand => 12,
-            EnumsTextProcessingEventOrigin::Summoncommand => 13,
-            EnumsTextProcessingEventOrigin::Serverform => 14,
-            EnumsTextProcessingEventOrigin::Datadrivenui => 15,
+            EnumsTextProcessingEventOrigin::ServerChatPublic => 0,
+            EnumsTextProcessingEventOrigin::ServerChatWhisper => 1,
+            EnumsTextProcessingEventOrigin::SignText => 2,
+            EnumsTextProcessingEventOrigin::AnvilText => 3,
+            EnumsTextProcessingEventOrigin::BookAndQuillText => 4,
+            EnumsTextProcessingEventOrigin::CommandBlockText => 5,
+            EnumsTextProcessingEventOrigin::BlockActorDataText => 6,
+            EnumsTextProcessingEventOrigin::JoinEventText => 7,
+            EnumsTextProcessingEventOrigin::LeaveEventText => 8,
+            EnumsTextProcessingEventOrigin::SlashCommandChat => 9,
+            EnumsTextProcessingEventOrigin::CartographyText => 10,
+            EnumsTextProcessingEventOrigin::KickCommand => 11,
+            EnumsTextProcessingEventOrigin::TitleCommand => 12,
+            EnumsTextProcessingEventOrigin::SummonCommand => 13,
+            EnumsTextProcessingEventOrigin::ServerForm => 14,
+            EnumsTextProcessingEventOrigin::DataDrivenUi => 15,
             EnumsTextProcessingEventOrigin::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::I32LE(val as i32).encode(buf)
@@ -17961,22 +19182,22 @@ impl crate::bedrock::codec::BedrockCodec for EnumsTextProcessingEventOrigin {
         let val = raw.0 as i32;
         match val {
             -1 => Ok(EnumsTextProcessingEventOrigin::Unknown),
-            0 => Ok(EnumsTextProcessingEventOrigin::Serverchatpublic),
-            1 => Ok(EnumsTextProcessingEventOrigin::Serverchatwhisper),
-            2 => Ok(EnumsTextProcessingEventOrigin::Signtext),
-            3 => Ok(EnumsTextProcessingEventOrigin::Anviltext),
-            4 => Ok(EnumsTextProcessingEventOrigin::Bookandquilltext),
-            5 => Ok(EnumsTextProcessingEventOrigin::Commandblocktext),
-            6 => Ok(EnumsTextProcessingEventOrigin::Blockactordatatext),
-            7 => Ok(EnumsTextProcessingEventOrigin::Joineventtext),
-            8 => Ok(EnumsTextProcessingEventOrigin::Leaveeventtext),
-            9 => Ok(EnumsTextProcessingEventOrigin::Slashcommandchat),
-            10 => Ok(EnumsTextProcessingEventOrigin::Cartographytext),
-            11 => Ok(EnumsTextProcessingEventOrigin::Kickcommand),
-            12 => Ok(EnumsTextProcessingEventOrigin::Titlecommand),
-            13 => Ok(EnumsTextProcessingEventOrigin::Summoncommand),
-            14 => Ok(EnumsTextProcessingEventOrigin::Serverform),
-            15 => Ok(EnumsTextProcessingEventOrigin::Datadrivenui),
+            0 => Ok(EnumsTextProcessingEventOrigin::ServerChatPublic),
+            1 => Ok(EnumsTextProcessingEventOrigin::ServerChatWhisper),
+            2 => Ok(EnumsTextProcessingEventOrigin::SignText),
+            3 => Ok(EnumsTextProcessingEventOrigin::AnvilText),
+            4 => Ok(EnumsTextProcessingEventOrigin::BookAndQuillText),
+            5 => Ok(EnumsTextProcessingEventOrigin::CommandBlockText),
+            6 => Ok(EnumsTextProcessingEventOrigin::BlockActorDataText),
+            7 => Ok(EnumsTextProcessingEventOrigin::JoinEventText),
+            8 => Ok(EnumsTextProcessingEventOrigin::LeaveEventText),
+            9 => Ok(EnumsTextProcessingEventOrigin::SlashCommandChat),
+            10 => Ok(EnumsTextProcessingEventOrigin::CartographyText),
+            11 => Ok(EnumsTextProcessingEventOrigin::KickCommand),
+            12 => Ok(EnumsTextProcessingEventOrigin::TitleCommand),
+            13 => Ok(EnumsTextProcessingEventOrigin::SummonCommand),
+            14 => Ok(EnumsTextProcessingEventOrigin::ServerForm),
+            15 => Ok(EnumsTextProcessingEventOrigin::DataDrivenUi),
             other => Ok(EnumsTextProcessingEventOrigin::UnknownValue(other)),
         }
     }
@@ -18137,6 +19358,7 @@ pub enum ItemStackRequestPacketDataRequestDataActionsItem {
     CraftRecipeOptionalActionData(ItemStackRequestCerealCraftRecipeOptionalActionData),
     CraftRepairAndDisenchantActionData(ItemStackRequestCerealCraftRepairAndDisenchantActionData),
     CraftLoomActionData(ItemStackRequestCerealCraftLoomActionData),
+    CraftDiscPressActionData(ItemStackRequestCerealCraftDiscPressActionData),
     CraftNonImplementedActionData(ItemStackRequestCerealCraftNonImplementedActionData),
     CraftResultsActionData(ItemStackRequestCerealCraftResultsActionData),
 }
@@ -18250,18 +19472,25 @@ impl crate::bedrock::codec::BedrockSized for ItemStackRequestPacketDataRequestDa
                     &crate::bedrock::codec::VarUInt(15 as u32),
                 ) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ItemStackRequestPacketDataRequestDataActionsItem::CraftNonImplementedActionData(
+            ItemStackRequestPacketDataRequestDataActionsItem::CraftDiscPressActionData(
                 value,
             ) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(
                     &crate::bedrock::codec::VarUInt(16 as u32),
                 ) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ItemStackRequestPacketDataRequestDataActionsItem::CraftResultsActionData(
+            ItemStackRequestPacketDataRequestDataActionsItem::CraftNonImplementedActionData(
                 value,
             ) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(
                     &crate::bedrock::codec::VarUInt(17 as u32),
+                ) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            ItemStackRequestPacketDataRequestDataActionsItem::CraftResultsActionData(
+                value,
+            ) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(
+                    &crate::bedrock::codec::VarUInt(18 as u32),
                 ) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
         }
@@ -18392,7 +19621,7 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestPacketDataRequestDa
                 value.encode(buf)?;
                 Ok(())
             }
-            ItemStackRequestPacketDataRequestDataActionsItem::CraftNonImplementedActionData(
+            ItemStackRequestPacketDataRequestDataActionsItem::CraftDiscPressActionData(
                 value,
             ) => {
                 let control_value = 16 as i64;
@@ -18400,10 +19629,18 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestPacketDataRequestDa
                 value.encode(buf)?;
                 Ok(())
             }
-            ItemStackRequestPacketDataRequestDataActionsItem::CraftResultsActionData(
+            ItemStackRequestPacketDataRequestDataActionsItem::CraftNonImplementedActionData(
                 value,
             ) => {
                 let control_value = 17 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            ItemStackRequestPacketDataRequestDataActionsItem::CraftResultsActionData(
+                value,
+            ) => {
+                let control_value = 18 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
@@ -18584,6 +19821,16 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestPacketDataRequestDa
             }
             16 => {
                 Ok(
+                    ItemStackRequestPacketDataRequestDataActionsItem::CraftDiscPressActionData(
+                        <ItemStackRequestCerealCraftDiscPressActionData as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            17 => {
+                Ok(
                     ItemStackRequestPacketDataRequestDataActionsItem::CraftNonImplementedActionData(
                         <ItemStackRequestCerealCraftNonImplementedActionData as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
@@ -18592,7 +19839,7 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackRequestPacketDataRequestDa
                     ),
                 )
             }
-            17 => {
+            18 => {
                 Ok(
                     ItemStackRequestPacketDataRequestDataActionsItem::CraftResultsActionData(
                         <ItemStackRequestCerealCraftResultsActionData as crate::bedrock::codec::BedrockCodec>::decode(
@@ -18943,72 +20190,72 @@ impl crate::bedrock::codec::BedrockCodec for ItemStackResponseContainerInfo {
 pub enum EnumsItemStackNetResult {
     Success,
     Error,
-    Invalidrequestactiontype,
-    Actionrequestnotallowed,
-    Screenhandlerendrequestfailed,
-    Itemrequestactionhandlercommitfailed,
-    Invalidrequestcraftactiontype,
-    Invalidcraftrequest,
-    Invalidcraftrequestscreen,
-    Invalidcraftresult,
-    Invalidcraftresultindex,
-    Invalidcraftresultitem,
-    Invaliditemnetid,
-    Missingcreatedoutputcontainer,
-    Failedtosetcreateditemoutputslot,
-    Requestalreadyinprogress,
-    Failedtoinitsparsecontainer,
-    Resulttransferfailed,
-    Expecteditemslotnotfullyconsumed,
-    Expectedanywhereitemnotfullyconsumed,
-    Itemalreadyconsumedfromslot,
-    Consumedtoomuchfromslot,
-    Mismatchslotexpectedconsumeditem,
-    Mismatchslotexpectedconsumeditemnetidvariant,
-    Failedtomatchexpectedslotconsumeditem,
-    Failedtomatchexpectedallowedanywhereconsumeditem,
-    Consumeditemoutofallowedslotrange,
-    Consumeditemnotallowed,
-    Playernotincreativemode,
-    Invalidexperimentalreciperequest,
-    Failedtocraftcreative,
-    Failedtogetlevelrecipe,
-    Failedtofindrecipebynetid,
-    Mismatchedcraftingsize,
-    Missinginputsparsecontainer,
-    Mismatchedrecipeforinputgriditems,
-    Emptycraftresults,
-    Failedtoenchant,
-    Missinginputitem,
-    Insufficientplayerleveltoenchant,
-    Missingmaterialitem,
-    Missingactor,
-    Unknownprimaryeffect,
-    Primaryeffectoutofrange,
-    Primaryeffectunavailable,
-    Secondaryeffectoutofrange,
-    Secondaryeffectunavailable,
-    Dstcontainerequaltocreatedoutputcontainer,
-    Dstcontainerandslotequaltosrccontainerandslot,
-    Failedtovalidatesrcslot,
-    Failedtovalidatedstslot,
-    Invalidadjustedamount,
-    Invaliditemsettype,
-    Invalidtransferamount,
-    Cannotswapitem,
-    Cannotplaceitem,
-    Unhandleditemsettype,
-    Invalidremovedamount,
-    Invalidregion,
-    Cannotdropitem,
-    Cannotdestroyitem,
-    Invalidsourcecontainer,
-    Itemnotconsumed,
-    Invalidnumcrafts,
-    Invalidcraftresultstacksize,
-    Cannotremoveitem,
-    Cannotconsumeitem,
-    Screenstackerror,
+    InvalidRequestActionType,
+    ActionRequestNotAllowed,
+    ScreenHandlerEndRequestFailed,
+    ItemRequestActionHandlerCommitFailed,
+    InvalidRequestCraftActionType,
+    InvalidCraftRequest,
+    InvalidCraftRequestScreen,
+    InvalidCraftResult,
+    InvalidCraftResultIndex,
+    InvalidCraftResultItem,
+    InvalidItemNetId,
+    MissingCreatedOutputContainer,
+    FailedToSetCreatedItemOutputSlot,
+    RequestAlreadyInProgress,
+    FailedToInitSparseContainer,
+    ResultTransferFailed,
+    ExpectedItemSlotNotFullyConsumed,
+    ExpectedAnywhereItemNotFullyConsumed,
+    ItemAlreadyConsumedFromSlot,
+    ConsumedTooMuchFromSlot,
+    MismatchSlotExpectedConsumedItem,
+    MismatchSlotExpectedConsumedItemNetIdVariant,
+    FailedToMatchExpectedSlotConsumedItem,
+    FailedToMatchExpectedAllowedAnywhereConsumedItem,
+    ConsumedItemOutOfAllowedSlotRange,
+    ConsumedItemNotAllowed,
+    PlayerNotInCreativeMode,
+    InvalidExperimentalRecipeRequest,
+    FailedToCraftCreative,
+    FailedToGetLevelRecipe,
+    FailedToFindRecipeByNetId,
+    MismatchedCraftingSize,
+    MissingInputSparseContainer,
+    MismatchedRecipeForInputGridItems,
+    EmptyCraftResults,
+    FailedToEnchant,
+    MissingInputItem,
+    InsufficientPlayerLevelToEnchant,
+    MissingMaterialItem,
+    MissingActor,
+    UnknownPrimaryEffect,
+    PrimaryEffectOutOfRange,
+    PrimaryEffectUnavailable,
+    SecondaryEffectOutOfRange,
+    SecondaryEffectUnavailable,
+    DstContainerEqualToCreatedOutputContainer,
+    DstContainerAndSlotEqualToSrcContainerAndSlot,
+    FailedToValidateSrcSlot,
+    FailedToValidateDstSlot,
+    InvalidAdjustedAmount,
+    InvalidItemSetType,
+    InvalidTransferAmount,
+    CannotSwapItem,
+    CannotPlaceItem,
+    UnhandledItemSetType,
+    InvalidRemovedAmount,
+    InvalidRegion,
+    CannotDropItem,
+    CannotDestroyItem,
+    InvalidSourceContainer,
+    ItemNotConsumed,
+    InvalidNumCrafts,
+    InvalidCraftResultStackSize,
+    CannotRemoveItem,
+    CannotConsumeItem,
+    ScreenStackError,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsItemStackNetResult {
@@ -19016,72 +20263,72 @@ impl crate::bedrock::codec::BedrockSized for EnumsItemStackNetResult {
         let _val: u8 = match self {
             EnumsItemStackNetResult::Success => 0,
             EnumsItemStackNetResult::Error => 1,
-            EnumsItemStackNetResult::Invalidrequestactiontype => 2,
-            EnumsItemStackNetResult::Actionrequestnotallowed => 3,
-            EnumsItemStackNetResult::Screenhandlerendrequestfailed => 4,
-            EnumsItemStackNetResult::Itemrequestactionhandlercommitfailed => 5,
-            EnumsItemStackNetResult::Invalidrequestcraftactiontype => 6,
-            EnumsItemStackNetResult::Invalidcraftrequest => 7,
-            EnumsItemStackNetResult::Invalidcraftrequestscreen => 8,
-            EnumsItemStackNetResult::Invalidcraftresult => 9,
-            EnumsItemStackNetResult::Invalidcraftresultindex => 10,
-            EnumsItemStackNetResult::Invalidcraftresultitem => 11,
-            EnumsItemStackNetResult::Invaliditemnetid => 12,
-            EnumsItemStackNetResult::Missingcreatedoutputcontainer => 13,
-            EnumsItemStackNetResult::Failedtosetcreateditemoutputslot => 14,
-            EnumsItemStackNetResult::Requestalreadyinprogress => 15,
-            EnumsItemStackNetResult::Failedtoinitsparsecontainer => 16,
-            EnumsItemStackNetResult::Resulttransferfailed => 17,
-            EnumsItemStackNetResult::Expecteditemslotnotfullyconsumed => 18,
-            EnumsItemStackNetResult::Expectedanywhereitemnotfullyconsumed => 19,
-            EnumsItemStackNetResult::Itemalreadyconsumedfromslot => 20,
-            EnumsItemStackNetResult::Consumedtoomuchfromslot => 21,
-            EnumsItemStackNetResult::Mismatchslotexpectedconsumeditem => 22,
-            EnumsItemStackNetResult::Mismatchslotexpectedconsumeditemnetidvariant => 23,
-            EnumsItemStackNetResult::Failedtomatchexpectedslotconsumeditem => 24,
-            EnumsItemStackNetResult::Failedtomatchexpectedallowedanywhereconsumeditem => 25,
-            EnumsItemStackNetResult::Consumeditemoutofallowedslotrange => 26,
-            EnumsItemStackNetResult::Consumeditemnotallowed => 27,
-            EnumsItemStackNetResult::Playernotincreativemode => 28,
-            EnumsItemStackNetResult::Invalidexperimentalreciperequest => 29,
-            EnumsItemStackNetResult::Failedtocraftcreative => 30,
-            EnumsItemStackNetResult::Failedtogetlevelrecipe => 31,
-            EnumsItemStackNetResult::Failedtofindrecipebynetid => 32,
-            EnumsItemStackNetResult::Mismatchedcraftingsize => 33,
-            EnumsItemStackNetResult::Missinginputsparsecontainer => 34,
-            EnumsItemStackNetResult::Mismatchedrecipeforinputgriditems => 35,
-            EnumsItemStackNetResult::Emptycraftresults => 36,
-            EnumsItemStackNetResult::Failedtoenchant => 37,
-            EnumsItemStackNetResult::Missinginputitem => 38,
-            EnumsItemStackNetResult::Insufficientplayerleveltoenchant => 39,
-            EnumsItemStackNetResult::Missingmaterialitem => 40,
-            EnumsItemStackNetResult::Missingactor => 41,
-            EnumsItemStackNetResult::Unknownprimaryeffect => 42,
-            EnumsItemStackNetResult::Primaryeffectoutofrange => 43,
-            EnumsItemStackNetResult::Primaryeffectunavailable => 44,
-            EnumsItemStackNetResult::Secondaryeffectoutofrange => 45,
-            EnumsItemStackNetResult::Secondaryeffectunavailable => 46,
-            EnumsItemStackNetResult::Dstcontainerequaltocreatedoutputcontainer => 47,
-            EnumsItemStackNetResult::Dstcontainerandslotequaltosrccontainerandslot => 48,
-            EnumsItemStackNetResult::Failedtovalidatesrcslot => 49,
-            EnumsItemStackNetResult::Failedtovalidatedstslot => 50,
-            EnumsItemStackNetResult::Invalidadjustedamount => 51,
-            EnumsItemStackNetResult::Invaliditemsettype => 52,
-            EnumsItemStackNetResult::Invalidtransferamount => 53,
-            EnumsItemStackNetResult::Cannotswapitem => 54,
-            EnumsItemStackNetResult::Cannotplaceitem => 55,
-            EnumsItemStackNetResult::Unhandleditemsettype => 56,
-            EnumsItemStackNetResult::Invalidremovedamount => 57,
-            EnumsItemStackNetResult::Invalidregion => 58,
-            EnumsItemStackNetResult::Cannotdropitem => 59,
-            EnumsItemStackNetResult::Cannotdestroyitem => 60,
-            EnumsItemStackNetResult::Invalidsourcecontainer => 61,
-            EnumsItemStackNetResult::Itemnotconsumed => 62,
-            EnumsItemStackNetResult::Invalidnumcrafts => 63,
-            EnumsItemStackNetResult::Invalidcraftresultstacksize => 64,
-            EnumsItemStackNetResult::Cannotremoveitem => 65,
-            EnumsItemStackNetResult::Cannotconsumeitem => 66,
-            EnumsItemStackNetResult::Screenstackerror => 67,
+            EnumsItemStackNetResult::InvalidRequestActionType => 2,
+            EnumsItemStackNetResult::ActionRequestNotAllowed => 3,
+            EnumsItemStackNetResult::ScreenHandlerEndRequestFailed => 4,
+            EnumsItemStackNetResult::ItemRequestActionHandlerCommitFailed => 5,
+            EnumsItemStackNetResult::InvalidRequestCraftActionType => 6,
+            EnumsItemStackNetResult::InvalidCraftRequest => 7,
+            EnumsItemStackNetResult::InvalidCraftRequestScreen => 8,
+            EnumsItemStackNetResult::InvalidCraftResult => 9,
+            EnumsItemStackNetResult::InvalidCraftResultIndex => 10,
+            EnumsItemStackNetResult::InvalidCraftResultItem => 11,
+            EnumsItemStackNetResult::InvalidItemNetId => 12,
+            EnumsItemStackNetResult::MissingCreatedOutputContainer => 13,
+            EnumsItemStackNetResult::FailedToSetCreatedItemOutputSlot => 14,
+            EnumsItemStackNetResult::RequestAlreadyInProgress => 15,
+            EnumsItemStackNetResult::FailedToInitSparseContainer => 16,
+            EnumsItemStackNetResult::ResultTransferFailed => 17,
+            EnumsItemStackNetResult::ExpectedItemSlotNotFullyConsumed => 18,
+            EnumsItemStackNetResult::ExpectedAnywhereItemNotFullyConsumed => 19,
+            EnumsItemStackNetResult::ItemAlreadyConsumedFromSlot => 20,
+            EnumsItemStackNetResult::ConsumedTooMuchFromSlot => 21,
+            EnumsItemStackNetResult::MismatchSlotExpectedConsumedItem => 22,
+            EnumsItemStackNetResult::MismatchSlotExpectedConsumedItemNetIdVariant => 23,
+            EnumsItemStackNetResult::FailedToMatchExpectedSlotConsumedItem => 24,
+            EnumsItemStackNetResult::FailedToMatchExpectedAllowedAnywhereConsumedItem => 25,
+            EnumsItemStackNetResult::ConsumedItemOutOfAllowedSlotRange => 26,
+            EnumsItemStackNetResult::ConsumedItemNotAllowed => 27,
+            EnumsItemStackNetResult::PlayerNotInCreativeMode => 28,
+            EnumsItemStackNetResult::InvalidExperimentalRecipeRequest => 29,
+            EnumsItemStackNetResult::FailedToCraftCreative => 30,
+            EnumsItemStackNetResult::FailedToGetLevelRecipe => 31,
+            EnumsItemStackNetResult::FailedToFindRecipeByNetId => 32,
+            EnumsItemStackNetResult::MismatchedCraftingSize => 33,
+            EnumsItemStackNetResult::MissingInputSparseContainer => 34,
+            EnumsItemStackNetResult::MismatchedRecipeForInputGridItems => 35,
+            EnumsItemStackNetResult::EmptyCraftResults => 36,
+            EnumsItemStackNetResult::FailedToEnchant => 37,
+            EnumsItemStackNetResult::MissingInputItem => 38,
+            EnumsItemStackNetResult::InsufficientPlayerLevelToEnchant => 39,
+            EnumsItemStackNetResult::MissingMaterialItem => 40,
+            EnumsItemStackNetResult::MissingActor => 41,
+            EnumsItemStackNetResult::UnknownPrimaryEffect => 42,
+            EnumsItemStackNetResult::PrimaryEffectOutOfRange => 43,
+            EnumsItemStackNetResult::PrimaryEffectUnavailable => 44,
+            EnumsItemStackNetResult::SecondaryEffectOutOfRange => 45,
+            EnumsItemStackNetResult::SecondaryEffectUnavailable => 46,
+            EnumsItemStackNetResult::DstContainerEqualToCreatedOutputContainer => 47,
+            EnumsItemStackNetResult::DstContainerAndSlotEqualToSrcContainerAndSlot => 48,
+            EnumsItemStackNetResult::FailedToValidateSrcSlot => 49,
+            EnumsItemStackNetResult::FailedToValidateDstSlot => 50,
+            EnumsItemStackNetResult::InvalidAdjustedAmount => 51,
+            EnumsItemStackNetResult::InvalidItemSetType => 52,
+            EnumsItemStackNetResult::InvalidTransferAmount => 53,
+            EnumsItemStackNetResult::CannotSwapItem => 54,
+            EnumsItemStackNetResult::CannotPlaceItem => 55,
+            EnumsItemStackNetResult::UnhandledItemSetType => 56,
+            EnumsItemStackNetResult::InvalidRemovedAmount => 57,
+            EnumsItemStackNetResult::InvalidRegion => 58,
+            EnumsItemStackNetResult::CannotDropItem => 59,
+            EnumsItemStackNetResult::CannotDestroyItem => 60,
+            EnumsItemStackNetResult::InvalidSourceContainer => 61,
+            EnumsItemStackNetResult::ItemNotConsumed => 62,
+            EnumsItemStackNetResult::InvalidNumCrafts => 63,
+            EnumsItemStackNetResult::InvalidCraftResultStackSize => 64,
+            EnumsItemStackNetResult::CannotRemoveItem => 65,
+            EnumsItemStackNetResult::CannotConsumeItem => 66,
+            EnumsItemStackNetResult::ScreenStackError => 67,
             EnumsItemStackNetResult::Unknown(v) => *v,
         };
         1usize
@@ -19093,72 +20340,72 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemStackNetResult {
         let val: u8 = match self {
             EnumsItemStackNetResult::Success => 0,
             EnumsItemStackNetResult::Error => 1,
-            EnumsItemStackNetResult::Invalidrequestactiontype => 2,
-            EnumsItemStackNetResult::Actionrequestnotallowed => 3,
-            EnumsItemStackNetResult::Screenhandlerendrequestfailed => 4,
-            EnumsItemStackNetResult::Itemrequestactionhandlercommitfailed => 5,
-            EnumsItemStackNetResult::Invalidrequestcraftactiontype => 6,
-            EnumsItemStackNetResult::Invalidcraftrequest => 7,
-            EnumsItemStackNetResult::Invalidcraftrequestscreen => 8,
-            EnumsItemStackNetResult::Invalidcraftresult => 9,
-            EnumsItemStackNetResult::Invalidcraftresultindex => 10,
-            EnumsItemStackNetResult::Invalidcraftresultitem => 11,
-            EnumsItemStackNetResult::Invaliditemnetid => 12,
-            EnumsItemStackNetResult::Missingcreatedoutputcontainer => 13,
-            EnumsItemStackNetResult::Failedtosetcreateditemoutputslot => 14,
-            EnumsItemStackNetResult::Requestalreadyinprogress => 15,
-            EnumsItemStackNetResult::Failedtoinitsparsecontainer => 16,
-            EnumsItemStackNetResult::Resulttransferfailed => 17,
-            EnumsItemStackNetResult::Expecteditemslotnotfullyconsumed => 18,
-            EnumsItemStackNetResult::Expectedanywhereitemnotfullyconsumed => 19,
-            EnumsItemStackNetResult::Itemalreadyconsumedfromslot => 20,
-            EnumsItemStackNetResult::Consumedtoomuchfromslot => 21,
-            EnumsItemStackNetResult::Mismatchslotexpectedconsumeditem => 22,
-            EnumsItemStackNetResult::Mismatchslotexpectedconsumeditemnetidvariant => 23,
-            EnumsItemStackNetResult::Failedtomatchexpectedslotconsumeditem => 24,
-            EnumsItemStackNetResult::Failedtomatchexpectedallowedanywhereconsumeditem => 25,
-            EnumsItemStackNetResult::Consumeditemoutofallowedslotrange => 26,
-            EnumsItemStackNetResult::Consumeditemnotallowed => 27,
-            EnumsItemStackNetResult::Playernotincreativemode => 28,
-            EnumsItemStackNetResult::Invalidexperimentalreciperequest => 29,
-            EnumsItemStackNetResult::Failedtocraftcreative => 30,
-            EnumsItemStackNetResult::Failedtogetlevelrecipe => 31,
-            EnumsItemStackNetResult::Failedtofindrecipebynetid => 32,
-            EnumsItemStackNetResult::Mismatchedcraftingsize => 33,
-            EnumsItemStackNetResult::Missinginputsparsecontainer => 34,
-            EnumsItemStackNetResult::Mismatchedrecipeforinputgriditems => 35,
-            EnumsItemStackNetResult::Emptycraftresults => 36,
-            EnumsItemStackNetResult::Failedtoenchant => 37,
-            EnumsItemStackNetResult::Missinginputitem => 38,
-            EnumsItemStackNetResult::Insufficientplayerleveltoenchant => 39,
-            EnumsItemStackNetResult::Missingmaterialitem => 40,
-            EnumsItemStackNetResult::Missingactor => 41,
-            EnumsItemStackNetResult::Unknownprimaryeffect => 42,
-            EnumsItemStackNetResult::Primaryeffectoutofrange => 43,
-            EnumsItemStackNetResult::Primaryeffectunavailable => 44,
-            EnumsItemStackNetResult::Secondaryeffectoutofrange => 45,
-            EnumsItemStackNetResult::Secondaryeffectunavailable => 46,
-            EnumsItemStackNetResult::Dstcontainerequaltocreatedoutputcontainer => 47,
-            EnumsItemStackNetResult::Dstcontainerandslotequaltosrccontainerandslot => 48,
-            EnumsItemStackNetResult::Failedtovalidatesrcslot => 49,
-            EnumsItemStackNetResult::Failedtovalidatedstslot => 50,
-            EnumsItemStackNetResult::Invalidadjustedamount => 51,
-            EnumsItemStackNetResult::Invaliditemsettype => 52,
-            EnumsItemStackNetResult::Invalidtransferamount => 53,
-            EnumsItemStackNetResult::Cannotswapitem => 54,
-            EnumsItemStackNetResult::Cannotplaceitem => 55,
-            EnumsItemStackNetResult::Unhandleditemsettype => 56,
-            EnumsItemStackNetResult::Invalidremovedamount => 57,
-            EnumsItemStackNetResult::Invalidregion => 58,
-            EnumsItemStackNetResult::Cannotdropitem => 59,
-            EnumsItemStackNetResult::Cannotdestroyitem => 60,
-            EnumsItemStackNetResult::Invalidsourcecontainer => 61,
-            EnumsItemStackNetResult::Itemnotconsumed => 62,
-            EnumsItemStackNetResult::Invalidnumcrafts => 63,
-            EnumsItemStackNetResult::Invalidcraftresultstacksize => 64,
-            EnumsItemStackNetResult::Cannotremoveitem => 65,
-            EnumsItemStackNetResult::Cannotconsumeitem => 66,
-            EnumsItemStackNetResult::Screenstackerror => 67,
+            EnumsItemStackNetResult::InvalidRequestActionType => 2,
+            EnumsItemStackNetResult::ActionRequestNotAllowed => 3,
+            EnumsItemStackNetResult::ScreenHandlerEndRequestFailed => 4,
+            EnumsItemStackNetResult::ItemRequestActionHandlerCommitFailed => 5,
+            EnumsItemStackNetResult::InvalidRequestCraftActionType => 6,
+            EnumsItemStackNetResult::InvalidCraftRequest => 7,
+            EnumsItemStackNetResult::InvalidCraftRequestScreen => 8,
+            EnumsItemStackNetResult::InvalidCraftResult => 9,
+            EnumsItemStackNetResult::InvalidCraftResultIndex => 10,
+            EnumsItemStackNetResult::InvalidCraftResultItem => 11,
+            EnumsItemStackNetResult::InvalidItemNetId => 12,
+            EnumsItemStackNetResult::MissingCreatedOutputContainer => 13,
+            EnumsItemStackNetResult::FailedToSetCreatedItemOutputSlot => 14,
+            EnumsItemStackNetResult::RequestAlreadyInProgress => 15,
+            EnumsItemStackNetResult::FailedToInitSparseContainer => 16,
+            EnumsItemStackNetResult::ResultTransferFailed => 17,
+            EnumsItemStackNetResult::ExpectedItemSlotNotFullyConsumed => 18,
+            EnumsItemStackNetResult::ExpectedAnywhereItemNotFullyConsumed => 19,
+            EnumsItemStackNetResult::ItemAlreadyConsumedFromSlot => 20,
+            EnumsItemStackNetResult::ConsumedTooMuchFromSlot => 21,
+            EnumsItemStackNetResult::MismatchSlotExpectedConsumedItem => 22,
+            EnumsItemStackNetResult::MismatchSlotExpectedConsumedItemNetIdVariant => 23,
+            EnumsItemStackNetResult::FailedToMatchExpectedSlotConsumedItem => 24,
+            EnumsItemStackNetResult::FailedToMatchExpectedAllowedAnywhereConsumedItem => 25,
+            EnumsItemStackNetResult::ConsumedItemOutOfAllowedSlotRange => 26,
+            EnumsItemStackNetResult::ConsumedItemNotAllowed => 27,
+            EnumsItemStackNetResult::PlayerNotInCreativeMode => 28,
+            EnumsItemStackNetResult::InvalidExperimentalRecipeRequest => 29,
+            EnumsItemStackNetResult::FailedToCraftCreative => 30,
+            EnumsItemStackNetResult::FailedToGetLevelRecipe => 31,
+            EnumsItemStackNetResult::FailedToFindRecipeByNetId => 32,
+            EnumsItemStackNetResult::MismatchedCraftingSize => 33,
+            EnumsItemStackNetResult::MissingInputSparseContainer => 34,
+            EnumsItemStackNetResult::MismatchedRecipeForInputGridItems => 35,
+            EnumsItemStackNetResult::EmptyCraftResults => 36,
+            EnumsItemStackNetResult::FailedToEnchant => 37,
+            EnumsItemStackNetResult::MissingInputItem => 38,
+            EnumsItemStackNetResult::InsufficientPlayerLevelToEnchant => 39,
+            EnumsItemStackNetResult::MissingMaterialItem => 40,
+            EnumsItemStackNetResult::MissingActor => 41,
+            EnumsItemStackNetResult::UnknownPrimaryEffect => 42,
+            EnumsItemStackNetResult::PrimaryEffectOutOfRange => 43,
+            EnumsItemStackNetResult::PrimaryEffectUnavailable => 44,
+            EnumsItemStackNetResult::SecondaryEffectOutOfRange => 45,
+            EnumsItemStackNetResult::SecondaryEffectUnavailable => 46,
+            EnumsItemStackNetResult::DstContainerEqualToCreatedOutputContainer => 47,
+            EnumsItemStackNetResult::DstContainerAndSlotEqualToSrcContainerAndSlot => 48,
+            EnumsItemStackNetResult::FailedToValidateSrcSlot => 49,
+            EnumsItemStackNetResult::FailedToValidateDstSlot => 50,
+            EnumsItemStackNetResult::InvalidAdjustedAmount => 51,
+            EnumsItemStackNetResult::InvalidItemSetType => 52,
+            EnumsItemStackNetResult::InvalidTransferAmount => 53,
+            EnumsItemStackNetResult::CannotSwapItem => 54,
+            EnumsItemStackNetResult::CannotPlaceItem => 55,
+            EnumsItemStackNetResult::UnhandledItemSetType => 56,
+            EnumsItemStackNetResult::InvalidRemovedAmount => 57,
+            EnumsItemStackNetResult::InvalidRegion => 58,
+            EnumsItemStackNetResult::CannotDropItem => 59,
+            EnumsItemStackNetResult::CannotDestroyItem => 60,
+            EnumsItemStackNetResult::InvalidSourceContainer => 61,
+            EnumsItemStackNetResult::ItemNotConsumed => 62,
+            EnumsItemStackNetResult::InvalidNumCrafts => 63,
+            EnumsItemStackNetResult::InvalidCraftResultStackSize => 64,
+            EnumsItemStackNetResult::CannotRemoveItem => 65,
+            EnumsItemStackNetResult::CannotConsumeItem => 66,
+            EnumsItemStackNetResult::ScreenStackError => 67,
             EnumsItemStackNetResult::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -19171,72 +20418,72 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemStackNetResult {
         match val {
             0 => Ok(EnumsItemStackNetResult::Success),
             1 => Ok(EnumsItemStackNetResult::Error),
-            2 => Ok(EnumsItemStackNetResult::Invalidrequestactiontype),
-            3 => Ok(EnumsItemStackNetResult::Actionrequestnotallowed),
-            4 => Ok(EnumsItemStackNetResult::Screenhandlerendrequestfailed),
-            5 => Ok(EnumsItemStackNetResult::Itemrequestactionhandlercommitfailed),
-            6 => Ok(EnumsItemStackNetResult::Invalidrequestcraftactiontype),
-            7 => Ok(EnumsItemStackNetResult::Invalidcraftrequest),
-            8 => Ok(EnumsItemStackNetResult::Invalidcraftrequestscreen),
-            9 => Ok(EnumsItemStackNetResult::Invalidcraftresult),
-            10 => Ok(EnumsItemStackNetResult::Invalidcraftresultindex),
-            11 => Ok(EnumsItemStackNetResult::Invalidcraftresultitem),
-            12 => Ok(EnumsItemStackNetResult::Invaliditemnetid),
-            13 => Ok(EnumsItemStackNetResult::Missingcreatedoutputcontainer),
-            14 => Ok(EnumsItemStackNetResult::Failedtosetcreateditemoutputslot),
-            15 => Ok(EnumsItemStackNetResult::Requestalreadyinprogress),
-            16 => Ok(EnumsItemStackNetResult::Failedtoinitsparsecontainer),
-            17 => Ok(EnumsItemStackNetResult::Resulttransferfailed),
-            18 => Ok(EnumsItemStackNetResult::Expecteditemslotnotfullyconsumed),
-            19 => Ok(EnumsItemStackNetResult::Expectedanywhereitemnotfullyconsumed),
-            20 => Ok(EnumsItemStackNetResult::Itemalreadyconsumedfromslot),
-            21 => Ok(EnumsItemStackNetResult::Consumedtoomuchfromslot),
-            22 => Ok(EnumsItemStackNetResult::Mismatchslotexpectedconsumeditem),
-            23 => Ok(EnumsItemStackNetResult::Mismatchslotexpectedconsumeditemnetidvariant),
-            24 => Ok(EnumsItemStackNetResult::Failedtomatchexpectedslotconsumeditem),
-            25 => Ok(EnumsItemStackNetResult::Failedtomatchexpectedallowedanywhereconsumeditem),
-            26 => Ok(EnumsItemStackNetResult::Consumeditemoutofallowedslotrange),
-            27 => Ok(EnumsItemStackNetResult::Consumeditemnotallowed),
-            28 => Ok(EnumsItemStackNetResult::Playernotincreativemode),
-            29 => Ok(EnumsItemStackNetResult::Invalidexperimentalreciperequest),
-            30 => Ok(EnumsItemStackNetResult::Failedtocraftcreative),
-            31 => Ok(EnumsItemStackNetResult::Failedtogetlevelrecipe),
-            32 => Ok(EnumsItemStackNetResult::Failedtofindrecipebynetid),
-            33 => Ok(EnumsItemStackNetResult::Mismatchedcraftingsize),
-            34 => Ok(EnumsItemStackNetResult::Missinginputsparsecontainer),
-            35 => Ok(EnumsItemStackNetResult::Mismatchedrecipeforinputgriditems),
-            36 => Ok(EnumsItemStackNetResult::Emptycraftresults),
-            37 => Ok(EnumsItemStackNetResult::Failedtoenchant),
-            38 => Ok(EnumsItemStackNetResult::Missinginputitem),
-            39 => Ok(EnumsItemStackNetResult::Insufficientplayerleveltoenchant),
-            40 => Ok(EnumsItemStackNetResult::Missingmaterialitem),
-            41 => Ok(EnumsItemStackNetResult::Missingactor),
-            42 => Ok(EnumsItemStackNetResult::Unknownprimaryeffect),
-            43 => Ok(EnumsItemStackNetResult::Primaryeffectoutofrange),
-            44 => Ok(EnumsItemStackNetResult::Primaryeffectunavailable),
-            45 => Ok(EnumsItemStackNetResult::Secondaryeffectoutofrange),
-            46 => Ok(EnumsItemStackNetResult::Secondaryeffectunavailable),
-            47 => Ok(EnumsItemStackNetResult::Dstcontainerequaltocreatedoutputcontainer),
-            48 => Ok(EnumsItemStackNetResult::Dstcontainerandslotequaltosrccontainerandslot),
-            49 => Ok(EnumsItemStackNetResult::Failedtovalidatesrcslot),
-            50 => Ok(EnumsItemStackNetResult::Failedtovalidatedstslot),
-            51 => Ok(EnumsItemStackNetResult::Invalidadjustedamount),
-            52 => Ok(EnumsItemStackNetResult::Invaliditemsettype),
-            53 => Ok(EnumsItemStackNetResult::Invalidtransferamount),
-            54 => Ok(EnumsItemStackNetResult::Cannotswapitem),
-            55 => Ok(EnumsItemStackNetResult::Cannotplaceitem),
-            56 => Ok(EnumsItemStackNetResult::Unhandleditemsettype),
-            57 => Ok(EnumsItemStackNetResult::Invalidremovedamount),
-            58 => Ok(EnumsItemStackNetResult::Invalidregion),
-            59 => Ok(EnumsItemStackNetResult::Cannotdropitem),
-            60 => Ok(EnumsItemStackNetResult::Cannotdestroyitem),
-            61 => Ok(EnumsItemStackNetResult::Invalidsourcecontainer),
-            62 => Ok(EnumsItemStackNetResult::Itemnotconsumed),
-            63 => Ok(EnumsItemStackNetResult::Invalidnumcrafts),
-            64 => Ok(EnumsItemStackNetResult::Invalidcraftresultstacksize),
-            65 => Ok(EnumsItemStackNetResult::Cannotremoveitem),
-            66 => Ok(EnumsItemStackNetResult::Cannotconsumeitem),
-            67 => Ok(EnumsItemStackNetResult::Screenstackerror),
+            2 => Ok(EnumsItemStackNetResult::InvalidRequestActionType),
+            3 => Ok(EnumsItemStackNetResult::ActionRequestNotAllowed),
+            4 => Ok(EnumsItemStackNetResult::ScreenHandlerEndRequestFailed),
+            5 => Ok(EnumsItemStackNetResult::ItemRequestActionHandlerCommitFailed),
+            6 => Ok(EnumsItemStackNetResult::InvalidRequestCraftActionType),
+            7 => Ok(EnumsItemStackNetResult::InvalidCraftRequest),
+            8 => Ok(EnumsItemStackNetResult::InvalidCraftRequestScreen),
+            9 => Ok(EnumsItemStackNetResult::InvalidCraftResult),
+            10 => Ok(EnumsItemStackNetResult::InvalidCraftResultIndex),
+            11 => Ok(EnumsItemStackNetResult::InvalidCraftResultItem),
+            12 => Ok(EnumsItemStackNetResult::InvalidItemNetId),
+            13 => Ok(EnumsItemStackNetResult::MissingCreatedOutputContainer),
+            14 => Ok(EnumsItemStackNetResult::FailedToSetCreatedItemOutputSlot),
+            15 => Ok(EnumsItemStackNetResult::RequestAlreadyInProgress),
+            16 => Ok(EnumsItemStackNetResult::FailedToInitSparseContainer),
+            17 => Ok(EnumsItemStackNetResult::ResultTransferFailed),
+            18 => Ok(EnumsItemStackNetResult::ExpectedItemSlotNotFullyConsumed),
+            19 => Ok(EnumsItemStackNetResult::ExpectedAnywhereItemNotFullyConsumed),
+            20 => Ok(EnumsItemStackNetResult::ItemAlreadyConsumedFromSlot),
+            21 => Ok(EnumsItemStackNetResult::ConsumedTooMuchFromSlot),
+            22 => Ok(EnumsItemStackNetResult::MismatchSlotExpectedConsumedItem),
+            23 => Ok(EnumsItemStackNetResult::MismatchSlotExpectedConsumedItemNetIdVariant),
+            24 => Ok(EnumsItemStackNetResult::FailedToMatchExpectedSlotConsumedItem),
+            25 => Ok(EnumsItemStackNetResult::FailedToMatchExpectedAllowedAnywhereConsumedItem),
+            26 => Ok(EnumsItemStackNetResult::ConsumedItemOutOfAllowedSlotRange),
+            27 => Ok(EnumsItemStackNetResult::ConsumedItemNotAllowed),
+            28 => Ok(EnumsItemStackNetResult::PlayerNotInCreativeMode),
+            29 => Ok(EnumsItemStackNetResult::InvalidExperimentalRecipeRequest),
+            30 => Ok(EnumsItemStackNetResult::FailedToCraftCreative),
+            31 => Ok(EnumsItemStackNetResult::FailedToGetLevelRecipe),
+            32 => Ok(EnumsItemStackNetResult::FailedToFindRecipeByNetId),
+            33 => Ok(EnumsItemStackNetResult::MismatchedCraftingSize),
+            34 => Ok(EnumsItemStackNetResult::MissingInputSparseContainer),
+            35 => Ok(EnumsItemStackNetResult::MismatchedRecipeForInputGridItems),
+            36 => Ok(EnumsItemStackNetResult::EmptyCraftResults),
+            37 => Ok(EnumsItemStackNetResult::FailedToEnchant),
+            38 => Ok(EnumsItemStackNetResult::MissingInputItem),
+            39 => Ok(EnumsItemStackNetResult::InsufficientPlayerLevelToEnchant),
+            40 => Ok(EnumsItemStackNetResult::MissingMaterialItem),
+            41 => Ok(EnumsItemStackNetResult::MissingActor),
+            42 => Ok(EnumsItemStackNetResult::UnknownPrimaryEffect),
+            43 => Ok(EnumsItemStackNetResult::PrimaryEffectOutOfRange),
+            44 => Ok(EnumsItemStackNetResult::PrimaryEffectUnavailable),
+            45 => Ok(EnumsItemStackNetResult::SecondaryEffectOutOfRange),
+            46 => Ok(EnumsItemStackNetResult::SecondaryEffectUnavailable),
+            47 => Ok(EnumsItemStackNetResult::DstContainerEqualToCreatedOutputContainer),
+            48 => Ok(EnumsItemStackNetResult::DstContainerAndSlotEqualToSrcContainerAndSlot),
+            49 => Ok(EnumsItemStackNetResult::FailedToValidateSrcSlot),
+            50 => Ok(EnumsItemStackNetResult::FailedToValidateDstSlot),
+            51 => Ok(EnumsItemStackNetResult::InvalidAdjustedAmount),
+            52 => Ok(EnumsItemStackNetResult::InvalidItemSetType),
+            53 => Ok(EnumsItemStackNetResult::InvalidTransferAmount),
+            54 => Ok(EnumsItemStackNetResult::CannotSwapItem),
+            55 => Ok(EnumsItemStackNetResult::CannotPlaceItem),
+            56 => Ok(EnumsItemStackNetResult::UnhandledItemSetType),
+            57 => Ok(EnumsItemStackNetResult::InvalidRemovedAmount),
+            58 => Ok(EnumsItemStackNetResult::InvalidRegion),
+            59 => Ok(EnumsItemStackNetResult::CannotDropItem),
+            60 => Ok(EnumsItemStackNetResult::CannotDestroyItem),
+            61 => Ok(EnumsItemStackNetResult::InvalidSourceContainer),
+            62 => Ok(EnumsItemStackNetResult::ItemNotConsumed),
+            63 => Ok(EnumsItemStackNetResult::InvalidNumCrafts),
+            64 => Ok(EnumsItemStackNetResult::InvalidCraftResultStackSize),
+            65 => Ok(EnumsItemStackNetResult::CannotRemoveItem),
+            66 => Ok(EnumsItemStackNetResult::CannotConsumeItem),
+            67 => Ok(EnumsItemStackNetResult::ScreenStackError),
             other => Ok(EnumsItemStackNetResult::Unknown(other)),
         }
     }
@@ -19348,7 +20595,7 @@ pub enum EnumsItemUseInventoryTransactionActionType {
     Place,
     Use,
     Destroy,
-    Useasattack,
+    UseAsAttack,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsItemUseInventoryTransactionActionType {
@@ -19357,7 +20604,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsItemUseInventoryTransactionAct
             EnumsItemUseInventoryTransactionActionType::Place => 0,
             EnumsItemUseInventoryTransactionActionType::Use => 1,
             EnumsItemUseInventoryTransactionActionType::Destroy => 2,
-            EnumsItemUseInventoryTransactionActionType::Useasattack => 3,
+            EnumsItemUseInventoryTransactionActionType::UseAsAttack => 3,
             EnumsItemUseInventoryTransactionActionType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -19372,7 +20619,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseInventoryTransactionAct
             EnumsItemUseInventoryTransactionActionType::Place => 0,
             EnumsItemUseInventoryTransactionActionType::Use => 1,
             EnumsItemUseInventoryTransactionActionType::Destroy => 2,
-            EnumsItemUseInventoryTransactionActionType::Useasattack => 3,
+            EnumsItemUseInventoryTransactionActionType::UseAsAttack => 3,
             EnumsItemUseInventoryTransactionActionType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -19390,7 +20637,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseInventoryTransactionAct
             0 => Ok(EnumsItemUseInventoryTransactionActionType::Place),
             1 => Ok(EnumsItemUseInventoryTransactionActionType::Use),
             2 => Ok(EnumsItemUseInventoryTransactionActionType::Destroy),
-            3 => Ok(EnumsItemUseInventoryTransactionActionType::Useasattack),
+            3 => Ok(EnumsItemUseInventoryTransactionActionType::UseAsAttack),
             other => Ok(EnumsItemUseInventoryTransactionActionType::Unknown(other)),
         }
     }
@@ -19403,16 +20650,16 @@ impl Default for EnumsItemUseInventoryTransactionActionType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsItemUseInventoryTransactionTriggerType {
     Unknown,
-    Playerinput,
-    Simulationtick,
+    PlayerInput,
+    SimulationTick,
     UnknownValue(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsItemUseInventoryTransactionTriggerType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsItemUseInventoryTransactionTriggerType::Unknown => 0,
-            EnumsItemUseInventoryTransactionTriggerType::Playerinput => 1,
-            EnumsItemUseInventoryTransactionTriggerType::Simulationtick => 2,
+            EnumsItemUseInventoryTransactionTriggerType::PlayerInput => 1,
+            EnumsItemUseInventoryTransactionTriggerType::SimulationTick => 2,
             EnumsItemUseInventoryTransactionTriggerType::UnknownValue(v) => *v,
         };
         1usize
@@ -19423,8 +20670,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseInventoryTransactionTri
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsItemUseInventoryTransactionTriggerType::Unknown => 0,
-            EnumsItemUseInventoryTransactionTriggerType::Playerinput => 1,
-            EnumsItemUseInventoryTransactionTriggerType::Simulationtick => 2,
+            EnumsItemUseInventoryTransactionTriggerType::PlayerInput => 1,
+            EnumsItemUseInventoryTransactionTriggerType::SimulationTick => 2,
             EnumsItemUseInventoryTransactionTriggerType::UnknownValue(v) => *v,
         };
         val.encode(buf)
@@ -19437,8 +20684,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseInventoryTransactionTri
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsItemUseInventoryTransactionTriggerType::Unknown),
-            1 => Ok(EnumsItemUseInventoryTransactionTriggerType::Playerinput),
-            2 => Ok(EnumsItemUseInventoryTransactionTriggerType::Simulationtick),
+            1 => Ok(EnumsItemUseInventoryTransactionTriggerType::PlayerInput),
+            2 => Ok(EnumsItemUseInventoryTransactionTriggerType::SimulationTick),
             other => Ok(EnumsItemUseInventoryTransactionTriggerType::UnknownValue(
                 other,
             )),
@@ -19448,50 +20695,6 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseInventoryTransactionTri
 impl Default for EnumsItemUseInventoryTransactionTriggerType {
     fn default() -> Self {
         Self::Unknown
-    }
-}
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum EnumsHandSlot {
-    Mainhand,
-    Offhand,
-    Unknown(u8),
-}
-impl crate::bedrock::codec::BedrockSized for EnumsHandSlot {
-    fn encoded_size(&self) -> usize {
-        let _val: u8 = match self {
-            EnumsHandSlot::Mainhand => 0,
-            EnumsHandSlot::Offhand => 1,
-            EnumsHandSlot::Unknown(v) => *v,
-        };
-        1usize
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for EnumsHandSlot {
-    type Args = ();
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let val: u8 = match self {
-            EnumsHandSlot::Mainhand => 0,
-            EnumsHandSlot::Offhand => 1,
-            EnumsHandSlot::Unknown(v) => *v,
-        };
-        val.encode(buf)
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        match val {
-            0 => Ok(EnumsHandSlot::Mainhand),
-            1 => Ok(EnumsHandSlot::Offhand),
-            other => Ok(EnumsHandSlot::Unknown(other)),
-        }
-    }
-}
-impl Default for EnumsHandSlot {
-    fn default() -> Self {
-        Self::Mainhand
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -19709,7 +20912,7 @@ impl crate::bedrock::codec::BedrockCodec for ItemUseInventoryTransaction {
 pub enum EnumsItemUseOnActorInventoryTransactionActionType {
     Interact,
     Attack,
-    Iteminteract,
+    ItemInteract,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsItemUseOnActorInventoryTransactionActionType {
@@ -19717,7 +20920,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsItemUseOnActorInventoryTransac
         let _val: i32 = match self {
             EnumsItemUseOnActorInventoryTransactionActionType::Interact => 0,
             EnumsItemUseOnActorInventoryTransactionActionType::Attack => 1,
-            EnumsItemUseOnActorInventoryTransactionActionType::Iteminteract => 2,
+            EnumsItemUseOnActorInventoryTransactionActionType::ItemInteract => 2,
             EnumsItemUseOnActorInventoryTransactionActionType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -19731,7 +20934,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseOnActorInventoryTransac
         let val: i32 = match self {
             EnumsItemUseOnActorInventoryTransactionActionType::Interact => 0,
             EnumsItemUseOnActorInventoryTransactionActionType::Attack => 1,
-            EnumsItemUseOnActorInventoryTransactionActionType::Iteminteract => 2,
+            EnumsItemUseOnActorInventoryTransactionActionType::ItemInteract => 2,
             EnumsItemUseOnActorInventoryTransactionActionType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -19748,7 +20951,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsItemUseOnActorInventoryTransac
         match val {
             0 => Ok(EnumsItemUseOnActorInventoryTransactionActionType::Interact),
             1 => Ok(EnumsItemUseOnActorInventoryTransactionActionType::Attack),
-            2 => Ok(EnumsItemUseOnActorInventoryTransactionActionType::Iteminteract),
+            2 => Ok(EnumsItemUseOnActorInventoryTransactionActionType::ItemInteract),
             other => Ok(EnumsItemUseOnActorInventoryTransactionActionType::Unknown(
                 other,
             )),
@@ -19766,6 +20969,7 @@ pub struct ItemUseOnActorInventoryTransaction {
     pub runtime_id: ActorRuntimeId,
     pub action_type: EnumsItemUseOnActorInventoryTransactionActionType,
     pub slot: i32,
+    pub hand: EnumsHandSlot,
     pub item: CerealizerNetworkItemStackDescriptorSerializedData,
     pub from_position: Vec3,
     pub hit_position: Vec3,
@@ -19779,6 +20983,7 @@ impl crate::bedrock::codec::BedrockSized for ItemUseOnActorInventoryTransaction 
         size += crate::bedrock::codec::BedrockSized::encoded_size(
             &crate::bedrock::codec::ZigZag32(self.slot),
         );
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.hand);
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.item);
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.from_position);
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.hit_position);
@@ -19787,13 +20992,14 @@ impl crate::bedrock::codec::BedrockSized for ItemUseOnActorInventoryTransaction 
 }
 impl crate::bedrock::codec::BedrockCodec for ItemUseOnActorInventoryTransaction {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 36usize;
+    const MIN_ENCODED_SIZE: usize = 37usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.actions.encode(buf)?;
         self.runtime_id.encode(buf)?;
         self.action_type.encode(buf)?;
         crate::bedrock::codec::ZigZag32(self.slot).encode(buf)?;
+        self.hand.encode(buf)?;
         self.item.encode(buf)?;
         self.from_position.encode(buf)?;
         self.hit_position.encode(buf)?;
@@ -19818,6 +21024,7 @@ impl crate::bedrock::codec::BedrockCodec for ItemUseOnActorInventoryTransaction 
                 (),
             )?
             .0;
+        let hand = <EnumsHandSlot as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let item = <CerealizerNetworkItemStackDescriptorSerializedData as crate::bedrock::codec::BedrockCodec>::decode(
             buf,
             (),
@@ -19829,13 +21036,13 @@ impl crate::bedrock::codec::BedrockCodec for ItemUseOnActorInventoryTransaction 
             runtime_id,
             action_type,
             slot,
+            hand,
             item,
             from_position,
             hit_position,
         })
     }
 }
-pub type JsonValuejson = crate::bedrock::codec::BedrockString;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LegacySetSlot {
     pub container_enum: EnumsContainerEnumName,
@@ -19892,175 +21099,177 @@ impl crate::bedrock::codec::BedrockCodec for LegacySetSlot {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsMinecraftEventingAchievementIds {
-    Chestfullofcobblestone,
-    Diamondforyou,
-    Ironbelly,
-    Ironman,
-    Onarail,
+    ChestFullOfCobblestone,
+    DiamondForYou,
+    IronBelly,
+    IronMan,
+    OnARail,
     Overkill,
-    Returntosender,
-    Sniperduel,
-    Stayinfrosty,
-    Takeinventory,
-    Maproom,
-    Freightstation,
-    Smelteverything,
-    Tasteofyourownmedicine,
-    Whenpigsfly,
+    ReturnToSender,
+    SniperDuel,
+    StayinFrosty,
+    TakeInventory,
+    MapRoom,
+    FreightStation,
+    SmeltEverything,
+    TasteOfYourOwnMedicine,
+    WhenPigsFly,
     Inception,
-    Artificialselection,
-    Freediver,
-    Spawnthewither,
+    ArtificialSelection,
+    FreeDiver,
+    SpawnTheWither,
     Beaconator,
-    Greatview,
-    Supersonic,
-    Theendagain,
-    Treasurehunter,
-    Shootingstar,
-    Fashionshow,
-    Selfpublishedauthor,
-    Alternativefuel,
-    Sleepwiththefishes,
+    GreatView,
+    SuperSonic,
+    TheEndAgain,
+    TreasureHunter,
+    ShootingStar,
+    FashionShow,
+    SelfPublishedAuthor,
+    AlternativeFuel,
+    SleepWithTheFishes,
     Castaway,
-    Imamarinebiologist,
-    Sailthe7Seas,
-    Megold,
+    ImAMarineBiologist,
+    SailThe7Seas,
+    MeGold,
     Ahoy,
     Atlantis,
-    Onepickletwopickleseapicklefour,
-    Doabarrelroll,
+    OnePickleTwoPickleSeaPickleFour,
+    DoaBarrelRoll,
     Moskstraumen,
     Echolocation,
-    Wherehaveyoubeen,
-    Topoftheworld,
-    Fruitontheloom,
-    Soundthealarm,
-    Buylowsellhigh,
+    WhereHaveYouBeen,
+    TopOfTheWorld,
+    FruitOnTheLoom,
+    SoundTheAlarm,
+    BuyLowSellHigh,
     Disenchanted,
-    Timeforstew,
-    Beeourguest,
-    Totalbeelocation,
-    Stickysituation,
-    Covermeindebris,
-    Floatyourgoat,
+    TimeForStew,
+    BeeOurGuest,
+    TotalBeeLocation,
+    StickySituation,
+    CoverMeInDebris,
+    FloatYourGoat,
     Friend,
-    Waxonwaxoff,
-    Striderriddeninlavainoverworld,
-    Goathornacquired,
-    Jukeboxusedinmeadows,
-    Tradedatworldheight,
-    Survivedfallfromworldheight,
-    Sneakclosetosculksensor,
-    Itspreads,
-    Birthdaysong,
-    Withourpowerscombined,
-    Plantingthepast,
-    Carefulrestoration,
+    WaxOnWaxOff,
+    StriderRiddenInLavaInOverworld,
+    GoatHornAcquired,
+    JukeboxUsedInMeadows,
+    TradedAtWorldHeight,
+    SurvivedFallFromWorldHeight,
+    SneakCloseToSculkSensor,
+    ItSpreads,
+    BirthdaySong,
+    WithOurPowersCombined,
+    PlantingThePast,
+    CarefulRestoration,
     Revaulting,
-    Crafterscraftingcrafters,
-    Whoneedsrockets,
-    Overoverkill,
-    Hearttransplanter,
-    Stayhydrated,
-    Mobkabob,
-    Adventuringtime,
-    Uhoh,
-    Gettingwood,
-    Benchmaking,
-    Timetomine,
-    Hottopic,
-    Acquirehardware,
-    Gettinganupgrade,
-    Monsterhunter,
+    CraftersCraftingCrafters,
+    WhoNeedsRockets,
+    OverOverkill,
+    HeartTransplanter,
+    StayHydrated,
+    MobKabob,
+    AdventuringTime,
+    UhOh,
+    GettingWood,
+    BenchMaking,
+    TimeToMine,
+    HotTopic,
+    AcquireHardware,
+    GettingAnUpgrade,
+    MonsterHunter,
     Diamonds,
-    Plethoraofcats,
+    PlethoraOfCats,
+    WhatGoesAroundComesAround,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsMinecraftEventingAchievementIds {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsMinecraftEventingAchievementIds::Chestfullofcobblestone => 7,
-            EnumsMinecraftEventingAchievementIds::Diamondforyou => 10,
-            EnumsMinecraftEventingAchievementIds::Ironbelly => 20,
-            EnumsMinecraftEventingAchievementIds::Ironman => 21,
-            EnumsMinecraftEventingAchievementIds::Onarail => 29,
+            EnumsMinecraftEventingAchievementIds::ChestFullOfCobblestone => 7,
+            EnumsMinecraftEventingAchievementIds::DiamondForYou => 10,
+            EnumsMinecraftEventingAchievementIds::IronBelly => 20,
+            EnumsMinecraftEventingAchievementIds::IronMan => 21,
+            EnumsMinecraftEventingAchievementIds::OnARail => 29,
             EnumsMinecraftEventingAchievementIds::Overkill => 30,
-            EnumsMinecraftEventingAchievementIds::Returntosender => 37,
-            EnumsMinecraftEventingAchievementIds::Sniperduel => 38,
-            EnumsMinecraftEventingAchievementIds::Stayinfrosty => 39,
-            EnumsMinecraftEventingAchievementIds::Takeinventory => 40,
-            EnumsMinecraftEventingAchievementIds::Maproom => 50,
-            EnumsMinecraftEventingAchievementIds::Freightstation => 52,
-            EnumsMinecraftEventingAchievementIds::Smelteverything => 53,
-            EnumsMinecraftEventingAchievementIds::Tasteofyourownmedicine => 54,
-            EnumsMinecraftEventingAchievementIds::Whenpigsfly => 56,
+            EnumsMinecraftEventingAchievementIds::ReturnToSender => 37,
+            EnumsMinecraftEventingAchievementIds::SniperDuel => 38,
+            EnumsMinecraftEventingAchievementIds::StayinFrosty => 39,
+            EnumsMinecraftEventingAchievementIds::TakeInventory => 40,
+            EnumsMinecraftEventingAchievementIds::MapRoom => 50,
+            EnumsMinecraftEventingAchievementIds::FreightStation => 52,
+            EnumsMinecraftEventingAchievementIds::SmeltEverything => 53,
+            EnumsMinecraftEventingAchievementIds::TasteOfYourOwnMedicine => 54,
+            EnumsMinecraftEventingAchievementIds::WhenPigsFly => 56,
             EnumsMinecraftEventingAchievementIds::Inception => 58,
-            EnumsMinecraftEventingAchievementIds::Artificialselection => 60,
-            EnumsMinecraftEventingAchievementIds::Freediver => 61,
-            EnumsMinecraftEventingAchievementIds::Spawnthewither => 62,
+            EnumsMinecraftEventingAchievementIds::ArtificialSelection => 60,
+            EnumsMinecraftEventingAchievementIds::FreeDiver => 61,
+            EnumsMinecraftEventingAchievementIds::SpawnTheWither => 62,
             EnumsMinecraftEventingAchievementIds::Beaconator => 63,
-            EnumsMinecraftEventingAchievementIds::Greatview => 64,
-            EnumsMinecraftEventingAchievementIds::Supersonic => 65,
-            EnumsMinecraftEventingAchievementIds::Theendagain => 66,
-            EnumsMinecraftEventingAchievementIds::Treasurehunter => 67,
-            EnumsMinecraftEventingAchievementIds::Shootingstar => 68,
-            EnumsMinecraftEventingAchievementIds::Fashionshow => 69,
-            EnumsMinecraftEventingAchievementIds::Selfpublishedauthor => 71,
-            EnumsMinecraftEventingAchievementIds::Alternativefuel => 72,
-            EnumsMinecraftEventingAchievementIds::Sleepwiththefishes => 73,
+            EnumsMinecraftEventingAchievementIds::GreatView => 64,
+            EnumsMinecraftEventingAchievementIds::SuperSonic => 65,
+            EnumsMinecraftEventingAchievementIds::TheEndAgain => 66,
+            EnumsMinecraftEventingAchievementIds::TreasureHunter => 67,
+            EnumsMinecraftEventingAchievementIds::ShootingStar => 68,
+            EnumsMinecraftEventingAchievementIds::FashionShow => 69,
+            EnumsMinecraftEventingAchievementIds::SelfPublishedAuthor => 71,
+            EnumsMinecraftEventingAchievementIds::AlternativeFuel => 72,
+            EnumsMinecraftEventingAchievementIds::SleepWithTheFishes => 73,
             EnumsMinecraftEventingAchievementIds::Castaway => 74,
-            EnumsMinecraftEventingAchievementIds::Imamarinebiologist => 75,
-            EnumsMinecraftEventingAchievementIds::Sailthe7Seas => 76,
-            EnumsMinecraftEventingAchievementIds::Megold => 77,
+            EnumsMinecraftEventingAchievementIds::ImAMarineBiologist => 75,
+            EnumsMinecraftEventingAchievementIds::SailThe7Seas => 76,
+            EnumsMinecraftEventingAchievementIds::MeGold => 77,
             EnumsMinecraftEventingAchievementIds::Ahoy => 78,
             EnumsMinecraftEventingAchievementIds::Atlantis => 79,
-            EnumsMinecraftEventingAchievementIds::Onepickletwopickleseapicklefour => 80,
-            EnumsMinecraftEventingAchievementIds::Doabarrelroll => 81,
+            EnumsMinecraftEventingAchievementIds::OnePickleTwoPickleSeaPickleFour => 80,
+            EnumsMinecraftEventingAchievementIds::DoaBarrelRoll => 81,
             EnumsMinecraftEventingAchievementIds::Moskstraumen => 82,
             EnumsMinecraftEventingAchievementIds::Echolocation => 83,
-            EnumsMinecraftEventingAchievementIds::Wherehaveyoubeen => 84,
-            EnumsMinecraftEventingAchievementIds::Topoftheworld => 85,
-            EnumsMinecraftEventingAchievementIds::Fruitontheloom => 86,
-            EnumsMinecraftEventingAchievementIds::Soundthealarm => 87,
-            EnumsMinecraftEventingAchievementIds::Buylowsellhigh => 88,
+            EnumsMinecraftEventingAchievementIds::WhereHaveYouBeen => 84,
+            EnumsMinecraftEventingAchievementIds::TopOfTheWorld => 85,
+            EnumsMinecraftEventingAchievementIds::FruitOnTheLoom => 86,
+            EnumsMinecraftEventingAchievementIds::SoundTheAlarm => 87,
+            EnumsMinecraftEventingAchievementIds::BuyLowSellHigh => 88,
             EnumsMinecraftEventingAchievementIds::Disenchanted => 89,
-            EnumsMinecraftEventingAchievementIds::Timeforstew => 90,
-            EnumsMinecraftEventingAchievementIds::Beeourguest => 91,
-            EnumsMinecraftEventingAchievementIds::Totalbeelocation => 92,
-            EnumsMinecraftEventingAchievementIds::Stickysituation => 93,
-            EnumsMinecraftEventingAchievementIds::Covermeindebris => 94,
-            EnumsMinecraftEventingAchievementIds::Floatyourgoat => 95,
+            EnumsMinecraftEventingAchievementIds::TimeForStew => 90,
+            EnumsMinecraftEventingAchievementIds::BeeOurGuest => 91,
+            EnumsMinecraftEventingAchievementIds::TotalBeeLocation => 92,
+            EnumsMinecraftEventingAchievementIds::StickySituation => 93,
+            EnumsMinecraftEventingAchievementIds::CoverMeInDebris => 94,
+            EnumsMinecraftEventingAchievementIds::FloatYourGoat => 95,
             EnumsMinecraftEventingAchievementIds::Friend => 96,
-            EnumsMinecraftEventingAchievementIds::Waxonwaxoff => 97,
-            EnumsMinecraftEventingAchievementIds::Striderriddeninlavainoverworld => 98,
-            EnumsMinecraftEventingAchievementIds::Goathornacquired => 99,
-            EnumsMinecraftEventingAchievementIds::Jukeboxusedinmeadows => 100,
-            EnumsMinecraftEventingAchievementIds::Tradedatworldheight => 101,
-            EnumsMinecraftEventingAchievementIds::Survivedfallfromworldheight => 102,
-            EnumsMinecraftEventingAchievementIds::Sneakclosetosculksensor => 103,
-            EnumsMinecraftEventingAchievementIds::Itspreads => 104,
-            EnumsMinecraftEventingAchievementIds::Birthdaysong => 105,
-            EnumsMinecraftEventingAchievementIds::Withourpowerscombined => 106,
-            EnumsMinecraftEventingAchievementIds::Plantingthepast => 107,
-            EnumsMinecraftEventingAchievementIds::Carefulrestoration => 108,
+            EnumsMinecraftEventingAchievementIds::WaxOnWaxOff => 97,
+            EnumsMinecraftEventingAchievementIds::StriderRiddenInLavaInOverworld => 98,
+            EnumsMinecraftEventingAchievementIds::GoatHornAcquired => 99,
+            EnumsMinecraftEventingAchievementIds::JukeboxUsedInMeadows => 100,
+            EnumsMinecraftEventingAchievementIds::TradedAtWorldHeight => 101,
+            EnumsMinecraftEventingAchievementIds::SurvivedFallFromWorldHeight => 102,
+            EnumsMinecraftEventingAchievementIds::SneakCloseToSculkSensor => 103,
+            EnumsMinecraftEventingAchievementIds::ItSpreads => 104,
+            EnumsMinecraftEventingAchievementIds::BirthdaySong => 105,
+            EnumsMinecraftEventingAchievementIds::WithOurPowersCombined => 106,
+            EnumsMinecraftEventingAchievementIds::PlantingThePast => 107,
+            EnumsMinecraftEventingAchievementIds::CarefulRestoration => 108,
             EnumsMinecraftEventingAchievementIds::Revaulting => 109,
-            EnumsMinecraftEventingAchievementIds::Crafterscraftingcrafters => 110,
-            EnumsMinecraftEventingAchievementIds::Whoneedsrockets => 111,
-            EnumsMinecraftEventingAchievementIds::Overoverkill => 112,
-            EnumsMinecraftEventingAchievementIds::Hearttransplanter => 113,
-            EnumsMinecraftEventingAchievementIds::Stayhydrated => 114,
-            EnumsMinecraftEventingAchievementIds::Mobkabob => 115,
-            EnumsMinecraftEventingAchievementIds::Adventuringtime => 116,
-            EnumsMinecraftEventingAchievementIds::Uhoh => 117,
-            EnumsMinecraftEventingAchievementIds::Gettingwood => 118,
-            EnumsMinecraftEventingAchievementIds::Benchmaking => 119,
-            EnumsMinecraftEventingAchievementIds::Timetomine => 120,
-            EnumsMinecraftEventingAchievementIds::Hottopic => 121,
-            EnumsMinecraftEventingAchievementIds::Acquirehardware => 122,
-            EnumsMinecraftEventingAchievementIds::Gettinganupgrade => 123,
-            EnumsMinecraftEventingAchievementIds::Monsterhunter => 124,
+            EnumsMinecraftEventingAchievementIds::CraftersCraftingCrafters => 110,
+            EnumsMinecraftEventingAchievementIds::WhoNeedsRockets => 111,
+            EnumsMinecraftEventingAchievementIds::OverOverkill => 112,
+            EnumsMinecraftEventingAchievementIds::HeartTransplanter => 113,
+            EnumsMinecraftEventingAchievementIds::StayHydrated => 114,
+            EnumsMinecraftEventingAchievementIds::MobKabob => 115,
+            EnumsMinecraftEventingAchievementIds::AdventuringTime => 116,
+            EnumsMinecraftEventingAchievementIds::UhOh => 117,
+            EnumsMinecraftEventingAchievementIds::GettingWood => 118,
+            EnumsMinecraftEventingAchievementIds::BenchMaking => 119,
+            EnumsMinecraftEventingAchievementIds::TimeToMine => 120,
+            EnumsMinecraftEventingAchievementIds::HotTopic => 121,
+            EnumsMinecraftEventingAchievementIds::AcquireHardware => 122,
+            EnumsMinecraftEventingAchievementIds::GettingAnUpgrade => 123,
+            EnumsMinecraftEventingAchievementIds::MonsterHunter => 124,
             EnumsMinecraftEventingAchievementIds::Diamonds => 125,
-            EnumsMinecraftEventingAchievementIds::Plethoraofcats => 126,
+            EnumsMinecraftEventingAchievementIds::PlethoraOfCats => 126,
+            EnumsMinecraftEventingAchievementIds::WhatGoesAroundComesAround => 127,
             EnumsMinecraftEventingAchievementIds::Unknown(v) => *v,
         };
         1usize
@@ -20070,88 +21279,89 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMinecraftEventingAchievementId
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsMinecraftEventingAchievementIds::Chestfullofcobblestone => 7,
-            EnumsMinecraftEventingAchievementIds::Diamondforyou => 10,
-            EnumsMinecraftEventingAchievementIds::Ironbelly => 20,
-            EnumsMinecraftEventingAchievementIds::Ironman => 21,
-            EnumsMinecraftEventingAchievementIds::Onarail => 29,
+            EnumsMinecraftEventingAchievementIds::ChestFullOfCobblestone => 7,
+            EnumsMinecraftEventingAchievementIds::DiamondForYou => 10,
+            EnumsMinecraftEventingAchievementIds::IronBelly => 20,
+            EnumsMinecraftEventingAchievementIds::IronMan => 21,
+            EnumsMinecraftEventingAchievementIds::OnARail => 29,
             EnumsMinecraftEventingAchievementIds::Overkill => 30,
-            EnumsMinecraftEventingAchievementIds::Returntosender => 37,
-            EnumsMinecraftEventingAchievementIds::Sniperduel => 38,
-            EnumsMinecraftEventingAchievementIds::Stayinfrosty => 39,
-            EnumsMinecraftEventingAchievementIds::Takeinventory => 40,
-            EnumsMinecraftEventingAchievementIds::Maproom => 50,
-            EnumsMinecraftEventingAchievementIds::Freightstation => 52,
-            EnumsMinecraftEventingAchievementIds::Smelteverything => 53,
-            EnumsMinecraftEventingAchievementIds::Tasteofyourownmedicine => 54,
-            EnumsMinecraftEventingAchievementIds::Whenpigsfly => 56,
+            EnumsMinecraftEventingAchievementIds::ReturnToSender => 37,
+            EnumsMinecraftEventingAchievementIds::SniperDuel => 38,
+            EnumsMinecraftEventingAchievementIds::StayinFrosty => 39,
+            EnumsMinecraftEventingAchievementIds::TakeInventory => 40,
+            EnumsMinecraftEventingAchievementIds::MapRoom => 50,
+            EnumsMinecraftEventingAchievementIds::FreightStation => 52,
+            EnumsMinecraftEventingAchievementIds::SmeltEverything => 53,
+            EnumsMinecraftEventingAchievementIds::TasteOfYourOwnMedicine => 54,
+            EnumsMinecraftEventingAchievementIds::WhenPigsFly => 56,
             EnumsMinecraftEventingAchievementIds::Inception => 58,
-            EnumsMinecraftEventingAchievementIds::Artificialselection => 60,
-            EnumsMinecraftEventingAchievementIds::Freediver => 61,
-            EnumsMinecraftEventingAchievementIds::Spawnthewither => 62,
+            EnumsMinecraftEventingAchievementIds::ArtificialSelection => 60,
+            EnumsMinecraftEventingAchievementIds::FreeDiver => 61,
+            EnumsMinecraftEventingAchievementIds::SpawnTheWither => 62,
             EnumsMinecraftEventingAchievementIds::Beaconator => 63,
-            EnumsMinecraftEventingAchievementIds::Greatview => 64,
-            EnumsMinecraftEventingAchievementIds::Supersonic => 65,
-            EnumsMinecraftEventingAchievementIds::Theendagain => 66,
-            EnumsMinecraftEventingAchievementIds::Treasurehunter => 67,
-            EnumsMinecraftEventingAchievementIds::Shootingstar => 68,
-            EnumsMinecraftEventingAchievementIds::Fashionshow => 69,
-            EnumsMinecraftEventingAchievementIds::Selfpublishedauthor => 71,
-            EnumsMinecraftEventingAchievementIds::Alternativefuel => 72,
-            EnumsMinecraftEventingAchievementIds::Sleepwiththefishes => 73,
+            EnumsMinecraftEventingAchievementIds::GreatView => 64,
+            EnumsMinecraftEventingAchievementIds::SuperSonic => 65,
+            EnumsMinecraftEventingAchievementIds::TheEndAgain => 66,
+            EnumsMinecraftEventingAchievementIds::TreasureHunter => 67,
+            EnumsMinecraftEventingAchievementIds::ShootingStar => 68,
+            EnumsMinecraftEventingAchievementIds::FashionShow => 69,
+            EnumsMinecraftEventingAchievementIds::SelfPublishedAuthor => 71,
+            EnumsMinecraftEventingAchievementIds::AlternativeFuel => 72,
+            EnumsMinecraftEventingAchievementIds::SleepWithTheFishes => 73,
             EnumsMinecraftEventingAchievementIds::Castaway => 74,
-            EnumsMinecraftEventingAchievementIds::Imamarinebiologist => 75,
-            EnumsMinecraftEventingAchievementIds::Sailthe7Seas => 76,
-            EnumsMinecraftEventingAchievementIds::Megold => 77,
+            EnumsMinecraftEventingAchievementIds::ImAMarineBiologist => 75,
+            EnumsMinecraftEventingAchievementIds::SailThe7Seas => 76,
+            EnumsMinecraftEventingAchievementIds::MeGold => 77,
             EnumsMinecraftEventingAchievementIds::Ahoy => 78,
             EnumsMinecraftEventingAchievementIds::Atlantis => 79,
-            EnumsMinecraftEventingAchievementIds::Onepickletwopickleseapicklefour => 80,
-            EnumsMinecraftEventingAchievementIds::Doabarrelroll => 81,
+            EnumsMinecraftEventingAchievementIds::OnePickleTwoPickleSeaPickleFour => 80,
+            EnumsMinecraftEventingAchievementIds::DoaBarrelRoll => 81,
             EnumsMinecraftEventingAchievementIds::Moskstraumen => 82,
             EnumsMinecraftEventingAchievementIds::Echolocation => 83,
-            EnumsMinecraftEventingAchievementIds::Wherehaveyoubeen => 84,
-            EnumsMinecraftEventingAchievementIds::Topoftheworld => 85,
-            EnumsMinecraftEventingAchievementIds::Fruitontheloom => 86,
-            EnumsMinecraftEventingAchievementIds::Soundthealarm => 87,
-            EnumsMinecraftEventingAchievementIds::Buylowsellhigh => 88,
+            EnumsMinecraftEventingAchievementIds::WhereHaveYouBeen => 84,
+            EnumsMinecraftEventingAchievementIds::TopOfTheWorld => 85,
+            EnumsMinecraftEventingAchievementIds::FruitOnTheLoom => 86,
+            EnumsMinecraftEventingAchievementIds::SoundTheAlarm => 87,
+            EnumsMinecraftEventingAchievementIds::BuyLowSellHigh => 88,
             EnumsMinecraftEventingAchievementIds::Disenchanted => 89,
-            EnumsMinecraftEventingAchievementIds::Timeforstew => 90,
-            EnumsMinecraftEventingAchievementIds::Beeourguest => 91,
-            EnumsMinecraftEventingAchievementIds::Totalbeelocation => 92,
-            EnumsMinecraftEventingAchievementIds::Stickysituation => 93,
-            EnumsMinecraftEventingAchievementIds::Covermeindebris => 94,
-            EnumsMinecraftEventingAchievementIds::Floatyourgoat => 95,
+            EnumsMinecraftEventingAchievementIds::TimeForStew => 90,
+            EnumsMinecraftEventingAchievementIds::BeeOurGuest => 91,
+            EnumsMinecraftEventingAchievementIds::TotalBeeLocation => 92,
+            EnumsMinecraftEventingAchievementIds::StickySituation => 93,
+            EnumsMinecraftEventingAchievementIds::CoverMeInDebris => 94,
+            EnumsMinecraftEventingAchievementIds::FloatYourGoat => 95,
             EnumsMinecraftEventingAchievementIds::Friend => 96,
-            EnumsMinecraftEventingAchievementIds::Waxonwaxoff => 97,
-            EnumsMinecraftEventingAchievementIds::Striderriddeninlavainoverworld => 98,
-            EnumsMinecraftEventingAchievementIds::Goathornacquired => 99,
-            EnumsMinecraftEventingAchievementIds::Jukeboxusedinmeadows => 100,
-            EnumsMinecraftEventingAchievementIds::Tradedatworldheight => 101,
-            EnumsMinecraftEventingAchievementIds::Survivedfallfromworldheight => 102,
-            EnumsMinecraftEventingAchievementIds::Sneakclosetosculksensor => 103,
-            EnumsMinecraftEventingAchievementIds::Itspreads => 104,
-            EnumsMinecraftEventingAchievementIds::Birthdaysong => 105,
-            EnumsMinecraftEventingAchievementIds::Withourpowerscombined => 106,
-            EnumsMinecraftEventingAchievementIds::Plantingthepast => 107,
-            EnumsMinecraftEventingAchievementIds::Carefulrestoration => 108,
+            EnumsMinecraftEventingAchievementIds::WaxOnWaxOff => 97,
+            EnumsMinecraftEventingAchievementIds::StriderRiddenInLavaInOverworld => 98,
+            EnumsMinecraftEventingAchievementIds::GoatHornAcquired => 99,
+            EnumsMinecraftEventingAchievementIds::JukeboxUsedInMeadows => 100,
+            EnumsMinecraftEventingAchievementIds::TradedAtWorldHeight => 101,
+            EnumsMinecraftEventingAchievementIds::SurvivedFallFromWorldHeight => 102,
+            EnumsMinecraftEventingAchievementIds::SneakCloseToSculkSensor => 103,
+            EnumsMinecraftEventingAchievementIds::ItSpreads => 104,
+            EnumsMinecraftEventingAchievementIds::BirthdaySong => 105,
+            EnumsMinecraftEventingAchievementIds::WithOurPowersCombined => 106,
+            EnumsMinecraftEventingAchievementIds::PlantingThePast => 107,
+            EnumsMinecraftEventingAchievementIds::CarefulRestoration => 108,
             EnumsMinecraftEventingAchievementIds::Revaulting => 109,
-            EnumsMinecraftEventingAchievementIds::Crafterscraftingcrafters => 110,
-            EnumsMinecraftEventingAchievementIds::Whoneedsrockets => 111,
-            EnumsMinecraftEventingAchievementIds::Overoverkill => 112,
-            EnumsMinecraftEventingAchievementIds::Hearttransplanter => 113,
-            EnumsMinecraftEventingAchievementIds::Stayhydrated => 114,
-            EnumsMinecraftEventingAchievementIds::Mobkabob => 115,
-            EnumsMinecraftEventingAchievementIds::Adventuringtime => 116,
-            EnumsMinecraftEventingAchievementIds::Uhoh => 117,
-            EnumsMinecraftEventingAchievementIds::Gettingwood => 118,
-            EnumsMinecraftEventingAchievementIds::Benchmaking => 119,
-            EnumsMinecraftEventingAchievementIds::Timetomine => 120,
-            EnumsMinecraftEventingAchievementIds::Hottopic => 121,
-            EnumsMinecraftEventingAchievementIds::Acquirehardware => 122,
-            EnumsMinecraftEventingAchievementIds::Gettinganupgrade => 123,
-            EnumsMinecraftEventingAchievementIds::Monsterhunter => 124,
+            EnumsMinecraftEventingAchievementIds::CraftersCraftingCrafters => 110,
+            EnumsMinecraftEventingAchievementIds::WhoNeedsRockets => 111,
+            EnumsMinecraftEventingAchievementIds::OverOverkill => 112,
+            EnumsMinecraftEventingAchievementIds::HeartTransplanter => 113,
+            EnumsMinecraftEventingAchievementIds::StayHydrated => 114,
+            EnumsMinecraftEventingAchievementIds::MobKabob => 115,
+            EnumsMinecraftEventingAchievementIds::AdventuringTime => 116,
+            EnumsMinecraftEventingAchievementIds::UhOh => 117,
+            EnumsMinecraftEventingAchievementIds::GettingWood => 118,
+            EnumsMinecraftEventingAchievementIds::BenchMaking => 119,
+            EnumsMinecraftEventingAchievementIds::TimeToMine => 120,
+            EnumsMinecraftEventingAchievementIds::HotTopic => 121,
+            EnumsMinecraftEventingAchievementIds::AcquireHardware => 122,
+            EnumsMinecraftEventingAchievementIds::GettingAnUpgrade => 123,
+            EnumsMinecraftEventingAchievementIds::MonsterHunter => 124,
             EnumsMinecraftEventingAchievementIds::Diamonds => 125,
-            EnumsMinecraftEventingAchievementIds::Plethoraofcats => 126,
+            EnumsMinecraftEventingAchievementIds::PlethoraOfCats => 126,
+            EnumsMinecraftEventingAchievementIds::WhatGoesAroundComesAround => 127,
             EnumsMinecraftEventingAchievementIds::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -20162,95 +21372,96 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMinecraftEventingAchievementId
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            7 => Ok(EnumsMinecraftEventingAchievementIds::Chestfullofcobblestone),
-            10 => Ok(EnumsMinecraftEventingAchievementIds::Diamondforyou),
-            20 => Ok(EnumsMinecraftEventingAchievementIds::Ironbelly),
-            21 => Ok(EnumsMinecraftEventingAchievementIds::Ironman),
-            29 => Ok(EnumsMinecraftEventingAchievementIds::Onarail),
+            7 => Ok(EnumsMinecraftEventingAchievementIds::ChestFullOfCobblestone),
+            10 => Ok(EnumsMinecraftEventingAchievementIds::DiamondForYou),
+            20 => Ok(EnumsMinecraftEventingAchievementIds::IronBelly),
+            21 => Ok(EnumsMinecraftEventingAchievementIds::IronMan),
+            29 => Ok(EnumsMinecraftEventingAchievementIds::OnARail),
             30 => Ok(EnumsMinecraftEventingAchievementIds::Overkill),
-            37 => Ok(EnumsMinecraftEventingAchievementIds::Returntosender),
-            38 => Ok(EnumsMinecraftEventingAchievementIds::Sniperduel),
-            39 => Ok(EnumsMinecraftEventingAchievementIds::Stayinfrosty),
-            40 => Ok(EnumsMinecraftEventingAchievementIds::Takeinventory),
-            50 => Ok(EnumsMinecraftEventingAchievementIds::Maproom),
-            52 => Ok(EnumsMinecraftEventingAchievementIds::Freightstation),
-            53 => Ok(EnumsMinecraftEventingAchievementIds::Smelteverything),
-            54 => Ok(EnumsMinecraftEventingAchievementIds::Tasteofyourownmedicine),
-            56 => Ok(EnumsMinecraftEventingAchievementIds::Whenpigsfly),
+            37 => Ok(EnumsMinecraftEventingAchievementIds::ReturnToSender),
+            38 => Ok(EnumsMinecraftEventingAchievementIds::SniperDuel),
+            39 => Ok(EnumsMinecraftEventingAchievementIds::StayinFrosty),
+            40 => Ok(EnumsMinecraftEventingAchievementIds::TakeInventory),
+            50 => Ok(EnumsMinecraftEventingAchievementIds::MapRoom),
+            52 => Ok(EnumsMinecraftEventingAchievementIds::FreightStation),
+            53 => Ok(EnumsMinecraftEventingAchievementIds::SmeltEverything),
+            54 => Ok(EnumsMinecraftEventingAchievementIds::TasteOfYourOwnMedicine),
+            56 => Ok(EnumsMinecraftEventingAchievementIds::WhenPigsFly),
             58 => Ok(EnumsMinecraftEventingAchievementIds::Inception),
-            60 => Ok(EnumsMinecraftEventingAchievementIds::Artificialselection),
-            61 => Ok(EnumsMinecraftEventingAchievementIds::Freediver),
-            62 => Ok(EnumsMinecraftEventingAchievementIds::Spawnthewither),
+            60 => Ok(EnumsMinecraftEventingAchievementIds::ArtificialSelection),
+            61 => Ok(EnumsMinecraftEventingAchievementIds::FreeDiver),
+            62 => Ok(EnumsMinecraftEventingAchievementIds::SpawnTheWither),
             63 => Ok(EnumsMinecraftEventingAchievementIds::Beaconator),
-            64 => Ok(EnumsMinecraftEventingAchievementIds::Greatview),
-            65 => Ok(EnumsMinecraftEventingAchievementIds::Supersonic),
-            66 => Ok(EnumsMinecraftEventingAchievementIds::Theendagain),
-            67 => Ok(EnumsMinecraftEventingAchievementIds::Treasurehunter),
-            68 => Ok(EnumsMinecraftEventingAchievementIds::Shootingstar),
-            69 => Ok(EnumsMinecraftEventingAchievementIds::Fashionshow),
-            71 => Ok(EnumsMinecraftEventingAchievementIds::Selfpublishedauthor),
-            72 => Ok(EnumsMinecraftEventingAchievementIds::Alternativefuel),
-            73 => Ok(EnumsMinecraftEventingAchievementIds::Sleepwiththefishes),
+            64 => Ok(EnumsMinecraftEventingAchievementIds::GreatView),
+            65 => Ok(EnumsMinecraftEventingAchievementIds::SuperSonic),
+            66 => Ok(EnumsMinecraftEventingAchievementIds::TheEndAgain),
+            67 => Ok(EnumsMinecraftEventingAchievementIds::TreasureHunter),
+            68 => Ok(EnumsMinecraftEventingAchievementIds::ShootingStar),
+            69 => Ok(EnumsMinecraftEventingAchievementIds::FashionShow),
+            71 => Ok(EnumsMinecraftEventingAchievementIds::SelfPublishedAuthor),
+            72 => Ok(EnumsMinecraftEventingAchievementIds::AlternativeFuel),
+            73 => Ok(EnumsMinecraftEventingAchievementIds::SleepWithTheFishes),
             74 => Ok(EnumsMinecraftEventingAchievementIds::Castaway),
-            75 => Ok(EnumsMinecraftEventingAchievementIds::Imamarinebiologist),
-            76 => Ok(EnumsMinecraftEventingAchievementIds::Sailthe7Seas),
-            77 => Ok(EnumsMinecraftEventingAchievementIds::Megold),
+            75 => Ok(EnumsMinecraftEventingAchievementIds::ImAMarineBiologist),
+            76 => Ok(EnumsMinecraftEventingAchievementIds::SailThe7Seas),
+            77 => Ok(EnumsMinecraftEventingAchievementIds::MeGold),
             78 => Ok(EnumsMinecraftEventingAchievementIds::Ahoy),
             79 => Ok(EnumsMinecraftEventingAchievementIds::Atlantis),
-            80 => Ok(EnumsMinecraftEventingAchievementIds::Onepickletwopickleseapicklefour),
-            81 => Ok(EnumsMinecraftEventingAchievementIds::Doabarrelroll),
+            80 => Ok(EnumsMinecraftEventingAchievementIds::OnePickleTwoPickleSeaPickleFour),
+            81 => Ok(EnumsMinecraftEventingAchievementIds::DoaBarrelRoll),
             82 => Ok(EnumsMinecraftEventingAchievementIds::Moskstraumen),
             83 => Ok(EnumsMinecraftEventingAchievementIds::Echolocation),
-            84 => Ok(EnumsMinecraftEventingAchievementIds::Wherehaveyoubeen),
-            85 => Ok(EnumsMinecraftEventingAchievementIds::Topoftheworld),
-            86 => Ok(EnumsMinecraftEventingAchievementIds::Fruitontheloom),
-            87 => Ok(EnumsMinecraftEventingAchievementIds::Soundthealarm),
-            88 => Ok(EnumsMinecraftEventingAchievementIds::Buylowsellhigh),
+            84 => Ok(EnumsMinecraftEventingAchievementIds::WhereHaveYouBeen),
+            85 => Ok(EnumsMinecraftEventingAchievementIds::TopOfTheWorld),
+            86 => Ok(EnumsMinecraftEventingAchievementIds::FruitOnTheLoom),
+            87 => Ok(EnumsMinecraftEventingAchievementIds::SoundTheAlarm),
+            88 => Ok(EnumsMinecraftEventingAchievementIds::BuyLowSellHigh),
             89 => Ok(EnumsMinecraftEventingAchievementIds::Disenchanted),
-            90 => Ok(EnumsMinecraftEventingAchievementIds::Timeforstew),
-            91 => Ok(EnumsMinecraftEventingAchievementIds::Beeourguest),
-            92 => Ok(EnumsMinecraftEventingAchievementIds::Totalbeelocation),
-            93 => Ok(EnumsMinecraftEventingAchievementIds::Stickysituation),
-            94 => Ok(EnumsMinecraftEventingAchievementIds::Covermeindebris),
-            95 => Ok(EnumsMinecraftEventingAchievementIds::Floatyourgoat),
+            90 => Ok(EnumsMinecraftEventingAchievementIds::TimeForStew),
+            91 => Ok(EnumsMinecraftEventingAchievementIds::BeeOurGuest),
+            92 => Ok(EnumsMinecraftEventingAchievementIds::TotalBeeLocation),
+            93 => Ok(EnumsMinecraftEventingAchievementIds::StickySituation),
+            94 => Ok(EnumsMinecraftEventingAchievementIds::CoverMeInDebris),
+            95 => Ok(EnumsMinecraftEventingAchievementIds::FloatYourGoat),
             96 => Ok(EnumsMinecraftEventingAchievementIds::Friend),
-            97 => Ok(EnumsMinecraftEventingAchievementIds::Waxonwaxoff),
-            98 => Ok(EnumsMinecraftEventingAchievementIds::Striderriddeninlavainoverworld),
-            99 => Ok(EnumsMinecraftEventingAchievementIds::Goathornacquired),
-            100 => Ok(EnumsMinecraftEventingAchievementIds::Jukeboxusedinmeadows),
-            101 => Ok(EnumsMinecraftEventingAchievementIds::Tradedatworldheight),
-            102 => Ok(EnumsMinecraftEventingAchievementIds::Survivedfallfromworldheight),
-            103 => Ok(EnumsMinecraftEventingAchievementIds::Sneakclosetosculksensor),
-            104 => Ok(EnumsMinecraftEventingAchievementIds::Itspreads),
-            105 => Ok(EnumsMinecraftEventingAchievementIds::Birthdaysong),
-            106 => Ok(EnumsMinecraftEventingAchievementIds::Withourpowerscombined),
-            107 => Ok(EnumsMinecraftEventingAchievementIds::Plantingthepast),
-            108 => Ok(EnumsMinecraftEventingAchievementIds::Carefulrestoration),
+            97 => Ok(EnumsMinecraftEventingAchievementIds::WaxOnWaxOff),
+            98 => Ok(EnumsMinecraftEventingAchievementIds::StriderRiddenInLavaInOverworld),
+            99 => Ok(EnumsMinecraftEventingAchievementIds::GoatHornAcquired),
+            100 => Ok(EnumsMinecraftEventingAchievementIds::JukeboxUsedInMeadows),
+            101 => Ok(EnumsMinecraftEventingAchievementIds::TradedAtWorldHeight),
+            102 => Ok(EnumsMinecraftEventingAchievementIds::SurvivedFallFromWorldHeight),
+            103 => Ok(EnumsMinecraftEventingAchievementIds::SneakCloseToSculkSensor),
+            104 => Ok(EnumsMinecraftEventingAchievementIds::ItSpreads),
+            105 => Ok(EnumsMinecraftEventingAchievementIds::BirthdaySong),
+            106 => Ok(EnumsMinecraftEventingAchievementIds::WithOurPowersCombined),
+            107 => Ok(EnumsMinecraftEventingAchievementIds::PlantingThePast),
+            108 => Ok(EnumsMinecraftEventingAchievementIds::CarefulRestoration),
             109 => Ok(EnumsMinecraftEventingAchievementIds::Revaulting),
-            110 => Ok(EnumsMinecraftEventingAchievementIds::Crafterscraftingcrafters),
-            111 => Ok(EnumsMinecraftEventingAchievementIds::Whoneedsrockets),
-            112 => Ok(EnumsMinecraftEventingAchievementIds::Overoverkill),
-            113 => Ok(EnumsMinecraftEventingAchievementIds::Hearttransplanter),
-            114 => Ok(EnumsMinecraftEventingAchievementIds::Stayhydrated),
-            115 => Ok(EnumsMinecraftEventingAchievementIds::Mobkabob),
-            116 => Ok(EnumsMinecraftEventingAchievementIds::Adventuringtime),
-            117 => Ok(EnumsMinecraftEventingAchievementIds::Uhoh),
-            118 => Ok(EnumsMinecraftEventingAchievementIds::Gettingwood),
-            119 => Ok(EnumsMinecraftEventingAchievementIds::Benchmaking),
-            120 => Ok(EnumsMinecraftEventingAchievementIds::Timetomine),
-            121 => Ok(EnumsMinecraftEventingAchievementIds::Hottopic),
-            122 => Ok(EnumsMinecraftEventingAchievementIds::Acquirehardware),
-            123 => Ok(EnumsMinecraftEventingAchievementIds::Gettinganupgrade),
-            124 => Ok(EnumsMinecraftEventingAchievementIds::Monsterhunter),
+            110 => Ok(EnumsMinecraftEventingAchievementIds::CraftersCraftingCrafters),
+            111 => Ok(EnumsMinecraftEventingAchievementIds::WhoNeedsRockets),
+            112 => Ok(EnumsMinecraftEventingAchievementIds::OverOverkill),
+            113 => Ok(EnumsMinecraftEventingAchievementIds::HeartTransplanter),
+            114 => Ok(EnumsMinecraftEventingAchievementIds::StayHydrated),
+            115 => Ok(EnumsMinecraftEventingAchievementIds::MobKabob),
+            116 => Ok(EnumsMinecraftEventingAchievementIds::AdventuringTime),
+            117 => Ok(EnumsMinecraftEventingAchievementIds::UhOh),
+            118 => Ok(EnumsMinecraftEventingAchievementIds::GettingWood),
+            119 => Ok(EnumsMinecraftEventingAchievementIds::BenchMaking),
+            120 => Ok(EnumsMinecraftEventingAchievementIds::TimeToMine),
+            121 => Ok(EnumsMinecraftEventingAchievementIds::HotTopic),
+            122 => Ok(EnumsMinecraftEventingAchievementIds::AcquireHardware),
+            123 => Ok(EnumsMinecraftEventingAchievementIds::GettingAnUpgrade),
+            124 => Ok(EnumsMinecraftEventingAchievementIds::MonsterHunter),
             125 => Ok(EnumsMinecraftEventingAchievementIds::Diamonds),
-            126 => Ok(EnumsMinecraftEventingAchievementIds::Plethoraofcats),
+            126 => Ok(EnumsMinecraftEventingAchievementIds::PlethoraOfCats),
+            127 => Ok(EnumsMinecraftEventingAchievementIds::WhatGoesAroundComesAround),
             other => Ok(EnumsMinecraftEventingAchievementIds::Unknown(other)),
         }
     }
 }
 impl Default for EnumsMinecraftEventingAchievementIds {
     fn default() -> Self {
-        Self::Chestfullofcobblestone
+        Self::ChestFullOfCobblestone
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -20339,23 +21550,21 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadAc
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LegacyTelemetryEventPacketPayloadBellUsed {
-    pub item_id: i32,
+    pub item_id: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadBellUsed {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(
-            &crate::bedrock::codec::ZigZag32(self.item_id),
-        );
+        size += 2usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadBellUsed {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
+    const MIN_ENCODED_SIZE: usize = 2usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::ZigZag32(self.item_id).encode(buf)?;
+        crate::bedrock::codec::I16LE(self.item_id).encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -20365,11 +21574,8 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadBe
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let item_id =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self { item_id })
     }
 }
@@ -20438,8 +21644,8 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadBo
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LegacyTelemetryEventPacketPayloadCauldronUsed {
     pub contents_color: u32,
-    pub contents_type: i32,
-    pub fill_level: i32,
+    pub contents_type: i16,
+    pub fill_level: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadCauldronUsed {
     fn encoded_size(&self) -> usize {
@@ -20447,23 +21653,19 @@ impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadCa
         size += crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
             self.contents_color,
         ));
-        size += crate::bedrock::codec::BedrockSized::encoded_size(
-            &crate::bedrock::codec::ZigZag32(self.contents_type),
-        );
-        size += crate::bedrock::codec::BedrockSized::encoded_size(
-            &crate::bedrock::codec::ZigZag32(self.fill_level),
-        );
+        size += 2usize;
+        size += 2usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadCauldronUsed {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 3usize;
+    const MIN_ENCODED_SIZE: usize = 5usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         crate::bedrock::codec::VarUInt(self.contents_color).encode(buf)?;
-        crate::bedrock::codec::ZigZag32(self.contents_type).encode(buf)?;
-        crate::bedrock::codec::ZigZag32(self.fill_level).encode(buf)?;
+        crate::bedrock::codec::I16LE(self.contents_type).encode(buf)?;
+        crate::bedrock::codec::I16LE(self.fill_level).encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -20479,17 +21681,11 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadCa
             )?
             .0;
         let contents_type =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         let fill_level =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self {
             contents_color,
             contents_type,
@@ -20630,27 +21826,27 @@ pub enum EnumsMinecraftEventingPoiBlockInteractionType {
     Clone,
     Lock,
     Create,
-    Createlocator,
+    CreateLocator,
     Rename,
-    Itemplaced,
-    Itemremoved,
+    ItemPlaced,
+    ItemRemoved,
     Cooking,
     Dousing,
     Lighting,
     Haystack,
     Filled,
     Emptied,
-    Adddye,
-    Dyeitem,
-    Clearitem,
-    Enchantarrow,
-    Compostitemplaced,
-    Recoveredbonemeal,
-    Bookplaced,
-    Bookopened,
+    AddDye,
+    DyeItem,
+    ClearItem,
+    EnchantArrow,
+    CompostItemPlaced,
+    RecoveredBonemeal,
+    BookPlaced,
+    BookOpened,
     Disenchant,
     Repair,
-    Disenchantandrepair,
+    DisenchantAndRepair,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsMinecraftEventingPoiBlockInteractionType {
@@ -20661,27 +21857,27 @@ impl crate::bedrock::codec::BedrockSized for EnumsMinecraftEventingPoiBlockInter
             EnumsMinecraftEventingPoiBlockInteractionType::Clone => 2,
             EnumsMinecraftEventingPoiBlockInteractionType::Lock => 3,
             EnumsMinecraftEventingPoiBlockInteractionType::Create => 4,
-            EnumsMinecraftEventingPoiBlockInteractionType::Createlocator => 5,
+            EnumsMinecraftEventingPoiBlockInteractionType::CreateLocator => 5,
             EnumsMinecraftEventingPoiBlockInteractionType::Rename => 6,
-            EnumsMinecraftEventingPoiBlockInteractionType::Itemplaced => 7,
-            EnumsMinecraftEventingPoiBlockInteractionType::Itemremoved => 8,
+            EnumsMinecraftEventingPoiBlockInteractionType::ItemPlaced => 7,
+            EnumsMinecraftEventingPoiBlockInteractionType::ItemRemoved => 8,
             EnumsMinecraftEventingPoiBlockInteractionType::Cooking => 9,
             EnumsMinecraftEventingPoiBlockInteractionType::Dousing => 10,
             EnumsMinecraftEventingPoiBlockInteractionType::Lighting => 11,
             EnumsMinecraftEventingPoiBlockInteractionType::Haystack => 12,
             EnumsMinecraftEventingPoiBlockInteractionType::Filled => 13,
             EnumsMinecraftEventingPoiBlockInteractionType::Emptied => 14,
-            EnumsMinecraftEventingPoiBlockInteractionType::Adddye => 15,
-            EnumsMinecraftEventingPoiBlockInteractionType::Dyeitem => 16,
-            EnumsMinecraftEventingPoiBlockInteractionType::Clearitem => 17,
-            EnumsMinecraftEventingPoiBlockInteractionType::Enchantarrow => 18,
-            EnumsMinecraftEventingPoiBlockInteractionType::Compostitemplaced => 19,
-            EnumsMinecraftEventingPoiBlockInteractionType::Recoveredbonemeal => 20,
-            EnumsMinecraftEventingPoiBlockInteractionType::Bookplaced => 21,
-            EnumsMinecraftEventingPoiBlockInteractionType::Bookopened => 22,
+            EnumsMinecraftEventingPoiBlockInteractionType::AddDye => 15,
+            EnumsMinecraftEventingPoiBlockInteractionType::DyeItem => 16,
+            EnumsMinecraftEventingPoiBlockInteractionType::ClearItem => 17,
+            EnumsMinecraftEventingPoiBlockInteractionType::EnchantArrow => 18,
+            EnumsMinecraftEventingPoiBlockInteractionType::CompostItemPlaced => 19,
+            EnumsMinecraftEventingPoiBlockInteractionType::RecoveredBonemeal => 20,
+            EnumsMinecraftEventingPoiBlockInteractionType::BookPlaced => 21,
+            EnumsMinecraftEventingPoiBlockInteractionType::BookOpened => 22,
             EnumsMinecraftEventingPoiBlockInteractionType::Disenchant => 23,
             EnumsMinecraftEventingPoiBlockInteractionType::Repair => 24,
-            EnumsMinecraftEventingPoiBlockInteractionType::Disenchantandrepair => 25,
+            EnumsMinecraftEventingPoiBlockInteractionType::DisenchantAndRepair => 25,
             EnumsMinecraftEventingPoiBlockInteractionType::Unknown(v) => *v,
         };
         1usize
@@ -20696,27 +21892,27 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMinecraftEventingPoiBlockInter
             EnumsMinecraftEventingPoiBlockInteractionType::Clone => 2,
             EnumsMinecraftEventingPoiBlockInteractionType::Lock => 3,
             EnumsMinecraftEventingPoiBlockInteractionType::Create => 4,
-            EnumsMinecraftEventingPoiBlockInteractionType::Createlocator => 5,
+            EnumsMinecraftEventingPoiBlockInteractionType::CreateLocator => 5,
             EnumsMinecraftEventingPoiBlockInteractionType::Rename => 6,
-            EnumsMinecraftEventingPoiBlockInteractionType::Itemplaced => 7,
-            EnumsMinecraftEventingPoiBlockInteractionType::Itemremoved => 8,
+            EnumsMinecraftEventingPoiBlockInteractionType::ItemPlaced => 7,
+            EnumsMinecraftEventingPoiBlockInteractionType::ItemRemoved => 8,
             EnumsMinecraftEventingPoiBlockInteractionType::Cooking => 9,
             EnumsMinecraftEventingPoiBlockInteractionType::Dousing => 10,
             EnumsMinecraftEventingPoiBlockInteractionType::Lighting => 11,
             EnumsMinecraftEventingPoiBlockInteractionType::Haystack => 12,
             EnumsMinecraftEventingPoiBlockInteractionType::Filled => 13,
             EnumsMinecraftEventingPoiBlockInteractionType::Emptied => 14,
-            EnumsMinecraftEventingPoiBlockInteractionType::Adddye => 15,
-            EnumsMinecraftEventingPoiBlockInteractionType::Dyeitem => 16,
-            EnumsMinecraftEventingPoiBlockInteractionType::Clearitem => 17,
-            EnumsMinecraftEventingPoiBlockInteractionType::Enchantarrow => 18,
-            EnumsMinecraftEventingPoiBlockInteractionType::Compostitemplaced => 19,
-            EnumsMinecraftEventingPoiBlockInteractionType::Recoveredbonemeal => 20,
-            EnumsMinecraftEventingPoiBlockInteractionType::Bookplaced => 21,
-            EnumsMinecraftEventingPoiBlockInteractionType::Bookopened => 22,
+            EnumsMinecraftEventingPoiBlockInteractionType::AddDye => 15,
+            EnumsMinecraftEventingPoiBlockInteractionType::DyeItem => 16,
+            EnumsMinecraftEventingPoiBlockInteractionType::ClearItem => 17,
+            EnumsMinecraftEventingPoiBlockInteractionType::EnchantArrow => 18,
+            EnumsMinecraftEventingPoiBlockInteractionType::CompostItemPlaced => 19,
+            EnumsMinecraftEventingPoiBlockInteractionType::RecoveredBonemeal => 20,
+            EnumsMinecraftEventingPoiBlockInteractionType::BookPlaced => 21,
+            EnumsMinecraftEventingPoiBlockInteractionType::BookOpened => 22,
             EnumsMinecraftEventingPoiBlockInteractionType::Disenchant => 23,
             EnumsMinecraftEventingPoiBlockInteractionType::Repair => 24,
-            EnumsMinecraftEventingPoiBlockInteractionType::Disenchantandrepair => 25,
+            EnumsMinecraftEventingPoiBlockInteractionType::DisenchantAndRepair => 25,
             EnumsMinecraftEventingPoiBlockInteractionType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -20732,27 +21928,27 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMinecraftEventingPoiBlockInter
             2 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Clone),
             3 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Lock),
             4 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Create),
-            5 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Createlocator),
+            5 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::CreateLocator),
             6 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Rename),
-            7 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Itemplaced),
-            8 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Itemremoved),
+            7 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::ItemPlaced),
+            8 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::ItemRemoved),
             9 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Cooking),
             10 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Dousing),
             11 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Lighting),
             12 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Haystack),
             13 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Filled),
             14 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Emptied),
-            15 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Adddye),
-            16 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Dyeitem),
-            17 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Clearitem),
-            18 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Enchantarrow),
-            19 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Compostitemplaced),
-            20 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Recoveredbonemeal),
-            21 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Bookplaced),
-            22 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Bookopened),
+            15 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::AddDye),
+            16 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::DyeItem),
+            17 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::ClearItem),
+            18 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::EnchantArrow),
+            19 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::CompostItemPlaced),
+            20 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::RecoveredBonemeal),
+            21 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::BookPlaced),
+            22 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::BookOpened),
             23 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Disenchant),
             24 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Repair),
-            25 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Disenchantandrepair),
+            25 => Ok(EnumsMinecraftEventingPoiBlockInteractionType::DisenchantAndRepair),
             other => Ok(EnumsMinecraftEventingPoiBlockInteractionType::Unknown(
                 other,
             )),
@@ -20767,25 +21963,23 @@ impl Default for EnumsMinecraftEventingPoiBlockInteractionType {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LegacyTelemetryEventPacketPayloadComposterUsed {
     pub block_interaction_type: EnumsMinecraftEventingPoiBlockInteractionType,
-    pub item_id: i32,
+    pub item_id: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadComposterUsed {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.block_interaction_type);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(
-            &crate::bedrock::codec::ZigZag32(self.item_id),
-        );
+        size += 2usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadComposterUsed {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 2usize;
+    const MIN_ENCODED_SIZE: usize = 3usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.block_interaction_type.encode(buf)?;
-        crate::bedrock::codec::ZigZag32(self.item_id).encode(buf)?;
+        crate::bedrock::codec::I16LE(self.item_id).encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -20799,11 +21993,8 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadCo
             (),
         )?;
         let item_id =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self {
             block_interaction_type,
             item_id,
@@ -20848,7 +22039,7 @@ pub enum EnumsMinecraftEventingInteractionType {
     Naming,
     Leashing,
     Unleashing,
-    Petsleep,
+    PetSleep,
     Trusting,
     Commanding,
     Equipping,
@@ -20870,7 +22061,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsMinecraftEventingInteractionTy
             EnumsMinecraftEventingInteractionType::Naming => 11,
             EnumsMinecraftEventingInteractionType::Leashing => 12,
             EnumsMinecraftEventingInteractionType::Unleashing => 13,
-            EnumsMinecraftEventingInteractionType::Petsleep => 14,
+            EnumsMinecraftEventingInteractionType::PetSleep => 14,
             EnumsMinecraftEventingInteractionType::Trusting => 15,
             EnumsMinecraftEventingInteractionType::Commanding => 16,
             EnumsMinecraftEventingInteractionType::Equipping => 17,
@@ -20896,7 +22087,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMinecraftEventingInteractionTy
             EnumsMinecraftEventingInteractionType::Naming => 11,
             EnumsMinecraftEventingInteractionType::Leashing => 12,
             EnumsMinecraftEventingInteractionType::Unleashing => 13,
-            EnumsMinecraftEventingInteractionType::Petsleep => 14,
+            EnumsMinecraftEventingInteractionType::PetSleep => 14,
             EnumsMinecraftEventingInteractionType::Trusting => 15,
             EnumsMinecraftEventingInteractionType::Commanding => 16,
             EnumsMinecraftEventingInteractionType::Equipping => 17,
@@ -20923,7 +22114,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMinecraftEventingInteractionTy
             11 => Ok(EnumsMinecraftEventingInteractionType::Naming),
             12 => Ok(EnumsMinecraftEventingInteractionType::Leashing),
             13 => Ok(EnumsMinecraftEventingInteractionType::Unleashing),
-            14 => Ok(EnumsMinecraftEventingInteractionType::Petsleep),
+            14 => Ok(EnumsMinecraftEventingInteractionType::PetSleep),
             15 => Ok(EnumsMinecraftEventingInteractionType::Trusting),
             16 => Ok(EnumsMinecraftEventingInteractionType::Commanding),
             17 => Ok(EnumsMinecraftEventingInteractionType::Equipping),
@@ -21124,61 +22315,61 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadMo
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsActorType {
     Undefined,
-    Itementity,
-    Primedtnt,
-    Fallingblock,
-    Movingblock,
+    ItemEntity,
+    PrimedTnt,
+    FallingBlock,
+    MovingBlock,
     Experience,
-    Eyeofender,
-    Endercrystal,
-    Fireworksrocket,
-    Fishinghook,
+    EyeOfEnder,
+    EnderCrystal,
+    FireworksRocket,
+    FishingHook,
     Chalkboard,
     Painting,
-    Leashknot,
-    Boatrideable,
-    Lightningbolt,
-    Areaeffectcloud,
+    LeashKnot,
+    BoatRideable,
+    LightningBolt,
+    AreaEffectCloud,
     Balloon,
     Shield,
     Lectern,
-    Ominousitemspawner,
+    OminousItemSpawner,
     Cushion,
-    Chestboatrideable,
+    ChestBoatRideable,
     Mob,
     Npc,
     Agent,
-    Armorstand,
-    Tripodcamera,
+    ArmorStand,
+    TripodCamera,
     Player,
     Bee,
     Piglin,
-    Piglinbrute,
+    PiglinBrute,
     Allay,
-    Pathfindermob,
-    Irongolem,
-    Snowgolem,
-    Wanderingtrader,
-    Coppergolem,
-    Sulfurcube,
+    PathfinderMob,
+    IronGolem,
+    SnowGolem,
+    WanderingTrader,
+    CopperGolem,
+    SulfurCube,
     Monster,
     Creeper,
     Slime,
-    Enderman,
+    EnderMan,
     Ghast,
-    Lavaslime,
+    LavaSlime,
     Blaze,
     Witch,
     Guardian,
-    Elderguardian,
+    ElderGuardian,
     Dragon,
     Shulker,
     Vindicator,
-    Illagerbeast,
-    Evocationillager,
+    IllagerBeast,
+    EvocationIllager,
     Vex,
     Pillager,
-    Elderguardianghost,
+    ElderGuardianGhost,
     Warden,
     Breeze,
     Creaking,
@@ -21187,9 +22378,9 @@ pub enum EnumsActorType {
     Cow,
     Pig,
     Sheep,
-    Mushroomcow,
+    MushroomCow,
     Rabbit,
-    Polarbear,
+    PolarBear,
     Llama,
     Turtle,
     Panda,
@@ -21202,147 +22393,149 @@ pub enum EnumsActorType {
     Camel,
     Sniffer,
     Armadillo,
-    Happyghast,
-    Traderllama,
-    Wateranimal,
+    HappyGhast,
+    TraderLlama,
+    WaterAnimal,
     Squid,
     Dolphin,
     Pufferfish,
     Salmon,
     Tropicalfish,
     Fish,
-    Glowsquid,
+    GlowSquid,
     Tadpole,
     Nautilus,
-    Tamableanimal,
+    TamableAnimal,
     Wolf,
     Ocelot,
     Parrot,
     Cat,
     Ambient,
     Bat,
-    Undeadmonster,
-    Pigzombie,
-    Witherboss,
+    UndeadMonster,
+    PigZombie,
+    WitherBoss,
     Phantom,
     Zoglin,
-    Camelhusk,
-    Zombienautilus,
-    Zombiemonster,
+    CamelHusk,
+    ZombieNautilus,
+    ZombieMonster,
     Zombie,
-    Zombievillager,
+    ZombieVillager,
     Husk,
     Drowned,
-    Zombievillagerv2,
+    ZombieVillagerV2,
+    Frostbite,
     Arthropod,
     Spider,
     Silverfish,
-    Cavespider,
+    CaveSpider,
     Endermite,
     Minecart,
-    Minecartrideable,
-    Minecarthopper,
-    Minecarttnt,
-    Minecartchest,
-    Minecartfurnace,
-    Minecartcommandblock,
-    Skeletonmonster,
+    MinecartRideable,
+    MinecartHopper,
+    MinecartTnt,
+    MinecartChest,
+    MinecartFurnace,
+    MinecartCommandBlock,
+    SkeletonMonster,
     Skeleton,
     Stray,
-    Witherskeleton,
+    WitherSkeleton,
     Bogged,
     Parched,
-    Equineanimal,
+    EquineAnimal,
     Horse,
     Donkey,
     Mule,
-    Skeletonhorse,
-    Zombiehorse,
+    SkeletonHorse,
+    ZombieHorse,
     Projectile,
-    Experiencepotion,
-    Shulkerbullet,
-    Dragonfireball,
+    ExperiencePotion,
+    ShulkerBullet,
+    DragonFireball,
     Snowball,
-    Thrownegg,
-    Largefireball,
-    Thrownpotion,
+    ThrownEgg,
+    LargeFireball,
+    ThrownPotion,
     Enderpearl,
-    Witherskull,
-    Witherskulldangerous,
-    Smallfireball,
-    Lingeringpotion,
-    Llamaspit,
-    Evocationfang,
-    Icebomb,
-    Breezewindchargeprojectile,
-    Windchargeprojectile,
-    Abstractarrow,
+    WitherSkull,
+    WitherSkullDangerous,
+    SmallFireball,
+    LingeringPotion,
+    LlamaSpit,
+    EvocationFang,
+    IceBomb,
+    BreezeWindChargeProjectile,
+    WindChargeProjectile,
+    IceBall,
+    AbstractArrow,
     Trident,
     Arrow,
-    Villagerbase,
+    VillagerBase,
     Villager,
-    Villagerv2,
+    VillagerV2,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsActorType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsActorType::Undefined => 1,
-            EnumsActorType::Itementity => 64,
-            EnumsActorType::Primedtnt => 65,
-            EnumsActorType::Fallingblock => 66,
-            EnumsActorType::Movingblock => 67,
+            EnumsActorType::ItemEntity => 64,
+            EnumsActorType::PrimedTnt => 65,
+            EnumsActorType::FallingBlock => 66,
+            EnumsActorType::MovingBlock => 67,
             EnumsActorType::Experience => 69,
-            EnumsActorType::Eyeofender => 70,
-            EnumsActorType::Endercrystal => 71,
-            EnumsActorType::Fireworksrocket => 72,
-            EnumsActorType::Fishinghook => 77,
+            EnumsActorType::EyeOfEnder => 70,
+            EnumsActorType::EnderCrystal => 71,
+            EnumsActorType::FireworksRocket => 72,
+            EnumsActorType::FishingHook => 77,
             EnumsActorType::Chalkboard => 78,
             EnumsActorType::Painting => 83,
-            EnumsActorType::Leashknot => 88,
-            EnumsActorType::Boatrideable => 90,
-            EnumsActorType::Lightningbolt => 93,
-            EnumsActorType::Areaeffectcloud => 95,
+            EnumsActorType::LeashKnot => 88,
+            EnumsActorType::BoatRideable => 90,
+            EnumsActorType::LightningBolt => 93,
+            EnumsActorType::AreaEffectCloud => 95,
             EnumsActorType::Balloon => 107,
             EnumsActorType::Shield => 117,
             EnumsActorType::Lectern => 119,
-            EnumsActorType::Ominousitemspawner => 145,
+            EnumsActorType::OminousItemSpawner => 145,
             EnumsActorType::Cushion => 154,
-            EnumsActorType::Chestboatrideable => 218,
+            EnumsActorType::ChestBoatRideable => 218,
             EnumsActorType::Mob => 256,
             EnumsActorType::Npc => 307,
             EnumsActorType::Agent => 312,
-            EnumsActorType::Armorstand => 317,
-            EnumsActorType::Tripodcamera => 318,
+            EnumsActorType::ArmorStand => 317,
+            EnumsActorType::TripodCamera => 318,
             EnumsActorType::Player => 319,
             EnumsActorType::Bee => 378,
             EnumsActorType::Piglin => 379,
-            EnumsActorType::Piglinbrute => 383,
+            EnumsActorType::PiglinBrute => 383,
             EnumsActorType::Allay => 390,
-            EnumsActorType::Pathfindermob => 768,
-            EnumsActorType::Irongolem => 788,
-            EnumsActorType::Snowgolem => 789,
-            EnumsActorType::Wanderingtrader => 886,
-            EnumsActorType::Coppergolem => 916,
-            EnumsActorType::Sulfurcube => 921,
+            EnumsActorType::PathfinderMob => 768,
+            EnumsActorType::IronGolem => 788,
+            EnumsActorType::SnowGolem => 789,
+            EnumsActorType::WanderingTrader => 886,
+            EnumsActorType::CopperGolem => 916,
+            EnumsActorType::SulfurCube => 921,
             EnumsActorType::Monster => 2816,
             EnumsActorType::Creeper => 2849,
             EnumsActorType::Slime => 2853,
-            EnumsActorType::Enderman => 2854,
+            EnumsActorType::EnderMan => 2854,
             EnumsActorType::Ghast => 2857,
-            EnumsActorType::Lavaslime => 2858,
+            EnumsActorType::LavaSlime => 2858,
             EnumsActorType::Blaze => 2859,
             EnumsActorType::Witch => 2861,
             EnumsActorType::Guardian => 2865,
-            EnumsActorType::Elderguardian => 2866,
+            EnumsActorType::ElderGuardian => 2866,
             EnumsActorType::Dragon => 2869,
             EnumsActorType::Shulker => 2870,
             EnumsActorType::Vindicator => 2873,
-            EnumsActorType::Illagerbeast => 2875,
-            EnumsActorType::Evocationillager => 2920,
+            EnumsActorType::IllagerBeast => 2875,
+            EnumsActorType::EvocationIllager => 2920,
             EnumsActorType::Vex => 2921,
             EnumsActorType::Pillager => 2930,
-            EnumsActorType::Elderguardianghost => 2936,
+            EnumsActorType::ElderGuardianGhost => 2936,
             EnumsActorType::Warden => 2947,
             EnumsActorType::Breeze => 2956,
             EnumsActorType::Creaking => 2962,
@@ -21351,9 +22544,9 @@ impl crate::bedrock::codec::BedrockSized for EnumsActorType {
             EnumsActorType::Cow => 4875,
             EnumsActorType::Pig => 4876,
             EnumsActorType::Sheep => 4877,
-            EnumsActorType::Mushroomcow => 4880,
+            EnumsActorType::MushroomCow => 4880,
             EnumsActorType::Rabbit => 4882,
-            EnumsActorType::Polarbear => 4892,
+            EnumsActorType::PolarBear => 4892,
             EnumsActorType::Llama => 4893,
             EnumsActorType::Turtle => 4938,
             EnumsActorType::Panda => 4977,
@@ -21366,86 +22559,88 @@ impl crate::bedrock::codec::BedrockSized for EnumsActorType {
             EnumsActorType::Camel => 5002,
             EnumsActorType::Sniffer => 5003,
             EnumsActorType::Armadillo => 5006,
-            EnumsActorType::Happyghast => 5011,
-            EnumsActorType::Traderllama => 5021,
-            EnumsActorType::Wateranimal => 8960,
+            EnumsActorType::HappyGhast => 5011,
+            EnumsActorType::TraderLlama => 5021,
+            EnumsActorType::WaterAnimal => 8960,
             EnumsActorType::Squid => 8977,
             EnumsActorType::Dolphin => 8991,
             EnumsActorType::Pufferfish => 9068,
             EnumsActorType::Salmon => 9069,
             EnumsActorType::Tropicalfish => 9071,
             EnumsActorType::Fish => 9072,
-            EnumsActorType::Glowsquid => 9089,
+            EnumsActorType::GlowSquid => 9089,
             EnumsActorType::Tadpole => 9093,
             EnumsActorType::Nautilus => 9109,
-            EnumsActorType::Tamableanimal => 21248,
+            EnumsActorType::TamableAnimal => 21248,
             EnumsActorType::Wolf => 21262,
             EnumsActorType::Ocelot => 21270,
             EnumsActorType::Parrot => 21278,
             EnumsActorType::Cat => 21323,
             EnumsActorType::Ambient => 33024,
             EnumsActorType::Bat => 33043,
-            EnumsActorType::Undeadmonster => 68352,
-            EnumsActorType::Pigzombie => 68388,
-            EnumsActorType::Witherboss => 68404,
+            EnumsActorType::UndeadMonster => 68352,
+            EnumsActorType::PigZombie => 68388,
+            EnumsActorType::WitherBoss => 68404,
             EnumsActorType::Phantom => 68410,
             EnumsActorType::Zoglin => 68478,
-            EnumsActorType::Camelhusk => 70552,
-            EnumsActorType::Zombienautilus => 74646,
-            EnumsActorType::Zombiemonster => 199424,
+            EnumsActorType::CamelHusk => 70552,
+            EnumsActorType::ZombieNautilus => 74646,
+            EnumsActorType::ZombieMonster => 199424,
             EnumsActorType::Zombie => 199456,
-            EnumsActorType::Zombievillager => 199468,
+            EnumsActorType::ZombieVillager => 199468,
             EnumsActorType::Husk => 199471,
             EnumsActorType::Drowned => 199534,
-            EnumsActorType::Zombievillagerv2 => 199540,
+            EnumsActorType::ZombieVillagerV2 => 199540,
+            EnumsActorType::Frostbite => 199579,
             EnumsActorType::Arthropod => 264960,
             EnumsActorType::Spider => 264995,
             EnumsActorType::Silverfish => 264999,
-            EnumsActorType::Cavespider => 265000,
+            EnumsActorType::CaveSpider => 265000,
             EnumsActorType::Endermite => 265015,
             EnumsActorType::Minecart => 524288,
-            EnumsActorType::Minecartrideable => 524372,
-            EnumsActorType::Minecarthopper => 524384,
-            EnumsActorType::Minecarttnt => 524385,
-            EnumsActorType::Minecartchest => 524386,
-            EnumsActorType::Minecartfurnace => 524387,
-            EnumsActorType::Minecartcommandblock => 524388,
-            EnumsActorType::Skeletonmonster => 1116928,
+            EnumsActorType::MinecartRideable => 524372,
+            EnumsActorType::MinecartHopper => 524384,
+            EnumsActorType::MinecartTnt => 524385,
+            EnumsActorType::MinecartChest => 524386,
+            EnumsActorType::MinecartFurnace => 524387,
+            EnumsActorType::MinecartCommandBlock => 524388,
+            EnumsActorType::SkeletonMonster => 1116928,
             EnumsActorType::Skeleton => 1116962,
             EnumsActorType::Stray => 1116974,
-            EnumsActorType::Witherskeleton => 1116976,
+            EnumsActorType::WitherSkeleton => 1116976,
             EnumsActorType::Bogged => 1117072,
             EnumsActorType::Parched => 1117079,
-            EnumsActorType::Equineanimal => 2118400,
+            EnumsActorType::EquineAnimal => 2118400,
             EnumsActorType::Horse => 2118423,
             EnumsActorType::Donkey => 2118424,
             EnumsActorType::Mule => 2118425,
-            EnumsActorType::Skeletonhorse => 2183962,
-            EnumsActorType::Zombiehorse => 2183963,
+            EnumsActorType::SkeletonHorse => 2183962,
+            EnumsActorType::ZombieHorse => 2183963,
             EnumsActorType::Projectile => 4194304,
-            EnumsActorType::Experiencepotion => 4194372,
-            EnumsActorType::Shulkerbullet => 4194380,
-            EnumsActorType::Dragonfireball => 4194383,
+            EnumsActorType::ExperiencePotion => 4194372,
+            EnumsActorType::ShulkerBullet => 4194380,
+            EnumsActorType::DragonFireball => 4194383,
             EnumsActorType::Snowball => 4194385,
-            EnumsActorType::Thrownegg => 4194386,
-            EnumsActorType::Largefireball => 4194389,
-            EnumsActorType::Thrownpotion => 4194390,
+            EnumsActorType::ThrownEgg => 4194386,
+            EnumsActorType::LargeFireball => 4194389,
+            EnumsActorType::ThrownPotion => 4194390,
             EnumsActorType::Enderpearl => 4194391,
-            EnumsActorType::Witherskull => 4194393,
-            EnumsActorType::Witherskulldangerous => 4194395,
-            EnumsActorType::Smallfireball => 4194398,
-            EnumsActorType::Lingeringpotion => 4194405,
-            EnumsActorType::Llamaspit => 4194406,
-            EnumsActorType::Evocationfang => 4194407,
-            EnumsActorType::Icebomb => 4194410,
-            EnumsActorType::Breezewindchargeprojectile => 4194445,
-            EnumsActorType::Windchargeprojectile => 4194447,
-            EnumsActorType::Abstractarrow => 8388608,
+            EnumsActorType::WitherSkull => 4194393,
+            EnumsActorType::WitherSkullDangerous => 4194395,
+            EnumsActorType::SmallFireball => 4194398,
+            EnumsActorType::LingeringPotion => 4194405,
+            EnumsActorType::LlamaSpit => 4194406,
+            EnumsActorType::EvocationFang => 4194407,
+            EnumsActorType::IceBomb => 4194410,
+            EnumsActorType::BreezeWindChargeProjectile => 4194445,
+            EnumsActorType::WindChargeProjectile => 4194447,
+            EnumsActorType::IceBall => 4194460,
+            EnumsActorType::AbstractArrow => 8388608,
             EnumsActorType::Trident => 12582985,
             EnumsActorType::Arrow => 12582992,
-            EnumsActorType::Villagerbase => 16777984,
+            EnumsActorType::VillagerBase => 16777984,
             EnumsActorType::Villager => 16777999,
-            EnumsActorType::Villagerv2 => 16778099,
+            EnumsActorType::VillagerV2 => 16778099,
             EnumsActorType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -21458,61 +22653,61 @@ impl crate::bedrock::codec::BedrockCodec for EnumsActorType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsActorType::Undefined => 1,
-            EnumsActorType::Itementity => 64,
-            EnumsActorType::Primedtnt => 65,
-            EnumsActorType::Fallingblock => 66,
-            EnumsActorType::Movingblock => 67,
+            EnumsActorType::ItemEntity => 64,
+            EnumsActorType::PrimedTnt => 65,
+            EnumsActorType::FallingBlock => 66,
+            EnumsActorType::MovingBlock => 67,
             EnumsActorType::Experience => 69,
-            EnumsActorType::Eyeofender => 70,
-            EnumsActorType::Endercrystal => 71,
-            EnumsActorType::Fireworksrocket => 72,
-            EnumsActorType::Fishinghook => 77,
+            EnumsActorType::EyeOfEnder => 70,
+            EnumsActorType::EnderCrystal => 71,
+            EnumsActorType::FireworksRocket => 72,
+            EnumsActorType::FishingHook => 77,
             EnumsActorType::Chalkboard => 78,
             EnumsActorType::Painting => 83,
-            EnumsActorType::Leashknot => 88,
-            EnumsActorType::Boatrideable => 90,
-            EnumsActorType::Lightningbolt => 93,
-            EnumsActorType::Areaeffectcloud => 95,
+            EnumsActorType::LeashKnot => 88,
+            EnumsActorType::BoatRideable => 90,
+            EnumsActorType::LightningBolt => 93,
+            EnumsActorType::AreaEffectCloud => 95,
             EnumsActorType::Balloon => 107,
             EnumsActorType::Shield => 117,
             EnumsActorType::Lectern => 119,
-            EnumsActorType::Ominousitemspawner => 145,
+            EnumsActorType::OminousItemSpawner => 145,
             EnumsActorType::Cushion => 154,
-            EnumsActorType::Chestboatrideable => 218,
+            EnumsActorType::ChestBoatRideable => 218,
             EnumsActorType::Mob => 256,
             EnumsActorType::Npc => 307,
             EnumsActorType::Agent => 312,
-            EnumsActorType::Armorstand => 317,
-            EnumsActorType::Tripodcamera => 318,
+            EnumsActorType::ArmorStand => 317,
+            EnumsActorType::TripodCamera => 318,
             EnumsActorType::Player => 319,
             EnumsActorType::Bee => 378,
             EnumsActorType::Piglin => 379,
-            EnumsActorType::Piglinbrute => 383,
+            EnumsActorType::PiglinBrute => 383,
             EnumsActorType::Allay => 390,
-            EnumsActorType::Pathfindermob => 768,
-            EnumsActorType::Irongolem => 788,
-            EnumsActorType::Snowgolem => 789,
-            EnumsActorType::Wanderingtrader => 886,
-            EnumsActorType::Coppergolem => 916,
-            EnumsActorType::Sulfurcube => 921,
+            EnumsActorType::PathfinderMob => 768,
+            EnumsActorType::IronGolem => 788,
+            EnumsActorType::SnowGolem => 789,
+            EnumsActorType::WanderingTrader => 886,
+            EnumsActorType::CopperGolem => 916,
+            EnumsActorType::SulfurCube => 921,
             EnumsActorType::Monster => 2816,
             EnumsActorType::Creeper => 2849,
             EnumsActorType::Slime => 2853,
-            EnumsActorType::Enderman => 2854,
+            EnumsActorType::EnderMan => 2854,
             EnumsActorType::Ghast => 2857,
-            EnumsActorType::Lavaslime => 2858,
+            EnumsActorType::LavaSlime => 2858,
             EnumsActorType::Blaze => 2859,
             EnumsActorType::Witch => 2861,
             EnumsActorType::Guardian => 2865,
-            EnumsActorType::Elderguardian => 2866,
+            EnumsActorType::ElderGuardian => 2866,
             EnumsActorType::Dragon => 2869,
             EnumsActorType::Shulker => 2870,
             EnumsActorType::Vindicator => 2873,
-            EnumsActorType::Illagerbeast => 2875,
-            EnumsActorType::Evocationillager => 2920,
+            EnumsActorType::IllagerBeast => 2875,
+            EnumsActorType::EvocationIllager => 2920,
             EnumsActorType::Vex => 2921,
             EnumsActorType::Pillager => 2930,
-            EnumsActorType::Elderguardianghost => 2936,
+            EnumsActorType::ElderGuardianGhost => 2936,
             EnumsActorType::Warden => 2947,
             EnumsActorType::Breeze => 2956,
             EnumsActorType::Creaking => 2962,
@@ -21521,9 +22716,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsActorType {
             EnumsActorType::Cow => 4875,
             EnumsActorType::Pig => 4876,
             EnumsActorType::Sheep => 4877,
-            EnumsActorType::Mushroomcow => 4880,
+            EnumsActorType::MushroomCow => 4880,
             EnumsActorType::Rabbit => 4882,
-            EnumsActorType::Polarbear => 4892,
+            EnumsActorType::PolarBear => 4892,
             EnumsActorType::Llama => 4893,
             EnumsActorType::Turtle => 4938,
             EnumsActorType::Panda => 4977,
@@ -21536,86 +22731,88 @@ impl crate::bedrock::codec::BedrockCodec for EnumsActorType {
             EnumsActorType::Camel => 5002,
             EnumsActorType::Sniffer => 5003,
             EnumsActorType::Armadillo => 5006,
-            EnumsActorType::Happyghast => 5011,
-            EnumsActorType::Traderllama => 5021,
-            EnumsActorType::Wateranimal => 8960,
+            EnumsActorType::HappyGhast => 5011,
+            EnumsActorType::TraderLlama => 5021,
+            EnumsActorType::WaterAnimal => 8960,
             EnumsActorType::Squid => 8977,
             EnumsActorType::Dolphin => 8991,
             EnumsActorType::Pufferfish => 9068,
             EnumsActorType::Salmon => 9069,
             EnumsActorType::Tropicalfish => 9071,
             EnumsActorType::Fish => 9072,
-            EnumsActorType::Glowsquid => 9089,
+            EnumsActorType::GlowSquid => 9089,
             EnumsActorType::Tadpole => 9093,
             EnumsActorType::Nautilus => 9109,
-            EnumsActorType::Tamableanimal => 21248,
+            EnumsActorType::TamableAnimal => 21248,
             EnumsActorType::Wolf => 21262,
             EnumsActorType::Ocelot => 21270,
             EnumsActorType::Parrot => 21278,
             EnumsActorType::Cat => 21323,
             EnumsActorType::Ambient => 33024,
             EnumsActorType::Bat => 33043,
-            EnumsActorType::Undeadmonster => 68352,
-            EnumsActorType::Pigzombie => 68388,
-            EnumsActorType::Witherboss => 68404,
+            EnumsActorType::UndeadMonster => 68352,
+            EnumsActorType::PigZombie => 68388,
+            EnumsActorType::WitherBoss => 68404,
             EnumsActorType::Phantom => 68410,
             EnumsActorType::Zoglin => 68478,
-            EnumsActorType::Camelhusk => 70552,
-            EnumsActorType::Zombienautilus => 74646,
-            EnumsActorType::Zombiemonster => 199424,
+            EnumsActorType::CamelHusk => 70552,
+            EnumsActorType::ZombieNautilus => 74646,
+            EnumsActorType::ZombieMonster => 199424,
             EnumsActorType::Zombie => 199456,
-            EnumsActorType::Zombievillager => 199468,
+            EnumsActorType::ZombieVillager => 199468,
             EnumsActorType::Husk => 199471,
             EnumsActorType::Drowned => 199534,
-            EnumsActorType::Zombievillagerv2 => 199540,
+            EnumsActorType::ZombieVillagerV2 => 199540,
+            EnumsActorType::Frostbite => 199579,
             EnumsActorType::Arthropod => 264960,
             EnumsActorType::Spider => 264995,
             EnumsActorType::Silverfish => 264999,
-            EnumsActorType::Cavespider => 265000,
+            EnumsActorType::CaveSpider => 265000,
             EnumsActorType::Endermite => 265015,
             EnumsActorType::Minecart => 524288,
-            EnumsActorType::Minecartrideable => 524372,
-            EnumsActorType::Minecarthopper => 524384,
-            EnumsActorType::Minecarttnt => 524385,
-            EnumsActorType::Minecartchest => 524386,
-            EnumsActorType::Minecartfurnace => 524387,
-            EnumsActorType::Minecartcommandblock => 524388,
-            EnumsActorType::Skeletonmonster => 1116928,
+            EnumsActorType::MinecartRideable => 524372,
+            EnumsActorType::MinecartHopper => 524384,
+            EnumsActorType::MinecartTnt => 524385,
+            EnumsActorType::MinecartChest => 524386,
+            EnumsActorType::MinecartFurnace => 524387,
+            EnumsActorType::MinecartCommandBlock => 524388,
+            EnumsActorType::SkeletonMonster => 1116928,
             EnumsActorType::Skeleton => 1116962,
             EnumsActorType::Stray => 1116974,
-            EnumsActorType::Witherskeleton => 1116976,
+            EnumsActorType::WitherSkeleton => 1116976,
             EnumsActorType::Bogged => 1117072,
             EnumsActorType::Parched => 1117079,
-            EnumsActorType::Equineanimal => 2118400,
+            EnumsActorType::EquineAnimal => 2118400,
             EnumsActorType::Horse => 2118423,
             EnumsActorType::Donkey => 2118424,
             EnumsActorType::Mule => 2118425,
-            EnumsActorType::Skeletonhorse => 2183962,
-            EnumsActorType::Zombiehorse => 2183963,
+            EnumsActorType::SkeletonHorse => 2183962,
+            EnumsActorType::ZombieHorse => 2183963,
             EnumsActorType::Projectile => 4194304,
-            EnumsActorType::Experiencepotion => 4194372,
-            EnumsActorType::Shulkerbullet => 4194380,
-            EnumsActorType::Dragonfireball => 4194383,
+            EnumsActorType::ExperiencePotion => 4194372,
+            EnumsActorType::ShulkerBullet => 4194380,
+            EnumsActorType::DragonFireball => 4194383,
             EnumsActorType::Snowball => 4194385,
-            EnumsActorType::Thrownegg => 4194386,
-            EnumsActorType::Largefireball => 4194389,
-            EnumsActorType::Thrownpotion => 4194390,
+            EnumsActorType::ThrownEgg => 4194386,
+            EnumsActorType::LargeFireball => 4194389,
+            EnumsActorType::ThrownPotion => 4194390,
             EnumsActorType::Enderpearl => 4194391,
-            EnumsActorType::Witherskull => 4194393,
-            EnumsActorType::Witherskulldangerous => 4194395,
-            EnumsActorType::Smallfireball => 4194398,
-            EnumsActorType::Lingeringpotion => 4194405,
-            EnumsActorType::Llamaspit => 4194406,
-            EnumsActorType::Evocationfang => 4194407,
-            EnumsActorType::Icebomb => 4194410,
-            EnumsActorType::Breezewindchargeprojectile => 4194445,
-            EnumsActorType::Windchargeprojectile => 4194447,
-            EnumsActorType::Abstractarrow => 8388608,
+            EnumsActorType::WitherSkull => 4194393,
+            EnumsActorType::WitherSkullDangerous => 4194395,
+            EnumsActorType::SmallFireball => 4194398,
+            EnumsActorType::LingeringPotion => 4194405,
+            EnumsActorType::LlamaSpit => 4194406,
+            EnumsActorType::EvocationFang => 4194407,
+            EnumsActorType::IceBomb => 4194410,
+            EnumsActorType::BreezeWindChargeProjectile => 4194445,
+            EnumsActorType::WindChargeProjectile => 4194447,
+            EnumsActorType::IceBall => 4194460,
+            EnumsActorType::AbstractArrow => 8388608,
             EnumsActorType::Trident => 12582985,
             EnumsActorType::Arrow => 12582992,
-            EnumsActorType::Villagerbase => 16777984,
+            EnumsActorType::VillagerBase => 16777984,
             EnumsActorType::Villager => 16777999,
-            EnumsActorType::Villagerv2 => 16778099,
+            EnumsActorType::VillagerV2 => 16778099,
             EnumsActorType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -21631,61 +22828,61 @@ impl crate::bedrock::codec::BedrockCodec for EnumsActorType {
         let val = raw.0 as i32;
         match val {
             1 => Ok(EnumsActorType::Undefined),
-            64 => Ok(EnumsActorType::Itementity),
-            65 => Ok(EnumsActorType::Primedtnt),
-            66 => Ok(EnumsActorType::Fallingblock),
-            67 => Ok(EnumsActorType::Movingblock),
+            64 => Ok(EnumsActorType::ItemEntity),
+            65 => Ok(EnumsActorType::PrimedTnt),
+            66 => Ok(EnumsActorType::FallingBlock),
+            67 => Ok(EnumsActorType::MovingBlock),
             69 => Ok(EnumsActorType::Experience),
-            70 => Ok(EnumsActorType::Eyeofender),
-            71 => Ok(EnumsActorType::Endercrystal),
-            72 => Ok(EnumsActorType::Fireworksrocket),
-            77 => Ok(EnumsActorType::Fishinghook),
+            70 => Ok(EnumsActorType::EyeOfEnder),
+            71 => Ok(EnumsActorType::EnderCrystal),
+            72 => Ok(EnumsActorType::FireworksRocket),
+            77 => Ok(EnumsActorType::FishingHook),
             78 => Ok(EnumsActorType::Chalkboard),
             83 => Ok(EnumsActorType::Painting),
-            88 => Ok(EnumsActorType::Leashknot),
-            90 => Ok(EnumsActorType::Boatrideable),
-            93 => Ok(EnumsActorType::Lightningbolt),
-            95 => Ok(EnumsActorType::Areaeffectcloud),
+            88 => Ok(EnumsActorType::LeashKnot),
+            90 => Ok(EnumsActorType::BoatRideable),
+            93 => Ok(EnumsActorType::LightningBolt),
+            95 => Ok(EnumsActorType::AreaEffectCloud),
             107 => Ok(EnumsActorType::Balloon),
             117 => Ok(EnumsActorType::Shield),
             119 => Ok(EnumsActorType::Lectern),
-            145 => Ok(EnumsActorType::Ominousitemspawner),
+            145 => Ok(EnumsActorType::OminousItemSpawner),
             154 => Ok(EnumsActorType::Cushion),
-            218 => Ok(EnumsActorType::Chestboatrideable),
+            218 => Ok(EnumsActorType::ChestBoatRideable),
             256 => Ok(EnumsActorType::Mob),
             307 => Ok(EnumsActorType::Npc),
             312 => Ok(EnumsActorType::Agent),
-            317 => Ok(EnumsActorType::Armorstand),
-            318 => Ok(EnumsActorType::Tripodcamera),
+            317 => Ok(EnumsActorType::ArmorStand),
+            318 => Ok(EnumsActorType::TripodCamera),
             319 => Ok(EnumsActorType::Player),
             378 => Ok(EnumsActorType::Bee),
             379 => Ok(EnumsActorType::Piglin),
-            383 => Ok(EnumsActorType::Piglinbrute),
+            383 => Ok(EnumsActorType::PiglinBrute),
             390 => Ok(EnumsActorType::Allay),
-            768 => Ok(EnumsActorType::Pathfindermob),
-            788 => Ok(EnumsActorType::Irongolem),
-            789 => Ok(EnumsActorType::Snowgolem),
-            886 => Ok(EnumsActorType::Wanderingtrader),
-            916 => Ok(EnumsActorType::Coppergolem),
-            921 => Ok(EnumsActorType::Sulfurcube),
+            768 => Ok(EnumsActorType::PathfinderMob),
+            788 => Ok(EnumsActorType::IronGolem),
+            789 => Ok(EnumsActorType::SnowGolem),
+            886 => Ok(EnumsActorType::WanderingTrader),
+            916 => Ok(EnumsActorType::CopperGolem),
+            921 => Ok(EnumsActorType::SulfurCube),
             2816 => Ok(EnumsActorType::Monster),
             2849 => Ok(EnumsActorType::Creeper),
             2853 => Ok(EnumsActorType::Slime),
-            2854 => Ok(EnumsActorType::Enderman),
+            2854 => Ok(EnumsActorType::EnderMan),
             2857 => Ok(EnumsActorType::Ghast),
-            2858 => Ok(EnumsActorType::Lavaslime),
+            2858 => Ok(EnumsActorType::LavaSlime),
             2859 => Ok(EnumsActorType::Blaze),
             2861 => Ok(EnumsActorType::Witch),
             2865 => Ok(EnumsActorType::Guardian),
-            2866 => Ok(EnumsActorType::Elderguardian),
+            2866 => Ok(EnumsActorType::ElderGuardian),
             2869 => Ok(EnumsActorType::Dragon),
             2870 => Ok(EnumsActorType::Shulker),
             2873 => Ok(EnumsActorType::Vindicator),
-            2875 => Ok(EnumsActorType::Illagerbeast),
-            2920 => Ok(EnumsActorType::Evocationillager),
+            2875 => Ok(EnumsActorType::IllagerBeast),
+            2920 => Ok(EnumsActorType::EvocationIllager),
             2921 => Ok(EnumsActorType::Vex),
             2930 => Ok(EnumsActorType::Pillager),
-            2936 => Ok(EnumsActorType::Elderguardianghost),
+            2936 => Ok(EnumsActorType::ElderGuardianGhost),
             2947 => Ok(EnumsActorType::Warden),
             2956 => Ok(EnumsActorType::Breeze),
             2962 => Ok(EnumsActorType::Creaking),
@@ -21694,9 +22891,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsActorType {
             4875 => Ok(EnumsActorType::Cow),
             4876 => Ok(EnumsActorType::Pig),
             4877 => Ok(EnumsActorType::Sheep),
-            4880 => Ok(EnumsActorType::Mushroomcow),
+            4880 => Ok(EnumsActorType::MushroomCow),
             4882 => Ok(EnumsActorType::Rabbit),
-            4892 => Ok(EnumsActorType::Polarbear),
+            4892 => Ok(EnumsActorType::PolarBear),
             4893 => Ok(EnumsActorType::Llama),
             4938 => Ok(EnumsActorType::Turtle),
             4977 => Ok(EnumsActorType::Panda),
@@ -21709,86 +22906,88 @@ impl crate::bedrock::codec::BedrockCodec for EnumsActorType {
             5002 => Ok(EnumsActorType::Camel),
             5003 => Ok(EnumsActorType::Sniffer),
             5006 => Ok(EnumsActorType::Armadillo),
-            5011 => Ok(EnumsActorType::Happyghast),
-            5021 => Ok(EnumsActorType::Traderllama),
-            8960 => Ok(EnumsActorType::Wateranimal),
+            5011 => Ok(EnumsActorType::HappyGhast),
+            5021 => Ok(EnumsActorType::TraderLlama),
+            8960 => Ok(EnumsActorType::WaterAnimal),
             8977 => Ok(EnumsActorType::Squid),
             8991 => Ok(EnumsActorType::Dolphin),
             9068 => Ok(EnumsActorType::Pufferfish),
             9069 => Ok(EnumsActorType::Salmon),
             9071 => Ok(EnumsActorType::Tropicalfish),
             9072 => Ok(EnumsActorType::Fish),
-            9089 => Ok(EnumsActorType::Glowsquid),
+            9089 => Ok(EnumsActorType::GlowSquid),
             9093 => Ok(EnumsActorType::Tadpole),
             9109 => Ok(EnumsActorType::Nautilus),
-            21248 => Ok(EnumsActorType::Tamableanimal),
+            21248 => Ok(EnumsActorType::TamableAnimal),
             21262 => Ok(EnumsActorType::Wolf),
             21270 => Ok(EnumsActorType::Ocelot),
             21278 => Ok(EnumsActorType::Parrot),
             21323 => Ok(EnumsActorType::Cat),
             33024 => Ok(EnumsActorType::Ambient),
             33043 => Ok(EnumsActorType::Bat),
-            68352 => Ok(EnumsActorType::Undeadmonster),
-            68388 => Ok(EnumsActorType::Pigzombie),
-            68404 => Ok(EnumsActorType::Witherboss),
+            68352 => Ok(EnumsActorType::UndeadMonster),
+            68388 => Ok(EnumsActorType::PigZombie),
+            68404 => Ok(EnumsActorType::WitherBoss),
             68410 => Ok(EnumsActorType::Phantom),
             68478 => Ok(EnumsActorType::Zoglin),
-            70552 => Ok(EnumsActorType::Camelhusk),
-            74646 => Ok(EnumsActorType::Zombienautilus),
-            199424 => Ok(EnumsActorType::Zombiemonster),
+            70552 => Ok(EnumsActorType::CamelHusk),
+            74646 => Ok(EnumsActorType::ZombieNautilus),
+            199424 => Ok(EnumsActorType::ZombieMonster),
             199456 => Ok(EnumsActorType::Zombie),
-            199468 => Ok(EnumsActorType::Zombievillager),
+            199468 => Ok(EnumsActorType::ZombieVillager),
             199471 => Ok(EnumsActorType::Husk),
             199534 => Ok(EnumsActorType::Drowned),
-            199540 => Ok(EnumsActorType::Zombievillagerv2),
+            199540 => Ok(EnumsActorType::ZombieVillagerV2),
+            199579 => Ok(EnumsActorType::Frostbite),
             264960 => Ok(EnumsActorType::Arthropod),
             264995 => Ok(EnumsActorType::Spider),
             264999 => Ok(EnumsActorType::Silverfish),
-            265000 => Ok(EnumsActorType::Cavespider),
+            265000 => Ok(EnumsActorType::CaveSpider),
             265015 => Ok(EnumsActorType::Endermite),
             524288 => Ok(EnumsActorType::Minecart),
-            524372 => Ok(EnumsActorType::Minecartrideable),
-            524384 => Ok(EnumsActorType::Minecarthopper),
-            524385 => Ok(EnumsActorType::Minecarttnt),
-            524386 => Ok(EnumsActorType::Minecartchest),
-            524387 => Ok(EnumsActorType::Minecartfurnace),
-            524388 => Ok(EnumsActorType::Minecartcommandblock),
-            1116928 => Ok(EnumsActorType::Skeletonmonster),
+            524372 => Ok(EnumsActorType::MinecartRideable),
+            524384 => Ok(EnumsActorType::MinecartHopper),
+            524385 => Ok(EnumsActorType::MinecartTnt),
+            524386 => Ok(EnumsActorType::MinecartChest),
+            524387 => Ok(EnumsActorType::MinecartFurnace),
+            524388 => Ok(EnumsActorType::MinecartCommandBlock),
+            1116928 => Ok(EnumsActorType::SkeletonMonster),
             1116962 => Ok(EnumsActorType::Skeleton),
             1116974 => Ok(EnumsActorType::Stray),
-            1116976 => Ok(EnumsActorType::Witherskeleton),
+            1116976 => Ok(EnumsActorType::WitherSkeleton),
             1117072 => Ok(EnumsActorType::Bogged),
             1117079 => Ok(EnumsActorType::Parched),
-            2118400 => Ok(EnumsActorType::Equineanimal),
+            2118400 => Ok(EnumsActorType::EquineAnimal),
             2118423 => Ok(EnumsActorType::Horse),
             2118424 => Ok(EnumsActorType::Donkey),
             2118425 => Ok(EnumsActorType::Mule),
-            2183962 => Ok(EnumsActorType::Skeletonhorse),
-            2183963 => Ok(EnumsActorType::Zombiehorse),
+            2183962 => Ok(EnumsActorType::SkeletonHorse),
+            2183963 => Ok(EnumsActorType::ZombieHorse),
             4194304 => Ok(EnumsActorType::Projectile),
-            4194372 => Ok(EnumsActorType::Experiencepotion),
-            4194380 => Ok(EnumsActorType::Shulkerbullet),
-            4194383 => Ok(EnumsActorType::Dragonfireball),
+            4194372 => Ok(EnumsActorType::ExperiencePotion),
+            4194380 => Ok(EnumsActorType::ShulkerBullet),
+            4194383 => Ok(EnumsActorType::DragonFireball),
             4194385 => Ok(EnumsActorType::Snowball),
-            4194386 => Ok(EnumsActorType::Thrownegg),
-            4194389 => Ok(EnumsActorType::Largefireball),
-            4194390 => Ok(EnumsActorType::Thrownpotion),
+            4194386 => Ok(EnumsActorType::ThrownEgg),
+            4194389 => Ok(EnumsActorType::LargeFireball),
+            4194390 => Ok(EnumsActorType::ThrownPotion),
             4194391 => Ok(EnumsActorType::Enderpearl),
-            4194393 => Ok(EnumsActorType::Witherskull),
-            4194395 => Ok(EnumsActorType::Witherskulldangerous),
-            4194398 => Ok(EnumsActorType::Smallfireball),
-            4194405 => Ok(EnumsActorType::Lingeringpotion),
-            4194406 => Ok(EnumsActorType::Llamaspit),
-            4194407 => Ok(EnumsActorType::Evocationfang),
-            4194410 => Ok(EnumsActorType::Icebomb),
-            4194445 => Ok(EnumsActorType::Breezewindchargeprojectile),
-            4194447 => Ok(EnumsActorType::Windchargeprojectile),
-            8388608 => Ok(EnumsActorType::Abstractarrow),
+            4194393 => Ok(EnumsActorType::WitherSkull),
+            4194395 => Ok(EnumsActorType::WitherSkullDangerous),
+            4194398 => Ok(EnumsActorType::SmallFireball),
+            4194405 => Ok(EnumsActorType::LingeringPotion),
+            4194406 => Ok(EnumsActorType::LlamaSpit),
+            4194407 => Ok(EnumsActorType::EvocationFang),
+            4194410 => Ok(EnumsActorType::IceBomb),
+            4194445 => Ok(EnumsActorType::BreezeWindChargeProjectile),
+            4194447 => Ok(EnumsActorType::WindChargeProjectile),
+            4194460 => Ok(EnumsActorType::IceBall),
+            8388608 => Ok(EnumsActorType::AbstractArrow),
             12582985 => Ok(EnumsActorType::Trident),
             12582992 => Ok(EnumsActorType::Arrow),
-            16777984 => Ok(EnumsActorType::Villagerbase),
+            16777984 => Ok(EnumsActorType::VillagerBase),
             16777999 => Ok(EnumsActorType::Villager),
-            16778099 => Ok(EnumsActorType::Villagerv2),
+            16778099 => Ok(EnumsActorType::VillagerV2),
             other => Ok(EnumsActorType::Unknown(other)),
         }
     }
@@ -21909,25 +23108,23 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadMo
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LegacyTelemetryEventPacketPayloadPoiCauldronUsed {
     pub block_interaction_type: EnumsMinecraftEventingPoiBlockInteractionType,
-    pub item_id: i32,
+    pub item_id: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadPoiCauldronUsed {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.block_interaction_type);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(
-            &crate::bedrock::codec::ZigZag32(self.item_id),
-        );
+        size += 2usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadPoiCauldronUsed {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 2usize;
+    const MIN_ENCODED_SIZE: usize = 3usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.block_interaction_type.encode(buf)?;
-        crate::bedrock::codec::ZigZag32(self.item_id).encode(buf)?;
+        crate::bedrock::codec::I16LE(self.item_id).encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -21941,11 +23138,8 @@ impl crate::bedrock::codec::BedrockCodec for LegacyTelemetryEventPacketPayloadPo
             (),
         )?;
         let item_id =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self {
             block_interaction_type,
             item_id,
@@ -22420,14 +23614,14 @@ impl crate::bedrock::codec::BedrockCodec for LevelChunkPacketPayloadSubChunkMeta
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSpawnBiomeType {
     Default,
-    Userdefined,
+    UserDefined,
     Unknown(i16),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSpawnBiomeType {
     fn encoded_size(&self) -> usize {
         let _val: i16 = match self {
             EnumsSpawnBiomeType::Default => 0,
-            EnumsSpawnBiomeType::Userdefined => 1,
+            EnumsSpawnBiomeType::UserDefined => 1,
             EnumsSpawnBiomeType::Unknown(v) => *v,
         };
         2usize
@@ -22438,7 +23632,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSpawnBiomeType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i16 = match self {
             EnumsSpawnBiomeType::Default => 0,
-            EnumsSpawnBiomeType::Userdefined => 1,
+            EnumsSpawnBiomeType::UserDefined => 1,
             EnumsSpawnBiomeType::Unknown(v) => *v,
         };
         crate::bedrock::codec::I16LE(val as i16).encode(buf)
@@ -22452,7 +23646,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSpawnBiomeType {
         let val = raw.0 as i16;
         match val {
             0 => Ok(EnumsSpawnBiomeType::Default),
-            1 => Ok(EnumsSpawnBiomeType::Userdefined),
+            1 => Ok(EnumsSpawnBiomeType::UserDefined),
             other => Ok(EnumsSpawnBiomeType::Unknown(other)),
         }
     }
@@ -22537,6 +23731,7 @@ impl crate::bedrock::codec::BedrockCodec for SpawnSettings {
 pub enum EnumsGameType {
     Undefined,
     Survival,
+    WorldDefault,
     Creative,
     Adventure,
     Default,
@@ -22548,6 +23743,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsGameType {
         let _val: i32 = match self {
             EnumsGameType::Undefined => -1,
             EnumsGameType::Survival => 0,
+            EnumsGameType::WorldDefault => 0,
             EnumsGameType::Creative => 1,
             EnumsGameType::Adventure => 2,
             EnumsGameType::Default => 5,
@@ -22565,6 +23761,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGameType {
         let val: i32 = match self {
             EnumsGameType::Undefined => -1,
             EnumsGameType::Survival => 0,
+            EnumsGameType::WorldDefault => 0,
             EnumsGameType::Creative => 1,
             EnumsGameType::Adventure => 2,
             EnumsGameType::Default => 5,
@@ -22585,6 +23782,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGameType {
         match val {
             -1 => Ok(EnumsGameType::Undefined),
             0 => Ok(EnumsGameType::Survival),
+            0 => Ok(EnumsGameType::WorldDefault),
             1 => Ok(EnumsGameType::Creative),
             2 => Ok(EnumsGameType::Adventure),
             5 => Ok(EnumsGameType::Default),
@@ -22665,19 +23863,19 @@ impl Default for EnumsSharedTypesLegacyDifficulty {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsEditorWorldType {
-    Noneditor,
-    Editorproject,
-    Editortestlevel,
-    Editorrealmsupload,
+    NonEditor,
+    EditorProject,
+    EditorTestLevel,
+    EditorRealmsUpload,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsEditorWorldType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsEditorWorldType::Noneditor => 0,
-            EnumsEditorWorldType::Editorproject => 1,
-            EnumsEditorWorldType::Editortestlevel => 2,
-            EnumsEditorWorldType::Editorrealmsupload => 3,
+            EnumsEditorWorldType::NonEditor => 0,
+            EnumsEditorWorldType::EditorProject => 1,
+            EnumsEditorWorldType::EditorTestLevel => 2,
+            EnumsEditorWorldType::EditorRealmsUpload => 3,
             EnumsEditorWorldType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -22689,10 +23887,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEditorWorldType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsEditorWorldType::Noneditor => 0,
-            EnumsEditorWorldType::Editorproject => 1,
-            EnumsEditorWorldType::Editortestlevel => 2,
-            EnumsEditorWorldType::Editorrealmsupload => 3,
+            EnumsEditorWorldType::NonEditor => 0,
+            EnumsEditorWorldType::EditorProject => 1,
+            EnumsEditorWorldType::EditorTestLevel => 2,
+            EnumsEditorWorldType::EditorRealmsUpload => 3,
             EnumsEditorWorldType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -22707,23 +23905,67 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEditorWorldType {
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsEditorWorldType::Noneditor),
-            1 => Ok(EnumsEditorWorldType::Editorproject),
-            2 => Ok(EnumsEditorWorldType::Editortestlevel),
-            3 => Ok(EnumsEditorWorldType::Editorrealmsupload),
+            0 => Ok(EnumsEditorWorldType::NonEditor),
+            1 => Ok(EnumsEditorWorldType::EditorProject),
+            2 => Ok(EnumsEditorWorldType::EditorTestLevel),
+            3 => Ok(EnumsEditorWorldType::EditorRealmsUpload),
             other => Ok(EnumsEditorWorldType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsEditorWorldType {
     fn default() -> Self {
-        Self::Noneditor
+        Self::NonEditor
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsEditorLevelMigrationVersion {
+    Legacy,
+    EditorAchievements,
+    Unknown(i8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsEditorLevelMigrationVersion {
+    fn encoded_size(&self) -> usize {
+        let _val: i8 = match self {
+            EnumsEditorLevelMigrationVersion::Legacy => 0,
+            EnumsEditorLevelMigrationVersion::EditorAchievements => 1,
+            EnumsEditorLevelMigrationVersion::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsEditorLevelMigrationVersion {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: i8 = match self {
+            EnumsEditorLevelMigrationVersion::Legacy => 0,
+            EnumsEditorLevelMigrationVersion::EditorAchievements => 1,
+            EnumsEditorLevelMigrationVersion::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <i8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsEditorLevelMigrationVersion::Legacy),
+            1 => Ok(EnumsEditorLevelMigrationVersion::EditorAchievements),
+            other => Ok(EnumsEditorLevelMigrationVersion::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsEditorLevelMigrationVersion {
+    fn default() -> Self {
+        Self::Legacy
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsEducationEditionOffer {
     None,
-    Restofworld,
+    RestOfWorld,
     ChinaDeprecated,
     Unknown(u32),
 }
@@ -22731,7 +23973,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsEducationEditionOffer {
     fn encoded_size(&self) -> usize {
         let _val: u32 = match self {
             EnumsEducationEditionOffer::None => 0,
-            EnumsEducationEditionOffer::Restofworld => 1,
+            EnumsEducationEditionOffer::RestOfWorld => 1,
             EnumsEducationEditionOffer::ChinaDeprecated => 2,
             EnumsEducationEditionOffer::Unknown(v) => *v,
         };
@@ -22745,7 +23987,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEducationEditionOffer {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u32 = match self {
             EnumsEducationEditionOffer::None => 0,
-            EnumsEducationEditionOffer::Restofworld => 1,
+            EnumsEducationEditionOffer::RestOfWorld => 1,
             EnumsEducationEditionOffer::ChinaDeprecated => 2,
             EnumsEducationEditionOffer::Unknown(v) => *v,
         };
@@ -22762,7 +24004,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsEducationEditionOffer {
         let val = raw.0 as u32;
         match val {
             0 => Ok(EnumsEducationEditionOffer::None),
-            1 => Ok(EnumsEducationEditionOffer::Restofworld),
+            1 => Ok(EnumsEducationEditionOffer::RestOfWorld),
             2 => Ok(EnumsEducationEditionOffer::ChinaDeprecated),
             other => Ok(EnumsEducationEditionOffer::Unknown(other)),
         }
@@ -22775,20 +24017,20 @@ impl Default for EnumsEducationEditionOffer {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSocialGamePublishSetting {
-    Nomultiplay,
-    Inviteonly,
-    Friendsonly,
-    Friendsoffriends,
+    NoMultiPlay,
+    InviteOnly,
+    FriendsOnly,
+    FriendsOfFriends,
     Public,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSocialGamePublishSetting {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsSocialGamePublishSetting::Nomultiplay => 0,
-            EnumsSocialGamePublishSetting::Inviteonly => 1,
-            EnumsSocialGamePublishSetting::Friendsonly => 2,
-            EnumsSocialGamePublishSetting::Friendsoffriends => 3,
+            EnumsSocialGamePublishSetting::NoMultiPlay => 0,
+            EnumsSocialGamePublishSetting::InviteOnly => 1,
+            EnumsSocialGamePublishSetting::FriendsOnly => 2,
+            EnumsSocialGamePublishSetting::FriendsOfFriends => 3,
             EnumsSocialGamePublishSetting::Public => 4,
             EnumsSocialGamePublishSetting::Unknown(v) => *v,
         };
@@ -22801,10 +24043,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSocialGamePublishSetting {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsSocialGamePublishSetting::Nomultiplay => 0,
-            EnumsSocialGamePublishSetting::Inviteonly => 1,
-            EnumsSocialGamePublishSetting::Friendsonly => 2,
-            EnumsSocialGamePublishSetting::Friendsoffriends => 3,
+            EnumsSocialGamePublishSetting::NoMultiPlay => 0,
+            EnumsSocialGamePublishSetting::InviteOnly => 1,
+            EnumsSocialGamePublishSetting::FriendsOnly => 2,
+            EnumsSocialGamePublishSetting::FriendsOfFriends => 3,
             EnumsSocialGamePublishSetting::Public => 4,
             EnumsSocialGamePublishSetting::Unknown(v) => *v,
         };
@@ -22820,10 +24062,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSocialGamePublishSetting {
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsSocialGamePublishSetting::Nomultiplay),
-            1 => Ok(EnumsSocialGamePublishSetting::Inviteonly),
-            2 => Ok(EnumsSocialGamePublishSetting::Friendsonly),
-            3 => Ok(EnumsSocialGamePublishSetting::Friendsoffriends),
+            0 => Ok(EnumsSocialGamePublishSetting::NoMultiPlay),
+            1 => Ok(EnumsSocialGamePublishSetting::InviteOnly),
+            2 => Ok(EnumsSocialGamePublishSetting::FriendsOnly),
+            3 => Ok(EnumsSocialGamePublishSetting::FriendsOfFriends),
             4 => Ok(EnumsSocialGamePublishSetting::Public),
             other => Ok(EnumsSocialGamePublishSetting::Unknown(other)),
         }
@@ -22831,7 +24073,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSocialGamePublishSetting {
 }
 impl Default for EnumsSocialGamePublishSetting {
     fn default() -> Self {
-        Self::Nomultiplay
+        Self::NoMultiPlay
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -22936,18 +24178,18 @@ impl Default for EnumsChatRestrictionLevel {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsServerEditorConnectionPolicy {
-    Matchworldtype,
-    Editoronly,
-    Vanillaonly,
+    MatchWorldType,
+    EditorOnly,
+    VanillaOnly,
     Mixed,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsServerEditorConnectionPolicy {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsServerEditorConnectionPolicy::Matchworldtype => 0,
-            EnumsServerEditorConnectionPolicy::Editoronly => 1,
-            EnumsServerEditorConnectionPolicy::Vanillaonly => 2,
+            EnumsServerEditorConnectionPolicy::MatchWorldType => 0,
+            EnumsServerEditorConnectionPolicy::EditorOnly => 1,
+            EnumsServerEditorConnectionPolicy::VanillaOnly => 2,
             EnumsServerEditorConnectionPolicy::Mixed => 3,
             EnumsServerEditorConnectionPolicy::Unknown(v) => *v,
         };
@@ -22960,9 +24202,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsServerEditorConnectionPolicy {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsServerEditorConnectionPolicy::Matchworldtype => 0,
-            EnumsServerEditorConnectionPolicy::Editoronly => 1,
-            EnumsServerEditorConnectionPolicy::Vanillaonly => 2,
+            EnumsServerEditorConnectionPolicy::MatchWorldType => 0,
+            EnumsServerEditorConnectionPolicy::EditorOnly => 1,
+            EnumsServerEditorConnectionPolicy::VanillaOnly => 2,
             EnumsServerEditorConnectionPolicy::Mixed => 3,
             EnumsServerEditorConnectionPolicy::Unknown(v) => *v,
         };
@@ -22978,9 +24220,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsServerEditorConnectionPolicy {
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsServerEditorConnectionPolicy::Matchworldtype),
-            1 => Ok(EnumsServerEditorConnectionPolicy::Editoronly),
-            2 => Ok(EnumsServerEditorConnectionPolicy::Vanillaonly),
+            0 => Ok(EnumsServerEditorConnectionPolicy::MatchWorldType),
+            1 => Ok(EnumsServerEditorConnectionPolicy::EditorOnly),
+            2 => Ok(EnumsServerEditorConnectionPolicy::VanillaOnly),
             3 => Ok(EnumsServerEditorConnectionPolicy::Mixed),
             other => Ok(EnumsServerEditorConnectionPolicy::Unknown(other)),
         }
@@ -22988,7 +24230,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsServerEditorConnectionPolicy {
 }
 impl Default for EnumsServerEditorConnectionPolicy {
     fn default() -> Self {
-        Self::Matchworldtype
+        Self::MatchWorldType
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -23004,6 +24246,7 @@ pub struct LevelSettings {
     pub editor_world_type: EnumsEditorWorldType,
     pub is_created_in_editor: bool,
     pub is_exported_from_editor: bool,
+    pub editor_level_migration_version: EnumsEditorLevelMigrationVersion,
     pub day_cycle_stop_time: i32,
     pub education_edition_offer: EnumsEducationEditionOffer,
     pub education_features_enabled: bool,
@@ -23059,6 +24302,8 @@ impl crate::bedrock::codec::BedrockSized for LevelSettings {
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.editor_world_type);
         size += 1usize;
         size += 1usize;
+        size +=
+            crate::bedrock::codec::BedrockSized::encoded_size(&self.editor_level_migration_version);
         size += crate::bedrock::codec::BedrockSized::encoded_size(
             &crate::bedrock::codec::ZigZag32(self.day_cycle_stop_time),
         );
@@ -23124,7 +24369,7 @@ impl crate::bedrock::codec::BedrockSized for LevelSettings {
 }
 impl crate::bedrock::codec::BedrockCodec for LevelSettings {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 82usize;
+    const MIN_ENCODED_SIZE: usize = 83usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         crate::bedrock::codec::U64LE(self.seed).encode(buf)?;
@@ -23138,6 +24383,7 @@ impl crate::bedrock::codec::BedrockCodec for LevelSettings {
         self.editor_world_type.encode(buf)?;
         self.is_created_in_editor.encode(buf)?;
         self.is_exported_from_editor.encode(buf)?;
+        self.editor_level_migration_version.encode(buf)?;
         crate::bedrock::codec::ZigZag32(self.day_cycle_stop_time).encode(buf)?;
         self.education_edition_offer.encode(buf)?;
         self.education_features_enabled.encode(buf)?;
@@ -23220,6 +24466,11 @@ impl crate::bedrock::codec::BedrockCodec for LevelSettings {
         let is_created_in_editor = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let is_exported_from_editor =
             <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let editor_level_migration_version =
+            <EnumsEditorLevelMigrationVersion as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
         let day_cycle_stop_time =
             <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
@@ -23356,6 +24607,7 @@ impl crate::bedrock::codec::BedrockCodec for LevelSettings {
             editor_world_type,
             is_created_in_editor,
             is_exported_from_editor,
+            editor_level_migration_version,
             day_cycle_stop_time,
             education_edition_offer,
             education_features_enabled,
@@ -23428,17 +24680,17 @@ impl crate::bedrock::codec::BedrockCodec for LineDataPayload {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct WaypointGroupWaypointHandlejson {
-    pub uuid: MceUuiDjson,
+pub struct WaypointGroupWaypointHandle {
+    pub uuid: uuid::Uuid,
 }
-impl crate::bedrock::codec::BedrockSized for WaypointGroupWaypointHandlejson {
+impl crate::bedrock::codec::BedrockSized for WaypointGroupWaypointHandle {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid);
+        size += 16usize;
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for WaypointGroupWaypointHandlejson {
+impl crate::bedrock::codec::BedrockCodec for WaypointGroupWaypointHandle {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 16usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -23452,7 +24704,7 @@ impl crate::bedrock::codec::BedrockCodec for WaypointGroupWaypointHandlejson {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self { uuid })
     }
 }
@@ -23781,7 +25033,7 @@ impl Default for EnumsServerWaypointGroupAction {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LocatorBarWaypointPayload {
-    pub group_handle: WaypointGroupWaypointHandlejson,
+    pub group_handle: WaypointGroupWaypointHandle,
     pub server_waypoint_payload: ServerWaypointPayload,
     pub action_flag: EnumsServerWaypointGroupAction,
 }
@@ -23811,10 +25063,7 @@ impl crate::bedrock::codec::BedrockCodec for LocatorBarWaypointPayload {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let group_handle =
-            <WaypointGroupWaypointHandlejson as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?;
+            <WaypointGroupWaypointHandle as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let server_waypoint_payload =
             <ServerWaypointPayload as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let action_flag =
@@ -23831,72 +25080,72 @@ impl crate::bedrock::codec::BedrockCodec for LocatorBarWaypointPayload {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsMapDecorationType {
-    Markerwhite,
-    Markergreen,
-    Markerred,
-    Markerblue,
-    Xwhite,
-    Trianglered,
-    Squarewhite,
-    Markersign,
-    Markerpink,
-    Markerorange,
-    Markeryellow,
-    Markerteal,
-    Trianglegreen,
-    Smallsquarewhite,
+    MarkerWhite,
+    MarkerGreen,
+    MarkerRed,
+    MarkerBlue,
+    XWhite,
+    TriangleRed,
+    SquareWhite,
+    MarkerSign,
+    MarkerPink,
+    MarkerOrange,
+    MarkerYellow,
+    MarkerTeal,
+    TriangleGreen,
+    SmallSquareWhite,
     Mansion,
     Monument,
-    Nodraw,
-    Villagedesert,
-    Villageplains,
-    Villagesavanna,
-    Villagesnowy,
-    Villagetaiga,
-    Jungletemple,
-    Witchhut,
-    Trialchambers,
-    Abandonedcamp,
-    Buriedancientcity,
-    Buriedmineshaft,
-    Desertpyramid,
-    Warmoceanruins,
+    NoDraw,
+    VillageDesert,
+    VillagePlains,
+    VillageSavanna,
+    VillageSnowy,
+    VillageTaiga,
+    JungleTemple,
+    WitchHut,
+    TrialChambers,
+    AbandonedCamp,
+    BuriedAncientCity,
+    BuriedMineshaft,
+    DesertPyramid,
+    WarmOceanRuins,
     Count,
     Unknown(i8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsMapDecorationType {
     fn encoded_size(&self) -> usize {
         let _val: i8 = match self {
-            EnumsMapDecorationType::Markerwhite => 0,
-            EnumsMapDecorationType::Markergreen => 1,
-            EnumsMapDecorationType::Markerred => 2,
-            EnumsMapDecorationType::Markerblue => 3,
-            EnumsMapDecorationType::Xwhite => 4,
-            EnumsMapDecorationType::Trianglered => 5,
-            EnumsMapDecorationType::Squarewhite => 6,
-            EnumsMapDecorationType::Markersign => 7,
-            EnumsMapDecorationType::Markerpink => 8,
-            EnumsMapDecorationType::Markerorange => 9,
-            EnumsMapDecorationType::Markeryellow => 10,
-            EnumsMapDecorationType::Markerteal => 11,
-            EnumsMapDecorationType::Trianglegreen => 12,
-            EnumsMapDecorationType::Smallsquarewhite => 13,
+            EnumsMapDecorationType::MarkerWhite => 0,
+            EnumsMapDecorationType::MarkerGreen => 1,
+            EnumsMapDecorationType::MarkerRed => 2,
+            EnumsMapDecorationType::MarkerBlue => 3,
+            EnumsMapDecorationType::XWhite => 4,
+            EnumsMapDecorationType::TriangleRed => 5,
+            EnumsMapDecorationType::SquareWhite => 6,
+            EnumsMapDecorationType::MarkerSign => 7,
+            EnumsMapDecorationType::MarkerPink => 8,
+            EnumsMapDecorationType::MarkerOrange => 9,
+            EnumsMapDecorationType::MarkerYellow => 10,
+            EnumsMapDecorationType::MarkerTeal => 11,
+            EnumsMapDecorationType::TriangleGreen => 12,
+            EnumsMapDecorationType::SmallSquareWhite => 13,
             EnumsMapDecorationType::Mansion => 14,
             EnumsMapDecorationType::Monument => 15,
-            EnumsMapDecorationType::Nodraw => 16,
-            EnumsMapDecorationType::Villagedesert => 17,
-            EnumsMapDecorationType::Villageplains => 18,
-            EnumsMapDecorationType::Villagesavanna => 19,
-            EnumsMapDecorationType::Villagesnowy => 20,
-            EnumsMapDecorationType::Villagetaiga => 21,
-            EnumsMapDecorationType::Jungletemple => 22,
-            EnumsMapDecorationType::Witchhut => 23,
-            EnumsMapDecorationType::Trialchambers => 24,
-            EnumsMapDecorationType::Abandonedcamp => 25,
-            EnumsMapDecorationType::Buriedancientcity => 26,
-            EnumsMapDecorationType::Buriedmineshaft => 27,
-            EnumsMapDecorationType::Desertpyramid => 28,
-            EnumsMapDecorationType::Warmoceanruins => 29,
+            EnumsMapDecorationType::NoDraw => 16,
+            EnumsMapDecorationType::VillageDesert => 17,
+            EnumsMapDecorationType::VillagePlains => 18,
+            EnumsMapDecorationType::VillageSavanna => 19,
+            EnumsMapDecorationType::VillageSnowy => 20,
+            EnumsMapDecorationType::VillageTaiga => 21,
+            EnumsMapDecorationType::JungleTemple => 22,
+            EnumsMapDecorationType::WitchHut => 23,
+            EnumsMapDecorationType::TrialChambers => 24,
+            EnumsMapDecorationType::AbandonedCamp => 25,
+            EnumsMapDecorationType::BuriedAncientCity => 26,
+            EnumsMapDecorationType::BuriedMineshaft => 27,
+            EnumsMapDecorationType::DesertPyramid => 28,
+            EnumsMapDecorationType::WarmOceanRuins => 29,
             EnumsMapDecorationType::Count => 30,
             EnumsMapDecorationType::Unknown(v) => *v,
         };
@@ -23907,36 +25156,36 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMapDecorationType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i8 = match self {
-            EnumsMapDecorationType::Markerwhite => 0,
-            EnumsMapDecorationType::Markergreen => 1,
-            EnumsMapDecorationType::Markerred => 2,
-            EnumsMapDecorationType::Markerblue => 3,
-            EnumsMapDecorationType::Xwhite => 4,
-            EnumsMapDecorationType::Trianglered => 5,
-            EnumsMapDecorationType::Squarewhite => 6,
-            EnumsMapDecorationType::Markersign => 7,
-            EnumsMapDecorationType::Markerpink => 8,
-            EnumsMapDecorationType::Markerorange => 9,
-            EnumsMapDecorationType::Markeryellow => 10,
-            EnumsMapDecorationType::Markerteal => 11,
-            EnumsMapDecorationType::Trianglegreen => 12,
-            EnumsMapDecorationType::Smallsquarewhite => 13,
+            EnumsMapDecorationType::MarkerWhite => 0,
+            EnumsMapDecorationType::MarkerGreen => 1,
+            EnumsMapDecorationType::MarkerRed => 2,
+            EnumsMapDecorationType::MarkerBlue => 3,
+            EnumsMapDecorationType::XWhite => 4,
+            EnumsMapDecorationType::TriangleRed => 5,
+            EnumsMapDecorationType::SquareWhite => 6,
+            EnumsMapDecorationType::MarkerSign => 7,
+            EnumsMapDecorationType::MarkerPink => 8,
+            EnumsMapDecorationType::MarkerOrange => 9,
+            EnumsMapDecorationType::MarkerYellow => 10,
+            EnumsMapDecorationType::MarkerTeal => 11,
+            EnumsMapDecorationType::TriangleGreen => 12,
+            EnumsMapDecorationType::SmallSquareWhite => 13,
             EnumsMapDecorationType::Mansion => 14,
             EnumsMapDecorationType::Monument => 15,
-            EnumsMapDecorationType::Nodraw => 16,
-            EnumsMapDecorationType::Villagedesert => 17,
-            EnumsMapDecorationType::Villageplains => 18,
-            EnumsMapDecorationType::Villagesavanna => 19,
-            EnumsMapDecorationType::Villagesnowy => 20,
-            EnumsMapDecorationType::Villagetaiga => 21,
-            EnumsMapDecorationType::Jungletemple => 22,
-            EnumsMapDecorationType::Witchhut => 23,
-            EnumsMapDecorationType::Trialchambers => 24,
-            EnumsMapDecorationType::Abandonedcamp => 25,
-            EnumsMapDecorationType::Buriedancientcity => 26,
-            EnumsMapDecorationType::Buriedmineshaft => 27,
-            EnumsMapDecorationType::Desertpyramid => 28,
-            EnumsMapDecorationType::Warmoceanruins => 29,
+            EnumsMapDecorationType::NoDraw => 16,
+            EnumsMapDecorationType::VillageDesert => 17,
+            EnumsMapDecorationType::VillagePlains => 18,
+            EnumsMapDecorationType::VillageSavanna => 19,
+            EnumsMapDecorationType::VillageSnowy => 20,
+            EnumsMapDecorationType::VillageTaiga => 21,
+            EnumsMapDecorationType::JungleTemple => 22,
+            EnumsMapDecorationType::WitchHut => 23,
+            EnumsMapDecorationType::TrialChambers => 24,
+            EnumsMapDecorationType::AbandonedCamp => 25,
+            EnumsMapDecorationType::BuriedAncientCity => 26,
+            EnumsMapDecorationType::BuriedMineshaft => 27,
+            EnumsMapDecorationType::DesertPyramid => 28,
+            EnumsMapDecorationType::WarmOceanRuins => 29,
             EnumsMapDecorationType::Count => 30,
             EnumsMapDecorationType::Unknown(v) => *v,
         };
@@ -23948,36 +25197,36 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMapDecorationType {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <i8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsMapDecorationType::Markerwhite),
-            1 => Ok(EnumsMapDecorationType::Markergreen),
-            2 => Ok(EnumsMapDecorationType::Markerred),
-            3 => Ok(EnumsMapDecorationType::Markerblue),
-            4 => Ok(EnumsMapDecorationType::Xwhite),
-            5 => Ok(EnumsMapDecorationType::Trianglered),
-            6 => Ok(EnumsMapDecorationType::Squarewhite),
-            7 => Ok(EnumsMapDecorationType::Markersign),
-            8 => Ok(EnumsMapDecorationType::Markerpink),
-            9 => Ok(EnumsMapDecorationType::Markerorange),
-            10 => Ok(EnumsMapDecorationType::Markeryellow),
-            11 => Ok(EnumsMapDecorationType::Markerteal),
-            12 => Ok(EnumsMapDecorationType::Trianglegreen),
-            13 => Ok(EnumsMapDecorationType::Smallsquarewhite),
+            0 => Ok(EnumsMapDecorationType::MarkerWhite),
+            1 => Ok(EnumsMapDecorationType::MarkerGreen),
+            2 => Ok(EnumsMapDecorationType::MarkerRed),
+            3 => Ok(EnumsMapDecorationType::MarkerBlue),
+            4 => Ok(EnumsMapDecorationType::XWhite),
+            5 => Ok(EnumsMapDecorationType::TriangleRed),
+            6 => Ok(EnumsMapDecorationType::SquareWhite),
+            7 => Ok(EnumsMapDecorationType::MarkerSign),
+            8 => Ok(EnumsMapDecorationType::MarkerPink),
+            9 => Ok(EnumsMapDecorationType::MarkerOrange),
+            10 => Ok(EnumsMapDecorationType::MarkerYellow),
+            11 => Ok(EnumsMapDecorationType::MarkerTeal),
+            12 => Ok(EnumsMapDecorationType::TriangleGreen),
+            13 => Ok(EnumsMapDecorationType::SmallSquareWhite),
             14 => Ok(EnumsMapDecorationType::Mansion),
             15 => Ok(EnumsMapDecorationType::Monument),
-            16 => Ok(EnumsMapDecorationType::Nodraw),
-            17 => Ok(EnumsMapDecorationType::Villagedesert),
-            18 => Ok(EnumsMapDecorationType::Villageplains),
-            19 => Ok(EnumsMapDecorationType::Villagesavanna),
-            20 => Ok(EnumsMapDecorationType::Villagesnowy),
-            21 => Ok(EnumsMapDecorationType::Villagetaiga),
-            22 => Ok(EnumsMapDecorationType::Jungletemple),
-            23 => Ok(EnumsMapDecorationType::Witchhut),
-            24 => Ok(EnumsMapDecorationType::Trialchambers),
-            25 => Ok(EnumsMapDecorationType::Abandonedcamp),
-            26 => Ok(EnumsMapDecorationType::Buriedancientcity),
-            27 => Ok(EnumsMapDecorationType::Buriedmineshaft),
-            28 => Ok(EnumsMapDecorationType::Desertpyramid),
-            29 => Ok(EnumsMapDecorationType::Warmoceanruins),
+            16 => Ok(EnumsMapDecorationType::NoDraw),
+            17 => Ok(EnumsMapDecorationType::VillageDesert),
+            18 => Ok(EnumsMapDecorationType::VillagePlains),
+            19 => Ok(EnumsMapDecorationType::VillageSavanna),
+            20 => Ok(EnumsMapDecorationType::VillageSnowy),
+            21 => Ok(EnumsMapDecorationType::VillageTaiga),
+            22 => Ok(EnumsMapDecorationType::JungleTemple),
+            23 => Ok(EnumsMapDecorationType::WitchHut),
+            24 => Ok(EnumsMapDecorationType::TrialChambers),
+            25 => Ok(EnumsMapDecorationType::AbandonedCamp),
+            26 => Ok(EnumsMapDecorationType::BuriedAncientCity),
+            27 => Ok(EnumsMapDecorationType::BuriedMineshaft),
+            28 => Ok(EnumsMapDecorationType::DesertPyramid),
+            29 => Ok(EnumsMapDecorationType::WarmOceanRuins),
             30 => Ok(EnumsMapDecorationType::Count),
             other => Ok(EnumsMapDecorationType::Unknown(other)),
         }
@@ -23985,7 +25234,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMapDecorationType {
 }
 impl Default for EnumsMapDecorationType {
     fn default() -> Self {
-        Self::Markerwhite
+        Self::MarkerWhite
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -24107,7 +25356,7 @@ impl crate::bedrock::codec::BedrockCodec for MapInfoRequestPacketAnonClientPixel
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsMapItemTrackedActorType {
     Entity,
-    Blockentity,
+    BlockEntity,
     Other,
     Unknown(i32),
 }
@@ -24115,7 +25364,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsMapItemTrackedActorType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsMapItemTrackedActorType::Entity => 0,
-            EnumsMapItemTrackedActorType::Blockentity => 1,
+            EnumsMapItemTrackedActorType::BlockEntity => 1,
             EnumsMapItemTrackedActorType::Other => 2,
             EnumsMapItemTrackedActorType::Unknown(v) => *v,
         };
@@ -24127,7 +25376,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMapItemTrackedActorType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsMapItemTrackedActorType::Entity => 0,
-            EnumsMapItemTrackedActorType::Blockentity => 1,
+            EnumsMapItemTrackedActorType::BlockEntity => 1,
             EnumsMapItemTrackedActorType::Other => 2,
             EnumsMapItemTrackedActorType::Unknown(v) => *v,
         };
@@ -24142,7 +25391,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMapItemTrackedActorType {
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsMapItemTrackedActorType::Entity),
-            1 => Ok(EnumsMapItemTrackedActorType::Blockentity),
+            1 => Ok(EnumsMapItemTrackedActorType::BlockEntity),
             2 => Ok(EnumsMapItemTrackedActorType::Other),
             other => Ok(EnumsMapItemTrackedActorType::Unknown(other)),
         }
@@ -24233,6 +25482,104 @@ impl crate::bedrock::codec::BedrockCodec for MapItemTrackedActorUniqueId {
             type_,
             entity_id,
             block_position,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MatchmakingStateOptions {
+    pub triggering_player_name: Option<crate::bedrock::codec::BedrockString>,
+    pub triggered_by_local_player: Option<bool>,
+}
+impl crate::bedrock::codec::BedrockSized for MatchmakingStateOptions {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            1usize
+                + match &self.triggering_player_name {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.triggered_by_local_player {
+                    Some(_v) => 1usize,
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for MatchmakingStateOptions {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 2usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        match &self.triggering_player_name {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.triggered_by_local_player {
+            Some(v) => {
+                buf.put_u8(1);
+                (*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let triggering_player_name = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let triggered_by_local_player = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            triggering_player_name,
+            triggered_by_local_player,
         })
     }
 }
@@ -24362,230 +25709,232 @@ impl crate::bedrock::codec::BedrockCodec for MaterialReducerDataEntry {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsMemoryMemoryCategory {
     Unknown,
-    InvalidSizeunknown,
+    InvalidSizeUnknown,
     Actor,
-    Actoranimation,
-    Actorrendering,
-    Blocktickingqueues,
+    ActorAnimation,
+    ActorRendering,
+    BlockTickingQueues,
     BiomeStorage,
     Blobs,
     Cereal,
-    Circuitsystem,
+    CircuitSystem,
     Client,
     Commands,
-    Dbstorage,
+    DbStorage,
     Debug,
     Documentation,
-    Ecssystems,
+    EcsSystems,
     Fmod,
     Fonts,
-    Imgui,
+    ImGui,
     Input,
-    Jsonui,
-    JsonuiControlfactoryJson,
-    JsonuiControltree,
-    JsonuiControltreeControlelement,
-    JsonuiControltreePopulatedatabinding,
-    JsonuiControltreePopulatefocus,
-    JsonuiControltreePopulatelayout,
-    JsonuiControltreePopulateother,
-    JsonuiControltreePopulatesprite,
-    JsonuiControltreePopulatetext,
-    JsonuiControltreePopulatetts,
-    JsonuiControltreeVisibility,
-    JsonuiCreateui,
-    JsonuiDefs,
-    JsonuiLayoutmanager,
-    JsonuiLayoutmanagerRemovedependencies,
-    JsonuiLayoutmanagerInitvariable,
+    JsonUi,
+    JsonUiControlFactoryJson,
+    JsonUiControlTree,
+    JsonUiControlTreeControlElement,
+    JsonUiControlTreePopulateDataBinding,
+    JsonUiControlTreePopulateFocus,
+    JsonUiControlTreePopulateLayout,
+    JsonUiControlTreePopulateOther,
+    JsonUiControlTreePopulateSprite,
+    JsonUiControlTreePopulateText,
+    JsonUiControlTreePopulateTts,
+    JsonUiControlTreeVisibility,
+    JsonUiCreateUi,
+    JsonUiDefs,
+    JsonUiLayoutManager,
+    JsonUiLayoutManagerRemoveDependencies,
+    JsonUiLayoutManagerInitVariable,
     Languages,
     Level,
-    Levelstructures,
-    Levelchunk,
-    Levelchunkgen,
-    Levelchunkgenthreadlocal,
-    Lightvolumemanager,
+    LevelStructures,
+    LevelChunk,
+    LevelChunkGen,
+    LevelChunkGenThreadLocal,
+    LightVolumeManager,
     Network,
     Marketplace,
-    MaterialDragoncompileddefinition,
-    MaterialDragonmaterial,
-    MaterialDragonresource,
-    MaterialDragonuniformmap,
-    MaterialRendermaterial,
-    MaterialRendermaterialgroup,
-    MaterialVariationmanager,
+    MaterialDragonCompiledDefinition,
+    MaterialDragonMaterial,
+    MaterialDragonResource,
+    MaterialDragonUniformMap,
+    MaterialRenderMaterial,
+    MaterialRenderMaterialGroup,
+    MaterialVariationManager,
     Molang,
-    Oreui,
-    OreuiClient,
+    OreUi,
+    OreUiClient,
     PersonaPieces,
     PersonaAnimations,
     PersonaCharacters,
-    PersonaSkinpacks,
+    PersonaSkinPacks,
     PersonaRepo,
     Player,
-    Renderchunk,
-    RenderchunkIndexbuffer,
-    RenderchunkVertexbuffer,
+    RenderChunk,
+    RenderChunkIndexBuffer,
+    RenderChunkVertexBuffer,
     Rendering,
-    RenderingBgfxinit,
-    RenderingBgfxstartframe,
-    RenderingBlocktessellator,
-    RenderingEndframe,
-    RenderingGraphicstasksinit,
+    RenderingBgfxInit,
+    RenderingBgfxStartFrame,
+    RenderingBlockTessellator,
+    RenderingEndFrame,
+    RenderingGraphicsTasksInit,
     RenderingLibrary,
-    RenderingPolygonoperatorpool,
-    RenderingPbrtexturedata,
-    RenderingRenderregistry,
+    RenderingPolygonOperatorPool,
+    RenderingPbrTextureData,
+    RenderingRenderRegistry,
     RenderingSetup,
     RenderingVertices,
-    Requestlog,
-    Resourcepacks,
+    RequestLog,
+    ResourcePacks,
     Sound,
-    SubchunkBiomedata,
-    SubchunkBlockdata,
-    SubchunkLightdata,
+    SubChunkBiomeData,
+    SubChunkBlockData,
+    SubChunkLightData,
     Textures,
-    Weatherrenderer,
+    WeatherRenderer,
     WorldGenerator,
     Tasks,
     Test,
-    TestLoadtesttags,
+    TestLoadTestTags,
     Scripting,
     ScriptingRuntime,
     ScriptingContext,
     ScriptingContextBindingsMc,
     ScriptingContextBindingsGt,
     ScriptingContextRun,
-    Datadrivenui,
-    DatadrivenuiDefs,
+    DataDrivenUi,
+    DataDrivenUiDefs,
     Gameface,
     GamefaceSystem,
     GamefaceDom,
     GamefaceCss,
     GamefaceDisplay,
-    GamefaceTempallocator,
-    GamefacePoolallocator,
+    GamefaceTempAllocator,
+    GamefacePoolAllocator,
     GamefaceDump,
     GamefaceMedia,
     GamefaceJson,
-    GamefaceScriptengine,
+    GamefaceScriptEngine,
     GamefaceScript,
     GamefaceLayout,
+    Executable,
     UnknownValue(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsMemoryMemoryCategory {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsMemoryMemoryCategory::Unknown => 0,
-            EnumsMemoryMemoryCategory::InvalidSizeunknown => 1,
+            EnumsMemoryMemoryCategory::InvalidSizeUnknown => 1,
             EnumsMemoryMemoryCategory::Actor => 2,
-            EnumsMemoryMemoryCategory::Actoranimation => 3,
-            EnumsMemoryMemoryCategory::Actorrendering => 4,
-            EnumsMemoryMemoryCategory::Blocktickingqueues => 5,
+            EnumsMemoryMemoryCategory::ActorAnimation => 3,
+            EnumsMemoryMemoryCategory::ActorRendering => 4,
+            EnumsMemoryMemoryCategory::BlockTickingQueues => 5,
             EnumsMemoryMemoryCategory::BiomeStorage => 6,
             EnumsMemoryMemoryCategory::Blobs => 7,
             EnumsMemoryMemoryCategory::Cereal => 8,
-            EnumsMemoryMemoryCategory::Circuitsystem => 9,
+            EnumsMemoryMemoryCategory::CircuitSystem => 9,
             EnumsMemoryMemoryCategory::Client => 10,
             EnumsMemoryMemoryCategory::Commands => 11,
-            EnumsMemoryMemoryCategory::Dbstorage => 12,
+            EnumsMemoryMemoryCategory::DbStorage => 12,
             EnumsMemoryMemoryCategory::Debug => 13,
             EnumsMemoryMemoryCategory::Documentation => 14,
-            EnumsMemoryMemoryCategory::Ecssystems => 15,
+            EnumsMemoryMemoryCategory::EcsSystems => 15,
             EnumsMemoryMemoryCategory::Fmod => 16,
             EnumsMemoryMemoryCategory::Fonts => 17,
-            EnumsMemoryMemoryCategory::Imgui => 18,
+            EnumsMemoryMemoryCategory::ImGui => 18,
             EnumsMemoryMemoryCategory::Input => 19,
-            EnumsMemoryMemoryCategory::Jsonui => 20,
-            EnumsMemoryMemoryCategory::JsonuiControlfactoryJson => 21,
-            EnumsMemoryMemoryCategory::JsonuiControltree => 22,
-            EnumsMemoryMemoryCategory::JsonuiControltreeControlelement => 23,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatedatabinding => 24,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatefocus => 25,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatelayout => 26,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulateother => 27,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatesprite => 28,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatetext => 29,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatetts => 30,
-            EnumsMemoryMemoryCategory::JsonuiControltreeVisibility => 31,
-            EnumsMemoryMemoryCategory::JsonuiCreateui => 32,
-            EnumsMemoryMemoryCategory::JsonuiDefs => 33,
-            EnumsMemoryMemoryCategory::JsonuiLayoutmanager => 34,
-            EnumsMemoryMemoryCategory::JsonuiLayoutmanagerRemovedependencies => 35,
-            EnumsMemoryMemoryCategory::JsonuiLayoutmanagerInitvariable => 36,
+            EnumsMemoryMemoryCategory::JsonUi => 20,
+            EnumsMemoryMemoryCategory::JsonUiControlFactoryJson => 21,
+            EnumsMemoryMemoryCategory::JsonUiControlTree => 22,
+            EnumsMemoryMemoryCategory::JsonUiControlTreeControlElement => 23,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateDataBinding => 24,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateFocus => 25,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateLayout => 26,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateOther => 27,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateSprite => 28,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateText => 29,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateTts => 30,
+            EnumsMemoryMemoryCategory::JsonUiControlTreeVisibility => 31,
+            EnumsMemoryMemoryCategory::JsonUiCreateUi => 32,
+            EnumsMemoryMemoryCategory::JsonUiDefs => 33,
+            EnumsMemoryMemoryCategory::JsonUiLayoutManager => 34,
+            EnumsMemoryMemoryCategory::JsonUiLayoutManagerRemoveDependencies => 35,
+            EnumsMemoryMemoryCategory::JsonUiLayoutManagerInitVariable => 36,
             EnumsMemoryMemoryCategory::Languages => 37,
             EnumsMemoryMemoryCategory::Level => 38,
-            EnumsMemoryMemoryCategory::Levelstructures => 39,
-            EnumsMemoryMemoryCategory::Levelchunk => 40,
-            EnumsMemoryMemoryCategory::Levelchunkgen => 41,
-            EnumsMemoryMemoryCategory::Levelchunkgenthreadlocal => 42,
-            EnumsMemoryMemoryCategory::Lightvolumemanager => 43,
+            EnumsMemoryMemoryCategory::LevelStructures => 39,
+            EnumsMemoryMemoryCategory::LevelChunk => 40,
+            EnumsMemoryMemoryCategory::LevelChunkGen => 41,
+            EnumsMemoryMemoryCategory::LevelChunkGenThreadLocal => 42,
+            EnumsMemoryMemoryCategory::LightVolumeManager => 43,
             EnumsMemoryMemoryCategory::Network => 44,
             EnumsMemoryMemoryCategory::Marketplace => 45,
-            EnumsMemoryMemoryCategory::MaterialDragoncompileddefinition => 46,
-            EnumsMemoryMemoryCategory::MaterialDragonmaterial => 47,
-            EnumsMemoryMemoryCategory::MaterialDragonresource => 48,
-            EnumsMemoryMemoryCategory::MaterialDragonuniformmap => 49,
-            EnumsMemoryMemoryCategory::MaterialRendermaterial => 50,
-            EnumsMemoryMemoryCategory::MaterialRendermaterialgroup => 51,
-            EnumsMemoryMemoryCategory::MaterialVariationmanager => 52,
+            EnumsMemoryMemoryCategory::MaterialDragonCompiledDefinition => 46,
+            EnumsMemoryMemoryCategory::MaterialDragonMaterial => 47,
+            EnumsMemoryMemoryCategory::MaterialDragonResource => 48,
+            EnumsMemoryMemoryCategory::MaterialDragonUniformMap => 49,
+            EnumsMemoryMemoryCategory::MaterialRenderMaterial => 50,
+            EnumsMemoryMemoryCategory::MaterialRenderMaterialGroup => 51,
+            EnumsMemoryMemoryCategory::MaterialVariationManager => 52,
             EnumsMemoryMemoryCategory::Molang => 53,
-            EnumsMemoryMemoryCategory::Oreui => 54,
-            EnumsMemoryMemoryCategory::OreuiClient => 55,
+            EnumsMemoryMemoryCategory::OreUi => 54,
+            EnumsMemoryMemoryCategory::OreUiClient => 55,
             EnumsMemoryMemoryCategory::PersonaPieces => 56,
             EnumsMemoryMemoryCategory::PersonaAnimations => 57,
             EnumsMemoryMemoryCategory::PersonaCharacters => 58,
-            EnumsMemoryMemoryCategory::PersonaSkinpacks => 59,
+            EnumsMemoryMemoryCategory::PersonaSkinPacks => 59,
             EnumsMemoryMemoryCategory::PersonaRepo => 60,
             EnumsMemoryMemoryCategory::Player => 61,
-            EnumsMemoryMemoryCategory::Renderchunk => 62,
-            EnumsMemoryMemoryCategory::RenderchunkIndexbuffer => 63,
-            EnumsMemoryMemoryCategory::RenderchunkVertexbuffer => 64,
+            EnumsMemoryMemoryCategory::RenderChunk => 62,
+            EnumsMemoryMemoryCategory::RenderChunkIndexBuffer => 63,
+            EnumsMemoryMemoryCategory::RenderChunkVertexBuffer => 64,
             EnumsMemoryMemoryCategory::Rendering => 65,
-            EnumsMemoryMemoryCategory::RenderingBgfxinit => 66,
-            EnumsMemoryMemoryCategory::RenderingBgfxstartframe => 67,
-            EnumsMemoryMemoryCategory::RenderingBlocktessellator => 68,
-            EnumsMemoryMemoryCategory::RenderingEndframe => 69,
-            EnumsMemoryMemoryCategory::RenderingGraphicstasksinit => 70,
+            EnumsMemoryMemoryCategory::RenderingBgfxInit => 66,
+            EnumsMemoryMemoryCategory::RenderingBgfxStartFrame => 67,
+            EnumsMemoryMemoryCategory::RenderingBlockTessellator => 68,
+            EnumsMemoryMemoryCategory::RenderingEndFrame => 69,
+            EnumsMemoryMemoryCategory::RenderingGraphicsTasksInit => 70,
             EnumsMemoryMemoryCategory::RenderingLibrary => 71,
-            EnumsMemoryMemoryCategory::RenderingPolygonoperatorpool => 72,
-            EnumsMemoryMemoryCategory::RenderingPbrtexturedata => 73,
-            EnumsMemoryMemoryCategory::RenderingRenderregistry => 74,
+            EnumsMemoryMemoryCategory::RenderingPolygonOperatorPool => 72,
+            EnumsMemoryMemoryCategory::RenderingPbrTextureData => 73,
+            EnumsMemoryMemoryCategory::RenderingRenderRegistry => 74,
             EnumsMemoryMemoryCategory::RenderingSetup => 75,
             EnumsMemoryMemoryCategory::RenderingVertices => 76,
-            EnumsMemoryMemoryCategory::Requestlog => 77,
-            EnumsMemoryMemoryCategory::Resourcepacks => 78,
+            EnumsMemoryMemoryCategory::RequestLog => 77,
+            EnumsMemoryMemoryCategory::ResourcePacks => 78,
             EnumsMemoryMemoryCategory::Sound => 79,
-            EnumsMemoryMemoryCategory::SubchunkBiomedata => 80,
-            EnumsMemoryMemoryCategory::SubchunkBlockdata => 81,
-            EnumsMemoryMemoryCategory::SubchunkLightdata => 82,
+            EnumsMemoryMemoryCategory::SubChunkBiomeData => 80,
+            EnumsMemoryMemoryCategory::SubChunkBlockData => 81,
+            EnumsMemoryMemoryCategory::SubChunkLightData => 82,
             EnumsMemoryMemoryCategory::Textures => 83,
-            EnumsMemoryMemoryCategory::Weatherrenderer => 84,
+            EnumsMemoryMemoryCategory::WeatherRenderer => 84,
             EnumsMemoryMemoryCategory::WorldGenerator => 85,
             EnumsMemoryMemoryCategory::Tasks => 86,
             EnumsMemoryMemoryCategory::Test => 87,
-            EnumsMemoryMemoryCategory::TestLoadtesttags => 88,
+            EnumsMemoryMemoryCategory::TestLoadTestTags => 88,
             EnumsMemoryMemoryCategory::Scripting => 89,
             EnumsMemoryMemoryCategory::ScriptingRuntime => 90,
             EnumsMemoryMemoryCategory::ScriptingContext => 91,
             EnumsMemoryMemoryCategory::ScriptingContextBindingsMc => 92,
             EnumsMemoryMemoryCategory::ScriptingContextBindingsGt => 93,
             EnumsMemoryMemoryCategory::ScriptingContextRun => 94,
-            EnumsMemoryMemoryCategory::Datadrivenui => 95,
-            EnumsMemoryMemoryCategory::DatadrivenuiDefs => 96,
+            EnumsMemoryMemoryCategory::DataDrivenUi => 95,
+            EnumsMemoryMemoryCategory::DataDrivenUiDefs => 96,
             EnumsMemoryMemoryCategory::Gameface => 97,
             EnumsMemoryMemoryCategory::GamefaceSystem => 98,
             EnumsMemoryMemoryCategory::GamefaceDom => 99,
             EnumsMemoryMemoryCategory::GamefaceCss => 100,
             EnumsMemoryMemoryCategory::GamefaceDisplay => 101,
-            EnumsMemoryMemoryCategory::GamefaceTempallocator => 102,
-            EnumsMemoryMemoryCategory::GamefacePoolallocator => 103,
+            EnumsMemoryMemoryCategory::GamefaceTempAllocator => 102,
+            EnumsMemoryMemoryCategory::GamefacePoolAllocator => 103,
             EnumsMemoryMemoryCategory::GamefaceDump => 104,
             EnumsMemoryMemoryCategory::GamefaceMedia => 105,
             EnumsMemoryMemoryCategory::GamefaceJson => 106,
-            EnumsMemoryMemoryCategory::GamefaceScriptengine => 107,
+            EnumsMemoryMemoryCategory::GamefaceScriptEngine => 107,
             EnumsMemoryMemoryCategory::GamefaceScript => 108,
             EnumsMemoryMemoryCategory::GamefaceLayout => 109,
+            EnumsMemoryMemoryCategory::Executable => 110,
             EnumsMemoryMemoryCategory::UnknownValue(v) => *v,
         };
         1usize
@@ -24596,115 +25945,116 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMemoryMemoryCategory {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsMemoryMemoryCategory::Unknown => 0,
-            EnumsMemoryMemoryCategory::InvalidSizeunknown => 1,
+            EnumsMemoryMemoryCategory::InvalidSizeUnknown => 1,
             EnumsMemoryMemoryCategory::Actor => 2,
-            EnumsMemoryMemoryCategory::Actoranimation => 3,
-            EnumsMemoryMemoryCategory::Actorrendering => 4,
-            EnumsMemoryMemoryCategory::Blocktickingqueues => 5,
+            EnumsMemoryMemoryCategory::ActorAnimation => 3,
+            EnumsMemoryMemoryCategory::ActorRendering => 4,
+            EnumsMemoryMemoryCategory::BlockTickingQueues => 5,
             EnumsMemoryMemoryCategory::BiomeStorage => 6,
             EnumsMemoryMemoryCategory::Blobs => 7,
             EnumsMemoryMemoryCategory::Cereal => 8,
-            EnumsMemoryMemoryCategory::Circuitsystem => 9,
+            EnumsMemoryMemoryCategory::CircuitSystem => 9,
             EnumsMemoryMemoryCategory::Client => 10,
             EnumsMemoryMemoryCategory::Commands => 11,
-            EnumsMemoryMemoryCategory::Dbstorage => 12,
+            EnumsMemoryMemoryCategory::DbStorage => 12,
             EnumsMemoryMemoryCategory::Debug => 13,
             EnumsMemoryMemoryCategory::Documentation => 14,
-            EnumsMemoryMemoryCategory::Ecssystems => 15,
+            EnumsMemoryMemoryCategory::EcsSystems => 15,
             EnumsMemoryMemoryCategory::Fmod => 16,
             EnumsMemoryMemoryCategory::Fonts => 17,
-            EnumsMemoryMemoryCategory::Imgui => 18,
+            EnumsMemoryMemoryCategory::ImGui => 18,
             EnumsMemoryMemoryCategory::Input => 19,
-            EnumsMemoryMemoryCategory::Jsonui => 20,
-            EnumsMemoryMemoryCategory::JsonuiControlfactoryJson => 21,
-            EnumsMemoryMemoryCategory::JsonuiControltree => 22,
-            EnumsMemoryMemoryCategory::JsonuiControltreeControlelement => 23,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatedatabinding => 24,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatefocus => 25,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatelayout => 26,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulateother => 27,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatesprite => 28,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatetext => 29,
-            EnumsMemoryMemoryCategory::JsonuiControltreePopulatetts => 30,
-            EnumsMemoryMemoryCategory::JsonuiControltreeVisibility => 31,
-            EnumsMemoryMemoryCategory::JsonuiCreateui => 32,
-            EnumsMemoryMemoryCategory::JsonuiDefs => 33,
-            EnumsMemoryMemoryCategory::JsonuiLayoutmanager => 34,
-            EnumsMemoryMemoryCategory::JsonuiLayoutmanagerRemovedependencies => 35,
-            EnumsMemoryMemoryCategory::JsonuiLayoutmanagerInitvariable => 36,
+            EnumsMemoryMemoryCategory::JsonUi => 20,
+            EnumsMemoryMemoryCategory::JsonUiControlFactoryJson => 21,
+            EnumsMemoryMemoryCategory::JsonUiControlTree => 22,
+            EnumsMemoryMemoryCategory::JsonUiControlTreeControlElement => 23,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateDataBinding => 24,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateFocus => 25,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateLayout => 26,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateOther => 27,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateSprite => 28,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateText => 29,
+            EnumsMemoryMemoryCategory::JsonUiControlTreePopulateTts => 30,
+            EnumsMemoryMemoryCategory::JsonUiControlTreeVisibility => 31,
+            EnumsMemoryMemoryCategory::JsonUiCreateUi => 32,
+            EnumsMemoryMemoryCategory::JsonUiDefs => 33,
+            EnumsMemoryMemoryCategory::JsonUiLayoutManager => 34,
+            EnumsMemoryMemoryCategory::JsonUiLayoutManagerRemoveDependencies => 35,
+            EnumsMemoryMemoryCategory::JsonUiLayoutManagerInitVariable => 36,
             EnumsMemoryMemoryCategory::Languages => 37,
             EnumsMemoryMemoryCategory::Level => 38,
-            EnumsMemoryMemoryCategory::Levelstructures => 39,
-            EnumsMemoryMemoryCategory::Levelchunk => 40,
-            EnumsMemoryMemoryCategory::Levelchunkgen => 41,
-            EnumsMemoryMemoryCategory::Levelchunkgenthreadlocal => 42,
-            EnumsMemoryMemoryCategory::Lightvolumemanager => 43,
+            EnumsMemoryMemoryCategory::LevelStructures => 39,
+            EnumsMemoryMemoryCategory::LevelChunk => 40,
+            EnumsMemoryMemoryCategory::LevelChunkGen => 41,
+            EnumsMemoryMemoryCategory::LevelChunkGenThreadLocal => 42,
+            EnumsMemoryMemoryCategory::LightVolumeManager => 43,
             EnumsMemoryMemoryCategory::Network => 44,
             EnumsMemoryMemoryCategory::Marketplace => 45,
-            EnumsMemoryMemoryCategory::MaterialDragoncompileddefinition => 46,
-            EnumsMemoryMemoryCategory::MaterialDragonmaterial => 47,
-            EnumsMemoryMemoryCategory::MaterialDragonresource => 48,
-            EnumsMemoryMemoryCategory::MaterialDragonuniformmap => 49,
-            EnumsMemoryMemoryCategory::MaterialRendermaterial => 50,
-            EnumsMemoryMemoryCategory::MaterialRendermaterialgroup => 51,
-            EnumsMemoryMemoryCategory::MaterialVariationmanager => 52,
+            EnumsMemoryMemoryCategory::MaterialDragonCompiledDefinition => 46,
+            EnumsMemoryMemoryCategory::MaterialDragonMaterial => 47,
+            EnumsMemoryMemoryCategory::MaterialDragonResource => 48,
+            EnumsMemoryMemoryCategory::MaterialDragonUniformMap => 49,
+            EnumsMemoryMemoryCategory::MaterialRenderMaterial => 50,
+            EnumsMemoryMemoryCategory::MaterialRenderMaterialGroup => 51,
+            EnumsMemoryMemoryCategory::MaterialVariationManager => 52,
             EnumsMemoryMemoryCategory::Molang => 53,
-            EnumsMemoryMemoryCategory::Oreui => 54,
-            EnumsMemoryMemoryCategory::OreuiClient => 55,
+            EnumsMemoryMemoryCategory::OreUi => 54,
+            EnumsMemoryMemoryCategory::OreUiClient => 55,
             EnumsMemoryMemoryCategory::PersonaPieces => 56,
             EnumsMemoryMemoryCategory::PersonaAnimations => 57,
             EnumsMemoryMemoryCategory::PersonaCharacters => 58,
-            EnumsMemoryMemoryCategory::PersonaSkinpacks => 59,
+            EnumsMemoryMemoryCategory::PersonaSkinPacks => 59,
             EnumsMemoryMemoryCategory::PersonaRepo => 60,
             EnumsMemoryMemoryCategory::Player => 61,
-            EnumsMemoryMemoryCategory::Renderchunk => 62,
-            EnumsMemoryMemoryCategory::RenderchunkIndexbuffer => 63,
-            EnumsMemoryMemoryCategory::RenderchunkVertexbuffer => 64,
+            EnumsMemoryMemoryCategory::RenderChunk => 62,
+            EnumsMemoryMemoryCategory::RenderChunkIndexBuffer => 63,
+            EnumsMemoryMemoryCategory::RenderChunkVertexBuffer => 64,
             EnumsMemoryMemoryCategory::Rendering => 65,
-            EnumsMemoryMemoryCategory::RenderingBgfxinit => 66,
-            EnumsMemoryMemoryCategory::RenderingBgfxstartframe => 67,
-            EnumsMemoryMemoryCategory::RenderingBlocktessellator => 68,
-            EnumsMemoryMemoryCategory::RenderingEndframe => 69,
-            EnumsMemoryMemoryCategory::RenderingGraphicstasksinit => 70,
+            EnumsMemoryMemoryCategory::RenderingBgfxInit => 66,
+            EnumsMemoryMemoryCategory::RenderingBgfxStartFrame => 67,
+            EnumsMemoryMemoryCategory::RenderingBlockTessellator => 68,
+            EnumsMemoryMemoryCategory::RenderingEndFrame => 69,
+            EnumsMemoryMemoryCategory::RenderingGraphicsTasksInit => 70,
             EnumsMemoryMemoryCategory::RenderingLibrary => 71,
-            EnumsMemoryMemoryCategory::RenderingPolygonoperatorpool => 72,
-            EnumsMemoryMemoryCategory::RenderingPbrtexturedata => 73,
-            EnumsMemoryMemoryCategory::RenderingRenderregistry => 74,
+            EnumsMemoryMemoryCategory::RenderingPolygonOperatorPool => 72,
+            EnumsMemoryMemoryCategory::RenderingPbrTextureData => 73,
+            EnumsMemoryMemoryCategory::RenderingRenderRegistry => 74,
             EnumsMemoryMemoryCategory::RenderingSetup => 75,
             EnumsMemoryMemoryCategory::RenderingVertices => 76,
-            EnumsMemoryMemoryCategory::Requestlog => 77,
-            EnumsMemoryMemoryCategory::Resourcepacks => 78,
+            EnumsMemoryMemoryCategory::RequestLog => 77,
+            EnumsMemoryMemoryCategory::ResourcePacks => 78,
             EnumsMemoryMemoryCategory::Sound => 79,
-            EnumsMemoryMemoryCategory::SubchunkBiomedata => 80,
-            EnumsMemoryMemoryCategory::SubchunkBlockdata => 81,
-            EnumsMemoryMemoryCategory::SubchunkLightdata => 82,
+            EnumsMemoryMemoryCategory::SubChunkBiomeData => 80,
+            EnumsMemoryMemoryCategory::SubChunkBlockData => 81,
+            EnumsMemoryMemoryCategory::SubChunkLightData => 82,
             EnumsMemoryMemoryCategory::Textures => 83,
-            EnumsMemoryMemoryCategory::Weatherrenderer => 84,
+            EnumsMemoryMemoryCategory::WeatherRenderer => 84,
             EnumsMemoryMemoryCategory::WorldGenerator => 85,
             EnumsMemoryMemoryCategory::Tasks => 86,
             EnumsMemoryMemoryCategory::Test => 87,
-            EnumsMemoryMemoryCategory::TestLoadtesttags => 88,
+            EnumsMemoryMemoryCategory::TestLoadTestTags => 88,
             EnumsMemoryMemoryCategory::Scripting => 89,
             EnumsMemoryMemoryCategory::ScriptingRuntime => 90,
             EnumsMemoryMemoryCategory::ScriptingContext => 91,
             EnumsMemoryMemoryCategory::ScriptingContextBindingsMc => 92,
             EnumsMemoryMemoryCategory::ScriptingContextBindingsGt => 93,
             EnumsMemoryMemoryCategory::ScriptingContextRun => 94,
-            EnumsMemoryMemoryCategory::Datadrivenui => 95,
-            EnumsMemoryMemoryCategory::DatadrivenuiDefs => 96,
+            EnumsMemoryMemoryCategory::DataDrivenUi => 95,
+            EnumsMemoryMemoryCategory::DataDrivenUiDefs => 96,
             EnumsMemoryMemoryCategory::Gameface => 97,
             EnumsMemoryMemoryCategory::GamefaceSystem => 98,
             EnumsMemoryMemoryCategory::GamefaceDom => 99,
             EnumsMemoryMemoryCategory::GamefaceCss => 100,
             EnumsMemoryMemoryCategory::GamefaceDisplay => 101,
-            EnumsMemoryMemoryCategory::GamefaceTempallocator => 102,
-            EnumsMemoryMemoryCategory::GamefacePoolallocator => 103,
+            EnumsMemoryMemoryCategory::GamefaceTempAllocator => 102,
+            EnumsMemoryMemoryCategory::GamefacePoolAllocator => 103,
             EnumsMemoryMemoryCategory::GamefaceDump => 104,
             EnumsMemoryMemoryCategory::GamefaceMedia => 105,
             EnumsMemoryMemoryCategory::GamefaceJson => 106,
-            EnumsMemoryMemoryCategory::GamefaceScriptengine => 107,
+            EnumsMemoryMemoryCategory::GamefaceScriptEngine => 107,
             EnumsMemoryMemoryCategory::GamefaceScript => 108,
             EnumsMemoryMemoryCategory::GamefaceLayout => 109,
+            EnumsMemoryMemoryCategory::Executable => 110,
             EnumsMemoryMemoryCategory::UnknownValue(v) => *v,
         };
         val.encode(buf)
@@ -24716,115 +26066,116 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMemoryMemoryCategory {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsMemoryMemoryCategory::Unknown),
-            1 => Ok(EnumsMemoryMemoryCategory::InvalidSizeunknown),
+            1 => Ok(EnumsMemoryMemoryCategory::InvalidSizeUnknown),
             2 => Ok(EnumsMemoryMemoryCategory::Actor),
-            3 => Ok(EnumsMemoryMemoryCategory::Actoranimation),
-            4 => Ok(EnumsMemoryMemoryCategory::Actorrendering),
-            5 => Ok(EnumsMemoryMemoryCategory::Blocktickingqueues),
+            3 => Ok(EnumsMemoryMemoryCategory::ActorAnimation),
+            4 => Ok(EnumsMemoryMemoryCategory::ActorRendering),
+            5 => Ok(EnumsMemoryMemoryCategory::BlockTickingQueues),
             6 => Ok(EnumsMemoryMemoryCategory::BiomeStorage),
             7 => Ok(EnumsMemoryMemoryCategory::Blobs),
             8 => Ok(EnumsMemoryMemoryCategory::Cereal),
-            9 => Ok(EnumsMemoryMemoryCategory::Circuitsystem),
+            9 => Ok(EnumsMemoryMemoryCategory::CircuitSystem),
             10 => Ok(EnumsMemoryMemoryCategory::Client),
             11 => Ok(EnumsMemoryMemoryCategory::Commands),
-            12 => Ok(EnumsMemoryMemoryCategory::Dbstorage),
+            12 => Ok(EnumsMemoryMemoryCategory::DbStorage),
             13 => Ok(EnumsMemoryMemoryCategory::Debug),
             14 => Ok(EnumsMemoryMemoryCategory::Documentation),
-            15 => Ok(EnumsMemoryMemoryCategory::Ecssystems),
+            15 => Ok(EnumsMemoryMemoryCategory::EcsSystems),
             16 => Ok(EnumsMemoryMemoryCategory::Fmod),
             17 => Ok(EnumsMemoryMemoryCategory::Fonts),
-            18 => Ok(EnumsMemoryMemoryCategory::Imgui),
+            18 => Ok(EnumsMemoryMemoryCategory::ImGui),
             19 => Ok(EnumsMemoryMemoryCategory::Input),
-            20 => Ok(EnumsMemoryMemoryCategory::Jsonui),
-            21 => Ok(EnumsMemoryMemoryCategory::JsonuiControlfactoryJson),
-            22 => Ok(EnumsMemoryMemoryCategory::JsonuiControltree),
-            23 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreeControlelement),
-            24 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulatedatabinding),
-            25 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulatefocus),
-            26 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulatelayout),
-            27 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulateother),
-            28 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulatesprite),
-            29 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulatetext),
-            30 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreePopulatetts),
-            31 => Ok(EnumsMemoryMemoryCategory::JsonuiControltreeVisibility),
-            32 => Ok(EnumsMemoryMemoryCategory::JsonuiCreateui),
-            33 => Ok(EnumsMemoryMemoryCategory::JsonuiDefs),
-            34 => Ok(EnumsMemoryMemoryCategory::JsonuiLayoutmanager),
-            35 => Ok(EnumsMemoryMemoryCategory::JsonuiLayoutmanagerRemovedependencies),
-            36 => Ok(EnumsMemoryMemoryCategory::JsonuiLayoutmanagerInitvariable),
+            20 => Ok(EnumsMemoryMemoryCategory::JsonUi),
+            21 => Ok(EnumsMemoryMemoryCategory::JsonUiControlFactoryJson),
+            22 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTree),
+            23 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreeControlElement),
+            24 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateDataBinding),
+            25 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateFocus),
+            26 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateLayout),
+            27 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateOther),
+            28 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateSprite),
+            29 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateText),
+            30 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreePopulateTts),
+            31 => Ok(EnumsMemoryMemoryCategory::JsonUiControlTreeVisibility),
+            32 => Ok(EnumsMemoryMemoryCategory::JsonUiCreateUi),
+            33 => Ok(EnumsMemoryMemoryCategory::JsonUiDefs),
+            34 => Ok(EnumsMemoryMemoryCategory::JsonUiLayoutManager),
+            35 => Ok(EnumsMemoryMemoryCategory::JsonUiLayoutManagerRemoveDependencies),
+            36 => Ok(EnumsMemoryMemoryCategory::JsonUiLayoutManagerInitVariable),
             37 => Ok(EnumsMemoryMemoryCategory::Languages),
             38 => Ok(EnumsMemoryMemoryCategory::Level),
-            39 => Ok(EnumsMemoryMemoryCategory::Levelstructures),
-            40 => Ok(EnumsMemoryMemoryCategory::Levelchunk),
-            41 => Ok(EnumsMemoryMemoryCategory::Levelchunkgen),
-            42 => Ok(EnumsMemoryMemoryCategory::Levelchunkgenthreadlocal),
-            43 => Ok(EnumsMemoryMemoryCategory::Lightvolumemanager),
+            39 => Ok(EnumsMemoryMemoryCategory::LevelStructures),
+            40 => Ok(EnumsMemoryMemoryCategory::LevelChunk),
+            41 => Ok(EnumsMemoryMemoryCategory::LevelChunkGen),
+            42 => Ok(EnumsMemoryMemoryCategory::LevelChunkGenThreadLocal),
+            43 => Ok(EnumsMemoryMemoryCategory::LightVolumeManager),
             44 => Ok(EnumsMemoryMemoryCategory::Network),
             45 => Ok(EnumsMemoryMemoryCategory::Marketplace),
-            46 => Ok(EnumsMemoryMemoryCategory::MaterialDragoncompileddefinition),
-            47 => Ok(EnumsMemoryMemoryCategory::MaterialDragonmaterial),
-            48 => Ok(EnumsMemoryMemoryCategory::MaterialDragonresource),
-            49 => Ok(EnumsMemoryMemoryCategory::MaterialDragonuniformmap),
-            50 => Ok(EnumsMemoryMemoryCategory::MaterialRendermaterial),
-            51 => Ok(EnumsMemoryMemoryCategory::MaterialRendermaterialgroup),
-            52 => Ok(EnumsMemoryMemoryCategory::MaterialVariationmanager),
+            46 => Ok(EnumsMemoryMemoryCategory::MaterialDragonCompiledDefinition),
+            47 => Ok(EnumsMemoryMemoryCategory::MaterialDragonMaterial),
+            48 => Ok(EnumsMemoryMemoryCategory::MaterialDragonResource),
+            49 => Ok(EnumsMemoryMemoryCategory::MaterialDragonUniformMap),
+            50 => Ok(EnumsMemoryMemoryCategory::MaterialRenderMaterial),
+            51 => Ok(EnumsMemoryMemoryCategory::MaterialRenderMaterialGroup),
+            52 => Ok(EnumsMemoryMemoryCategory::MaterialVariationManager),
             53 => Ok(EnumsMemoryMemoryCategory::Molang),
-            54 => Ok(EnumsMemoryMemoryCategory::Oreui),
-            55 => Ok(EnumsMemoryMemoryCategory::OreuiClient),
+            54 => Ok(EnumsMemoryMemoryCategory::OreUi),
+            55 => Ok(EnumsMemoryMemoryCategory::OreUiClient),
             56 => Ok(EnumsMemoryMemoryCategory::PersonaPieces),
             57 => Ok(EnumsMemoryMemoryCategory::PersonaAnimations),
             58 => Ok(EnumsMemoryMemoryCategory::PersonaCharacters),
-            59 => Ok(EnumsMemoryMemoryCategory::PersonaSkinpacks),
+            59 => Ok(EnumsMemoryMemoryCategory::PersonaSkinPacks),
             60 => Ok(EnumsMemoryMemoryCategory::PersonaRepo),
             61 => Ok(EnumsMemoryMemoryCategory::Player),
-            62 => Ok(EnumsMemoryMemoryCategory::Renderchunk),
-            63 => Ok(EnumsMemoryMemoryCategory::RenderchunkIndexbuffer),
-            64 => Ok(EnumsMemoryMemoryCategory::RenderchunkVertexbuffer),
+            62 => Ok(EnumsMemoryMemoryCategory::RenderChunk),
+            63 => Ok(EnumsMemoryMemoryCategory::RenderChunkIndexBuffer),
+            64 => Ok(EnumsMemoryMemoryCategory::RenderChunkVertexBuffer),
             65 => Ok(EnumsMemoryMemoryCategory::Rendering),
-            66 => Ok(EnumsMemoryMemoryCategory::RenderingBgfxinit),
-            67 => Ok(EnumsMemoryMemoryCategory::RenderingBgfxstartframe),
-            68 => Ok(EnumsMemoryMemoryCategory::RenderingBlocktessellator),
-            69 => Ok(EnumsMemoryMemoryCategory::RenderingEndframe),
-            70 => Ok(EnumsMemoryMemoryCategory::RenderingGraphicstasksinit),
+            66 => Ok(EnumsMemoryMemoryCategory::RenderingBgfxInit),
+            67 => Ok(EnumsMemoryMemoryCategory::RenderingBgfxStartFrame),
+            68 => Ok(EnumsMemoryMemoryCategory::RenderingBlockTessellator),
+            69 => Ok(EnumsMemoryMemoryCategory::RenderingEndFrame),
+            70 => Ok(EnumsMemoryMemoryCategory::RenderingGraphicsTasksInit),
             71 => Ok(EnumsMemoryMemoryCategory::RenderingLibrary),
-            72 => Ok(EnumsMemoryMemoryCategory::RenderingPolygonoperatorpool),
-            73 => Ok(EnumsMemoryMemoryCategory::RenderingPbrtexturedata),
-            74 => Ok(EnumsMemoryMemoryCategory::RenderingRenderregistry),
+            72 => Ok(EnumsMemoryMemoryCategory::RenderingPolygonOperatorPool),
+            73 => Ok(EnumsMemoryMemoryCategory::RenderingPbrTextureData),
+            74 => Ok(EnumsMemoryMemoryCategory::RenderingRenderRegistry),
             75 => Ok(EnumsMemoryMemoryCategory::RenderingSetup),
             76 => Ok(EnumsMemoryMemoryCategory::RenderingVertices),
-            77 => Ok(EnumsMemoryMemoryCategory::Requestlog),
-            78 => Ok(EnumsMemoryMemoryCategory::Resourcepacks),
+            77 => Ok(EnumsMemoryMemoryCategory::RequestLog),
+            78 => Ok(EnumsMemoryMemoryCategory::ResourcePacks),
             79 => Ok(EnumsMemoryMemoryCategory::Sound),
-            80 => Ok(EnumsMemoryMemoryCategory::SubchunkBiomedata),
-            81 => Ok(EnumsMemoryMemoryCategory::SubchunkBlockdata),
-            82 => Ok(EnumsMemoryMemoryCategory::SubchunkLightdata),
+            80 => Ok(EnumsMemoryMemoryCategory::SubChunkBiomeData),
+            81 => Ok(EnumsMemoryMemoryCategory::SubChunkBlockData),
+            82 => Ok(EnumsMemoryMemoryCategory::SubChunkLightData),
             83 => Ok(EnumsMemoryMemoryCategory::Textures),
-            84 => Ok(EnumsMemoryMemoryCategory::Weatherrenderer),
+            84 => Ok(EnumsMemoryMemoryCategory::WeatherRenderer),
             85 => Ok(EnumsMemoryMemoryCategory::WorldGenerator),
             86 => Ok(EnumsMemoryMemoryCategory::Tasks),
             87 => Ok(EnumsMemoryMemoryCategory::Test),
-            88 => Ok(EnumsMemoryMemoryCategory::TestLoadtesttags),
+            88 => Ok(EnumsMemoryMemoryCategory::TestLoadTestTags),
             89 => Ok(EnumsMemoryMemoryCategory::Scripting),
             90 => Ok(EnumsMemoryMemoryCategory::ScriptingRuntime),
             91 => Ok(EnumsMemoryMemoryCategory::ScriptingContext),
             92 => Ok(EnumsMemoryMemoryCategory::ScriptingContextBindingsMc),
             93 => Ok(EnumsMemoryMemoryCategory::ScriptingContextBindingsGt),
             94 => Ok(EnumsMemoryMemoryCategory::ScriptingContextRun),
-            95 => Ok(EnumsMemoryMemoryCategory::Datadrivenui),
-            96 => Ok(EnumsMemoryMemoryCategory::DatadrivenuiDefs),
+            95 => Ok(EnumsMemoryMemoryCategory::DataDrivenUi),
+            96 => Ok(EnumsMemoryMemoryCategory::DataDrivenUiDefs),
             97 => Ok(EnumsMemoryMemoryCategory::Gameface),
             98 => Ok(EnumsMemoryMemoryCategory::GamefaceSystem),
             99 => Ok(EnumsMemoryMemoryCategory::GamefaceDom),
             100 => Ok(EnumsMemoryMemoryCategory::GamefaceCss),
             101 => Ok(EnumsMemoryMemoryCategory::GamefaceDisplay),
-            102 => Ok(EnumsMemoryMemoryCategory::GamefaceTempallocator),
-            103 => Ok(EnumsMemoryMemoryCategory::GamefacePoolallocator),
+            102 => Ok(EnumsMemoryMemoryCategory::GamefaceTempAllocator),
+            103 => Ok(EnumsMemoryMemoryCategory::GamefacePoolAllocator),
             104 => Ok(EnumsMemoryMemoryCategory::GamefaceDump),
             105 => Ok(EnumsMemoryMemoryCategory::GamefaceMedia),
             106 => Ok(EnumsMemoryMemoryCategory::GamefaceJson),
-            107 => Ok(EnumsMemoryMemoryCategory::GamefaceScriptengine),
+            107 => Ok(EnumsMemoryMemoryCategory::GamefaceScriptEngine),
             108 => Ok(EnumsMemoryMemoryCategory::GamefaceScript),
             109 => Ok(EnumsMemoryMemoryCategory::GamefaceLayout),
+            110 => Ok(EnumsMemoryMemoryCategory::Executable),
             other => Ok(EnumsMemoryMemoryCategory::UnknownValue(other)),
         }
     }
@@ -24873,7 +26224,6 @@ impl crate::bedrock::codec::BedrockCodec for MemoryMemoryCategoryCounter {
         })
     }
 }
-pub type MinEngineVersionjson = crate::bedrock::codec::BedrockString;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MissingBlobData {
     pub blob_id: u64,
@@ -24931,7 +26281,6 @@ impl crate::bedrock::codec::BedrockCodec for MissingBlobData {
         Ok(Self { blob_id, blob_data })
     }
 }
-pub type MolangVariableMapjson = crate::bedrock::codec::BedrockString;
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MoveActorAbsoluteData {
     pub actor_runtime_id: ActorRuntimeId,
@@ -25265,7 +26614,7 @@ impl crate::bedrock::codec::BedrockCodec for MovePlayerTeleportData {
         })
     }
 }
-pub type MovementAttributesComponentjson = [f32; 9];
+pub type MovementAttributesComponent = [f32; 9];
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct MultiRecipePayload {
     pub multi_recipe_uuid: uuid::Uuid,
@@ -25305,6 +26654,83 @@ impl crate::bedrock::codec::BedrockCodec for MultiRecipePayload {
             multi_recipe_uuid,
             net_id,
         })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MusicPlaybackFailureEntry {
+    pub state: crate::bedrock::codec::BedrockString,
+    pub description: crate::bedrock::codec::BedrockString,
+}
+impl crate::bedrock::codec::BedrockSized for MusicPlaybackFailureEntry {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.state).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.description).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for MusicPlaybackFailureEntry {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 2usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.state).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.description).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let state = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let description = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self { state, description })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -25450,94 +26876,6 @@ impl crate::bedrock::codec::BedrockCodec for PackIdVersion {
         let _ = buf;
         let pack_uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let pack_version = <SemVersion as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        Ok(Self {
-            pack_uuid,
-            pack_version,
-        })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct SemVersionjson {
-    pub version: crate::bedrock::codec::BedrockString,
-}
-impl crate::bedrock::codec::BedrockSized for SemVersionjson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.version).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for SemVersionjson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.version).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let version = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        Ok(Self { version })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct PackIdVersionjson {
-    pub pack_uuid: MceUuiDjson,
-    pub pack_version: SemVersionjson,
-}
-impl crate::bedrock::codec::BedrockSized for PackIdVersionjson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_uuid);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_version);
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for PackIdVersionjson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 17usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        self.pack_uuid.encode(buf)?;
-        self.pack_version.encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let pack_uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let pack_version =
-            <SemVersionjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             pack_uuid,
             pack_version,
@@ -25929,47 +27267,428 @@ impl crate::bedrock::codec::BedrockCodec for PackedItemUseLegacyInventoryTransac
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsPassengerOfBlockArgumentsEmoteType {
+    Standing,
+    Riding,
+    Laying,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsPassengerOfBlockArgumentsEmoteType {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsPassengerOfBlockArgumentsEmoteType::Standing => 0,
+            EnumsPassengerOfBlockArgumentsEmoteType::Riding => 1,
+            EnumsPassengerOfBlockArgumentsEmoteType::Laying => 2,
+            EnumsPassengerOfBlockArgumentsEmoteType::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsPassengerOfBlockArgumentsEmoteType {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsPassengerOfBlockArgumentsEmoteType::Standing => 0,
+            EnumsPassengerOfBlockArgumentsEmoteType::Riding => 1,
+            EnumsPassengerOfBlockArgumentsEmoteType::Laying => 2,
+            EnumsPassengerOfBlockArgumentsEmoteType::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsPassengerOfBlockArgumentsEmoteType::Standing),
+            1 => Ok(EnumsPassengerOfBlockArgumentsEmoteType::Riding),
+            2 => Ok(EnumsPassengerOfBlockArgumentsEmoteType::Laying),
+            other => Ok(EnumsPassengerOfBlockArgumentsEmoteType::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsPassengerOfBlockArgumentsEmoteType {
+    fn default() -> Self {
+        Self::Standing
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PassengerOfBlockArguments {
+    pub block_pos: BlockPos,
+    pub offset: Vec3,
+    pub rotation: f32,
+    pub rotation_limit: f32,
+    pub emote_type: EnumsPassengerOfBlockArgumentsEmoteType,
+    pub block_type: u64,
+    pub pack_uuid: uuid::Uuid,
+}
+impl crate::bedrock::codec::BedrockSized for PassengerOfBlockArguments {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.block_pos);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.offset);
+        size += 4usize;
+        size += 4usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.emote_type);
+        size += 8usize;
+        size += 16usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PassengerOfBlockArguments {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 48usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.block_pos.encode(buf)?;
+        self.offset.encode(buf)?;
+        crate::bedrock::codec::F32LE(self.rotation).encode(buf)?;
+        crate::bedrock::codec::F32LE(self.rotation_limit).encode(buf)?;
+        self.emote_type.encode(buf)?;
+        crate::bedrock::codec::U64LE(self.block_type).encode(buf)?;
+        self.pack_uuid.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let block_pos = <BlockPos as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let offset = <Vec3 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let rotation =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let rotation_limit =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let emote_type = <EnumsPassengerOfBlockArgumentsEmoteType as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let block_type =
+            <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let pack_uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            block_pos,
+            offset,
+            rotation,
+            rotation_limit,
+            emote_type,
+            block_type,
+            pack_uuid,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerSoundHandle {
+    pub server_sound_handle: u64,
+}
+impl crate::bedrock::codec::BedrockSized for ServerSoundHandle {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 8usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerSoundHandle {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 8usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::U64LE(self.server_sound_handle).encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let server_sound_handle =
+            <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        Ok(Self {
+            server_sound_handle,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SoundAttachOptions {
+    pub entity_to_attach_to_id: ActorRuntimeId,
+}
+impl crate::bedrock::codec::BedrockSized for SoundAttachOptions {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.entity_to_attach_to_id);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for SoundAttachOptions {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.entity_to_attach_to_id.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let entity_to_attach_to_id =
+            <ActorRuntimeId as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            entity_to_attach_to_id,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlaySoundPacketPayload {
+    pub name: crate::bedrock::codec::BedrockString,
+    pub position: BlockPos,
+    pub volume: f32,
+    pub pitch: f32,
+    pub loop_count: i32,
+    pub bypass_listener_range_check: bool,
+    pub server_sound_handle: Option<ServerSoundHandle>,
+    pub playback_position_seconds: Option<f32>,
+    pub start_delay_seconds: Option<f32>,
+    pub attach_options: Option<SoundAttachOptions>,
+}
+impl crate::bedrock::codec::BedrockSized for PlaySoundPacketPayload {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.position);
+        size += 4usize;
+        size += 4usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(
+            &crate::bedrock::codec::ZigZag32(self.loop_count),
+        );
+        size += 1usize;
+        size += {
+            1usize
+                + match &self.server_sound_handle {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.playback_position_seconds {
+                    Some(_v) => 4usize,
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.start_delay_seconds {
+                    Some(_v) => 4usize,
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.attach_options {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PlaySoundPacketPayload {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 18usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        self.position.encode(buf)?;
+        crate::bedrock::codec::F32LE(self.volume).encode(buf)?;
+        crate::bedrock::codec::F32LE(self.pitch).encode(buf)?;
+        crate::bedrock::codec::ZigZag32(self.loop_count).encode(buf)?;
+        self.bypass_listener_range_check.encode(buf)?;
+        match &self.server_sound_handle {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.playback_position_seconds {
+            Some(v) => {
+                buf.put_u8(1);
+                crate::bedrock::codec::F32LE(*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.start_delay_seconds {
+            Some(v) => {
+                buf.put_u8(1);
+                crate::bedrock::codec::F32LE(*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.attach_options {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let position = <BlockPos as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let volume =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let pitch =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let loop_count =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let bypass_listener_range_check =
+            <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let server_sound_handle = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<ServerSoundHandle as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?)
+            } else {
+                None
+            }
+        };
+        let playback_position_seconds = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                )
+            } else {
+                None
+            }
+        };
+        let start_delay_seconds = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                )
+            } else {
+                None
+            }
+        };
+        let attach_options = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<SoundAttachOptions as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?)
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            name,
+            position,
+            volume,
+            pitch,
+            loop_count,
+            bypass_listener_range_check,
+            server_sound_handle,
+            playback_position_seconds,
+            start_delay_seconds,
+            attach_options,
+        })
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPlayerActionType {
     Unknown,
-    Startdestroyblock,
-    Abortdestroyblock,
-    Stopdestroyblock,
-    Getupdatedblock,
-    Dropitem,
-    Startsleeping,
-    Stopsleeping,
+    StartDestroyBlock,
+    AbortDestroyBlock,
+    StopDestroyBlock,
+    GetUpdatedBlock,
+    DropItem,
+    StartSleeping,
+    StopSleeping,
     Respawn,
-    Startjump,
-    Startsprinting,
-    Stopsprinting,
-    Startsneaking,
-    Stopsneaking,
-    Creativedestroyblock,
-    Changedimensionack,
-    Startgliding,
-    Stopgliding,
-    Denydestroyblock,
-    Crackblock,
-    Changeskin,
-    Updatedenchantingseed,
-    Startswimming,
-    Stopswimming,
-    Startspinattack,
-    Stopspinattack,
-    Interactwithblock,
-    Predictdestroyblock,
-    Continuedestroyblock,
-    Startitemuseon,
-    Stopitemuseon,
-    Handledteleport,
-    Missedswing,
-    Startcrawling,
-    Stopcrawling,
-    Startflying,
-    Stopflying,
-    Clientackserverdata,
-    Startusingitem,
-    Internalupdate,
+    StartJump,
+    StartSprinting,
+    StopSprinting,
+    StartSneaking,
+    StopSneaking,
+    CreativeDestroyBlock,
+    ChangeDimensionAck,
+    StartGliding,
+    StopGliding,
+    DenyDestroyBlock,
+    CrackBlock,
+    ChangeSkin,
+    UpdatedEnchantingSeed,
+    StartSwimming,
+    StopSwimming,
+    StartSpinAttack,
+    StopSpinAttack,
+    InteractWithBlock,
+    PredictDestroyBlock,
+    ContinueDestroyBlock,
+    StartItemUseOn,
+    StopItemUseOn,
+    HandledTeleport,
+    MissedSwing,
+    StartCrawling,
+    StopCrawling,
+    StartFlying,
+    StopFlying,
+    ClientAckServerData,
+    StartUsingItem,
+    SwapOffhand,
     Count,
     UnknownValue(i32),
 }
@@ -25977,45 +27696,45 @@ impl crate::bedrock::codec::BedrockSized for EnumsPlayerActionType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsPlayerActionType::Unknown => -1,
-            EnumsPlayerActionType::Startdestroyblock => 0,
-            EnumsPlayerActionType::Abortdestroyblock => 1,
-            EnumsPlayerActionType::Stopdestroyblock => 2,
-            EnumsPlayerActionType::Getupdatedblock => 3,
-            EnumsPlayerActionType::Dropitem => 4,
-            EnumsPlayerActionType::Startsleeping => 5,
-            EnumsPlayerActionType::Stopsleeping => 6,
+            EnumsPlayerActionType::StartDestroyBlock => 0,
+            EnumsPlayerActionType::AbortDestroyBlock => 1,
+            EnumsPlayerActionType::StopDestroyBlock => 2,
+            EnumsPlayerActionType::GetUpdatedBlock => 3,
+            EnumsPlayerActionType::DropItem => 4,
+            EnumsPlayerActionType::StartSleeping => 5,
+            EnumsPlayerActionType::StopSleeping => 6,
             EnumsPlayerActionType::Respawn => 7,
-            EnumsPlayerActionType::Startjump => 8,
-            EnumsPlayerActionType::Startsprinting => 9,
-            EnumsPlayerActionType::Stopsprinting => 10,
-            EnumsPlayerActionType::Startsneaking => 11,
-            EnumsPlayerActionType::Stopsneaking => 12,
-            EnumsPlayerActionType::Creativedestroyblock => 13,
-            EnumsPlayerActionType::Changedimensionack => 14,
-            EnumsPlayerActionType::Startgliding => 15,
-            EnumsPlayerActionType::Stopgliding => 16,
-            EnumsPlayerActionType::Denydestroyblock => 17,
-            EnumsPlayerActionType::Crackblock => 18,
-            EnumsPlayerActionType::Changeskin => 19,
-            EnumsPlayerActionType::Updatedenchantingseed => 20,
-            EnumsPlayerActionType::Startswimming => 21,
-            EnumsPlayerActionType::Stopswimming => 22,
-            EnumsPlayerActionType::Startspinattack => 23,
-            EnumsPlayerActionType::Stopspinattack => 24,
-            EnumsPlayerActionType::Interactwithblock => 25,
-            EnumsPlayerActionType::Predictdestroyblock => 26,
-            EnumsPlayerActionType::Continuedestroyblock => 27,
-            EnumsPlayerActionType::Startitemuseon => 28,
-            EnumsPlayerActionType::Stopitemuseon => 29,
-            EnumsPlayerActionType::Handledteleport => 30,
-            EnumsPlayerActionType::Missedswing => 31,
-            EnumsPlayerActionType::Startcrawling => 32,
-            EnumsPlayerActionType::Stopcrawling => 33,
-            EnumsPlayerActionType::Startflying => 34,
-            EnumsPlayerActionType::Stopflying => 35,
-            EnumsPlayerActionType::Clientackserverdata => 36,
-            EnumsPlayerActionType::Startusingitem => 37,
-            EnumsPlayerActionType::Internalupdate => 38,
+            EnumsPlayerActionType::StartJump => 8,
+            EnumsPlayerActionType::StartSprinting => 9,
+            EnumsPlayerActionType::StopSprinting => 10,
+            EnumsPlayerActionType::StartSneaking => 11,
+            EnumsPlayerActionType::StopSneaking => 12,
+            EnumsPlayerActionType::CreativeDestroyBlock => 13,
+            EnumsPlayerActionType::ChangeDimensionAck => 14,
+            EnumsPlayerActionType::StartGliding => 15,
+            EnumsPlayerActionType::StopGliding => 16,
+            EnumsPlayerActionType::DenyDestroyBlock => 17,
+            EnumsPlayerActionType::CrackBlock => 18,
+            EnumsPlayerActionType::ChangeSkin => 19,
+            EnumsPlayerActionType::UpdatedEnchantingSeed => 20,
+            EnumsPlayerActionType::StartSwimming => 21,
+            EnumsPlayerActionType::StopSwimming => 22,
+            EnumsPlayerActionType::StartSpinAttack => 23,
+            EnumsPlayerActionType::StopSpinAttack => 24,
+            EnumsPlayerActionType::InteractWithBlock => 25,
+            EnumsPlayerActionType::PredictDestroyBlock => 26,
+            EnumsPlayerActionType::ContinueDestroyBlock => 27,
+            EnumsPlayerActionType::StartItemUseOn => 28,
+            EnumsPlayerActionType::StopItemUseOn => 29,
+            EnumsPlayerActionType::HandledTeleport => 30,
+            EnumsPlayerActionType::MissedSwing => 31,
+            EnumsPlayerActionType::StartCrawling => 32,
+            EnumsPlayerActionType::StopCrawling => 33,
+            EnumsPlayerActionType::StartFlying => 34,
+            EnumsPlayerActionType::StopFlying => 35,
+            EnumsPlayerActionType::ClientAckServerData => 36,
+            EnumsPlayerActionType::StartUsingItem => 37,
+            EnumsPlayerActionType::SwapOffhand => 38,
             EnumsPlayerActionType::Count => 39,
             EnumsPlayerActionType::UnknownValue(v) => *v,
         };
@@ -26029,45 +27748,45 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerActionType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsPlayerActionType::Unknown => -1,
-            EnumsPlayerActionType::Startdestroyblock => 0,
-            EnumsPlayerActionType::Abortdestroyblock => 1,
-            EnumsPlayerActionType::Stopdestroyblock => 2,
-            EnumsPlayerActionType::Getupdatedblock => 3,
-            EnumsPlayerActionType::Dropitem => 4,
-            EnumsPlayerActionType::Startsleeping => 5,
-            EnumsPlayerActionType::Stopsleeping => 6,
+            EnumsPlayerActionType::StartDestroyBlock => 0,
+            EnumsPlayerActionType::AbortDestroyBlock => 1,
+            EnumsPlayerActionType::StopDestroyBlock => 2,
+            EnumsPlayerActionType::GetUpdatedBlock => 3,
+            EnumsPlayerActionType::DropItem => 4,
+            EnumsPlayerActionType::StartSleeping => 5,
+            EnumsPlayerActionType::StopSleeping => 6,
             EnumsPlayerActionType::Respawn => 7,
-            EnumsPlayerActionType::Startjump => 8,
-            EnumsPlayerActionType::Startsprinting => 9,
-            EnumsPlayerActionType::Stopsprinting => 10,
-            EnumsPlayerActionType::Startsneaking => 11,
-            EnumsPlayerActionType::Stopsneaking => 12,
-            EnumsPlayerActionType::Creativedestroyblock => 13,
-            EnumsPlayerActionType::Changedimensionack => 14,
-            EnumsPlayerActionType::Startgliding => 15,
-            EnumsPlayerActionType::Stopgliding => 16,
-            EnumsPlayerActionType::Denydestroyblock => 17,
-            EnumsPlayerActionType::Crackblock => 18,
-            EnumsPlayerActionType::Changeskin => 19,
-            EnumsPlayerActionType::Updatedenchantingseed => 20,
-            EnumsPlayerActionType::Startswimming => 21,
-            EnumsPlayerActionType::Stopswimming => 22,
-            EnumsPlayerActionType::Startspinattack => 23,
-            EnumsPlayerActionType::Stopspinattack => 24,
-            EnumsPlayerActionType::Interactwithblock => 25,
-            EnumsPlayerActionType::Predictdestroyblock => 26,
-            EnumsPlayerActionType::Continuedestroyblock => 27,
-            EnumsPlayerActionType::Startitemuseon => 28,
-            EnumsPlayerActionType::Stopitemuseon => 29,
-            EnumsPlayerActionType::Handledteleport => 30,
-            EnumsPlayerActionType::Missedswing => 31,
-            EnumsPlayerActionType::Startcrawling => 32,
-            EnumsPlayerActionType::Stopcrawling => 33,
-            EnumsPlayerActionType::Startflying => 34,
-            EnumsPlayerActionType::Stopflying => 35,
-            EnumsPlayerActionType::Clientackserverdata => 36,
-            EnumsPlayerActionType::Startusingitem => 37,
-            EnumsPlayerActionType::Internalupdate => 38,
+            EnumsPlayerActionType::StartJump => 8,
+            EnumsPlayerActionType::StartSprinting => 9,
+            EnumsPlayerActionType::StopSprinting => 10,
+            EnumsPlayerActionType::StartSneaking => 11,
+            EnumsPlayerActionType::StopSneaking => 12,
+            EnumsPlayerActionType::CreativeDestroyBlock => 13,
+            EnumsPlayerActionType::ChangeDimensionAck => 14,
+            EnumsPlayerActionType::StartGliding => 15,
+            EnumsPlayerActionType::StopGliding => 16,
+            EnumsPlayerActionType::DenyDestroyBlock => 17,
+            EnumsPlayerActionType::CrackBlock => 18,
+            EnumsPlayerActionType::ChangeSkin => 19,
+            EnumsPlayerActionType::UpdatedEnchantingSeed => 20,
+            EnumsPlayerActionType::StartSwimming => 21,
+            EnumsPlayerActionType::StopSwimming => 22,
+            EnumsPlayerActionType::StartSpinAttack => 23,
+            EnumsPlayerActionType::StopSpinAttack => 24,
+            EnumsPlayerActionType::InteractWithBlock => 25,
+            EnumsPlayerActionType::PredictDestroyBlock => 26,
+            EnumsPlayerActionType::ContinueDestroyBlock => 27,
+            EnumsPlayerActionType::StartItemUseOn => 28,
+            EnumsPlayerActionType::StopItemUseOn => 29,
+            EnumsPlayerActionType::HandledTeleport => 30,
+            EnumsPlayerActionType::MissedSwing => 31,
+            EnumsPlayerActionType::StartCrawling => 32,
+            EnumsPlayerActionType::StopCrawling => 33,
+            EnumsPlayerActionType::StartFlying => 34,
+            EnumsPlayerActionType::StopFlying => 35,
+            EnumsPlayerActionType::ClientAckServerData => 36,
+            EnumsPlayerActionType::StartUsingItem => 37,
+            EnumsPlayerActionType::SwapOffhand => 38,
             EnumsPlayerActionType::Count => 39,
             EnumsPlayerActionType::UnknownValue(v) => *v,
         };
@@ -26084,45 +27803,45 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerActionType {
         let val = raw.0 as i32;
         match val {
             -1 => Ok(EnumsPlayerActionType::Unknown),
-            0 => Ok(EnumsPlayerActionType::Startdestroyblock),
-            1 => Ok(EnumsPlayerActionType::Abortdestroyblock),
-            2 => Ok(EnumsPlayerActionType::Stopdestroyblock),
-            3 => Ok(EnumsPlayerActionType::Getupdatedblock),
-            4 => Ok(EnumsPlayerActionType::Dropitem),
-            5 => Ok(EnumsPlayerActionType::Startsleeping),
-            6 => Ok(EnumsPlayerActionType::Stopsleeping),
+            0 => Ok(EnumsPlayerActionType::StartDestroyBlock),
+            1 => Ok(EnumsPlayerActionType::AbortDestroyBlock),
+            2 => Ok(EnumsPlayerActionType::StopDestroyBlock),
+            3 => Ok(EnumsPlayerActionType::GetUpdatedBlock),
+            4 => Ok(EnumsPlayerActionType::DropItem),
+            5 => Ok(EnumsPlayerActionType::StartSleeping),
+            6 => Ok(EnumsPlayerActionType::StopSleeping),
             7 => Ok(EnumsPlayerActionType::Respawn),
-            8 => Ok(EnumsPlayerActionType::Startjump),
-            9 => Ok(EnumsPlayerActionType::Startsprinting),
-            10 => Ok(EnumsPlayerActionType::Stopsprinting),
-            11 => Ok(EnumsPlayerActionType::Startsneaking),
-            12 => Ok(EnumsPlayerActionType::Stopsneaking),
-            13 => Ok(EnumsPlayerActionType::Creativedestroyblock),
-            14 => Ok(EnumsPlayerActionType::Changedimensionack),
-            15 => Ok(EnumsPlayerActionType::Startgliding),
-            16 => Ok(EnumsPlayerActionType::Stopgliding),
-            17 => Ok(EnumsPlayerActionType::Denydestroyblock),
-            18 => Ok(EnumsPlayerActionType::Crackblock),
-            19 => Ok(EnumsPlayerActionType::Changeskin),
-            20 => Ok(EnumsPlayerActionType::Updatedenchantingseed),
-            21 => Ok(EnumsPlayerActionType::Startswimming),
-            22 => Ok(EnumsPlayerActionType::Stopswimming),
-            23 => Ok(EnumsPlayerActionType::Startspinattack),
-            24 => Ok(EnumsPlayerActionType::Stopspinattack),
-            25 => Ok(EnumsPlayerActionType::Interactwithblock),
-            26 => Ok(EnumsPlayerActionType::Predictdestroyblock),
-            27 => Ok(EnumsPlayerActionType::Continuedestroyblock),
-            28 => Ok(EnumsPlayerActionType::Startitemuseon),
-            29 => Ok(EnumsPlayerActionType::Stopitemuseon),
-            30 => Ok(EnumsPlayerActionType::Handledteleport),
-            31 => Ok(EnumsPlayerActionType::Missedswing),
-            32 => Ok(EnumsPlayerActionType::Startcrawling),
-            33 => Ok(EnumsPlayerActionType::Stopcrawling),
-            34 => Ok(EnumsPlayerActionType::Startflying),
-            35 => Ok(EnumsPlayerActionType::Stopflying),
-            36 => Ok(EnumsPlayerActionType::Clientackserverdata),
-            37 => Ok(EnumsPlayerActionType::Startusingitem),
-            38 => Ok(EnumsPlayerActionType::Internalupdate),
+            8 => Ok(EnumsPlayerActionType::StartJump),
+            9 => Ok(EnumsPlayerActionType::StartSprinting),
+            10 => Ok(EnumsPlayerActionType::StopSprinting),
+            11 => Ok(EnumsPlayerActionType::StartSneaking),
+            12 => Ok(EnumsPlayerActionType::StopSneaking),
+            13 => Ok(EnumsPlayerActionType::CreativeDestroyBlock),
+            14 => Ok(EnumsPlayerActionType::ChangeDimensionAck),
+            15 => Ok(EnumsPlayerActionType::StartGliding),
+            16 => Ok(EnumsPlayerActionType::StopGliding),
+            17 => Ok(EnumsPlayerActionType::DenyDestroyBlock),
+            18 => Ok(EnumsPlayerActionType::CrackBlock),
+            19 => Ok(EnumsPlayerActionType::ChangeSkin),
+            20 => Ok(EnumsPlayerActionType::UpdatedEnchantingSeed),
+            21 => Ok(EnumsPlayerActionType::StartSwimming),
+            22 => Ok(EnumsPlayerActionType::StopSwimming),
+            23 => Ok(EnumsPlayerActionType::StartSpinAttack),
+            24 => Ok(EnumsPlayerActionType::StopSpinAttack),
+            25 => Ok(EnumsPlayerActionType::InteractWithBlock),
+            26 => Ok(EnumsPlayerActionType::PredictDestroyBlock),
+            27 => Ok(EnumsPlayerActionType::ContinueDestroyBlock),
+            28 => Ok(EnumsPlayerActionType::StartItemUseOn),
+            29 => Ok(EnumsPlayerActionType::StopItemUseOn),
+            30 => Ok(EnumsPlayerActionType::HandledTeleport),
+            31 => Ok(EnumsPlayerActionType::MissedSwing),
+            32 => Ok(EnumsPlayerActionType::StartCrawling),
+            33 => Ok(EnumsPlayerActionType::StopCrawling),
+            34 => Ok(EnumsPlayerActionType::StartFlying),
+            35 => Ok(EnumsPlayerActionType::StopFlying),
+            36 => Ok(EnumsPlayerActionType::ClientAckServerData),
+            37 => Ok(EnumsPlayerActionType::StartUsingItem),
+            38 => Ok(EnumsPlayerActionType::SwapOffhand),
             39 => Ok(EnumsPlayerActionType::Count),
             other => Ok(EnumsPlayerActionType::UnknownValue(other)),
         }
@@ -26262,18 +27981,18 @@ impl Default for PlayerListPacketPayloadAddEntryAction {
 pub enum EnumsBuildPlatform {
     Unknown,
     Google,
-    Ios,
+    IOs,
     Osx,
     Amazon,
-    Gearvr,
+    GearVr,
     Uwp,
     Win32,
     Dedicated,
-    Tvos,
+    TvOs,
     Sony,
     Nintendo,
     Xbox,
-    Windowsphone,
+    WindowsPhone,
     Linux,
     UnknownValue(i32),
 }
@@ -26282,18 +28001,18 @@ impl crate::bedrock::codec::BedrockSized for EnumsBuildPlatform {
         let _val: i32 = match self {
             EnumsBuildPlatform::Unknown => -1,
             EnumsBuildPlatform::Google => 1,
-            EnumsBuildPlatform::Ios => 2,
+            EnumsBuildPlatform::IOs => 2,
             EnumsBuildPlatform::Osx => 3,
             EnumsBuildPlatform::Amazon => 4,
-            EnumsBuildPlatform::Gearvr => 5,
+            EnumsBuildPlatform::GearVr => 5,
             EnumsBuildPlatform::Uwp => 7,
             EnumsBuildPlatform::Win32 => 8,
             EnumsBuildPlatform::Dedicated => 9,
-            EnumsBuildPlatform::Tvos => 10,
+            EnumsBuildPlatform::TvOs => 10,
             EnumsBuildPlatform::Sony => 11,
             EnumsBuildPlatform::Nintendo => 12,
             EnumsBuildPlatform::Xbox => 13,
-            EnumsBuildPlatform::Windowsphone => 14,
+            EnumsBuildPlatform::WindowsPhone => 14,
             EnumsBuildPlatform::Linux => 15,
             EnumsBuildPlatform::UnknownValue(v) => *v,
         };
@@ -26306,18 +28025,18 @@ impl crate::bedrock::codec::BedrockCodec for EnumsBuildPlatform {
         let val: i32 = match self {
             EnumsBuildPlatform::Unknown => -1,
             EnumsBuildPlatform::Google => 1,
-            EnumsBuildPlatform::Ios => 2,
+            EnumsBuildPlatform::IOs => 2,
             EnumsBuildPlatform::Osx => 3,
             EnumsBuildPlatform::Amazon => 4,
-            EnumsBuildPlatform::Gearvr => 5,
+            EnumsBuildPlatform::GearVr => 5,
             EnumsBuildPlatform::Uwp => 7,
             EnumsBuildPlatform::Win32 => 8,
             EnumsBuildPlatform::Dedicated => 9,
-            EnumsBuildPlatform::Tvos => 10,
+            EnumsBuildPlatform::TvOs => 10,
             EnumsBuildPlatform::Sony => 11,
             EnumsBuildPlatform::Nintendo => 12,
             EnumsBuildPlatform::Xbox => 13,
-            EnumsBuildPlatform::Windowsphone => 14,
+            EnumsBuildPlatform::WindowsPhone => 14,
             EnumsBuildPlatform::Linux => 15,
             EnumsBuildPlatform::UnknownValue(v) => *v,
         };
@@ -26333,18 +28052,18 @@ impl crate::bedrock::codec::BedrockCodec for EnumsBuildPlatform {
         match val {
             -1 => Ok(EnumsBuildPlatform::Unknown),
             1 => Ok(EnumsBuildPlatform::Google),
-            2 => Ok(EnumsBuildPlatform::Ios),
+            2 => Ok(EnumsBuildPlatform::IOs),
             3 => Ok(EnumsBuildPlatform::Osx),
             4 => Ok(EnumsBuildPlatform::Amazon),
-            5 => Ok(EnumsBuildPlatform::Gearvr),
+            5 => Ok(EnumsBuildPlatform::GearVr),
             7 => Ok(EnumsBuildPlatform::Uwp),
             8 => Ok(EnumsBuildPlatform::Win32),
             9 => Ok(EnumsBuildPlatform::Dedicated),
-            10 => Ok(EnumsBuildPlatform::Tvos),
+            10 => Ok(EnumsBuildPlatform::TvOs),
             11 => Ok(EnumsBuildPlatform::Sony),
             12 => Ok(EnumsBuildPlatform::Nintendo),
             13 => Ok(EnumsBuildPlatform::Xbox),
-            14 => Ok(EnumsBuildPlatform::Windowsphone),
+            14 => Ok(EnumsBuildPlatform::WindowsPhone),
             15 => Ok(EnumsBuildPlatform::Linux),
             other => Ok(EnumsBuildPlatform::UnknownValue(other)),
         }
@@ -26412,23 +28131,24 @@ pub enum EnumsSharedTypespersonaPieceType {
     HighPants,
     Hands,
     Outerwear,
-    Facialhair,
+    FacialHair,
     Mouth,
     Eyes,
     Hair,
     Hood,
     Back,
-    Faceaccessory,
+    FaceAccessory,
     Head,
     Legs,
-    Leftleg,
-    Rightleg,
+    LeftLeg,
+    RightLeg,
     Arms,
-    Leftarm,
-    Rightarm,
+    LeftArm,
+    RightArm,
     Capes,
-    Classicskin,
+    ClassicSkin,
     Emote,
+    CoCo,
     Unsupported,
     UnknownValue(u32),
 }
@@ -26446,24 +28166,25 @@ impl crate::bedrock::codec::BedrockSized for EnumsSharedTypespersonaPieceType {
             EnumsSharedTypespersonaPieceType::HighPants => 8,
             EnumsSharedTypespersonaPieceType::Hands => 9,
             EnumsSharedTypespersonaPieceType::Outerwear => 10,
-            EnumsSharedTypespersonaPieceType::Facialhair => 11,
+            EnumsSharedTypespersonaPieceType::FacialHair => 11,
             EnumsSharedTypespersonaPieceType::Mouth => 12,
             EnumsSharedTypespersonaPieceType::Eyes => 13,
             EnumsSharedTypespersonaPieceType::Hair => 14,
             EnumsSharedTypespersonaPieceType::Hood => 15,
             EnumsSharedTypespersonaPieceType::Back => 16,
-            EnumsSharedTypespersonaPieceType::Faceaccessory => 17,
+            EnumsSharedTypespersonaPieceType::FaceAccessory => 17,
             EnumsSharedTypespersonaPieceType::Head => 18,
             EnumsSharedTypespersonaPieceType::Legs => 19,
-            EnumsSharedTypespersonaPieceType::Leftleg => 20,
-            EnumsSharedTypespersonaPieceType::Rightleg => 21,
+            EnumsSharedTypespersonaPieceType::LeftLeg => 20,
+            EnumsSharedTypespersonaPieceType::RightLeg => 21,
             EnumsSharedTypespersonaPieceType::Arms => 22,
-            EnumsSharedTypespersonaPieceType::Leftarm => 23,
-            EnumsSharedTypespersonaPieceType::Rightarm => 24,
+            EnumsSharedTypespersonaPieceType::LeftArm => 23,
+            EnumsSharedTypespersonaPieceType::RightArm => 24,
             EnumsSharedTypespersonaPieceType::Capes => 25,
-            EnumsSharedTypespersonaPieceType::Classicskin => 26,
+            EnumsSharedTypespersonaPieceType::ClassicSkin => 26,
             EnumsSharedTypespersonaPieceType::Emote => 27,
-            EnumsSharedTypespersonaPieceType::Unsupported => 28,
+            EnumsSharedTypespersonaPieceType::CoCo => 28,
+            EnumsSharedTypespersonaPieceType::Unsupported => 29,
             EnumsSharedTypespersonaPieceType::UnknownValue(v) => *v,
         };
         4usize
@@ -26484,24 +28205,25 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypespersonaPieceType {
             EnumsSharedTypespersonaPieceType::HighPants => 8,
             EnumsSharedTypespersonaPieceType::Hands => 9,
             EnumsSharedTypespersonaPieceType::Outerwear => 10,
-            EnumsSharedTypespersonaPieceType::Facialhair => 11,
+            EnumsSharedTypespersonaPieceType::FacialHair => 11,
             EnumsSharedTypespersonaPieceType::Mouth => 12,
             EnumsSharedTypespersonaPieceType::Eyes => 13,
             EnumsSharedTypespersonaPieceType::Hair => 14,
             EnumsSharedTypespersonaPieceType::Hood => 15,
             EnumsSharedTypespersonaPieceType::Back => 16,
-            EnumsSharedTypespersonaPieceType::Faceaccessory => 17,
+            EnumsSharedTypespersonaPieceType::FaceAccessory => 17,
             EnumsSharedTypespersonaPieceType::Head => 18,
             EnumsSharedTypespersonaPieceType::Legs => 19,
-            EnumsSharedTypespersonaPieceType::Leftleg => 20,
-            EnumsSharedTypespersonaPieceType::Rightleg => 21,
+            EnumsSharedTypespersonaPieceType::LeftLeg => 20,
+            EnumsSharedTypespersonaPieceType::RightLeg => 21,
             EnumsSharedTypespersonaPieceType::Arms => 22,
-            EnumsSharedTypespersonaPieceType::Leftarm => 23,
-            EnumsSharedTypespersonaPieceType::Rightarm => 24,
+            EnumsSharedTypespersonaPieceType::LeftArm => 23,
+            EnumsSharedTypespersonaPieceType::RightArm => 24,
             EnumsSharedTypespersonaPieceType::Capes => 25,
-            EnumsSharedTypespersonaPieceType::Classicskin => 26,
+            EnumsSharedTypespersonaPieceType::ClassicSkin => 26,
             EnumsSharedTypespersonaPieceType::Emote => 27,
-            EnumsSharedTypespersonaPieceType::Unsupported => 28,
+            EnumsSharedTypespersonaPieceType::CoCo => 28,
+            EnumsSharedTypespersonaPieceType::Unsupported => 29,
             EnumsSharedTypespersonaPieceType::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::U32LE(val as u32).encode(buf)
@@ -26525,24 +28247,25 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSharedTypespersonaPieceType {
             8 => Ok(EnumsSharedTypespersonaPieceType::HighPants),
             9 => Ok(EnumsSharedTypespersonaPieceType::Hands),
             10 => Ok(EnumsSharedTypespersonaPieceType::Outerwear),
-            11 => Ok(EnumsSharedTypespersonaPieceType::Facialhair),
+            11 => Ok(EnumsSharedTypespersonaPieceType::FacialHair),
             12 => Ok(EnumsSharedTypespersonaPieceType::Mouth),
             13 => Ok(EnumsSharedTypespersonaPieceType::Eyes),
             14 => Ok(EnumsSharedTypespersonaPieceType::Hair),
             15 => Ok(EnumsSharedTypespersonaPieceType::Hood),
             16 => Ok(EnumsSharedTypespersonaPieceType::Back),
-            17 => Ok(EnumsSharedTypespersonaPieceType::Faceaccessory),
+            17 => Ok(EnumsSharedTypespersonaPieceType::FaceAccessory),
             18 => Ok(EnumsSharedTypespersonaPieceType::Head),
             19 => Ok(EnumsSharedTypespersonaPieceType::Legs),
-            20 => Ok(EnumsSharedTypespersonaPieceType::Leftleg),
-            21 => Ok(EnumsSharedTypespersonaPieceType::Rightleg),
+            20 => Ok(EnumsSharedTypespersonaPieceType::LeftLeg),
+            21 => Ok(EnumsSharedTypespersonaPieceType::RightLeg),
             22 => Ok(EnumsSharedTypespersonaPieceType::Arms),
-            23 => Ok(EnumsSharedTypespersonaPieceType::Leftarm),
-            24 => Ok(EnumsSharedTypespersonaPieceType::Rightarm),
+            23 => Ok(EnumsSharedTypespersonaPieceType::LeftArm),
+            24 => Ok(EnumsSharedTypespersonaPieceType::RightArm),
             25 => Ok(EnumsSharedTypespersonaPieceType::Capes),
-            26 => Ok(EnumsSharedTypespersonaPieceType::Classicskin),
+            26 => Ok(EnumsSharedTypespersonaPieceType::ClassicSkin),
             27 => Ok(EnumsSharedTypespersonaPieceType::Emote),
-            28 => Ok(EnumsSharedTypespersonaPieceType::Unsupported),
+            28 => Ok(EnumsSharedTypespersonaPieceType::CoCo),
+            29 => Ok(EnumsSharedTypespersonaPieceType::Unsupported),
             other => Ok(EnumsSharedTypespersonaPieceType::UnknownValue(other)),
         }
     }
@@ -26556,7 +28279,7 @@ impl Default for EnumsSharedTypespersonaPieceType {
 pub struct SerializedPersonaPieceHandle {
     pub piece_id: crate::bedrock::codec::BedrockString,
     pub piece_type: EnumsSharedTypespersonaPieceType,
-    pub pack_id: MceUuiDjson,
+    pub pack_id: uuid::Uuid,
     pub is_default_piece: bool,
     pub product_id: crate::bedrock::codec::BedrockString,
 }
@@ -26570,7 +28293,7 @@ impl crate::bedrock::codec::BedrockSized for SerializedPersonaPieceHandle {
             )) + _len
         };
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.piece_type);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_id);
+        size += 16usize;
         size += 1usize;
         size += {
             let _len = (&self.product_id).as_bytes().len();
@@ -26625,7 +28348,7 @@ impl crate::bedrock::codec::BedrockCodec for SerializedPersonaPieceHandle {
                 buf,
                 (),
             )?;
-        let pack_id = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let pack_id = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let is_default_piece = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let product_id = {
             let len =
@@ -26750,13 +28473,12 @@ impl crate::bedrock::codec::BedrockCodec for SerializedSkinRefPieceTintColorsIte
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SerializedSkinRef {
     pub id: crate::bedrock::codec::BedrockString,
-    pub play_fab_id: crate::bedrock::codec::BedrockString,
     pub resource_patch: crate::bedrock::codec::BedrockString,
     pub image_data: SkinImage,
     pub animated_image_data: Vec<AnimatedImageData>,
     pub cape_image_data: SkinImage,
-    pub geometry_data: JsonValuejson,
-    pub geometry_data_min_engine_version: MinEngineVersionjson,
+    pub geometry_data: crate::bedrock::codec::BedrockString,
+    pub geometry_data_min_engine_version: crate::bedrock::codec::BedrockString,
     pub animation_data: crate::bedrock::codec::BedrockString,
     pub cape_id: crate::bedrock::codec::BedrockString,
     pub full_id: crate::bedrock::codec::BedrockString,
@@ -26777,12 +28499,6 @@ impl crate::bedrock::codec::BedrockSized for SerializedSkinRef {
         let mut size = 0usize;
         size += {
             let _len = (&self.id).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.play_fab_id).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
@@ -26876,14 +28592,10 @@ impl crate::bedrock::codec::BedrockSized for SerializedSkinRef {
 }
 impl crate::bedrock::codec::BedrockCodec for SerializedSkinRef {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 41usize;
+    const MIN_ENCODED_SIZE: usize = 40usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.id).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.play_fab_id).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
@@ -26966,21 +28678,6 @@ impl crate::bedrock::codec::BedrockCodec for SerializedSkinRef {
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let play_fab_id = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
         let resource_patch = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -27015,38 +28712,34 @@ impl crate::bedrock::codec::BedrockCodec for SerializedSkinRef {
         };
         let cape_image_data = <SkinImage as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let geometry_data = {
-            let res: JsonValuejson = {
-                let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0) as usize;
-                if buf.remaining() < len {
-                    return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                        declared: len,
-                        available: buf.remaining(),
-                    });
-                }
-                crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-            };
-            res
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         let geometry_data_min_engine_version = {
-            let res: MinEngineVersionjson = {
-                let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0) as usize;
-                if buf.remaining() < len {
-                    return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                        declared: len,
-                        available: buf.remaining(),
-                    });
-                }
-                crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-            };
-            res
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         let animation_data = {
             let len =
@@ -27177,7 +28870,6 @@ impl crate::bedrock::codec::BedrockCodec for SerializedSkinRef {
         };
         Ok(Self {
             id,
-            play_fab_id,
             resource_patch,
             image_data,
             animated_image_data,
@@ -27204,10 +28896,11 @@ impl crate::bedrock::codec::BedrockCodec for SerializedSkinRef {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerListPacketPayloadAddEntry {
     pub action: PlayerListPacketPayloadAddEntryAction,
-    pub uuid: MceUuiDjson,
+    pub uuid: uuid::Uuid,
     pub actor_unique_id: ActorUniqueId,
     pub player_name: crate::bedrock::codec::BedrockString,
     pub xblxuid: crate::bedrock::codec::BedrockString,
+    pub play_fab_id: crate::bedrock::codec::BedrockString,
     pub platform_online_id: crate::bedrock::codec::BedrockString,
     pub build_platform: EnumsBuildPlatform,
     pub serialized_skin: SerializedSkinRef,
@@ -27220,7 +28913,7 @@ impl crate::bedrock::codec::BedrockSized for PlayerListPacketPayloadAddEntry {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.action);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid);
+        size += 16usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.actor_unique_id);
         size += {
             let _len = (&self.player_name).as_bytes().len();
@@ -27230,6 +28923,12 @@ impl crate::bedrock::codec::BedrockSized for PlayerListPacketPayloadAddEntry {
         };
         size += {
             let _len = (&self.xblxuid).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.play_fab_id).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
             )) + _len
@@ -27265,6 +28964,10 @@ impl crate::bedrock::codec::BedrockCodec for PlayerListPacketPayloadAddEntry {
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
+        let bytes = (&self.play_fab_id).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
         let bytes = (&self.platform_online_id).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
@@ -27288,7 +28991,7 @@ impl crate::bedrock::codec::BedrockCodec for PlayerListPacketPayloadAddEntry {
                 buf,
                 (),
             )?;
-        let uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let actor_unique_id =
             <ActorUniqueId as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let player_name = {
@@ -27307,6 +29010,21 @@ impl crate::bedrock::codec::BedrockCodec for PlayerListPacketPayloadAddEntry {
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         let xblxuid = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let play_fab_id = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                     buf,
@@ -27350,6 +29068,7 @@ impl crate::bedrock::codec::BedrockCodec for PlayerListPacketPayloadAddEntry {
             actor_unique_id,
             player_name,
             xblxuid,
+            play_fab_id,
             platform_online_id,
             build_platform,
             serialized_skin,
@@ -27403,13 +29122,13 @@ impl Default for EnumsPlayerListPacketType {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerListPacketPayloadRemoveEntry {
     pub action: EnumsPlayerListPacketType,
-    pub uuid: MceUuiDjson,
+    pub uuid: uuid::Uuid,
 }
 impl crate::bedrock::codec::BedrockSized for PlayerListPacketPayloadRemoveEntry {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.action);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid);
+        size += 16usize;
         size
     }
 }
@@ -27430,7 +29149,7 @@ impl crate::bedrock::codec::BedrockCodec for PlayerListPacketPayloadRemoveEntry 
         let _ = buf;
         let action =
             <EnumsPlayerListPacketType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self { action, uuid })
     }
 }
@@ -27652,6 +29371,226 @@ impl crate::bedrock::codec::BedrockCodec for PlayerPartyInfo {
             party_id,
             is_party_leader,
         })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadClearOverride {
+    pub type_: crate::bedrock::codec::BedrockString,
+}
+impl crate::bedrock::codec::BedrockSized for PlayerUpdateEntityOverridesPacketPayloadClearOverride {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.type_).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PlayerUpdateEntityOverridesPacketPayloadClearOverride {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.type_).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let type_ = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self { type_ })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadFloatOverride {
+    pub type_: crate::bedrock::codec::BedrockString,
+    pub value: f32,
+}
+impl crate::bedrock::codec::BedrockSized for PlayerUpdateEntityOverridesPacketPayloadFloatOverride {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.type_).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += 4usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PlayerUpdateEntityOverridesPacketPayloadFloatOverride {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 5usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.type_).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        crate::bedrock::codec::F32LE(self.value).encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let type_ = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let value =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        Ok(Self { type_, value })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadIntOverride {
+    pub type_: crate::bedrock::codec::BedrockString,
+    pub value: i32,
+}
+impl crate::bedrock::codec::BedrockSized for PlayerUpdateEntityOverridesPacketPayloadIntOverride {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.type_).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += 4usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PlayerUpdateEntityOverridesPacketPayloadIntOverride {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 5usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.type_).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        crate::bedrock::codec::I32LE(self.value).encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let type_ = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let value =
+            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        Ok(Self { type_, value })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadRemoveOverride {
+    pub type_: crate::bedrock::codec::BedrockString,
+}
+impl crate::bedrock::codec::BedrockSized
+    for PlayerUpdateEntityOverridesPacketPayloadRemoveOverride
+{
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.type_).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec
+    for PlayerUpdateEntityOverridesPacketPayloadRemoveOverride
+{
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let bytes = (&self.type_).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let type_ = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self { type_ })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -28834,63 +30773,12 @@ impl crate::bedrock::codec::BedrockCodec for PropertySyncData {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct RemoveOverridejson {
-    pub type_: crate::bedrock::codec::BedrockString,
-}
-impl crate::bedrock::codec::BedrockSized for RemoveOverridejson {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += {
-            let _len = (&self.type_).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for RemoveOverridejson {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        let bytes = (&self.type_).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let type_ = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        Ok(Self { type_ })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct RemoveScorejson {
+pub struct RemoveScore {
     pub action: crate::bedrock::codec::BedrockString,
     pub scoreboard_id: ScoreboardId,
     pub objective_name: Option<crate::bedrock::codec::BedrockString>,
 }
-impl crate::bedrock::codec::BedrockSized for RemoveScorejson {
+impl crate::bedrock::codec::BedrockSized for RemoveScore {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -28915,7 +30803,7 @@ impl crate::bedrock::codec::BedrockSized for RemoveScorejson {
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for RemoveScorejson {
+impl crate::bedrock::codec::BedrockCodec for RemoveScore {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 3usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -28988,10 +30876,10 @@ impl crate::bedrock::codec::BedrockCodec for RemoveScorejson {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ResourcePackClientResponseCanceljson {
+pub struct ResourcePackClientResponsePacketPayloadCancel {
     pub response_type: crate::bedrock::codec::BedrockString,
 }
-impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseCanceljson {
+impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponsePacketPayloadCancel {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -29003,7 +30891,7 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseCanceljso
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponseCanceljson {
+impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponsePacketPayloadCancel {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -29039,11 +30927,11 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponseCanceljso
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ResourcePackClientResponseDownloadingjson {
+pub struct ResourcePackClientResponsePacketPayloadDownloading {
     pub response_type: crate::bedrock::codec::BedrockString,
     pub downloading_packs: Vec<crate::bedrock::codec::BedrockString>,
 }
-impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadingjson {
+impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponsePacketPayloadDownloading {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -29069,7 +30957,7 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadi
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponseDownloadingjson {
+impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponsePacketPayloadDownloading {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 2usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -29146,10 +31034,12 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponseDownloadi
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ResourcePackClientResponseDownloadingFinishedjson {
+pub struct ResourcePackClientResponsePacketPayloadDownloadingFinished {
     pub response_type: crate::bedrock::codec::BedrockString,
 }
-impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadingFinishedjson {
+impl crate::bedrock::codec::BedrockSized
+    for ResourcePackClientResponsePacketPayloadDownloadingFinished
+{
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += {
@@ -29161,7 +31051,9 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadi
         size
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponseDownloadingFinishedjson {
+impl crate::bedrock::codec::BedrockCodec
+    for ResourcePackClientResponsePacketPayloadDownloadingFinished
+{
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
@@ -29197,11 +31089,11 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponseDownloadi
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct ResourcePackClientResponseResourcePackStackFinishedjson {
+pub struct ResourcePackClientResponsePacketPayloadResourcePackStackFinished {
     pub response_type: crate::bedrock::codec::BedrockString,
 }
 impl crate::bedrock::codec::BedrockSized
-    for ResourcePackClientResponseResourcePackStackFinishedjson
+    for ResourcePackClientResponsePacketPayloadResourcePackStackFinished
 {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
@@ -29215,7 +31107,7 @@ impl crate::bedrock::codec::BedrockSized
     }
 }
 impl crate::bedrock::codec::BedrockCodec
-    for ResourcePackClientResponseResourcePackStackFinishedjson
+    for ResourcePackClientResponsePacketPayloadResourcePackStackFinished
 {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 1usize;
@@ -29317,7 +31209,7 @@ impl crate::bedrock::codec::BedrockCodec for ScoreboardIdentityPacketInfo {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsCommandPermissionLevel {
     Any,
-    Gamedirectors,
+    GameDirectors,
     Admin,
     Host,
     Owner,
@@ -29328,7 +31220,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsCommandPermissionLevel {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsCommandPermissionLevel::Any => 0,
-            EnumsCommandPermissionLevel::Gamedirectors => 1,
+            EnumsCommandPermissionLevel::GameDirectors => 1,
             EnumsCommandPermissionLevel::Admin => 2,
             EnumsCommandPermissionLevel::Host => 3,
             EnumsCommandPermissionLevel::Owner => 4,
@@ -29343,7 +31235,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCommandPermissionLevel {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsCommandPermissionLevel::Any => 0,
-            EnumsCommandPermissionLevel::Gamedirectors => 1,
+            EnumsCommandPermissionLevel::GameDirectors => 1,
             EnumsCommandPermissionLevel::Admin => 2,
             EnumsCommandPermissionLevel::Host => 3,
             EnumsCommandPermissionLevel::Owner => 4,
@@ -29360,7 +31252,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCommandPermissionLevel {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsCommandPermissionLevel::Any),
-            1 => Ok(EnumsCommandPermissionLevel::Gamedirectors),
+            1 => Ok(EnumsCommandPermissionLevel::GameDirectors),
             2 => Ok(EnumsCommandPermissionLevel::Admin),
             3 => Ok(EnumsCommandPermissionLevel::Host),
             4 => Ok(EnumsCommandPermissionLevel::Owner),
@@ -29937,6 +31829,35 @@ impl crate::bedrock::codec::BedrockCodec for ServerConfigurationGatheringsConfig
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerConfigurationManagedChatJoinInfo {
+    pub enabled: bool,
+}
+impl crate::bedrock::codec::BedrockSized for ServerConfigurationManagedChatJoinInfo {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 1usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerConfigurationManagedChatJoinInfo {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.enabled.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let enabled = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { enabled })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
 pub struct ServerConfigurationPresenceConfiguration {
     pub rich_presence_id: Option<crate::bedrock::codec::BedrockString>,
 }
@@ -30010,6 +31931,7 @@ pub struct ServerConfigurationServerConfigurationJoinInfo {
     pub gathering: Option<ServerConfigurationGatheringsConfigurationJoinInfo>,
     pub client_store_entry_point: Option<ServerConfigurationClientStoreEntryPointConfiguration>,
     pub presence: Option<ServerConfigurationPresenceConfiguration>,
+    pub managed_chat: Option<ServerConfigurationManagedChatJoinInfo>,
 }
 impl crate::bedrock::codec::BedrockSized for ServerConfigurationServerConfigurationJoinInfo {
     fn encoded_size(&self) -> usize {
@@ -30035,12 +31957,19 @@ impl crate::bedrock::codec::BedrockSized for ServerConfigurationServerConfigurat
                     None => 0usize,
                 }
         };
+        size += {
+            1usize
+                + match &self.managed_chat {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for ServerConfigurationServerConfigurationJoinInfo {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 3usize;
+    const MIN_ENCODED_SIZE: usize = 4usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         match &self.gathering {
@@ -30058,6 +31987,13 @@ impl crate::bedrock::codec::BedrockCodec for ServerConfigurationServerConfigurat
             None => buf.put_u8(0),
         }
         match &self.presence {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.managed_chat {
             Some(v) => {
                 buf.put_u8(1);
                 v.encode(buf)?;
@@ -30111,43 +32047,24 @@ impl crate::bedrock::codec::BedrockCodec for ServerConfigurationServerConfigurat
                 None
             }
         };
+        let managed_chat = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <ServerConfigurationManagedChatJoinInfo as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
         Ok(Self {
             gathering,
             client_store_entry_point,
             presence,
-        })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct ServerSoundHandle {
-    pub server_sound_handle: u64,
-}
-impl crate::bedrock::codec::BedrockSized for ServerSoundHandle {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += 8usize;
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ServerSoundHandle {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 8usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::U64LE(self.server_sound_handle).encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let server_sound_handle =
-            <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        Ok(Self {
-            server_sound_handle,
+            managed_chat,
         })
     }
 }
@@ -30321,18 +32238,18 @@ impl crate::bedrock::codec::BedrockCodec for CerealizerRecipeIngredientSerialize
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsRecipeUnlockingRequirementUnlockingContext {
     None,
-    Alwaysunlocked,
-    Playerinwater,
-    Playerhasmanyitems,
+    AlwaysUnlocked,
+    PlayerInWater,
+    PlayerHasManyItems,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsRecipeUnlockingRequirementUnlockingContext {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsRecipeUnlockingRequirementUnlockingContext::None => 0,
-            EnumsRecipeUnlockingRequirementUnlockingContext::Alwaysunlocked => 1,
-            EnumsRecipeUnlockingRequirementUnlockingContext::Playerinwater => 2,
-            EnumsRecipeUnlockingRequirementUnlockingContext::Playerhasmanyitems => 3,
+            EnumsRecipeUnlockingRequirementUnlockingContext::AlwaysUnlocked => 1,
+            EnumsRecipeUnlockingRequirementUnlockingContext::PlayerInWater => 2,
+            EnumsRecipeUnlockingRequirementUnlockingContext::PlayerHasManyItems => 3,
             EnumsRecipeUnlockingRequirementUnlockingContext::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -30345,9 +32262,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsRecipeUnlockingRequirementUnlo
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsRecipeUnlockingRequirementUnlockingContext::None => 0,
-            EnumsRecipeUnlockingRequirementUnlockingContext::Alwaysunlocked => 1,
-            EnumsRecipeUnlockingRequirementUnlockingContext::Playerinwater => 2,
-            EnumsRecipeUnlockingRequirementUnlockingContext::Playerhasmanyitems => 3,
+            EnumsRecipeUnlockingRequirementUnlockingContext::AlwaysUnlocked => 1,
+            EnumsRecipeUnlockingRequirementUnlockingContext::PlayerInWater => 2,
+            EnumsRecipeUnlockingRequirementUnlockingContext::PlayerHasManyItems => 3,
             EnumsRecipeUnlockingRequirementUnlockingContext::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -30363,9 +32280,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsRecipeUnlockingRequirementUnlo
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::None),
-            1 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::Alwaysunlocked),
-            2 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::Playerinwater),
-            3 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::Playerhasmanyitems),
+            1 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::AlwaysUnlocked),
+            2 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::PlayerInWater),
+            3 => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::PlayerHasManyItems),
             other => Ok(EnumsRecipeUnlockingRequirementUnlockingContext::Unknown(
                 other,
             )),
@@ -32507,14 +34424,80 @@ impl crate::bedrock::codec::BedrockCodec for SocialEventsServerTelemetryData {
         })
     }
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsSoundDataEventType {
+    Stop,
+    SetVolume,
+    SetPitch,
+    Fade,
+    SeekTo,
+    Pause,
+    Resume,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsSoundDataEventType {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsSoundDataEventType::Stop => 0,
+            EnumsSoundDataEventType::SetVolume => 1,
+            EnumsSoundDataEventType::SetPitch => 2,
+            EnumsSoundDataEventType::Fade => 3,
+            EnumsSoundDataEventType::SeekTo => 4,
+            EnumsSoundDataEventType::Pause => 5,
+            EnumsSoundDataEventType::Resume => 6,
+            EnumsSoundDataEventType::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsSoundDataEventType {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsSoundDataEventType::Stop => 0,
+            EnumsSoundDataEventType::SetVolume => 1,
+            EnumsSoundDataEventType::SetPitch => 2,
+            EnumsSoundDataEventType::Fade => 3,
+            EnumsSoundDataEventType::SeekTo => 4,
+            EnumsSoundDataEventType::Pause => 5,
+            EnumsSoundDataEventType::Resume => 6,
+            EnumsSoundDataEventType::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsSoundDataEventType::Stop),
+            1 => Ok(EnumsSoundDataEventType::SetVolume),
+            2 => Ok(EnumsSoundDataEventType::SetPitch),
+            3 => Ok(EnumsSoundDataEventType::Fade),
+            4 => Ok(EnumsSoundDataEventType::SeekTo),
+            5 => Ok(EnumsSoundDataEventType::Pause),
+            6 => Ok(EnumsSoundDataEventType::Resume),
+            other => Ok(EnumsSoundDataEventType::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsSoundDataEventType {
+    fn default() -> Self {
+        Self::Stop
+    }
+}
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SoundDataEventFade {
+    pub type_: EnumsSoundDataEventType,
     pub duration: f32,
     pub target_volume: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventFade {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
         size += 4usize;
         size += 4usize;
         size
@@ -32522,9 +34505,10 @@ impl crate::bedrock::codec::BedrockSized for SoundDataEventFade {
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventFade {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 8usize;
+    const MIN_ENCODED_SIZE: usize = 9usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         crate::bedrock::codec::F32LE(self.duration).encode(buf)?;
         crate::bedrock::codec::F32LE(self.target_volume).encode(buf)?;
         Ok(())
@@ -32535,6 +34519,8 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventFade {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let duration =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
@@ -32542,23 +34528,29 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventFade {
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         Ok(Self {
+            type_,
             duration,
             target_volume,
         })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SoundDataEventPause {}
+pub struct SoundDataEventPause {
+    pub type_: EnumsSoundDataEventType,
+}
 impl crate::bedrock::codec::BedrockSized for SoundDataEventPause {
     fn encoded_size(&self) -> usize {
-        0usize
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
+        size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventPause {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 0usize;
+    const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -32567,21 +34559,28 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventPause {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        Ok(Self {})
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { type_ })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SoundDataEventResume {}
+pub struct SoundDataEventResume {
+    pub type_: EnumsSoundDataEventType,
+}
 impl crate::bedrock::codec::BedrockSized for SoundDataEventResume {
     fn encoded_size(&self) -> usize {
-        0usize
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
+        size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventResume {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 0usize;
+    const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -32590,25 +34589,30 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventResume {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        Ok(Self {})
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { type_ })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SoundDataEventSeekTo {
+    pub type_: EnumsSoundDataEventType,
     pub seconds: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventSeekTo {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
         size += 4usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventSeekTo {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 4usize;
+    const MIN_ENCODED_SIZE: usize = 5usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         crate::bedrock::codec::F32LE(self.seconds).encode(buf)?;
         Ok(())
     }
@@ -32618,28 +34622,33 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventSeekTo {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let seconds =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        Ok(Self { seconds })
+        Ok(Self { type_, seconds })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SoundDataEventSetPitch {
+    pub type_: EnumsSoundDataEventType,
     pub pitch: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventSetPitch {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
         size += 4usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventSetPitch {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 4usize;
+    const MIN_ENCODED_SIZE: usize = 5usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         crate::bedrock::codec::F32LE(self.pitch).encode(buf)?;
         Ok(())
     }
@@ -32649,28 +34658,33 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventSetPitch {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let pitch =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        Ok(Self { pitch })
+        Ok(Self { type_, pitch })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct SoundDataEventSetVolume {
+    pub type_: EnumsSoundDataEventType,
     pub volume: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventSetVolume {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
         size += 4usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventSetVolume {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 4usize;
+    const MIN_ENCODED_SIZE: usize = 5usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         crate::bedrock::codec::F32LE(self.volume).encode(buf)?;
         Ok(())
     }
@@ -32680,24 +34694,31 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventSetVolume {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let volume =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        Ok(Self { volume })
+        Ok(Self { type_, volume })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct SoundDataEventStop {}
+pub struct SoundDataEventStop {
+    pub type_: EnumsSoundDataEventType,
+}
 impl crate::bedrock::codec::BedrockSized for SoundDataEventStop {
     fn encoded_size(&self) -> usize {
-        0usize
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.type_);
+        size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for SoundDataEventStop {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 0usize;
+    const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        self.type_.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -32706,10 +34727,11 @@ impl crate::bedrock::codec::BedrockCodec for SoundDataEventStop {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        Ok(Self {})
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { type_ })
     }
 }
-pub type SoundEventIdentifierjson = crate::bedrock::codec::BedrockString;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsStructureBlockType {
     Data,
@@ -32779,8 +34801,11 @@ impl Default for EnumsStructureBlockType {
 pub enum EnumsRotation {
     None,
     Rotate90,
+    Clockwise90,
     Rotate180,
+    Clockwise180,
     Rotate270,
+    CounterClockwise90,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsRotation {
@@ -32788,8 +34813,11 @@ impl crate::bedrock::codec::BedrockSized for EnumsRotation {
         let _val: u8 = match self {
             EnumsRotation::None => 0,
             EnumsRotation::Rotate90 => 1,
+            EnumsRotation::Clockwise90 => 1,
             EnumsRotation::Rotate180 => 2,
+            EnumsRotation::Clockwise180 => 2,
             EnumsRotation::Rotate270 => 3,
+            EnumsRotation::CounterClockwise90 => 3,
             EnumsRotation::Unknown(v) => *v,
         };
         1usize
@@ -32801,8 +34829,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsRotation {
         let val: u8 = match self {
             EnumsRotation::None => 0,
             EnumsRotation::Rotate90 => 1,
+            EnumsRotation::Clockwise90 => 1,
             EnumsRotation::Rotate180 => 2,
+            EnumsRotation::Clockwise180 => 2,
             EnumsRotation::Rotate270 => 3,
+            EnumsRotation::CounterClockwise90 => 3,
             EnumsRotation::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -32816,8 +34847,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsRotation {
         match val {
             0 => Ok(EnumsRotation::None),
             1 => Ok(EnumsRotation::Rotate90),
+            1 => Ok(EnumsRotation::Clockwise90),
             2 => Ok(EnumsRotation::Rotate180),
+            2 => Ok(EnumsRotation::Clockwise180),
             3 => Ok(EnumsRotation::Rotate270),
+            3 => Ok(EnumsRotation::CounterClockwise90),
             other => Ok(EnumsRotation::Unknown(other)),
         }
     }
@@ -33057,15 +35091,15 @@ impl crate::bedrock::codec::BedrockCodec for StructureSettings {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsStructureRedstoneSaveMode {
-    Savestomemory,
-    Savestodisk,
+    SavesToMemory,
+    SavesToDisk,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsStructureRedstoneSaveMode {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsStructureRedstoneSaveMode::Savestomemory => 0,
-            EnumsStructureRedstoneSaveMode::Savestodisk => 1,
+            EnumsStructureRedstoneSaveMode::SavesToMemory => 0,
+            EnumsStructureRedstoneSaveMode::SavesToDisk => 1,
             EnumsStructureRedstoneSaveMode::Unknown(v) => *v,
         };
         1usize
@@ -33075,8 +35109,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsStructureRedstoneSaveMode {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsStructureRedstoneSaveMode::Savestomemory => 0,
-            EnumsStructureRedstoneSaveMode::Savestodisk => 1,
+            EnumsStructureRedstoneSaveMode::SavesToMemory => 0,
+            EnumsStructureRedstoneSaveMode::SavesToDisk => 1,
             EnumsStructureRedstoneSaveMode::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -33088,21 +35122,20 @@ impl crate::bedrock::codec::BedrockCodec for EnumsStructureRedstoneSaveMode {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsStructureRedstoneSaveMode::Savestomemory),
-            1 => Ok(EnumsStructureRedstoneSaveMode::Savestodisk),
+            0 => Ok(EnumsStructureRedstoneSaveMode::SavesToMemory),
+            1 => Ok(EnumsStructureRedstoneSaveMode::SavesToDisk),
             other => Ok(EnumsStructureRedstoneSaveMode::Unknown(other)),
         }
     }
 }
 impl Default for EnumsStructureRedstoneSaveMode {
     fn default() -> Self {
-        Self::Savestomemory
+        Self::SavesToMemory
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StructureEditorData {
-    pub structure_name: crate::bedrock::codec::BedrockString,
-    pub filtered_structure_name: crate::bedrock::codec::BedrockString,
+    pub structure_name: BedrockSafetyRedactableString,
     pub data_field: crate::bedrock::codec::BedrockString,
     pub shouldincludeplayers: bool,
     pub shouldshowboundingbox: bool,
@@ -33113,18 +35146,7 @@ pub struct StructureEditorData {
 impl crate::bedrock::codec::BedrockSized for StructureEditorData {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += {
-            let _len = (&self.structure_name).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.filtered_structure_name).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.structure_name);
         size += {
             let _len = (&self.data_field).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -33144,14 +35166,7 @@ impl crate::bedrock::codec::BedrockCodec for StructureEditorData {
     const MIN_ENCODED_SIZE: usize = 45usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        let bytes = (&self.structure_name).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.filtered_structure_name).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
+        self.structure_name.encode(buf)?;
         let bytes = (&self.data_field).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
@@ -33169,36 +35184,11 @@ impl crate::bedrock::codec::BedrockCodec for StructureEditorData {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let structure_name = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let filtered_structure_name = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
+        let structure_name =
+            <BedrockSafetyRedactableString as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
         let data_field = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -33227,7 +35217,6 @@ impl crate::bedrock::codec::BedrockCodec for StructureEditorData {
             )?;
         Ok(Self {
             structure_name,
-            filtered_structure_name,
             data_field,
             shouldincludeplayers,
             shouldshowboundingbox,
@@ -33239,19 +35228,19 @@ impl crate::bedrock::codec::BedrockCodec for StructureEditorData {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSubChunkPacketPayloadHeightMapDataType {
-    Nodata,
-    Hasdata,
-    Alltoohigh,
-    Alltoolow,
+    NoData,
+    HasData,
+    AllTooHigh,
+    AllTooLow,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSubChunkPacketPayloadHeightMapDataType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsSubChunkPacketPayloadHeightMapDataType::Nodata => 0,
-            EnumsSubChunkPacketPayloadHeightMapDataType::Hasdata => 1,
-            EnumsSubChunkPacketPayloadHeightMapDataType::Alltoohigh => 2,
-            EnumsSubChunkPacketPayloadHeightMapDataType::Alltoolow => 3,
+            EnumsSubChunkPacketPayloadHeightMapDataType::NoData => 0,
+            EnumsSubChunkPacketPayloadHeightMapDataType::HasData => 1,
+            EnumsSubChunkPacketPayloadHeightMapDataType::AllTooHigh => 2,
+            EnumsSubChunkPacketPayloadHeightMapDataType::AllTooLow => 3,
             EnumsSubChunkPacketPayloadHeightMapDataType::Unknown(v) => *v,
         };
         1usize
@@ -33261,10 +35250,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSubChunkPacketPayloadHeightMap
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsSubChunkPacketPayloadHeightMapDataType::Nodata => 0,
-            EnumsSubChunkPacketPayloadHeightMapDataType::Hasdata => 1,
-            EnumsSubChunkPacketPayloadHeightMapDataType::Alltoohigh => 2,
-            EnumsSubChunkPacketPayloadHeightMapDataType::Alltoolow => 3,
+            EnumsSubChunkPacketPayloadHeightMapDataType::NoData => 0,
+            EnumsSubChunkPacketPayloadHeightMapDataType::HasData => 1,
+            EnumsSubChunkPacketPayloadHeightMapDataType::AllTooHigh => 2,
+            EnumsSubChunkPacketPayloadHeightMapDataType::AllTooLow => 3,
             EnumsSubChunkPacketPayloadHeightMapDataType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -33276,36 +35265,36 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSubChunkPacketPayloadHeightMap
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::Nodata),
-            1 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::Hasdata),
-            2 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::Alltoohigh),
-            3 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::Alltoolow),
+            0 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::NoData),
+            1 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::HasData),
+            2 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::AllTooHigh),
+            3 => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::AllTooLow),
             other => Ok(EnumsSubChunkPacketPayloadHeightMapDataType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsSubChunkPacketPayloadHeightMapDataType {
     fn default() -> Self {
-        Self::Nodata
+        Self::NoData
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum SubChunkPacketPayloadHeightmapDataRenderHeightMapType {
-    Nodata,
-    Hasdata,
-    Alltoohigh,
-    Alltoolow,
-    Allcopied,
+    NoData,
+    HasData,
+    AllTooHigh,
+    AllTooLow,
+    AllCopied,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for SubChunkPacketPayloadHeightmapDataRenderHeightMapType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Nodata => 0,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Hasdata => 1,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoohigh => 2,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoolow => 3,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Allcopied => 4,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::NoData => 0,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::HasData => 1,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooHigh => 2,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooLow => 3,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllCopied => 4,
             SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Unknown(v) => *v,
         };
         1usize
@@ -33315,11 +35304,11 @@ impl crate::bedrock::codec::BedrockCodec for SubChunkPacketPayloadHeightmapDataR
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Nodata => 0,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Hasdata => 1,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoohigh => 2,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoolow => 3,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Allcopied => 4,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::NoData => 0,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::HasData => 1,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooHigh => 2,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooLow => 3,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllCopied => 4,
             SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -33331,18 +35320,18 @@ impl crate::bedrock::codec::BedrockCodec for SubChunkPacketPayloadHeightmapDataR
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Nodata),
-            1 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Hasdata),
-            2 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoohigh),
-            3 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoolow),
-            4 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Allcopied),
+            0 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::NoData),
+            1 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::HasData),
+            2 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooHigh),
+            3 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooLow),
+            4 => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllCopied),
             other => Ok(SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Unknown(other)),
         }
     }
 }
 impl Default for SubChunkPacketPayloadHeightmapDataRenderHeightMapType {
     fn default() -> Self {
-        Self::Nodata
+        Self::NoData
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -33529,22 +35518,22 @@ impl crate::bedrock::codec::BedrockCodec for SubChunkPacketPayloadSubChunkPosOff
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSubChunkPacketPayloadSubChunkRequestResult {
     Success,
-    Levelchunkdoesntexist,
-    Wrongdimension,
-    Playerdoesntexist,
-    Indexoutofbounds,
-    Successallair,
+    LevelChunkDoesntExist,
+    WrongDimension,
+    PlayerDoesntExist,
+    IndexOutOfBounds,
+    SuccessAllAir,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSubChunkPacketPayloadSubChunkRequestResult {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsSubChunkPacketPayloadSubChunkRequestResult::Success => 1,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Levelchunkdoesntexist => 2,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Wrongdimension => 3,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Playerdoesntexist => 4,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Indexoutofbounds => 5,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Successallair => 6,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::LevelChunkDoesntExist => 2,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::WrongDimension => 3,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::PlayerDoesntExist => 4,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::IndexOutOfBounds => 5,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::SuccessAllAir => 6,
             EnumsSubChunkPacketPayloadSubChunkRequestResult::Unknown(v) => *v,
         };
         1usize
@@ -33555,11 +35544,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSubChunkPacketPayloadSubChunkR
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsSubChunkPacketPayloadSubChunkRequestResult::Success => 1,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Levelchunkdoesntexist => 2,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Wrongdimension => 3,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Playerdoesntexist => 4,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Indexoutofbounds => 5,
-            EnumsSubChunkPacketPayloadSubChunkRequestResult::Successallair => 6,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::LevelChunkDoesntExist => 2,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::WrongDimension => 3,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::PlayerDoesntExist => 4,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::IndexOutOfBounds => 5,
+            EnumsSubChunkPacketPayloadSubChunkRequestResult::SuccessAllAir => 6,
             EnumsSubChunkPacketPayloadSubChunkRequestResult::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -33572,11 +35561,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSubChunkPacketPayloadSubChunkR
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             1 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Success),
-            2 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Levelchunkdoesntexist),
-            3 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Wrongdimension),
-            4 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Playerdoesntexist),
-            5 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Indexoutofbounds),
-            6 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Successallair),
+            2 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::LevelChunkDoesntExist),
+            3 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::WrongDimension),
+            4 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::PlayerDoesntExist),
+            5 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::IndexOutOfBounds),
+            6 => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::SuccessAllAir),
             other => Ok(EnumsSubChunkPacketPayloadSubChunkRequestResult::Unknown(
                 other,
             )),
@@ -34612,7 +36601,7 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadAuthorAndMessage {
 pub enum TextPacketPayloadMessageAndParamsMessageType {
     Translate,
     Popup,
-    Jukeboxpopup,
+    JukeboxPopup,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for TextPacketPayloadMessageAndParamsMessageType {
@@ -34620,7 +36609,7 @@ impl crate::bedrock::codec::BedrockSized for TextPacketPayloadMessageAndParamsMe
         let _val: u8 = match self {
             TextPacketPayloadMessageAndParamsMessageType::Translate => 2,
             TextPacketPayloadMessageAndParamsMessageType::Popup => 3,
-            TextPacketPayloadMessageAndParamsMessageType::Jukeboxpopup => 4,
+            TextPacketPayloadMessageAndParamsMessageType::JukeboxPopup => 4,
             TextPacketPayloadMessageAndParamsMessageType::Unknown(v) => *v,
         };
         1usize
@@ -34632,7 +36621,7 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageAndParamsMe
         let val: u8 = match self {
             TextPacketPayloadMessageAndParamsMessageType::Translate => 2,
             TextPacketPayloadMessageAndParamsMessageType::Popup => 3,
-            TextPacketPayloadMessageAndParamsMessageType::Jukeboxpopup => 4,
+            TextPacketPayloadMessageAndParamsMessageType::JukeboxPopup => 4,
             TextPacketPayloadMessageAndParamsMessageType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -34646,7 +36635,7 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageAndParamsMe
         match val {
             2 => Ok(TextPacketPayloadMessageAndParamsMessageType::Translate),
             3 => Ok(TextPacketPayloadMessageAndParamsMessageType::Popup),
-            4 => Ok(TextPacketPayloadMessageAndParamsMessageType::Jukeboxpopup),
+            4 => Ok(TextPacketPayloadMessageAndParamsMessageType::JukeboxPopup),
             other => Ok(TextPacketPayloadMessageAndParamsMessageType::Unknown(other)),
         }
     }
@@ -34661,6 +36650,7 @@ pub struct TextPacketPayloadMessageAndParams {
     pub message_type: TextPacketPayloadMessageAndParamsMessageType,
     pub message: crate::bedrock::codec::BedrockString,
     pub parameter_list: Vec<crate::bedrock::codec::BedrockString>,
+    pub queue: bool,
 }
 impl crate::bedrock::codec::BedrockSized for TextPacketPayloadMessageAndParams {
     fn encoded_size(&self) -> usize {
@@ -34686,12 +36676,13 @@ impl crate::bedrock::codec::BedrockSized for TextPacketPayloadMessageAndParams {
                 })
                 .sum::<usize>()
         };
+        size += 1usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageAndParams {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 3usize;
+    const MIN_ENCODED_SIZE: usize = 4usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.message_type.encode(buf)?;
@@ -34707,6 +36698,7 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageAndParams {
             crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
             buf.put_slice(bytes);
         }
+        self.queue.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -34764,10 +36756,12 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageAndParams {
             }
             tmp_vec
         };
+        let queue = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             message_type,
             message,
             parameter_list,
+            queue,
         })
     }
 }
@@ -34775,10 +36769,10 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageAndParams {
 pub enum EnumsTextPacketType {
     Raw,
     Tip,
-    Systemmessage,
-    Textobjectwhisper,
-    Textobject,
-    Textobjectannouncement,
+    SystemMessage,
+    TextObjectWhisper,
+    TextObject,
+    TextObjectAnnouncement,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsTextPacketType {
@@ -34786,10 +36780,10 @@ impl crate::bedrock::codec::BedrockSized for EnumsTextPacketType {
         let _val: u8 = match self {
             EnumsTextPacketType::Raw => 0,
             EnumsTextPacketType::Tip => 5,
-            EnumsTextPacketType::Systemmessage => 6,
-            EnumsTextPacketType::Textobjectwhisper => 9,
-            EnumsTextPacketType::Textobject => 10,
-            EnumsTextPacketType::Textobjectannouncement => 11,
+            EnumsTextPacketType::SystemMessage => 6,
+            EnumsTextPacketType::TextObjectWhisper => 9,
+            EnumsTextPacketType::TextObject => 10,
+            EnumsTextPacketType::TextObjectAnnouncement => 11,
             EnumsTextPacketType::Unknown(v) => *v,
         };
         1usize
@@ -34801,10 +36795,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsTextPacketType {
         let val: u8 = match self {
             EnumsTextPacketType::Raw => 0,
             EnumsTextPacketType::Tip => 5,
-            EnumsTextPacketType::Systemmessage => 6,
-            EnumsTextPacketType::Textobjectwhisper => 9,
-            EnumsTextPacketType::Textobject => 10,
-            EnumsTextPacketType::Textobjectannouncement => 11,
+            EnumsTextPacketType::SystemMessage => 6,
+            EnumsTextPacketType::TextObjectWhisper => 9,
+            EnumsTextPacketType::TextObject => 10,
+            EnumsTextPacketType::TextObjectAnnouncement => 11,
             EnumsTextPacketType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -34818,10 +36812,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsTextPacketType {
         match val {
             0 => Ok(EnumsTextPacketType::Raw),
             5 => Ok(EnumsTextPacketType::Tip),
-            6 => Ok(EnumsTextPacketType::Systemmessage),
-            9 => Ok(EnumsTextPacketType::Textobjectwhisper),
-            10 => Ok(EnumsTextPacketType::Textobject),
-            11 => Ok(EnumsTextPacketType::Textobjectannouncement),
+            6 => Ok(EnumsTextPacketType::SystemMessage),
+            9 => Ok(EnumsTextPacketType::TextObjectWhisper),
+            10 => Ok(EnumsTextPacketType::TextObject),
+            11 => Ok(EnumsTextPacketType::TextObjectAnnouncement),
             other => Ok(EnumsTextPacketType::Unknown(other)),
         }
     }
@@ -34887,6 +36881,278 @@ impl crate::bedrock::codec::BedrockCodec for TextPacketPayloadMessageOnly {
         Ok(Self {
             message_type,
             message,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct TransferPlayerUiOptions {
+    pub title_text: Option<crate::bedrock::codec::BedrockString>,
+    pub body_text: Option<crate::bedrock::codec::BedrockString>,
+    pub title_visible: Option<bool>,
+    pub body_visible: Option<bool>,
+    pub cancel_button_text: Option<crate::bedrock::codec::BedrockString>,
+    pub cancel_button_visible: Option<bool>,
+    pub cancel_button_delay_seconds: Option<f32>,
+}
+impl crate::bedrock::codec::BedrockSized for TransferPlayerUiOptions {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            1usize
+                + match &self.title_text {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.body_text {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.title_visible {
+                    Some(_v) => 1usize,
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.body_visible {
+                    Some(_v) => 1usize,
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.cancel_button_text {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.cancel_button_visible {
+                    Some(_v) => 1usize,
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.cancel_button_delay_seconds {
+                    Some(_v) => 4usize,
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for TransferPlayerUiOptions {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 7usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        match &self.title_text {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.body_text {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.title_visible {
+            Some(v) => {
+                buf.put_u8(1);
+                (*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.body_visible {
+            Some(v) => {
+                buf.put_u8(1);
+                (*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.cancel_button_text {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.cancel_button_visible {
+            Some(v) => {
+                buf.put_u8(1);
+                (*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.cancel_button_delay_seconds {
+            Some(v) => {
+                buf.put_u8(1);
+                crate::bedrock::codec::F32LE(*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let title_text = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let body_text = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let title_visible = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            }
+        };
+        let body_visible = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            }
+        };
+        let cancel_button_text = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let cancel_button_visible = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            }
+        };
+        let cancel_button_delay_seconds = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                )
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            title_text,
+            body_text,
+            title_visible,
+            body_visible,
+            cancel_button_text,
+            cancel_button_visible,
+            cancel_button_delay_seconds,
         })
     }
 }
@@ -35825,20 +38091,20 @@ pub enum EnumsAgentActionType {
     Attack,
     Collect,
     Destroy,
-    Detectredstone,
-    Detectobstacle,
+    DetectRedstone,
+    DetectObstacle,
     Drop,
-    Dropall,
+    DropAll,
     Inspect,
-    Inspectdata,
-    Inspectitemcount,
-    Inspectitemdetail,
-    Inspectitemspace,
+    InspectData,
+    InspectItemCount,
+    InspectItemDetail,
+    InspectItemSpace,
     Interact,
     Move,
-    Placeblock,
+    PlaceBlock,
     Till,
-    Transferitemto,
+    TransferItemTo,
     Turn,
     Unknown(i32),
 }
@@ -35848,20 +38114,20 @@ impl crate::bedrock::codec::BedrockSized for EnumsAgentActionType {
             EnumsAgentActionType::Attack => 1,
             EnumsAgentActionType::Collect => 2,
             EnumsAgentActionType::Destroy => 3,
-            EnumsAgentActionType::Detectredstone => 4,
-            EnumsAgentActionType::Detectobstacle => 5,
+            EnumsAgentActionType::DetectRedstone => 4,
+            EnumsAgentActionType::DetectObstacle => 5,
             EnumsAgentActionType::Drop => 6,
-            EnumsAgentActionType::Dropall => 7,
+            EnumsAgentActionType::DropAll => 7,
             EnumsAgentActionType::Inspect => 8,
-            EnumsAgentActionType::Inspectdata => 9,
-            EnumsAgentActionType::Inspectitemcount => 10,
-            EnumsAgentActionType::Inspectitemdetail => 11,
-            EnumsAgentActionType::Inspectitemspace => 12,
+            EnumsAgentActionType::InspectData => 9,
+            EnumsAgentActionType::InspectItemCount => 10,
+            EnumsAgentActionType::InspectItemDetail => 11,
+            EnumsAgentActionType::InspectItemSpace => 12,
             EnumsAgentActionType::Interact => 13,
             EnumsAgentActionType::Move => 14,
-            EnumsAgentActionType::Placeblock => 15,
+            EnumsAgentActionType::PlaceBlock => 15,
             EnumsAgentActionType::Till => 16,
-            EnumsAgentActionType::Transferitemto => 17,
+            EnumsAgentActionType::TransferItemTo => 17,
             EnumsAgentActionType::Turn => 18,
             EnumsAgentActionType::Unknown(v) => *v,
         };
@@ -35875,20 +38141,20 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAgentActionType {
             EnumsAgentActionType::Attack => 1,
             EnumsAgentActionType::Collect => 2,
             EnumsAgentActionType::Destroy => 3,
-            EnumsAgentActionType::Detectredstone => 4,
-            EnumsAgentActionType::Detectobstacle => 5,
+            EnumsAgentActionType::DetectRedstone => 4,
+            EnumsAgentActionType::DetectObstacle => 5,
             EnumsAgentActionType::Drop => 6,
-            EnumsAgentActionType::Dropall => 7,
+            EnumsAgentActionType::DropAll => 7,
             EnumsAgentActionType::Inspect => 8,
-            EnumsAgentActionType::Inspectdata => 9,
-            EnumsAgentActionType::Inspectitemcount => 10,
-            EnumsAgentActionType::Inspectitemdetail => 11,
-            EnumsAgentActionType::Inspectitemspace => 12,
+            EnumsAgentActionType::InspectData => 9,
+            EnumsAgentActionType::InspectItemCount => 10,
+            EnumsAgentActionType::InspectItemDetail => 11,
+            EnumsAgentActionType::InspectItemSpace => 12,
             EnumsAgentActionType::Interact => 13,
             EnumsAgentActionType::Move => 14,
-            EnumsAgentActionType::Placeblock => 15,
+            EnumsAgentActionType::PlaceBlock => 15,
             EnumsAgentActionType::Till => 16,
-            EnumsAgentActionType::Transferitemto => 17,
+            EnumsAgentActionType::TransferItemTo => 17,
             EnumsAgentActionType::Turn => 18,
             EnumsAgentActionType::Unknown(v) => *v,
         };
@@ -35905,20 +38171,20 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAgentActionType {
             1 => Ok(EnumsAgentActionType::Attack),
             2 => Ok(EnumsAgentActionType::Collect),
             3 => Ok(EnumsAgentActionType::Destroy),
-            4 => Ok(EnumsAgentActionType::Detectredstone),
-            5 => Ok(EnumsAgentActionType::Detectobstacle),
+            4 => Ok(EnumsAgentActionType::DetectRedstone),
+            5 => Ok(EnumsAgentActionType::DetectObstacle),
             6 => Ok(EnumsAgentActionType::Drop),
-            7 => Ok(EnumsAgentActionType::Dropall),
+            7 => Ok(EnumsAgentActionType::DropAll),
             8 => Ok(EnumsAgentActionType::Inspect),
-            9 => Ok(EnumsAgentActionType::Inspectdata),
-            10 => Ok(EnumsAgentActionType::Inspectitemcount),
-            11 => Ok(EnumsAgentActionType::Inspectitemdetail),
-            12 => Ok(EnumsAgentActionType::Inspectitemspace),
+            9 => Ok(EnumsAgentActionType::InspectData),
+            10 => Ok(EnumsAgentActionType::InspectItemCount),
+            11 => Ok(EnumsAgentActionType::InspectItemDetail),
+            12 => Ok(EnumsAgentActionType::InspectItemSpace),
             13 => Ok(EnumsAgentActionType::Interact),
             14 => Ok(EnumsAgentActionType::Move),
-            15 => Ok(EnumsAgentActionType::Placeblock),
+            15 => Ok(EnumsAgentActionType::PlaceBlock),
             16 => Ok(EnumsAgentActionType::Till),
-            17 => Ok(EnumsAgentActionType::Transferitemto),
+            17 => Ok(EnumsAgentActionType::TransferItemTo),
             18 => Ok(EnumsAgentActionType::Turn),
             other => Ok(EnumsAgentActionType::Unknown(other)),
         }
@@ -35931,14 +38197,14 @@ impl Default for EnumsAgentActionType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsAgentAnimation {
-    Armswing,
+    ArmSwing,
     Shrug,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsAgentAnimation {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsAgentAnimation::Armswing => 0,
+            EnumsAgentAnimation::ArmSwing => 0,
             EnumsAgentAnimation::Shrug => 1,
             EnumsAgentAnimation::Unknown(v) => *v,
         };
@@ -35949,7 +38215,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAgentAnimation {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsAgentAnimation::Armswing => 0,
+            EnumsAgentAnimation::ArmSwing => 0,
             EnumsAgentAnimation::Shrug => 1,
             EnumsAgentAnimation::Unknown(v) => *v,
         };
@@ -35962,7 +38228,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAgentAnimation {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsAgentAnimation::Armswing),
+            0 => Ok(EnumsAgentAnimation::ArmSwing),
             1 => Ok(EnumsAgentAnimation::Shrug),
             other => Ok(EnumsAgentAnimation::Unknown(other)),
         }
@@ -35970,26 +38236,26 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAgentAnimation {
 }
 impl Default for EnumsAgentAnimation {
     fn default() -> Self {
-        Self::Armswing
+        Self::ArmSwing
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsAnimatePacketPayloadAction {
-    Noaction,
+    NoAction,
     Swing,
-    Wakeup,
-    Criticalhit,
-    Magiccriticalhit,
+    WakeUp,
+    CriticalHit,
+    MagicCriticalHit,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsAnimatePacketPayloadAction {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsAnimatePacketPayloadAction::Noaction => 0,
+            EnumsAnimatePacketPayloadAction::NoAction => 0,
             EnumsAnimatePacketPayloadAction::Swing => 1,
-            EnumsAnimatePacketPayloadAction::Wakeup => 3,
-            EnumsAnimatePacketPayloadAction::Criticalhit => 4,
-            EnumsAnimatePacketPayloadAction::Magiccriticalhit => 5,
+            EnumsAnimatePacketPayloadAction::WakeUp => 3,
+            EnumsAnimatePacketPayloadAction::CriticalHit => 4,
+            EnumsAnimatePacketPayloadAction::MagicCriticalHit => 5,
             EnumsAnimatePacketPayloadAction::Unknown(v) => *v,
         };
         1usize
@@ -35999,11 +38265,11 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAnimatePacketPayloadAction {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsAnimatePacketPayloadAction::Noaction => 0,
+            EnumsAnimatePacketPayloadAction::NoAction => 0,
             EnumsAnimatePacketPayloadAction::Swing => 1,
-            EnumsAnimatePacketPayloadAction::Wakeup => 3,
-            EnumsAnimatePacketPayloadAction::Criticalhit => 4,
-            EnumsAnimatePacketPayloadAction::Magiccriticalhit => 5,
+            EnumsAnimatePacketPayloadAction::WakeUp => 3,
+            EnumsAnimatePacketPayloadAction::CriticalHit => 4,
+            EnumsAnimatePacketPayloadAction::MagicCriticalHit => 5,
             EnumsAnimatePacketPayloadAction::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -36015,18 +38281,18 @@ impl crate::bedrock::codec::BedrockCodec for EnumsAnimatePacketPayloadAction {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsAnimatePacketPayloadAction::Noaction),
+            0 => Ok(EnumsAnimatePacketPayloadAction::NoAction),
             1 => Ok(EnumsAnimatePacketPayloadAction::Swing),
-            3 => Ok(EnumsAnimatePacketPayloadAction::Wakeup),
-            4 => Ok(EnumsAnimatePacketPayloadAction::Criticalhit),
-            5 => Ok(EnumsAnimatePacketPayloadAction::Magiccriticalhit),
+            3 => Ok(EnumsAnimatePacketPayloadAction::WakeUp),
+            4 => Ok(EnumsAnimatePacketPayloadAction::CriticalHit),
+            5 => Ok(EnumsAnimatePacketPayloadAction::MagicCriticalHit),
             other => Ok(EnumsAnimatePacketPayloadAction::Unknown(other)),
         }
     }
 }
 impl Default for EnumsAnimatePacketPayloadAction {
     fn default() -> Self {
-        Self::Noaction
+        Self::NoAction
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36156,9 +38422,9 @@ impl Default for EnumsBossBarOverlay {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsBossEventUpdateType {
     Add,
-    Playeradded,
+    PlayerAdded,
     Remove,
-    Playerremoved,
+    PlayerRemoved,
     UpdatePercent,
     UpdateName,
     UpdateProperties,
@@ -36170,9 +38436,9 @@ impl crate::bedrock::codec::BedrockSized for EnumsBossEventUpdateType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsBossEventUpdateType::Add => 0,
-            EnumsBossEventUpdateType::Playeradded => 1,
+            EnumsBossEventUpdateType::PlayerAdded => 1,
             EnumsBossEventUpdateType::Remove => 2,
-            EnumsBossEventUpdateType::Playerremoved => 3,
+            EnumsBossEventUpdateType::PlayerRemoved => 3,
             EnumsBossEventUpdateType::UpdatePercent => 4,
             EnumsBossEventUpdateType::UpdateName => 5,
             EnumsBossEventUpdateType::UpdateProperties => 6,
@@ -36188,9 +38454,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsBossEventUpdateType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsBossEventUpdateType::Add => 0,
-            EnumsBossEventUpdateType::Playeradded => 1,
+            EnumsBossEventUpdateType::PlayerAdded => 1,
             EnumsBossEventUpdateType::Remove => 2,
-            EnumsBossEventUpdateType::Playerremoved => 3,
+            EnumsBossEventUpdateType::PlayerRemoved => 3,
             EnumsBossEventUpdateType::UpdatePercent => 4,
             EnumsBossEventUpdateType::UpdateName => 5,
             EnumsBossEventUpdateType::UpdateProperties => 6,
@@ -36208,9 +38474,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsBossEventUpdateType {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsBossEventUpdateType::Add),
-            1 => Ok(EnumsBossEventUpdateType::Playeradded),
+            1 => Ok(EnumsBossEventUpdateType::PlayerAdded),
             2 => Ok(EnumsBossEventUpdateType::Remove),
-            3 => Ok(EnumsBossEventUpdateType::Playerremoved),
+            3 => Ok(EnumsBossEventUpdateType::PlayerRemoved),
             4 => Ok(EnumsBossEventUpdateType::UpdatePercent),
             5 => Ok(EnumsBossEventUpdateType::UpdateName),
             6 => Ok(EnumsBossEventUpdateType::UpdateProperties),
@@ -36316,14 +38582,14 @@ impl Default for EnumsCameraAimAssistPacketPayloadTargetMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsCameraAimAssistPresetsPacketOperation {
     Set,
-    Addtoexisting,
+    AddToExisting,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsCameraAimAssistPresetsPacketOperation {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsCameraAimAssistPresetsPacketOperation::Set => 0,
-            EnumsCameraAimAssistPresetsPacketOperation::Addtoexisting => 1,
+            EnumsCameraAimAssistPresetsPacketOperation::AddToExisting => 1,
             EnumsCameraAimAssistPresetsPacketOperation::Unknown(v) => *v,
         };
         1usize
@@ -36334,7 +38600,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCameraAimAssistPresetsPacketOp
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsCameraAimAssistPresetsPacketOperation::Set => 0,
-            EnumsCameraAimAssistPresetsPacketOperation::Addtoexisting => 1,
+            EnumsCameraAimAssistPresetsPacketOperation::AddToExisting => 1,
             EnumsCameraAimAssistPresetsPacketOperation::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -36347,7 +38613,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCameraAimAssistPresetsPacketOp
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsCameraAimAssistPresetsPacketOperation::Set),
-            1 => Ok(EnumsCameraAimAssistPresetsPacketOperation::Addtoexisting),
+            1 => Ok(EnumsCameraAimAssistPresetsPacketOperation::AddToExisting),
             other => Ok(EnumsCameraAimAssistPresetsPacketOperation::Unknown(other)),
         }
     }
@@ -36447,14 +38713,14 @@ impl Default for EnumsCameraShakeType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsClientCameraAimAssistPacketAction {
-    Setfromcamerapreset,
+    SetFromCameraPreset,
     Clear,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsClientCameraAimAssistPacketAction {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsClientCameraAimAssistPacketAction::Setfromcamerapreset => 0,
+            EnumsClientCameraAimAssistPacketAction::SetFromCameraPreset => 0,
             EnumsClientCameraAimAssistPacketAction::Clear => 1,
             EnumsClientCameraAimAssistPacketAction::Unknown(v) => *v,
         };
@@ -36465,7 +38731,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientCameraAimAssistPacketAct
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsClientCameraAimAssistPacketAction::Setfromcamerapreset => 0,
+            EnumsClientCameraAimAssistPacketAction::SetFromCameraPreset => 0,
             EnumsClientCameraAimAssistPacketAction::Clear => 1,
             EnumsClientCameraAimAssistPacketAction::Unknown(v) => *v,
         };
@@ -36478,7 +38744,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientCameraAimAssistPacketAct
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsClientCameraAimAssistPacketAction::Setfromcamerapreset),
+            0 => Ok(EnumsClientCameraAimAssistPacketAction::SetFromCameraPreset),
             1 => Ok(EnumsClientCameraAimAssistPacketAction::Clear),
             other => Ok(EnumsClientCameraAimAssistPacketAction::Unknown(other)),
         }
@@ -36486,7 +38752,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientCameraAimAssistPacketAct
 }
 impl Default for EnumsClientCameraAimAssistPacketAction {
     fn default() -> Self {
-        Self::Setfromcamerapreset
+        Self::SetFromCameraPreset
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -36497,10 +38763,10 @@ pub enum EnumsClientPlayMode {
     Viewer,
     Reality,
     Placement,
-    Livingroom,
-    Exitlevel,
-    Exitlevellivingroom,
-    Nummodes,
+    LivingRoom,
+    ExitLevel,
+    ExitLevelLivingRoom,
+    NumModes,
     Unknown(u32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsClientPlayMode {
@@ -36512,10 +38778,10 @@ impl crate::bedrock::codec::BedrockSized for EnumsClientPlayMode {
             EnumsClientPlayMode::Viewer => 3,
             EnumsClientPlayMode::Reality => 4,
             EnumsClientPlayMode::Placement => 5,
-            EnumsClientPlayMode::Livingroom => 6,
-            EnumsClientPlayMode::Exitlevel => 7,
-            EnumsClientPlayMode::Exitlevellivingroom => 8,
-            EnumsClientPlayMode::Nummodes => 9,
+            EnumsClientPlayMode::LivingRoom => 6,
+            EnumsClientPlayMode::ExitLevel => 7,
+            EnumsClientPlayMode::ExitLevelLivingRoom => 8,
+            EnumsClientPlayMode::NumModes => 9,
             EnumsClientPlayMode::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -36533,10 +38799,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientPlayMode {
             EnumsClientPlayMode::Viewer => 3,
             EnumsClientPlayMode::Reality => 4,
             EnumsClientPlayMode::Placement => 5,
-            EnumsClientPlayMode::Livingroom => 6,
-            EnumsClientPlayMode::Exitlevel => 7,
-            EnumsClientPlayMode::Exitlevellivingroom => 8,
-            EnumsClientPlayMode::Nummodes => 9,
+            EnumsClientPlayMode::LivingRoom => 6,
+            EnumsClientPlayMode::ExitLevel => 7,
+            EnumsClientPlayMode::ExitLevelLivingRoom => 8,
+            EnumsClientPlayMode::NumModes => 9,
             EnumsClientPlayMode::Unknown(v) => *v,
         };
         crate::bedrock::codec::VarUInt(val as u32).encode(buf)
@@ -36557,10 +38823,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientPlayMode {
             3 => Ok(EnumsClientPlayMode::Viewer),
             4 => Ok(EnumsClientPlayMode::Reality),
             5 => Ok(EnumsClientPlayMode::Placement),
-            6 => Ok(EnumsClientPlayMode::Livingroom),
-            7 => Ok(EnumsClientPlayMode::Exitlevel),
-            8 => Ok(EnumsClientPlayMode::Exitlevellivingroom),
-            9 => Ok(EnumsClientPlayMode::Nummodes),
+            6 => Ok(EnumsClientPlayMode::LivingRoom),
+            7 => Ok(EnumsClientPlayMode::ExitLevel),
+            8 => Ok(EnumsClientPlayMode::ExitLevelLivingRoom),
+            9 => Ok(EnumsClientPlayMode::NumModes),
             other => Ok(EnumsClientPlayMode::Unknown(other)),
         }
     }
@@ -36575,7 +38841,7 @@ pub enum EnumsClientboundTextureShiftPacketPayloadAction {
     Invalid,
     Initialize,
     Start,
-    Setenabled,
+    SetEnabled,
     Sync,
     Unknown(u8),
 }
@@ -36585,7 +38851,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsClientboundTextureShiftPacketP
             EnumsClientboundTextureShiftPacketPayloadAction::Invalid => 0,
             EnumsClientboundTextureShiftPacketPayloadAction::Initialize => 1,
             EnumsClientboundTextureShiftPacketPayloadAction::Start => 2,
-            EnumsClientboundTextureShiftPacketPayloadAction::Setenabled => 3,
+            EnumsClientboundTextureShiftPacketPayloadAction::SetEnabled => 3,
             EnumsClientboundTextureShiftPacketPayloadAction::Sync => 4,
             EnumsClientboundTextureShiftPacketPayloadAction::Unknown(v) => *v,
         };
@@ -36599,7 +38865,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientboundTextureShiftPacketP
             EnumsClientboundTextureShiftPacketPayloadAction::Invalid => 0,
             EnumsClientboundTextureShiftPacketPayloadAction::Initialize => 1,
             EnumsClientboundTextureShiftPacketPayloadAction::Start => 2,
-            EnumsClientboundTextureShiftPacketPayloadAction::Setenabled => 3,
+            EnumsClientboundTextureShiftPacketPayloadAction::SetEnabled => 3,
             EnumsClientboundTextureShiftPacketPayloadAction::Sync => 4,
             EnumsClientboundTextureShiftPacketPayloadAction::Unknown(v) => *v,
         };
@@ -36615,7 +38881,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsClientboundTextureShiftPacketP
             0 => Ok(EnumsClientboundTextureShiftPacketPayloadAction::Invalid),
             1 => Ok(EnumsClientboundTextureShiftPacketPayloadAction::Initialize),
             2 => Ok(EnumsClientboundTextureShiftPacketPayloadAction::Start),
-            3 => Ok(EnumsClientboundTextureShiftPacketPayloadAction::Setenabled),
+            3 => Ok(EnumsClientboundTextureShiftPacketPayloadAction::SetEnabled),
             4 => Ok(EnumsClientboundTextureShiftPacketPayloadAction::Sync),
             other => Ok(EnumsClientboundTextureShiftPacketPayloadAction::Unknown(
                 other,
@@ -36631,8 +38897,8 @@ impl Default for EnumsClientboundTextureShiftPacketPayloadAction {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsCodeBuilderExecutionStateCodeStatus {
     None,
-    Notstarted,
-    Inprogress,
+    NotStarted,
+    InProgress,
     Paused,
     Error,
     Succeeded,
@@ -36642,8 +38908,8 @@ impl crate::bedrock::codec::BedrockSized for EnumsCodeBuilderExecutionStateCodeS
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsCodeBuilderExecutionStateCodeStatus::None => 0,
-            EnumsCodeBuilderExecutionStateCodeStatus::Notstarted => 1,
-            EnumsCodeBuilderExecutionStateCodeStatus::Inprogress => 2,
+            EnumsCodeBuilderExecutionStateCodeStatus::NotStarted => 1,
+            EnumsCodeBuilderExecutionStateCodeStatus::InProgress => 2,
             EnumsCodeBuilderExecutionStateCodeStatus::Paused => 3,
             EnumsCodeBuilderExecutionStateCodeStatus::Error => 4,
             EnumsCodeBuilderExecutionStateCodeStatus::Succeeded => 5,
@@ -36657,8 +38923,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCodeBuilderExecutionStateCodeS
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsCodeBuilderExecutionStateCodeStatus::None => 0,
-            EnumsCodeBuilderExecutionStateCodeStatus::Notstarted => 1,
-            EnumsCodeBuilderExecutionStateCodeStatus::Inprogress => 2,
+            EnumsCodeBuilderExecutionStateCodeStatus::NotStarted => 1,
+            EnumsCodeBuilderExecutionStateCodeStatus::InProgress => 2,
             EnumsCodeBuilderExecutionStateCodeStatus::Paused => 3,
             EnumsCodeBuilderExecutionStateCodeStatus::Error => 4,
             EnumsCodeBuilderExecutionStateCodeStatus::Succeeded => 5,
@@ -36674,8 +38940,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCodeBuilderExecutionStateCodeS
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::None),
-            1 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::Notstarted),
-            2 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::Inprogress),
+            1 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::NotStarted),
+            2 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::InProgress),
             3 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::Paused),
             4 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::Error),
             5 => Ok(EnumsCodeBuilderExecutionStateCodeStatus::Succeeded),
@@ -36691,7 +38957,7 @@ impl Default for EnumsCodeBuilderExecutionStateCodeStatus {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsCodeBuilderStorageQueryOptionsCategory {
     None,
-    Codestatus,
+    CodeStatus,
     Instantiation,
     Unknown(u8),
 }
@@ -36699,7 +38965,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsCodeBuilderStorageQueryOptions
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsCodeBuilderStorageQueryOptionsCategory::None => 0,
-            EnumsCodeBuilderStorageQueryOptionsCategory::Codestatus => 1,
+            EnumsCodeBuilderStorageQueryOptionsCategory::CodeStatus => 1,
             EnumsCodeBuilderStorageQueryOptionsCategory::Instantiation => 2,
             EnumsCodeBuilderStorageQueryOptionsCategory::Unknown(v) => *v,
         };
@@ -36711,7 +38977,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCodeBuilderStorageQueryOptions
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsCodeBuilderStorageQueryOptionsCategory::None => 0,
-            EnumsCodeBuilderStorageQueryOptionsCategory::Codestatus => 1,
+            EnumsCodeBuilderStorageQueryOptionsCategory::CodeStatus => 1,
             EnumsCodeBuilderStorageQueryOptionsCategory::Instantiation => 2,
             EnumsCodeBuilderStorageQueryOptionsCategory::Unknown(v) => *v,
         };
@@ -36725,7 +38991,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsCodeBuilderStorageQueryOptions
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsCodeBuilderStorageQueryOptionsCategory::None),
-            1 => Ok(EnumsCodeBuilderStorageQueryOptionsCategory::Codestatus),
+            1 => Ok(EnumsCodeBuilderStorageQueryOptionsCategory::CodeStatus),
             2 => Ok(EnumsCodeBuilderStorageQueryOptionsCategory::Instantiation),
             other => Ok(EnumsCodeBuilderStorageQueryOptionsCategory::Unknown(other)),
         }
@@ -36791,312 +39057,332 @@ impl Default for EnumsCodeBuilderStorageQueryOptionsOperation {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsConnectionDisconnectFailReason {
     Unknown,
-    Cantconnectnointernet,
-    Nopermissions,
-    Unrecoverableerror,
-    Thirdpartyblocked,
-    Thirdpartynointernet,
-    Thirdpartybadip,
-    Thirdpartynoserverorserverlocked,
-    Versionmismatch,
-    Skinissue,
-    Invitesessionnotfound,
-    Edulevelsettingsmissing,
-    Localservernotfound,
-    Legacydisconnect,
-    InternalUserleavegameattempted,
-    Platformlockedskinserror,
-    Realmsworldunassigned,
-    Realmsservercantconnect,
-    Realmsserverhidden,
-    Realmsserverdisabledbeta,
-    Realmsserverdisabled,
-    Crossplatformdisabled,
-    TestonlyCantconnect,
-    Sessionnotfound,
-    Clientsettingsincompatiblewithserver,
-    Serverfull,
-    Invalidplatformskin,
-    Editionversionmismatch,
-    Editionmismatch,
-    Levelnewerthanexeversion,
-    InternalNofailoccurred,
-    Bannedskin,
+    CantConnectNoInternet,
+    NoPermissions,
+    UnrecoverableError,
+    ThirdPartyBlocked,
+    ThirdPartyNoInternet,
+    ThirdPartyBadIp,
+    ThirdPartyNoServerOrServerLocked,
+    VersionMismatch,
+    SkinIssue,
+    InviteSessionNotFound,
+    EduLevelSettingsMissing,
+    LocalServerNotFound,
+    LegacyDisconnect,
+    InternalUserLeaveGameAttempted,
+    PlatformLockedSkinsError,
+    RealmsWorldUnassigned,
+    RealmsServerCantConnect,
+    RealmsServerHidden,
+    RealmsServerDisabledBeta,
+    RealmsServerDisabled,
+    CrossPlatformDisabled,
+    TestonlyCantConnect,
+    SessionNotFound,
+    ClientSettingsIncompatibleWithServer,
+    ServerFull,
+    InvalidPlatformSkin,
+    EditionVersionMismatch,
+    EditionMismatch,
+    LevelNewerThanExeVersion,
+    InternalNoFailOccurred,
+    BannedSkin,
     Timeout,
-    Servernotfound,
-    Outdatedserver,
-    Outdatedclient,
-    Nopremiumplatform,
-    Multiplayerdisabled,
-    Nowifi,
-    Worldcorruption,
-    Noreason,
+    ServerNotFound,
+    OutdatedServer,
+    OutdatedClient,
+    NoPremiumPlatform,
+    MultiplayerDisabled,
+    NoWiFi,
+    WorldCorruption,
+    NoReason,
     Disconnected,
-    Invalidplayer,
-    Loggedinotherlocation,
-    Serveridconflict,
-    Notallowed,
-    Notauthenticated,
-    Invalidtenant,
-    Unknownpacket,
-    Unexpectedpacket,
-    Invalidcommandrequestpacket,
-    Hostsuspended,
-    Loginpacketnorequest,
-    Loginpacketnocert,
-    Missingclient,
+    InvalidPlayer,
+    LoggedInOtherLocation,
+    ServerIdConflict,
+    NotAllowed,
+    NotAuthenticated,
+    InvalidTenant,
+    UnknownPacket,
+    UnexpectedPacket,
+    InvalidCommandRequestPacket,
+    HostSuspended,
+    LoginPacketNoRequest,
+    LoginPacketNoCert,
+    MissingClient,
     Kicked,
-    Kickedforexploit,
-    Kickedforidle,
-    Resourcepackproblem,
-    Incompatiblepack,
-    Outofstorage,
-    Invalidlevel,
-    Disconnectpacket,
-    Blockmismatch,
-    Invalidheights,
-    Invalidwidths,
-    Connectionlost,
-    Zombieconnection,
+    KickedForExploit,
+    KickedForIdle,
+    ResourcePackProblem,
+    IncompatiblePack,
+    OutOfStorage,
+    InvalidLevel,
+    DisconnectPacket,
+    BlockMismatch,
+    InvalidHeights,
+    InvalidWidths,
+    ConnectionLost,
+    ZombieConnection,
     Shutdown,
-    Reasonnotset,
-    Loadingstatetimeout,
-    Resourcepackloadingfailed,
-    Searchingforsessionloadingscreenfailed,
-    Nethernetprotocolversion,
-    Subsystemstatuserror,
-    Emptyauthfromdiscovery,
-    Emptyurlfromdiscovery,
-    Expiredauthfromdiscovery,
-    Unknownsignalservicesigninfailure,
-    Xbljoinlobbyfailure,
-    Unspecifiedclientinstancedisconnection,
-    Nethernetsessionnotfound,
-    Nethernetcreatepeerconnection,
-    Nethernetice,
-    Nethernetconnectrequest,
-    Nethernetconnectresponse,
-    Nethernetnegotiationtimeout,
-    Nethernetinactivitytimeout,
-    Staleconnectionbeingreplaced,
-    Realmssessionnotfound,
-    Badpacket,
-    Nethernetfailedtocreateoffer,
-    Nethernetfailedtocreateanswer,
-    Nethernetfailedtosetlocaldescription,
-    Nethernetfailedtosetremotedescription,
-    Nethernetnegotiationtimeoutwaitingforresponse,
-    Nethernetnegotiationtimeoutwaitingforaccept,
-    Nethernetincomingconnectionignored,
-    Nethernetsignalingparsingfailure,
-    Nethernetsignalingunknownerror,
-    Nethernetsignalingunicastdeliveryfailed,
-    Nethernetsignalingbroadcastdeliveryfailed,
-    Nethernetsignalinggenericdeliveryfailed,
-    Editormismatcheditorworld,
-    Editormismatchvanillaworld,
-    Worldtransfernotprimaryclient,
-    InternalRequestservershutdown,
-    Clientgamesetupcancelled,
-    Clientgamesetupfailed,
-    Novenue,
-    Nethernetsignalingsigninfailed,
-    Sessionaccessdenied,
-    Servicesigninissue,
-    Nethernetnosignalingchannel,
-    Nethernetnotloggedin,
-    Nethernetclientsignalingerror,
-    Subclientlogindisabled,
-    Deeplinktryingtoopendemoworldwhilesignedin,
-    Asyncjointaskdenied,
-    Realmstimelinerequired,
-    Guestwithouthost,
-    Failedtojoinexperience,
-    Nethernetdatachannelclosed,
-    Discoveryenvironmentmismatch,
-    Hostwithoutkeys,
-    Hostsignedout,
-    Scriptwatchdogexception,
-    Scriptmemorylimitexceeded,
-    Storagelowduringgameplay,
-    Storagefullduringgameplay,
-    Levelstoragecorruption,
-    Editionmismatchvanillatoedu,
-    Editionmismatchedutovanilla,
-    Editormismatcheditortovanilla,
-    Editormismatchvanillatoeditor,
-    Denylisted,
-    Noncemissing,
-    Noncenotfound,
-    Nonceexpired,
-    Noncenotvalid,
-    Hostdisconnected,
-    Editorjoinintentpolicyfailure,
-    Nethernetidentitynotallowed,
-    Invalidname,
-    Expiredtoken,
-    Hostacceptsnotypeofauth,
-    Notauthenticatedfastfail,
-    Editornotallowed,
-    Missingstructuredata,
-    Unsupportedtransport,
+    ReasonNotSet,
+    LoadingStateTimeout,
+    ResourcePackLoadingFailed,
+    SearchingForSessionLoadingScreenFailed,
+    NetherNetProtocolVersion,
+    SubsystemStatusError,
+    EmptyAuthFromDiscovery,
+    EmptyUrlFromDiscovery,
+    ExpiredAuthFromDiscovery,
+    UnknownSignalServiceSignInFailure,
+    XblJoinLobbyFailure,
+    UnspecifiedClientInstanceDisconnection,
+    NetherNetSessionNotFound,
+    NetherNetCreatePeerConnection,
+    NetherNetIce,
+    NetherNetConnectRequest,
+    NetherNetConnectResponse,
+    NetherNetNegotiationTimeout,
+    NetherNetInactivityTimeout,
+    StaleConnectionBeingReplaced,
+    RealmsSessionNotFound,
+    BadPacket,
+    NetherNetFailedToCreateOffer,
+    NetherNetFailedToCreateAnswer,
+    NetherNetFailedToSetLocalDescription,
+    NetherNetFailedToSetRemoteDescription,
+    NetherNetNegotiationTimeoutWaitingForResponse,
+    NetherNetNegotiationTimeoutWaitingForAccept,
+    NetherNetIncomingConnectionIgnored,
+    NetherNetSignalingParsingFailure,
+    NetherNetSignalingUnknownError,
+    NetherNetSignalingUnicastDeliveryFailed,
+    NetherNetSignalingBroadcastDeliveryFailed,
+    NetherNetSignalingGenericDeliveryFailed,
+    EditorMismatchEditorWorld,
+    EditorMismatchVanillaWorld,
+    WorldTransferNotPrimaryClient,
+    InternalRequestServerShutdown,
+    ClientGameSetupCancelled,
+    ClientGameSetupFailed,
+    NoVenue,
+    NetherNetSignalingSigninFailed,
+    SessionAccessDenied,
+    ServiceSigninIssue,
+    NetherNetNoSignalingChannel,
+    NetherNetNotLoggedIn,
+    NetherNetClientSignalingError,
+    SubClientLoginDisabled,
+    DeepLinkTryingToOpenDemoWorldWhileSignedIn,
+    AsyncJoinTaskDenied,
+    RealmsTimelineRequired,
+    GuestWithoutHost,
+    FailedToJoinExperience,
+    NetherNetDataChannelClosed,
+    DiscoveryEnvironmentMismatch,
+    HostWithoutKeys,
+    HostSignedOut,
+    ScriptWatchdogException,
+    ScriptMemoryLimitExceeded,
+    StorageLowDuringGameplay,
+    StorageFullDuringGameplay,
+    LevelStorageCorruption,
+    EditionMismatchVanillaToEdu,
+    EditionMismatchEduToVanilla,
+    EditorMismatchEditorToVanilla,
+    EditorMismatchVanillaToEditor,
+    DenyListed,
+    NonceMissing,
+    NonceNotFound,
+    NonceExpired,
+    NonceNotValid,
+    HostDisconnected,
+    EditorJoinIntentPolicyFailure,
+    NetherNetIdentityNotAllowed,
+    InvalidName,
+    ExpiredToken,
+    HostAcceptsNoTypeOfAuth,
+    NotAuthenticatedFastFail,
+    EditorNotAllowed,
+    MissingStructureData,
+    UnsupportedTransport,
+    SubClientLoginNotBound,
+    SessionRuntimeError,
+    SessionInvalidResponse,
+    SessionNetworkError,
+    SessionServiceError,
+    SessionServiceUnavailable,
+    SessionThrottled,
+    SessionRequestRejected,
+    SessionUnknownError,
+    BrokenData,
     UnknownValue(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsConnectionDisconnectFailReason {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsConnectionDisconnectFailReason::Unknown => 0,
-            EnumsConnectionDisconnectFailReason::Cantconnectnointernet => 1,
-            EnumsConnectionDisconnectFailReason::Nopermissions => 2,
-            EnumsConnectionDisconnectFailReason::Unrecoverableerror => 3,
-            EnumsConnectionDisconnectFailReason::Thirdpartyblocked => 4,
-            EnumsConnectionDisconnectFailReason::Thirdpartynointernet => 5,
-            EnumsConnectionDisconnectFailReason::Thirdpartybadip => 6,
-            EnumsConnectionDisconnectFailReason::Thirdpartynoserverorserverlocked => 7,
-            EnumsConnectionDisconnectFailReason::Versionmismatch => 8,
-            EnumsConnectionDisconnectFailReason::Skinissue => 9,
-            EnumsConnectionDisconnectFailReason::Invitesessionnotfound => 10,
-            EnumsConnectionDisconnectFailReason::Edulevelsettingsmissing => 11,
-            EnumsConnectionDisconnectFailReason::Localservernotfound => 12,
-            EnumsConnectionDisconnectFailReason::Legacydisconnect => 13,
-            EnumsConnectionDisconnectFailReason::InternalUserleavegameattempted => 14,
-            EnumsConnectionDisconnectFailReason::Platformlockedskinserror => 15,
-            EnumsConnectionDisconnectFailReason::Realmsworldunassigned => 16,
-            EnumsConnectionDisconnectFailReason::Realmsservercantconnect => 17,
-            EnumsConnectionDisconnectFailReason::Realmsserverhidden => 18,
-            EnumsConnectionDisconnectFailReason::Realmsserverdisabledbeta => 19,
-            EnumsConnectionDisconnectFailReason::Realmsserverdisabled => 20,
-            EnumsConnectionDisconnectFailReason::Crossplatformdisabled => 21,
-            EnumsConnectionDisconnectFailReason::TestonlyCantconnect => 22,
-            EnumsConnectionDisconnectFailReason::Sessionnotfound => 23,
-            EnumsConnectionDisconnectFailReason::Clientsettingsincompatiblewithserver => 24,
-            EnumsConnectionDisconnectFailReason::Serverfull => 25,
-            EnumsConnectionDisconnectFailReason::Invalidplatformskin => 26,
-            EnumsConnectionDisconnectFailReason::Editionversionmismatch => 27,
-            EnumsConnectionDisconnectFailReason::Editionmismatch => 28,
-            EnumsConnectionDisconnectFailReason::Levelnewerthanexeversion => 29,
-            EnumsConnectionDisconnectFailReason::InternalNofailoccurred => 30,
-            EnumsConnectionDisconnectFailReason::Bannedskin => 31,
+            EnumsConnectionDisconnectFailReason::CantConnectNoInternet => 1,
+            EnumsConnectionDisconnectFailReason::NoPermissions => 2,
+            EnumsConnectionDisconnectFailReason::UnrecoverableError => 3,
+            EnumsConnectionDisconnectFailReason::ThirdPartyBlocked => 4,
+            EnumsConnectionDisconnectFailReason::ThirdPartyNoInternet => 5,
+            EnumsConnectionDisconnectFailReason::ThirdPartyBadIp => 6,
+            EnumsConnectionDisconnectFailReason::ThirdPartyNoServerOrServerLocked => 7,
+            EnumsConnectionDisconnectFailReason::VersionMismatch => 8,
+            EnumsConnectionDisconnectFailReason::SkinIssue => 9,
+            EnumsConnectionDisconnectFailReason::InviteSessionNotFound => 10,
+            EnumsConnectionDisconnectFailReason::EduLevelSettingsMissing => 11,
+            EnumsConnectionDisconnectFailReason::LocalServerNotFound => 12,
+            EnumsConnectionDisconnectFailReason::LegacyDisconnect => 13,
+            EnumsConnectionDisconnectFailReason::InternalUserLeaveGameAttempted => 14,
+            EnumsConnectionDisconnectFailReason::PlatformLockedSkinsError => 15,
+            EnumsConnectionDisconnectFailReason::RealmsWorldUnassigned => 16,
+            EnumsConnectionDisconnectFailReason::RealmsServerCantConnect => 17,
+            EnumsConnectionDisconnectFailReason::RealmsServerHidden => 18,
+            EnumsConnectionDisconnectFailReason::RealmsServerDisabledBeta => 19,
+            EnumsConnectionDisconnectFailReason::RealmsServerDisabled => 20,
+            EnumsConnectionDisconnectFailReason::CrossPlatformDisabled => 21,
+            EnumsConnectionDisconnectFailReason::TestonlyCantConnect => 22,
+            EnumsConnectionDisconnectFailReason::SessionNotFound => 23,
+            EnumsConnectionDisconnectFailReason::ClientSettingsIncompatibleWithServer => 24,
+            EnumsConnectionDisconnectFailReason::ServerFull => 25,
+            EnumsConnectionDisconnectFailReason::InvalidPlatformSkin => 26,
+            EnumsConnectionDisconnectFailReason::EditionVersionMismatch => 27,
+            EnumsConnectionDisconnectFailReason::EditionMismatch => 28,
+            EnumsConnectionDisconnectFailReason::LevelNewerThanExeVersion => 29,
+            EnumsConnectionDisconnectFailReason::InternalNoFailOccurred => 30,
+            EnumsConnectionDisconnectFailReason::BannedSkin => 31,
             EnumsConnectionDisconnectFailReason::Timeout => 32,
-            EnumsConnectionDisconnectFailReason::Servernotfound => 33,
-            EnumsConnectionDisconnectFailReason::Outdatedserver => 34,
-            EnumsConnectionDisconnectFailReason::Outdatedclient => 35,
-            EnumsConnectionDisconnectFailReason::Nopremiumplatform => 36,
-            EnumsConnectionDisconnectFailReason::Multiplayerdisabled => 37,
-            EnumsConnectionDisconnectFailReason::Nowifi => 38,
-            EnumsConnectionDisconnectFailReason::Worldcorruption => 39,
-            EnumsConnectionDisconnectFailReason::Noreason => 40,
+            EnumsConnectionDisconnectFailReason::ServerNotFound => 33,
+            EnumsConnectionDisconnectFailReason::OutdatedServer => 34,
+            EnumsConnectionDisconnectFailReason::OutdatedClient => 35,
+            EnumsConnectionDisconnectFailReason::NoPremiumPlatform => 36,
+            EnumsConnectionDisconnectFailReason::MultiplayerDisabled => 37,
+            EnumsConnectionDisconnectFailReason::NoWiFi => 38,
+            EnumsConnectionDisconnectFailReason::WorldCorruption => 39,
+            EnumsConnectionDisconnectFailReason::NoReason => 40,
             EnumsConnectionDisconnectFailReason::Disconnected => 41,
-            EnumsConnectionDisconnectFailReason::Invalidplayer => 42,
-            EnumsConnectionDisconnectFailReason::Loggedinotherlocation => 43,
-            EnumsConnectionDisconnectFailReason::Serveridconflict => 44,
-            EnumsConnectionDisconnectFailReason::Notallowed => 45,
-            EnumsConnectionDisconnectFailReason::Notauthenticated => 46,
-            EnumsConnectionDisconnectFailReason::Invalidtenant => 47,
-            EnumsConnectionDisconnectFailReason::Unknownpacket => 48,
-            EnumsConnectionDisconnectFailReason::Unexpectedpacket => 49,
-            EnumsConnectionDisconnectFailReason::Invalidcommandrequestpacket => 50,
-            EnumsConnectionDisconnectFailReason::Hostsuspended => 51,
-            EnumsConnectionDisconnectFailReason::Loginpacketnorequest => 52,
-            EnumsConnectionDisconnectFailReason::Loginpacketnocert => 53,
-            EnumsConnectionDisconnectFailReason::Missingclient => 54,
+            EnumsConnectionDisconnectFailReason::InvalidPlayer => 42,
+            EnumsConnectionDisconnectFailReason::LoggedInOtherLocation => 43,
+            EnumsConnectionDisconnectFailReason::ServerIdConflict => 44,
+            EnumsConnectionDisconnectFailReason::NotAllowed => 45,
+            EnumsConnectionDisconnectFailReason::NotAuthenticated => 46,
+            EnumsConnectionDisconnectFailReason::InvalidTenant => 47,
+            EnumsConnectionDisconnectFailReason::UnknownPacket => 48,
+            EnumsConnectionDisconnectFailReason::UnexpectedPacket => 49,
+            EnumsConnectionDisconnectFailReason::InvalidCommandRequestPacket => 50,
+            EnumsConnectionDisconnectFailReason::HostSuspended => 51,
+            EnumsConnectionDisconnectFailReason::LoginPacketNoRequest => 52,
+            EnumsConnectionDisconnectFailReason::LoginPacketNoCert => 53,
+            EnumsConnectionDisconnectFailReason::MissingClient => 54,
             EnumsConnectionDisconnectFailReason::Kicked => 55,
-            EnumsConnectionDisconnectFailReason::Kickedforexploit => 56,
-            EnumsConnectionDisconnectFailReason::Kickedforidle => 57,
-            EnumsConnectionDisconnectFailReason::Resourcepackproblem => 58,
-            EnumsConnectionDisconnectFailReason::Incompatiblepack => 59,
-            EnumsConnectionDisconnectFailReason::Outofstorage => 60,
-            EnumsConnectionDisconnectFailReason::Invalidlevel => 61,
-            EnumsConnectionDisconnectFailReason::Disconnectpacket => 62,
-            EnumsConnectionDisconnectFailReason::Blockmismatch => 63,
-            EnumsConnectionDisconnectFailReason::Invalidheights => 64,
-            EnumsConnectionDisconnectFailReason::Invalidwidths => 65,
-            EnumsConnectionDisconnectFailReason::Connectionlost => 66,
-            EnumsConnectionDisconnectFailReason::Zombieconnection => 67,
+            EnumsConnectionDisconnectFailReason::KickedForExploit => 56,
+            EnumsConnectionDisconnectFailReason::KickedForIdle => 57,
+            EnumsConnectionDisconnectFailReason::ResourcePackProblem => 58,
+            EnumsConnectionDisconnectFailReason::IncompatiblePack => 59,
+            EnumsConnectionDisconnectFailReason::OutOfStorage => 60,
+            EnumsConnectionDisconnectFailReason::InvalidLevel => 61,
+            EnumsConnectionDisconnectFailReason::DisconnectPacket => 62,
+            EnumsConnectionDisconnectFailReason::BlockMismatch => 63,
+            EnumsConnectionDisconnectFailReason::InvalidHeights => 64,
+            EnumsConnectionDisconnectFailReason::InvalidWidths => 65,
+            EnumsConnectionDisconnectFailReason::ConnectionLost => 66,
+            EnumsConnectionDisconnectFailReason::ZombieConnection => 67,
             EnumsConnectionDisconnectFailReason::Shutdown => 68,
-            EnumsConnectionDisconnectFailReason::Reasonnotset => 69,
-            EnumsConnectionDisconnectFailReason::Loadingstatetimeout => 70,
-            EnumsConnectionDisconnectFailReason::Resourcepackloadingfailed => 71,
-            EnumsConnectionDisconnectFailReason::Searchingforsessionloadingscreenfailed => 72,
-            EnumsConnectionDisconnectFailReason::Nethernetprotocolversion => 73,
-            EnumsConnectionDisconnectFailReason::Subsystemstatuserror => 74,
-            EnumsConnectionDisconnectFailReason::Emptyauthfromdiscovery => 75,
-            EnumsConnectionDisconnectFailReason::Emptyurlfromdiscovery => 76,
-            EnumsConnectionDisconnectFailReason::Expiredauthfromdiscovery => 77,
-            EnumsConnectionDisconnectFailReason::Unknownsignalservicesigninfailure => 78,
-            EnumsConnectionDisconnectFailReason::Xbljoinlobbyfailure => 79,
-            EnumsConnectionDisconnectFailReason::Unspecifiedclientinstancedisconnection => 80,
-            EnumsConnectionDisconnectFailReason::Nethernetsessionnotfound => 81,
-            EnumsConnectionDisconnectFailReason::Nethernetcreatepeerconnection => 82,
-            EnumsConnectionDisconnectFailReason::Nethernetice => 83,
-            EnumsConnectionDisconnectFailReason::Nethernetconnectrequest => 84,
-            EnumsConnectionDisconnectFailReason::Nethernetconnectresponse => 85,
-            EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeout => 86,
-            EnumsConnectionDisconnectFailReason::Nethernetinactivitytimeout => 87,
-            EnumsConnectionDisconnectFailReason::Staleconnectionbeingreplaced => 88,
-            EnumsConnectionDisconnectFailReason::Realmssessionnotfound => 89,
-            EnumsConnectionDisconnectFailReason::Badpacket => 90,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtocreateoffer => 91,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtocreateanswer => 92,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtosetlocaldescription => 93,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtosetremotedescription => 94,
-            EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeoutwaitingforresponse => {
+            EnumsConnectionDisconnectFailReason::ReasonNotSet => 69,
+            EnumsConnectionDisconnectFailReason::LoadingStateTimeout => 70,
+            EnumsConnectionDisconnectFailReason::ResourcePackLoadingFailed => 71,
+            EnumsConnectionDisconnectFailReason::SearchingForSessionLoadingScreenFailed => 72,
+            EnumsConnectionDisconnectFailReason::NetherNetProtocolVersion => 73,
+            EnumsConnectionDisconnectFailReason::SubsystemStatusError => 74,
+            EnumsConnectionDisconnectFailReason::EmptyAuthFromDiscovery => 75,
+            EnumsConnectionDisconnectFailReason::EmptyUrlFromDiscovery => 76,
+            EnumsConnectionDisconnectFailReason::ExpiredAuthFromDiscovery => 77,
+            EnumsConnectionDisconnectFailReason::UnknownSignalServiceSignInFailure => 78,
+            EnumsConnectionDisconnectFailReason::XblJoinLobbyFailure => 79,
+            EnumsConnectionDisconnectFailReason::UnspecifiedClientInstanceDisconnection => 80,
+            EnumsConnectionDisconnectFailReason::NetherNetSessionNotFound => 81,
+            EnumsConnectionDisconnectFailReason::NetherNetCreatePeerConnection => 82,
+            EnumsConnectionDisconnectFailReason::NetherNetIce => 83,
+            EnumsConnectionDisconnectFailReason::NetherNetConnectRequest => 84,
+            EnumsConnectionDisconnectFailReason::NetherNetConnectResponse => 85,
+            EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeout => 86,
+            EnumsConnectionDisconnectFailReason::NetherNetInactivityTimeout => 87,
+            EnumsConnectionDisconnectFailReason::StaleConnectionBeingReplaced => 88,
+            EnumsConnectionDisconnectFailReason::RealmsSessionNotFound => 89,
+            EnumsConnectionDisconnectFailReason::BadPacket => 90,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToCreateOffer => 91,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToCreateAnswer => 92,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToSetLocalDescription => 93,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToSetRemoteDescription => 94,
+            EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeoutWaitingForResponse => {
                 95
             }
-            EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeoutwaitingforaccept => 96,
-            EnumsConnectionDisconnectFailReason::Nethernetincomingconnectionignored => 97,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingparsingfailure => 98,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingunknownerror => 99,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingunicastdeliveryfailed => 100,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingbroadcastdeliveryfailed => 101,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalinggenericdeliveryfailed => 102,
-            EnumsConnectionDisconnectFailReason::Editormismatcheditorworld => 103,
-            EnumsConnectionDisconnectFailReason::Editormismatchvanillaworld => 104,
-            EnumsConnectionDisconnectFailReason::Worldtransfernotprimaryclient => 105,
-            EnumsConnectionDisconnectFailReason::InternalRequestservershutdown => 106,
-            EnumsConnectionDisconnectFailReason::Clientgamesetupcancelled => 107,
-            EnumsConnectionDisconnectFailReason::Clientgamesetupfailed => 108,
-            EnumsConnectionDisconnectFailReason::Novenue => 109,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingsigninfailed => 110,
-            EnumsConnectionDisconnectFailReason::Sessionaccessdenied => 111,
-            EnumsConnectionDisconnectFailReason::Servicesigninissue => 112,
-            EnumsConnectionDisconnectFailReason::Nethernetnosignalingchannel => 113,
-            EnumsConnectionDisconnectFailReason::Nethernetnotloggedin => 114,
-            EnumsConnectionDisconnectFailReason::Nethernetclientsignalingerror => 115,
-            EnumsConnectionDisconnectFailReason::Subclientlogindisabled => 116,
-            EnumsConnectionDisconnectFailReason::Deeplinktryingtoopendemoworldwhilesignedin => 117,
-            EnumsConnectionDisconnectFailReason::Asyncjointaskdenied => 118,
-            EnumsConnectionDisconnectFailReason::Realmstimelinerequired => 119,
-            EnumsConnectionDisconnectFailReason::Guestwithouthost => 120,
-            EnumsConnectionDisconnectFailReason::Failedtojoinexperience => 121,
-            EnumsConnectionDisconnectFailReason::Nethernetdatachannelclosed => 122,
-            EnumsConnectionDisconnectFailReason::Discoveryenvironmentmismatch => 123,
-            EnumsConnectionDisconnectFailReason::Hostwithoutkeys => 124,
-            EnumsConnectionDisconnectFailReason::Hostsignedout => 125,
-            EnumsConnectionDisconnectFailReason::Scriptwatchdogexception => 126,
-            EnumsConnectionDisconnectFailReason::Scriptmemorylimitexceeded => 127,
-            EnumsConnectionDisconnectFailReason::Storagelowduringgameplay => 128,
-            EnumsConnectionDisconnectFailReason::Storagefullduringgameplay => 129,
-            EnumsConnectionDisconnectFailReason::Levelstoragecorruption => 130,
-            EnumsConnectionDisconnectFailReason::Editionmismatchvanillatoedu => 131,
-            EnumsConnectionDisconnectFailReason::Editionmismatchedutovanilla => 132,
-            EnumsConnectionDisconnectFailReason::Editormismatcheditortovanilla => 133,
-            EnumsConnectionDisconnectFailReason::Editormismatchvanillatoeditor => 134,
-            EnumsConnectionDisconnectFailReason::Denylisted => 135,
-            EnumsConnectionDisconnectFailReason::Noncemissing => 136,
-            EnumsConnectionDisconnectFailReason::Noncenotfound => 137,
-            EnumsConnectionDisconnectFailReason::Nonceexpired => 138,
-            EnumsConnectionDisconnectFailReason::Noncenotvalid => 139,
-            EnumsConnectionDisconnectFailReason::Hostdisconnected => 140,
-            EnumsConnectionDisconnectFailReason::Editorjoinintentpolicyfailure => 141,
-            EnumsConnectionDisconnectFailReason::Nethernetidentitynotallowed => 142,
-            EnumsConnectionDisconnectFailReason::Invalidname => 143,
-            EnumsConnectionDisconnectFailReason::Expiredtoken => 144,
-            EnumsConnectionDisconnectFailReason::Hostacceptsnotypeofauth => 145,
-            EnumsConnectionDisconnectFailReason::Notauthenticatedfastfail => 146,
-            EnumsConnectionDisconnectFailReason::Editornotallowed => 147,
-            EnumsConnectionDisconnectFailReason::Missingstructuredata => 148,
-            EnumsConnectionDisconnectFailReason::Unsupportedtransport => 149,
+            EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeoutWaitingForAccept => 96,
+            EnumsConnectionDisconnectFailReason::NetherNetIncomingConnectionIgnored => 97,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingParsingFailure => 98,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingUnknownError => 99,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingUnicastDeliveryFailed => 100,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingBroadcastDeliveryFailed => 101,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingGenericDeliveryFailed => 102,
+            EnumsConnectionDisconnectFailReason::EditorMismatchEditorWorld => 103,
+            EnumsConnectionDisconnectFailReason::EditorMismatchVanillaWorld => 104,
+            EnumsConnectionDisconnectFailReason::WorldTransferNotPrimaryClient => 105,
+            EnumsConnectionDisconnectFailReason::InternalRequestServerShutdown => 106,
+            EnumsConnectionDisconnectFailReason::ClientGameSetupCancelled => 107,
+            EnumsConnectionDisconnectFailReason::ClientGameSetupFailed => 108,
+            EnumsConnectionDisconnectFailReason::NoVenue => 109,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingSigninFailed => 110,
+            EnumsConnectionDisconnectFailReason::SessionAccessDenied => 111,
+            EnumsConnectionDisconnectFailReason::ServiceSigninIssue => 112,
+            EnumsConnectionDisconnectFailReason::NetherNetNoSignalingChannel => 113,
+            EnumsConnectionDisconnectFailReason::NetherNetNotLoggedIn => 114,
+            EnumsConnectionDisconnectFailReason::NetherNetClientSignalingError => 115,
+            EnumsConnectionDisconnectFailReason::SubClientLoginDisabled => 116,
+            EnumsConnectionDisconnectFailReason::DeepLinkTryingToOpenDemoWorldWhileSignedIn => 117,
+            EnumsConnectionDisconnectFailReason::AsyncJoinTaskDenied => 118,
+            EnumsConnectionDisconnectFailReason::RealmsTimelineRequired => 119,
+            EnumsConnectionDisconnectFailReason::GuestWithoutHost => 120,
+            EnumsConnectionDisconnectFailReason::FailedToJoinExperience => 121,
+            EnumsConnectionDisconnectFailReason::NetherNetDataChannelClosed => 122,
+            EnumsConnectionDisconnectFailReason::DiscoveryEnvironmentMismatch => 123,
+            EnumsConnectionDisconnectFailReason::HostWithoutKeys => 124,
+            EnumsConnectionDisconnectFailReason::HostSignedOut => 125,
+            EnumsConnectionDisconnectFailReason::ScriptWatchdogException => 126,
+            EnumsConnectionDisconnectFailReason::ScriptMemoryLimitExceeded => 127,
+            EnumsConnectionDisconnectFailReason::StorageLowDuringGameplay => 128,
+            EnumsConnectionDisconnectFailReason::StorageFullDuringGameplay => 129,
+            EnumsConnectionDisconnectFailReason::LevelStorageCorruption => 130,
+            EnumsConnectionDisconnectFailReason::EditionMismatchVanillaToEdu => 131,
+            EnumsConnectionDisconnectFailReason::EditionMismatchEduToVanilla => 132,
+            EnumsConnectionDisconnectFailReason::EditorMismatchEditorToVanilla => 133,
+            EnumsConnectionDisconnectFailReason::EditorMismatchVanillaToEditor => 134,
+            EnumsConnectionDisconnectFailReason::DenyListed => 135,
+            EnumsConnectionDisconnectFailReason::NonceMissing => 136,
+            EnumsConnectionDisconnectFailReason::NonceNotFound => 137,
+            EnumsConnectionDisconnectFailReason::NonceExpired => 138,
+            EnumsConnectionDisconnectFailReason::NonceNotValid => 139,
+            EnumsConnectionDisconnectFailReason::HostDisconnected => 140,
+            EnumsConnectionDisconnectFailReason::EditorJoinIntentPolicyFailure => 141,
+            EnumsConnectionDisconnectFailReason::NetherNetIdentityNotAllowed => 142,
+            EnumsConnectionDisconnectFailReason::InvalidName => 143,
+            EnumsConnectionDisconnectFailReason::ExpiredToken => 144,
+            EnumsConnectionDisconnectFailReason::HostAcceptsNoTypeOfAuth => 145,
+            EnumsConnectionDisconnectFailReason::NotAuthenticatedFastFail => 146,
+            EnumsConnectionDisconnectFailReason::EditorNotAllowed => 147,
+            EnumsConnectionDisconnectFailReason::MissingStructureData => 148,
+            EnumsConnectionDisconnectFailReason::UnsupportedTransport => 149,
+            EnumsConnectionDisconnectFailReason::SubClientLoginNotBound => 150,
+            EnumsConnectionDisconnectFailReason::SessionRuntimeError => 151,
+            EnumsConnectionDisconnectFailReason::SessionInvalidResponse => 152,
+            EnumsConnectionDisconnectFailReason::SessionNetworkError => 153,
+            EnumsConnectionDisconnectFailReason::SessionServiceError => 154,
+            EnumsConnectionDisconnectFailReason::SessionServiceUnavailable => 155,
+            EnumsConnectionDisconnectFailReason::SessionThrottled => 156,
+            EnumsConnectionDisconnectFailReason::SessionRequestRejected => 157,
+            EnumsConnectionDisconnectFailReason::SessionUnknownError => 158,
+            EnumsConnectionDisconnectFailReason::BrokenData => 159,
             EnumsConnectionDisconnectFailReason::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -37109,157 +39395,167 @@ impl crate::bedrock::codec::BedrockCodec for EnumsConnectionDisconnectFailReason
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsConnectionDisconnectFailReason::Unknown => 0,
-            EnumsConnectionDisconnectFailReason::Cantconnectnointernet => 1,
-            EnumsConnectionDisconnectFailReason::Nopermissions => 2,
-            EnumsConnectionDisconnectFailReason::Unrecoverableerror => 3,
-            EnumsConnectionDisconnectFailReason::Thirdpartyblocked => 4,
-            EnumsConnectionDisconnectFailReason::Thirdpartynointernet => 5,
-            EnumsConnectionDisconnectFailReason::Thirdpartybadip => 6,
-            EnumsConnectionDisconnectFailReason::Thirdpartynoserverorserverlocked => 7,
-            EnumsConnectionDisconnectFailReason::Versionmismatch => 8,
-            EnumsConnectionDisconnectFailReason::Skinissue => 9,
-            EnumsConnectionDisconnectFailReason::Invitesessionnotfound => 10,
-            EnumsConnectionDisconnectFailReason::Edulevelsettingsmissing => 11,
-            EnumsConnectionDisconnectFailReason::Localservernotfound => 12,
-            EnumsConnectionDisconnectFailReason::Legacydisconnect => 13,
-            EnumsConnectionDisconnectFailReason::InternalUserleavegameattempted => 14,
-            EnumsConnectionDisconnectFailReason::Platformlockedskinserror => 15,
-            EnumsConnectionDisconnectFailReason::Realmsworldunassigned => 16,
-            EnumsConnectionDisconnectFailReason::Realmsservercantconnect => 17,
-            EnumsConnectionDisconnectFailReason::Realmsserverhidden => 18,
-            EnumsConnectionDisconnectFailReason::Realmsserverdisabledbeta => 19,
-            EnumsConnectionDisconnectFailReason::Realmsserverdisabled => 20,
-            EnumsConnectionDisconnectFailReason::Crossplatformdisabled => 21,
-            EnumsConnectionDisconnectFailReason::TestonlyCantconnect => 22,
-            EnumsConnectionDisconnectFailReason::Sessionnotfound => 23,
-            EnumsConnectionDisconnectFailReason::Clientsettingsincompatiblewithserver => 24,
-            EnumsConnectionDisconnectFailReason::Serverfull => 25,
-            EnumsConnectionDisconnectFailReason::Invalidplatformskin => 26,
-            EnumsConnectionDisconnectFailReason::Editionversionmismatch => 27,
-            EnumsConnectionDisconnectFailReason::Editionmismatch => 28,
-            EnumsConnectionDisconnectFailReason::Levelnewerthanexeversion => 29,
-            EnumsConnectionDisconnectFailReason::InternalNofailoccurred => 30,
-            EnumsConnectionDisconnectFailReason::Bannedskin => 31,
+            EnumsConnectionDisconnectFailReason::CantConnectNoInternet => 1,
+            EnumsConnectionDisconnectFailReason::NoPermissions => 2,
+            EnumsConnectionDisconnectFailReason::UnrecoverableError => 3,
+            EnumsConnectionDisconnectFailReason::ThirdPartyBlocked => 4,
+            EnumsConnectionDisconnectFailReason::ThirdPartyNoInternet => 5,
+            EnumsConnectionDisconnectFailReason::ThirdPartyBadIp => 6,
+            EnumsConnectionDisconnectFailReason::ThirdPartyNoServerOrServerLocked => 7,
+            EnumsConnectionDisconnectFailReason::VersionMismatch => 8,
+            EnumsConnectionDisconnectFailReason::SkinIssue => 9,
+            EnumsConnectionDisconnectFailReason::InviteSessionNotFound => 10,
+            EnumsConnectionDisconnectFailReason::EduLevelSettingsMissing => 11,
+            EnumsConnectionDisconnectFailReason::LocalServerNotFound => 12,
+            EnumsConnectionDisconnectFailReason::LegacyDisconnect => 13,
+            EnumsConnectionDisconnectFailReason::InternalUserLeaveGameAttempted => 14,
+            EnumsConnectionDisconnectFailReason::PlatformLockedSkinsError => 15,
+            EnumsConnectionDisconnectFailReason::RealmsWorldUnassigned => 16,
+            EnumsConnectionDisconnectFailReason::RealmsServerCantConnect => 17,
+            EnumsConnectionDisconnectFailReason::RealmsServerHidden => 18,
+            EnumsConnectionDisconnectFailReason::RealmsServerDisabledBeta => 19,
+            EnumsConnectionDisconnectFailReason::RealmsServerDisabled => 20,
+            EnumsConnectionDisconnectFailReason::CrossPlatformDisabled => 21,
+            EnumsConnectionDisconnectFailReason::TestonlyCantConnect => 22,
+            EnumsConnectionDisconnectFailReason::SessionNotFound => 23,
+            EnumsConnectionDisconnectFailReason::ClientSettingsIncompatibleWithServer => 24,
+            EnumsConnectionDisconnectFailReason::ServerFull => 25,
+            EnumsConnectionDisconnectFailReason::InvalidPlatformSkin => 26,
+            EnumsConnectionDisconnectFailReason::EditionVersionMismatch => 27,
+            EnumsConnectionDisconnectFailReason::EditionMismatch => 28,
+            EnumsConnectionDisconnectFailReason::LevelNewerThanExeVersion => 29,
+            EnumsConnectionDisconnectFailReason::InternalNoFailOccurred => 30,
+            EnumsConnectionDisconnectFailReason::BannedSkin => 31,
             EnumsConnectionDisconnectFailReason::Timeout => 32,
-            EnumsConnectionDisconnectFailReason::Servernotfound => 33,
-            EnumsConnectionDisconnectFailReason::Outdatedserver => 34,
-            EnumsConnectionDisconnectFailReason::Outdatedclient => 35,
-            EnumsConnectionDisconnectFailReason::Nopremiumplatform => 36,
-            EnumsConnectionDisconnectFailReason::Multiplayerdisabled => 37,
-            EnumsConnectionDisconnectFailReason::Nowifi => 38,
-            EnumsConnectionDisconnectFailReason::Worldcorruption => 39,
-            EnumsConnectionDisconnectFailReason::Noreason => 40,
+            EnumsConnectionDisconnectFailReason::ServerNotFound => 33,
+            EnumsConnectionDisconnectFailReason::OutdatedServer => 34,
+            EnumsConnectionDisconnectFailReason::OutdatedClient => 35,
+            EnumsConnectionDisconnectFailReason::NoPremiumPlatform => 36,
+            EnumsConnectionDisconnectFailReason::MultiplayerDisabled => 37,
+            EnumsConnectionDisconnectFailReason::NoWiFi => 38,
+            EnumsConnectionDisconnectFailReason::WorldCorruption => 39,
+            EnumsConnectionDisconnectFailReason::NoReason => 40,
             EnumsConnectionDisconnectFailReason::Disconnected => 41,
-            EnumsConnectionDisconnectFailReason::Invalidplayer => 42,
-            EnumsConnectionDisconnectFailReason::Loggedinotherlocation => 43,
-            EnumsConnectionDisconnectFailReason::Serveridconflict => 44,
-            EnumsConnectionDisconnectFailReason::Notallowed => 45,
-            EnumsConnectionDisconnectFailReason::Notauthenticated => 46,
-            EnumsConnectionDisconnectFailReason::Invalidtenant => 47,
-            EnumsConnectionDisconnectFailReason::Unknownpacket => 48,
-            EnumsConnectionDisconnectFailReason::Unexpectedpacket => 49,
-            EnumsConnectionDisconnectFailReason::Invalidcommandrequestpacket => 50,
-            EnumsConnectionDisconnectFailReason::Hostsuspended => 51,
-            EnumsConnectionDisconnectFailReason::Loginpacketnorequest => 52,
-            EnumsConnectionDisconnectFailReason::Loginpacketnocert => 53,
-            EnumsConnectionDisconnectFailReason::Missingclient => 54,
+            EnumsConnectionDisconnectFailReason::InvalidPlayer => 42,
+            EnumsConnectionDisconnectFailReason::LoggedInOtherLocation => 43,
+            EnumsConnectionDisconnectFailReason::ServerIdConflict => 44,
+            EnumsConnectionDisconnectFailReason::NotAllowed => 45,
+            EnumsConnectionDisconnectFailReason::NotAuthenticated => 46,
+            EnumsConnectionDisconnectFailReason::InvalidTenant => 47,
+            EnumsConnectionDisconnectFailReason::UnknownPacket => 48,
+            EnumsConnectionDisconnectFailReason::UnexpectedPacket => 49,
+            EnumsConnectionDisconnectFailReason::InvalidCommandRequestPacket => 50,
+            EnumsConnectionDisconnectFailReason::HostSuspended => 51,
+            EnumsConnectionDisconnectFailReason::LoginPacketNoRequest => 52,
+            EnumsConnectionDisconnectFailReason::LoginPacketNoCert => 53,
+            EnumsConnectionDisconnectFailReason::MissingClient => 54,
             EnumsConnectionDisconnectFailReason::Kicked => 55,
-            EnumsConnectionDisconnectFailReason::Kickedforexploit => 56,
-            EnumsConnectionDisconnectFailReason::Kickedforidle => 57,
-            EnumsConnectionDisconnectFailReason::Resourcepackproblem => 58,
-            EnumsConnectionDisconnectFailReason::Incompatiblepack => 59,
-            EnumsConnectionDisconnectFailReason::Outofstorage => 60,
-            EnumsConnectionDisconnectFailReason::Invalidlevel => 61,
-            EnumsConnectionDisconnectFailReason::Disconnectpacket => 62,
-            EnumsConnectionDisconnectFailReason::Blockmismatch => 63,
-            EnumsConnectionDisconnectFailReason::Invalidheights => 64,
-            EnumsConnectionDisconnectFailReason::Invalidwidths => 65,
-            EnumsConnectionDisconnectFailReason::Connectionlost => 66,
-            EnumsConnectionDisconnectFailReason::Zombieconnection => 67,
+            EnumsConnectionDisconnectFailReason::KickedForExploit => 56,
+            EnumsConnectionDisconnectFailReason::KickedForIdle => 57,
+            EnumsConnectionDisconnectFailReason::ResourcePackProblem => 58,
+            EnumsConnectionDisconnectFailReason::IncompatiblePack => 59,
+            EnumsConnectionDisconnectFailReason::OutOfStorage => 60,
+            EnumsConnectionDisconnectFailReason::InvalidLevel => 61,
+            EnumsConnectionDisconnectFailReason::DisconnectPacket => 62,
+            EnumsConnectionDisconnectFailReason::BlockMismatch => 63,
+            EnumsConnectionDisconnectFailReason::InvalidHeights => 64,
+            EnumsConnectionDisconnectFailReason::InvalidWidths => 65,
+            EnumsConnectionDisconnectFailReason::ConnectionLost => 66,
+            EnumsConnectionDisconnectFailReason::ZombieConnection => 67,
             EnumsConnectionDisconnectFailReason::Shutdown => 68,
-            EnumsConnectionDisconnectFailReason::Reasonnotset => 69,
-            EnumsConnectionDisconnectFailReason::Loadingstatetimeout => 70,
-            EnumsConnectionDisconnectFailReason::Resourcepackloadingfailed => 71,
-            EnumsConnectionDisconnectFailReason::Searchingforsessionloadingscreenfailed => 72,
-            EnumsConnectionDisconnectFailReason::Nethernetprotocolversion => 73,
-            EnumsConnectionDisconnectFailReason::Subsystemstatuserror => 74,
-            EnumsConnectionDisconnectFailReason::Emptyauthfromdiscovery => 75,
-            EnumsConnectionDisconnectFailReason::Emptyurlfromdiscovery => 76,
-            EnumsConnectionDisconnectFailReason::Expiredauthfromdiscovery => 77,
-            EnumsConnectionDisconnectFailReason::Unknownsignalservicesigninfailure => 78,
-            EnumsConnectionDisconnectFailReason::Xbljoinlobbyfailure => 79,
-            EnumsConnectionDisconnectFailReason::Unspecifiedclientinstancedisconnection => 80,
-            EnumsConnectionDisconnectFailReason::Nethernetsessionnotfound => 81,
-            EnumsConnectionDisconnectFailReason::Nethernetcreatepeerconnection => 82,
-            EnumsConnectionDisconnectFailReason::Nethernetice => 83,
-            EnumsConnectionDisconnectFailReason::Nethernetconnectrequest => 84,
-            EnumsConnectionDisconnectFailReason::Nethernetconnectresponse => 85,
-            EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeout => 86,
-            EnumsConnectionDisconnectFailReason::Nethernetinactivitytimeout => 87,
-            EnumsConnectionDisconnectFailReason::Staleconnectionbeingreplaced => 88,
-            EnumsConnectionDisconnectFailReason::Realmssessionnotfound => 89,
-            EnumsConnectionDisconnectFailReason::Badpacket => 90,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtocreateoffer => 91,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtocreateanswer => 92,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtosetlocaldescription => 93,
-            EnumsConnectionDisconnectFailReason::Nethernetfailedtosetremotedescription => 94,
-            EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeoutwaitingforresponse => {
+            EnumsConnectionDisconnectFailReason::ReasonNotSet => 69,
+            EnumsConnectionDisconnectFailReason::LoadingStateTimeout => 70,
+            EnumsConnectionDisconnectFailReason::ResourcePackLoadingFailed => 71,
+            EnumsConnectionDisconnectFailReason::SearchingForSessionLoadingScreenFailed => 72,
+            EnumsConnectionDisconnectFailReason::NetherNetProtocolVersion => 73,
+            EnumsConnectionDisconnectFailReason::SubsystemStatusError => 74,
+            EnumsConnectionDisconnectFailReason::EmptyAuthFromDiscovery => 75,
+            EnumsConnectionDisconnectFailReason::EmptyUrlFromDiscovery => 76,
+            EnumsConnectionDisconnectFailReason::ExpiredAuthFromDiscovery => 77,
+            EnumsConnectionDisconnectFailReason::UnknownSignalServiceSignInFailure => 78,
+            EnumsConnectionDisconnectFailReason::XblJoinLobbyFailure => 79,
+            EnumsConnectionDisconnectFailReason::UnspecifiedClientInstanceDisconnection => 80,
+            EnumsConnectionDisconnectFailReason::NetherNetSessionNotFound => 81,
+            EnumsConnectionDisconnectFailReason::NetherNetCreatePeerConnection => 82,
+            EnumsConnectionDisconnectFailReason::NetherNetIce => 83,
+            EnumsConnectionDisconnectFailReason::NetherNetConnectRequest => 84,
+            EnumsConnectionDisconnectFailReason::NetherNetConnectResponse => 85,
+            EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeout => 86,
+            EnumsConnectionDisconnectFailReason::NetherNetInactivityTimeout => 87,
+            EnumsConnectionDisconnectFailReason::StaleConnectionBeingReplaced => 88,
+            EnumsConnectionDisconnectFailReason::RealmsSessionNotFound => 89,
+            EnumsConnectionDisconnectFailReason::BadPacket => 90,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToCreateOffer => 91,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToCreateAnswer => 92,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToSetLocalDescription => 93,
+            EnumsConnectionDisconnectFailReason::NetherNetFailedToSetRemoteDescription => 94,
+            EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeoutWaitingForResponse => {
                 95
             }
-            EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeoutwaitingforaccept => 96,
-            EnumsConnectionDisconnectFailReason::Nethernetincomingconnectionignored => 97,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingparsingfailure => 98,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingunknownerror => 99,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingunicastdeliveryfailed => 100,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingbroadcastdeliveryfailed => 101,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalinggenericdeliveryfailed => 102,
-            EnumsConnectionDisconnectFailReason::Editormismatcheditorworld => 103,
-            EnumsConnectionDisconnectFailReason::Editormismatchvanillaworld => 104,
-            EnumsConnectionDisconnectFailReason::Worldtransfernotprimaryclient => 105,
-            EnumsConnectionDisconnectFailReason::InternalRequestservershutdown => 106,
-            EnumsConnectionDisconnectFailReason::Clientgamesetupcancelled => 107,
-            EnumsConnectionDisconnectFailReason::Clientgamesetupfailed => 108,
-            EnumsConnectionDisconnectFailReason::Novenue => 109,
-            EnumsConnectionDisconnectFailReason::Nethernetsignalingsigninfailed => 110,
-            EnumsConnectionDisconnectFailReason::Sessionaccessdenied => 111,
-            EnumsConnectionDisconnectFailReason::Servicesigninissue => 112,
-            EnumsConnectionDisconnectFailReason::Nethernetnosignalingchannel => 113,
-            EnumsConnectionDisconnectFailReason::Nethernetnotloggedin => 114,
-            EnumsConnectionDisconnectFailReason::Nethernetclientsignalingerror => 115,
-            EnumsConnectionDisconnectFailReason::Subclientlogindisabled => 116,
-            EnumsConnectionDisconnectFailReason::Deeplinktryingtoopendemoworldwhilesignedin => 117,
-            EnumsConnectionDisconnectFailReason::Asyncjointaskdenied => 118,
-            EnumsConnectionDisconnectFailReason::Realmstimelinerequired => 119,
-            EnumsConnectionDisconnectFailReason::Guestwithouthost => 120,
-            EnumsConnectionDisconnectFailReason::Failedtojoinexperience => 121,
-            EnumsConnectionDisconnectFailReason::Nethernetdatachannelclosed => 122,
-            EnumsConnectionDisconnectFailReason::Discoveryenvironmentmismatch => 123,
-            EnumsConnectionDisconnectFailReason::Hostwithoutkeys => 124,
-            EnumsConnectionDisconnectFailReason::Hostsignedout => 125,
-            EnumsConnectionDisconnectFailReason::Scriptwatchdogexception => 126,
-            EnumsConnectionDisconnectFailReason::Scriptmemorylimitexceeded => 127,
-            EnumsConnectionDisconnectFailReason::Storagelowduringgameplay => 128,
-            EnumsConnectionDisconnectFailReason::Storagefullduringgameplay => 129,
-            EnumsConnectionDisconnectFailReason::Levelstoragecorruption => 130,
-            EnumsConnectionDisconnectFailReason::Editionmismatchvanillatoedu => 131,
-            EnumsConnectionDisconnectFailReason::Editionmismatchedutovanilla => 132,
-            EnumsConnectionDisconnectFailReason::Editormismatcheditortovanilla => 133,
-            EnumsConnectionDisconnectFailReason::Editormismatchvanillatoeditor => 134,
-            EnumsConnectionDisconnectFailReason::Denylisted => 135,
-            EnumsConnectionDisconnectFailReason::Noncemissing => 136,
-            EnumsConnectionDisconnectFailReason::Noncenotfound => 137,
-            EnumsConnectionDisconnectFailReason::Nonceexpired => 138,
-            EnumsConnectionDisconnectFailReason::Noncenotvalid => 139,
-            EnumsConnectionDisconnectFailReason::Hostdisconnected => 140,
-            EnumsConnectionDisconnectFailReason::Editorjoinintentpolicyfailure => 141,
-            EnumsConnectionDisconnectFailReason::Nethernetidentitynotallowed => 142,
-            EnumsConnectionDisconnectFailReason::Invalidname => 143,
-            EnumsConnectionDisconnectFailReason::Expiredtoken => 144,
-            EnumsConnectionDisconnectFailReason::Hostacceptsnotypeofauth => 145,
-            EnumsConnectionDisconnectFailReason::Notauthenticatedfastfail => 146,
-            EnumsConnectionDisconnectFailReason::Editornotallowed => 147,
-            EnumsConnectionDisconnectFailReason::Missingstructuredata => 148,
-            EnumsConnectionDisconnectFailReason::Unsupportedtransport => 149,
+            EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeoutWaitingForAccept => 96,
+            EnumsConnectionDisconnectFailReason::NetherNetIncomingConnectionIgnored => 97,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingParsingFailure => 98,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingUnknownError => 99,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingUnicastDeliveryFailed => 100,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingBroadcastDeliveryFailed => 101,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingGenericDeliveryFailed => 102,
+            EnumsConnectionDisconnectFailReason::EditorMismatchEditorWorld => 103,
+            EnumsConnectionDisconnectFailReason::EditorMismatchVanillaWorld => 104,
+            EnumsConnectionDisconnectFailReason::WorldTransferNotPrimaryClient => 105,
+            EnumsConnectionDisconnectFailReason::InternalRequestServerShutdown => 106,
+            EnumsConnectionDisconnectFailReason::ClientGameSetupCancelled => 107,
+            EnumsConnectionDisconnectFailReason::ClientGameSetupFailed => 108,
+            EnumsConnectionDisconnectFailReason::NoVenue => 109,
+            EnumsConnectionDisconnectFailReason::NetherNetSignalingSigninFailed => 110,
+            EnumsConnectionDisconnectFailReason::SessionAccessDenied => 111,
+            EnumsConnectionDisconnectFailReason::ServiceSigninIssue => 112,
+            EnumsConnectionDisconnectFailReason::NetherNetNoSignalingChannel => 113,
+            EnumsConnectionDisconnectFailReason::NetherNetNotLoggedIn => 114,
+            EnumsConnectionDisconnectFailReason::NetherNetClientSignalingError => 115,
+            EnumsConnectionDisconnectFailReason::SubClientLoginDisabled => 116,
+            EnumsConnectionDisconnectFailReason::DeepLinkTryingToOpenDemoWorldWhileSignedIn => 117,
+            EnumsConnectionDisconnectFailReason::AsyncJoinTaskDenied => 118,
+            EnumsConnectionDisconnectFailReason::RealmsTimelineRequired => 119,
+            EnumsConnectionDisconnectFailReason::GuestWithoutHost => 120,
+            EnumsConnectionDisconnectFailReason::FailedToJoinExperience => 121,
+            EnumsConnectionDisconnectFailReason::NetherNetDataChannelClosed => 122,
+            EnumsConnectionDisconnectFailReason::DiscoveryEnvironmentMismatch => 123,
+            EnumsConnectionDisconnectFailReason::HostWithoutKeys => 124,
+            EnumsConnectionDisconnectFailReason::HostSignedOut => 125,
+            EnumsConnectionDisconnectFailReason::ScriptWatchdogException => 126,
+            EnumsConnectionDisconnectFailReason::ScriptMemoryLimitExceeded => 127,
+            EnumsConnectionDisconnectFailReason::StorageLowDuringGameplay => 128,
+            EnumsConnectionDisconnectFailReason::StorageFullDuringGameplay => 129,
+            EnumsConnectionDisconnectFailReason::LevelStorageCorruption => 130,
+            EnumsConnectionDisconnectFailReason::EditionMismatchVanillaToEdu => 131,
+            EnumsConnectionDisconnectFailReason::EditionMismatchEduToVanilla => 132,
+            EnumsConnectionDisconnectFailReason::EditorMismatchEditorToVanilla => 133,
+            EnumsConnectionDisconnectFailReason::EditorMismatchVanillaToEditor => 134,
+            EnumsConnectionDisconnectFailReason::DenyListed => 135,
+            EnumsConnectionDisconnectFailReason::NonceMissing => 136,
+            EnumsConnectionDisconnectFailReason::NonceNotFound => 137,
+            EnumsConnectionDisconnectFailReason::NonceExpired => 138,
+            EnumsConnectionDisconnectFailReason::NonceNotValid => 139,
+            EnumsConnectionDisconnectFailReason::HostDisconnected => 140,
+            EnumsConnectionDisconnectFailReason::EditorJoinIntentPolicyFailure => 141,
+            EnumsConnectionDisconnectFailReason::NetherNetIdentityNotAllowed => 142,
+            EnumsConnectionDisconnectFailReason::InvalidName => 143,
+            EnumsConnectionDisconnectFailReason::ExpiredToken => 144,
+            EnumsConnectionDisconnectFailReason::HostAcceptsNoTypeOfAuth => 145,
+            EnumsConnectionDisconnectFailReason::NotAuthenticatedFastFail => 146,
+            EnumsConnectionDisconnectFailReason::EditorNotAllowed => 147,
+            EnumsConnectionDisconnectFailReason::MissingStructureData => 148,
+            EnumsConnectionDisconnectFailReason::UnsupportedTransport => 149,
+            EnumsConnectionDisconnectFailReason::SubClientLoginNotBound => 150,
+            EnumsConnectionDisconnectFailReason::SessionRuntimeError => 151,
+            EnumsConnectionDisconnectFailReason::SessionInvalidResponse => 152,
+            EnumsConnectionDisconnectFailReason::SessionNetworkError => 153,
+            EnumsConnectionDisconnectFailReason::SessionServiceError => 154,
+            EnumsConnectionDisconnectFailReason::SessionServiceUnavailable => 155,
+            EnumsConnectionDisconnectFailReason::SessionThrottled => 156,
+            EnumsConnectionDisconnectFailReason::SessionRequestRejected => 157,
+            EnumsConnectionDisconnectFailReason::SessionUnknownError => 158,
+            EnumsConnectionDisconnectFailReason::BrokenData => 159,
             EnumsConnectionDisconnectFailReason::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -37275,163 +39571,173 @@ impl crate::bedrock::codec::BedrockCodec for EnumsConnectionDisconnectFailReason
         let val = raw.0 as i32;
         match val {
             0 => Ok(EnumsConnectionDisconnectFailReason::Unknown),
-            1 => Ok(EnumsConnectionDisconnectFailReason::Cantconnectnointernet),
-            2 => Ok(EnumsConnectionDisconnectFailReason::Nopermissions),
-            3 => Ok(EnumsConnectionDisconnectFailReason::Unrecoverableerror),
-            4 => Ok(EnumsConnectionDisconnectFailReason::Thirdpartyblocked),
-            5 => Ok(EnumsConnectionDisconnectFailReason::Thirdpartynointernet),
-            6 => Ok(EnumsConnectionDisconnectFailReason::Thirdpartybadip),
-            7 => Ok(EnumsConnectionDisconnectFailReason::Thirdpartynoserverorserverlocked),
-            8 => Ok(EnumsConnectionDisconnectFailReason::Versionmismatch),
-            9 => Ok(EnumsConnectionDisconnectFailReason::Skinissue),
-            10 => Ok(EnumsConnectionDisconnectFailReason::Invitesessionnotfound),
-            11 => Ok(EnumsConnectionDisconnectFailReason::Edulevelsettingsmissing),
-            12 => Ok(EnumsConnectionDisconnectFailReason::Localservernotfound),
-            13 => Ok(EnumsConnectionDisconnectFailReason::Legacydisconnect),
-            14 => Ok(EnumsConnectionDisconnectFailReason::InternalUserleavegameattempted),
-            15 => Ok(EnumsConnectionDisconnectFailReason::Platformlockedskinserror),
-            16 => Ok(EnumsConnectionDisconnectFailReason::Realmsworldunassigned),
-            17 => Ok(EnumsConnectionDisconnectFailReason::Realmsservercantconnect),
-            18 => Ok(EnumsConnectionDisconnectFailReason::Realmsserverhidden),
-            19 => Ok(EnumsConnectionDisconnectFailReason::Realmsserverdisabledbeta),
-            20 => Ok(EnumsConnectionDisconnectFailReason::Realmsserverdisabled),
-            21 => Ok(EnumsConnectionDisconnectFailReason::Crossplatformdisabled),
-            22 => Ok(EnumsConnectionDisconnectFailReason::TestonlyCantconnect),
-            23 => Ok(EnumsConnectionDisconnectFailReason::Sessionnotfound),
-            24 => Ok(EnumsConnectionDisconnectFailReason::Clientsettingsincompatiblewithserver),
-            25 => Ok(EnumsConnectionDisconnectFailReason::Serverfull),
-            26 => Ok(EnumsConnectionDisconnectFailReason::Invalidplatformskin),
-            27 => Ok(EnumsConnectionDisconnectFailReason::Editionversionmismatch),
-            28 => Ok(EnumsConnectionDisconnectFailReason::Editionmismatch),
-            29 => Ok(EnumsConnectionDisconnectFailReason::Levelnewerthanexeversion),
-            30 => Ok(EnumsConnectionDisconnectFailReason::InternalNofailoccurred),
-            31 => Ok(EnumsConnectionDisconnectFailReason::Bannedskin),
+            1 => Ok(EnumsConnectionDisconnectFailReason::CantConnectNoInternet),
+            2 => Ok(EnumsConnectionDisconnectFailReason::NoPermissions),
+            3 => Ok(EnumsConnectionDisconnectFailReason::UnrecoverableError),
+            4 => Ok(EnumsConnectionDisconnectFailReason::ThirdPartyBlocked),
+            5 => Ok(EnumsConnectionDisconnectFailReason::ThirdPartyNoInternet),
+            6 => Ok(EnumsConnectionDisconnectFailReason::ThirdPartyBadIp),
+            7 => Ok(EnumsConnectionDisconnectFailReason::ThirdPartyNoServerOrServerLocked),
+            8 => Ok(EnumsConnectionDisconnectFailReason::VersionMismatch),
+            9 => Ok(EnumsConnectionDisconnectFailReason::SkinIssue),
+            10 => Ok(EnumsConnectionDisconnectFailReason::InviteSessionNotFound),
+            11 => Ok(EnumsConnectionDisconnectFailReason::EduLevelSettingsMissing),
+            12 => Ok(EnumsConnectionDisconnectFailReason::LocalServerNotFound),
+            13 => Ok(EnumsConnectionDisconnectFailReason::LegacyDisconnect),
+            14 => Ok(EnumsConnectionDisconnectFailReason::InternalUserLeaveGameAttempted),
+            15 => Ok(EnumsConnectionDisconnectFailReason::PlatformLockedSkinsError),
+            16 => Ok(EnumsConnectionDisconnectFailReason::RealmsWorldUnassigned),
+            17 => Ok(EnumsConnectionDisconnectFailReason::RealmsServerCantConnect),
+            18 => Ok(EnumsConnectionDisconnectFailReason::RealmsServerHidden),
+            19 => Ok(EnumsConnectionDisconnectFailReason::RealmsServerDisabledBeta),
+            20 => Ok(EnumsConnectionDisconnectFailReason::RealmsServerDisabled),
+            21 => Ok(EnumsConnectionDisconnectFailReason::CrossPlatformDisabled),
+            22 => Ok(EnumsConnectionDisconnectFailReason::TestonlyCantConnect),
+            23 => Ok(EnumsConnectionDisconnectFailReason::SessionNotFound),
+            24 => Ok(EnumsConnectionDisconnectFailReason::ClientSettingsIncompatibleWithServer),
+            25 => Ok(EnumsConnectionDisconnectFailReason::ServerFull),
+            26 => Ok(EnumsConnectionDisconnectFailReason::InvalidPlatformSkin),
+            27 => Ok(EnumsConnectionDisconnectFailReason::EditionVersionMismatch),
+            28 => Ok(EnumsConnectionDisconnectFailReason::EditionMismatch),
+            29 => Ok(EnumsConnectionDisconnectFailReason::LevelNewerThanExeVersion),
+            30 => Ok(EnumsConnectionDisconnectFailReason::InternalNoFailOccurred),
+            31 => Ok(EnumsConnectionDisconnectFailReason::BannedSkin),
             32 => Ok(EnumsConnectionDisconnectFailReason::Timeout),
-            33 => Ok(EnumsConnectionDisconnectFailReason::Servernotfound),
-            34 => Ok(EnumsConnectionDisconnectFailReason::Outdatedserver),
-            35 => Ok(EnumsConnectionDisconnectFailReason::Outdatedclient),
-            36 => Ok(EnumsConnectionDisconnectFailReason::Nopremiumplatform),
-            37 => Ok(EnumsConnectionDisconnectFailReason::Multiplayerdisabled),
-            38 => Ok(EnumsConnectionDisconnectFailReason::Nowifi),
-            39 => Ok(EnumsConnectionDisconnectFailReason::Worldcorruption),
-            40 => Ok(EnumsConnectionDisconnectFailReason::Noreason),
+            33 => Ok(EnumsConnectionDisconnectFailReason::ServerNotFound),
+            34 => Ok(EnumsConnectionDisconnectFailReason::OutdatedServer),
+            35 => Ok(EnumsConnectionDisconnectFailReason::OutdatedClient),
+            36 => Ok(EnumsConnectionDisconnectFailReason::NoPremiumPlatform),
+            37 => Ok(EnumsConnectionDisconnectFailReason::MultiplayerDisabled),
+            38 => Ok(EnumsConnectionDisconnectFailReason::NoWiFi),
+            39 => Ok(EnumsConnectionDisconnectFailReason::WorldCorruption),
+            40 => Ok(EnumsConnectionDisconnectFailReason::NoReason),
             41 => Ok(EnumsConnectionDisconnectFailReason::Disconnected),
-            42 => Ok(EnumsConnectionDisconnectFailReason::Invalidplayer),
-            43 => Ok(EnumsConnectionDisconnectFailReason::Loggedinotherlocation),
-            44 => Ok(EnumsConnectionDisconnectFailReason::Serveridconflict),
-            45 => Ok(EnumsConnectionDisconnectFailReason::Notallowed),
-            46 => Ok(EnumsConnectionDisconnectFailReason::Notauthenticated),
-            47 => Ok(EnumsConnectionDisconnectFailReason::Invalidtenant),
-            48 => Ok(EnumsConnectionDisconnectFailReason::Unknownpacket),
-            49 => Ok(EnumsConnectionDisconnectFailReason::Unexpectedpacket),
-            50 => Ok(EnumsConnectionDisconnectFailReason::Invalidcommandrequestpacket),
-            51 => Ok(EnumsConnectionDisconnectFailReason::Hostsuspended),
-            52 => Ok(EnumsConnectionDisconnectFailReason::Loginpacketnorequest),
-            53 => Ok(EnumsConnectionDisconnectFailReason::Loginpacketnocert),
-            54 => Ok(EnumsConnectionDisconnectFailReason::Missingclient),
+            42 => Ok(EnumsConnectionDisconnectFailReason::InvalidPlayer),
+            43 => Ok(EnumsConnectionDisconnectFailReason::LoggedInOtherLocation),
+            44 => Ok(EnumsConnectionDisconnectFailReason::ServerIdConflict),
+            45 => Ok(EnumsConnectionDisconnectFailReason::NotAllowed),
+            46 => Ok(EnumsConnectionDisconnectFailReason::NotAuthenticated),
+            47 => Ok(EnumsConnectionDisconnectFailReason::InvalidTenant),
+            48 => Ok(EnumsConnectionDisconnectFailReason::UnknownPacket),
+            49 => Ok(EnumsConnectionDisconnectFailReason::UnexpectedPacket),
+            50 => Ok(EnumsConnectionDisconnectFailReason::InvalidCommandRequestPacket),
+            51 => Ok(EnumsConnectionDisconnectFailReason::HostSuspended),
+            52 => Ok(EnumsConnectionDisconnectFailReason::LoginPacketNoRequest),
+            53 => Ok(EnumsConnectionDisconnectFailReason::LoginPacketNoCert),
+            54 => Ok(EnumsConnectionDisconnectFailReason::MissingClient),
             55 => Ok(EnumsConnectionDisconnectFailReason::Kicked),
-            56 => Ok(EnumsConnectionDisconnectFailReason::Kickedforexploit),
-            57 => Ok(EnumsConnectionDisconnectFailReason::Kickedforidle),
-            58 => Ok(EnumsConnectionDisconnectFailReason::Resourcepackproblem),
-            59 => Ok(EnumsConnectionDisconnectFailReason::Incompatiblepack),
-            60 => Ok(EnumsConnectionDisconnectFailReason::Outofstorage),
-            61 => Ok(EnumsConnectionDisconnectFailReason::Invalidlevel),
-            62 => Ok(EnumsConnectionDisconnectFailReason::Disconnectpacket),
-            63 => Ok(EnumsConnectionDisconnectFailReason::Blockmismatch),
-            64 => Ok(EnumsConnectionDisconnectFailReason::Invalidheights),
-            65 => Ok(EnumsConnectionDisconnectFailReason::Invalidwidths),
-            66 => Ok(EnumsConnectionDisconnectFailReason::Connectionlost),
-            67 => Ok(EnumsConnectionDisconnectFailReason::Zombieconnection),
+            56 => Ok(EnumsConnectionDisconnectFailReason::KickedForExploit),
+            57 => Ok(EnumsConnectionDisconnectFailReason::KickedForIdle),
+            58 => Ok(EnumsConnectionDisconnectFailReason::ResourcePackProblem),
+            59 => Ok(EnumsConnectionDisconnectFailReason::IncompatiblePack),
+            60 => Ok(EnumsConnectionDisconnectFailReason::OutOfStorage),
+            61 => Ok(EnumsConnectionDisconnectFailReason::InvalidLevel),
+            62 => Ok(EnumsConnectionDisconnectFailReason::DisconnectPacket),
+            63 => Ok(EnumsConnectionDisconnectFailReason::BlockMismatch),
+            64 => Ok(EnumsConnectionDisconnectFailReason::InvalidHeights),
+            65 => Ok(EnumsConnectionDisconnectFailReason::InvalidWidths),
+            66 => Ok(EnumsConnectionDisconnectFailReason::ConnectionLost),
+            67 => Ok(EnumsConnectionDisconnectFailReason::ZombieConnection),
             68 => Ok(EnumsConnectionDisconnectFailReason::Shutdown),
-            69 => Ok(EnumsConnectionDisconnectFailReason::Reasonnotset),
-            70 => Ok(EnumsConnectionDisconnectFailReason::Loadingstatetimeout),
-            71 => Ok(EnumsConnectionDisconnectFailReason::Resourcepackloadingfailed),
-            72 => Ok(EnumsConnectionDisconnectFailReason::Searchingforsessionloadingscreenfailed),
-            73 => Ok(EnumsConnectionDisconnectFailReason::Nethernetprotocolversion),
-            74 => Ok(EnumsConnectionDisconnectFailReason::Subsystemstatuserror),
-            75 => Ok(EnumsConnectionDisconnectFailReason::Emptyauthfromdiscovery),
-            76 => Ok(EnumsConnectionDisconnectFailReason::Emptyurlfromdiscovery),
-            77 => Ok(EnumsConnectionDisconnectFailReason::Expiredauthfromdiscovery),
-            78 => Ok(EnumsConnectionDisconnectFailReason::Unknownsignalservicesigninfailure),
-            79 => Ok(EnumsConnectionDisconnectFailReason::Xbljoinlobbyfailure),
-            80 => Ok(EnumsConnectionDisconnectFailReason::Unspecifiedclientinstancedisconnection),
-            81 => Ok(EnumsConnectionDisconnectFailReason::Nethernetsessionnotfound),
-            82 => Ok(EnumsConnectionDisconnectFailReason::Nethernetcreatepeerconnection),
-            83 => Ok(EnumsConnectionDisconnectFailReason::Nethernetice),
-            84 => Ok(EnumsConnectionDisconnectFailReason::Nethernetconnectrequest),
-            85 => Ok(EnumsConnectionDisconnectFailReason::Nethernetconnectresponse),
-            86 => Ok(EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeout),
-            87 => Ok(EnumsConnectionDisconnectFailReason::Nethernetinactivitytimeout),
-            88 => Ok(EnumsConnectionDisconnectFailReason::Staleconnectionbeingreplaced),
-            89 => Ok(EnumsConnectionDisconnectFailReason::Realmssessionnotfound),
-            90 => Ok(EnumsConnectionDisconnectFailReason::Badpacket),
-            91 => Ok(EnumsConnectionDisconnectFailReason::Nethernetfailedtocreateoffer),
-            92 => Ok(EnumsConnectionDisconnectFailReason::Nethernetfailedtocreateanswer),
-            93 => Ok(EnumsConnectionDisconnectFailReason::Nethernetfailedtosetlocaldescription),
-            94 => Ok(EnumsConnectionDisconnectFailReason::Nethernetfailedtosetremotedescription),
+            69 => Ok(EnumsConnectionDisconnectFailReason::ReasonNotSet),
+            70 => Ok(EnumsConnectionDisconnectFailReason::LoadingStateTimeout),
+            71 => Ok(EnumsConnectionDisconnectFailReason::ResourcePackLoadingFailed),
+            72 => Ok(EnumsConnectionDisconnectFailReason::SearchingForSessionLoadingScreenFailed),
+            73 => Ok(EnumsConnectionDisconnectFailReason::NetherNetProtocolVersion),
+            74 => Ok(EnumsConnectionDisconnectFailReason::SubsystemStatusError),
+            75 => Ok(EnumsConnectionDisconnectFailReason::EmptyAuthFromDiscovery),
+            76 => Ok(EnumsConnectionDisconnectFailReason::EmptyUrlFromDiscovery),
+            77 => Ok(EnumsConnectionDisconnectFailReason::ExpiredAuthFromDiscovery),
+            78 => Ok(EnumsConnectionDisconnectFailReason::UnknownSignalServiceSignInFailure),
+            79 => Ok(EnumsConnectionDisconnectFailReason::XblJoinLobbyFailure),
+            80 => Ok(EnumsConnectionDisconnectFailReason::UnspecifiedClientInstanceDisconnection),
+            81 => Ok(EnumsConnectionDisconnectFailReason::NetherNetSessionNotFound),
+            82 => Ok(EnumsConnectionDisconnectFailReason::NetherNetCreatePeerConnection),
+            83 => Ok(EnumsConnectionDisconnectFailReason::NetherNetIce),
+            84 => Ok(EnumsConnectionDisconnectFailReason::NetherNetConnectRequest),
+            85 => Ok(EnumsConnectionDisconnectFailReason::NetherNetConnectResponse),
+            86 => Ok(EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeout),
+            87 => Ok(EnumsConnectionDisconnectFailReason::NetherNetInactivityTimeout),
+            88 => Ok(EnumsConnectionDisconnectFailReason::StaleConnectionBeingReplaced),
+            89 => Ok(EnumsConnectionDisconnectFailReason::RealmsSessionNotFound),
+            90 => Ok(EnumsConnectionDisconnectFailReason::BadPacket),
+            91 => Ok(EnumsConnectionDisconnectFailReason::NetherNetFailedToCreateOffer),
+            92 => Ok(EnumsConnectionDisconnectFailReason::NetherNetFailedToCreateAnswer),
+            93 => Ok(EnumsConnectionDisconnectFailReason::NetherNetFailedToSetLocalDescription),
+            94 => Ok(EnumsConnectionDisconnectFailReason::NetherNetFailedToSetRemoteDescription),
             95 => Ok(
-                EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeoutwaitingforresponse,
+                EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeoutWaitingForResponse,
             ),
             96 => Ok(
-                EnumsConnectionDisconnectFailReason::Nethernetnegotiationtimeoutwaitingforaccept,
+                EnumsConnectionDisconnectFailReason::NetherNetNegotiationTimeoutWaitingForAccept,
             ),
-            97 => Ok(EnumsConnectionDisconnectFailReason::Nethernetincomingconnectionignored),
-            98 => Ok(EnumsConnectionDisconnectFailReason::Nethernetsignalingparsingfailure),
-            99 => Ok(EnumsConnectionDisconnectFailReason::Nethernetsignalingunknownerror),
-            100 => Ok(EnumsConnectionDisconnectFailReason::Nethernetsignalingunicastdeliveryfailed),
+            97 => Ok(EnumsConnectionDisconnectFailReason::NetherNetIncomingConnectionIgnored),
+            98 => Ok(EnumsConnectionDisconnectFailReason::NetherNetSignalingParsingFailure),
+            99 => Ok(EnumsConnectionDisconnectFailReason::NetherNetSignalingUnknownError),
+            100 => Ok(EnumsConnectionDisconnectFailReason::NetherNetSignalingUnicastDeliveryFailed),
             101 => {
-                Ok(EnumsConnectionDisconnectFailReason::Nethernetsignalingbroadcastdeliveryfailed)
+                Ok(EnumsConnectionDisconnectFailReason::NetherNetSignalingBroadcastDeliveryFailed)
             }
-            102 => Ok(EnumsConnectionDisconnectFailReason::Nethernetsignalinggenericdeliveryfailed),
-            103 => Ok(EnumsConnectionDisconnectFailReason::Editormismatcheditorworld),
-            104 => Ok(EnumsConnectionDisconnectFailReason::Editormismatchvanillaworld),
-            105 => Ok(EnumsConnectionDisconnectFailReason::Worldtransfernotprimaryclient),
-            106 => Ok(EnumsConnectionDisconnectFailReason::InternalRequestservershutdown),
-            107 => Ok(EnumsConnectionDisconnectFailReason::Clientgamesetupcancelled),
-            108 => Ok(EnumsConnectionDisconnectFailReason::Clientgamesetupfailed),
-            109 => Ok(EnumsConnectionDisconnectFailReason::Novenue),
-            110 => Ok(EnumsConnectionDisconnectFailReason::Nethernetsignalingsigninfailed),
-            111 => Ok(EnumsConnectionDisconnectFailReason::Sessionaccessdenied),
-            112 => Ok(EnumsConnectionDisconnectFailReason::Servicesigninissue),
-            113 => Ok(EnumsConnectionDisconnectFailReason::Nethernetnosignalingchannel),
-            114 => Ok(EnumsConnectionDisconnectFailReason::Nethernetnotloggedin),
-            115 => Ok(EnumsConnectionDisconnectFailReason::Nethernetclientsignalingerror),
-            116 => Ok(EnumsConnectionDisconnectFailReason::Subclientlogindisabled),
+            102 => Ok(EnumsConnectionDisconnectFailReason::NetherNetSignalingGenericDeliveryFailed),
+            103 => Ok(EnumsConnectionDisconnectFailReason::EditorMismatchEditorWorld),
+            104 => Ok(EnumsConnectionDisconnectFailReason::EditorMismatchVanillaWorld),
+            105 => Ok(EnumsConnectionDisconnectFailReason::WorldTransferNotPrimaryClient),
+            106 => Ok(EnumsConnectionDisconnectFailReason::InternalRequestServerShutdown),
+            107 => Ok(EnumsConnectionDisconnectFailReason::ClientGameSetupCancelled),
+            108 => Ok(EnumsConnectionDisconnectFailReason::ClientGameSetupFailed),
+            109 => Ok(EnumsConnectionDisconnectFailReason::NoVenue),
+            110 => Ok(EnumsConnectionDisconnectFailReason::NetherNetSignalingSigninFailed),
+            111 => Ok(EnumsConnectionDisconnectFailReason::SessionAccessDenied),
+            112 => Ok(EnumsConnectionDisconnectFailReason::ServiceSigninIssue),
+            113 => Ok(EnumsConnectionDisconnectFailReason::NetherNetNoSignalingChannel),
+            114 => Ok(EnumsConnectionDisconnectFailReason::NetherNetNotLoggedIn),
+            115 => Ok(EnumsConnectionDisconnectFailReason::NetherNetClientSignalingError),
+            116 => Ok(EnumsConnectionDisconnectFailReason::SubClientLoginDisabled),
             117 => {
-                Ok(EnumsConnectionDisconnectFailReason::Deeplinktryingtoopendemoworldwhilesignedin)
+                Ok(EnumsConnectionDisconnectFailReason::DeepLinkTryingToOpenDemoWorldWhileSignedIn)
             }
-            118 => Ok(EnumsConnectionDisconnectFailReason::Asyncjointaskdenied),
-            119 => Ok(EnumsConnectionDisconnectFailReason::Realmstimelinerequired),
-            120 => Ok(EnumsConnectionDisconnectFailReason::Guestwithouthost),
-            121 => Ok(EnumsConnectionDisconnectFailReason::Failedtojoinexperience),
-            122 => Ok(EnumsConnectionDisconnectFailReason::Nethernetdatachannelclosed),
-            123 => Ok(EnumsConnectionDisconnectFailReason::Discoveryenvironmentmismatch),
-            124 => Ok(EnumsConnectionDisconnectFailReason::Hostwithoutkeys),
-            125 => Ok(EnumsConnectionDisconnectFailReason::Hostsignedout),
-            126 => Ok(EnumsConnectionDisconnectFailReason::Scriptwatchdogexception),
-            127 => Ok(EnumsConnectionDisconnectFailReason::Scriptmemorylimitexceeded),
-            128 => Ok(EnumsConnectionDisconnectFailReason::Storagelowduringgameplay),
-            129 => Ok(EnumsConnectionDisconnectFailReason::Storagefullduringgameplay),
-            130 => Ok(EnumsConnectionDisconnectFailReason::Levelstoragecorruption),
-            131 => Ok(EnumsConnectionDisconnectFailReason::Editionmismatchvanillatoedu),
-            132 => Ok(EnumsConnectionDisconnectFailReason::Editionmismatchedutovanilla),
-            133 => Ok(EnumsConnectionDisconnectFailReason::Editormismatcheditortovanilla),
-            134 => Ok(EnumsConnectionDisconnectFailReason::Editormismatchvanillatoeditor),
-            135 => Ok(EnumsConnectionDisconnectFailReason::Denylisted),
-            136 => Ok(EnumsConnectionDisconnectFailReason::Noncemissing),
-            137 => Ok(EnumsConnectionDisconnectFailReason::Noncenotfound),
-            138 => Ok(EnumsConnectionDisconnectFailReason::Nonceexpired),
-            139 => Ok(EnumsConnectionDisconnectFailReason::Noncenotvalid),
-            140 => Ok(EnumsConnectionDisconnectFailReason::Hostdisconnected),
-            141 => Ok(EnumsConnectionDisconnectFailReason::Editorjoinintentpolicyfailure),
-            142 => Ok(EnumsConnectionDisconnectFailReason::Nethernetidentitynotallowed),
-            143 => Ok(EnumsConnectionDisconnectFailReason::Invalidname),
-            144 => Ok(EnumsConnectionDisconnectFailReason::Expiredtoken),
-            145 => Ok(EnumsConnectionDisconnectFailReason::Hostacceptsnotypeofauth),
-            146 => Ok(EnumsConnectionDisconnectFailReason::Notauthenticatedfastfail),
-            147 => Ok(EnumsConnectionDisconnectFailReason::Editornotallowed),
-            148 => Ok(EnumsConnectionDisconnectFailReason::Missingstructuredata),
-            149 => Ok(EnumsConnectionDisconnectFailReason::Unsupportedtransport),
+            118 => Ok(EnumsConnectionDisconnectFailReason::AsyncJoinTaskDenied),
+            119 => Ok(EnumsConnectionDisconnectFailReason::RealmsTimelineRequired),
+            120 => Ok(EnumsConnectionDisconnectFailReason::GuestWithoutHost),
+            121 => Ok(EnumsConnectionDisconnectFailReason::FailedToJoinExperience),
+            122 => Ok(EnumsConnectionDisconnectFailReason::NetherNetDataChannelClosed),
+            123 => Ok(EnumsConnectionDisconnectFailReason::DiscoveryEnvironmentMismatch),
+            124 => Ok(EnumsConnectionDisconnectFailReason::HostWithoutKeys),
+            125 => Ok(EnumsConnectionDisconnectFailReason::HostSignedOut),
+            126 => Ok(EnumsConnectionDisconnectFailReason::ScriptWatchdogException),
+            127 => Ok(EnumsConnectionDisconnectFailReason::ScriptMemoryLimitExceeded),
+            128 => Ok(EnumsConnectionDisconnectFailReason::StorageLowDuringGameplay),
+            129 => Ok(EnumsConnectionDisconnectFailReason::StorageFullDuringGameplay),
+            130 => Ok(EnumsConnectionDisconnectFailReason::LevelStorageCorruption),
+            131 => Ok(EnumsConnectionDisconnectFailReason::EditionMismatchVanillaToEdu),
+            132 => Ok(EnumsConnectionDisconnectFailReason::EditionMismatchEduToVanilla),
+            133 => Ok(EnumsConnectionDisconnectFailReason::EditorMismatchEditorToVanilla),
+            134 => Ok(EnumsConnectionDisconnectFailReason::EditorMismatchVanillaToEditor),
+            135 => Ok(EnumsConnectionDisconnectFailReason::DenyListed),
+            136 => Ok(EnumsConnectionDisconnectFailReason::NonceMissing),
+            137 => Ok(EnumsConnectionDisconnectFailReason::NonceNotFound),
+            138 => Ok(EnumsConnectionDisconnectFailReason::NonceExpired),
+            139 => Ok(EnumsConnectionDisconnectFailReason::NonceNotValid),
+            140 => Ok(EnumsConnectionDisconnectFailReason::HostDisconnected),
+            141 => Ok(EnumsConnectionDisconnectFailReason::EditorJoinIntentPolicyFailure),
+            142 => Ok(EnumsConnectionDisconnectFailReason::NetherNetIdentityNotAllowed),
+            143 => Ok(EnumsConnectionDisconnectFailReason::InvalidName),
+            144 => Ok(EnumsConnectionDisconnectFailReason::ExpiredToken),
+            145 => Ok(EnumsConnectionDisconnectFailReason::HostAcceptsNoTypeOfAuth),
+            146 => Ok(EnumsConnectionDisconnectFailReason::NotAuthenticatedFastFail),
+            147 => Ok(EnumsConnectionDisconnectFailReason::EditorNotAllowed),
+            148 => Ok(EnumsConnectionDisconnectFailReason::MissingStructureData),
+            149 => Ok(EnumsConnectionDisconnectFailReason::UnsupportedTransport),
+            150 => Ok(EnumsConnectionDisconnectFailReason::SubClientLoginNotBound),
+            151 => Ok(EnumsConnectionDisconnectFailReason::SessionRuntimeError),
+            152 => Ok(EnumsConnectionDisconnectFailReason::SessionInvalidResponse),
+            153 => Ok(EnumsConnectionDisconnectFailReason::SessionNetworkError),
+            154 => Ok(EnumsConnectionDisconnectFailReason::SessionServiceError),
+            155 => Ok(EnumsConnectionDisconnectFailReason::SessionServiceUnavailable),
+            156 => Ok(EnumsConnectionDisconnectFailReason::SessionThrottled),
+            157 => Ok(EnumsConnectionDisconnectFailReason::SessionRequestRejected),
+            158 => Ok(EnumsConnectionDisconnectFailReason::SessionUnknownError),
+            159 => Ok(EnumsConnectionDisconnectFailReason::BrokenData),
             other => Ok(EnumsConnectionDisconnectFailReason::UnknownValue(other)),
         }
     }
@@ -37442,11 +39748,103 @@ impl Default for EnumsConnectionDisconnectFailReason {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsCursorItemDragState {
+    Start,
+    Stop,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsCursorItemDragState {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsCursorItemDragState::Start => 0,
+            EnumsCursorItemDragState::Stop => 1,
+            EnumsCursorItemDragState::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsCursorItemDragState {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsCursorItemDragState::Start => 0,
+            EnumsCursorItemDragState::Stop => 1,
+            EnumsCursorItemDragState::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsCursorItemDragState::Start),
+            1 => Ok(EnumsCursorItemDragState::Stop),
+            other => Ok(EnumsCursorItemDragState::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsCursorItemDragState {
+    fn default() -> Self {
+        Self::Start
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsEditorEditorPackType {
+    None,
+    Core,
+    Annotation,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsEditorEditorPackType {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsEditorEditorPackType::None => 0,
+            EnumsEditorEditorPackType::Core => 1,
+            EnumsEditorEditorPackType::Annotation => 2,
+            EnumsEditorEditorPackType::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsEditorEditorPackType {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsEditorEditorPackType::None => 0,
+            EnumsEditorEditorPackType::Core => 1,
+            EnumsEditorEditorPackType::Annotation => 2,
+            EnumsEditorEditorPackType::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsEditorEditorPackType::None),
+            1 => Ok(EnumsEditorEditorPackType::Core),
+            2 => Ok(EnumsEditorEditorPackType::Annotation),
+            other => Ok(EnumsEditorEditorPackType::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsEditorEditorPackType {
+    fn default() -> Self {
+        Self::None
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsGraphicsMode {
     Simple,
     Fancy,
     Advanced,
-    Raytraced,
+    RayTraced,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsGraphicsMode {
@@ -37455,7 +39853,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsGraphicsMode {
             EnumsGraphicsMode::Simple => 0,
             EnumsGraphicsMode::Fancy => 1,
             EnumsGraphicsMode::Advanced => 2,
-            EnumsGraphicsMode::Raytraced => 3,
+            EnumsGraphicsMode::RayTraced => 3,
             EnumsGraphicsMode::Unknown(v) => *v,
         };
         1usize
@@ -37468,7 +39866,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGraphicsMode {
             EnumsGraphicsMode::Simple => 0,
             EnumsGraphicsMode::Fancy => 1,
             EnumsGraphicsMode::Advanced => 2,
-            EnumsGraphicsMode::Raytraced => 3,
+            EnumsGraphicsMode::RayTraced => 3,
             EnumsGraphicsMode::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -37483,7 +39881,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGraphicsMode {
             0 => Ok(EnumsGraphicsMode::Simple),
             1 => Ok(EnumsGraphicsMode::Fancy),
             2 => Ok(EnumsGraphicsMode::Advanced),
-            3 => Ok(EnumsGraphicsMode::Raytraced),
+            3 => Ok(EnumsGraphicsMode::RayTraced),
             other => Ok(EnumsGraphicsMode::Unknown(other)),
         }
     }
@@ -37495,115 +39893,115 @@ impl Default for EnumsGraphicsMode {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsGraphicsOverrideParameterType {
-    Skyzenithcolor,
-    Skyhorizoncolor,
-    Horizonblendmin,
-    Horizonblendmax,
-    Horizonblendstart,
-    Horizonblendmiestart,
-    Rayleighstrength,
-    Sunmiestrength,
-    Moonmiestrength,
-    Sunglareshape,
+    SkyZenithColor,
+    SkyHorizonColor,
+    HorizonBlendMin,
+    HorizonBlendMax,
+    HorizonBlendStart,
+    HorizonBlendMieStart,
+    RayleighStrength,
+    SunMieStrength,
+    MoonMieStrength,
+    SunGlareShape,
     Chlorophyll,
     Cdom,
-    Suspendedsediment,
-    Wavesdepth,
-    Wavesfrequency,
-    Wavesfrequencyscaling,
-    Wavesspeed,
-    Wavesspeedscaling,
-    Wavesshape,
-    Wavesoctaves,
-    Wavesmix,
-    Wavespull,
-    Wavesdirectionincrement,
-    Midtonescontrast,
-    Highlightscontrast,
-    Shadowscontrast,
-    Highlightsgain,
-    Highlightsgamma,
-    Highlightsoffset,
-    Highlightssaturation,
-    Midtonesgain,
-    Midtonesgamma,
-    Midtonesoffset,
-    Midtonessaturation,
-    Shadowsgain,
-    Shadowsgamma,
-    Shadowsoffset,
-    Shadowssaturation,
-    Highlightsmin,
-    Shadowsmax,
+    SuspendedSediment,
+    WavesDepth,
+    WavesFrequency,
+    WavesFrequencyScaling,
+    WavesSpeed,
+    WavesSpeedScaling,
+    WavesShape,
+    WavesOctaves,
+    WavesMix,
+    WavesPull,
+    WavesDirectionIncrement,
+    MidtonesContrast,
+    HighlightsContrast,
+    ShadowsContrast,
+    HighlightsGain,
+    HighlightsGamma,
+    HighlightsOffset,
+    HighlightsSaturation,
+    MidtonesGain,
+    MidtonesGamma,
+    MidtonesOffset,
+    MidtonesSaturation,
+    ShadowsGain,
+    ShadowsGamma,
+    ShadowsOffset,
+    ShadowsSaturation,
+    HighlightsMin,
+    ShadowsMax,
     Temperature,
-    Suncolor,
-    Sunilluminance,
-    Mooncolor,
-    Moonilluminance,
-    Flashcolor,
-    Flashilluminance,
-    Ambientcolor,
-    Ambientilluminance,
-    Emissivedesaturation,
-    Skyintensity,
-    Orbitaloffsetdegrees,
+    SunColor,
+    SunIlluminance,
+    MoonColor,
+    MoonIlluminance,
+    FlashColor,
+    FlashIlluminance,
+    AmbientColor,
+    AmbientIlluminance,
+    EmissiveDesaturation,
+    SkyIntensity,
+    OrbitalOffsetDegrees,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsGraphicsOverrideParameterType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsGraphicsOverrideParameterType::Skyzenithcolor => 0,
-            EnumsGraphicsOverrideParameterType::Skyhorizoncolor => 1,
-            EnumsGraphicsOverrideParameterType::Horizonblendmin => 2,
-            EnumsGraphicsOverrideParameterType::Horizonblendmax => 3,
-            EnumsGraphicsOverrideParameterType::Horizonblendstart => 4,
-            EnumsGraphicsOverrideParameterType::Horizonblendmiestart => 5,
-            EnumsGraphicsOverrideParameterType::Rayleighstrength => 6,
-            EnumsGraphicsOverrideParameterType::Sunmiestrength => 7,
-            EnumsGraphicsOverrideParameterType::Moonmiestrength => 8,
-            EnumsGraphicsOverrideParameterType::Sunglareshape => 9,
+            EnumsGraphicsOverrideParameterType::SkyZenithColor => 0,
+            EnumsGraphicsOverrideParameterType::SkyHorizonColor => 1,
+            EnumsGraphicsOverrideParameterType::HorizonBlendMin => 2,
+            EnumsGraphicsOverrideParameterType::HorizonBlendMax => 3,
+            EnumsGraphicsOverrideParameterType::HorizonBlendStart => 4,
+            EnumsGraphicsOverrideParameterType::HorizonBlendMieStart => 5,
+            EnumsGraphicsOverrideParameterType::RayleighStrength => 6,
+            EnumsGraphicsOverrideParameterType::SunMieStrength => 7,
+            EnumsGraphicsOverrideParameterType::MoonMieStrength => 8,
+            EnumsGraphicsOverrideParameterType::SunGlareShape => 9,
             EnumsGraphicsOverrideParameterType::Chlorophyll => 10,
             EnumsGraphicsOverrideParameterType::Cdom => 11,
-            EnumsGraphicsOverrideParameterType::Suspendedsediment => 12,
-            EnumsGraphicsOverrideParameterType::Wavesdepth => 13,
-            EnumsGraphicsOverrideParameterType::Wavesfrequency => 14,
-            EnumsGraphicsOverrideParameterType::Wavesfrequencyscaling => 15,
-            EnumsGraphicsOverrideParameterType::Wavesspeed => 16,
-            EnumsGraphicsOverrideParameterType::Wavesspeedscaling => 17,
-            EnumsGraphicsOverrideParameterType::Wavesshape => 18,
-            EnumsGraphicsOverrideParameterType::Wavesoctaves => 19,
-            EnumsGraphicsOverrideParameterType::Wavesmix => 20,
-            EnumsGraphicsOverrideParameterType::Wavespull => 21,
-            EnumsGraphicsOverrideParameterType::Wavesdirectionincrement => 22,
-            EnumsGraphicsOverrideParameterType::Midtonescontrast => 23,
-            EnumsGraphicsOverrideParameterType::Highlightscontrast => 24,
-            EnumsGraphicsOverrideParameterType::Shadowscontrast => 25,
-            EnumsGraphicsOverrideParameterType::Highlightsgain => 26,
-            EnumsGraphicsOverrideParameterType::Highlightsgamma => 27,
-            EnumsGraphicsOverrideParameterType::Highlightsoffset => 28,
-            EnumsGraphicsOverrideParameterType::Highlightssaturation => 29,
-            EnumsGraphicsOverrideParameterType::Midtonesgain => 30,
-            EnumsGraphicsOverrideParameterType::Midtonesgamma => 31,
-            EnumsGraphicsOverrideParameterType::Midtonesoffset => 32,
-            EnumsGraphicsOverrideParameterType::Midtonessaturation => 33,
-            EnumsGraphicsOverrideParameterType::Shadowsgain => 34,
-            EnumsGraphicsOverrideParameterType::Shadowsgamma => 35,
-            EnumsGraphicsOverrideParameterType::Shadowsoffset => 36,
-            EnumsGraphicsOverrideParameterType::Shadowssaturation => 37,
-            EnumsGraphicsOverrideParameterType::Highlightsmin => 38,
-            EnumsGraphicsOverrideParameterType::Shadowsmax => 39,
+            EnumsGraphicsOverrideParameterType::SuspendedSediment => 12,
+            EnumsGraphicsOverrideParameterType::WavesDepth => 13,
+            EnumsGraphicsOverrideParameterType::WavesFrequency => 14,
+            EnumsGraphicsOverrideParameterType::WavesFrequencyScaling => 15,
+            EnumsGraphicsOverrideParameterType::WavesSpeed => 16,
+            EnumsGraphicsOverrideParameterType::WavesSpeedScaling => 17,
+            EnumsGraphicsOverrideParameterType::WavesShape => 18,
+            EnumsGraphicsOverrideParameterType::WavesOctaves => 19,
+            EnumsGraphicsOverrideParameterType::WavesMix => 20,
+            EnumsGraphicsOverrideParameterType::WavesPull => 21,
+            EnumsGraphicsOverrideParameterType::WavesDirectionIncrement => 22,
+            EnumsGraphicsOverrideParameterType::MidtonesContrast => 23,
+            EnumsGraphicsOverrideParameterType::HighlightsContrast => 24,
+            EnumsGraphicsOverrideParameterType::ShadowsContrast => 25,
+            EnumsGraphicsOverrideParameterType::HighlightsGain => 26,
+            EnumsGraphicsOverrideParameterType::HighlightsGamma => 27,
+            EnumsGraphicsOverrideParameterType::HighlightsOffset => 28,
+            EnumsGraphicsOverrideParameterType::HighlightsSaturation => 29,
+            EnumsGraphicsOverrideParameterType::MidtonesGain => 30,
+            EnumsGraphicsOverrideParameterType::MidtonesGamma => 31,
+            EnumsGraphicsOverrideParameterType::MidtonesOffset => 32,
+            EnumsGraphicsOverrideParameterType::MidtonesSaturation => 33,
+            EnumsGraphicsOverrideParameterType::ShadowsGain => 34,
+            EnumsGraphicsOverrideParameterType::ShadowsGamma => 35,
+            EnumsGraphicsOverrideParameterType::ShadowsOffset => 36,
+            EnumsGraphicsOverrideParameterType::ShadowsSaturation => 37,
+            EnumsGraphicsOverrideParameterType::HighlightsMin => 38,
+            EnumsGraphicsOverrideParameterType::ShadowsMax => 39,
             EnumsGraphicsOverrideParameterType::Temperature => 40,
-            EnumsGraphicsOverrideParameterType::Suncolor => 41,
-            EnumsGraphicsOverrideParameterType::Sunilluminance => 42,
-            EnumsGraphicsOverrideParameterType::Mooncolor => 43,
-            EnumsGraphicsOverrideParameterType::Moonilluminance => 44,
-            EnumsGraphicsOverrideParameterType::Flashcolor => 45,
-            EnumsGraphicsOverrideParameterType::Flashilluminance => 46,
-            EnumsGraphicsOverrideParameterType::Ambientcolor => 47,
-            EnumsGraphicsOverrideParameterType::Ambientilluminance => 48,
-            EnumsGraphicsOverrideParameterType::Emissivedesaturation => 49,
-            EnumsGraphicsOverrideParameterType::Skyintensity => 50,
-            EnumsGraphicsOverrideParameterType::Orbitaloffsetdegrees => 51,
+            EnumsGraphicsOverrideParameterType::SunColor => 41,
+            EnumsGraphicsOverrideParameterType::SunIlluminance => 42,
+            EnumsGraphicsOverrideParameterType::MoonColor => 43,
+            EnumsGraphicsOverrideParameterType::MoonIlluminance => 44,
+            EnumsGraphicsOverrideParameterType::FlashColor => 45,
+            EnumsGraphicsOverrideParameterType::FlashIlluminance => 46,
+            EnumsGraphicsOverrideParameterType::AmbientColor => 47,
+            EnumsGraphicsOverrideParameterType::AmbientIlluminance => 48,
+            EnumsGraphicsOverrideParameterType::EmissiveDesaturation => 49,
+            EnumsGraphicsOverrideParameterType::SkyIntensity => 50,
+            EnumsGraphicsOverrideParameterType::OrbitalOffsetDegrees => 51,
             EnumsGraphicsOverrideParameterType::Unknown(v) => *v,
         };
         1usize
@@ -37613,58 +40011,58 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGraphicsOverrideParameterType 
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsGraphicsOverrideParameterType::Skyzenithcolor => 0,
-            EnumsGraphicsOverrideParameterType::Skyhorizoncolor => 1,
-            EnumsGraphicsOverrideParameterType::Horizonblendmin => 2,
-            EnumsGraphicsOverrideParameterType::Horizonblendmax => 3,
-            EnumsGraphicsOverrideParameterType::Horizonblendstart => 4,
-            EnumsGraphicsOverrideParameterType::Horizonblendmiestart => 5,
-            EnumsGraphicsOverrideParameterType::Rayleighstrength => 6,
-            EnumsGraphicsOverrideParameterType::Sunmiestrength => 7,
-            EnumsGraphicsOverrideParameterType::Moonmiestrength => 8,
-            EnumsGraphicsOverrideParameterType::Sunglareshape => 9,
+            EnumsGraphicsOverrideParameterType::SkyZenithColor => 0,
+            EnumsGraphicsOverrideParameterType::SkyHorizonColor => 1,
+            EnumsGraphicsOverrideParameterType::HorizonBlendMin => 2,
+            EnumsGraphicsOverrideParameterType::HorizonBlendMax => 3,
+            EnumsGraphicsOverrideParameterType::HorizonBlendStart => 4,
+            EnumsGraphicsOverrideParameterType::HorizonBlendMieStart => 5,
+            EnumsGraphicsOverrideParameterType::RayleighStrength => 6,
+            EnumsGraphicsOverrideParameterType::SunMieStrength => 7,
+            EnumsGraphicsOverrideParameterType::MoonMieStrength => 8,
+            EnumsGraphicsOverrideParameterType::SunGlareShape => 9,
             EnumsGraphicsOverrideParameterType::Chlorophyll => 10,
             EnumsGraphicsOverrideParameterType::Cdom => 11,
-            EnumsGraphicsOverrideParameterType::Suspendedsediment => 12,
-            EnumsGraphicsOverrideParameterType::Wavesdepth => 13,
-            EnumsGraphicsOverrideParameterType::Wavesfrequency => 14,
-            EnumsGraphicsOverrideParameterType::Wavesfrequencyscaling => 15,
-            EnumsGraphicsOverrideParameterType::Wavesspeed => 16,
-            EnumsGraphicsOverrideParameterType::Wavesspeedscaling => 17,
-            EnumsGraphicsOverrideParameterType::Wavesshape => 18,
-            EnumsGraphicsOverrideParameterType::Wavesoctaves => 19,
-            EnumsGraphicsOverrideParameterType::Wavesmix => 20,
-            EnumsGraphicsOverrideParameterType::Wavespull => 21,
-            EnumsGraphicsOverrideParameterType::Wavesdirectionincrement => 22,
-            EnumsGraphicsOverrideParameterType::Midtonescontrast => 23,
-            EnumsGraphicsOverrideParameterType::Highlightscontrast => 24,
-            EnumsGraphicsOverrideParameterType::Shadowscontrast => 25,
-            EnumsGraphicsOverrideParameterType::Highlightsgain => 26,
-            EnumsGraphicsOverrideParameterType::Highlightsgamma => 27,
-            EnumsGraphicsOverrideParameterType::Highlightsoffset => 28,
-            EnumsGraphicsOverrideParameterType::Highlightssaturation => 29,
-            EnumsGraphicsOverrideParameterType::Midtonesgain => 30,
-            EnumsGraphicsOverrideParameterType::Midtonesgamma => 31,
-            EnumsGraphicsOverrideParameterType::Midtonesoffset => 32,
-            EnumsGraphicsOverrideParameterType::Midtonessaturation => 33,
-            EnumsGraphicsOverrideParameterType::Shadowsgain => 34,
-            EnumsGraphicsOverrideParameterType::Shadowsgamma => 35,
-            EnumsGraphicsOverrideParameterType::Shadowsoffset => 36,
-            EnumsGraphicsOverrideParameterType::Shadowssaturation => 37,
-            EnumsGraphicsOverrideParameterType::Highlightsmin => 38,
-            EnumsGraphicsOverrideParameterType::Shadowsmax => 39,
+            EnumsGraphicsOverrideParameterType::SuspendedSediment => 12,
+            EnumsGraphicsOverrideParameterType::WavesDepth => 13,
+            EnumsGraphicsOverrideParameterType::WavesFrequency => 14,
+            EnumsGraphicsOverrideParameterType::WavesFrequencyScaling => 15,
+            EnumsGraphicsOverrideParameterType::WavesSpeed => 16,
+            EnumsGraphicsOverrideParameterType::WavesSpeedScaling => 17,
+            EnumsGraphicsOverrideParameterType::WavesShape => 18,
+            EnumsGraphicsOverrideParameterType::WavesOctaves => 19,
+            EnumsGraphicsOverrideParameterType::WavesMix => 20,
+            EnumsGraphicsOverrideParameterType::WavesPull => 21,
+            EnumsGraphicsOverrideParameterType::WavesDirectionIncrement => 22,
+            EnumsGraphicsOverrideParameterType::MidtonesContrast => 23,
+            EnumsGraphicsOverrideParameterType::HighlightsContrast => 24,
+            EnumsGraphicsOverrideParameterType::ShadowsContrast => 25,
+            EnumsGraphicsOverrideParameterType::HighlightsGain => 26,
+            EnumsGraphicsOverrideParameterType::HighlightsGamma => 27,
+            EnumsGraphicsOverrideParameterType::HighlightsOffset => 28,
+            EnumsGraphicsOverrideParameterType::HighlightsSaturation => 29,
+            EnumsGraphicsOverrideParameterType::MidtonesGain => 30,
+            EnumsGraphicsOverrideParameterType::MidtonesGamma => 31,
+            EnumsGraphicsOverrideParameterType::MidtonesOffset => 32,
+            EnumsGraphicsOverrideParameterType::MidtonesSaturation => 33,
+            EnumsGraphicsOverrideParameterType::ShadowsGain => 34,
+            EnumsGraphicsOverrideParameterType::ShadowsGamma => 35,
+            EnumsGraphicsOverrideParameterType::ShadowsOffset => 36,
+            EnumsGraphicsOverrideParameterType::ShadowsSaturation => 37,
+            EnumsGraphicsOverrideParameterType::HighlightsMin => 38,
+            EnumsGraphicsOverrideParameterType::ShadowsMax => 39,
             EnumsGraphicsOverrideParameterType::Temperature => 40,
-            EnumsGraphicsOverrideParameterType::Suncolor => 41,
-            EnumsGraphicsOverrideParameterType::Sunilluminance => 42,
-            EnumsGraphicsOverrideParameterType::Mooncolor => 43,
-            EnumsGraphicsOverrideParameterType::Moonilluminance => 44,
-            EnumsGraphicsOverrideParameterType::Flashcolor => 45,
-            EnumsGraphicsOverrideParameterType::Flashilluminance => 46,
-            EnumsGraphicsOverrideParameterType::Ambientcolor => 47,
-            EnumsGraphicsOverrideParameterType::Ambientilluminance => 48,
-            EnumsGraphicsOverrideParameterType::Emissivedesaturation => 49,
-            EnumsGraphicsOverrideParameterType::Skyintensity => 50,
-            EnumsGraphicsOverrideParameterType::Orbitaloffsetdegrees => 51,
+            EnumsGraphicsOverrideParameterType::SunColor => 41,
+            EnumsGraphicsOverrideParameterType::SunIlluminance => 42,
+            EnumsGraphicsOverrideParameterType::MoonColor => 43,
+            EnumsGraphicsOverrideParameterType::MoonIlluminance => 44,
+            EnumsGraphicsOverrideParameterType::FlashColor => 45,
+            EnumsGraphicsOverrideParameterType::FlashIlluminance => 46,
+            EnumsGraphicsOverrideParameterType::AmbientColor => 47,
+            EnumsGraphicsOverrideParameterType::AmbientIlluminance => 48,
+            EnumsGraphicsOverrideParameterType::EmissiveDesaturation => 49,
+            EnumsGraphicsOverrideParameterType::SkyIntensity => 50,
+            EnumsGraphicsOverrideParameterType::OrbitalOffsetDegrees => 51,
             EnumsGraphicsOverrideParameterType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -37675,100 +40073,100 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGraphicsOverrideParameterType 
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsGraphicsOverrideParameterType::Skyzenithcolor),
-            1 => Ok(EnumsGraphicsOverrideParameterType::Skyhorizoncolor),
-            2 => Ok(EnumsGraphicsOverrideParameterType::Horizonblendmin),
-            3 => Ok(EnumsGraphicsOverrideParameterType::Horizonblendmax),
-            4 => Ok(EnumsGraphicsOverrideParameterType::Horizonblendstart),
-            5 => Ok(EnumsGraphicsOverrideParameterType::Horizonblendmiestart),
-            6 => Ok(EnumsGraphicsOverrideParameterType::Rayleighstrength),
-            7 => Ok(EnumsGraphicsOverrideParameterType::Sunmiestrength),
-            8 => Ok(EnumsGraphicsOverrideParameterType::Moonmiestrength),
-            9 => Ok(EnumsGraphicsOverrideParameterType::Sunglareshape),
+            0 => Ok(EnumsGraphicsOverrideParameterType::SkyZenithColor),
+            1 => Ok(EnumsGraphicsOverrideParameterType::SkyHorizonColor),
+            2 => Ok(EnumsGraphicsOverrideParameterType::HorizonBlendMin),
+            3 => Ok(EnumsGraphicsOverrideParameterType::HorizonBlendMax),
+            4 => Ok(EnumsGraphicsOverrideParameterType::HorizonBlendStart),
+            5 => Ok(EnumsGraphicsOverrideParameterType::HorizonBlendMieStart),
+            6 => Ok(EnumsGraphicsOverrideParameterType::RayleighStrength),
+            7 => Ok(EnumsGraphicsOverrideParameterType::SunMieStrength),
+            8 => Ok(EnumsGraphicsOverrideParameterType::MoonMieStrength),
+            9 => Ok(EnumsGraphicsOverrideParameterType::SunGlareShape),
             10 => Ok(EnumsGraphicsOverrideParameterType::Chlorophyll),
             11 => Ok(EnumsGraphicsOverrideParameterType::Cdom),
-            12 => Ok(EnumsGraphicsOverrideParameterType::Suspendedsediment),
-            13 => Ok(EnumsGraphicsOverrideParameterType::Wavesdepth),
-            14 => Ok(EnumsGraphicsOverrideParameterType::Wavesfrequency),
-            15 => Ok(EnumsGraphicsOverrideParameterType::Wavesfrequencyscaling),
-            16 => Ok(EnumsGraphicsOverrideParameterType::Wavesspeed),
-            17 => Ok(EnumsGraphicsOverrideParameterType::Wavesspeedscaling),
-            18 => Ok(EnumsGraphicsOverrideParameterType::Wavesshape),
-            19 => Ok(EnumsGraphicsOverrideParameterType::Wavesoctaves),
-            20 => Ok(EnumsGraphicsOverrideParameterType::Wavesmix),
-            21 => Ok(EnumsGraphicsOverrideParameterType::Wavespull),
-            22 => Ok(EnumsGraphicsOverrideParameterType::Wavesdirectionincrement),
-            23 => Ok(EnumsGraphicsOverrideParameterType::Midtonescontrast),
-            24 => Ok(EnumsGraphicsOverrideParameterType::Highlightscontrast),
-            25 => Ok(EnumsGraphicsOverrideParameterType::Shadowscontrast),
-            26 => Ok(EnumsGraphicsOverrideParameterType::Highlightsgain),
-            27 => Ok(EnumsGraphicsOverrideParameterType::Highlightsgamma),
-            28 => Ok(EnumsGraphicsOverrideParameterType::Highlightsoffset),
-            29 => Ok(EnumsGraphicsOverrideParameterType::Highlightssaturation),
-            30 => Ok(EnumsGraphicsOverrideParameterType::Midtonesgain),
-            31 => Ok(EnumsGraphicsOverrideParameterType::Midtonesgamma),
-            32 => Ok(EnumsGraphicsOverrideParameterType::Midtonesoffset),
-            33 => Ok(EnumsGraphicsOverrideParameterType::Midtonessaturation),
-            34 => Ok(EnumsGraphicsOverrideParameterType::Shadowsgain),
-            35 => Ok(EnumsGraphicsOverrideParameterType::Shadowsgamma),
-            36 => Ok(EnumsGraphicsOverrideParameterType::Shadowsoffset),
-            37 => Ok(EnumsGraphicsOverrideParameterType::Shadowssaturation),
-            38 => Ok(EnumsGraphicsOverrideParameterType::Highlightsmin),
-            39 => Ok(EnumsGraphicsOverrideParameterType::Shadowsmax),
+            12 => Ok(EnumsGraphicsOverrideParameterType::SuspendedSediment),
+            13 => Ok(EnumsGraphicsOverrideParameterType::WavesDepth),
+            14 => Ok(EnumsGraphicsOverrideParameterType::WavesFrequency),
+            15 => Ok(EnumsGraphicsOverrideParameterType::WavesFrequencyScaling),
+            16 => Ok(EnumsGraphicsOverrideParameterType::WavesSpeed),
+            17 => Ok(EnumsGraphicsOverrideParameterType::WavesSpeedScaling),
+            18 => Ok(EnumsGraphicsOverrideParameterType::WavesShape),
+            19 => Ok(EnumsGraphicsOverrideParameterType::WavesOctaves),
+            20 => Ok(EnumsGraphicsOverrideParameterType::WavesMix),
+            21 => Ok(EnumsGraphicsOverrideParameterType::WavesPull),
+            22 => Ok(EnumsGraphicsOverrideParameterType::WavesDirectionIncrement),
+            23 => Ok(EnumsGraphicsOverrideParameterType::MidtonesContrast),
+            24 => Ok(EnumsGraphicsOverrideParameterType::HighlightsContrast),
+            25 => Ok(EnumsGraphicsOverrideParameterType::ShadowsContrast),
+            26 => Ok(EnumsGraphicsOverrideParameterType::HighlightsGain),
+            27 => Ok(EnumsGraphicsOverrideParameterType::HighlightsGamma),
+            28 => Ok(EnumsGraphicsOverrideParameterType::HighlightsOffset),
+            29 => Ok(EnumsGraphicsOverrideParameterType::HighlightsSaturation),
+            30 => Ok(EnumsGraphicsOverrideParameterType::MidtonesGain),
+            31 => Ok(EnumsGraphicsOverrideParameterType::MidtonesGamma),
+            32 => Ok(EnumsGraphicsOverrideParameterType::MidtonesOffset),
+            33 => Ok(EnumsGraphicsOverrideParameterType::MidtonesSaturation),
+            34 => Ok(EnumsGraphicsOverrideParameterType::ShadowsGain),
+            35 => Ok(EnumsGraphicsOverrideParameterType::ShadowsGamma),
+            36 => Ok(EnumsGraphicsOverrideParameterType::ShadowsOffset),
+            37 => Ok(EnumsGraphicsOverrideParameterType::ShadowsSaturation),
+            38 => Ok(EnumsGraphicsOverrideParameterType::HighlightsMin),
+            39 => Ok(EnumsGraphicsOverrideParameterType::ShadowsMax),
             40 => Ok(EnumsGraphicsOverrideParameterType::Temperature),
-            41 => Ok(EnumsGraphicsOverrideParameterType::Suncolor),
-            42 => Ok(EnumsGraphicsOverrideParameterType::Sunilluminance),
-            43 => Ok(EnumsGraphicsOverrideParameterType::Mooncolor),
-            44 => Ok(EnumsGraphicsOverrideParameterType::Moonilluminance),
-            45 => Ok(EnumsGraphicsOverrideParameterType::Flashcolor),
-            46 => Ok(EnumsGraphicsOverrideParameterType::Flashilluminance),
-            47 => Ok(EnumsGraphicsOverrideParameterType::Ambientcolor),
-            48 => Ok(EnumsGraphicsOverrideParameterType::Ambientilluminance),
-            49 => Ok(EnumsGraphicsOverrideParameterType::Emissivedesaturation),
-            50 => Ok(EnumsGraphicsOverrideParameterType::Skyintensity),
-            51 => Ok(EnumsGraphicsOverrideParameterType::Orbitaloffsetdegrees),
+            41 => Ok(EnumsGraphicsOverrideParameterType::SunColor),
+            42 => Ok(EnumsGraphicsOverrideParameterType::SunIlluminance),
+            43 => Ok(EnumsGraphicsOverrideParameterType::MoonColor),
+            44 => Ok(EnumsGraphicsOverrideParameterType::MoonIlluminance),
+            45 => Ok(EnumsGraphicsOverrideParameterType::FlashColor),
+            46 => Ok(EnumsGraphicsOverrideParameterType::FlashIlluminance),
+            47 => Ok(EnumsGraphicsOverrideParameterType::AmbientColor),
+            48 => Ok(EnumsGraphicsOverrideParameterType::AmbientIlluminance),
+            49 => Ok(EnumsGraphicsOverrideParameterType::EmissiveDesaturation),
+            50 => Ok(EnumsGraphicsOverrideParameterType::SkyIntensity),
+            51 => Ok(EnumsGraphicsOverrideParameterType::OrbitalOffsetDegrees),
             other => Ok(EnumsGraphicsOverrideParameterType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsGraphicsOverrideParameterType {
     fn default() -> Self {
-        Self::Skyzenithcolor
+        Self::SkyZenithColor
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsHudElement {
-    Paperdoll,
+    PaperDoll,
     Armor,
-    Tooltips,
-    Touchcontrols,
+    ToolTips,
+    TouchControls,
     Crosshair,
-    Hotbar,
+    HotBar,
     Health,
-    Progressbar,
+    ProgressBar,
     Hunger,
-    Airbubbles,
-    Horsehealth,
-    Statuseffects,
-    Itemtext,
+    AirBubbles,
+    HorseHealth,
+    StatusEffects,
+    ItemText,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsHudElement {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsHudElement::Paperdoll => 0,
+            EnumsHudElement::PaperDoll => 0,
             EnumsHudElement::Armor => 1,
-            EnumsHudElement::Tooltips => 2,
-            EnumsHudElement::Touchcontrols => 3,
+            EnumsHudElement::ToolTips => 2,
+            EnumsHudElement::TouchControls => 3,
             EnumsHudElement::Crosshair => 4,
-            EnumsHudElement::Hotbar => 5,
+            EnumsHudElement::HotBar => 5,
             EnumsHudElement::Health => 6,
-            EnumsHudElement::Progressbar => 7,
+            EnumsHudElement::ProgressBar => 7,
             EnumsHudElement::Hunger => 8,
-            EnumsHudElement::Airbubbles => 9,
-            EnumsHudElement::Horsehealth => 10,
-            EnumsHudElement::Statuseffects => 11,
-            EnumsHudElement::Itemtext => 12,
+            EnumsHudElement::AirBubbles => 9,
+            EnumsHudElement::HorseHealth => 10,
+            EnumsHudElement::StatusEffects => 11,
+            EnumsHudElement::ItemText => 12,
             EnumsHudElement::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -37780,19 +40178,19 @@ impl crate::bedrock::codec::BedrockCodec for EnumsHudElement {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsHudElement::Paperdoll => 0,
+            EnumsHudElement::PaperDoll => 0,
             EnumsHudElement::Armor => 1,
-            EnumsHudElement::Tooltips => 2,
-            EnumsHudElement::Touchcontrols => 3,
+            EnumsHudElement::ToolTips => 2,
+            EnumsHudElement::TouchControls => 3,
             EnumsHudElement::Crosshair => 4,
-            EnumsHudElement::Hotbar => 5,
+            EnumsHudElement::HotBar => 5,
             EnumsHudElement::Health => 6,
-            EnumsHudElement::Progressbar => 7,
+            EnumsHudElement::ProgressBar => 7,
             EnumsHudElement::Hunger => 8,
-            EnumsHudElement::Airbubbles => 9,
-            EnumsHudElement::Horsehealth => 10,
-            EnumsHudElement::Statuseffects => 11,
-            EnumsHudElement::Itemtext => 12,
+            EnumsHudElement::AirBubbles => 9,
+            EnumsHudElement::HorseHealth => 10,
+            EnumsHudElement::StatusEffects => 11,
+            EnumsHudElement::ItemText => 12,
             EnumsHudElement::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -37807,26 +40205,26 @@ impl crate::bedrock::codec::BedrockCodec for EnumsHudElement {
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsHudElement::Paperdoll),
+            0 => Ok(EnumsHudElement::PaperDoll),
             1 => Ok(EnumsHudElement::Armor),
-            2 => Ok(EnumsHudElement::Tooltips),
-            3 => Ok(EnumsHudElement::Touchcontrols),
+            2 => Ok(EnumsHudElement::ToolTips),
+            3 => Ok(EnumsHudElement::TouchControls),
             4 => Ok(EnumsHudElement::Crosshair),
-            5 => Ok(EnumsHudElement::Hotbar),
+            5 => Ok(EnumsHudElement::HotBar),
             6 => Ok(EnumsHudElement::Health),
-            7 => Ok(EnumsHudElement::Progressbar),
+            7 => Ok(EnumsHudElement::ProgressBar),
             8 => Ok(EnumsHudElement::Hunger),
-            9 => Ok(EnumsHudElement::Airbubbles),
-            10 => Ok(EnumsHudElement::Horsehealth),
-            11 => Ok(EnumsHudElement::Statuseffects),
-            12 => Ok(EnumsHudElement::Itemtext),
+            9 => Ok(EnumsHudElement::AirBubbles),
+            10 => Ok(EnumsHudElement::HorseHealth),
+            11 => Ok(EnumsHudElement::StatusEffects),
+            12 => Ok(EnumsHudElement::ItemText),
             other => Ok(EnumsHudElement::Unknown(other)),
         }
     }
 }
 impl Default for EnumsHudElement {
     fn default() -> Self {
-        Self::Paperdoll
+        Self::PaperDoll
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37883,8 +40281,9 @@ pub enum EnumsInputMode {
     Undefined,
     Mouse,
     Touch,
-    Gamepad,
-    Motioncontroller,
+    GamePad,
+    MotionController,
+    GamePadAndMouse,
     Count,
     Unknown(u32),
 }
@@ -37894,9 +40293,10 @@ impl crate::bedrock::codec::BedrockSized for EnumsInputMode {
             EnumsInputMode::Undefined => 0,
             EnumsInputMode::Mouse => 1,
             EnumsInputMode::Touch => 2,
-            EnumsInputMode::Gamepad => 3,
-            EnumsInputMode::Motioncontroller => 4,
-            EnumsInputMode::Count => 5,
+            EnumsInputMode::GamePad => 3,
+            EnumsInputMode::MotionController => 4,
+            EnumsInputMode::GamePadAndMouse => 5,
+            EnumsInputMode::Count => 6,
             EnumsInputMode::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -37911,9 +40311,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInputMode {
             EnumsInputMode::Undefined => 0,
             EnumsInputMode::Mouse => 1,
             EnumsInputMode::Touch => 2,
-            EnumsInputMode::Gamepad => 3,
-            EnumsInputMode::Motioncontroller => 4,
-            EnumsInputMode::Count => 5,
+            EnumsInputMode::GamePad => 3,
+            EnumsInputMode::MotionController => 4,
+            EnumsInputMode::GamePadAndMouse => 5,
+            EnumsInputMode::Count => 6,
             EnumsInputMode::Unknown(v) => *v,
         };
         crate::bedrock::codec::VarUInt(val as u32).encode(buf)
@@ -37931,9 +40332,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInputMode {
             0 => Ok(EnumsInputMode::Undefined),
             1 => Ok(EnumsInputMode::Mouse),
             2 => Ok(EnumsInputMode::Touch),
-            3 => Ok(EnumsInputMode::Gamepad),
-            4 => Ok(EnumsInputMode::Motioncontroller),
-            5 => Ok(EnumsInputMode::Count),
+            3 => Ok(EnumsInputMode::GamePad),
+            4 => Ok(EnumsInputMode::MotionController),
+            5 => Ok(EnumsInputMode::GamePadAndMouse),
+            6 => Ok(EnumsInputMode::Count),
             other => Ok(EnumsInputMode::Unknown(other)),
         }
     }
@@ -37946,20 +40348,20 @@ impl Default for EnumsInputMode {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsInteractPacketPayloadAction {
     Invalid,
-    Stopriding,
-    Interactupdate,
-    Npcopen,
-    Openinventory,
+    StopRiding,
+    InteractUpdate,
+    NpcOpen,
+    OpenInventory,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsInteractPacketPayloadAction {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsInteractPacketPayloadAction::Invalid => 0,
-            EnumsInteractPacketPayloadAction::Stopriding => 3,
-            EnumsInteractPacketPayloadAction::Interactupdate => 4,
-            EnumsInteractPacketPayloadAction::Npcopen => 5,
-            EnumsInteractPacketPayloadAction::Openinventory => 6,
+            EnumsInteractPacketPayloadAction::StopRiding => 3,
+            EnumsInteractPacketPayloadAction::InteractUpdate => 4,
+            EnumsInteractPacketPayloadAction::NpcOpen => 5,
+            EnumsInteractPacketPayloadAction::OpenInventory => 6,
             EnumsInteractPacketPayloadAction::Unknown(v) => *v,
         };
         1usize
@@ -37970,10 +40372,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInteractPacketPayloadAction {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsInteractPacketPayloadAction::Invalid => 0,
-            EnumsInteractPacketPayloadAction::Stopriding => 3,
-            EnumsInteractPacketPayloadAction::Interactupdate => 4,
-            EnumsInteractPacketPayloadAction::Npcopen => 5,
-            EnumsInteractPacketPayloadAction::Openinventory => 6,
+            EnumsInteractPacketPayloadAction::StopRiding => 3,
+            EnumsInteractPacketPayloadAction::InteractUpdate => 4,
+            EnumsInteractPacketPayloadAction::NpcOpen => 5,
+            EnumsInteractPacketPayloadAction::OpenInventory => 6,
             EnumsInteractPacketPayloadAction::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -37986,10 +40388,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsInteractPacketPayloadAction {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsInteractPacketPayloadAction::Invalid),
-            3 => Ok(EnumsInteractPacketPayloadAction::Stopriding),
-            4 => Ok(EnumsInteractPacketPayloadAction::Interactupdate),
-            5 => Ok(EnumsInteractPacketPayloadAction::Npcopen),
-            6 => Ok(EnumsInteractPacketPayloadAction::Openinventory),
+            3 => Ok(EnumsInteractPacketPayloadAction::StopRiding),
+            4 => Ok(EnumsInteractPacketPayloadAction::InteractUpdate),
+            5 => Ok(EnumsInteractPacketPayloadAction::NpcOpen),
+            6 => Ok(EnumsInteractPacketPayloadAction::OpenInventory),
             other => Ok(EnumsInteractPacketPayloadAction::Unknown(other)),
         }
     }
@@ -38001,16 +40403,16 @@ impl Default for EnumsInteractPacketPayloadAction {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsLabTablePacketPayloadType {
-    Startcombine,
-    Startreaction,
+    StartCombine,
+    StartReaction,
     Reset,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsLabTablePacketPayloadType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsLabTablePacketPayloadType::Startcombine => 0,
-            EnumsLabTablePacketPayloadType::Startreaction => 1,
+            EnumsLabTablePacketPayloadType::StartCombine => 0,
+            EnumsLabTablePacketPayloadType::StartReaction => 1,
             EnumsLabTablePacketPayloadType::Reset => 2,
             EnumsLabTablePacketPayloadType::Unknown(v) => *v,
         };
@@ -38021,8 +40423,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLabTablePacketPayloadType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsLabTablePacketPayloadType::Startcombine => 0,
-            EnumsLabTablePacketPayloadType::Startreaction => 1,
+            EnumsLabTablePacketPayloadType::StartCombine => 0,
+            EnumsLabTablePacketPayloadType::StartReaction => 1,
             EnumsLabTablePacketPayloadType::Reset => 2,
             EnumsLabTablePacketPayloadType::Unknown(v) => *v,
         };
@@ -38035,8 +40437,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLabTablePacketPayloadType {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsLabTablePacketPayloadType::Startcombine),
-            1 => Ok(EnumsLabTablePacketPayloadType::Startreaction),
+            0 => Ok(EnumsLabTablePacketPayloadType::StartCombine),
+            1 => Ok(EnumsLabTablePacketPayloadType::StartReaction),
             2 => Ok(EnumsLabTablePacketPayloadType::Reset),
             other => Ok(EnumsLabTablePacketPayloadType::Unknown(other)),
         }
@@ -38044,42 +40446,42 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLabTablePacketPayloadType {
 }
 impl Default for EnumsLabTablePacketPayloadType {
     fn default() -> Self {
-        Self::Startcombine
+        Self::StartCombine
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsLabTableReactionType {
     None,
-    Icebomb,
+    IceBomb,
     Bleach,
-    Elephanttoothpaste,
+    ElephantToothpaste,
     Fertilizer,
-    Heatblock,
-    Magnesiumsalts,
-    Miscfire,
-    Miscexplosion,
-    Misclava,
-    Miscmystical,
-    Miscsmoke,
-    Misclargesmoke,
+    HeatBlock,
+    MagnesiumSalts,
+    MiscFire,
+    MiscExplosion,
+    MiscLava,
+    MiscMystical,
+    MiscSmoke,
+    MiscLargeSmoke,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsLabTableReactionType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsLabTableReactionType::None => 0,
-            EnumsLabTableReactionType::Icebomb => 1,
+            EnumsLabTableReactionType::IceBomb => 1,
             EnumsLabTableReactionType::Bleach => 2,
-            EnumsLabTableReactionType::Elephanttoothpaste => 3,
+            EnumsLabTableReactionType::ElephantToothpaste => 3,
             EnumsLabTableReactionType::Fertilizer => 4,
-            EnumsLabTableReactionType::Heatblock => 5,
-            EnumsLabTableReactionType::Magnesiumsalts => 6,
-            EnumsLabTableReactionType::Miscfire => 7,
-            EnumsLabTableReactionType::Miscexplosion => 8,
-            EnumsLabTableReactionType::Misclava => 9,
-            EnumsLabTableReactionType::Miscmystical => 10,
-            EnumsLabTableReactionType::Miscsmoke => 11,
-            EnumsLabTableReactionType::Misclargesmoke => 12,
+            EnumsLabTableReactionType::HeatBlock => 5,
+            EnumsLabTableReactionType::MagnesiumSalts => 6,
+            EnumsLabTableReactionType::MiscFire => 7,
+            EnumsLabTableReactionType::MiscExplosion => 8,
+            EnumsLabTableReactionType::MiscLava => 9,
+            EnumsLabTableReactionType::MiscMystical => 10,
+            EnumsLabTableReactionType::MiscSmoke => 11,
+            EnumsLabTableReactionType::MiscLargeSmoke => 12,
             EnumsLabTableReactionType::Unknown(v) => *v,
         };
         1usize
@@ -38090,18 +40492,18 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLabTableReactionType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsLabTableReactionType::None => 0,
-            EnumsLabTableReactionType::Icebomb => 1,
+            EnumsLabTableReactionType::IceBomb => 1,
             EnumsLabTableReactionType::Bleach => 2,
-            EnumsLabTableReactionType::Elephanttoothpaste => 3,
+            EnumsLabTableReactionType::ElephantToothpaste => 3,
             EnumsLabTableReactionType::Fertilizer => 4,
-            EnumsLabTableReactionType::Heatblock => 5,
-            EnumsLabTableReactionType::Magnesiumsalts => 6,
-            EnumsLabTableReactionType::Miscfire => 7,
-            EnumsLabTableReactionType::Miscexplosion => 8,
-            EnumsLabTableReactionType::Misclava => 9,
-            EnumsLabTableReactionType::Miscmystical => 10,
-            EnumsLabTableReactionType::Miscsmoke => 11,
-            EnumsLabTableReactionType::Misclargesmoke => 12,
+            EnumsLabTableReactionType::HeatBlock => 5,
+            EnumsLabTableReactionType::MagnesiumSalts => 6,
+            EnumsLabTableReactionType::MiscFire => 7,
+            EnumsLabTableReactionType::MiscExplosion => 8,
+            EnumsLabTableReactionType::MiscLava => 9,
+            EnumsLabTableReactionType::MiscMystical => 10,
+            EnumsLabTableReactionType::MiscSmoke => 11,
+            EnumsLabTableReactionType::MiscLargeSmoke => 12,
             EnumsLabTableReactionType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -38114,18 +40516,18 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLabTableReactionType {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsLabTableReactionType::None),
-            1 => Ok(EnumsLabTableReactionType::Icebomb),
+            1 => Ok(EnumsLabTableReactionType::IceBomb),
             2 => Ok(EnumsLabTableReactionType::Bleach),
-            3 => Ok(EnumsLabTableReactionType::Elephanttoothpaste),
+            3 => Ok(EnumsLabTableReactionType::ElephantToothpaste),
             4 => Ok(EnumsLabTableReactionType::Fertilizer),
-            5 => Ok(EnumsLabTableReactionType::Heatblock),
-            6 => Ok(EnumsLabTableReactionType::Magnesiumsalts),
-            7 => Ok(EnumsLabTableReactionType::Miscfire),
-            8 => Ok(EnumsLabTableReactionType::Miscexplosion),
-            9 => Ok(EnumsLabTableReactionType::Misclava),
-            10 => Ok(EnumsLabTableReactionType::Miscmystical),
-            11 => Ok(EnumsLabTableReactionType::Miscsmoke),
-            12 => Ok(EnumsLabTableReactionType::Misclargesmoke),
+            5 => Ok(EnumsLabTableReactionType::HeatBlock),
+            6 => Ok(EnumsLabTableReactionType::MagnesiumSalts),
+            7 => Ok(EnumsLabTableReactionType::MiscFire),
+            8 => Ok(EnumsLabTableReactionType::MiscExplosion),
+            9 => Ok(EnumsLabTableReactionType::MiscLava),
+            10 => Ok(EnumsLabTableReactionType::MiscMystical),
+            11 => Ok(EnumsLabTableReactionType::MiscSmoke),
+            12 => Ok(EnumsLabTableReactionType::MiscLargeSmoke),
             other => Ok(EnumsLabTableReactionType::Unknown(other)),
         }
     }
@@ -38139,36 +40541,36 @@ impl Default for EnumsLabTableReactionType {
 pub enum EnumsLegacyTelemetryEventPacketPayloadType {
     Achievement,
     Interaction,
-    Portalcreated,
-    Portalused,
-    Mobkilled,
-    Cauldronused,
-    Playerdied,
-    Bosskilled,
-    AgentcommandObsolete,
-    Agentcreated,
-    PatternremovedObsolete,
-    Slashcommand,
-    FishbucketedObsolete,
-    Mobborn,
-    PetdiedObsolete,
-    Poicauldronused,
-    Composterused,
-    Bellused,
-    Actordefinition,
-    Raidupdate,
-    PlayermovementanomalyObsolete,
-    PlayermovementcorrectedObsolete,
-    Honeyharvested,
-    Targetblockhit,
-    Piglinbarter,
-    Playerwaxedorunwaxedcopper,
-    Codebuilderruntimeaction,
-    Codebuilderscoreboard,
-    Striderriddeninlavainoverworld,
-    Sneakclosetosculksensor,
-    Carefulrestoration,
-    Itemused,
+    PortalCreated,
+    PortalUsed,
+    MobKilled,
+    CauldronUsed,
+    PlayerDied,
+    BossKilled,
+    AgentCommandObsolete,
+    AgentCreated,
+    PatternRemovedObsolete,
+    SlashCommand,
+    FishBucketedObsolete,
+    MobBorn,
+    PetDiedObsolete,
+    PoiCauldronUsed,
+    ComposterUsed,
+    BellUsed,
+    ActorDefinition,
+    RaidUpdate,
+    PlayerMovementAnomalyObsolete,
+    PlayerMovementCorrectedObsolete,
+    HoneyHarvested,
+    TargetBlockHit,
+    PiglinBarter,
+    PlayerWaxedOrUnwaxedCopper,
+    CodeBuilderRuntimeAction,
+    CodeBuilderScoreboard,
+    StriderRiddenInLavaInOverworld,
+    SneakCloseToSculkSensor,
+    CarefulRestoration,
+    ItemUsed,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsLegacyTelemetryEventPacketPayloadType {
@@ -38176,36 +40578,36 @@ impl crate::bedrock::codec::BedrockSized for EnumsLegacyTelemetryEventPacketPayl
         let _val: i32 = match self {
             EnumsLegacyTelemetryEventPacketPayloadType::Achievement => 0,
             EnumsLegacyTelemetryEventPacketPayloadType::Interaction => 1,
-            EnumsLegacyTelemetryEventPacketPayloadType::Portalcreated => 2,
-            EnumsLegacyTelemetryEventPacketPayloadType::Portalused => 3,
-            EnumsLegacyTelemetryEventPacketPayloadType::Mobkilled => 4,
-            EnumsLegacyTelemetryEventPacketPayloadType::Cauldronused => 5,
-            EnumsLegacyTelemetryEventPacketPayloadType::Playerdied => 6,
-            EnumsLegacyTelemetryEventPacketPayloadType::Bosskilled => 7,
-            EnumsLegacyTelemetryEventPacketPayloadType::AgentcommandObsolete => 8,
-            EnumsLegacyTelemetryEventPacketPayloadType::Agentcreated => 9,
-            EnumsLegacyTelemetryEventPacketPayloadType::PatternremovedObsolete => 10,
-            EnumsLegacyTelemetryEventPacketPayloadType::Slashcommand => 11,
-            EnumsLegacyTelemetryEventPacketPayloadType::FishbucketedObsolete => 12,
-            EnumsLegacyTelemetryEventPacketPayloadType::Mobborn => 13,
-            EnumsLegacyTelemetryEventPacketPayloadType::PetdiedObsolete => 14,
-            EnumsLegacyTelemetryEventPacketPayloadType::Poicauldronused => 15,
-            EnumsLegacyTelemetryEventPacketPayloadType::Composterused => 16,
-            EnumsLegacyTelemetryEventPacketPayloadType::Bellused => 17,
-            EnumsLegacyTelemetryEventPacketPayloadType::Actordefinition => 18,
-            EnumsLegacyTelemetryEventPacketPayloadType::Raidupdate => 19,
-            EnumsLegacyTelemetryEventPacketPayloadType::PlayermovementanomalyObsolete => 20,
-            EnumsLegacyTelemetryEventPacketPayloadType::PlayermovementcorrectedObsolete => 21,
-            EnumsLegacyTelemetryEventPacketPayloadType::Honeyharvested => 22,
-            EnumsLegacyTelemetryEventPacketPayloadType::Targetblockhit => 23,
-            EnumsLegacyTelemetryEventPacketPayloadType::Piglinbarter => 24,
-            EnumsLegacyTelemetryEventPacketPayloadType::Playerwaxedorunwaxedcopper => 25,
-            EnumsLegacyTelemetryEventPacketPayloadType::Codebuilderruntimeaction => 26,
-            EnumsLegacyTelemetryEventPacketPayloadType::Codebuilderscoreboard => 27,
-            EnumsLegacyTelemetryEventPacketPayloadType::Striderriddeninlavainoverworld => 28,
-            EnumsLegacyTelemetryEventPacketPayloadType::Sneakclosetosculksensor => 29,
-            EnumsLegacyTelemetryEventPacketPayloadType::Carefulrestoration => 30,
-            EnumsLegacyTelemetryEventPacketPayloadType::Itemused => 31,
+            EnumsLegacyTelemetryEventPacketPayloadType::PortalCreated => 2,
+            EnumsLegacyTelemetryEventPacketPayloadType::PortalUsed => 3,
+            EnumsLegacyTelemetryEventPacketPayloadType::MobKilled => 4,
+            EnumsLegacyTelemetryEventPacketPayloadType::CauldronUsed => 5,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerDied => 6,
+            EnumsLegacyTelemetryEventPacketPayloadType::BossKilled => 7,
+            EnumsLegacyTelemetryEventPacketPayloadType::AgentCommandObsolete => 8,
+            EnumsLegacyTelemetryEventPacketPayloadType::AgentCreated => 9,
+            EnumsLegacyTelemetryEventPacketPayloadType::PatternRemovedObsolete => 10,
+            EnumsLegacyTelemetryEventPacketPayloadType::SlashCommand => 11,
+            EnumsLegacyTelemetryEventPacketPayloadType::FishBucketedObsolete => 12,
+            EnumsLegacyTelemetryEventPacketPayloadType::MobBorn => 13,
+            EnumsLegacyTelemetryEventPacketPayloadType::PetDiedObsolete => 14,
+            EnumsLegacyTelemetryEventPacketPayloadType::PoiCauldronUsed => 15,
+            EnumsLegacyTelemetryEventPacketPayloadType::ComposterUsed => 16,
+            EnumsLegacyTelemetryEventPacketPayloadType::BellUsed => 17,
+            EnumsLegacyTelemetryEventPacketPayloadType::ActorDefinition => 18,
+            EnumsLegacyTelemetryEventPacketPayloadType::RaidUpdate => 19,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerMovementAnomalyObsolete => 20,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerMovementCorrectedObsolete => 21,
+            EnumsLegacyTelemetryEventPacketPayloadType::HoneyHarvested => 22,
+            EnumsLegacyTelemetryEventPacketPayloadType::TargetBlockHit => 23,
+            EnumsLegacyTelemetryEventPacketPayloadType::PiglinBarter => 24,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerWaxedOrUnwaxedCopper => 25,
+            EnumsLegacyTelemetryEventPacketPayloadType::CodeBuilderRuntimeAction => 26,
+            EnumsLegacyTelemetryEventPacketPayloadType::CodeBuilderScoreboard => 27,
+            EnumsLegacyTelemetryEventPacketPayloadType::StriderRiddenInLavaInOverworld => 28,
+            EnumsLegacyTelemetryEventPacketPayloadType::SneakCloseToSculkSensor => 29,
+            EnumsLegacyTelemetryEventPacketPayloadType::CarefulRestoration => 30,
+            EnumsLegacyTelemetryEventPacketPayloadType::ItemUsed => 31,
             EnumsLegacyTelemetryEventPacketPayloadType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -38219,36 +40621,36 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLegacyTelemetryEventPacketPayl
         let val: i32 = match self {
             EnumsLegacyTelemetryEventPacketPayloadType::Achievement => 0,
             EnumsLegacyTelemetryEventPacketPayloadType::Interaction => 1,
-            EnumsLegacyTelemetryEventPacketPayloadType::Portalcreated => 2,
-            EnumsLegacyTelemetryEventPacketPayloadType::Portalused => 3,
-            EnumsLegacyTelemetryEventPacketPayloadType::Mobkilled => 4,
-            EnumsLegacyTelemetryEventPacketPayloadType::Cauldronused => 5,
-            EnumsLegacyTelemetryEventPacketPayloadType::Playerdied => 6,
-            EnumsLegacyTelemetryEventPacketPayloadType::Bosskilled => 7,
-            EnumsLegacyTelemetryEventPacketPayloadType::AgentcommandObsolete => 8,
-            EnumsLegacyTelemetryEventPacketPayloadType::Agentcreated => 9,
-            EnumsLegacyTelemetryEventPacketPayloadType::PatternremovedObsolete => 10,
-            EnumsLegacyTelemetryEventPacketPayloadType::Slashcommand => 11,
-            EnumsLegacyTelemetryEventPacketPayloadType::FishbucketedObsolete => 12,
-            EnumsLegacyTelemetryEventPacketPayloadType::Mobborn => 13,
-            EnumsLegacyTelemetryEventPacketPayloadType::PetdiedObsolete => 14,
-            EnumsLegacyTelemetryEventPacketPayloadType::Poicauldronused => 15,
-            EnumsLegacyTelemetryEventPacketPayloadType::Composterused => 16,
-            EnumsLegacyTelemetryEventPacketPayloadType::Bellused => 17,
-            EnumsLegacyTelemetryEventPacketPayloadType::Actordefinition => 18,
-            EnumsLegacyTelemetryEventPacketPayloadType::Raidupdate => 19,
-            EnumsLegacyTelemetryEventPacketPayloadType::PlayermovementanomalyObsolete => 20,
-            EnumsLegacyTelemetryEventPacketPayloadType::PlayermovementcorrectedObsolete => 21,
-            EnumsLegacyTelemetryEventPacketPayloadType::Honeyharvested => 22,
-            EnumsLegacyTelemetryEventPacketPayloadType::Targetblockhit => 23,
-            EnumsLegacyTelemetryEventPacketPayloadType::Piglinbarter => 24,
-            EnumsLegacyTelemetryEventPacketPayloadType::Playerwaxedorunwaxedcopper => 25,
-            EnumsLegacyTelemetryEventPacketPayloadType::Codebuilderruntimeaction => 26,
-            EnumsLegacyTelemetryEventPacketPayloadType::Codebuilderscoreboard => 27,
-            EnumsLegacyTelemetryEventPacketPayloadType::Striderriddeninlavainoverworld => 28,
-            EnumsLegacyTelemetryEventPacketPayloadType::Sneakclosetosculksensor => 29,
-            EnumsLegacyTelemetryEventPacketPayloadType::Carefulrestoration => 30,
-            EnumsLegacyTelemetryEventPacketPayloadType::Itemused => 31,
+            EnumsLegacyTelemetryEventPacketPayloadType::PortalCreated => 2,
+            EnumsLegacyTelemetryEventPacketPayloadType::PortalUsed => 3,
+            EnumsLegacyTelemetryEventPacketPayloadType::MobKilled => 4,
+            EnumsLegacyTelemetryEventPacketPayloadType::CauldronUsed => 5,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerDied => 6,
+            EnumsLegacyTelemetryEventPacketPayloadType::BossKilled => 7,
+            EnumsLegacyTelemetryEventPacketPayloadType::AgentCommandObsolete => 8,
+            EnumsLegacyTelemetryEventPacketPayloadType::AgentCreated => 9,
+            EnumsLegacyTelemetryEventPacketPayloadType::PatternRemovedObsolete => 10,
+            EnumsLegacyTelemetryEventPacketPayloadType::SlashCommand => 11,
+            EnumsLegacyTelemetryEventPacketPayloadType::FishBucketedObsolete => 12,
+            EnumsLegacyTelemetryEventPacketPayloadType::MobBorn => 13,
+            EnumsLegacyTelemetryEventPacketPayloadType::PetDiedObsolete => 14,
+            EnumsLegacyTelemetryEventPacketPayloadType::PoiCauldronUsed => 15,
+            EnumsLegacyTelemetryEventPacketPayloadType::ComposterUsed => 16,
+            EnumsLegacyTelemetryEventPacketPayloadType::BellUsed => 17,
+            EnumsLegacyTelemetryEventPacketPayloadType::ActorDefinition => 18,
+            EnumsLegacyTelemetryEventPacketPayloadType::RaidUpdate => 19,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerMovementAnomalyObsolete => 20,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerMovementCorrectedObsolete => 21,
+            EnumsLegacyTelemetryEventPacketPayloadType::HoneyHarvested => 22,
+            EnumsLegacyTelemetryEventPacketPayloadType::TargetBlockHit => 23,
+            EnumsLegacyTelemetryEventPacketPayloadType::PiglinBarter => 24,
+            EnumsLegacyTelemetryEventPacketPayloadType::PlayerWaxedOrUnwaxedCopper => 25,
+            EnumsLegacyTelemetryEventPacketPayloadType::CodeBuilderRuntimeAction => 26,
+            EnumsLegacyTelemetryEventPacketPayloadType::CodeBuilderScoreboard => 27,
+            EnumsLegacyTelemetryEventPacketPayloadType::StriderRiddenInLavaInOverworld => 28,
+            EnumsLegacyTelemetryEventPacketPayloadType::SneakCloseToSculkSensor => 29,
+            EnumsLegacyTelemetryEventPacketPayloadType::CarefulRestoration => 30,
+            EnumsLegacyTelemetryEventPacketPayloadType::ItemUsed => 31,
             EnumsLegacyTelemetryEventPacketPayloadType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -38265,36 +40667,36 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLegacyTelemetryEventPacketPayl
         match val {
             0 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Achievement),
             1 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Interaction),
-            2 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Portalcreated),
-            3 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Portalused),
-            4 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Mobkilled),
-            5 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Cauldronused),
-            6 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Playerdied),
-            7 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Bosskilled),
-            8 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::AgentcommandObsolete),
-            9 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Agentcreated),
-            10 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PatternremovedObsolete),
-            11 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Slashcommand),
-            12 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::FishbucketedObsolete),
-            13 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Mobborn),
-            14 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PetdiedObsolete),
-            15 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Poicauldronused),
-            16 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Composterused),
-            17 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Bellused),
-            18 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Actordefinition),
-            19 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Raidupdate),
-            20 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PlayermovementanomalyObsolete),
-            21 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PlayermovementcorrectedObsolete),
-            22 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Honeyharvested),
-            23 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Targetblockhit),
-            24 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Piglinbarter),
-            25 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Playerwaxedorunwaxedcopper),
-            26 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Codebuilderruntimeaction),
-            27 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Codebuilderscoreboard),
-            28 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Striderriddeninlavainoverworld),
-            29 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Sneakclosetosculksensor),
-            30 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Carefulrestoration),
-            31 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Itemused),
+            2 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PortalCreated),
+            3 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PortalUsed),
+            4 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::MobKilled),
+            5 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::CauldronUsed),
+            6 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PlayerDied),
+            7 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::BossKilled),
+            8 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::AgentCommandObsolete),
+            9 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::AgentCreated),
+            10 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PatternRemovedObsolete),
+            11 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::SlashCommand),
+            12 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::FishBucketedObsolete),
+            13 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::MobBorn),
+            14 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PetDiedObsolete),
+            15 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PoiCauldronUsed),
+            16 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::ComposterUsed),
+            17 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::BellUsed),
+            18 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::ActorDefinition),
+            19 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::RaidUpdate),
+            20 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PlayerMovementAnomalyObsolete),
+            21 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PlayerMovementCorrectedObsolete),
+            22 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::HoneyHarvested),
+            23 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::TargetBlockHit),
+            24 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PiglinBarter),
+            25 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::PlayerWaxedOrUnwaxedCopper),
+            26 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::CodeBuilderRuntimeAction),
+            27 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::CodeBuilderScoreboard),
+            28 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::StriderRiddenInLavaInOverworld),
+            29 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::SneakCloseToSculkSensor),
+            30 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::CarefulRestoration),
+            31 => Ok(EnumsLegacyTelemetryEventPacketPayloadType::ItemUsed),
             other => Ok(EnumsLegacyTelemetryEventPacketPayloadType::Unknown(other)),
         }
     }
@@ -38302,6 +40704,78 @@ impl crate::bedrock::codec::BedrockCodec for EnumsLegacyTelemetryEventPacketPayl
 impl Default for EnumsLegacyTelemetryEventPacketPayloadType {
     fn default() -> Self {
         Self::Achievement
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsMatchmakingState {
+    Idle,
+    Matchmaking,
+    MatchFound,
+    Canceled,
+    PlayerLeftParty,
+    PlayerLeftServer,
+    ServerShutdown,
+    TimedOut,
+    RequeueAsParty,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsMatchmakingState {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsMatchmakingState::Idle => 0,
+            EnumsMatchmakingState::Matchmaking => 1,
+            EnumsMatchmakingState::MatchFound => 2,
+            EnumsMatchmakingState::Canceled => 3,
+            EnumsMatchmakingState::PlayerLeftParty => 4,
+            EnumsMatchmakingState::PlayerLeftServer => 5,
+            EnumsMatchmakingState::ServerShutdown => 6,
+            EnumsMatchmakingState::TimedOut => 7,
+            EnumsMatchmakingState::RequeueAsParty => 8,
+            EnumsMatchmakingState::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsMatchmakingState {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsMatchmakingState::Idle => 0,
+            EnumsMatchmakingState::Matchmaking => 1,
+            EnumsMatchmakingState::MatchFound => 2,
+            EnumsMatchmakingState::Canceled => 3,
+            EnumsMatchmakingState::PlayerLeftParty => 4,
+            EnumsMatchmakingState::PlayerLeftServer => 5,
+            EnumsMatchmakingState::ServerShutdown => 6,
+            EnumsMatchmakingState::TimedOut => 7,
+            EnumsMatchmakingState::RequeueAsParty => 8,
+            EnumsMatchmakingState::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsMatchmakingState::Idle),
+            1 => Ok(EnumsMatchmakingState::Matchmaking),
+            2 => Ok(EnumsMatchmakingState::MatchFound),
+            3 => Ok(EnumsMatchmakingState::Canceled),
+            4 => Ok(EnumsMatchmakingState::PlayerLeftParty),
+            5 => Ok(EnumsMatchmakingState::PlayerLeftServer),
+            6 => Ok(EnumsMatchmakingState::ServerShutdown),
+            7 => Ok(EnumsMatchmakingState::TimedOut),
+            8 => Ok(EnumsMatchmakingState::RequeueAsParty),
+            other => Ok(EnumsMatchmakingState::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsMatchmakingState {
+    fn default() -> Self {
+        Self::Idle
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38358,15 +40832,15 @@ impl Default for EnumsMobEffectPacketPayloadEvent {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsModalFormCancelReason {
-    Userclosed,
-    Userbusy,
+    UserClosed,
+    UserBusy,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsModalFormCancelReason {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsModalFormCancelReason::Userclosed => 0,
-            EnumsModalFormCancelReason::Userbusy => 1,
+            EnumsModalFormCancelReason::UserClosed => 0,
+            EnumsModalFormCancelReason::UserBusy => 1,
             EnumsModalFormCancelReason::Unknown(v) => *v,
         };
         1usize
@@ -38376,8 +40850,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsModalFormCancelReason {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsModalFormCancelReason::Userclosed => 0,
-            EnumsModalFormCancelReason::Userbusy => 1,
+            EnumsModalFormCancelReason::UserClosed => 0,
+            EnumsModalFormCancelReason::UserBusy => 1,
             EnumsModalFormCancelReason::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -38389,15 +40863,15 @@ impl crate::bedrock::codec::BedrockCodec for EnumsModalFormCancelReason {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsModalFormCancelReason::Userclosed),
-            1 => Ok(EnumsModalFormCancelReason::Userbusy),
+            0 => Ok(EnumsModalFormCancelReason::UserClosed),
+            1 => Ok(EnumsModalFormCancelReason::UserBusy),
             other => Ok(EnumsModalFormCancelReason::Unknown(other)),
         }
     }
 }
 impl Default for EnumsModalFormCancelReason {
     fn default() -> Self {
-        Self::Userclosed
+        Self::UserClosed
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38455,17 +40929,17 @@ impl Default for EnumsMovementEffectType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsMultiplayerSettingsPacketType {
-    Enablemultiplayer,
-    Disablemultiplayer,
-    Refreshjoincode,
+    EnableMultiplayer,
+    DisableMultiplayer,
+    RefreshJoincode,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsMultiplayerSettingsPacketType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsMultiplayerSettingsPacketType::Enablemultiplayer => 0,
-            EnumsMultiplayerSettingsPacketType::Disablemultiplayer => 1,
-            EnumsMultiplayerSettingsPacketType::Refreshjoincode => 2,
+            EnumsMultiplayerSettingsPacketType::EnableMultiplayer => 0,
+            EnumsMultiplayerSettingsPacketType::DisableMultiplayer => 1,
+            EnumsMultiplayerSettingsPacketType::RefreshJoincode => 2,
             EnumsMultiplayerSettingsPacketType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -38477,9 +40951,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMultiplayerSettingsPacketType 
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsMultiplayerSettingsPacketType::Enablemultiplayer => 0,
-            EnumsMultiplayerSettingsPacketType::Disablemultiplayer => 1,
-            EnumsMultiplayerSettingsPacketType::Refreshjoincode => 2,
+            EnumsMultiplayerSettingsPacketType::EnableMultiplayer => 0,
+            EnumsMultiplayerSettingsPacketType::DisableMultiplayer => 1,
+            EnumsMultiplayerSettingsPacketType::RefreshJoincode => 2,
             EnumsMultiplayerSettingsPacketType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -38494,16 +40968,16 @@ impl crate::bedrock::codec::BedrockCodec for EnumsMultiplayerSettingsPacketType 
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsMultiplayerSettingsPacketType::Enablemultiplayer),
-            1 => Ok(EnumsMultiplayerSettingsPacketType::Disablemultiplayer),
-            2 => Ok(EnumsMultiplayerSettingsPacketType::Refreshjoincode),
+            0 => Ok(EnumsMultiplayerSettingsPacketType::EnableMultiplayer),
+            1 => Ok(EnumsMultiplayerSettingsPacketType::DisableMultiplayer),
+            2 => Ok(EnumsMultiplayerSettingsPacketType::RefreshJoincode),
             other => Ok(EnumsMultiplayerSettingsPacketType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsMultiplayerSettingsPacketType {
     fn default() -> Self {
-        Self::Enablemultiplayer
+        Self::EnableMultiplayer
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -38616,25 +41090,25 @@ impl Default for EnumsNpcDialoguePacketPayloadNpcDialogueActionType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsNpcRequestPacketPayloadRequestType {
-    Setactions,
-    Executeaction,
-    Executeclosingcommands,
-    Setname,
-    Setskin,
-    Setinteracttext,
-    Executeopeningcommands,
+    SetActions,
+    ExecuteAction,
+    ExecuteClosingCommands,
+    SetName,
+    SetSkin,
+    SetInteractText,
+    ExecuteOpeningCommands,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsNpcRequestPacketPayloadRequestType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsNpcRequestPacketPayloadRequestType::Setactions => 0,
-            EnumsNpcRequestPacketPayloadRequestType::Executeaction => 1,
-            EnumsNpcRequestPacketPayloadRequestType::Executeclosingcommands => 2,
-            EnumsNpcRequestPacketPayloadRequestType::Setname => 3,
-            EnumsNpcRequestPacketPayloadRequestType::Setskin => 4,
-            EnumsNpcRequestPacketPayloadRequestType::Setinteracttext => 5,
-            EnumsNpcRequestPacketPayloadRequestType::Executeopeningcommands => 6,
+            EnumsNpcRequestPacketPayloadRequestType::SetActions => 0,
+            EnumsNpcRequestPacketPayloadRequestType::ExecuteAction => 1,
+            EnumsNpcRequestPacketPayloadRequestType::ExecuteClosingCommands => 2,
+            EnumsNpcRequestPacketPayloadRequestType::SetName => 3,
+            EnumsNpcRequestPacketPayloadRequestType::SetSkin => 4,
+            EnumsNpcRequestPacketPayloadRequestType::SetInteractText => 5,
+            EnumsNpcRequestPacketPayloadRequestType::ExecuteOpeningCommands => 6,
             EnumsNpcRequestPacketPayloadRequestType::Unknown(v) => *v,
         };
         1usize
@@ -38644,13 +41118,13 @@ impl crate::bedrock::codec::BedrockCodec for EnumsNpcRequestPacketPayloadRequest
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsNpcRequestPacketPayloadRequestType::Setactions => 0,
-            EnumsNpcRequestPacketPayloadRequestType::Executeaction => 1,
-            EnumsNpcRequestPacketPayloadRequestType::Executeclosingcommands => 2,
-            EnumsNpcRequestPacketPayloadRequestType::Setname => 3,
-            EnumsNpcRequestPacketPayloadRequestType::Setskin => 4,
-            EnumsNpcRequestPacketPayloadRequestType::Setinteracttext => 5,
-            EnumsNpcRequestPacketPayloadRequestType::Executeopeningcommands => 6,
+            EnumsNpcRequestPacketPayloadRequestType::SetActions => 0,
+            EnumsNpcRequestPacketPayloadRequestType::ExecuteAction => 1,
+            EnumsNpcRequestPacketPayloadRequestType::ExecuteClosingCommands => 2,
+            EnumsNpcRequestPacketPayloadRequestType::SetName => 3,
+            EnumsNpcRequestPacketPayloadRequestType::SetSkin => 4,
+            EnumsNpcRequestPacketPayloadRequestType::SetInteractText => 5,
+            EnumsNpcRequestPacketPayloadRequestType::ExecuteOpeningCommands => 6,
             EnumsNpcRequestPacketPayloadRequestType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -38662,25 +41136,25 @@ impl crate::bedrock::codec::BedrockCodec for EnumsNpcRequestPacketPayloadRequest
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsNpcRequestPacketPayloadRequestType::Setactions),
-            1 => Ok(EnumsNpcRequestPacketPayloadRequestType::Executeaction),
-            2 => Ok(EnumsNpcRequestPacketPayloadRequestType::Executeclosingcommands),
-            3 => Ok(EnumsNpcRequestPacketPayloadRequestType::Setname),
-            4 => Ok(EnumsNpcRequestPacketPayloadRequestType::Setskin),
-            5 => Ok(EnumsNpcRequestPacketPayloadRequestType::Setinteracttext),
-            6 => Ok(EnumsNpcRequestPacketPayloadRequestType::Executeopeningcommands),
+            0 => Ok(EnumsNpcRequestPacketPayloadRequestType::SetActions),
+            1 => Ok(EnumsNpcRequestPacketPayloadRequestType::ExecuteAction),
+            2 => Ok(EnumsNpcRequestPacketPayloadRequestType::ExecuteClosingCommands),
+            3 => Ok(EnumsNpcRequestPacketPayloadRequestType::SetName),
+            4 => Ok(EnumsNpcRequestPacketPayloadRequestType::SetSkin),
+            5 => Ok(EnumsNpcRequestPacketPayloadRequestType::SetInteractText),
+            6 => Ok(EnumsNpcRequestPacketPayloadRequestType::ExecuteOpeningCommands),
             other => Ok(EnumsNpcRequestPacketPayloadRequestType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsNpcRequestPacketPayloadRequestType {
     fn default() -> Self {
-        Self::Setactions
+        Self::SetActions
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPacketCompressionAlgorithm {
-    Zlib,
+    ZLib,
     Snappy,
     None,
     Unknown(u16),
@@ -38688,7 +41162,7 @@ pub enum EnumsPacketCompressionAlgorithm {
 impl crate::bedrock::codec::BedrockSized for EnumsPacketCompressionAlgorithm {
     fn encoded_size(&self) -> usize {
         let _val: u16 = match self {
-            EnumsPacketCompressionAlgorithm::Zlib => 0,
+            EnumsPacketCompressionAlgorithm::ZLib => 0,
             EnumsPacketCompressionAlgorithm::Snappy => 1,
             EnumsPacketCompressionAlgorithm::None => 65535,
             EnumsPacketCompressionAlgorithm::Unknown(v) => *v,
@@ -38700,7 +41174,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketCompressionAlgorithm {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u16 = match self {
-            EnumsPacketCompressionAlgorithm::Zlib => 0,
+            EnumsPacketCompressionAlgorithm::ZLib => 0,
             EnumsPacketCompressionAlgorithm::Snappy => 1,
             EnumsPacketCompressionAlgorithm::None => 65535,
             EnumsPacketCompressionAlgorithm::Unknown(v) => *v,
@@ -38715,7 +41189,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketCompressionAlgorithm {
             <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let val = raw.0 as u16;
         match val {
-            0 => Ok(EnumsPacketCompressionAlgorithm::Zlib),
+            0 => Ok(EnumsPacketCompressionAlgorithm::ZLib),
             1 => Ok(EnumsPacketCompressionAlgorithm::Snappy),
             65535 => Ok(EnumsPacketCompressionAlgorithm::None),
             other => Ok(EnumsPacketCompressionAlgorithm::Unknown(other)),
@@ -38724,15 +41198,15 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketCompressionAlgorithm {
 }
 impl Default for EnumsPacketCompressionAlgorithm {
     fn default() -> Self {
-        Self::Zlib
+        Self::ZLib
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPacketViolationSeverity {
     Unknown,
     Warning,
-    Finalwarning,
-    Terminatingconnection,
+    FinalWarning,
+    TerminatingConnection,
     UnknownValue(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsPacketViolationSeverity {
@@ -38740,8 +41214,8 @@ impl crate::bedrock::codec::BedrockSized for EnumsPacketViolationSeverity {
         let _val: i32 = match self {
             EnumsPacketViolationSeverity::Unknown => -1,
             EnumsPacketViolationSeverity::Warning => 0,
-            EnumsPacketViolationSeverity::Finalwarning => 1,
-            EnumsPacketViolationSeverity::Terminatingconnection => 2,
+            EnumsPacketViolationSeverity::FinalWarning => 1,
+            EnumsPacketViolationSeverity::TerminatingConnection => 2,
             EnumsPacketViolationSeverity::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -38755,8 +41229,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketViolationSeverity {
         let val: i32 = match self {
             EnumsPacketViolationSeverity::Unknown => -1,
             EnumsPacketViolationSeverity::Warning => 0,
-            EnumsPacketViolationSeverity::Finalwarning => 1,
-            EnumsPacketViolationSeverity::Terminatingconnection => 2,
+            EnumsPacketViolationSeverity::FinalWarning => 1,
+            EnumsPacketViolationSeverity::TerminatingConnection => 2,
             EnumsPacketViolationSeverity::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -38773,8 +41247,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketViolationSeverity {
         match val {
             -1 => Ok(EnumsPacketViolationSeverity::Unknown),
             0 => Ok(EnumsPacketViolationSeverity::Warning),
-            1 => Ok(EnumsPacketViolationSeverity::Finalwarning),
-            2 => Ok(EnumsPacketViolationSeverity::Terminatingconnection),
+            1 => Ok(EnumsPacketViolationSeverity::FinalWarning),
+            2 => Ok(EnumsPacketViolationSeverity::TerminatingConnection),
             other => Ok(EnumsPacketViolationSeverity::UnknownValue(other)),
         }
     }
@@ -38787,14 +41261,14 @@ impl Default for EnumsPacketViolationSeverity {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPacketViolationType {
     Unknown,
-    Packetmalformed,
+    PacketMalformed,
     UnknownValue(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsPacketViolationType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
             EnumsPacketViolationType::Unknown => -1,
-            EnumsPacketViolationType::Packetmalformed => 0,
+            EnumsPacketViolationType::PacketMalformed => 0,
             EnumsPacketViolationType::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -38807,7 +41281,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketViolationType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
             EnumsPacketViolationType::Unknown => -1,
-            EnumsPacketViolationType::Packetmalformed => 0,
+            EnumsPacketViolationType::PacketMalformed => 0,
             EnumsPacketViolationType::UnknownValue(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -38823,7 +41297,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPacketViolationType {
         let val = raw.0 as i32;
         match val {
             -1 => Ok(EnumsPacketViolationType::Unknown),
-            0 => Ok(EnumsPacketViolationType::Packetmalformed),
+            0 => Ok(EnumsPacketViolationType::PacketMalformed),
             other => Ok(EnumsPacketViolationType::UnknownValue(other)),
         }
     }
@@ -38836,7 +41310,7 @@ impl Default for EnumsPacketViolationType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPhotoType {
     Portfolio,
-    Photoitem,
+    PhotoItem,
     Book,
     Unknown(u8),
 }
@@ -38844,7 +41318,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsPhotoType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsPhotoType::Portfolio => 0,
-            EnumsPhotoType::Photoitem => 1,
+            EnumsPhotoType::PhotoItem => 1,
             EnumsPhotoType::Book => 2,
             EnumsPhotoType::Unknown(v) => *v,
         };
@@ -38856,7 +41330,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPhotoType {
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsPhotoType::Portfolio => 0,
-            EnumsPhotoType::Photoitem => 1,
+            EnumsPhotoType::PhotoItem => 1,
             EnumsPhotoType::Book => 2,
             EnumsPhotoType::Unknown(v) => *v,
         };
@@ -38870,7 +41344,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPhotoType {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsPhotoType::Portfolio),
-            1 => Ok(EnumsPhotoType::Photoitem),
+            1 => Ok(EnumsPhotoType::PhotoItem),
             2 => Ok(EnumsPhotoType::Book),
             other => Ok(EnumsPhotoType::Unknown(other)),
         }
@@ -38883,31 +41357,31 @@ impl Default for EnumsPhotoType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPlayStatus {
-    Loginsuccess,
-    LoginfailedClientold,
-    LoginfailedServerold,
-    Playerspawn,
-    LoginfailedInvalidtenant,
-    LoginfailedEditionmismatchedutovanilla,
-    LoginfailedEditionmismatchvanillatoedu,
-    LoginfailedServerfullsubclient,
-    LoginfailedEditormismatcheditortovanilla,
-    LoginfailedEditormismatchvanillatoeditor,
+    LoginSuccess,
+    LoginFailedClientOld,
+    LoginFailedServerOld,
+    PlayerSpawn,
+    LoginFailedInvalidTenant,
+    LoginFailedEditionMismatchEduToVanilla,
+    LoginFailedEditionMismatchVanillaToEdu,
+    LoginFailedServerFullSubClient,
+    LoginFailedEditorMismatchEditorToVanilla,
+    LoginFailedEditorMismatchVanillaToEditor,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsPlayStatus {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsPlayStatus::Loginsuccess => 0,
-            EnumsPlayStatus::LoginfailedClientold => 1,
-            EnumsPlayStatus::LoginfailedServerold => 2,
-            EnumsPlayStatus::Playerspawn => 3,
-            EnumsPlayStatus::LoginfailedInvalidtenant => 4,
-            EnumsPlayStatus::LoginfailedEditionmismatchedutovanilla => 5,
-            EnumsPlayStatus::LoginfailedEditionmismatchvanillatoedu => 6,
-            EnumsPlayStatus::LoginfailedServerfullsubclient => 7,
-            EnumsPlayStatus::LoginfailedEditormismatcheditortovanilla => 8,
-            EnumsPlayStatus::LoginfailedEditormismatchvanillatoeditor => 9,
+            EnumsPlayStatus::LoginSuccess => 0,
+            EnumsPlayStatus::LoginFailedClientOld => 1,
+            EnumsPlayStatus::LoginFailedServerOld => 2,
+            EnumsPlayStatus::PlayerSpawn => 3,
+            EnumsPlayStatus::LoginFailedInvalidTenant => 4,
+            EnumsPlayStatus::LoginFailedEditionMismatchEduToVanilla => 5,
+            EnumsPlayStatus::LoginFailedEditionMismatchVanillaToEdu => 6,
+            EnumsPlayStatus::LoginFailedServerFullSubClient => 7,
+            EnumsPlayStatus::LoginFailedEditorMismatchEditorToVanilla => 8,
+            EnumsPlayStatus::LoginFailedEditorMismatchVanillaToEditor => 9,
             EnumsPlayStatus::Unknown(v) => *v,
         };
         4usize
@@ -38917,16 +41391,16 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayStatus {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsPlayStatus::Loginsuccess => 0,
-            EnumsPlayStatus::LoginfailedClientold => 1,
-            EnumsPlayStatus::LoginfailedServerold => 2,
-            EnumsPlayStatus::Playerspawn => 3,
-            EnumsPlayStatus::LoginfailedInvalidtenant => 4,
-            EnumsPlayStatus::LoginfailedEditionmismatchedutovanilla => 5,
-            EnumsPlayStatus::LoginfailedEditionmismatchvanillatoedu => 6,
-            EnumsPlayStatus::LoginfailedServerfullsubclient => 7,
-            EnumsPlayStatus::LoginfailedEditormismatcheditortovanilla => 8,
-            EnumsPlayStatus::LoginfailedEditormismatchvanillatoeditor => 9,
+            EnumsPlayStatus::LoginSuccess => 0,
+            EnumsPlayStatus::LoginFailedClientOld => 1,
+            EnumsPlayStatus::LoginFailedServerOld => 2,
+            EnumsPlayStatus::PlayerSpawn => 3,
+            EnumsPlayStatus::LoginFailedInvalidTenant => 4,
+            EnumsPlayStatus::LoginFailedEditionMismatchEduToVanilla => 5,
+            EnumsPlayStatus::LoginFailedEditionMismatchVanillaToEdu => 6,
+            EnumsPlayStatus::LoginFailedServerFullSubClient => 7,
+            EnumsPlayStatus::LoginFailedEditorMismatchEditorToVanilla => 8,
+            EnumsPlayStatus::LoginFailedEditorMismatchVanillaToEditor => 9,
             EnumsPlayStatus::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -38937,93 +41411,93 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayStatus {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <i32 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsPlayStatus::Loginsuccess),
-            1 => Ok(EnumsPlayStatus::LoginfailedClientold),
-            2 => Ok(EnumsPlayStatus::LoginfailedServerold),
-            3 => Ok(EnumsPlayStatus::Playerspawn),
-            4 => Ok(EnumsPlayStatus::LoginfailedInvalidtenant),
-            5 => Ok(EnumsPlayStatus::LoginfailedEditionmismatchedutovanilla),
-            6 => Ok(EnumsPlayStatus::LoginfailedEditionmismatchvanillatoedu),
-            7 => Ok(EnumsPlayStatus::LoginfailedServerfullsubclient),
-            8 => Ok(EnumsPlayStatus::LoginfailedEditormismatcheditortovanilla),
-            9 => Ok(EnumsPlayStatus::LoginfailedEditormismatchvanillatoeditor),
+            0 => Ok(EnumsPlayStatus::LoginSuccess),
+            1 => Ok(EnumsPlayStatus::LoginFailedClientOld),
+            2 => Ok(EnumsPlayStatus::LoginFailedServerOld),
+            3 => Ok(EnumsPlayStatus::PlayerSpawn),
+            4 => Ok(EnumsPlayStatus::LoginFailedInvalidTenant),
+            5 => Ok(EnumsPlayStatus::LoginFailedEditionMismatchEduToVanilla),
+            6 => Ok(EnumsPlayStatus::LoginFailedEditionMismatchVanillaToEdu),
+            7 => Ok(EnumsPlayStatus::LoginFailedServerFullSubClient),
+            8 => Ok(EnumsPlayStatus::LoginFailedEditorMismatchEditorToVanilla),
+            9 => Ok(EnumsPlayStatus::LoginFailedEditorMismatchVanillaToEditor),
             other => Ok(EnumsPlayStatus::Unknown(other)),
         }
     }
 }
 impl Default for EnumsPlayStatus {
     fn default() -> Self {
-        Self::Loginsuccess
+        Self::LoginSuccess
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPlayerAuthInputPacketPayloadInputData {
     Ascend,
     Descend,
-    Northjump,
-    Jumpdown,
-    Sprintdown,
-    Changeheight,
+    NorthJump,
+    JumpDown,
+    SprintDown,
+    ChangeHeight,
     Jumping,
-    Autojumpinginwater,
+    AutoJumpingInWater,
     Sneaking,
-    Sneakdown,
+    SneakDown,
     Up,
     Down,
     Left,
     Right,
-    Upleft,
-    Upright,
-    Wantup,
-    Wantdown,
-    Wantdownslow,
-    Wantupslow,
+    UpLeft,
+    UpRight,
+    WantUp,
+    WantDown,
+    WantDownSlow,
+    WantUpSlow,
     Sprinting,
-    Ascendblock,
-    Descendblock,
-    Sneaktoggledown,
-    Persistsneak,
-    Startsprinting,
-    Stopsprinting,
-    Startsneaking,
-    Stopsneaking,
-    Startswimming,
-    Stopswimming,
-    Startjumping,
-    Startgliding,
-    Stopgliding,
-    Performiteminteraction,
-    Performblockactions,
-    Performitemstackrequest,
-    Handledteleport,
+    AscendBlock,
+    DescendBlock,
+    SneakToggleDown,
+    PersistSneak,
+    StartSprinting,
+    StopSprinting,
+    StartSneaking,
+    StopSneaking,
+    StartSwimming,
+    StopSwimming,
+    StartJumping,
+    StartGliding,
+    StopGliding,
+    PerformItemInteraction,
+    PerformBlockActions,
+    PerformItemStackRequest,
+    HandledTeleport,
     Emoting,
-    Missedswing,
-    Startcrawling,
-    Stopcrawling,
-    Startflying,
-    Stopflying,
-    Clientackserverdata,
-    Isinclientpredictedvehicle,
-    Paddlingleft,
-    Paddlingright,
-    Blockbreakingdelayenabled,
-    Horizontalcollision,
-    Verticalcollision,
-    Downleft,
-    Downright,
-    Startusingitem,
-    Iscamerarelativemovementenabled,
-    Isrotcontrolledbymovedirection,
-    Startspinattack,
-    Stopspinattack,
-    Ishotbaronlytouch,
-    Jumpreleasedraw,
-    Jumppressedraw,
-    Jumpcurrentraw,
-    Sneakreleasedraw,
-    Sneakpressedraw,
-    Sneakcurrentraw,
-    Internalupdate,
+    MissedSwing,
+    StartCrawling,
+    StopCrawling,
+    StartFlying,
+    StopFlying,
+    ClientAckServerData,
+    IsInClientPredictedVehicle,
+    PaddlingLeft,
+    PaddlingRight,
+    BlockBreakingDelayEnabled,
+    HorizontalCollision,
+    VerticalCollision,
+    DownLeft,
+    DownRight,
+    StartUsingItem,
+    IsCameraRelativeMovementEnabled,
+    IsRotControlledByMoveDirection,
+    StartSpinAttack,
+    StopSpinAttack,
+    IsHotbarOnlyTouch,
+    JumpReleasedRaw,
+    JumpPressedRaw,
+    JumpCurrentRaw,
+    SneakReleasedRaw,
+    SneakPressedRaw,
+    SneakCurrentRaw,
+    SwapOffhand,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsPlayerAuthInputPacketPayloadInputData {
@@ -39031,70 +41505,70 @@ impl crate::bedrock::codec::BedrockSized for EnumsPlayerAuthInputPacketPayloadIn
         let _val: i32 = match self {
             EnumsPlayerAuthInputPacketPayloadInputData::Ascend => 0,
             EnumsPlayerAuthInputPacketPayloadInputData::Descend => 1,
-            EnumsPlayerAuthInputPacketPayloadInputData::Northjump => 2,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumpdown => 3,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sprintdown => 4,
-            EnumsPlayerAuthInputPacketPayloadInputData::Changeheight => 5,
+            EnumsPlayerAuthInputPacketPayloadInputData::NorthJump => 2,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpDown => 3,
+            EnumsPlayerAuthInputPacketPayloadInputData::SprintDown => 4,
+            EnumsPlayerAuthInputPacketPayloadInputData::ChangeHeight => 5,
             EnumsPlayerAuthInputPacketPayloadInputData::Jumping => 6,
-            EnumsPlayerAuthInputPacketPayloadInputData::Autojumpinginwater => 7,
+            EnumsPlayerAuthInputPacketPayloadInputData::AutoJumpingInWater => 7,
             EnumsPlayerAuthInputPacketPayloadInputData::Sneaking => 8,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakdown => 9,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakDown => 9,
             EnumsPlayerAuthInputPacketPayloadInputData::Up => 10,
             EnumsPlayerAuthInputPacketPayloadInputData::Down => 11,
             EnumsPlayerAuthInputPacketPayloadInputData::Left => 12,
             EnumsPlayerAuthInputPacketPayloadInputData::Right => 13,
-            EnumsPlayerAuthInputPacketPayloadInputData::Upleft => 14,
-            EnumsPlayerAuthInputPacketPayloadInputData::Upright => 15,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantup => 16,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantdown => 17,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantdownslow => 18,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantupslow => 19,
+            EnumsPlayerAuthInputPacketPayloadInputData::UpLeft => 14,
+            EnumsPlayerAuthInputPacketPayloadInputData::UpRight => 15,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantUp => 16,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantDown => 17,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantDownSlow => 18,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantUpSlow => 19,
             EnumsPlayerAuthInputPacketPayloadInputData::Sprinting => 20,
-            EnumsPlayerAuthInputPacketPayloadInputData::Ascendblock => 21,
-            EnumsPlayerAuthInputPacketPayloadInputData::Descendblock => 22,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneaktoggledown => 23,
-            EnumsPlayerAuthInputPacketPayloadInputData::Persistsneak => 24,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startsprinting => 25,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopsprinting => 26,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startsneaking => 27,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopsneaking => 28,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startswimming => 29,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopswimming => 30,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startjumping => 31,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startgliding => 32,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopgliding => 33,
-            EnumsPlayerAuthInputPacketPayloadInputData::Performiteminteraction => 34,
-            EnumsPlayerAuthInputPacketPayloadInputData::Performblockactions => 35,
-            EnumsPlayerAuthInputPacketPayloadInputData::Performitemstackrequest => 36,
-            EnumsPlayerAuthInputPacketPayloadInputData::Handledteleport => 37,
+            EnumsPlayerAuthInputPacketPayloadInputData::AscendBlock => 21,
+            EnumsPlayerAuthInputPacketPayloadInputData::DescendBlock => 22,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakToggleDown => 23,
+            EnumsPlayerAuthInputPacketPayloadInputData::PersistSneak => 24,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSprinting => 25,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSprinting => 26,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSneaking => 27,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSneaking => 28,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSwimming => 29,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSwimming => 30,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartJumping => 31,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartGliding => 32,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopGliding => 33,
+            EnumsPlayerAuthInputPacketPayloadInputData::PerformItemInteraction => 34,
+            EnumsPlayerAuthInputPacketPayloadInputData::PerformBlockActions => 35,
+            EnumsPlayerAuthInputPacketPayloadInputData::PerformItemStackRequest => 36,
+            EnumsPlayerAuthInputPacketPayloadInputData::HandledTeleport => 37,
             EnumsPlayerAuthInputPacketPayloadInputData::Emoting => 38,
-            EnumsPlayerAuthInputPacketPayloadInputData::Missedswing => 39,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startcrawling => 40,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopcrawling => 41,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startflying => 42,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopflying => 43,
-            EnumsPlayerAuthInputPacketPayloadInputData::Clientackserverdata => 44,
-            EnumsPlayerAuthInputPacketPayloadInputData::Isinclientpredictedvehicle => 45,
-            EnumsPlayerAuthInputPacketPayloadInputData::Paddlingleft => 46,
-            EnumsPlayerAuthInputPacketPayloadInputData::Paddlingright => 47,
-            EnumsPlayerAuthInputPacketPayloadInputData::Blockbreakingdelayenabled => 48,
-            EnumsPlayerAuthInputPacketPayloadInputData::Horizontalcollision => 49,
-            EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision => 50,
-            EnumsPlayerAuthInputPacketPayloadInputData::Downleft => 51,
-            EnumsPlayerAuthInputPacketPayloadInputData::Downright => 52,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startusingitem => 53,
-            EnumsPlayerAuthInputPacketPayloadInputData::Iscamerarelativemovementenabled => 54,
-            EnumsPlayerAuthInputPacketPayloadInputData::Isrotcontrolledbymovedirection => 55,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startspinattack => 56,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopspinattack => 57,
-            EnumsPlayerAuthInputPacketPayloadInputData::Ishotbaronlytouch => 58,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumpreleasedraw => 59,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumppressedraw => 60,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumpcurrentraw => 61,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakreleasedraw => 62,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakpressedraw => 63,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakcurrentraw => 64,
-            EnumsPlayerAuthInputPacketPayloadInputData::Internalupdate => 65,
+            EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing => 39,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartCrawling => 40,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopCrawling => 41,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartFlying => 42,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopFlying => 43,
+            EnumsPlayerAuthInputPacketPayloadInputData::ClientAckServerData => 44,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsInClientPredictedVehicle => 45,
+            EnumsPlayerAuthInputPacketPayloadInputData::PaddlingLeft => 46,
+            EnumsPlayerAuthInputPacketPayloadInputData::PaddlingRight => 47,
+            EnumsPlayerAuthInputPacketPayloadInputData::BlockBreakingDelayEnabled => 48,
+            EnumsPlayerAuthInputPacketPayloadInputData::HorizontalCollision => 49,
+            EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision => 50,
+            EnumsPlayerAuthInputPacketPayloadInputData::DownLeft => 51,
+            EnumsPlayerAuthInputPacketPayloadInputData::DownRight => 52,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartUsingItem => 53,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsCameraRelativeMovementEnabled => 54,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsRotControlledByMoveDirection => 55,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSpinAttack => 56,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSpinAttack => 57,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsHotbarOnlyTouch => 58,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpReleasedRaw => 59,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpPressedRaw => 60,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpCurrentRaw => 61,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakReleasedRaw => 62,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakPressedRaw => 63,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakCurrentRaw => 64,
+            EnumsPlayerAuthInputPacketPayloadInputData::SwapOffhand => 65,
             EnumsPlayerAuthInputPacketPayloadInputData::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -39108,70 +41582,70 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerAuthInputPacketPayloadIn
         let val: i32 = match self {
             EnumsPlayerAuthInputPacketPayloadInputData::Ascend => 0,
             EnumsPlayerAuthInputPacketPayloadInputData::Descend => 1,
-            EnumsPlayerAuthInputPacketPayloadInputData::Northjump => 2,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumpdown => 3,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sprintdown => 4,
-            EnumsPlayerAuthInputPacketPayloadInputData::Changeheight => 5,
+            EnumsPlayerAuthInputPacketPayloadInputData::NorthJump => 2,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpDown => 3,
+            EnumsPlayerAuthInputPacketPayloadInputData::SprintDown => 4,
+            EnumsPlayerAuthInputPacketPayloadInputData::ChangeHeight => 5,
             EnumsPlayerAuthInputPacketPayloadInputData::Jumping => 6,
-            EnumsPlayerAuthInputPacketPayloadInputData::Autojumpinginwater => 7,
+            EnumsPlayerAuthInputPacketPayloadInputData::AutoJumpingInWater => 7,
             EnumsPlayerAuthInputPacketPayloadInputData::Sneaking => 8,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakdown => 9,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakDown => 9,
             EnumsPlayerAuthInputPacketPayloadInputData::Up => 10,
             EnumsPlayerAuthInputPacketPayloadInputData::Down => 11,
             EnumsPlayerAuthInputPacketPayloadInputData::Left => 12,
             EnumsPlayerAuthInputPacketPayloadInputData::Right => 13,
-            EnumsPlayerAuthInputPacketPayloadInputData::Upleft => 14,
-            EnumsPlayerAuthInputPacketPayloadInputData::Upright => 15,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantup => 16,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantdown => 17,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantdownslow => 18,
-            EnumsPlayerAuthInputPacketPayloadInputData::Wantupslow => 19,
+            EnumsPlayerAuthInputPacketPayloadInputData::UpLeft => 14,
+            EnumsPlayerAuthInputPacketPayloadInputData::UpRight => 15,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantUp => 16,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantDown => 17,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantDownSlow => 18,
+            EnumsPlayerAuthInputPacketPayloadInputData::WantUpSlow => 19,
             EnumsPlayerAuthInputPacketPayloadInputData::Sprinting => 20,
-            EnumsPlayerAuthInputPacketPayloadInputData::Ascendblock => 21,
-            EnumsPlayerAuthInputPacketPayloadInputData::Descendblock => 22,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneaktoggledown => 23,
-            EnumsPlayerAuthInputPacketPayloadInputData::Persistsneak => 24,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startsprinting => 25,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopsprinting => 26,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startsneaking => 27,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopsneaking => 28,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startswimming => 29,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopswimming => 30,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startjumping => 31,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startgliding => 32,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopgliding => 33,
-            EnumsPlayerAuthInputPacketPayloadInputData::Performiteminteraction => 34,
-            EnumsPlayerAuthInputPacketPayloadInputData::Performblockactions => 35,
-            EnumsPlayerAuthInputPacketPayloadInputData::Performitemstackrequest => 36,
-            EnumsPlayerAuthInputPacketPayloadInputData::Handledteleport => 37,
+            EnumsPlayerAuthInputPacketPayloadInputData::AscendBlock => 21,
+            EnumsPlayerAuthInputPacketPayloadInputData::DescendBlock => 22,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakToggleDown => 23,
+            EnumsPlayerAuthInputPacketPayloadInputData::PersistSneak => 24,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSprinting => 25,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSprinting => 26,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSneaking => 27,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSneaking => 28,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSwimming => 29,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSwimming => 30,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartJumping => 31,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartGliding => 32,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopGliding => 33,
+            EnumsPlayerAuthInputPacketPayloadInputData::PerformItemInteraction => 34,
+            EnumsPlayerAuthInputPacketPayloadInputData::PerformBlockActions => 35,
+            EnumsPlayerAuthInputPacketPayloadInputData::PerformItemStackRequest => 36,
+            EnumsPlayerAuthInputPacketPayloadInputData::HandledTeleport => 37,
             EnumsPlayerAuthInputPacketPayloadInputData::Emoting => 38,
-            EnumsPlayerAuthInputPacketPayloadInputData::Missedswing => 39,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startcrawling => 40,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopcrawling => 41,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startflying => 42,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopflying => 43,
-            EnumsPlayerAuthInputPacketPayloadInputData::Clientackserverdata => 44,
-            EnumsPlayerAuthInputPacketPayloadInputData::Isinclientpredictedvehicle => 45,
-            EnumsPlayerAuthInputPacketPayloadInputData::Paddlingleft => 46,
-            EnumsPlayerAuthInputPacketPayloadInputData::Paddlingright => 47,
-            EnumsPlayerAuthInputPacketPayloadInputData::Blockbreakingdelayenabled => 48,
-            EnumsPlayerAuthInputPacketPayloadInputData::Horizontalcollision => 49,
-            EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision => 50,
-            EnumsPlayerAuthInputPacketPayloadInputData::Downleft => 51,
-            EnumsPlayerAuthInputPacketPayloadInputData::Downright => 52,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startusingitem => 53,
-            EnumsPlayerAuthInputPacketPayloadInputData::Iscamerarelativemovementenabled => 54,
-            EnumsPlayerAuthInputPacketPayloadInputData::Isrotcontrolledbymovedirection => 55,
-            EnumsPlayerAuthInputPacketPayloadInputData::Startspinattack => 56,
-            EnumsPlayerAuthInputPacketPayloadInputData::Stopspinattack => 57,
-            EnumsPlayerAuthInputPacketPayloadInputData::Ishotbaronlytouch => 58,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumpreleasedraw => 59,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumppressedraw => 60,
-            EnumsPlayerAuthInputPacketPayloadInputData::Jumpcurrentraw => 61,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakreleasedraw => 62,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakpressedraw => 63,
-            EnumsPlayerAuthInputPacketPayloadInputData::Sneakcurrentraw => 64,
-            EnumsPlayerAuthInputPacketPayloadInputData::Internalupdate => 65,
+            EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing => 39,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartCrawling => 40,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopCrawling => 41,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartFlying => 42,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopFlying => 43,
+            EnumsPlayerAuthInputPacketPayloadInputData::ClientAckServerData => 44,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsInClientPredictedVehicle => 45,
+            EnumsPlayerAuthInputPacketPayloadInputData::PaddlingLeft => 46,
+            EnumsPlayerAuthInputPacketPayloadInputData::PaddlingRight => 47,
+            EnumsPlayerAuthInputPacketPayloadInputData::BlockBreakingDelayEnabled => 48,
+            EnumsPlayerAuthInputPacketPayloadInputData::HorizontalCollision => 49,
+            EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision => 50,
+            EnumsPlayerAuthInputPacketPayloadInputData::DownLeft => 51,
+            EnumsPlayerAuthInputPacketPayloadInputData::DownRight => 52,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartUsingItem => 53,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsCameraRelativeMovementEnabled => 54,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsRotControlledByMoveDirection => 55,
+            EnumsPlayerAuthInputPacketPayloadInputData::StartSpinAttack => 56,
+            EnumsPlayerAuthInputPacketPayloadInputData::StopSpinAttack => 57,
+            EnumsPlayerAuthInputPacketPayloadInputData::IsHotbarOnlyTouch => 58,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpReleasedRaw => 59,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpPressedRaw => 60,
+            EnumsPlayerAuthInputPacketPayloadInputData::JumpCurrentRaw => 61,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakReleasedRaw => 62,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakPressedRaw => 63,
+            EnumsPlayerAuthInputPacketPayloadInputData::SneakCurrentRaw => 64,
+            EnumsPlayerAuthInputPacketPayloadInputData::SwapOffhand => 65,
             EnumsPlayerAuthInputPacketPayloadInputData::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -39188,70 +41662,70 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerAuthInputPacketPayloadIn
         match val {
             0 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Ascend),
             1 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Descend),
-            2 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Northjump),
-            3 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Jumpdown),
-            4 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sprintdown),
-            5 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Changeheight),
+            2 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::NorthJump),
+            3 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::JumpDown),
+            4 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SprintDown),
+            5 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::ChangeHeight),
             6 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Jumping),
-            7 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Autojumpinginwater),
+            7 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::AutoJumpingInWater),
             8 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sneaking),
-            9 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sneakdown),
+            9 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SneakDown),
             10 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Up),
             11 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Down),
             12 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Left),
             13 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Right),
-            14 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Upleft),
-            15 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Upright),
-            16 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Wantup),
-            17 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Wantdown),
-            18 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Wantdownslow),
-            19 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Wantupslow),
+            14 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::UpLeft),
+            15 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::UpRight),
+            16 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::WantUp),
+            17 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::WantDown),
+            18 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::WantDownSlow),
+            19 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::WantUpSlow),
             20 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sprinting),
-            21 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Ascendblock),
-            22 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Descendblock),
-            23 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sneaktoggledown),
-            24 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Persistsneak),
-            25 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startsprinting),
-            26 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopsprinting),
-            27 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startsneaking),
-            28 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopsneaking),
-            29 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startswimming),
-            30 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopswimming),
-            31 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startjumping),
-            32 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startgliding),
-            33 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopgliding),
-            34 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Performiteminteraction),
-            35 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Performblockactions),
-            36 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Performitemstackrequest),
-            37 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Handledteleport),
+            21 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::AscendBlock),
+            22 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::DescendBlock),
+            23 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SneakToggleDown),
+            24 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::PersistSneak),
+            25 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartSprinting),
+            26 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopSprinting),
+            27 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartSneaking),
+            28 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopSneaking),
+            29 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartSwimming),
+            30 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopSwimming),
+            31 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartJumping),
+            32 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartGliding),
+            33 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopGliding),
+            34 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::PerformItemInteraction),
+            35 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::PerformBlockActions),
+            36 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::PerformItemStackRequest),
+            37 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::HandledTeleport),
             38 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Emoting),
-            39 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Missedswing),
-            40 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startcrawling),
-            41 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopcrawling),
-            42 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startflying),
-            43 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopflying),
-            44 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Clientackserverdata),
-            45 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Isinclientpredictedvehicle),
-            46 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Paddlingleft),
-            47 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Paddlingright),
-            48 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Blockbreakingdelayenabled),
-            49 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Horizontalcollision),
-            50 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision),
-            51 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Downleft),
-            52 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Downright),
-            53 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startusingitem),
-            54 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Iscamerarelativemovementenabled),
-            55 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Isrotcontrolledbymovedirection),
-            56 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Startspinattack),
-            57 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Stopspinattack),
-            58 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Ishotbaronlytouch),
-            59 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Jumpreleasedraw),
-            60 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Jumppressedraw),
-            61 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Jumpcurrentraw),
-            62 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sneakreleasedraw),
-            63 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sneakpressedraw),
-            64 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Sneakcurrentraw),
-            65 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Internalupdate),
+            39 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing),
+            40 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartCrawling),
+            41 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopCrawling),
+            42 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartFlying),
+            43 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopFlying),
+            44 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::ClientAckServerData),
+            45 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::IsInClientPredictedVehicle),
+            46 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::PaddlingLeft),
+            47 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::PaddlingRight),
+            48 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::BlockBreakingDelayEnabled),
+            49 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::HorizontalCollision),
+            50 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision),
+            51 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::DownLeft),
+            52 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::DownRight),
+            53 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartUsingItem),
+            54 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::IsCameraRelativeMovementEnabled),
+            55 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::IsRotControlledByMoveDirection),
+            56 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StartSpinAttack),
+            57 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::StopSpinAttack),
+            58 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::IsHotbarOnlyTouch),
+            59 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::JumpReleasedRaw),
+            60 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::JumpPressedRaw),
+            61 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::JumpCurrentRaw),
+            62 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SneakReleasedRaw),
+            63 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SneakPressedRaw),
+            64 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SneakCurrentRaw),
+            65 => Ok(EnumsPlayerAuthInputPacketPayloadInputData::SwapOffhand),
             other => Ok(EnumsPlayerAuthInputPacketPayloadInputData::Unknown(other)),
         }
     }
@@ -39266,7 +41740,7 @@ pub enum EnumsPlayerPositionModeComponentPositionMode {
     Normal,
     Respawn,
     Teleport,
-    Onlyheadrot,
+    OnlyHeadRot,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsPlayerPositionModeComponentPositionMode {
@@ -39275,7 +41749,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsPlayerPositionModeComponentPos
             EnumsPlayerPositionModeComponentPositionMode::Normal => 0,
             EnumsPlayerPositionModeComponentPositionMode::Respawn => 1,
             EnumsPlayerPositionModeComponentPositionMode::Teleport => 2,
-            EnumsPlayerPositionModeComponentPositionMode::Onlyheadrot => 3,
+            EnumsPlayerPositionModeComponentPositionMode::OnlyHeadRot => 3,
             EnumsPlayerPositionModeComponentPositionMode::Unknown(v) => *v,
         };
         1usize
@@ -39288,7 +41762,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerPositionModeComponentPos
             EnumsPlayerPositionModeComponentPositionMode::Normal => 0,
             EnumsPlayerPositionModeComponentPositionMode::Respawn => 1,
             EnumsPlayerPositionModeComponentPositionMode::Teleport => 2,
-            EnumsPlayerPositionModeComponentPositionMode::Onlyheadrot => 3,
+            EnumsPlayerPositionModeComponentPositionMode::OnlyHeadRot => 3,
             EnumsPlayerPositionModeComponentPositionMode::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -39303,7 +41777,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerPositionModeComponentPos
             0 => Ok(EnumsPlayerPositionModeComponentPositionMode::Normal),
             1 => Ok(EnumsPlayerPositionModeComponentPositionMode::Respawn),
             2 => Ok(EnumsPlayerPositionModeComponentPositionMode::Teleport),
-            3 => Ok(EnumsPlayerPositionModeComponentPositionMode::Onlyheadrot),
+            3 => Ok(EnumsPlayerPositionModeComponentPositionMode::OnlyHeadRot),
             other => Ok(EnumsPlayerPositionModeComponentPositionMode::Unknown(other)),
         }
     }
@@ -39315,17 +41789,17 @@ impl Default for EnumsPlayerPositionModeComponentPositionMode {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsPlayerRespawnState {
-    Searchingforspawn,
-    Readytospawn,
-    Clientreadytospawn,
+    SearchingForSpawn,
+    ReadyToSpawn,
+    ClientReadyToSpawn,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsPlayerRespawnState {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsPlayerRespawnState::Searchingforspawn => 0,
-            EnumsPlayerRespawnState::Readytospawn => 1,
-            EnumsPlayerRespawnState::Clientreadytospawn => 2,
+            EnumsPlayerRespawnState::SearchingForSpawn => 0,
+            EnumsPlayerRespawnState::ReadyToSpawn => 1,
+            EnumsPlayerRespawnState::ClientReadyToSpawn => 2,
             EnumsPlayerRespawnState::Unknown(v) => *v,
         };
         1usize
@@ -39335,9 +41809,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerRespawnState {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsPlayerRespawnState::Searchingforspawn => 0,
-            EnumsPlayerRespawnState::Readytospawn => 1,
-            EnumsPlayerRespawnState::Clientreadytospawn => 2,
+            EnumsPlayerRespawnState::SearchingForSpawn => 0,
+            EnumsPlayerRespawnState::ReadyToSpawn => 1,
+            EnumsPlayerRespawnState::ClientReadyToSpawn => 2,
             EnumsPlayerRespawnState::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -39349,16 +41823,16 @@ impl crate::bedrock::codec::BedrockCodec for EnumsPlayerRespawnState {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsPlayerRespawnState::Searchingforspawn),
-            1 => Ok(EnumsPlayerRespawnState::Readytospawn),
-            2 => Ok(EnumsPlayerRespawnState::Clientreadytospawn),
+            0 => Ok(EnumsPlayerRespawnState::SearchingForSpawn),
+            1 => Ok(EnumsPlayerRespawnState::ReadyToSpawn),
+            2 => Ok(EnumsPlayerRespawnState::ClientReadyToSpawn),
             other => Ok(EnumsPlayerRespawnState::Unknown(other)),
         }
     }
 }
 impl Default for EnumsPlayerRespawnState {
     fn default() -> Self {
-        Self::Searchingforspawn
+        Self::SearchingForSpawn
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39409,7 +41883,7 @@ impl Default for EnumsPositionTrackingDbClientRequestPacketPayloadAction {
 pub enum EnumsPositionTrackingDbServerBroadcastPacketPayloadAction {
     Update,
     Destroy,
-    Notfound,
+    NotFound,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized
@@ -39419,7 +41893,7 @@ impl crate::bedrock::codec::BedrockSized
         let _val: u8 = match self {
             EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Update => 0,
             EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Destroy => 1,
-            EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Notfound => 2,
+            EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::NotFound => 2,
             EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Unknown(v) => *v,
         };
         1usize
@@ -39433,7 +41907,7 @@ impl crate::bedrock::codec::BedrockCodec
         let val: u8 = match self {
             EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Update => 0,
             EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Destroy => 1,
-            EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Notfound => 2,
+            EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::NotFound => 2,
             EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -39447,7 +41921,7 @@ impl crate::bedrock::codec::BedrockCodec
         match val {
             0 => Ok(EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Update),
             1 => Ok(EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Destroy),
-            2 => Ok(EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Notfound),
+            2 => Ok(EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::NotFound),
             other => Ok(EnumsPositionTrackingDbServerBroadcastPacketPayloadAction::Unknown(other)),
         }
     }
@@ -39594,16 +42068,64 @@ impl Default for EnumsScoreboardIdentityPacketType {
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsSctpRecoveryProfile {
+    Default,
+    Fast,
+    Balanced,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsSctpRecoveryProfile {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsSctpRecoveryProfile::Default => 0,
+            EnumsSctpRecoveryProfile::Fast => 1,
+            EnumsSctpRecoveryProfile::Balanced => 2,
+            EnumsSctpRecoveryProfile::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsSctpRecoveryProfile {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsSctpRecoveryProfile::Default => 0,
+            EnumsSctpRecoveryProfile::Fast => 1,
+            EnumsSctpRecoveryProfile::Balanced => 2,
+            EnumsSctpRecoveryProfile::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsSctpRecoveryProfile::Default),
+            1 => Ok(EnumsSctpRecoveryProfile::Fast),
+            2 => Ok(EnumsSctpRecoveryProfile::Balanced),
+            other => Ok(EnumsSctpRecoveryProfile::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsSctpRecoveryProfile {
+    fn default() -> Self {
+        Self::Default
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsServerboundLoadingScreenPacketType {
-    Startloadingscreen,
-    Endloadingscreen,
+    StartLoadingScreen,
+    EndLoadingScreen,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsServerboundLoadingScreenPacketType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsServerboundLoadingScreenPacketType::Startloadingscreen => 1,
-            EnumsServerboundLoadingScreenPacketType::Endloadingscreen => 2,
+            EnumsServerboundLoadingScreenPacketType::StartLoadingScreen => 1,
+            EnumsServerboundLoadingScreenPacketType::EndLoadingScreen => 2,
             EnumsServerboundLoadingScreenPacketType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -39615,8 +42137,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsServerboundLoadingScreenPacket
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsServerboundLoadingScreenPacketType::Startloadingscreen => 1,
-            EnumsServerboundLoadingScreenPacketType::Endloadingscreen => 2,
+            EnumsServerboundLoadingScreenPacketType::StartLoadingScreen => 1,
+            EnumsServerboundLoadingScreenPacketType::EndLoadingScreen => 2,
             EnumsServerboundLoadingScreenPacketType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -39631,22 +42153,22 @@ impl crate::bedrock::codec::BedrockCodec for EnumsServerboundLoadingScreenPacket
         )?;
         let val = raw.0 as i32;
         match val {
-            1 => Ok(EnumsServerboundLoadingScreenPacketType::Startloadingscreen),
-            2 => Ok(EnumsServerboundLoadingScreenPacketType::Endloadingscreen),
+            1 => Ok(EnumsServerboundLoadingScreenPacketType::StartLoadingScreen),
+            2 => Ok(EnumsServerboundLoadingScreenPacketType::EndLoadingScreen),
             other => Ok(EnumsServerboundLoadingScreenPacketType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsServerboundLoadingScreenPacketType {
     fn default() -> Self {
-        Self::Startloadingscreen
+        Self::StartLoadingScreen
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType {
     None,
     Furnace,
-    Blastfurnace,
+    BlastFurnace,
     Smoker,
     Unknown(u8),
 }
@@ -39655,7 +42177,7 @@ impl crate::bedrock::codec::BedrockSized for EnumsSetPlayerFurnaceOptionsPacketP
         let _val: u8 = match self {
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::None => 0,
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Furnace => 1,
-            EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Blastfurnace => 2,
+            EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::BlastFurnace => 2,
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Smoker => 3,
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Unknown(v) => *v,
         };
@@ -39668,7 +42190,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSetPlayerFurnaceOptionsPacketP
         let val: u8 = match self {
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::None => 0,
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Furnace => 1,
-            EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Blastfurnace => 2,
+            EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::BlastFurnace => 2,
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Smoker => 3,
             EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Unknown(v) => *v,
         };
@@ -39683,7 +42205,7 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSetPlayerFurnaceOptionsPacketP
         match val {
             0 => Ok(EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::None),
             1 => Ok(EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Furnace),
-            2 => Ok(EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Blastfurnace),
+            2 => Ok(EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::BlastFurnace),
             3 => Ok(EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Smoker),
             other => Ok(EnumsSetPlayerFurnaceOptionsPacketPayloadFurnaceType::Unknown(other)),
         }
@@ -39702,9 +42224,9 @@ pub enum EnumsSetTitlePacketPayloadTitleType {
     Subtitle,
     Actionbar,
     Times,
-    Titletextobject,
-    Subtitletextobject,
-    Actionbartextobject,
+    TitleTextObject,
+    SubtitleTextObject,
+    ActionbarTextObject,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSetTitlePacketPayloadTitleType {
@@ -39716,9 +42238,9 @@ impl crate::bedrock::codec::BedrockSized for EnumsSetTitlePacketPayloadTitleType
             EnumsSetTitlePacketPayloadTitleType::Subtitle => 3,
             EnumsSetTitlePacketPayloadTitleType::Actionbar => 4,
             EnumsSetTitlePacketPayloadTitleType::Times => 5,
-            EnumsSetTitlePacketPayloadTitleType::Titletextobject => 6,
-            EnumsSetTitlePacketPayloadTitleType::Subtitletextobject => 7,
-            EnumsSetTitlePacketPayloadTitleType::Actionbartextobject => 8,
+            EnumsSetTitlePacketPayloadTitleType::TitleTextObject => 6,
+            EnumsSetTitlePacketPayloadTitleType::SubtitleTextObject => 7,
+            EnumsSetTitlePacketPayloadTitleType::ActionbarTextObject => 8,
             EnumsSetTitlePacketPayloadTitleType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -39736,9 +42258,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSetTitlePacketPayloadTitleType
             EnumsSetTitlePacketPayloadTitleType::Subtitle => 3,
             EnumsSetTitlePacketPayloadTitleType::Actionbar => 4,
             EnumsSetTitlePacketPayloadTitleType::Times => 5,
-            EnumsSetTitlePacketPayloadTitleType::Titletextobject => 6,
-            EnumsSetTitlePacketPayloadTitleType::Subtitletextobject => 7,
-            EnumsSetTitlePacketPayloadTitleType::Actionbartextobject => 8,
+            EnumsSetTitlePacketPayloadTitleType::TitleTextObject => 6,
+            EnumsSetTitlePacketPayloadTitleType::SubtitleTextObject => 7,
+            EnumsSetTitlePacketPayloadTitleType::ActionbarTextObject => 8,
             EnumsSetTitlePacketPayloadTitleType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -39759,9 +42281,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSetTitlePacketPayloadTitleType
             3 => Ok(EnumsSetTitlePacketPayloadTitleType::Subtitle),
             4 => Ok(EnumsSetTitlePacketPayloadTitleType::Actionbar),
             5 => Ok(EnumsSetTitlePacketPayloadTitleType::Times),
-            6 => Ok(EnumsSetTitlePacketPayloadTitleType::Titletextobject),
-            7 => Ok(EnumsSetTitlePacketPayloadTitleType::Subtitletextobject),
-            8 => Ok(EnumsSetTitlePacketPayloadTitleType::Actionbartextobject),
+            6 => Ok(EnumsSetTitlePacketPayloadTitleType::TitleTextObject),
+            7 => Ok(EnumsSetTitlePacketPayloadTitleType::SubtitleTextObject),
+            8 => Ok(EnumsSetTitlePacketPayloadTitleType::ActionbarTextObject),
             other => Ok(EnumsSetTitlePacketPayloadTitleType::Unknown(other)),
         }
     }
@@ -39773,17 +42295,17 @@ impl Default for EnumsSetTitlePacketPayloadTitleType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsShowStoreOfferRedirectType {
-    Marketplaceoffer,
-    Dressingroomoffer,
-    Thirdpartyserverpage,
+    MarketplaceOffer,
+    DressingRoomOffer,
+    ThirdPartyServerPage,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsShowStoreOfferRedirectType {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
-            EnumsShowStoreOfferRedirectType::Marketplaceoffer => 0,
-            EnumsShowStoreOfferRedirectType::Dressingroomoffer => 1,
-            EnumsShowStoreOfferRedirectType::Thirdpartyserverpage => 2,
+            EnumsShowStoreOfferRedirectType::MarketplaceOffer => 0,
+            EnumsShowStoreOfferRedirectType::DressingRoomOffer => 1,
+            EnumsShowStoreOfferRedirectType::ThirdPartyServerPage => 2,
             EnumsShowStoreOfferRedirectType::Unknown(v) => *v,
         };
         1usize
@@ -39793,9 +42315,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsShowStoreOfferRedirectType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
-            EnumsShowStoreOfferRedirectType::Marketplaceoffer => 0,
-            EnumsShowStoreOfferRedirectType::Dressingroomoffer => 1,
-            EnumsShowStoreOfferRedirectType::Thirdpartyserverpage => 2,
+            EnumsShowStoreOfferRedirectType::MarketplaceOffer => 0,
+            EnumsShowStoreOfferRedirectType::DressingRoomOffer => 1,
+            EnumsShowStoreOfferRedirectType::ThirdPartyServerPage => 2,
             EnumsShowStoreOfferRedirectType::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -39807,33 +42329,33 @@ impl crate::bedrock::codec::BedrockCodec for EnumsShowStoreOfferRedirectType {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
-            0 => Ok(EnumsShowStoreOfferRedirectType::Marketplaceoffer),
-            1 => Ok(EnumsShowStoreOfferRedirectType::Dressingroomoffer),
-            2 => Ok(EnumsShowStoreOfferRedirectType::Thirdpartyserverpage),
+            0 => Ok(EnumsShowStoreOfferRedirectType::MarketplaceOffer),
+            1 => Ok(EnumsShowStoreOfferRedirectType::DressingRoomOffer),
+            2 => Ok(EnumsShowStoreOfferRedirectType::ThirdPartyServerPage),
             other => Ok(EnumsShowStoreOfferRedirectType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsShowStoreOfferRedirectType {
     fn default() -> Self {
-        Self::Marketplaceoffer
+        Self::MarketplaceOffer
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSimpleEventPacketPayloadSubtype {
-    Uninitializedsubtype,
-    Enablecommands,
-    Disablecommands,
-    Unlockworldtemplatesettings,
+    UninitializedSubtype,
+    EnableCommands,
+    DisableCommands,
+    UnlockWorldTemplateSettings,
     Unknown(u16),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSimpleEventPacketPayloadSubtype {
     fn encoded_size(&self) -> usize {
         let _val: u16 = match self {
-            EnumsSimpleEventPacketPayloadSubtype::Uninitializedsubtype => 0,
-            EnumsSimpleEventPacketPayloadSubtype::Enablecommands => 1,
-            EnumsSimpleEventPacketPayloadSubtype::Disablecommands => 2,
-            EnumsSimpleEventPacketPayloadSubtype::Unlockworldtemplatesettings => 3,
+            EnumsSimpleEventPacketPayloadSubtype::UninitializedSubtype => 0,
+            EnumsSimpleEventPacketPayloadSubtype::EnableCommands => 1,
+            EnumsSimpleEventPacketPayloadSubtype::DisableCommands => 2,
+            EnumsSimpleEventPacketPayloadSubtype::UnlockWorldTemplateSettings => 3,
             EnumsSimpleEventPacketPayloadSubtype::Unknown(v) => *v,
         };
         2usize
@@ -39843,10 +42365,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSimpleEventPacketPayloadSubtyp
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u16 = match self {
-            EnumsSimpleEventPacketPayloadSubtype::Uninitializedsubtype => 0,
-            EnumsSimpleEventPacketPayloadSubtype::Enablecommands => 1,
-            EnumsSimpleEventPacketPayloadSubtype::Disablecommands => 2,
-            EnumsSimpleEventPacketPayloadSubtype::Unlockworldtemplatesettings => 3,
+            EnumsSimpleEventPacketPayloadSubtype::UninitializedSubtype => 0,
+            EnumsSimpleEventPacketPayloadSubtype::EnableCommands => 1,
+            EnumsSimpleEventPacketPayloadSubtype::DisableCommands => 2,
+            EnumsSimpleEventPacketPayloadSubtype::UnlockWorldTemplateSettings => 3,
             EnumsSimpleEventPacketPayloadSubtype::Unknown(v) => *v,
         };
         crate::bedrock::codec::U16LE(val as u16).encode(buf)
@@ -39859,17 +42381,17 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSimpleEventPacketPayloadSubtyp
             <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let val = raw.0 as u16;
         match val {
-            0 => Ok(EnumsSimpleEventPacketPayloadSubtype::Uninitializedsubtype),
-            1 => Ok(EnumsSimpleEventPacketPayloadSubtype::Enablecommands),
-            2 => Ok(EnumsSimpleEventPacketPayloadSubtype::Disablecommands),
-            3 => Ok(EnumsSimpleEventPacketPayloadSubtype::Unlockworldtemplatesettings),
+            0 => Ok(EnumsSimpleEventPacketPayloadSubtype::UninitializedSubtype),
+            1 => Ok(EnumsSimpleEventPacketPayloadSubtype::EnableCommands),
+            2 => Ok(EnumsSimpleEventPacketPayloadSubtype::DisableCommands),
+            3 => Ok(EnumsSimpleEventPacketPayloadSubtype::UnlockWorldTemplateSettings),
             other => Ok(EnumsSimpleEventPacketPayloadSubtype::Unknown(other)),
         }
     }
 }
 impl Default for EnumsSimpleEventPacketPayloadSubtype {
     fn default() -> Self {
-        Self::Uninitializedsubtype
+        Self::UninitializedSubtype
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -39974,15 +42496,15 @@ impl Default for EnumsSoftEnumUpdateType {
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsSpawnPositionType {
-    Playerrespawn,
-    Worldspawn,
+    PlayerRespawn,
+    WorldSpawn,
     Unknown(i32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsSpawnPositionType {
     fn encoded_size(&self) -> usize {
         let _val: i32 = match self {
-            EnumsSpawnPositionType::Playerrespawn => 0,
-            EnumsSpawnPositionType::Worldspawn => 1,
+            EnumsSpawnPositionType::PlayerRespawn => 0,
+            EnumsSpawnPositionType::WorldSpawn => 1,
             EnumsSpawnPositionType::Unknown(v) => *v,
         };
         crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
@@ -39994,8 +42516,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSpawnPositionType {
     type Args = ();
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: i32 = match self {
-            EnumsSpawnPositionType::Playerrespawn => 0,
-            EnumsSpawnPositionType::Worldspawn => 1,
+            EnumsSpawnPositionType::PlayerRespawn => 0,
+            EnumsSpawnPositionType::WorldSpawn => 1,
             EnumsSpawnPositionType::Unknown(v) => *v,
         };
         crate::bedrock::codec::ZigZag32(val as i32).encode(buf)
@@ -40010,32 +42532,32 @@ impl crate::bedrock::codec::BedrockCodec for EnumsSpawnPositionType {
         )?;
         let val = raw.0 as i32;
         match val {
-            0 => Ok(EnumsSpawnPositionType::Playerrespawn),
-            1 => Ok(EnumsSpawnPositionType::Worldspawn),
+            0 => Ok(EnumsSpawnPositionType::PlayerRespawn),
+            1 => Ok(EnumsSpawnPositionType::WorldSpawn),
             other => Ok(EnumsSpawnPositionType::Unknown(other)),
         }
     }
 }
 impl Default for EnumsSpawnPositionType {
     fn default() -> Self {
-        Self::Playerrespawn
+        Self::PlayerRespawn
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsStructureTemplateRequestOperation {
     None,
-    Exportfromsavemode,
-    Exportfromloadmode,
-    Querysavedstructure,
+    ExportFromSaveMode,
+    ExportFromLoadMode,
+    QuerySavedStructure,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsStructureTemplateRequestOperation {
     fn encoded_size(&self) -> usize {
         let _val: u8 = match self {
             EnumsStructureTemplateRequestOperation::None => 0,
-            EnumsStructureTemplateRequestOperation::Exportfromsavemode => 1,
-            EnumsStructureTemplateRequestOperation::Exportfromloadmode => 2,
-            EnumsStructureTemplateRequestOperation::Querysavedstructure => 3,
+            EnumsStructureTemplateRequestOperation::ExportFromSaveMode => 1,
+            EnumsStructureTemplateRequestOperation::ExportFromLoadMode => 2,
+            EnumsStructureTemplateRequestOperation::QuerySavedStructure => 3,
             EnumsStructureTemplateRequestOperation::Unknown(v) => *v,
         };
         1usize
@@ -40046,9 +42568,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsStructureTemplateRequestOperat
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u8 = match self {
             EnumsStructureTemplateRequestOperation::None => 0,
-            EnumsStructureTemplateRequestOperation::Exportfromsavemode => 1,
-            EnumsStructureTemplateRequestOperation::Exportfromloadmode => 2,
-            EnumsStructureTemplateRequestOperation::Querysavedstructure => 3,
+            EnumsStructureTemplateRequestOperation::ExportFromSaveMode => 1,
+            EnumsStructureTemplateRequestOperation::ExportFromLoadMode => 2,
+            EnumsStructureTemplateRequestOperation::QuerySavedStructure => 3,
             EnumsStructureTemplateRequestOperation::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -40061,9 +42583,9 @@ impl crate::bedrock::codec::BedrockCodec for EnumsStructureTemplateRequestOperat
         let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         match val {
             0 => Ok(EnumsStructureTemplateRequestOperation::None),
-            1 => Ok(EnumsStructureTemplateRequestOperation::Exportfromsavemode),
-            2 => Ok(EnumsStructureTemplateRequestOperation::Exportfromloadmode),
-            3 => Ok(EnumsStructureTemplateRequestOperation::Querysavedstructure),
+            1 => Ok(EnumsStructureTemplateRequestOperation::ExportFromSaveMode),
+            2 => Ok(EnumsStructureTemplateRequestOperation::ExportFromLoadMode),
+            3 => Ok(EnumsStructureTemplateRequestOperation::QuerySavedStructure),
             other => Ok(EnumsStructureTemplateRequestOperation::Unknown(other)),
         }
     }
@@ -40124,20 +42646,20 @@ impl Default for EnumsStructureTemplateResponseType {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum EnumsUnlockedRecipesPacketPayloadPacketType {
     Empty,
-    Initiallyunlockedrecipes,
-    Newlyunlockedrecipes,
-    Removeunlockedrecipes,
-    Removeallunlockedrecipes,
+    InitiallyUnlockedRecipes,
+    NewlyUnlockedRecipes,
+    RemoveUnlockedRecipes,
+    RemoveAllUnlockedRecipes,
     Unknown(u32),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsUnlockedRecipesPacketPayloadPacketType {
     fn encoded_size(&self) -> usize {
         let _val: u32 = match self {
             EnumsUnlockedRecipesPacketPayloadPacketType::Empty => 0,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Initiallyunlockedrecipes => 1,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Newlyunlockedrecipes => 2,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Removeunlockedrecipes => 3,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Removeallunlockedrecipes => 4,
+            EnumsUnlockedRecipesPacketPayloadPacketType::InitiallyUnlockedRecipes => 1,
+            EnumsUnlockedRecipesPacketPayloadPacketType::NewlyUnlockedRecipes => 2,
+            EnumsUnlockedRecipesPacketPayloadPacketType::RemoveUnlockedRecipes => 3,
+            EnumsUnlockedRecipesPacketPayloadPacketType::RemoveAllUnlockedRecipes => 4,
             EnumsUnlockedRecipesPacketPayloadPacketType::Unknown(v) => *v,
         };
         4usize
@@ -40148,10 +42670,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsUnlockedRecipesPacketPayloadPa
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let val: u32 = match self {
             EnumsUnlockedRecipesPacketPayloadPacketType::Empty => 0,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Initiallyunlockedrecipes => 1,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Newlyunlockedrecipes => 2,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Removeunlockedrecipes => 3,
-            EnumsUnlockedRecipesPacketPayloadPacketType::Removeallunlockedrecipes => 4,
+            EnumsUnlockedRecipesPacketPayloadPacketType::InitiallyUnlockedRecipes => 1,
+            EnumsUnlockedRecipesPacketPayloadPacketType::NewlyUnlockedRecipes => 2,
+            EnumsUnlockedRecipesPacketPayloadPacketType::RemoveUnlockedRecipes => 3,
+            EnumsUnlockedRecipesPacketPayloadPacketType::RemoveAllUnlockedRecipes => 4,
             EnumsUnlockedRecipesPacketPayloadPacketType::Unknown(v) => *v,
         };
         crate::bedrock::codec::U32LE(val as u32).encode(buf)
@@ -40165,10 +42687,10 @@ impl crate::bedrock::codec::BedrockCodec for EnumsUnlockedRecipesPacketPayloadPa
         let val = raw.0 as u32;
         match val {
             0 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::Empty),
-            1 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::Initiallyunlockedrecipes),
-            2 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::Newlyunlockedrecipes),
-            3 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::Removeunlockedrecipes),
-            4 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::Removeallunlockedrecipes),
+            1 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::InitiallyUnlockedRecipes),
+            2 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::NewlyUnlockedRecipes),
+            3 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::RemoveUnlockedRecipes),
+            4 => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::RemoveAllUnlockedRecipes),
             other => Ok(EnumsUnlockedRecipesPacketPayloadPacketType::Unknown(other)),
         }
     }
@@ -40176,6 +42698,122 @@ impl crate::bedrock::codec::BedrockCodec for EnumsUnlockedRecipesPacketPayloadPa
 impl Default for EnumsUnlockedRecipesPacketPayloadPacketType {
     fn default() -> Self {
         Self::Empty
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsVirtualContainerCloseCause {
+    Unknown,
+    UserClosed,
+    ServerRequested,
+    UserBusy,
+    ClientNotReady,
+    InvalidContents,
+    UiCreationFailed,
+    UiCancelled,
+    UnknownValue(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsVirtualContainerCloseCause {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsVirtualContainerCloseCause::Unknown => 0,
+            EnumsVirtualContainerCloseCause::UserClosed => 1,
+            EnumsVirtualContainerCloseCause::ServerRequested => 2,
+            EnumsVirtualContainerCloseCause::UserBusy => 3,
+            EnumsVirtualContainerCloseCause::ClientNotReady => 4,
+            EnumsVirtualContainerCloseCause::InvalidContents => 5,
+            EnumsVirtualContainerCloseCause::UiCreationFailed => 6,
+            EnumsVirtualContainerCloseCause::UiCancelled => 7,
+            EnumsVirtualContainerCloseCause::UnknownValue(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsVirtualContainerCloseCause {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsVirtualContainerCloseCause::Unknown => 0,
+            EnumsVirtualContainerCloseCause::UserClosed => 1,
+            EnumsVirtualContainerCloseCause::ServerRequested => 2,
+            EnumsVirtualContainerCloseCause::UserBusy => 3,
+            EnumsVirtualContainerCloseCause::ClientNotReady => 4,
+            EnumsVirtualContainerCloseCause::InvalidContents => 5,
+            EnumsVirtualContainerCloseCause::UiCreationFailed => 6,
+            EnumsVirtualContainerCloseCause::UiCancelled => 7,
+            EnumsVirtualContainerCloseCause::UnknownValue(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsVirtualContainerCloseCause::Unknown),
+            1 => Ok(EnumsVirtualContainerCloseCause::UserClosed),
+            2 => Ok(EnumsVirtualContainerCloseCause::ServerRequested),
+            3 => Ok(EnumsVirtualContainerCloseCause::UserBusy),
+            4 => Ok(EnumsVirtualContainerCloseCause::ClientNotReady),
+            5 => Ok(EnumsVirtualContainerCloseCause::InvalidContents),
+            6 => Ok(EnumsVirtualContainerCloseCause::UiCreationFailed),
+            7 => Ok(EnumsVirtualContainerCloseCause::UiCancelled),
+            other => Ok(EnumsVirtualContainerCloseCause::UnknownValue(other)),
+        }
+    }
+}
+impl Default for EnumsVirtualContainerCloseCause {
+    fn default() -> Self {
+        Self::Unknown
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum EnumsVirtualContainerCloseKind {
+    Request,
+    Closed,
+    Confirmed,
+    Unknown(u8),
+}
+impl crate::bedrock::codec::BedrockSized for EnumsVirtualContainerCloseKind {
+    fn encoded_size(&self) -> usize {
+        let _val: u8 = match self {
+            EnumsVirtualContainerCloseKind::Request => 0,
+            EnumsVirtualContainerCloseKind::Closed => 1,
+            EnumsVirtualContainerCloseKind::Confirmed => 2,
+            EnumsVirtualContainerCloseKind::Unknown(v) => *v,
+        };
+        1usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for EnumsVirtualContainerCloseKind {
+    type Args = ();
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let val: u8 = match self {
+            EnumsVirtualContainerCloseKind::Request => 0,
+            EnumsVirtualContainerCloseKind::Closed => 1,
+            EnumsVirtualContainerCloseKind::Confirmed => 2,
+            EnumsVirtualContainerCloseKind::Unknown(v) => *v,
+        };
+        val.encode(buf)
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let val = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        match val {
+            0 => Ok(EnumsVirtualContainerCloseKind::Request),
+            1 => Ok(EnumsVirtualContainerCloseKind::Closed),
+            2 => Ok(EnumsVirtualContainerCloseKind::Confirmed),
+            other => Ok(EnumsVirtualContainerCloseKind::Unknown(other)),
+        }
+    }
+}
+impl Default for EnumsVirtualContainerCloseKind {
+    fn default() -> Self {
+        Self::Request
     }
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -40247,10 +42885,10 @@ impl crate::bedrock::codec::BedrockCodec for DisconnectPacketMessagesUnion {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResourcePackClientResponsePacketResponse {
-    Cancel(ResourcePackClientResponseCanceljson),
-    Downloading(ResourcePackClientResponseDownloadingjson),
-    DownloadingFinished(ResourcePackClientResponseDownloadingFinishedjson),
-    ResourcePackStackFinished(ResourcePackClientResponseResourcePackStackFinishedjson),
+    Cancel(ResourcePackClientResponsePacketPayloadCancel),
+    Downloading(ResourcePackClientResponsePacketPayloadDownloading),
+    DownloadingFinished(ResourcePackClientResponsePacketPayloadDownloadingFinished),
+    ResourcePackStackFinished(ResourcePackClientResponsePacketPayloadResourcePackStackFinished),
 }
 impl Default for ResourcePackClientResponsePacketResponse {
     fn default() -> Self {
@@ -40329,7 +42967,7 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponsePacketRes
             0 => {
                 Ok(
                     ResourcePackClientResponsePacketResponse::Cancel(
-                        <ResourcePackClientResponseCanceljson as crate::bedrock::codec::BedrockCodec>::decode(
+                        <ResourcePackClientResponsePacketPayloadCancel as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
                         )?,
@@ -40339,7 +42977,7 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponsePacketRes
             1 => {
                 Ok(
                     ResourcePackClientResponsePacketResponse::Downloading(
-                        <ResourcePackClientResponseDownloadingjson as crate::bedrock::codec::BedrockCodec>::decode(
+                        <ResourcePackClientResponsePacketPayloadDownloading as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
                         )?,
@@ -40349,7 +42987,7 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponsePacketRes
             2 => {
                 Ok(
                     ResourcePackClientResponsePacketResponse::DownloadingFinished(
-                        <ResourcePackClientResponseDownloadingFinishedjson as crate::bedrock::codec::BedrockCodec>::decode(
+                        <ResourcePackClientResponsePacketPayloadDownloadingFinished as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
                         )?,
@@ -40359,7 +42997,7 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackClientResponsePacketRes
             3 => {
                 Ok(
                     ResourcePackClientResponsePacketResponse::ResourcePackStackFinished(
-                        <ResourcePackClientResponseResourcePackStackFinishedjson as crate::bedrock::codec::BedrockCodec>::decode(
+                        <ResourcePackClientResponsePacketPayloadResourcePackStackFinished as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
                         )?,
@@ -41504,10 +44142,10 @@ impl Default for SetDefaultGameTypePacketDefaultGameType {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum SetScorePacketScoreInfoItem {
-    RemoveScore(RemoveScorejson),
-    ChangePlayerScore(ChangePlayerScorejson),
-    ChangeEntityScore(ChangeEntityScorejson),
-    ChangeFakePlayerScore(ChangeFakePlayerScorejson),
+    RemoveScore(RemoveScore),
+    ChangePlayerScore(ChangePlayerScore),
+    ChangeEntityScore(ChangeEntityScore),
+    ChangeFakePlayerScore(ChangeFakePlayerScore),
 }
 impl Default for SetScorePacketScoreInfoItem {
     fn default() -> Self {
@@ -41584,19 +44222,16 @@ impl crate::bedrock::codec::BedrockCodec for SetScorePacketScoreInfoItem {
             .0 as i64;
         match control_value {
             0 => Ok(SetScorePacketScoreInfoItem::RemoveScore(
-                <RemoveScorejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+                <RemoveScore as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
             1 => Ok(SetScorePacketScoreInfoItem::ChangePlayerScore(
-                <ChangePlayerScorejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+                <ChangePlayerScore as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
             2 => Ok(SetScorePacketScoreInfoItem::ChangeEntityScore(
-                <ChangeEntityScorejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
+                <ChangeEntityScore as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
             3 => Ok(SetScorePacketScoreInfoItem::ChangeFakePlayerScore(
-                <ChangeFakePlayerScorejson as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?,
+                <ChangeFakePlayerScore as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
             _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
                 enum_name: stringify!(SetScorePacketScoreInfoItem),
@@ -41660,7 +44295,7 @@ impl crate::bedrock::codec::BedrockSized for DimensionDataPacketDefinitionsItem 
 }
 impl crate::bedrock::codec::BedrockCodec for DimensionDataPacketDefinitionsItem {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 22usize;
+    const MIN_ENCODED_SIZE: usize = 24usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.key).as_bytes();
@@ -41699,24 +44334,24 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDataPacketDefinitionsItem 
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum PlayerVideoCapturePacketAction {
+pub enum PlayerVideoCapturePacketStartVideoCapture {
     StartVideoCapture(PlayerVideoCapturePacketPayloadStartVideoCapture),
     StopVideoCapture(PlayerVideoCapturePacketPayloadStopVideoCapture),
 }
-impl Default for PlayerVideoCapturePacketAction {
+impl Default for PlayerVideoCapturePacketStartVideoCapture {
     fn default() -> Self {
         Self::StartVideoCapture(Default::default())
     }
 }
-impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketAction {
+impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketStartVideoCapture {
     fn encoded_size(&self) -> usize {
         match self {
-            PlayerVideoCapturePacketAction::StartVideoCapture(value) => {
+            PlayerVideoCapturePacketStartVideoCapture::StartVideoCapture(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     0 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            PlayerVideoCapturePacketAction::StopVideoCapture(value) => {
+            PlayerVideoCapturePacketStartVideoCapture::StopVideoCapture(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     1 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
@@ -41724,18 +44359,18 @@ impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketAction {
         }
     }
 }
-impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketAction {
+impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketStartVideoCapture {
     type Args = ();
     const MIN_ENCODED_SIZE: usize = 1usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         match self {
-            PlayerVideoCapturePacketAction::StartVideoCapture(value) => {
+            PlayerVideoCapturePacketStartVideoCapture::StartVideoCapture(value) => {
                 let control_value = 0 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            PlayerVideoCapturePacketAction::StopVideoCapture(value) => {
+            PlayerVideoCapturePacketStartVideoCapture::StopVideoCapture(value) => {
                 let control_value = 1 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
@@ -41757,7 +44392,7 @@ impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketAction {
         match control_value {
             0 => {
                 Ok(
-                    PlayerVideoCapturePacketAction::StartVideoCapture(
+                    PlayerVideoCapturePacketStartVideoCapture::StartVideoCapture(
                         <PlayerVideoCapturePacketPayloadStartVideoCapture as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
@@ -41767,7 +44402,7 @@ impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketAction {
             }
             1 => {
                 Ok(
-                    PlayerVideoCapturePacketAction::StopVideoCapture(
+                    PlayerVideoCapturePacketStartVideoCapture::StopVideoCapture(
                         <PlayerVideoCapturePacketPayloadStopVideoCapture as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
@@ -41777,7 +44412,93 @@ impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketAction {
             }
             _ => {
                 Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                    enum_name: stringify!(PlayerVideoCapturePacketAction),
+                    enum_name: stringify!(PlayerVideoCapturePacketStartVideoCapture),
+                    value: control_value,
+                })
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlayerVideoCapturePacketStopVideoCapture {
+    StartVideoCapture(PlayerVideoCapturePacketPayloadStartVideoCapture),
+    StopVideoCapture(PlayerVideoCapturePacketPayloadStopVideoCapture),
+}
+impl Default for PlayerVideoCapturePacketStopVideoCapture {
+    fn default() -> Self {
+        Self::StartVideoCapture(Default::default())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketStopVideoCapture {
+    fn encoded_size(&self) -> usize {
+        match self {
+            PlayerVideoCapturePacketStopVideoCapture::StartVideoCapture(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    0 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+            PlayerVideoCapturePacketStopVideoCapture::StopVideoCapture(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    1 as u32,
+                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
+            }
+        }
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketStopVideoCapture {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            PlayerVideoCapturePacketStopVideoCapture::StartVideoCapture(value) => {
+                let control_value = 0 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+            PlayerVideoCapturePacketStopVideoCapture::StopVideoCapture(value) => {
+                let control_value = 1 as i64;
+                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
+                value.encode(buf)?;
+                Ok(())
+            }
+        }
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let control_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0 as i64;
+        match control_value {
+            0 => {
+                Ok(
+                    PlayerVideoCapturePacketStopVideoCapture::StartVideoCapture(
+                        <PlayerVideoCapturePacketPayloadStartVideoCapture as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            1 => {
+                Ok(
+                    PlayerVideoCapturePacketStopVideoCapture::StopVideoCapture(
+                        <PlayerVideoCapturePacketPayloadStopVideoCapture as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            _ => {
+                Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                    enum_name: stringify!(PlayerVideoCapturePacketStopVideoCapture),
                     value: control_value,
                 })
             }
@@ -41786,10 +44507,10 @@ impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacketAction {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerUpdateEntityOverridesPacketUpdate {
-    ClearOverride(ClearOverridejson),
-    RemoveOverride(RemoveOverridejson),
-    IntOverride(IntOverridejson),
-    FloatOverride(FloatOverridejson),
+    ClearOverride(PlayerUpdateEntityOverridesPacketPayloadClearOverride),
+    RemoveOverride(PlayerUpdateEntityOverridesPacketPayloadRemoveOverride),
+    IntOverride(PlayerUpdateEntityOverridesPacketPayloadIntOverride),
+    FloatOverride(PlayerUpdateEntityOverridesPacketPayloadFloatOverride),
 }
 impl Default for PlayerUpdateEntityOverridesPacketUpdate {
     fn default() -> Self {
@@ -41865,22 +44586,52 @@ impl crate::bedrock::codec::BedrockCodec for PlayerUpdateEntityOverridesPacketUp
             )?
             .0 as i64;
         match control_value {
-            0 => Ok(PlayerUpdateEntityOverridesPacketUpdate::ClearOverride(
-                <ClearOverridejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(PlayerUpdateEntityOverridesPacketUpdate::RemoveOverride(
-                <RemoveOverridejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(PlayerUpdateEntityOverridesPacketUpdate::IntOverride(
-                <IntOverridejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(PlayerUpdateEntityOverridesPacketUpdate::FloatOverride(
-                <FloatOverridejson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(PlayerUpdateEntityOverridesPacketUpdate),
-                value: control_value,
-            }),
+            0 => {
+                Ok(
+                    PlayerUpdateEntityOverridesPacketUpdate::ClearOverride(
+                        <PlayerUpdateEntityOverridesPacketPayloadClearOverride as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            1 => {
+                Ok(
+                    PlayerUpdateEntityOverridesPacketUpdate::RemoveOverride(
+                        <PlayerUpdateEntityOverridesPacketPayloadRemoveOverride as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            2 => {
+                Ok(
+                    PlayerUpdateEntityOverridesPacketUpdate::IntOverride(
+                        <PlayerUpdateEntityOverridesPacketPayloadIntOverride as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            3 => {
+                Ok(
+                    PlayerUpdateEntityOverridesPacketUpdate::FloatOverride(
+                        <PlayerUpdateEntityOverridesPacketPayloadFloatOverride as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    ),
+                )
+            }
+            _ => {
+                Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                    enum_name: stringify!(PlayerUpdateEntityOverridesPacketUpdate),
+                    value: control_value,
+                })
+            }
         }
     }
 }
@@ -42555,7 +45306,7 @@ impl crate::bedrock::codec::BedrockCodec for ClientboundAttributeLayerSyncPacket
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketStop {
+pub enum ClientboundUpdateSoundDataPacketEvent {
     Stop(SoundDataEventStop),
     SetVolume(SoundDataEventSetVolume),
     SetPitch(SoundDataEventSetPitch),
@@ -42564,45 +45315,45 @@ pub enum ClientboundUpdateSoundDataPacketStop {
     Pause(SoundDataEventPause),
     Resume(SoundDataEventResume),
 }
-impl Default for ClientboundUpdateSoundDataPacketStop {
+impl Default for ClientboundUpdateSoundDataPacketEvent {
     fn default() -> Self {
         Self::Stop(Default::default())
     }
 }
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketStop {
+impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketEvent {
     fn encoded_size(&self) -> usize {
         match self {
-            ClientboundUpdateSoundDataPacketStop::Stop(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Stop(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     0 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ClientboundUpdateSoundDataPacketStop::SetVolume(value) => {
+            ClientboundUpdateSoundDataPacketEvent::SetVolume(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     1 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ClientboundUpdateSoundDataPacketStop::SetPitch(value) => {
+            ClientboundUpdateSoundDataPacketEvent::SetPitch(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     2 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ClientboundUpdateSoundDataPacketStop::Fade(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Fade(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     3 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ClientboundUpdateSoundDataPacketStop::SeekTo(value) => {
+            ClientboundUpdateSoundDataPacketEvent::SeekTo(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     4 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ClientboundUpdateSoundDataPacketStop::Pause(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Pause(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     5 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
             }
-            ClientboundUpdateSoundDataPacketStop::Resume(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Resume(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     6 as u32,
                 )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
@@ -42610,48 +45361,48 @@ impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSto
         }
     }
 }
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketStop {
+impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketEvent {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
+    const MIN_ENCODED_SIZE: usize = 2usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         match self {
-            ClientboundUpdateSoundDataPacketStop::Stop(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Stop(value) => {
                 let control_value = 0 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ClientboundUpdateSoundDataPacketStop::SetVolume(value) => {
+            ClientboundUpdateSoundDataPacketEvent::SetVolume(value) => {
                 let control_value = 1 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ClientboundUpdateSoundDataPacketStop::SetPitch(value) => {
+            ClientboundUpdateSoundDataPacketEvent::SetPitch(value) => {
                 let control_value = 2 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ClientboundUpdateSoundDataPacketStop::Fade(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Fade(value) => {
                 let control_value = 3 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ClientboundUpdateSoundDataPacketStop::SeekTo(value) => {
+            ClientboundUpdateSoundDataPacketEvent::SeekTo(value) => {
                 let control_value = 4 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ClientboundUpdateSoundDataPacketStop::Pause(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Pause(value) => {
                 let control_value = 5 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
                 Ok(())
             }
-            ClientboundUpdateSoundDataPacketStop::Resume(value) => {
+            ClientboundUpdateSoundDataPacketEvent::Resume(value) => {
                 let control_value = 6 as i64;
                 crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
                 value.encode(buf)?;
@@ -42671,899 +45422,29 @@ impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketSto
             )?
             .0 as i64;
         match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketStop::Stop(
+            0 => Ok(ClientboundUpdateSoundDataPacketEvent::Stop(
                 <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
-            1 => Ok(ClientboundUpdateSoundDataPacketStop::SetVolume(
+            1 => Ok(ClientboundUpdateSoundDataPacketEvent::SetVolume(
                 <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
-            2 => Ok(ClientboundUpdateSoundDataPacketStop::SetPitch(
+            2 => Ok(ClientboundUpdateSoundDataPacketEvent::SetPitch(
                 <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
-            3 => Ok(ClientboundUpdateSoundDataPacketStop::Fade(
+            3 => Ok(ClientboundUpdateSoundDataPacketEvent::Fade(
                 <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
-            4 => Ok(ClientboundUpdateSoundDataPacketStop::SeekTo(
+            4 => Ok(ClientboundUpdateSoundDataPacketEvent::SeekTo(
                 <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
-            5 => Ok(ClientboundUpdateSoundDataPacketStop::Pause(
+            5 => Ok(ClientboundUpdateSoundDataPacketEvent::Pause(
                 <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
-            6 => Ok(ClientboundUpdateSoundDataPacketStop::Resume(
+            6 => Ok(ClientboundUpdateSoundDataPacketEvent::Resume(
                 <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
             )),
             _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketStop),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketSetVolume {
-    Stop(SoundDataEventStop),
-    SetVolume(SoundDataEventSetVolume),
-    SetPitch(SoundDataEventSetPitch),
-    Fade(SoundDataEventFade),
-    SeekTo(SoundDataEventSeekTo),
-    Pause(SoundDataEventPause),
-    Resume(SoundDataEventResume),
-}
-impl Default for ClientboundUpdateSoundDataPacketSetVolume {
-    fn default() -> Self {
-        Self::Stop(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSetVolume {
-    fn encoded_size(&self) -> usize {
-        match self {
-            ClientboundUpdateSoundDataPacketSetVolume::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    3 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    4 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    5 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    6 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketSetVolume {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            ClientboundUpdateSoundDataPacketSetVolume::Stop(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::SetVolume(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::SetPitch(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::Fade(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::SeekTo(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::Pause(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetVolume::Resume(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketSetVolume::Stop(
-                <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(ClientboundUpdateSoundDataPacketSetVolume::SetVolume(
-                <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(ClientboundUpdateSoundDataPacketSetVolume::SetPitch(
-                <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(ClientboundUpdateSoundDataPacketSetVolume::Fade(
-                <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            4 => Ok(ClientboundUpdateSoundDataPacketSetVolume::SeekTo(
-                <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            5 => Ok(ClientboundUpdateSoundDataPacketSetVolume::Pause(
-                <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            6 => Ok(ClientboundUpdateSoundDataPacketSetVolume::Resume(
-                <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketSetVolume),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketSetPitch {
-    Stop(SoundDataEventStop),
-    SetVolume(SoundDataEventSetVolume),
-    SetPitch(SoundDataEventSetPitch),
-    Fade(SoundDataEventFade),
-    SeekTo(SoundDataEventSeekTo),
-    Pause(SoundDataEventPause),
-    Resume(SoundDataEventResume),
-}
-impl Default for ClientboundUpdateSoundDataPacketSetPitch {
-    fn default() -> Self {
-        Self::Stop(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSetPitch {
-    fn encoded_size(&self) -> usize {
-        match self {
-            ClientboundUpdateSoundDataPacketSetPitch::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    3 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    4 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    5 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    6 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketSetPitch {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            ClientboundUpdateSoundDataPacketSetPitch::Stop(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::SetVolume(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::SetPitch(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::Fade(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::SeekTo(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::Pause(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSetPitch::Resume(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketSetPitch::Stop(
-                <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(ClientboundUpdateSoundDataPacketSetPitch::SetVolume(
-                <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(ClientboundUpdateSoundDataPacketSetPitch::SetPitch(
-                <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(ClientboundUpdateSoundDataPacketSetPitch::Fade(
-                <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            4 => Ok(ClientboundUpdateSoundDataPacketSetPitch::SeekTo(
-                <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            5 => Ok(ClientboundUpdateSoundDataPacketSetPitch::Pause(
-                <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            6 => Ok(ClientboundUpdateSoundDataPacketSetPitch::Resume(
-                <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketSetPitch),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketFade {
-    Stop(SoundDataEventStop),
-    SetVolume(SoundDataEventSetVolume),
-    SetPitch(SoundDataEventSetPitch),
-    Fade(SoundDataEventFade),
-    SeekTo(SoundDataEventSeekTo),
-    Pause(SoundDataEventPause),
-    Resume(SoundDataEventResume),
-}
-impl Default for ClientboundUpdateSoundDataPacketFade {
-    fn default() -> Self {
-        Self::Stop(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketFade {
-    fn encoded_size(&self) -> usize {
-        match self {
-            ClientboundUpdateSoundDataPacketFade::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketFade::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketFade::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketFade::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    3 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketFade::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    4 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketFade::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    5 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketFade::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    6 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketFade {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            ClientboundUpdateSoundDataPacketFade::Stop(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketFade::SetVolume(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketFade::SetPitch(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketFade::Fade(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketFade::SeekTo(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketFade::Pause(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketFade::Resume(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketFade::Stop(
-                <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(ClientboundUpdateSoundDataPacketFade::SetVolume(
-                <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(ClientboundUpdateSoundDataPacketFade::SetPitch(
-                <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(ClientboundUpdateSoundDataPacketFade::Fade(
-                <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            4 => Ok(ClientboundUpdateSoundDataPacketFade::SeekTo(
-                <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            5 => Ok(ClientboundUpdateSoundDataPacketFade::Pause(
-                <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            6 => Ok(ClientboundUpdateSoundDataPacketFade::Resume(
-                <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketFade),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketSeekTo {
-    Stop(SoundDataEventStop),
-    SetVolume(SoundDataEventSetVolume),
-    SetPitch(SoundDataEventSetPitch),
-    Fade(SoundDataEventFade),
-    SeekTo(SoundDataEventSeekTo),
-    Pause(SoundDataEventPause),
-    Resume(SoundDataEventResume),
-}
-impl Default for ClientboundUpdateSoundDataPacketSeekTo {
-    fn default() -> Self {
-        Self::Stop(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSeekTo {
-    fn encoded_size(&self) -> usize {
-        match self {
-            ClientboundUpdateSoundDataPacketSeekTo::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    3 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    4 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    5 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    6 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketSeekTo {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            ClientboundUpdateSoundDataPacketSeekTo::Stop(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::SetVolume(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::SetPitch(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::Fade(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::SeekTo(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::Pause(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketSeekTo::Resume(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketSeekTo::Stop(
-                <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(ClientboundUpdateSoundDataPacketSeekTo::SetVolume(
-                <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(ClientboundUpdateSoundDataPacketSeekTo::SetPitch(
-                <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(ClientboundUpdateSoundDataPacketSeekTo::Fade(
-                <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            4 => Ok(ClientboundUpdateSoundDataPacketSeekTo::SeekTo(
-                <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            5 => Ok(ClientboundUpdateSoundDataPacketSeekTo::Pause(
-                <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            6 => Ok(ClientboundUpdateSoundDataPacketSeekTo::Resume(
-                <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketSeekTo),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketPause {
-    Stop(SoundDataEventStop),
-    SetVolume(SoundDataEventSetVolume),
-    SetPitch(SoundDataEventSetPitch),
-    Fade(SoundDataEventFade),
-    SeekTo(SoundDataEventSeekTo),
-    Pause(SoundDataEventPause),
-    Resume(SoundDataEventResume),
-}
-impl Default for ClientboundUpdateSoundDataPacketPause {
-    fn default() -> Self {
-        Self::Stop(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketPause {
-    fn encoded_size(&self) -> usize {
-        match self {
-            ClientboundUpdateSoundDataPacketPause::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketPause::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketPause::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketPause::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    3 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketPause::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    4 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketPause::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    5 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketPause::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    6 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketPause {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            ClientboundUpdateSoundDataPacketPause::Stop(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketPause::SetVolume(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketPause::SetPitch(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketPause::Fade(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketPause::SeekTo(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketPause::Pause(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketPause::Resume(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketPause::Stop(
-                <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(ClientboundUpdateSoundDataPacketPause::SetVolume(
-                <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(ClientboundUpdateSoundDataPacketPause::SetPitch(
-                <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(ClientboundUpdateSoundDataPacketPause::Fade(
-                <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            4 => Ok(ClientboundUpdateSoundDataPacketPause::SeekTo(
-                <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            5 => Ok(ClientboundUpdateSoundDataPacketPause::Pause(
-                <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            6 => Ok(ClientboundUpdateSoundDataPacketPause::Resume(
-                <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketPause),
-                value: control_value,
-            }),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketResume {
-    Stop(SoundDataEventStop),
-    SetVolume(SoundDataEventSetVolume),
-    SetPitch(SoundDataEventSetPitch),
-    Fade(SoundDataEventFade),
-    SeekTo(SoundDataEventSeekTo),
-    Pause(SoundDataEventPause),
-    Resume(SoundDataEventResume),
-}
-impl Default for ClientboundUpdateSoundDataPacketResume {
-    fn default() -> Self {
-        Self::Stop(Default::default())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketResume {
-    fn encoded_size(&self) -> usize {
-        match self {
-            ClientboundUpdateSoundDataPacketResume::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    0 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketResume::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    1 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketResume::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    2 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketResume::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    3 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketResume::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    4 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketResume::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    5 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-            ClientboundUpdateSoundDataPacketResume::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    6 as u32,
-                )) + crate::bedrock::codec::BedrockSized::encoded_size(value)
-            }
-        }
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacketResume {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            ClientboundUpdateSoundDataPacketResume::Stop(value) => {
-                let control_value = 0 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketResume::SetVolume(value) => {
-                let control_value = 1 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketResume::SetPitch(value) => {
-                let control_value = 2 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketResume::Fade(value) => {
-                let control_value = 3 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketResume::SeekTo(value) => {
-                let control_value = 4 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketResume::Pause(value) => {
-                let control_value = 5 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-            ClientboundUpdateSoundDataPacketResume::Resume(value) => {
-                let control_value = 6 as i64;
-                crate::bedrock::codec::VarUInt(control_value as u32).encode(buf)?;
-                value.encode(buf)?;
-                Ok(())
-            }
-        }
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let control_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0 as i64;
-        match control_value {
-            0 => Ok(ClientboundUpdateSoundDataPacketResume::Stop(
-                <SoundDataEventStop as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            1 => Ok(ClientboundUpdateSoundDataPacketResume::SetVolume(
-                <SoundDataEventSetVolume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            2 => Ok(ClientboundUpdateSoundDataPacketResume::SetPitch(
-                <SoundDataEventSetPitch as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            3 => Ok(ClientboundUpdateSoundDataPacketResume::Fade(
-                <SoundDataEventFade as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            4 => Ok(ClientboundUpdateSoundDataPacketResume::SeekTo(
-                <SoundDataEventSeekTo as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            5 => Ok(ClientboundUpdateSoundDataPacketResume::Pause(
-                <SoundDataEventPause as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            6 => Ok(ClientboundUpdateSoundDataPacketResume::Resume(
-                <SoundDataEventResume as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?,
-            )),
-            _ => Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                enum_name: stringify!(ClientboundUpdateSoundDataPacketResume),
+                enum_name: stringify!(ClientboundUpdateSoundDataPacketEvent),
                 value: control_value,
             }),
         }

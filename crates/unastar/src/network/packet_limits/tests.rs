@@ -8,8 +8,8 @@
 use super::*;
 use crate::server::game::client_packets::tests::{PROTOCOL, encode, files, payload};
 use jolyne::valentine::types::{
-    BookEditActionFinalize, BookEditActionReplacePage, BookEditPacketOperation,
-    CommandOriginDatajson, TextPacketBody, TextPacketPayloadAuthorAndMessage,
+    BookEditActionFinalize, BookEditActionReplacePage, BookEditPacketOperation, CommandOriginData,
+    TextPacketBody, TextPacketPayloadAuthorAndMessage,
     TextPacketPayloadAuthorAndMessageMessageType,
 };
 use jolyne::valentine::{
@@ -37,7 +37,7 @@ fn say(length: usize, fill: char) -> String {
 fn command(request_id: &str, command: &str) -> McpePacket {
     CommandRequestPacket {
         command: command.into(),
-        origin: CommandOriginDatajson {
+        origin: CommandOriginData {
             type_: "player".into(),
             request_id: request_id.into(),
             ..Default::default()
@@ -267,7 +267,7 @@ fn a_stack_request_moves_1_to_64_items() {
                 };
                 assert_eq!(
                     violation.violation_severity,
-                    EnumsPacketViolationSeverity::Terminatingconnection
+                    EnumsPacketViolationSeverity::TerminatingConnection
                 );
                 assert_eq!(violation.violation_packet_id, 147);
                 assert_eq!(

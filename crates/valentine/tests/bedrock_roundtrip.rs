@@ -1,9 +1,9 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 use bytes::{Buf, BytesMut};
 
 use valentine::bedrock::codec::{BedrockCodec, VarInt, VarUInt};
 use valentine::bedrock::error::DecodeError;
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 fn assert_roundtrip<T>(value: T, args: T::Args)
 where
@@ -49,7 +49,7 @@ fn packet_disconnect_roundtrip_with_message() {
 fn packet_disconnect_roundtrip_empty_message() {
     assert_roundtrip(
         DisconnectPacket {
-            reason: EnumsConnectionDisconnectFailReason::Noreason,
+            reason: EnumsConnectionDisconnectFailReason::NoReason,
             messages: DisconnectPacketMessagesUnion::default(),
         },
         (),
@@ -97,7 +97,7 @@ fn packet_text_roundtrip_json_chat() {
     assert_roundtrip(
         TextPacket {
             body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
-                message_type: EnumsTextPacketType::Textobject,
+                message_type: EnumsTextPacketType::TextObject,
                 message: r#"{"rawtext":[{"text":"Hello, world!"}]}"#.into(),
             }),
             ..Default::default()

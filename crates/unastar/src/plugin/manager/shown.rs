@@ -736,15 +736,17 @@ pub(super) fn property_override(
         .synced(property)
         .ok_or_else(|| Wrong::NoProperty(property.chars().take(NAME).collect()))?;
     let int = |value| {
-        Override::IntOverride(wire::IntOverridejson {
+        Override::IntOverride(wire::PlayerUpdateEntityOverridesPacketPayloadIntOverride {
             type_: INT.into(),
             value,
         })
     };
     let update = match (kind, value) {
-        (_, Value::Actual) => Some(Override::RemoveOverride(wire::RemoveOverridejson {
-            type_: REMOVE.into(),
-        })),
+        (_, Value::Actual) => Some(Override::RemoveOverride(
+            wire::PlayerUpdateEntityOverridesPacketPayloadRemoveOverride {
+                type_: REMOVE.into(),
+            },
+        )),
         (PropertyKind::Bool, Value::Truth(truth)) => Some(int(i32::from(*truth))),
         (PropertyKind::Int { min, max }, Value::Whole(whole)) => (*min..=*max)
             .contains(&i64::from(*whole))
@@ -756,10 +758,12 @@ pub(super) fn property_override(
             .map(int),
         (PropertyKind::Float { min, max }, Value::Number(number)) => {
             (*min..=*max).contains(&f64::from(*number)).then(|| {
-                Override::FloatOverride(wire::FloatOverridejson {
-                    type_: FLOAT.into(),
-                    value: *number,
-                })
+                Override::FloatOverride(
+                    wire::PlayerUpdateEntityOverridesPacketPayloadFloatOverride {
+                        type_: FLOAT.into(),
+                        value: *number,
+                    },
+                )
             })
         }
         _ => None,
@@ -774,9 +778,11 @@ pub(super) fn no_overrides(
     actor: i64,
 ) -> Checked<PlayerUpdateEntityOverridesPacket> {
     properties(world, actor)?;
-    let clear = Override::ClearOverride(wire::ClearOverridejson {
-        type_: CLEAR.into(),
-    });
+    let clear = Override::ClearOverride(
+        wire::PlayerUpdateEntityOverridesPacketPayloadClearOverride {
+            type_: CLEAR.into(),
+        },
+    );
     Ok(overriding(actor, 0, clear))
 }
 

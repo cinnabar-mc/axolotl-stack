@@ -481,7 +481,7 @@ impl ClientSpawn {
                     self.requested_radius = true;
                     self.conn.queue_packet(
                         &Self::loading_screen(
-                            EnumsServerboundLoadingScreenPacketType::Startloadingscreen,
+                            EnumsServerboundLoadingScreenPacketType::StartLoadingScreen,
                         ),
                         now,
                     )?;
@@ -556,7 +556,7 @@ impl Phase for ClientSpawn {
         let runtime_id = start_game.runtime_id.actor_runtime_id;
         let sent = (|| {
             self.conn.queue_packet(
-                &Self::loading_screen(EnumsServerboundLoadingScreenPacketType::Endloadingscreen),
+                &Self::loading_screen(EnumsServerboundLoadingScreenPacketType::EndLoadingScreen),
                 now,
             )?;
             self.conn.queue_packet(

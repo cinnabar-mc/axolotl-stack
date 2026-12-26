@@ -219,7 +219,7 @@ pub struct ResourcePacksInfoPacket {
     pub has_addon_packs: bool,
     pub has_scripts: bool,
     pub force_disable_vibrant_visuals: bool,
-    pub world_template_id_and_version: PackIdVersionjson,
+    pub world_template_id_and_version: PackIdVersion,
     pub resource_packs: Vec<PackInfoData>,
 }
 impl crate::bedrock::codec::BedrockSized for ResourcePacksInfoPacket {
@@ -273,7 +273,7 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePacksInfoPacket {
         let force_disable_vibrant_visuals =
             <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let world_template_id_and_version =
-            <PackIdVersionjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+            <PackIdVersion as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let resource_packs = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -305,7 +305,7 @@ pub struct ResourcePackStackPacket {
     pub texture_pack_list: Vec<PackInstanceId>,
     pub base_game_version: crate::bedrock::codec::BedrockString,
     pub experiments: Experiments,
-    pub include_editor_packs: bool,
+    pub editor_pack_types: EnumsEditorEditorPackType,
 }
 impl crate::bedrock::codec::BedrockSized for ResourcePackStackPacket {
     fn encoded_size(&self) -> usize {
@@ -327,7 +327,7 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackStackPacket {
             )) + _len
         };
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.experiments);
-        size += 1usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.editor_pack_types);
         size
     }
 }
@@ -347,7 +347,7 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackStackPacket {
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
         self.experiments.encode(buf)?;
-        self.include_editor_packs.encode(buf)?;
+        self.editor_pack_types.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -389,13 +389,14 @@ impl crate::bedrock::codec::BedrockCodec for ResourcePackStackPacket {
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         let experiments = <Experiments as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let include_editor_packs = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let editor_pack_types =
+            <EnumsEditorEditorPackType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             texture_pack_required,
             texture_pack_list,
             base_game_version,
             experiments,
-            include_editor_packs,
+            editor_pack_types,
         })
     }
 }
@@ -623,7 +624,7 @@ pub struct StartGamePacket {
     pub server_version: crate::bedrock::codec::BedrockString,
     pub player_property_data: crate::bedrock::codec::Nbt,
     pub server_block_type_registry_checksum: u64,
-    pub world_template_id: MceUuiDjson,
+    pub world_template_id: uuid::Uuid,
     pub server_enabled_client_side_generation: bool,
     pub block_network_ids_are_hashes: bool,
     pub network_permissions: NetworkPermissions,
@@ -687,7 +688,7 @@ impl crate::bedrock::codec::BedrockSized for StartGamePacket {
         };
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.player_property_data);
         size += 8usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.world_template_id);
+        size += 16usize;
         size += 1usize;
         size += 1usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.network_permissions);
@@ -704,7 +705,7 @@ impl crate::bedrock::codec::BedrockSized for StartGamePacket {
 }
 impl crate::bedrock::codec::BedrockCodec for StartGamePacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 157usize;
+    const MIN_ENCODED_SIZE: usize = 158usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.entity_id.encode(buf)?;
@@ -882,7 +883,7 @@ impl crate::bedrock::codec::BedrockCodec for StartGamePacket {
             <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         let world_template_id =
-            <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+            <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let server_enabled_client_side_generation =
             <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let block_network_ids_are_hashes =
@@ -938,7 +939,7 @@ impl crate::bedrock::codec::BedrockCodec for StartGamePacket {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct AddPlayerPacket {
-    pub uuid: MceUuiDjson,
+    pub uuid: uuid::Uuid,
     pub player_name: crate::bedrock::codec::BedrockString,
     pub target_runtime_id: ActorRuntimeId,
     pub platform_chat_id: crate::bedrock::codec::BedrockString,
@@ -952,13 +953,14 @@ pub struct AddPlayerPacket {
     pub synched_properties: PropertySyncData,
     pub abilities_data: SerializedAbilitiesData,
     pub actor_links: Vec<ActorLink>,
+    pub passenger_block_data: Option<PassengerOfBlockArguments>,
     pub device_id: crate::bedrock::codec::BedrockString,
     pub build_platform: EnumsBuildPlatform,
 }
 impl crate::bedrock::codec::BedrockSized for AddPlayerPacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid);
+        size += 16usize;
         size += {
             let _len = (&self.player_name).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -991,6 +993,13 @@ impl crate::bedrock::codec::BedrockSized for AddPlayerPacket {
                 .sum::<usize>()
         };
         size += {
+            1usize
+                + match &self.passenger_block_data {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
+        size += {
             let _len = (&self.device_id).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 _len as u32,
@@ -1002,7 +1011,7 @@ impl crate::bedrock::codec::BedrockSized for AddPlayerPacket {
 }
 impl crate::bedrock::codec::BedrockCodec for AddPlayerPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 84usize;
+    const MIN_ENCODED_SIZE: usize = 85usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.uuid.encode(buf)?;
@@ -1029,6 +1038,13 @@ impl crate::bedrock::codec::BedrockCodec for AddPlayerPacket {
         for item in &self.actor_links {
             item.encode(buf)?;
         }
+        match &self.passenger_block_data {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
         let bytes = (&self.device_id).as_bytes();
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
@@ -1042,7 +1058,7 @@ impl crate::bedrock::codec::BedrockCodec for AddPlayerPacket {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let player_name = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -1113,6 +1129,19 @@ impl crate::bedrock::codec::BedrockCodec for AddPlayerPacket {
             }
             tmp_vec
         };
+        let passenger_block_data = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <PassengerOfBlockArguments as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
         let device_id = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -1145,6 +1174,7 @@ impl crate::bedrock::codec::BedrockCodec for AddPlayerPacket {
             synched_properties,
             abilities_data,
             actor_links,
+            passenger_block_data,
             device_id,
             build_platform,
         })
@@ -1164,6 +1194,7 @@ pub struct AddActorPacket {
     pub actor_data: SynchedActorDataCopyableDataList,
     pub synched_properties: PropertySyncData,
     pub actor_links: Vec<ActorLink>,
+    pub passenger_block_data: Option<PassengerOfBlockArguments>,
 }
 impl crate::bedrock::codec::BedrockSized for AddActorPacket {
     fn encoded_size(&self) -> usize {
@@ -1201,12 +1232,19 @@ impl crate::bedrock::codec::BedrockSized for AddActorPacket {
                 .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
                 .sum::<usize>()
         };
+        size += {
+            1usize
+                + match &self.passenger_block_data {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for AddActorPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 48usize;
+    const MIN_ENCODED_SIZE: usize = 49usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.target_actor_id.encode(buf)?;
@@ -1231,6 +1269,13 @@ impl crate::bedrock::codec::BedrockCodec for AddActorPacket {
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         for item in &self.actor_links {
             item.encode(buf)?;
+        }
+        match &self.passenger_block_data {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
         }
         Ok(())
     }
@@ -1308,6 +1353,19 @@ impl crate::bedrock::codec::BedrockCodec for AddActorPacket {
             }
             tmp_vec
         };
+        let passenger_block_data = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <PassengerOfBlockArguments as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
         Ok(Self {
             target_actor_id,
             target_runtime_id,
@@ -1321,6 +1379,7 @@ impl crate::bedrock::codec::BedrockCodec for AddActorPacket {
             actor_data,
             synched_properties,
             actor_links,
+            passenger_block_data,
         })
     }
 }
@@ -2831,6 +2890,7 @@ pub struct AnimatePacket {
     pub target_actor_runtime_id: ActorRuntimeId,
     pub data: f32,
     pub swing_source: Option<crate::bedrock::codec::BedrockString>,
+    pub hand: EnumsHandSlot,
 }
 impl crate::bedrock::codec::BedrockSized for AnimatePacket {
     fn encoded_size(&self) -> usize {
@@ -2850,12 +2910,13 @@ impl crate::bedrock::codec::BedrockSized for AnimatePacket {
                     None => 0usize,
                 }
         };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.hand);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for AnimatePacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 7usize;
+    const MIN_ENCODED_SIZE: usize = 8usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.action.encode(buf)?;
@@ -2871,6 +2932,7 @@ impl crate::bedrock::codec::BedrockCodec for AnimatePacket {
             }
             None => buf.put_u8(0),
         }
+        self.hand.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -2910,11 +2972,13 @@ impl crate::bedrock::codec::BedrockCodec for AnimatePacket {
                 None
             }
         };
+        let hand = <EnumsHandSlot as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             action,
             target_actor_runtime_id,
             data,
             swing_source,
+            hand,
         })
     }
 }
@@ -3881,6 +3945,7 @@ pub struct LevelChunkPacket {
     pub cache_enabled: bool,
     pub cache_metadata: Vec<LevelChunkPacketPayloadSubChunkMetadata>,
     pub serialized_chunk_data: bytes::Bytes,
+    pub is_client_biome_update: bool,
 }
 impl crate::bedrock::codec::BedrockSized for LevelChunkPacket {
     fn encoded_size(&self) -> usize {
@@ -3915,12 +3980,13 @@ impl crate::bedrock::codec::BedrockSized for LevelChunkPacket {
                 _len as u32,
             )) + _len
         };
+        size += 1usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for LevelChunkPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 8usize;
+    const MIN_ENCODED_SIZE: usize = 9usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.chunk_position.encode(buf)?;
@@ -3943,6 +4009,7 @@ impl crate::bedrock::codec::BedrockCodec for LevelChunkPacket {
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
+        self.is_client_biome_update.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -4009,6 +4076,8 @@ impl crate::bedrock::codec::BedrockCodec for LevelChunkPacket {
             }
             buf.copy_to_bytes(len)
         };
+        let is_client_biome_update =
+            <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             chunk_position,
             dimension_id,
@@ -4017,6 +4086,7 @@ impl crate::bedrock::codec::BedrockCodec for LevelChunkPacket {
             cache_enabled,
             cache_metadata,
             serialized_chunk_data,
+            is_client_biome_update,
         })
     }
 }
@@ -5171,7 +5241,7 @@ pub struct AvailableCommandsPacket {
     pub post_fixes: Vec<crate::bedrock::codec::BedrockString>,
     pub enum_data: Vec<AvailableCommandsPacketPayloadEnumData>,
     pub chained_subcommand_data: Vec<AvailableCommandsPacketPayloadChainedSubcommandData>,
-    pub commands: Vec<AvailableCommandsPacketCommandDatajson>,
+    pub commands: Vec<AvailableCommandsPacketPayloadCommandData>,
     pub soft_enums: Vec<AvailableCommandsPacketPayloadSoftEnumData>,
     pub constraints: Vec<AvailableCommandsPacketPayloadConstrainedValueData>,
 }
@@ -5472,7 +5542,7 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacket {
             for _ in 0..len {
                 tmp_vec
                     .push(
-                        <AvailableCommandsPacketCommandDatajson as crate::bedrock::codec::BedrockCodec>::decode(
+                        <AvailableCommandsPacketPayloadCommandData as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
                         )?,
@@ -5535,7 +5605,7 @@ impl crate::bedrock::codec::BedrockCodec for AvailableCommandsPacket {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CommandRequestPacket {
     pub command: crate::bedrock::codec::BedrockString,
-    pub origin: CommandOriginDatajson,
+    pub origin: CommandOriginData,
     pub is_internal: bool,
     pub version: crate::bedrock::codec::BedrockString,
 }
@@ -5597,8 +5667,7 @@ impl crate::bedrock::codec::BedrockCodec for CommandRequestPacket {
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let origin =
-            <CommandOriginDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let origin = <CommandOriginData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let is_internal = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let version = {
             let len =
@@ -5633,6 +5702,7 @@ pub struct CommandBlockUpdatePacket {
     pub track_output: bool,
     pub tick_delay: i32,
     pub execute_on_first_tick: bool,
+    pub last_output_is_raw_message: bool,
 }
 impl crate::bedrock::codec::BedrockSized for CommandBlockUpdatePacket {
     fn encoded_size(&self) -> usize {
@@ -5665,12 +5735,13 @@ impl crate::bedrock::codec::BedrockSized for CommandBlockUpdatePacket {
         size += 1usize;
         size += 4usize;
         size += 1usize;
+        size += 1usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for CommandBlockUpdatePacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 12usize;
+    const MIN_ENCODED_SIZE: usize = 13usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.target.encode(buf)?;
@@ -5693,6 +5764,7 @@ impl crate::bedrock::codec::BedrockCodec for CommandBlockUpdatePacket {
         self.track_output.encode(buf)?;
         crate::bedrock::codec::I32LE(self.tick_delay).encode(buf)?;
         self.execute_on_first_tick.encode(buf)?;
+        self.last_output_is_raw_message.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -5771,6 +5843,8 @@ impl crate::bedrock::codec::BedrockCodec for CommandBlockUpdatePacket {
             <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         let execute_on_first_tick = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let last_output_is_raw_message =
+            <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             target,
             command,
@@ -5780,13 +5854,14 @@ impl crate::bedrock::codec::BedrockCodec for CommandBlockUpdatePacket {
             track_output,
             tick_delay,
             execute_on_first_tick,
+            last_output_is_raw_message,
         })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct CommandOutputPacket {
-    pub origin_data: CommandOriginDatajson,
-    pub output: CommandOutputjson,
+    pub origin_data: CommandOriginData,
+    pub output: CommandOutput,
 }
 impl crate::bedrock::codec::BedrockSized for CommandOutputPacket {
     fn encoded_size(&self) -> usize {
@@ -5812,8 +5887,8 @@ impl crate::bedrock::codec::BedrockCodec for CommandOutputPacket {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let origin_data =
-            <CommandOriginDatajson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let output = <CommandOutputjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+            <CommandOriginData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let output = <CommandOutput as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             origin_data,
             output,
@@ -6266,6 +6341,7 @@ pub struct TransferPacket {
     pub server_port: u16,
     pub reload_world: bool,
     pub gatherings_configuration: Option<ServerConfigurationGatheringsConfigurationJoinInfo>,
+    pub server_transfer_settings: Option<TransferPlayerUiOptions>,
 }
 impl crate::bedrock::codec::BedrockSized for TransferPacket {
     fn encoded_size(&self) -> usize {
@@ -6285,12 +6361,19 @@ impl crate::bedrock::codec::BedrockSized for TransferPacket {
                     None => 0usize,
                 }
         };
+        size += {
+            1usize
+                + match &self.server_transfer_settings {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for TransferPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 5usize;
+    const MIN_ENCODED_SIZE: usize = 6usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.server_address).as_bytes();
@@ -6300,6 +6383,13 @@ impl crate::bedrock::codec::BedrockCodec for TransferPacket {
         crate::bedrock::codec::U16LE(self.server_port).encode(buf)?;
         self.reload_world.encode(buf)?;
         match &self.gatherings_configuration {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.server_transfer_settings {
             Some(v) => {
                 buf.put_u8(1);
                 v.encode(buf)?;
@@ -6346,11 +6436,25 @@ impl crate::bedrock::codec::BedrockCodec for TransferPacket {
                 None
             }
         };
+        let server_transfer_settings = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <TransferPlayerUiOptions as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
         Ok(Self {
             server_address,
             server_port,
             reload_world,
             gatherings_configuration,
+            server_transfer_settings,
         })
     }
 }
@@ -6364,6 +6468,8 @@ pub struct PlaySoundPacket {
     pub bypass_listener_range_check: bool,
     pub server_sound_handle: Option<ServerSoundHandle>,
     pub playback_position_seconds: Option<f32>,
+    pub start_delay_seconds: Option<f32>,
+    pub attach_options: Option<SoundAttachOptions>,
 }
 impl crate::bedrock::codec::BedrockSized for PlaySoundPacket {
     fn encoded_size(&self) -> usize {
@@ -6395,12 +6501,26 @@ impl crate::bedrock::codec::BedrockSized for PlaySoundPacket {
                     None => 0usize,
                 }
         };
+        size += {
+            1usize
+                + match &self.start_delay_seconds {
+                    Some(_v) => 4usize,
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.attach_options {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for PlaySoundPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 16usize;
+    const MIN_ENCODED_SIZE: usize = 18usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         let bytes = (&self.name).as_bytes();
@@ -6423,6 +6543,20 @@ impl crate::bedrock::codec::BedrockCodec for PlaySoundPacket {
             Some(v) => {
                 buf.put_u8(1);
                 crate::bedrock::codec::F32LE(*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.start_delay_seconds {
+            Some(v) => {
+                buf.put_u8(1);
+                crate::bedrock::codec::F32LE(*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.attach_options {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
             }
             None => buf.put_u8(0),
         }
@@ -6486,6 +6620,28 @@ impl crate::bedrock::codec::BedrockCodec for PlaySoundPacket {
                 None
             }
         };
+        let start_delay_seconds = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                )
+            } else {
+                None
+            }
+        };
+        let attach_options = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(<SoundAttachOptions as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?)
+            } else {
+                None
+            }
+        };
         Ok(Self {
             name,
             position,
@@ -6495,6 +6651,8 @@ impl crate::bedrock::codec::BedrockCodec for PlaySoundPacket {
             bypass_listener_range_check,
             server_sound_handle,
             playback_position_seconds,
+            start_delay_seconds,
+            attach_options,
         })
     }
 }
@@ -6799,6 +6957,7 @@ pub struct StructureBlockUpdatePacket {
     pub structure_data: StructureEditorData,
     pub trigger: bool,
     pub is_waterlogged: bool,
+    pub keep_structure_void: bool,
 }
 impl crate::bedrock::codec::BedrockSized for StructureBlockUpdatePacket {
     fn encoded_size(&self) -> usize {
@@ -6807,18 +6966,20 @@ impl crate::bedrock::codec::BedrockSized for StructureBlockUpdatePacket {
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.structure_data);
         size += 1usize;
         size += 1usize;
+        size += 1usize;
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for StructureBlockUpdatePacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 50usize;
+    const MIN_ENCODED_SIZE: usize = 51usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.block_position.encode(buf)?;
         self.structure_data.encode(buf)?;
         self.trigger.encode(buf)?;
         self.is_waterlogged.encode(buf)?;
+        self.keep_structure_void.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -6832,23 +6993,25 @@ impl crate::bedrock::codec::BedrockCodec for StructureBlockUpdatePacket {
             <StructureEditorData as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let trigger = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let is_waterlogged = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let keep_structure_void = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             block_position,
             structure_data,
             trigger,
             is_waterlogged,
+            keep_structure_void,
         })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ShowStoreOfferPacket {
-    pub offer_id: MceUuiDjson,
+    pub offer_id: uuid::Uuid,
     pub redirect_type: EnumsShowStoreOfferRedirectType,
 }
 impl crate::bedrock::codec::BedrockSized for ShowStoreOfferPacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.offer_id);
+        size += 16usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.redirect_type);
         size
     }
@@ -6868,7 +7031,7 @@ impl crate::bedrock::codec::BedrockCodec for ShowStoreOfferPacket {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let offer_id = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let offer_id = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let redirect_type =
             <EnumsShowStoreOfferRedirectType as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
@@ -6960,7 +7123,7 @@ impl crate::bedrock::codec::BedrockCodec for PurchaseReceiptPacket {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerSkinPacket {
-    pub uuid: MceUuiDjson,
+    pub uuid: uuid::Uuid,
     pub serialized_skin: SerializedSkinRef,
     pub localized_new_skin_name: crate::bedrock::codec::BedrockString,
     pub localized_old_skin_name: crate::bedrock::codec::BedrockString,
@@ -6968,7 +7131,7 @@ pub struct PlayerSkinPacket {
 impl crate::bedrock::codec::BedrockSized for PlayerSkinPacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid);
+        size += 16usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.serialized_skin);
         size += {
             let _len = (&self.localized_new_skin_name).as_bytes().len();
@@ -6987,7 +7150,7 @@ impl crate::bedrock::codec::BedrockSized for PlayerSkinPacket {
 }
 impl crate::bedrock::codec::BedrockCodec for PlayerSkinPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 59usize;
+    const MIN_ENCODED_SIZE: usize = 58usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.uuid.encode(buf)?;
@@ -7008,7 +7171,7 @@ impl crate::bedrock::codec::BedrockCodec for PlayerSkinPacket {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let uuid = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let serialized_skin =
             <SerializedSkinRef as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let localized_new_skin_name = {
@@ -7524,7 +7687,7 @@ impl crate::bedrock::codec::BedrockCodec for ModalFormRequestPacket {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ModalFormResponsePacket {
     pub form_id: u32,
-    pub json_response: Option<JsonValuejson>,
+    pub json_response: Option<crate::bedrock::codec::BedrockString>,
     pub form_cancel_reason: Option<EnumsModalFormCancelReason>,
 }
 impl crate::bedrock::codec::BedrockSized for ModalFormResponsePacket {
@@ -7596,21 +7759,18 @@ impl crate::bedrock::codec::BedrockCodec for ModalFormResponsePacket {
             let present = u8::decode(buf, ())?;
             if present != 0 {
                 Some({
-                    let res: JsonValuejson = {
-                        let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                                buf,
-                                (),
-                            )?
-                            .0) as usize;
-                        if buf.remaining() < len {
-                            return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                                declared: len,
-                                available: buf.remaining(),
-                            });
-                        }
-                        crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-                    };
-                    res
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
                 })
             } else {
                 None
@@ -8488,7 +8648,7 @@ pub struct SpawnParticleEffectPacket {
     pub actor_id: ActorUniqueId,
     pub position: Vec3,
     pub effect_name: crate::bedrock::codec::BedrockString,
-    pub molang_variables: Option<MolangVariableMapjson>,
+    pub molang_variables: Option<crate::bedrock::codec::BedrockString>,
 }
 impl crate::bedrock::codec::BedrockSized for SpawnParticleEffectPacket {
     fn encoded_size(&self) -> usize {
@@ -8569,21 +8729,18 @@ impl crate::bedrock::codec::BedrockCodec for SpawnParticleEffectPacket {
             let present = u8::decode(buf, ())?;
             if present != 0 {
                 Some({
-                    let res: MolangVariableMapjson = {
-                        let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                                buf,
-                                (),
-                            )?
-                            .0) as usize;
-                        if buf.remaining() < len {
-                            return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                                declared: len,
-                                available: buf.remaining(),
-                            });
-                        }
-                        crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-                    };
-                    res
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
                 })
             } else {
                 None
@@ -8773,7 +8930,7 @@ impl crate::bedrock::codec::BedrockCodec for BiomeDefinitionListPacket {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct LevelSoundEventPacket {
-    pub sound_event: SoundEventIdentifierjson,
+    pub sound_event: crate::bedrock::codec::BedrockString,
     pub position: Vec3,
     pub data: i32,
     pub actor_identifier: crate::bedrock::codec::BedrockString,
@@ -8848,21 +9005,19 @@ impl crate::bedrock::codec::BedrockCodec for LevelSoundEventPacket {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let sound_event = {
-            let res: SoundEventIdentifierjson = {
-                let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0) as usize;
-                if buf.remaining() < len {
-                    return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                        declared: len,
-                        available: buf.remaining(),
-                    });
-                }
-                crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-            };
-            res
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         let position = <Vec3 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let data =
@@ -9172,7 +9327,7 @@ impl crate::bedrock::codec::BedrockCodec for StructureTemplateDataRequestPacket 
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct StructureTemplateDataResponsePacket {
     pub structure_name: crate::bedrock::codec::BedrockString,
-    pub structures_nbt: crate::bedrock::codec::Nbt,
+    pub structures_nbt: Option<crate::bedrock::codec::Nbt>,
     pub response_type: EnumsStructureTemplateResponseType,
 }
 impl crate::bedrock::codec::BedrockSized for StructureTemplateDataResponsePacket {
@@ -9184,7 +9339,13 @@ impl crate::bedrock::codec::BedrockSized for StructureTemplateDataResponsePacket
                 _len as u32,
             )) + _len
         };
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.structures_nbt);
+        size += {
+            1usize
+                + match &self.structures_nbt {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.response_type);
         size
     }
@@ -9198,7 +9359,13 @@ impl crate::bedrock::codec::BedrockCodec for StructureTemplateDataResponsePacket
         let len = bytes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
         buf.put_slice(bytes);
-        self.structures_nbt.encode(buf)?;
+        match &self.structures_nbt {
+            Some(v) => {
+                buf.put_u8(1);
+                (*v).encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
         self.response_type.encode(buf)?;
         Ok(())
     }
@@ -9223,8 +9390,19 @@ impl crate::bedrock::codec::BedrockCodec for StructureTemplateDataResponsePacket
             }
             crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
-        let structures_nbt =
-            <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let structures_nbt = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
         let response_type =
             <EnumsStructureTemplateResponseType as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
@@ -9717,6 +9895,7 @@ pub struct NetworkSettingsPacket {
     pub client_throttle_enabled: bool,
     pub client_throttle_threshold: u8,
     pub client_throttle_scalar: f32,
+    pub sctp_recovery_profile: EnumsSctpRecoveryProfile,
 }
 impl crate::bedrock::codec::BedrockSized for NetworkSettingsPacket {
     fn encoded_size(&self) -> usize {
@@ -9726,12 +9905,13 @@ impl crate::bedrock::codec::BedrockSized for NetworkSettingsPacket {
         size += 1usize;
         size += 1usize;
         size += 4usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.sctp_recovery_profile);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for NetworkSettingsPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 10usize;
+    const MIN_ENCODED_SIZE: usize = 11usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         crate::bedrock::codec::U16LE(self.compression_threshold).encode(buf)?;
@@ -9739,6 +9919,7 @@ impl crate::bedrock::codec::BedrockCodec for NetworkSettingsPacket {
         self.client_throttle_enabled.encode(buf)?;
         self.client_throttle_threshold.encode(buf)?;
         crate::bedrock::codec::F32LE(self.client_throttle_scalar).encode(buf)?;
+        self.sctp_recovery_profile.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -9762,12 +9943,15 @@ impl crate::bedrock::codec::BedrockCodec for NetworkSettingsPacket {
         let client_throttle_scalar =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
+        let sctp_recovery_profile =
+            <EnumsSctpRecoveryProfile as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             compression_threshold,
             compression_algorithm,
             client_throttle_enabled,
             client_throttle_threshold,
             client_throttle_scalar,
+            sctp_recovery_profile,
         })
     }
 }
@@ -11383,179 +11567,6 @@ impl crate::bedrock::codec::BedrockCodec for SyncActorPropertyPacket {
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
-pub struct AddVolumeEntityPacket {
-    pub entity_network_id: EntityNetId,
-    pub components: crate::bedrock::codec::Nbt,
-    pub json_identifier: crate::bedrock::codec::BedrockString,
-    pub instance_name: crate::bedrock::codec::BedrockString,
-    pub min_bounds: BlockPos,
-    pub max_bounds: BlockPos,
-    pub dimension_type: DimensionType,
-    pub engine_version: crate::bedrock::codec::BedrockString,
-}
-impl crate::bedrock::codec::BedrockSized for AddVolumeEntityPacket {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.entity_network_id);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.components);
-        size += {
-            let _len = (&self.json_identifier).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += {
-            let _len = (&self.instance_name).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.min_bounds);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.max_bounds);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension_type);
-        size += {
-            let _len = (&self.engine_version).as_bytes().len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + _len
-        };
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for AddVolumeEntityPacket {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 12usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        self.entity_network_id.encode(buf)?;
-        self.components.encode(buf)?;
-        let bytes = (&self.json_identifier).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        let bytes = (&self.instance_name).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        self.min_bounds.encode(buf)?;
-        self.max_bounds.encode(buf)?;
-        self.dimension_type.encode(buf)?;
-        let bytes = (&self.engine_version).as_bytes();
-        let len = bytes.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        buf.put_slice(bytes);
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let entity_network_id =
-            <EntityNetId as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let components =
-            <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let json_identifier = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let instance_name = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        let min_bounds = <BlockPos as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let max_bounds = <BlockPos as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let dimension_type =
-            <DimensionType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let engine_version = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            if buf.remaining() < len {
-                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                    declared: len,
-                    available: buf.remaining(),
-                });
-            }
-            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-        };
-        Ok(Self {
-            entity_network_id,
-            components,
-            json_identifier,
-            instance_name,
-            min_bounds,
-            max_bounds,
-            dimension_type,
-            engine_version,
-        })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
-pub struct RemoveVolumeEntityPacket {
-    pub entity_network_id: EntityNetId,
-    pub dimension_type: DimensionType,
-}
-impl crate::bedrock::codec::BedrockSized for RemoveVolumeEntityPacket {
-    fn encoded_size(&self) -> usize {
-        let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.entity_network_id);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension_type);
-        size
-    }
-}
-impl crate::bedrock::codec::BedrockCodec for RemoveVolumeEntityPacket {
-    type Args = ();
-    const MIN_ENCODED_SIZE: usize = 2usize;
-    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        self.entity_network_id.encode(buf)?;
-        self.dimension_type.encode(buf)?;
-        Ok(())
-    }
-    #[inline]
-    fn decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = buf;
-        let entity_network_id =
-            <EntityNetId as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let dimension_type =
-            <DimensionType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        Ok(Self {
-            entity_network_id,
-            dimension_type,
-        })
-    }
-}
-#[derive(Debug, Clone, PartialEq, Default)]
 pub struct SimulationTypePacket {
     pub sim_type: EnumsSimulationType,
 }
@@ -12316,7 +12327,7 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDataPacket {
                 )?
                 .0) as usize;
             let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(22usize))?;
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(24usize))?;
             for _ in 0..len {
                 tmp_vec
                     .push(
@@ -12335,7 +12346,7 @@ impl crate::bedrock::codec::BedrockCodec for DimensionDataPacket {
 pub struct AgentActionEventPacket {
     pub request_id: crate::bedrock::codec::BedrockString,
     pub action: EnumsAgentActionType,
-    pub response: JsonValuejson,
+    pub response: crate::bedrock::codec::BedrockString,
 }
 impl crate::bedrock::codec::BedrockSized for AgentActionEventPacket {
     fn encoded_size(&self) -> usize {
@@ -12396,21 +12407,19 @@ impl crate::bedrock::codec::BedrockCodec for AgentActionEventPacket {
         let action =
             <EnumsAgentActionType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let response = {
-            let res: JsonValuejson = {
-                let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0) as usize;
-                if buf.remaining() < len {
-                    return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
-                        declared: len,
-                        available: buf.remaining(),
-                    });
-                }
-                crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
-            };
-            res
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
         };
         Ok(Self {
             request_id,
@@ -12963,23 +12972,42 @@ impl crate::bedrock::codec::BedrockCodec for DeathInfoPacket {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct EditorNetworkPacket {
     pub route_to_manager: bool,
-    pub payload: crate::bedrock::codec::Nbt,
+    pub raw_variant_name: crate::bedrock::codec::BedrockString,
+    pub raw_variant_data: crate::bedrock::codec::BedrockString,
 }
 impl crate::bedrock::codec::BedrockSized for EditorNetworkPacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += 1usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.payload);
+        size += {
+            let _len = (&self.raw_variant_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.raw_variant_data).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for EditorNetworkPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 2usize;
+    const MIN_ENCODED_SIZE: usize = 3usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.route_to_manager.encode(buf)?;
-        self.payload.encode(buf)?;
+        let bytes = (&self.raw_variant_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let bytes = (&self.raw_variant_data).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
         Ok(())
     }
     #[inline]
@@ -12989,11 +13017,40 @@ impl crate::bedrock::codec::BedrockCodec for EditorNetworkPacket {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
         let route_to_manager = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let payload =
-            <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let raw_variant_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let raw_variant_data = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
         Ok(Self {
             route_to_manager,
-            payload,
+            raw_variant_name,
+            raw_variant_data,
         })
     }
 }
@@ -14052,7 +14109,7 @@ pub struct ServerboundDiagnosticsPacket {
     pub memory_category_values: Vec<MemoryMemoryCategoryCounter>,
     pub entity_diagnostics: Vec<EcsProfilingDiagnosticsEntityDiagnosticTimingInfo>,
     pub system_diagnostics: Vec<EcsProfilingDiagnosticsSystemDiagnosticTimingInfo>,
-    pub system_categories: Vec<EcsProfilingDiagnosticsSystemCategory>,
+    pub system_categories: Option<Vec<EcsProfilingDiagnosticsSystemCategory>>,
     pub whisker_scopes: Vec<BedrockProfileWhiskerDiagnosticsScopeDataSummary>,
 }
 impl crate::bedrock::codec::BedrockSized for ServerboundDiagnosticsPacket {
@@ -14095,13 +14152,19 @@ impl crate::bedrock::codec::BedrockSized for ServerboundDiagnosticsPacket {
                 .sum::<usize>()
         };
         size += {
-            let _len = (&self.system_categories).len();
-            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                _len as u32,
-            )) + (&self.system_categories)
-                .iter()
-                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                .sum::<usize>()
+            1usize
+                + match &self.system_categories {
+                    Some(_v) => {
+                        let _len = (_v).len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + (_v)
+                            .iter()
+                            .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                            .sum::<usize>()
+                    }
+                    None => 0usize,
+                }
         };
         size += {
             let _len = (&self.whisker_scopes).len();
@@ -14144,10 +14207,16 @@ impl crate::bedrock::codec::BedrockCodec for ServerboundDiagnosticsPacket {
         for item in &self.system_diagnostics {
             item.encode(buf)?;
         }
-        let len = self.system_categories.len();
-        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
-        for item in &self.system_categories {
-            item.encode(buf)?;
+        match &self.system_categories {
+            Some(v) => {
+                buf.put_u8(1);
+                let len = v.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                for item in v {
+                    item.encode(buf)?;
+                }
+            }
+            None => buf.put_u8(0),
         }
         let len = self.whisker_scopes.len();
         crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
@@ -14249,24 +14318,33 @@ impl crate::bedrock::codec::BedrockCodec for ServerboundDiagnosticsPacket {
             tmp_vec
         };
         let system_categories = {
-            let len =
-                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as usize;
-            let mut tmp_vec =
-                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(9usize))?;
-            for _ in 0..len {
-                tmp_vec
-                    .push(
-                        <EcsProfilingDiagnosticsSystemCategory as crate::bedrock::codec::BedrockCodec>::decode(
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                             buf,
                             (),
-                        )?,
-                    );
+                        )?
+                        .0) as usize;
+                    let mut tmp_vec = crate::bedrock::codec::prepare_decode_vec(
+                        len,
+                        buf.remaining(),
+                        Some(9usize),
+                    )?;
+                    for _ in 0..len {
+                        tmp_vec
+                            .push(
+                                <EcsProfilingDiagnosticsSystemCategory as crate::bedrock::codec::BedrockCodec>::decode(
+                                    buf,
+                                    (),
+                                )?,
+                            );
+                    }
+                    tmp_vec
+                })
+            } else {
+                None
             }
-            tmp_vec
         };
         let whisker_scopes = {
             let len =
@@ -14679,7 +14757,7 @@ impl crate::bedrock::codec::BedrockCodec for ClientCameraAimAssistPacket {
 pub struct ClientMovementPredictionSyncPacket {
     pub actor_data_flag: ActorDataFlagComponent,
     pub actor_bounding_box: ActorDataBoundingBoxComponent,
-    pub movement_attributes: MovementAttributesComponentjson,
+    pub movement_attributes: MovementAttributesComponent,
     pub actor_unique_id: ActorUniqueId,
     pub actor_flying_state: bool,
 }
@@ -14725,7 +14803,7 @@ impl crate::bedrock::codec::BedrockCodec for ClientMovementPredictionSyncPacket 
                 (),
             )?;
         let movement_attributes = {
-            let res: MovementAttributesComponentjson = {
+            let res: MovementAttributesComponent = {
                 crate::bedrock::codec::decode_fixed_array::<_, 9>(|| {
                     Ok(
                     <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
@@ -14829,21 +14907,24 @@ impl crate::bedrock::codec::BedrockCodec for UpdateClientOptionsPacket {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct PlayerVideoCapturePacket {
-    pub action: PlayerVideoCapturePacketAction,
+    pub start_video_capture: PlayerVideoCapturePacketStartVideoCapture,
+    pub stop_video_capture: PlayerVideoCapturePacketStopVideoCapture,
 }
 impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.action);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.start_video_capture);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.stop_video_capture);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 1usize;
+    const MIN_ENCODED_SIZE: usize = 2usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        self.action.encode(buf)?;
+        self.start_video_capture.encode(buf)?;
+        self.stop_video_capture.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -14852,12 +14933,18 @@ impl crate::bedrock::codec::BedrockCodec for PlayerVideoCapturePacket {
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let action =
-            <PlayerVideoCapturePacketAction as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?;
-        Ok(Self { action })
+        let start_video_capture = <PlayerVideoCapturePacketStartVideoCapture as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let stop_video_capture = <PlayerVideoCapturePacketStopVideoCapture as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            start_video_capture,
+            stop_video_capture,
+        })
     }
 }
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -15044,14 +15131,14 @@ impl crate::bedrock::codec::BedrockCodec for PrimitiveShapesPacket {
 }
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ServerboundPackSettingChangePacket {
-    pub pack_id: MceUuiDjson,
+    pub pack_id: uuid::Uuid,
     pub pack_setting_name: crate::bedrock::codec::BedrockString,
     pub pack_setting_value: ServerboundPackSettingChangePacketPackSettingValue,
 }
 impl crate::bedrock::codec::BedrockSized for ServerboundPackSettingChangePacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_id);
+        size += 16usize;
         size += {
             let _len = (&self.pack_setting_name).as_bytes().len();
             crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -15081,7 +15168,7 @@ impl crate::bedrock::codec::BedrockCodec for ServerboundPackSettingChangePacket 
         _args: Self::Args,
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = buf;
-        let pack_id = <MceUuiDjson as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let pack_id = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let pack_setting_name = {
             let len =
                 (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -15386,7 +15473,7 @@ impl crate::bedrock::codec::BedrockSized for ServerboundDataStorePacket {
 }
 impl crate::bedrock::codec::BedrockCodec for ServerboundDataStorePacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 13usize;
+    const MIN_ENCODED_SIZE: usize = 7usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.update.encode(buf)?;
@@ -16362,41 +16449,23 @@ impl crate::bedrock::codec::BedrockCodec for ServerPresenceInfoPacket {
 #[derive(Debug, Clone, PartialEq, Default)]
 pub struct ClientboundUpdateSoundDataPacket {
     pub server_sound_handle: ServerSoundHandle,
-    pub stop: ClientboundUpdateSoundDataPacketStop,
-    pub set_volume: ClientboundUpdateSoundDataPacketSetVolume,
-    pub set_pitch: ClientboundUpdateSoundDataPacketSetPitch,
-    pub fade: ClientboundUpdateSoundDataPacketFade,
-    pub seek_to: ClientboundUpdateSoundDataPacketSeekTo,
-    pub pause: ClientboundUpdateSoundDataPacketPause,
-    pub resume: ClientboundUpdateSoundDataPacketResume,
+    pub event: ClientboundUpdateSoundDataPacketEvent,
 }
 impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacket {
     fn encoded_size(&self) -> usize {
         let mut size = 0usize;
         size += crate::bedrock::codec::BedrockSized::encoded_size(&self.server_sound_handle);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.stop);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.set_volume);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.set_pitch);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.fade);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.seek_to);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.pause);
-        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.resume);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.event);
         size
     }
 }
 impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacket {
     type Args = ();
-    const MIN_ENCODED_SIZE: usize = 15usize;
+    const MIN_ENCODED_SIZE: usize = 10usize;
     fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         self.server_sound_handle.encode(buf)?;
-        self.stop.encode(buf)?;
-        self.set_volume.encode(buf)?;
-        self.set_pitch.encode(buf)?;
-        self.fade.encode(buf)?;
-        self.seek_to.encode(buf)?;
-        self.pause.encode(buf)?;
-        self.resume.encode(buf)?;
+        self.event.encode(buf)?;
         Ok(())
     }
     #[inline]
@@ -16407,46 +16476,14 @@ impl crate::bedrock::codec::BedrockCodec for ClientboundUpdateSoundDataPacket {
         let _ = buf;
         let server_sound_handle =
             <ServerSoundHandle as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let stop =
-            <ClientboundUpdateSoundDataPacketStop as crate::bedrock::codec::BedrockCodec>::decode(
+        let event =
+            <ClientboundUpdateSoundDataPacketEvent as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
                 (),
             )?;
-        let set_volume = <ClientboundUpdateSoundDataPacketSetVolume as crate::bedrock::codec::BedrockCodec>::decode(
-            buf,
-            (),
-        )?;
-        let set_pitch = <ClientboundUpdateSoundDataPacketSetPitch as crate::bedrock::codec::BedrockCodec>::decode(
-            buf,
-            (),
-        )?;
-        let fade =
-            <ClientboundUpdateSoundDataPacketFade as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?;
-        let seek_to = <ClientboundUpdateSoundDataPacketSeekTo as crate::bedrock::codec::BedrockCodec>::decode(
-            buf,
-            (),
-        )?;
-        let pause =
-            <ClientboundUpdateSoundDataPacketPause as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?;
-        let resume = <ClientboundUpdateSoundDataPacketResume as crate::bedrock::codec::BedrockCodec>::decode(
-            buf,
-            (),
-        )?;
         Ok(Self {
             server_sound_handle,
-            stop,
-            set_volume,
-            set_pitch,
-            fade,
-            seek_to,
-            pause,
-            resume,
+            event,
         })
     }
 }
@@ -16686,6 +16723,915 @@ impl crate::bedrock::codec::BedrockCodec for RecordStartedPacket {
         Ok(Self {
             block_position,
             server_sound_handle,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClientboundMatchmakingStatePacket {
+    pub state: EnumsMatchmakingState,
+    pub destination_name: crate::bedrock::codec::BedrockString,
+    pub options: Option<MatchmakingStateOptions>,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundMatchmakingStatePacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.state);
+        size += {
+            let _len = (&self.destination_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            1usize
+                + match &self.options {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ClientboundMatchmakingStatePacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.state.encode(buf)?;
+        let bytes = (&self.destination_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        match &self.options {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let state =
+            <EnumsMatchmakingState as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let destination_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let options = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <MatchmakingStateOptions as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            state,
+            destination_name,
+            options,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerboundStonecutterSetRecipePacket {
+    pub container_id: u8,
+    pub recipe_index: i32,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundStonecutterSetRecipePacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 1usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(
+            &crate::bedrock::codec::ZigZag32(self.recipe_index),
+        );
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerboundStonecutterSetRecipePacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 2usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.container_id.encode(buf)?;
+        crate::bedrock::codec::ZigZag32(self.recipe_index).encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let container_id = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let recipe_index =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        Ok(Self {
+            container_id,
+            recipe_index,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClientboundStonecutterSetRecipePacket {
+    pub player_id: ActorUniqueId,
+    pub container_id: u8,
+    pub recipe_index: i32,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundStonecutterSetRecipePacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.player_id);
+        size += 1usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(
+            &crate::bedrock::codec::ZigZag32(self.recipe_index),
+        );
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ClientboundStonecutterSetRecipePacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.player_id.encode(buf)?;
+        self.container_id.encode(buf)?;
+        crate::bedrock::codec::ZigZag32(self.recipe_index).encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let player_id = <ActorUniqueId as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let container_id = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let recipe_index =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        Ok(Self {
+            player_id,
+            container_id,
+            recipe_index,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerboundMatchmakingCancelPacket {}
+impl crate::bedrock::codec::BedrockSized for ServerboundMatchmakingCancelPacket {
+    fn encoded_size(&self) -> usize {
+        0usize
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerboundMatchmakingCancelPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 0usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        Ok(Self {})
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct SetPassengerOfBlockPacket {
+    pub passenger: ActorUniqueId,
+    pub passenger_of_block_data: Option<PassengerOfBlockArguments>,
+}
+impl crate::bedrock::codec::BedrockSized for SetPassengerOfBlockPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.passenger);
+        size += {
+            1usize
+                + match &self.passenger_of_block_data {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for SetPassengerOfBlockPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 2usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.passenger.encode(buf)?;
+        match &self.passenger_of_block_data {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let passenger = <ActorUniqueId as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let passenger_of_block_data = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <PassengerOfBlockArguments as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            passenger,
+            passenger_of_block_data,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerboundCursorItemDragPacket {
+    pub state: EnumsCursorItemDragState,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundCursorItemDragPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.state);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerboundCursorItemDragPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.state.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let state =
+            <EnumsCursorItemDragState as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { state })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClientboundPlayAudioContentPacket {
+    pub shared_metadata: AudioSignedAudioContent,
+    pub playback_content: AudioSignedAudioContent,
+    pub playback_type: crate::bedrock::codec::BedrockString,
+    pub play_sound: PlaySoundPacketPayload,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundPlayAudioContentPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.shared_metadata);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.playback_content);
+        size += {
+            let _len = (&self.playback_type).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.play_sound);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ClientboundPlayAudioContentPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 21usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.shared_metadata.encode(buf)?;
+        self.playback_content.encode(buf)?;
+        let bytes = (&self.playback_type).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        self.play_sound.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let shared_metadata =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let playback_content =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let playback_type = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let play_sound =
+            <PlaySoundPacketPayload as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            shared_metadata,
+            playback_content,
+            playback_type,
+            play_sound,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerboundRegisterAudioContentPacket {
+    pub registrations: Vec<AudioContentRegistrationEntry>,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundRegisterAudioContentPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.registrations).len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + (&self.registrations)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerboundRegisterAudioContentPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let len = self.registrations.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        for item in &self.registrations {
+            item.encode(buf)?;
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let registrations = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            let mut tmp_vec =
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(4usize))?;
+            for _ in 0..len {
+                tmp_vec.push(
+                    <AudioContentRegistrationEntry as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                );
+            }
+            tmp_vec
+        };
+        Ok(Self { registrations })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ChatPacket {
+    pub signed_chat: ChatPacketPayloadSignedChat,
+    pub room_id: Option<crate::bedrock::codec::BedrockString>,
+    pub formatting: Option<ChatPacketPayloadChatFormatting>,
+}
+impl crate::bedrock::codec::BedrockSized for ChatPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.signed_chat);
+        size += {
+            1usize
+                + match &self.room_id {
+                    Some(_v) => {
+                        let _len = (_v).as_bytes().len();
+                        crate::bedrock::codec::BedrockSized::encoded_size(
+                            &crate::bedrock::codec::VarUInt(_len as u32),
+                        ) + _len
+                    }
+                    None => 0usize,
+                }
+        };
+        size += {
+            1usize
+                + match &self.formatting {
+                    Some(_v) => crate::bedrock::codec::BedrockSized::encoded_size(_v),
+                    None => 0usize,
+                }
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ChatPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 9usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.signed_chat.encode(buf)?;
+        match &self.room_id {
+            Some(v) => {
+                buf.put_u8(1);
+                let bytes = (v).as_bytes();
+                let len = bytes.len();
+                crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+                buf.put_slice(bytes);
+            }
+            None => buf.put_u8(0),
+        }
+        match &self.formatting {
+            Some(v) => {
+                buf.put_u8(1);
+                v.encode(buf)?;
+            }
+            None => buf.put_u8(0),
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let signed_chat =
+            <ChatPacketPayloadSignedChat as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let room_id = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some({
+                    let len = (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?
+                        .0) as usize;
+                    if buf.remaining() < len {
+                        return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                            declared: len,
+                            available: buf.remaining(),
+                        });
+                    }
+                    crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+                })
+            } else {
+                None
+            }
+        };
+        let formatting = {
+            let present = u8::decode(buf, ())?;
+            if present != 0 {
+                Some(
+                    <ChatPacketPayloadChatFormatting as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                )
+            } else {
+                None
+            }
+        };
+        Ok(Self {
+            signed_chat,
+            room_id,
+            formatting,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ServerboundRequestOnlineMusicPlaybackPacket {
+    pub request_id: u32,
+    pub sound_event_name: crate::bedrock::codec::BedrockString,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundRequestOnlineMusicPlaybackPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 4usize;
+        size += {
+            let _len = (&self.sound_event_name).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ServerboundRequestOnlineMusicPlaybackPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 5usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::U32LE(self.request_id).encode(buf)?;
+        let bytes = (&self.sound_event_name).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let request_id =
+            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let sound_event_name = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        Ok(Self {
+            request_id,
+            sound_event_name,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClientboundOnlineMusicPlaybackResponsePacket {
+    pub request_id: u32,
+    pub state: crate::bedrock::codec::BedrockString,
+    pub shared_metadata: AudioSignedAudioContent,
+    pub playback_content: AudioSignedAudioContent,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundOnlineMusicPlaybackResponsePacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 4usize;
+        size += {
+            let _len = (&self.state).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.shared_metadata);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.playback_content);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ClientboundOnlineMusicPlaybackResponsePacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 7usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::U32LE(self.request_id).encode(buf)?;
+        let bytes = (&self.state).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        self.shared_metadata.encode(buf)?;
+        self.playback_content.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let request_id =
+            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let state = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let shared_metadata =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let playback_content =
+            <AudioSignedAudioContent as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            request_id,
+            state,
+            shared_metadata,
+            playback_content,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct PlayerToggleArmorVisibilityRequestPacket {
+    pub hide_armor: bool,
+}
+impl crate::bedrock::codec::BedrockSized for PlayerToggleArmorVisibilityRequestPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 1usize;
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for PlayerToggleArmorVisibilityRequestPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.hide_armor.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let hide_armor = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { hide_armor })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct ClientboundMusicPlaybackFailurePacket {
+    pub failures: Vec<MusicPlaybackFailureEntry>,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundMusicPlaybackFailurePacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += {
+            let _len = (&self.failures).len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + (&self.failures)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for ClientboundMusicPlaybackFailurePacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 1usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        let len = self.failures.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        for item in &self.failures {
+            item.encode(buf)?;
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let failures = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            let mut tmp_vec =
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(2usize))?;
+            for _ in 0..len {
+                tmp_vec.push(
+                    <MusicPlaybackFailureEntry as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?,
+                );
+            }
+            tmp_vec
+        };
+        Ok(Self { failures })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VirtualContainerOpenPacket {
+    pub container_id: u8,
+    pub session_id: u64,
+    pub title: crate::bedrock::codec::BedrockString,
+    pub slots: Vec<CerealizerNetworkItemStackDescriptorSerializedData>,
+}
+impl crate::bedrock::codec::BedrockSized for VirtualContainerOpenPacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += 1usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(
+            &crate::bedrock::codec::VarULong(self.session_id),
+        );
+        size += {
+            let _len = (&self.title).as_bytes().len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + _len
+        };
+        size += {
+            let _len = (&self.slots).len();
+            crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                _len as u32,
+            )) + (&self.slots)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+        };
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for VirtualContainerOpenPacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 4usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        self.container_id.encode(buf)?;
+        crate::bedrock::codec::VarULong(self.session_id).encode(buf)?;
+        let bytes = (&self.title).as_bytes();
+        let len = bytes.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        buf.put_slice(bytes);
+        let len = self.slots.len();
+        crate::bedrock::codec::VarUInt(len as u32).encode(buf)?;
+        for item in &self.slots {
+            item.encode(buf)?;
+        }
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let container_id = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let session_id =
+            <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let title = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            if buf.remaining() < len {
+                return Err(crate::bedrock::error::DecodeError::StringLengthExceeded {
+                    declared: len,
+                    available: buf.remaining(),
+                });
+            }
+            crate::bedrock::codec::decode_utf8_lossy_bytes(buf.copy_to_bytes(len))
+        };
+        let slots = {
+            let len =
+                (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as usize;
+            let mut tmp_vec =
+                crate::bedrock::codec::prepare_decode_vec(len, buf.remaining(), Some(8usize))?;
+            for _ in 0..len {
+                tmp_vec
+                    .push(
+                        <CerealizerNetworkItemStackDescriptorSerializedData as crate::bedrock::codec::BedrockCodec>::decode(
+                            buf,
+                            (),
+                        )?,
+                    );
+            }
+            tmp_vec
+        };
+        Ok(Self {
+            container_id,
+            session_id,
+            title,
+            slots,
+        })
+    }
+}
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct VirtualContainerClosePacket {
+    pub session_id: u64,
+    pub kind: EnumsVirtualContainerCloseKind,
+    pub cause: EnumsVirtualContainerCloseCause,
+}
+impl crate::bedrock::codec::BedrockSized for VirtualContainerClosePacket {
+    fn encoded_size(&self) -> usize {
+        let mut size = 0usize;
+        size += crate::bedrock::codec::BedrockSized::encoded_size(
+            &crate::bedrock::codec::VarULong(self.session_id),
+        );
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.kind);
+        size += crate::bedrock::codec::BedrockSized::encoded_size(&self.cause);
+        size
+    }
+}
+impl crate::bedrock::codec::BedrockCodec for VirtualContainerClosePacket {
+    type Args = ();
+    const MIN_ENCODED_SIZE: usize = 3usize;
+    fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarULong(self.session_id).encode(buf)?;
+        self.kind.encode(buf)?;
+        self.cause.encode(buf)?;
+        Ok(())
+    }
+    #[inline]
+    fn decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = buf;
+        let session_id =
+            <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let kind = <EnumsVirtualContainerCloseKind as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let cause =
+            <EnumsVirtualContainerCloseCause as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        Ok(Self {
+            session_id,
+            kind,
+            cause,
         })
     }
 }

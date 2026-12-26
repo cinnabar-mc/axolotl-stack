@@ -184,7 +184,7 @@ impl EncodedColumn {
             sub_chunk_request_result: if sub.payload.is_some() {
                 EnumsSubChunkPacketPayloadSubChunkRequestResult::Success
             } else {
-                EnumsSubChunkPacketPayloadSubChunkRequestResult::Successallair
+                EnumsSubChunkPacketPayloadSubChunkRequestResult::SuccessAllAir
             },
             serialized_sub_chunk: sub.payload.as_ref().map(|blob| blob.data.clone()),
             height_map_data: sub.height_map.clone(),
@@ -198,16 +198,16 @@ fn height_map_data(
 ) -> SubChunkPacketPayloadHeightmapData {
     let (height_map_type, render_height_map_type) = match kind {
         HeightMapType::TooHigh => (
-            EnumsSubChunkPacketPayloadHeightMapDataType::Alltoohigh,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoohigh,
+            EnumsSubChunkPacketPayloadHeightMapDataType::AllTooHigh,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooHigh,
         ),
         HeightMapType::TooLow => (
-            EnumsSubChunkPacketPayloadHeightMapDataType::Alltoolow,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoolow,
+            EnumsSubChunkPacketPayloadHeightMapDataType::AllTooLow,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooLow,
         ),
         HeightMapType::HasData => (
-            EnumsSubChunkPacketPayloadHeightMapDataType::Hasdata,
-            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Hasdata,
+            EnumsSubChunkPacketPayloadHeightMapDataType::HasData,
+            SubChunkPacketPayloadHeightmapDataRenderHeightMapType::HasData,
         ),
     };
     let rows = map.map(|map| -> [Vec<i8>; 16] {
@@ -1591,7 +1591,7 @@ mod tests {
             if chunk.is_subchunk_empty(sub_y) {
                 assert_eq!(
                     entry.sub_chunk_request_result,
-                    EnumsSubChunkPacketPayloadSubChunkRequestResult::Successallair
+                    EnumsSubChunkPacketPayloadSubChunkRequestResult::SuccessAllAir
                 );
                 assert!(entry.serialized_sub_chunk.is_none());
             } else {

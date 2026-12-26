@@ -182,7 +182,7 @@ fn creative_request() -> jolyne::valentine::ItemStackRequestPacket {
             client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id: -1 },
             actions: vec![Action::CraftCreativeActionData(
                 ItemStackRequestCerealCraftCreativeActionData {
-                    actiontype: EnumsItemStackRequestActionType::Craftcreative,
+                    actiontype: EnumsItemStackRequestActionType::CraftCreative,
                     creative_item_net_id: 1,
                     numberofrequestedcrafts: 1,
                 },

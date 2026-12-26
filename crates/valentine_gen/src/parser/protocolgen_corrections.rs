@@ -28,27 +28,16 @@ pub(super) struct FieldCorrection {
 }
 
 /// Field corrections, each backed by captured BDS packets.
-pub(super) const FIELD_CORRECTIONS: &[FieldCorrection] = &[
-    // LevelEventGenericPacket event data is a `CompoundTag` written without a
-    // root header: named tags followed by TAG_End, ending the packet. The
-    // manifest types it as one rooted network NBT value, so decoding read the
-    // first child tag as the "root" and left the remaining children as
-    // trailing packet bytes. Verified on every captured event ID (sleeping
-    // players 9801, record playback 1901/1902, sculk 2026-2038); see the
-    // fixtures in `crates/valentine/tests/fixtures/conformance`.
-    FieldCorrection {
-        packet: "LevelEventGenericPacket",
-        field: "__[[CTD]]__",
-        expected_code: "nbt_le",
-        expected_encoding: "network",
-        replacement: Primitive::NbtCompoundBody,
-        verified_protocol: 2193,
-    },
-];
+///
+/// None is needed for 1.26.70 (protocol 2259). The one correction of 1.26.51,
+/// `LevelEventGenericPacket`'s event data as a compound body, is part of the
+/// manifest since then: its node carries the encoding `network_compound`.
+pub(super) const FIELD_CORRECTIONS: &[FieldCorrection] = &[];
 
 /// Looks up the correction for a packet field and checks the manifest node it
 /// replaces is unchanged.
 pub(super) fn correction_for(
+    corrections: &'static [FieldCorrection],
     packet: &str,
     field: &str,
     kind: &str,
@@ -56,7 +45,7 @@ pub(super) fn correction_for(
     encoding: Option<&str>,
     applied: &mut HashSet<(&'static str, &'static str)>,
 ) -> Result<Option<Primitive>, String> {
-    let Some(correction) = FIELD_CORRECTIONS
+    let Some(correction) = corrections
         .iter()
         .find(|correction| correction.packet == packet && correction.field == field)
     else {
@@ -78,10 +67,11 @@ pub(super) fn correction_for(
 /// Fails when a correction matched no field of a manifest for the protocol
 /// version it was verified against (the field was renamed or removed).
 pub(super) fn ensure_all_applied(
+    corrections: &'static [FieldCorrection],
     protocol_version: i32,
     applied: &HashSet<(&'static str, &'static str)>,
 ) -> Result<(), String> {
-    let stale: Vec<_> = FIELD_CORRECTIONS
+    let stale: Vec<_> = corrections
         .iter()
         .filter(|correction| {
             correction.verified_protocol == protocol_version

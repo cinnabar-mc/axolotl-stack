@@ -1,7 +1,7 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 use bytes::{Buf, BytesMut};
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized, Nbt};
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 #[test]
 fn jolyne_start_game_roundtrip() {

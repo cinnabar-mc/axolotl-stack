@@ -1,8 +1,8 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 
 use bytes::{Buf, BytesMut};
 use valentine::bedrock::borrowed::BorrowedReader;
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 #[test]
 fn corpus_packets_decode_as_typed_views_and_match_owned() {

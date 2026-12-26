@@ -1,7 +1,9 @@
 //! Frontend for protocolgen's canonical v2 manifest.
 
 use super::ParseResult;
-use super::protocolgen_corrections::{correction_for, ensure_all_applied};
+use super::protocolgen_corrections::{
+    FIELD_CORRECTIONS, FieldCorrection, correction_for, ensure_all_applied,
+};
 use crate::ir::{Container, Field, Packet, Primitive, Type, UnionVariant};
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -17,16 +19,38 @@ pub struct ParsedManifest {
     pub result: ParseResult,
 }
 
-pub fn parse(path: &Path) -> Result<ParsedManifest, Box<dyn std::error::Error>> {
-    parse_manifest(File::open(path)?)
+/// Parses the manifest and adds the actor reference symbols at `symbols`,
+/// which protocolgen's manifests since 1.26.60 no longer carry.
+pub fn parse(path: &Path, symbols: &Path) -> Result<ParsedManifest, Box<dyn std::error::Error>> {
+    let mut parsed = parse_manifest(File::open(path)?, FIELD_CORRECTIONS)?;
+    add_reference_symbols(&mut parsed.result, File::open(symbols)?)?;
+    Ok(parsed)
+}
+
+fn add_reference_symbols(
+    result: &mut ParseResult,
+    reader: impl Read,
+) -> Result<(), Box<dyn std::error::Error>> {
+    if !result.symbols.is_empty() {
+        return Err(
+            "the protocolgen manifest carries reference symbols of its own; drop the local copy"
+                .into(),
+        );
+    }
+    let reference: ReferenceSymbols = serde_json::from_reader(reader)?;
+    result.symbols = lower_symbols(reference.symbols)?;
+    Ok(())
 }
 
 #[cfg(test)]
 fn parse_reader(reader: impl Read) -> Result<ParseResult, Box<dyn std::error::Error>> {
-    Ok(parse_manifest(reader)?.result)
+    Ok(parse_manifest(reader, FIELD_CORRECTIONS)?.result)
 }
 
-fn parse_manifest(reader: impl Read) -> Result<ParsedManifest, Box<dyn std::error::Error>> {
+fn parse_manifest(
+    reader: impl Read,
+    corrections: &'static [FieldCorrection],
+) -> Result<ParsedManifest, Box<dyn std::error::Error>> {
     let manifest: CanonicalManifest = serde_json::from_reader(reader)?;
     if manifest.schema_version != 2 {
         return Err(format!(
@@ -40,9 +64,9 @@ fn parse_manifest(reader: impl Read) -> Result<ParsedManifest, Box<dyn std::erro
     let mut packets = Vec::with_capacity(manifest.packets.len());
     let mut applied = HashSet::new();
     for packet in manifest.packets {
-        packets.push(lower_packet(packet, &mut types, &mut applied)?);
+        packets.push(lower_packet(packet, corrections, &mut types, &mut applied)?);
     }
-    ensure_all_applied(manifest.target.protocol_version, &applied)?;
+    ensure_all_applied(corrections, manifest.target.protocol_version, &applied)?;
     packets.sort_by_key(|packet| packet.id);
     Ok(ParsedManifest {
         minecraft_version: manifest.target.minecraft_version,
@@ -61,6 +85,11 @@ struct CanonicalManifest {
     target: CanonicalTarget,
     packets: Vec<CanonicalPacket>,
     #[serde(default)]
+    symbols: Vec<CanonicalSymbolTable>,
+}
+
+#[derive(Deserialize)]
+struct ReferenceSymbols {
     symbols: Vec<CanonicalSymbolTable>,
 }
 
@@ -197,6 +226,7 @@ fn lower_symbols(
 
 fn lower_packet(
     packet: CanonicalPacket,
+    corrections: &'static [FieldCorrection],
     types: &mut HashMap<String, Type>,
     applied: &mut HashSet<(&'static str, &'static str)>,
 ) -> Result<Packet, String> {
@@ -206,6 +236,7 @@ fn lower_packet(
         .into_iter()
         .map(|field| {
             let corrected = correction_for(
+                corrections,
                 &packet.name,
                 &field.name,
                 &field.encode.kind,
@@ -254,14 +285,28 @@ fn lower_field(field: CanonicalField, types: &mut HashMap<String, Type>) -> Resu
 
 fn lower_node(node: CanonicalNode, types: &mut HashMap<String, Type>) -> Result<Type, String> {
     let kind = node.kind.clone();
-    let type_id = node.type_id.clone().filter(|type_id| !type_id.is_empty());
+    let type_id = node
+        .type_id
+        .as_deref()
+        // A name for a scalar adds nothing to its wire type, and the manifest
+        // names the same field in one packet and not in another.
+        .filter(|type_id| !type_id.is_empty() && kind != "primitive" && kind != "string")
+        .map(|type_id| canonical_type_id(type_id, &kind));
     let lowered = match kind.as_str() {
-        "primitive" => Type::Primitive(lower_primitive(
-            node.primitive
-                .ok_or("protocolgen primitive node has no primitive shape")?
-                .code
-                .as_str(),
-        )?),
+        "primitive" => {
+            let shape = node
+                .primitive
+                .ok_or("protocolgen primitive node has no primitive shape")?;
+            Type::Primitive(match (shape.code.as_str(), node.encoding.as_deref()) {
+                // The children of a compound and its end tag, without a root header.
+                ("nbt_le", Some("network_compound")) => Primitive::NbtCompoundBody,
+                ("nbt_le", Some("network")) => Primitive::Nbt,
+                ("nbt_le", encoding) => {
+                    return Err(format!("unsupported protocolgen NBT encoding {encoding:?}"));
+                }
+                (code, _) => lower_primitive(code)?,
+            })
+        }
         "void" => Type::Primitive(Primitive::Void),
         "string" => Type::String {
             count_type: Box::new(lower_node(
@@ -354,6 +399,7 @@ fn lower_node(node: CanonicalNode, types: &mut HashMap<String, Type>) -> Result<
             node.target
                 .or(node.type_id)
                 .filter(|target| !target.is_empty())
+                .map(|target| canonical_type_id(&target, ""))
                 .ok_or("protocolgen recursive node has no target")?,
         ),
         "enum" => {
@@ -425,12 +471,7 @@ fn lower_node(node: CanonicalNode, types: &mut HashMap<String, Type>) -> Result<
 						}
                         Ok(UnionVariant {
                             control_value: variant.value,
-                            name: variant
-                                .name
-                                .rsplit("::")
-                                .next()
-                                .unwrap_or(&variant.name)
-                                .to_string(),
+                            name: union_arm_name(&variant),
                             type_def: lower_node(variant.encode, types)?,
                         })
                     })
@@ -470,7 +511,66 @@ fn lower_node(node: CanonicalNode, types: &mut HashMap<String, Type>) -> Result<
     }
 }
 
-/// Type ids the 1.26.51 manifest reuses with a different enum value set.
+/// The name of a union arm. An arm the source leaves unnamed (`Variant2` for
+/// control value 2) is named after its payload, as the manifest itself names
+/// the arms of the same union elsewhere (`GameRule`'s `int32`).
+fn union_arm_name(variant: &CanonicalVariant) -> String {
+    let name = variant.name.rsplit("::").next().unwrap_or(&variant.name);
+    if name != format!("Variant{}", variant.value) {
+        return name.to_owned();
+    }
+    let code = variant.encode.primitive.as_ref().map(|p| p.code.as_str());
+    match (variant.encode.kind.as_str(), code) {
+        ("void", _) => format!("Empty{}", variant.value),
+        ("primitive", Some("bool")) => "bool".to_owned(),
+        ("primitive", Some("i32le")) => "int32".to_owned(),
+        ("primitive", Some("f32le")) => "float".to_owned(),
+        _ => name.to_owned(),
+    }
+}
+
+/// Other names the 1.26.70 manifest has for a type it also names, or used to
+/// name, with its namespace. Two names of one type must have one shape:
+/// [`check_type_id_reuse`] fails generation when a pair here differs.
+const TYPE_ID_ALIASES: &[(&str, &str)] = &[
+    ("Color", "mce::Color"),
+    (
+        "ExperimentToggle",
+        "cerealizer_ExperimentsAnon::ExperimentToggle",
+    ),
+    ("SerializedSkin", "SerializedSkinRef"),
+    ("enums/Difficulty", "enums/SharedTypes::Legacy::Difficulty"),
+    ("enums/EditorWorldType", "enums/Editor::WorldType"),
+    (
+        "enums/GamePublishSetting",
+        "enums/Social::GamePublishSetting",
+    ),
+    (
+        "enums/persona::ArmSize::Type",
+        "enums/SharedTypes::persona::ArmSizeType",
+    ),
+    (
+        "enums/persona::PieceType",
+        "enums/SharedTypes::persona::PieceType",
+    ),
+];
+
+/// One name for a type the manifest names after either of its sources: the
+/// schema file (`GameType.json#`, `persona__PieceType.json#`) or the declared
+/// type (`enums/GameType`).
+fn canonical_type_id(type_id: &str, kind: &str) -> String {
+    let id = match type_id.strip_suffix(".json#") {
+        Some(schema) if kind == "enum" => format!("enums/{}", schema.replace("__", "::")),
+        Some(schema) => schema.replace("__", "::"),
+        None => type_id.to_owned(),
+    };
+    TYPE_ID_ALIASES
+        .iter()
+        .find(|(alias, _)| *alias == id)
+        .map_or(id, |(_, name)| (*name).to_owned())
+}
+
+/// Type ids the 1.26.70 manifest reuses with a different enum value set.
 /// Each use is a union arm or field that only admits part of one wire enum, so
 /// the shapes differ only in their variant lists; the generator registers the
 /// first shape under the id and inlines the later ones (`lower_node`). Any other
@@ -543,7 +643,6 @@ fn lower_primitive(code: &str) -> Result<Primitive, String> {
         "zigzag_i32" => Ok(Primitive::ZigZag32),
         "zigzag_i64" => Ok(Primitive::ZigZag64),
         "uuid" => Ok(Primitive::Uuid),
-        "nbt_le" => Ok(Primitive::Nbt),
         other => Err(format!("unsupported protocolgen primitive {other:?}")),
     }
 }
@@ -850,11 +949,11 @@ mod tests {
         assert!(error.to_string().contains("expected 2"));
     }
 
-    fn level_event_generic_manifest(protocol: i32, data_node: &str) -> String {
+    fn level_event_generic_manifest(data_node: &str) -> String {
         format!(
             r#"{{
           "schema_version": 2,
-          "target": {{"minecraft_version":"1.26.51","protocol_version":{protocol}}},
+          "target": {{"minecraft_version":"1.26.70","protocol_version":2259}},
           "packets": [{{"id":124,"name":"LevelEventGenericPacket","fields":[
             {{"ordinal":0,"name":"Event Id","symmetry":"symmetric","encode":{{"kind":"primitive","primitive":{{"code":"zigzag_i32"}}}}}},
             {{"ordinal":1,"name":"__[[CTD]]__","symmetry":"symmetric","encode":{data_node}}}
@@ -863,15 +962,44 @@ mod tests {
         )
     }
 
+    const ROOTED_NBT: &str =
+        r#"{"kind":"primitive","primitive":{"code":"nbt_le"},"encoding":"network"}"#;
+
+    /// The one correction 1.26.51 needed, here to test the mechanism.
+    const COMPOUND_BODY_CORRECTION: &[FieldCorrection] = &[FieldCorrection {
+        packet: "LevelEventGenericPacket",
+        field: "__[[CTD]]__",
+        expected_code: "nbt_le",
+        expected_encoding: "network",
+        replacement: Primitive::NbtCompoundBody,
+        verified_protocol: 2259,
+    }];
+
     #[test]
-    fn corrects_level_event_generic_data_to_a_compound_body() {
-        let fixture = level_event_generic_manifest(
-            2193,
-            r#"{"kind":"primitive","primitive":{"code":"nbt_le"},"encoding":"network"}"#,
-        );
-        let parsed = parse_reader(fixture.as_bytes()).expect("parse corrected packet");
+    fn nbt_encoding_selects_rooted_value_or_compound_body() {
+        let data_type = |node: &str| {
+            let parsed = parse_reader(level_event_generic_manifest(node).as_bytes())?;
+            Ok::<_, Box<dyn std::error::Error>>(parsed.packets[0].body.fields[1].type_def.clone())
+        };
         assert_eq!(
-            parsed.packets[0].body.fields[1].type_def,
+            data_type(ROOTED_NBT).unwrap(),
+            Type::Primitive(Primitive::Nbt)
+        );
+        assert_eq!(
+            data_type(&ROOTED_NBT.replace("network", "network_compound")).unwrap(),
+            Type::Primitive(Primitive::NbtCompoundBody)
+        );
+        let error = data_type(&ROOTED_NBT.replace("network", "disk")).expect_err("unknown NBT");
+        assert!(error.to_string().contains("disk"), "{error}");
+    }
+
+    #[test]
+    fn a_correction_replaces_the_pinned_node() {
+        let fixture = level_event_generic_manifest(ROOTED_NBT);
+        let parsed = parse_manifest(fixture.as_bytes(), COMPOUND_BODY_CORRECTION)
+            .expect("parse corrected packet");
+        assert_eq!(
+            parsed.result.packets[0].body.fields[1].type_def,
             Type::Primitive(Primitive::NbtCompoundBody)
         );
     }
@@ -879,17 +1007,70 @@ mod tests {
     #[test]
     fn correction_fails_when_the_manifest_node_changes() {
         let fixture = level_event_generic_manifest(
-            2193,
             r#"{"kind":"bytes","prefix":{"kind":"primitive","primitive":{"code":"var_u32"}}}"#,
         );
-        let error = parse_reader(fixture.as_bytes()).expect_err("changed node must fail closed");
+        let error = parse_manifest(fixture.as_bytes(), COMPOUND_BODY_CORRECTION)
+            .expect_err("changed node must fail closed");
         assert!(error.to_string().contains("re-verify against captures"));
     }
 
     #[test]
     fn correction_fails_when_its_verified_manifest_lacks_the_field() {
-        let fixture = r#"{"schema_version":2,"target":{"minecraft_version":"1.26.51","protocol_version":2193},"packets":[]}"#;
-        let error = parse_reader(fixture.as_bytes()).expect_err("stale correction must fail");
+        let fixture = r#"{"schema_version":2,"target":{"minecraft_version":"1.26.70","protocol_version":2259},"packets":[]}"#;
+        let error = parse_manifest(fixture.as_bytes(), COMPOUND_BODY_CORRECTION)
+            .expect_err("stale correction must fail");
         assert!(error.to_string().contains("matched no manifest field"));
+    }
+
+    /// A type named after its schema file and after its declared name is one
+    /// type, and must have one shape.
+    #[test]
+    fn schema_file_names_and_declared_names_are_one_type() {
+        assert_eq!(canonical_type_id("Vec3.json#", "struct"), "Vec3");
+        assert_eq!(
+            canonical_type_id("GameType.json#", "enum"),
+            "enums/GameType"
+        );
+        assert_eq!(
+            canonical_type_id("persona__PieceType.json#", "enum"),
+            "enums/SharedTypes::persona::PieceType"
+        );
+        assert_eq!(
+            canonical_type_id("persona__PieceType.json#", "string"),
+            "persona::PieceType"
+        );
+        let color = |id: &str, code: &str| {
+            format!(
+                r#"{{"kind":"struct","type_id":"{id}","fields":[
+                    {{"ordinal":0,"name":"Color","symmetry":"symmetric","encode":{{"kind":"primitive","primitive":{{"code":"{code}"}}}}}}
+                ]}}"#
+            )
+        };
+        let manifest = |second: &str| {
+            format!(
+                r#"{{"schema_version":2,"target":{{"minecraft_version":"1.26.70","protocol_version":2259}},
+                "packets":[{{"id":1,"name":"Packet","fields":[
+                    {{"ordinal":0,"name":"A","symmetry":"symmetric","encode":{}}},
+                    {{"ordinal":1,"name":"B","symmetry":"symmetric","encode":{second}}}
+                ]}}]}}"#,
+                color("mce::Color", "i32le")
+            )
+        };
+        let same = manifest(&color("Color.json#", "i32le"));
+        assert_eq!(parse_reader(same.as_bytes()).unwrap().types.len(), 1);
+        let different = manifest(&color("Color.json#", "u8"));
+        assert!(parse_reader(different.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn reference_symbols_come_from_one_source() {
+        let symbols = r#"{"symbols":[{"id":"symbols/Flags","name":"Flags","representation":"u32",
+            "values":[{"name":"ON_FIRE","value":0}],
+            "source":{"locator":"docs","revision":"r","minecraft_version":"1.26.40","protocol_version":2168}}]}"#;
+        let manifest = r#"{"schema_version":2,"target":{"minecraft_version":"1.26.70","protocol_version":2259},"packets":[]}"#;
+        let mut parsed = parse_reader(manifest.as_bytes()).unwrap();
+        add_reference_symbols(&mut parsed, symbols.as_bytes()).unwrap();
+        assert_eq!(parsed.symbols[0].values, [("ON_FIRE".to_owned(), 0)]);
+        assert!(add_reference_symbols(&mut parsed, symbols.as_bytes()).is_err());
     }
 }

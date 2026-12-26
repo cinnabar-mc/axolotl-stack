@@ -954,7 +954,7 @@ async fn become_operator(
             if raw.name() == Some(McpePacketName::UpdateAbilitiesPacket)
                 && let Ok(McpePacketData::UpdateAbilitiesPacket(update)) =
                     raw.decode().map(|p| p.data)
-                && update.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors
+                && update.data.command_permissions == EnumsCommandPermissionLevel::GameDirectors
                 && update.data.target_player_raw_id == play.runtime_id() as i64
             {
                 return;
@@ -969,11 +969,11 @@ async fn become_operator(
 /// Sends an operator command.
 async fn command(play: &mut BedrockStream<Play, Client, RakNetTransport>, line: &str) {
     use jolyne::valentine::CommandRequestPacket;
-    use jolyne::valentine::types::CommandOriginDatajson;
+    use jolyne::valentine::types::CommandOriginData;
     let _ = play
         .send_packet(McpePacket::from(CommandRequestPacket {
             command: line.into(),
-            origin: CommandOriginDatajson {
+            origin: CommandOriginData {
                 type_: "player".into(),
                 request_id: "load_bench".into(),
                 ..Default::default()
@@ -1067,11 +1067,11 @@ async fn jump(
                             pressed_respawn = true;
                             let _ = play.send_packet(McpePacket::from(RespawnPacket {
                                 position: respawn.position.clone(),
-                                state: EnumsPlayerRespawnState::Clientreadytospawn,
+                                state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                                 player_runtime_id: runtime_id.clone(),
                             })).await;
                         }
-                        if respawn.state == EnumsPlayerRespawnState::Readytospawn && !ready {
+                        if respawn.state == EnumsPlayerRespawnState::ReadyToSpawn && !ready {
                             ready = true;
                             *position = respawn.position.clone();
                             let _ = play.send_packet(McpePacket::from(PlayerActionPacket {

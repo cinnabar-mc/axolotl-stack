@@ -290,7 +290,7 @@ fn fit(
         metadata.set_payload(
             ids::DISPLAY_TILE_RUNTIME_ID,
             DataItemEntryPayload::DataItemCompoundTagPayload(DataItemCompoundTagPayload {
-                type_: EnumsDataItemType::Compoundtag,
+                type_: EnumsDataItemType::CompoundTag,
                 value: jolyne::valentine::bedrock::codec::Nbt(nbt.into()),
             }),
         );

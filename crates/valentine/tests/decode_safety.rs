@@ -1,9 +1,9 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 
 use bytes::{BufMut, Bytes, BytesMut};
 use valentine::bedrock::codec::{BedrockCodec, MAX_RECURSIVE_VALUE_DEPTH};
 use valentine::bedrock::error::DecodeError;
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 fn nested_value(depth: usize, map: bool) -> Bytes {
     let mut bytes = BytesMut::new();

@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::{hint::black_box, path::Path};
 use valentine::bedrock::borrowed::BorrowedReader;
 use valentine::{
-    bedrock::version::v1_26_51::{
+    bedrock::version::v1_26_70::{
         BorrowedMcpePacket, BorrowedMcpePacketData, GameHeader, McpePacketArgs, McpePacketData,
     },
     protocol::wire,

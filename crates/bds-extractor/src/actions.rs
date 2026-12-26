@@ -40,7 +40,7 @@ use jolyne::valentine::types::{
     ActorRuntimeId, BedrockDduiDataStoreUpdate, BedrockDduiDataStoreUpdateData, BlockPos,
     BookEditActionAddPage, BookEditActionDeletePage, BookEditActionFinalize,
     BookEditActionReplacePage, BookEditActionSwapPages, BookEditPacketOperation,
-    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginData,
     EnumsAnimatePacketPayloadAction, EnumsHandSlot, EnumsInteractPacketPayloadAction,
     EnumsItemUseInventoryTransactionActionType, EnumsItemUseInventoryTransactionPredictedResult,
     EnumsItemUseInventoryTransactionTriggerType, EnumsRewindType,
@@ -345,10 +345,10 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
         "interact" => {
             let action = match arg(args, 0, "interact action")? {
                 "invalid" => EnumsInteractPacketPayloadAction::Invalid,
-                "stop-riding" => EnumsInteractPacketPayloadAction::Stopriding,
-                "mouseover" => EnumsInteractPacketPayloadAction::Interactupdate,
-                "npc-open" => EnumsInteractPacketPayloadAction::Npcopen,
-                "open-inventory" => EnumsInteractPacketPayloadAction::Openinventory,
+                "stop-riding" => EnumsInteractPacketPayloadAction::StopRiding,
+                "mouseover" => EnumsInteractPacketPayloadAction::InteractUpdate,
+                "npc-open" => EnumsInteractPacketPayloadAction::NpcOpen,
+                "open-inventory" => EnumsInteractPacketPayloadAction::OpenInventory,
                 other => EnumsInteractPacketPayloadAction::Unknown(number(other, "action")?),
             };
             let position = match args.len() {
@@ -411,9 +411,9 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
         "animate" => ActionKind::Animate {
             action: match arg(args, 0, "animate action")? {
                 "swing" => EnumsAnimatePacketPayloadAction::Swing,
-                "wake-up" => EnumsAnimatePacketPayloadAction::Wakeup,
-                "critical-hit" => EnumsAnimatePacketPayloadAction::Criticalhit,
-                "magic-critical-hit" => EnumsAnimatePacketPayloadAction::Magiccriticalhit,
+                "wake-up" => EnumsAnimatePacketPayloadAction::WakeUp,
+                "critical-hit" => EnumsAnimatePacketPayloadAction::CriticalHit,
+                "magic-critical-hit" => EnumsAnimatePacketPayloadAction::MagicCriticalHit,
                 other => EnumsAnimatePacketPayloadAction::Unknown(number(other, "action")?),
             },
             data: args
@@ -588,7 +588,7 @@ impl ActionKind {
                     transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                         Box::new(ItemUseInventoryTransaction {
                             action_type: EnumsItemUseInventoryTransactionActionType::Use,
-                            trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                            trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                             slot: i32::from(*slot),
                             hand: EnumsHandSlot::Mainhand,
                             item: actors.item(*slot),
@@ -699,7 +699,7 @@ impl ActionKind {
             } => vec![
                 CommandRequestPacket {
                     command: command.as_str().into(),
-                    origin: CommandOriginDatajson {
+                    origin: CommandOriginData {
                         type_: "player".into(),
                         request_id: request_id.as_str().into(),
                         ..Default::default()

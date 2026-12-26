@@ -1,4 +1,4 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 //! `encoded_size` must equal the bytes `encode` writes, for every packet:
 //! `McpePacketData::encode_inner` writes `encoded_size` as the frame's length
 //! prefix before encoding the body, so a wrong size corrupts the frame for
@@ -9,7 +9,7 @@
 use bytes::{Buf, BytesMut};
 use valentine::bedrock::borrowed::BorrowedReader;
 use valentine::bedrock::codec::BedrockSized;
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 /// Every `McpePacketData` variant, in declaration order.
 macro_rules! every_packet {
@@ -296,7 +296,7 @@ fn assert_size_matches(data: &McpePacketData, context: &str) {
 fn every_packet_list_matches_the_generated_enum() {
     let source = std::fs::read_to_string(
         std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("bedrock_versions/v1_26_51/src/mcpe.rs"),
+            .join("bedrock_versions/v1_26_70/src/mcpe.rs"),
     )
     .unwrap();
     let start = source.find("pub enum McpePacketData {").unwrap();

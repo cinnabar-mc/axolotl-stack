@@ -1043,7 +1043,7 @@ async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
     use crate::error::PackError;
     use crate::proto::packs::MAX_PACK_ANSWER_BYTES;
     use crate::valentine::{
-        ResourcePackClientResponseDownloadingjson, ResourcePackClientResponsePacket,
+        ResourcePackClientResponsePacket, ResourcePackClientResponsePacketPayloadDownloading,
         ResourcePackClientResponsePacketResponse as Response,
     };
     let harness = Harness::new(BedrockListenerConfig {
@@ -1057,7 +1057,7 @@ async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
             .map_err(|f| f.error)
             .unwrap();
         let packet = McpePacket::from(ResourcePackClientResponsePacket {
-            response: Response::Downloading(ResourcePackClientResponseDownloadingjson {
+            response: Response::Downloading(ResourcePackClientResponsePacketPayloadDownloading {
                 downloading_packs: names.into_iter().map(Into::into).collect(),
                 ..Default::default()
             }),
@@ -1344,12 +1344,12 @@ fn failure_disconnects_never_send_internal_error_text() {
     for (error, reason, message) in [
         (
             JolyneError::from(AuthError::BadSignature("x5u=MHYwEAYH secret".into())),
-            EnumsConnectionDisconnectFailReason::Notauthenticated,
+            EnumsConnectionDisconnectFailReason::NotAuthenticated,
             "Authentication failed.",
         ),
         (
             ProtocolError::DecompressionFailed("preview 0a0b0c".into()).into(),
-            EnumsConnectionDisconnectFailReason::Badpacket,
+            EnumsConnectionDisconnectFailReason::BadPacket,
             "Received an invalid packet.",
         ),
     ] {
@@ -1389,7 +1389,7 @@ fn unknown_and_custom_packets_follow_the_configured_policy() {
     ));
     assert_eq!(
         JolyneError::from(ProtocolError::UnknownPacket(1000)).disconnect_reason(),
-        Some(EnumsConnectionDisconnectFailReason::Unknownpacket)
+        Some(EnumsConnectionDisconnectFailReason::UnknownPacket)
     );
 
     // Client default / proxies: passthrough, byte-identical.
@@ -1529,7 +1529,7 @@ async fn online_mode_without_encryption_is_refused_on_raknet() {
     ));
     assert_eq!(
         error.disconnect_reason(),
-        Some(EnumsConnectionDisconnectFailReason::Notauthenticated)
+        Some(EnumsConnectionDisconnectFailReason::NotAuthenticated)
     );
 }
 

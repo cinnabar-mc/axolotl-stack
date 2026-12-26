@@ -29,12 +29,13 @@ use super::conn::Connection;
 use super::phase::deadline_after;
 use crate::error::{JolyneError, PackError};
 use crate::valentine::{
-    ContentIdentity, Experiments, McpePacket, PackIdVersion, PackIdVersionjson, PackInfoData,
-    PackInstanceId, ResourcePackChunkDataPacket, ResourcePackChunkRequestPacket,
-    ResourcePackClientResponseDownloadingFinishedjson, ResourcePackClientResponseDownloadingjson,
-    ResourcePackClientResponsePacket, ResourcePackClientResponsePacketResponse,
-    ResourcePackClientResponseResourcePackStackFinishedjson, ResourcePackDataInfoPacket,
-    ResourcePackStackPacket, ResourcePacksInfoPacket, SemVersion, SemVersionjson,
+    ContentIdentity, Experiments, McpePacket, PackIdVersion, PackInfoData, PackInstanceId,
+    ResourcePackChunkDataPacket, ResourcePackChunkRequestPacket, ResourcePackClientResponsePacket,
+    ResourcePackClientResponsePacketPayloadDownloading,
+    ResourcePackClientResponsePacketPayloadDownloadingFinished,
+    ResourcePackClientResponsePacketPayloadResourcePackStackFinished,
+    ResourcePackClientResponsePacketResponse, ResourcePackDataInfoPacket, ResourcePackStackPacket,
+    ResourcePacksInfoPacket, SemVersion,
 };
 
 /// gophertunnel `DefaultResourcePackChunkSize`.
@@ -309,9 +310,9 @@ impl ServerPackExchange {
             has_addon_packs: packs.packs.iter().any(|pack| pack.is_addon),
             has_scripts: packs.packs.iter().any(|pack| pack.has_scripts),
             force_disable_vibrant_visuals: packs.force_disable_vibrant_visuals,
-            world_template_id_and_version: PackIdVersionjson {
+            world_template_id_and_version: PackIdVersion {
                 pack_uuid: Uuid::nil(),
-                pack_version: SemVersionjson {
+                pack_version: SemVersion {
                     version: NO_WORLD_TEMPLATE_VERSION.into(),
                 },
             },
@@ -688,7 +689,7 @@ impl ClientPackExchange {
             conn.queue_packet(
                 &response(
                     ResourcePackClientResponsePacketResponse::DownloadingFinished(
-                        ResourcePackClientResponseDownloadingFinishedjson {
+                        ResourcePackClientResponsePacketPayloadDownloadingFinished {
                             response_type: "downloadingfinished".into(),
                         },
                     ),
@@ -780,7 +781,7 @@ impl ClientPackExchange {
         }
         conn.queue_packet(
             &response(ResourcePackClientResponsePacketResponse::Downloading(
-                ResourcePackClientResponseDownloadingjson {
+                ResourcePackClientResponsePacketPayloadDownloading {
                     response_type: "downloading".into(),
                     downloading_packs: self.awaiting.iter().map(|o| o.name().into()).collect(),
                 },
@@ -970,7 +971,7 @@ impl ClientPackExchange {
         conn.queue_packet(
             &response(
                 ResourcePackClientResponsePacketResponse::ResourcePackStackFinished(
-                    ResourcePackClientResponseResourcePackStackFinishedjson {
+                    ResourcePackClientResponsePacketPayloadResourcePackStackFinished {
                         response_type: "resourcepackstackfinished".into(),
                     },
                 ),

@@ -55,7 +55,7 @@ fn known_but_truncated_packet_compares_raw() {
 
 #[test]
 fn float_tolerance_masks_only_nearby_coordinates() {
-    use valentine::bedrock::version::v1_26_51::{McpePacketData, MovePlayerPacket};
+    use valentine::bedrock::version::v1_26_70::{McpePacketData, MovePlayerPacket};
     fn record(x: f32, on_ground: bool) -> client_diff::Record {
         let mut packet = MovePlayerPacket::default();
         packet.position.x = x;
@@ -93,7 +93,7 @@ fn float_tolerance_masks_only_nearby_coordinates() {
 #[test]
 fn modern_login_masks_embedded_certificate_keys_but_preserves_client_claims() {
     use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-    use valentine::bedrock::version::v1_26_51::{LoginPacket, McpePacket};
+    use valentine::bedrock::version::v1_26_70::{LoginPacket, McpePacket};
     fn record(key: &str, name: &str) -> client_diff::Record {
         let jwt = |claims: serde_json::Value| {
             format!(

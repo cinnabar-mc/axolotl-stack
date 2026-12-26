@@ -569,7 +569,7 @@ mod tests {
                     item_name: "minecraft:stone".into(),
                     item_id: 42,
                     is_component_based: true,
-                    item_version: EnumsItemVersion::Datadriven,
+                    item_version: EnumsItemVersion::DataDriven,
                     item_component_data: Nbt::default(),
                 }],
             },

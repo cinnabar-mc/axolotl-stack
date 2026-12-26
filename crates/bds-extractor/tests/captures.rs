@@ -5,7 +5,7 @@
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use valentine::bedrock::version::v1_26_51::{McpePacketArgs, McpePacketData};
+use valentine::bedrock::version::v1_26_70::{McpePacketArgs, McpePacketData};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.51")
