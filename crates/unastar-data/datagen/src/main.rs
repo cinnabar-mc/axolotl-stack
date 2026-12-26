@@ -222,12 +222,12 @@ fn main() -> miette::Result<()> {
     // OUT_DIR. They are never emitted into the source tree (D13).
     info!("Writing open-data KDL output...");
     blocks::write_blocks_kdl(
-            &native_path,
-            &protocolgen_data_path,
-            &pack_blocks_path,
-            &overrides_path,
-            &output_path,
-        )?;
+        &native_path,
+        &protocolgen_data_path,
+        &pack_blocks_path,
+        &overrides_path,
+        &output_path,
+    )?;
     shapes::write_shapes(&protocolgen_data_path, &native_path, &output_path)?;
     pmmp::write_items_kdl(&native_path, &output_path)?;
     creative::write_creative_kdl(&measured_path, &output_path)?;

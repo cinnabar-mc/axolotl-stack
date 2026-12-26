@@ -7,9 +7,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use rand::Rng;
 use thiserror::Error;
-use unastar_data::actor_components::body::{
-    self, ActorDefinitionTrigger, FilterSubject,
-};
+use unastar_data::actor_components::body::{self, ActorDefinitionTrigger, FilterSubject};
 use unastar_rules::filter::Filter;
 
 use super::common::{FilterError, SelfEvent, filter};

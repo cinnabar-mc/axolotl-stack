@@ -65,9 +65,7 @@ impl CreativeInventoryData {
         &CREATIVE_INVENTORY
     }
     /// Get all groups in vanilla Bedrock creative tab order.
-    pub fn all_groups_ordered(
-        &self,
-    ) -> [(&'static str, &'static [CreativeGroupData]); 4] {
+    pub fn all_groups_ordered(&self) -> [(&'static str, &'static [CreativeGroupData]); 4] {
         [
             ("Construction", self.construction),
             ("Nature", self.nature),
@@ -2204,9 +2202,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:scaffolding",
-                    block_states: Some(
-                        "CgAAAwkAc3RhYmlsaXR5AAAAAAEPAHN0YWJpbGl0eV9jaGVjawAA",
-                    ),
+                    block_states: Some("CgAAAwkAc3RhYmlsaXR5AAAAAAEPAHN0YWJpbGl0eV9jaGVjawAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -2225,810 +2221,608 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             index: 11u32,
             group_icon: Some(CreativeEntryData {
                 name: "minecraft:smooth_stone_slab",
-                block_states: Some(
-                    "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                ),
+                block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                 damage: 0i16,
                 user_data: None,
             }),
             items: &[
                 CreativeEntryData {
                     name: "minecraft:smooth_stone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:normal_stone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cobblestone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:mossy_cobblestone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:oak_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:spruce_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:birch_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:jungle_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:acacia_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:dark_oak_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:mangrove_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:poplar_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cherry_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:pale_oak_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:bamboo_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:bamboo_mosaic_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:stone_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:mossy_stone_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:sandstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cut_sandstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:smooth_sandstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:red_sandstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cut_red_sandstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:smooth_red_sandstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:granite_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_granite_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:diorite_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_diorite_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:andesite_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_andesite_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:nether_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:red_nether_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:end_stone_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:quartz_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:smooth_quartz_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:purpur_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:prismarine_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:dark_prismarine_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:prismarine_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:crimson_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:warped_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:blackstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_blackstone_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_blackstone_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cobbled_deepslate_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_deepslate_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:deepslate_tile_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:deepslate_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:tuff_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_tuff_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:tuff_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:mud_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:exposed_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:weathered_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:oxidized_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_exposed_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_weathered_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_oxidized_cut_copper_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:resin_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cinnabar_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_cinnabar_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cinnabar_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:sulfur_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:polished_sulfur_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:sulfur_brick_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:white_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:light_gray_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:gray_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:black_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:brown_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:red_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:orange_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:yellow_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:lime_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:green_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cyan_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:light_blue_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:blue_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:purple_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:magenta_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:pink_wool_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:white_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:light_gray_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:gray_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:black_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:brown_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:red_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:orange_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:yellow_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:lime_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:green_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cyan_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:light_blue_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:blue_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:purple_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:magenta_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:pink_concrete_slab",
-                    block_states: Some(
-                        "CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA=",
-                    ),
+                    block_states: Some("CgAACBcAbWluZWNyYWZ0OnZlcnRpY2FsX2hhbGYGAGJvdHRvbQA="),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -3673,17 +3467,13 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:hay_block",
-                    block_states: Some(
-                        "CgAAAwoAZGVwcmVjYXRlZAAAAAAICwBwaWxsYXJfYXhpcwEAeQA=",
-                    ),
+                    block_states: Some("CgAAAwoAZGVwcmVjYXRlZAAAAAAICwBwaWxsYXJfYXhpcwEAeQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:bone_block",
-                    block_states: Some(
-                        "CgAAAwoAZGVwcmVjYXRlZAAAAAAICwBwaWxsYXJfYXhpcwEAeQA=",
-                    ),
+                    block_states: Some("CgAAAwoAZGVwcmVjYXRlZAAAAAAICwBwaWxsYXJfYXhpcwEAeQA="),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -5192,113 +4982,85 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             items: &[
                 CreativeEntryData {
                     name: "minecraft:oak_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:spruce_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:birch_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:jungle_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:acacia_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:dark_oak_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:mangrove_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:red_poplar_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:orange_poplar_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:yellow_poplar_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:cherry_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:pale_oak_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:azalea_leaves",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:azalea_leaves_flowered",
-                    block_states: Some(
-                        "CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAQ4AcGVyc2lzdGVudF9iaXQAAQoAdXBkYXRlX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -5354,9 +5116,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:mangrove_propagule",
-                    block_states: Some(
-                        "CgAAAQcAaGFuZ2luZwADDwBwcm9wYWd1bGVfc3RhZ2UAAAAAAA==",
-                    ),
+                    block_states: Some("CgAAAQcAaGFuZ2luZwADDwBwcm9wYWd1bGVfc3RhZ2UAAAAAAA=="),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -5386,16 +5146,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 8u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:bee_nest",
-                    block_states: Some(
-                        "CgAAAwkAZGlyZWN0aW9uAAAAAAMLAGhvbmV5X2xldmVsAAAAAAA=",
-                    ),
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:bee_nest",
+                block_states: Some("CgAAAwkAZGlyZWN0aW9uAAAAAAMLAGhvbmV5X2xldmVsAAAAAAA="),
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "nature",
@@ -5545,9 +5301,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:pumpkin",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -5562,17 +5316,13 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             items: &[
                 CreativeEntryData {
                     name: "minecraft:carved_pumpkin",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:lit_pumpkin",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -5584,9 +5334,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:resin_clump",
-                    block_states: Some(
-                        "CgAAAxkAbXVsdGlfZmFjZV9kaXJlY3Rpb25fYml0cwAAAAAA",
-                    ),
+                    block_states: Some("CgAAAxkAbXVsdGlfZmFjZV9kaXJlY3Rpb25fYml0cwAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -6203,9 +5951,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:pointed_dripstone",
-                    block_states: Some(
-                        "CgAACBMAZHJpcHN0b25lX3RoaWNrbmVzcwMAdGlwAQcAaGFuZ2luZwEA",
-                    ),
+                    block_states: Some("CgAACBMAZHJpcHN0b25lX3RoaWNrbmVzcwMAdGlwAQcAaGFuZ2luZwEA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -6315,9 +6061,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:glow_lichen",
-                    block_states: Some(
-                        "CgAAAxkAbXVsdGlfZmFjZV9kaXJlY3Rpb25fYml0cwAAAAAA",
-                    ),
+                    block_states: Some("CgAAAxkAbXVsdGlfZmFjZV9kaXJlY3Rpb25fYml0cwAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -6365,9 +6109,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:sulfur_spike",
-                    block_states: Some(
-                        "CgAACBMAZHJpcHN0b25lX3RoaWNrbmVzcwMAdGlwAQcAaGFuZ2luZwEA",
-                    ),
+                    block_states: Some("CgAACBMAZHJpcHN0b25lX3RoaWNrbmVzcwMAdGlwAQcAaGFuZ2luZwEA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -6572,9 +6314,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:trial_spawner",
-                    block_states: Some(
-                        "CgAAAQcAb21pbm91cwADEwB0cmlhbF9zcGF3bmVyX3N0YXRlAAAAAAA=",
-                    ),
+                    block_states: Some("CgAAAQcAb21pbm91cwADEwB0cmlhbF9zcGF3bmVyX3N0YXRlAAAAAAA="),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -7432,9 +7172,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:sculk_vein",
-                    block_states: Some(
-                        "CgAAAxkAbXVsdGlfZmFjZV9kaXJlY3Rpb25fYml0cwAAAAAA",
-                    ),
+                    block_states: Some("CgAAAxkAbXVsdGlfZmFjZV9kaXJlY3Rpb25fYml0cwAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -7472,14 +7210,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 26u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:reinforced_deepslate",
-                    block_states: Some("CgAAAA=="),
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:reinforced_deepslate",
+                block_states: Some("CgAAAA=="),
+                damage: 0i16,
+                user_data: None,
+            }],
         },
     ],
     equipment: &[
@@ -8354,14 +8090,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 12u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:shield",
-                    block_states: None,
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:shield",
+                block_states: None,
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "equipment",
@@ -9011,14 +8745,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 21u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:wolf_armor",
-                    block_states: None,
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:wolf_armor",
+                block_states: None,
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "equipment",
@@ -10064,14 +9796,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 0u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:stick",
-                    block_states: None,
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:stick",
+                block_states: None,
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "items",
@@ -10308,33 +10038,25 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             items: &[
                 CreativeEntryData {
                     name: "minecraft:torch",
-                    block_states: Some(
-                        "CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA=",
-                    ),
+                    block_states: Some("CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:soul_torch",
-                    block_states: Some(
-                        "CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA=",
-                    ),
+                    block_states: Some("CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:copper_torch",
-                    block_states: Some(
-                        "CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA=",
-                    ),
+                    block_states: Some("CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:sea_pickle",
-                    block_states: Some(
-                        "CgAAAw0AY2x1c3Rlcl9jb3VudAAAAAABCABkZWFkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAw0AY2x1c3Rlcl9jb3VudAAAAAABCABkZWFkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -10563,25 +10285,19 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:beehive",
-                    block_states: Some(
-                        "CgAAAwkAZGlyZWN0aW9uAAAAAAMLAGhvbmV5X2xldmVsAAAAAAA=",
-                    ),
+                    block_states: Some("CgAAAwkAZGlyZWN0aW9uAAAAAAMLAGhvbmV5X2xldmVsAAAAAAA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:suspicious_sand",
-                    block_states: Some(
-                        "CgAAAxAAYnJ1c2hlZF9wcm9ncmVzcwAAAAABBwBoYW5naW5nAQA=",
-                    ),
+                    block_states: Some("CgAAAxAAYnJ1c2hlZF9wcm9ncmVzcwAAAAABBwBoYW5naW5nAQA="),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:suspicious_gravel",
-                    block_states: Some(
-                        "CgAAAxAAYnJ1c2hlZF9wcm9ncmVzcwAAAAABBwBoYW5naW5nAQA=",
-                    ),
+                    block_states: Some("CgAAAxAAYnJ1c2hlZF9wcm9ncmVzcwAAAAABBwBoYW5naW5nAQA="),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -10599,25 +10315,19 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:furnace",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:blast_furnace",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:smoker",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -10642,34 +10352,26 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             index: 7u32,
             group_icon: Some(CreativeEntryData {
                 name: "minecraft:anvil",
-                block_states: Some(
-                    "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                ),
+                block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                 damage: 0i16,
                 user_data: None,
             }),
             items: &[
                 CreativeEntryData {
                     name: "minecraft:anvil",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:chipped_anvil",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:damaged_anvil",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -10704,9 +10406,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:chiseled_bookshelf",
-                    block_states: Some(
-                        "CgAAAwwAYm9va3Nfc3RvcmVkAAAAAAMJAGRpcmVjdGlvbgAAAAAA",
-                    ),
+                    block_states: Some("CgAAAwwAYm9va3Nfc3RvcmVkAAAAAAMJAGRpcmVjdGlvbgAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -10868,98 +10568,74 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             index: 11u32,
             group_icon: Some(CreativeEntryData {
                 name: "minecraft:chest",
-                block_states: Some(
-                    "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                ),
+                block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                 damage: 0i16,
                 user_data: None,
             }),
             items: &[
                 CreativeEntryData {
                     name: "minecraft:chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:trapped_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:ender_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:exposed_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:weathered_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:oxidized_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_exposed_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_weathered_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_oxidized_copper_chest",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -10971,16 +10647,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 12u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:barrel",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCABvcGVuX2JpdAAA",
-                    ),
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:barrel",
+                block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCABvcGVuX2JpdAAA"),
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "items",
@@ -11104,14 +10776,12 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 14u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:armor_stand",
-                    block_states: None,
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:armor_stand",
+                block_states: None,
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "items",
@@ -11120,74 +10790,56 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             index: 15u32,
             group_icon: Some(CreativeEntryData {
                 name: "minecraft:copper_golem_statue",
-                block_states: Some(
-                    "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                ),
+                block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                 damage: 0i16,
                 user_data: None,
             }),
             items: &[
                 CreativeEntryData {
                     name: "minecraft:copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:exposed_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:weathered_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:oxidized_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_exposed_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_weathered_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_oxidized_copper_golem_statue",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAc291dGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -11763,74 +11415,56 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             index: 23u32,
             group_icon: Some(CreativeEntryData {
                 name: "minecraft:lightning_rod",
-                block_states: Some(
-                    "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                ),
+                block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                 damage: 0i16,
                 user_data: None,
             }),
             items: &[
                 CreativeEntryData {
                     name: "minecraft:lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:exposed_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:weathered_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:oxidized_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_exposed_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_weathered_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:waxed_oxidized_lightning_rod",
-                    block_states: Some(
-                        "CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
+                    block_states: Some("CgAAAxAAZmFjaW5nX2RpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -11865,9 +11499,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:stonecutter_block",
-                    block_states: Some(
-                        "CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA",
-                    ),
+                    block_states: Some("CgAACBwAbWluZWNyYWZ0OmNhcmRpbmFsX2RpcmVjdGlvbgUAbm9ydGgA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -12212,1010 +11844,758 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 name: "minecraft:enchanted_book",
                 block_states: None,
                 damage: 0i16,
-                user_data: Some(
-                    "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                ),
+                user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
             }),
             items: &[
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQAAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQBAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQCAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQDAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQEAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQFAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQFAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQFAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQFAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQFAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQFAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQGAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQGAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQGAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQGAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQGAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQGAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQHAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQHAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQHAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQHAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQHAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQHAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQIAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQIAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQJAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQKAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQLAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQMAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQMAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQMAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQMAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQNAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQNAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQNAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQNAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQOAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQOAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQOAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQOAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQOAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQOAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQPAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQQAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQQAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQRAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQRAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQRAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQRAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQRAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQRAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQSAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQSAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQSAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQSAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQSAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQSAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQTAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQUAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQUAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQUAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQUAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQVAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQVAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQWAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQWAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQXAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQXAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQXAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQXAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQXAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQXAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQYAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQYAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQYAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQYAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQYAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQYAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQZAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQZAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQZAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQZAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQaAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQaAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQbAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQbAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQcAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQcAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQdAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQeAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQeAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQeAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQeAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQeAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQeAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQfAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQfAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQfAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQfAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQfAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQfAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQgAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQgAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQhAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQhAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQiAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQjAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQjAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQjAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQjAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQjAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQjAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQkAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQkAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQkAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQkAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQkAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQkAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQlAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQlAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQlAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQlAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQlAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQlAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQmAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQmAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQmAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQmAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQmAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQmAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAUAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQnAAIDAGx2bAUAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAQAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQoAAIDAGx2bAQAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQpAAIDAGx2bAEAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQpAAIDAGx2bAEAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQpAAIDAGx2bAIAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQpAAIDAGx2bAIAAAAAAAAAAAAAAA=="),
                 },
                 CreativeEntryData {
                     name: "minecraft:enchanted_book",
                     block_states: None,
                     damage: 0i16,
-                    user_data: Some(
-                        "//8BCgAACQQAZW5jaAoBAAAAAgIAaWQpAAIDAGx2bAMAAAAAAAAAAAAAAA==",
-                    ),
+                    user_data: Some("//8BCgAACQQAZW5jaAoBAAAAAgIAaWQpAAIDAGx2bAMAAAAAAAAAAAAAAA=="),
                 },
             ],
         },
@@ -13399,25 +12779,19 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:golden_rail",
-                    block_states: Some(
-                        "CgAAAQ0AcmFpbF9kYXRhX2JpdAADDgByYWlsX2RpcmVjdGlvbgAAAAAA",
-                    ),
+                    block_states: Some("CgAAAQ0AcmFpbF9kYXRhX2JpdAADDgByYWlsX2RpcmVjdGlvbgAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:detector_rail",
-                    block_states: Some(
-                        "CgAAAQ0AcmFpbF9kYXRhX2JpdAADDgByYWlsX2RpcmVjdGlvbgAAAAAA",
-                    ),
+                    block_states: Some("CgAAAQ0AcmFpbF9kYXRhX2JpdAADDgByYWlsX2RpcmVjdGlvbgAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
                 CreativeEntryData {
                     name: "minecraft:activator_rail",
-                    block_states: Some(
-                        "CgAAAQ0AcmFpbF9kYXRhX2JpdAADDgByYWlsX2RpcmVjdGlvbgAAAAAA",
-                    ),
+                    block_states: Some("CgAAAQ0AcmFpbF9kYXRhX2JpdAADDgByYWlsX2RpcmVjdGlvbgAAAAAA"),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -13482,9 +12856,7 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
                 },
                 CreativeEntryData {
                     name: "minecraft:redstone_torch",
-                    block_states: Some(
-                        "CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA=",
-                    ),
+                    block_states: Some("CgAACBYAdG9yY2hfZmFjaW5nX2RpcmVjdGlvbgcAdW5rbm93bgA="),
                     damage: 0i16,
                     user_data: None,
                 },
@@ -13640,16 +13012,14 @@ pub static CREATIVE_INVENTORY: CreativeInventoryData = CreativeInventoryData {
             group_name: "",
             index: 32u32,
             group_icon: None,
-            items: &[
-                CreativeEntryData {
-                    name: "minecraft:tripwire_hook",
-                    block_states: Some(
-                        "CgAAAQwAYXR0YWNoZWRfYml0AAMJAGRpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
-                    ),
-                    damage: 0i16,
-                    user_data: None,
-                },
-            ],
+            items: &[CreativeEntryData {
+                name: "minecraft:tripwire_hook",
+                block_states: Some(
+                    "CgAAAQwAYXR0YWNoZWRfYml0AAMJAGRpcmVjdGlvbgAAAAABCwBwb3dlcmVkX2JpdAAA",
+                ),
+                damage: 0i16,
+                user_data: None,
+            }],
         },
         CreativeGroupData {
             tab: "items",

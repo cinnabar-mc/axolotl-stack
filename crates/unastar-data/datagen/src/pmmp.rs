@@ -296,7 +296,9 @@ fn apply_use_animations(
             .expect("native identifier");
         let known = measured.get(name).copied();
         if node.get("useAnimation").is_some() {
-            return Err(miette::miette!("the native table has {name}'s useAnimation"));
+            return Err(miette::miette!(
+                "the native table has {name}'s useAnimation"
+            ));
         }
         let components = node.get("component_nbt").and_then(KdlValue::as_string);
         let components = components

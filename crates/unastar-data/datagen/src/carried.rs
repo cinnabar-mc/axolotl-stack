@@ -36,7 +36,13 @@ fn read_json<T: serde::de::DeserializeOwned>(path: &Path) -> miette::Result<T> {
 
 /// The native table `name` of [`LAST_MEASURED`], beside `native_dir`.
 fn measured(native_dir: &Path, name: &str) -> miette::Result<BTreeMap<String, Value>> {
-    read_json(&native_dir.join("../..").join(LAST_MEASURED).join("native").join(name))
+    read_json(
+        &native_dir
+            .join("../..")
+            .join(LAST_MEASURED)
+            .join("native")
+            .join(name),
+    )
 }
 
 /// The materials of the pack's data-driven blocks by name.

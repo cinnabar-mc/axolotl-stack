@@ -104,7 +104,10 @@ impl BlockData {
     pub fn state_value(&self, runtime_id: u32, property: &str) -> Option<StateValue> {
         let row = self.state_row(runtime_id)?;
         let index = self.properties.iter().position(|p| p.name == property)?;
-        self.properties[index].values.get(usize::from(row[index])).copied()
+        self.properties[index]
+            .values
+            .get(usize::from(row[index]))
+            .copied()
     }
     /// The state equal to `runtime_id` except that `property` is `value`.
     /// `None` if the block lacks the property or no canonical state matches.
@@ -117,21 +120,23 @@ impl BlockData {
         let row = self.state_row(runtime_id)?;
         let index = self.properties.iter().position(|p| p.name == property)?;
         let wanted = u8::try_from(
-                self.properties[index].values.iter().position(|v| *v == value)?,
-            )
-            .ok()?;
-        (self.min_state_id..=self.max_state_id)
-            .find(|&candidate| {
-                self.state_row(candidate)
-                    .is_some_and(|other| {
-                        other
-                            .iter()
-                            .enumerate()
-                            .all(|(i, v)| {
-                                if i == index { *v == wanted } else { *v == row[i] }
-                            })
-                    })
+            self.properties[index]
+                .values
+                .iter()
+                .position(|v| *v == value)?,
+        )
+        .ok()?;
+        (self.min_state_id..=self.max_state_id).find(|&candidate| {
+            self.state_row(candidate).is_some_and(|other| {
+                other.iter().enumerate().all(|(i, v)| {
+                    if i == index {
+                        *v == wanted
+                    } else {
+                        *v == row[i]
+                    }
+                })
             })
+        })
     }
 }
 /// A block type, by its registry id (the first canonical runtime state

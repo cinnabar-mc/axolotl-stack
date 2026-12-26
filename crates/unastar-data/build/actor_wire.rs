@@ -133,6 +133,12 @@ fn decode(bytes: &[u8]) -> Result<McpePacketData, String> {
     Ok(packet)
 }
 
+/// [`decode`] for an `AddActor` recorded with protocol 2193. Protocol 2259 has one more
+/// field, at the end of the packet: an optional one, of which "none" is one zero byte.
+fn decode_recorded_actor(bytes: &[u8]) -> Result<McpePacketData, String> {
+    decode(&[bytes, &[0]].concat())
+}
+
 fn observe_type(
     types: &mut BTreeMap<String, i32>,
     declared: &str,
@@ -161,7 +167,7 @@ fn observe_type(
 /// `actor_type`; the attributes keep their packet order.
 fn observe_add_actor(identifier: &str, actor_type: &str, bytes: &[u8], relative: &str) -> Value {
     let McpePacketData::AddActorPacket(actor) =
-        decode(bytes).unwrap_or_else(|e| panic!("{relative}: {e}"))
+        decode_recorded_actor(bytes).unwrap_or_else(|e| panic!("{relative}: {e}"))
     else {
         panic!("{relative}: expected AddActorPacket");
     };
@@ -441,7 +447,7 @@ mod tests {
     #[test]
     fn native_unframed_packets_preserve_actor_values_and_property_identity() {
         let bytes = include_bytes!("../../bds-extractor/captures/1.26.51/operator/summons/cow.bin");
-        let McpePacketData::AddActorPacket(actor) = decode(bytes).unwrap() else {
+        let McpePacketData::AddActorPacket(actor) = decode_recorded_actor(bytes).unwrap() else {
             panic!("native actor packet")
         };
         assert_eq!(actor.actor_type, "minecraft:cow");

@@ -845,9 +845,10 @@ fn brewing_index(
                             error(&recipe.origin, format!("unmeasured potion type {name}"))
                         })
                 };
-                if [input, output].iter().any(|name| {
-                    POTIONS_TO_MEASURE.contains(&name.to_ascii_lowercase().as_str())
-                }) {
+                if [input, output]
+                    .iter()
+                    .any(|name| POTIONS_TO_MEASURE.contains(&name.to_ascii_lowercase().as_str()))
+                {
                     continue;
                 }
                 let (input, output) = (aux(input)?, aux(output)?);
