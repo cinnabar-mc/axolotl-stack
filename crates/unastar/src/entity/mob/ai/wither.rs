@@ -181,7 +181,7 @@ pub fn fly(velocity: DVec3, feet: DVec3, course: Course) -> DVec3 {
             Some(level)
         }
         Course::Halt { level } => {
-            velocity = velocity * DVec3::Y;
+            velocity *= DVec3::Y;
             level
         }
         Course::Crash => {
