@@ -21,6 +21,8 @@
 //! A water mob (the fish, the squids) must have its feet in water and has the
 //! plain mob's walk-target value, so one block of water is deep enough;
 //! provisional: BDS's check for them, its depth above all, is not measured.
+//! A guardian besides passes only one time in [`GUARDIAN_IN_THE_OPEN`] where nothing but
+//! water is between it and the sky ([`guardian_stays_away`]).
 //!
 //! Raw brightness is [`crate::world::light::brightness`]: the brighter of the
 //! darkened sky light and the block light; while it rains a monster judges it
@@ -107,7 +109,7 @@ impl NativeSpawnBlocks {
         {
             return false;
         }
-        if class == SpawnClass::Water && !in_water(world, feet) {
+        if matches!(class, SpawnClass::Water | SpawnClass::Guardian) && !in_water(world, feet) {
             return false;
         }
         let raw = if class == SpawnClass::Monster && raining(world) {
@@ -161,6 +163,31 @@ pub fn in_swamp(world: &World, feet: IVec3, rng: &mut impl Rng) -> bool {
         && brightness(world, feet) <= rng.gen_range(0..SWAMP_LIGHT)
 }
 
+/// Of so many guardians one comes where the water is open to the sky, by day and night.
+/// BDS 1.26.51: in five such columns of a monument 12.0 % of the turns brought a herd, of
+/// which 4.9 % were of two; two to four that pass one time in 20 each give 12.6 and 4.5 %.
+/// Under a roof 97 % brought one (`testdata/bds-structure-herds.json`).
+const GUARDIAN_IN_THE_OPEN: u32 = 20;
+
+/// Whether a guardian does not come to `feet` this time, because the sky is open there.
+pub fn guardian_stays_away(world: &World, feet: IVec3, rng: &mut impl Rng) -> bool {
+    open_to_the_sky(world, feet) && rng.gen_range(0..GUARDIAN_IN_THE_OPEN) != 0
+}
+
+/// Whether no block that stops a body is at `from` or above it.
+pub(super) fn open_to_the_sky(world: &World, from: IVec3) -> bool {
+    let registry = world.registry();
+    (from.y..crate::world::Chunk::STORAGE.end).all(|y| {
+        world
+            .block_at(IVec3::new(from.x, y, from.z))
+            .is_none_or(|state| {
+                registry
+                    .get_by_runtime_id(state)
+                    .is_none_or(|entry| !entry.data.blocks_motion)
+            })
+    })
+}
+
 /// Whether the block at `feet` is water.
 fn in_water(world: &World, feet: IVec3) -> bool {
     world
@@ -174,7 +201,9 @@ fn in_water(world: &World, feet: IVec3) -> bool {
 /// below it and the mob is not fire immune.
 fn class_walk_target(class: SpawnClass, grass: bool, magma: bool, brightness: f32) -> f32 {
     match class {
-        SpawnClass::Mob | SpawnClass::Slime | SpawnClass::Water => MOB_WALK_TARGET,
+        SpawnClass::Mob | SpawnClass::Slime | SpawnClass::Water | SpawnClass::Guardian => {
+            MOB_WALK_TARGET
+        }
         SpawnClass::Animal if grass => ANIMAL_GRASS_WALK_TARGET,
         SpawnClass::Animal | SpawnClass::Monster if magma => MAGMA_WALK_TARGET,
         SpawnClass::Animal => brightness + ANIMAL_WALK_TARGET_OFFSET,

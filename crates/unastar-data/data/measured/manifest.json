@@ -8123,6 +8123,53 @@
     }
    ]
   },
+  "structure_spawns": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "structure_spawns.json",
+     "rows": 8,
+     "sha256": "287125e794d1a6dd72caa0c7c33fbb901c98216b1bb37a5448bbff05fb35bb9a"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62f42c1308b7a1d166104d50699451532fd1f4ed",
+   "method": "seed 12345, ten minutes a run, a still player some 30 blocks from the middle of each structure and one out of its reach (`outside`). `groups`: how many came in one tick: how often; `spots`: \"kind x y z\": [times, blocks from the player, {light: times}, block under it, block at it]. New mobs are taken away at once; in the runs that say kept they stay: `most at once`, and the age in ticks at which each went. Where the cat was taken away after a minute, none came again",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "structures_midnight-20261225T191645Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_midnight-20261225T200814Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon-20261225T192716Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon-20261225T202039Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_midnight_kept-20261225T223832Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_midnight_kept-20261225T230217Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon_kept-20261225T195637Z",
+     "items": 8
+    },
+    {
+     "dir": "structures_noon_kept-20261225T231316Z",
+     "items": 8
+    }
+   ]
+  },
   "structure_records": {
    "bds_version": "1.26.51",
    "files": [
