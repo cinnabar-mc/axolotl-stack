@@ -227,7 +227,7 @@ impl Harness {
             vec![Box::new(move |id| {
                 vec![
                     anvil_work(),
-                    consume(Name::Anvilinputcontainer, 1, stick, 1),
+                    consume(Name::AnvilInputContainer, 1, stick, 1),
                     take_output(id, 1, 0),
                 ]
             })],
@@ -371,8 +371,8 @@ fn work_map(
         vec![Box::new(move |id| {
             vec![
                 optional(recipe),
-                consume(Name::Cartographyinputcontainer, 12, map, 1),
-                consume(Name::Cartographyadditionalcontainer, 13, material, 1),
+                consume(Name::CartographyInputContainer, 12, map, 1),
+                consume(Name::CartographyAdditionalContainer, 13, material, 1),
                 take_output(id, amount, 0),
             ]
         })],
@@ -459,8 +459,8 @@ fn a_player_locks_few_maps_at_once() {
                 Box::new(move |id| {
                     vec![
                         craft(recipe, 1),
-                        consume(Name::Cartographyinputcontainer, 12, map, 1),
-                        consume(Name::Cartographyadditionalcontainer, 13, pane, 1),
+                        consume(Name::CartographyInputContainer, 12, map, 1),
+                        consume(Name::CartographyAdditionalContainer, 13, pane, 1),
                         take_output(id, 1, to),
                     ]
                 })
@@ -498,7 +498,7 @@ fn work_grid(
         vec![Box::new(move |id| {
             let mut actions = vec![craft(recipe, 1)];
             for (cell, stack) in &taken {
-                actions.push(consume(Name::Craftinginputcontainer, *cell, *stack, 1));
+                actions.push(consume(Name::CraftingInputContainer, *cell, *stack, 1));
             }
             actions.push(take_output(id, amount, 0));
             actions
@@ -566,8 +566,8 @@ fn a_cartography_table_names_what_it_makes() {
                 vec![Box::new(move |id| {
                     vec![
                         optional(recipe),
-                        consume(Name::Cartographyinputcontainer, 12, map, 1),
-                        consume(Name::Cartographyadditionalcontainer, 13, empty, 1),
+                        consume(Name::CartographyInputContainer, 12, map, 1),
+                        consume(Name::CartographyAdditionalContainer, 13, empty, 1),
                         take_output(id, 2, 0),
                     ]
                 })],
@@ -591,8 +591,8 @@ fn a_map_is_not_copied_for_less_than_the_table_needs() {
         let recipe = map_recipe();
         let (map, empty) = (h.put(12, map), h.put(13, stack("minecraft:empty_map", 1)));
         let craft = move |crafts| craft(recipe, crafts);
-        let input = move || consume(Name::Cartographyinputcontainer, 12, map, 1);
-        let extra = move || consume(Name::Cartographyadditionalcontainer, 13, empty, 1);
+        let input = move || consume(Name::CartographyInputContainer, 12, map, 1);
+        let extra = move || consume(Name::CartographyAdditionalContainer, 13, empty, 1);
         let requests: Vec<Box<dyn Fn(i32) -> Vec<Action>>> = vec![
             Box::new(move |id| vec![craft(1), input(), take_output(id, 2, 0)]),
             Box::new(move |id| vec![craft(1), extra(), take_output(id, 2, 0)]),
@@ -712,7 +712,7 @@ fn a_grindstone_pays_orbs_at_the_player() {
             vec![Box::new(move |id| {
                 vec![
                     grind(sword),
-                    consume(Name::Grindstoneinputcontainer, 16, sword, 1),
+                    consume(Name::GrindstoneInputContainer, 16, sword, 1),
                     take_output(id, 1, 0),
                 ]
             })],
@@ -852,8 +852,8 @@ fn into_table(from: u8, net_id: i32) -> Box<dyn Fn(i32) -> Vec<Action>> {
     Box::new(move |_| {
         vec![take(
             1,
-            slot(Name::Hotbarcontainer, from, net_id),
-            slot(Name::Enchantinginputcontainer, 14, 0),
+            slot(Name::HotbarContainer, from, net_id),
+            slot(Name::EnchantingInputContainer, 14, 0),
         )]
     })
 }
@@ -863,8 +863,8 @@ fn first_offer(offer: u32, item: i32, lapis: i32, to: u8) -> Box<dyn Fn(i32) -> 
     Box::new(move |id| {
         vec![
             craft(offer, 1),
-            consume(Name::Enchantinginputcontainer, 14, item, 1),
-            consume(Name::Enchantingmaterialcontainer, 15, lapis, 1),
+            consume(Name::EnchantingInputContainer, 14, item, 1),
+            consume(Name::EnchantingMaterialContainer, 15, lapis, 1),
             take_output(id, 1, to),
         ]
     })
@@ -926,7 +926,7 @@ fn an_enchanting_table_offers_enchants_and_offers_anew() {
                 first_offer(first_id, item, lapis, 2),
             ],
         );
-        let results = format!("{:?}", [Status::Success, Status::Failedtofindrecipebynetid]);
+        let results = format!("{:?}", [Status::Success, Status::FailedToFindRecipeByNetId]);
         assert_eq!(
             outline(&sent),
             [
@@ -955,8 +955,8 @@ fn an_enchanting_table_offers_enchants_and_offers_anew() {
             vec![Box::new(move |_| {
                 vec![take(
                     1,
-                    slot(Name::Enchantingmaterialcontainer, 15, lapis),
-                    slot(Name::Hotbarcontainer, 5, 0),
+                    slot(Name::EnchantingMaterialContainer, 15, lapis),
+                    slot(Name::HotbarContainer, 5, 0),
                 )]
             })],
         );
@@ -966,8 +966,8 @@ fn an_enchanting_table_offers_enchants_and_offers_anew() {
             vec![Box::new(move |_| {
                 vec![take(
                     1,
-                    slot(Name::Enchantinginputcontainer, 14, item),
-                    slot(Name::Hotbarcontainer, 6, 0),
+                    slot(Name::EnchantingInputContainer, 14, item),
+                    slot(Name::HotbarContainer, 6, 0),
                 )]
             })],
         );

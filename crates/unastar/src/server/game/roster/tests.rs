@@ -16,6 +16,7 @@ const CAPTURES: &str = concat!(
 fn payload(relative: &str) -> Vec<u8> {
     let path = format!("{CAPTURES}/{relative}");
     let bytes = std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"));
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let header = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
     bytes[header..].to_vec()
 }

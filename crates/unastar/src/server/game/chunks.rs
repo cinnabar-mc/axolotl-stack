@@ -1199,7 +1199,7 @@ mod tests {
         assert!(
             answers
                 .iter()
-                .all(|(_, result)| *result == RequestResult::Successallair)
+                .all(|(_, result)| *result == RequestResult::SuccessAllAir)
         );
         let answered: HashSet<_> = answers.into_iter().map(|(pos, _)| pos).collect();
         assert_eq!(answered, view);

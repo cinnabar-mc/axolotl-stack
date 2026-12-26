@@ -587,7 +587,7 @@ mod tests {
             })
             .unwrap();
         let deprecated = furnace.unlocking_requirement.as_ref().unwrap();
-        assert_eq!(deprecated.unlocking_context, UnlockContext::Alwaysunlocked);
+        assert_eq!(deprecated.unlocking_context, UnlockContext::AlwaysUnlocked);
         assert_eq!(deprecated.unlocking_ingredients, None);
     }
 

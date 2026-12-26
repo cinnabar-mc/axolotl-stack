@@ -329,7 +329,7 @@ pub(crate) mod tests {
             .into_iter()
             .filter_map(|packet| match packet {
                 McpePacketData::LegacyTelemetryEventPacket(event) => {
-                    assert_eq!(event.event_type, EventType::Slashcommand);
+                    assert_eq!(event.event_type, EventType::SlashCommand);
                     assert!(event.use_player_id);
                     let EventData::SlashCommand(command) = event.event_data else {
                         panic!("{event:?}");
@@ -467,7 +467,7 @@ pub(crate) mod tests {
             .iter()
             .filter_map(|packet| match packet {
                 McpePacketData::LegacyTelemetryEventPacket(event)
-                    if event.event_type != EventType::Slashcommand =>
+                    if event.event_type != EventType::SlashCommand =>
                 {
                     assert!(as_bds(event), "{event:?}");
                     Some(match &event.event_data {
@@ -548,7 +548,7 @@ pub(crate) mod tests {
         let full = |name: &str| WITH_FAMILY[number_of(name) as usize];
         assert_eq!(full("minecraft:guardian"), 2865);
         assert_eq!(full("minecraft:thrown_trident"), 12_582_985);
-        let died = recorded(EventType::Playerdied);
+        let died = recorded(EventType::PlayerDied);
         let killers: Vec<i32> = died
             .iter()
             .filter_map(|event| match &event.event_data {

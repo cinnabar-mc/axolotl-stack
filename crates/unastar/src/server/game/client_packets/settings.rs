@@ -200,9 +200,9 @@ mod tests {
                 ..Default::default()
             });
             for (type_, answered) in [
-                (SimpleEvent::Enablecommands, !allowed),
-                (SimpleEvent::Disablecommands, allowed),
-                (SimpleEvent::Unlockworldtemplatesettings, false),
+                (SimpleEvent::EnableCommands, !allowed),
+                (SimpleEvent::DisableCommands, allowed),
+                (SimpleEvent::UnlockWorldTemplateSettings, false),
                 (SimpleEvent::Unknown(9), false),
             ] {
                 for player in [op, member] {

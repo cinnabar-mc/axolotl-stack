@@ -171,7 +171,7 @@ fn packets_never_take_more_memory_than_they_are_charged() {
                 image_data: SkinImage {
                     width: 512,
                     height: 512,
-                    image_bytes: vec![7; 512 * 512 * 4],
+                    image_bytes: vec![7; 512 * 512 * 4].into(),
                 },
                 ..Default::default()
             },

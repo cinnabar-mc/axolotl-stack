@@ -37,7 +37,6 @@ pub fn sync_wall_climbing(mut mobs: ClimbingMobs) {
             .update(actor_flags::WALLCLIMBING, climbing.0)
             .expect("catalogue flag index");
         let words = *flags.snapshot().words();
-        metadata.set_long(ids::RESERVED_0, words[0] as i64);
-        metadata.set_long(ids::RESERVED_092, words[1] as i64);
+        metadata.set_flags(&words);
     }
 }

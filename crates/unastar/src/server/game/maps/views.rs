@@ -425,13 +425,13 @@ mod tests {
         let inside = mark(10.0, 90.0).unwrap();
         assert_eq!(
             (inside.icon, inside.rotation, inside.at),
-            (Icon::Markerwhite, 4, [20, -15])
+            (Icon::MarkerWhite, 4, [20, -15])
         );
         assert_eq!(mark(10.0, -90.0).unwrap().rotation, 12);
         let outside = mark(200.0, 90.0).unwrap();
         assert_eq!(
             (outside.icon, outside.rotation, outside.at[0]),
-            (Icon::Squarewhite, 0, 127)
+            (Icon::SquareWhite, 0, 127)
         );
         assert_eq!(mark(400.0, 0.0), None);
     }

@@ -97,6 +97,7 @@ mod tests {
                 env!("CARGO_MANIFEST_DIR")
             );
             let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
+            let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
             let header = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
             bytes[header..].to_vec()
         };
