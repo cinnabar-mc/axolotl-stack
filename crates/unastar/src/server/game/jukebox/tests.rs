@@ -145,7 +145,7 @@ fn event(packet: &McpePacketData, discs: &BTreeSet<i16>) -> Option<Event> {
         McpePacketData::TextPacket(text) => match &text.body {
             TextPacketBody::MessageAndParams(popup)
                 if popup.message_type
-                    == TextPacketPayloadMessageAndParamsMessageType::Jukeboxpopup =>
+                    == TextPacketPayloadMessageAndParamsMessageType::JukeboxPopup =>
             {
                 Some(Event::Popup(format!(
                     "{} {:?}",

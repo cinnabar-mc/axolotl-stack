@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path};
 use unastar_packs::nbt::{Encoding, Reader, Tag};
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized, VarUInt};
-use valentine::bedrock::version::v1_26_51::{McpePacketArgs, McpePacketData};
+use valentine::bedrock::version::v1_26_70::{McpePacketArgs, McpePacketData};
 
 fn hash(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))

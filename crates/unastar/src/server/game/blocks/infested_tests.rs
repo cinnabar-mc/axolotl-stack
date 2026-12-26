@@ -125,7 +125,7 @@ pub(super) fn server() -> (GameServer, Entity) {
 pub(super) fn mine(world: &mut World, player: Entity) {
     world.entity_mut(player).insert(BreakingState::default());
     let start = jolyne::valentine::PlayerBlockActionData {
-        player_action_type: EnumsPlayerActionType::Startdestroyblock,
+        player_action_type: EnumsPlayerActionType::StartDestroyBlock,
         position: BlockPos {
             x: MINED.x,
             y: MINED.y,

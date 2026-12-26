@@ -15,7 +15,7 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 use jolyne::valentine::bedrock::codec::BedrockCodec;
 use jolyne::valentine::{
-    EnchantmentInstance as WireEnchantment, EnumsEnchantType, ItemEnchantOption, ItemEnchants,
+    EnchantmentInstance as WireEnchantment, EnumsEnchantmentType, ItemEnchantOption, ItemEnchants,
     McpePacket, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
 };
 use unastar_data::stations;
@@ -89,9 +89,9 @@ impl Offered {
 }
 
 /// The wire's enchantment type has the ids of item NBT.
-fn wire_type(id: i16) -> EnumsEnchantType {
+fn wire_type(id: i16) -> EnumsEnchantmentType {
     let byte = u8::try_from(id).expect("enchantment ids fit a byte");
-    EnumsEnchantType::decode(&mut &[byte][..], ()).expect("an enchantment type is one byte")
+    EnumsEnchantmentType::decode(&mut &[byte][..], ()).expect("an enchantment type is one byte")
 }
 
 impl PlayerEnchanting {

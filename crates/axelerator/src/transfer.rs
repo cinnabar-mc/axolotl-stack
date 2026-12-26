@@ -455,6 +455,7 @@ async fn send_transfer_packet<T: jolyne::stream::transport::Transport>(
         server_port: port,
         reload_world: false,
         gatherings_configuration: None,
+        server_transfer_settings: None,
     };
 
     let packet = McpePacket::from(transfer);

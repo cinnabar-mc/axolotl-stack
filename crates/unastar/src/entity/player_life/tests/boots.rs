@@ -161,7 +161,7 @@ fn frost_walker_freezes_what_it_freezes_on_bds() {
 /// In the air nobody freezes water, whatever the client says of the ground.
 #[test]
 fn frost_walker_needs_the_ground() {
-    use EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision;
+    use EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision;
     let mut h = beside_a_pond();
     h.put(HOME + DVec3::Y * 0.9);
     h.idle();

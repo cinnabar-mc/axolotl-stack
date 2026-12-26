@@ -271,7 +271,7 @@ pub fn answered(world: &mut World, player: Entity, response: &ModalFormResponseP
         return;
     };
     let busy = response.json_response.is_none()
-        && response.form_cancel_reason == Some(EnumsModalFormCancelReason::Userbusy);
+        && response.form_cancel_reason == Some(EnumsModalFormCancelReason::UserBusy);
     let answer = response
         .json_response
         .as_ref()

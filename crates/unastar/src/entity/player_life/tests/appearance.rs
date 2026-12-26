@@ -465,8 +465,8 @@ fn armour_put_on_in_the_inventory_sounds_for_viewers() {
                 ItemStackRequestPacketDataRequestDataActionsItem::PlaceActionData(
                     ItemStackRequestCerealPlaceActionData {
                         amount: 1,
-                        source: slot(EnumsContainerEnumName::Hotbarcontainer, net_id),
-                        destination: slot(EnumsContainerEnumName::Armorcontainer, 0),
+                        source: slot(EnumsContainerEnumName::HotbarContainer, net_id),
+                        destination: slot(EnumsContainerEnumName::ArmorContainer, 0),
                         ..Default::default()
                     },
                 ),
@@ -1365,7 +1365,7 @@ fn a_visitor_changes_nothing() {
                 z: position.z as f32,
             },
             player_block_actions: Some(vec![PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Startdestroyblock,
+                player_action_type: EnumsPlayerActionType::StartDestroyBlock,
                 position: at.clone(),
                 facing: 1,
             }]),
@@ -1573,8 +1573,8 @@ fn a_player_that_loses_its_abilities_stops_what_it_was_doing() {
                     ItemStackRequestPacketDataRequestDataActionsItem::PlaceActionData(
                         ItemStackRequestCerealPlaceActionData {
                             amount: 1,
-                            source: slot(EnumsContainerEnumName::Levelentitycontainer, net_id),
-                            destination: slot(EnumsContainerEnumName::Hotbarcontainer, held),
+                            source: slot(EnumsContainerEnumName::LevelEntityContainer, net_id),
+                            destination: slot(EnumsContainerEnumName::HotbarContainer, held),
                             ..Default::default()
                         },
                     ),
@@ -1618,7 +1618,7 @@ fn a_player_that_loses_its_abilities_stops_what_it_was_doing() {
             z: position.z as f32,
         },
         player_block_actions: Some(vec![PlayerBlockActionData {
-            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            player_action_type: EnumsPlayerActionType::StartDestroyBlock,
             position: BlockPos {
                 x: at.x + 1,
                 y: at.y - 1,

@@ -494,7 +494,7 @@ fn breath_updates_carry_the_input_tick() {
             y: eyes(HOME).y as f32,
             z: HOME.z as f32,
         },
-        input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision],
+        input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision],
         client_tick: PlayerInputTick { inputtick: 77 },
         ..Default::default()
     });

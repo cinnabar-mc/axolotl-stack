@@ -47,8 +47,8 @@ use jolyne::{
     proto::raw::RawPacket,
     stream::{BedrockStream, Client, Handshake, Play},
     valentine::{
-        CommandOriginDatajson, CommandRequestPacket, EnumsConnectionDisconnectFailReason,
-        McpePacket, McpePacketArgs, McpePacketData, McpePacketName,
+        CommandOriginData, CommandRequestPacket, EnumsConnectionDisconnectFailReason, McpePacket,
+        McpePacketArgs, McpePacketData, McpePacketName,
     },
 };
 use serde::Serialize;
@@ -795,7 +795,7 @@ impl<T: jolyne::stream::transport::Transport> Session<'_, T> {
         self.play
             .send_packet(McpePacket::from(CommandRequestPacket {
                 command: format!("/{command}").into(),
-                origin: CommandOriginDatajson {
+                origin: CommandOriginData {
                     type_: "player".into(),
                     ..Default::default()
                 },
@@ -1118,7 +1118,7 @@ pub fn write_outputs(
         .collect();
     let manifest = json!({
         "format": 1,
-        "protocol_version": valentine::bedrock::version::v1_26_51::PROTOCOL_VERSION,
+        "protocol_version": valentine::bedrock::version::v1_26_70::PROTOCOL_VERSION,
         "server_version": server_version,
         "captured_at": crate::output::chrono_lite_now(),
         "packets": {

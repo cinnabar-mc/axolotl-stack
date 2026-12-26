@@ -1,13 +1,14 @@
 # protocolgen schema defects found by capture conformance
 
 Upstream: [cinnabar-mc/protocolgen](https://github.com/cinnabar-mc/protocolgen),
-pinned here as the `crates/valentine_gen/protocolgen` submodule at
-`e37c952` (branch `feat/mojang-actor-symbols-1.26.51`: `7b2e47c` plus the
-Mojang actor-symbol import of PR #43; `generated/1.26.51/manifest.json`,
-protocol 2193). The submodule is
-never patched; Valentine applies the corrections below while lowering the
-manifest (`src/parser/protocolgen_corrections.rs`), and generation fails if the
-corrected manifest node changes or disappears.
+pinned here as the `crates/valentine_gen/protocolgen` submodule at `d975f478`
+(`generated/1.26.70/manifest.json`, protocol 2259). The submodule is never
+patched; Valentine applies corrections while lowering the manifest
+(`src/parser/protocolgen_corrections.rs`), and generation fails if a corrected
+manifest node changes or disappears.
+
+**Open for 1.26.70: none proven yet.** Issue 1 below was the only one of
+1.26.51 and is fixed upstream.
 
 Evidence comes from `tools/client-diff` conformance captures of BDS 1.26.51
 (Endstone 0.11.12): every packet BDS sent or received in the capture sessions
@@ -15,7 +16,11 @@ was decoded and re-encoded by Valentine (see
 `tools/client-diff/conformance-report.md`). Each entry is written so it can be
 filed upstream as is.
 
-## 1. `LevelEventGenericPacket` field 1 is a compound body, not a rooted NBT tag
+## 1. `LevelEventGenericPacket` field 1 is a compound body, not a rooted NBT tag (fixed)
+
+Fixed upstream: the 1.26.70 manifest gives the node the encoding
+`network_compound`, which the frontend lowers to the compound body. The report
+below is about the 1.26.51 manifest.
 
 **Manifest location:** `packets[id=124].fields[ordinal=1]` (`__[[CTD]]__`):
 
