@@ -97,7 +97,6 @@ A player has two places. `get-feet` is where it stands, `get-eyes` where it look
 | `send-toast` | A title and a line at the top of the screen |
 | `update-data`, `show-screen`, `close-screen`, `reload-screens` | Data-driven screens of a resource pack. Send the data first; the host counts the changes |
 | `draw-shape`, `change-shape`, `remove-shapes` | Lines, boxes, texts and other shapes in the dimension the player is in, also attached to an actor |
-| `add-volume`, `remove-volume` | A box with a fog of its own |
 | `play-sound`, `change-sound` | A sound that can be faded, paused, sought or stopped by its id |
 | `shift-texture`, `override-graphics` | Texture shifts and Vibrant Visuals settings |
 | `get-near-actors`, `override-property`, `clear-property-overrides` | Another value of an actor's synced property, for this player |

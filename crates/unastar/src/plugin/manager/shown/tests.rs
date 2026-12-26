@@ -6,7 +6,7 @@ use bevy_ecs::prelude::Entity;
 use jolyne::valentine::{
     ClientboundDataDrivenUiCloseScreenPacket, ClientboundDataDrivenUiReloadPacket,
     ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacket,
-    McpePacketData, PartyDestinationCookieResponsePacket, RemoveVolumeEntityPacket,
+    McpePacketData, PartyDestinationCookieResponsePacket,
     ServerboundDataDrivenScreenClosedPacket, ServerboundDataStorePacket,
 };
 use wasmtime::Store;
@@ -126,11 +126,7 @@ fn a_screen_opens_after_its_data_and_closes_again() {
             let fourth = Resource::new_own(player.rep());
             host.update_data(
                 player,
-                vec![wit::DataChange::Property(wit::DataProperty {
-                    store: "shop".into(),
-                    property: "prices".into(),
-                    json: r#"{"cake": 3}"#.into(),
-                })],
+                vec![set("cake", wit::DataValue::Number(3.0))],
             )?
             .unwrap();
             host.show_screen(again, "example:shop".into(), None)?
@@ -149,15 +145,10 @@ fn a_screen_opens_after_its_data_and_closes_again() {
             updates: vec![
                 wire::ClientboundDataStorePacketUpdatesItem::DataStoreChange(Box::new(
                     wire::BedrockDduiDataStoreChange {
-                        data_store_name: "shop".into(),
-                        property: "prices".into(),
+                        variable_name: "cake".into(),
                         update_count: 1,
-                        the_new_property_value: wire::CerealDynamicValue::Map(vec![
-                            wire::CerealDynamicValueMapItem {
-                                key: "cake".into(),
-                                value: wire::CerealDynamicValue::Int64(3),
-                            }
-                        ]),
+                        the_new_variable_value:
+                            wire::BedrockDduiDataStoreChangeTheNewVariableValue::Double(3.0),
                     }
                 ))
             ],
@@ -178,35 +169,26 @@ fn a_screen_opens_after_its_data_and_closes_again() {
     });
 }
 
-/// The count of a property goes up when all of it changes, and its paths count
-/// from there (Mojang's protocol notes).
+fn set(name: &str, value: wit::DataValue) -> wit::DataChange {
+    wit::DataChange::Set(wit::DataVariable {
+        name: name.into(),
+        value,
+    })
+}
+
+/// Each variable has a count of its own (Mojang's protocol notes), which starts
+/// again when it was taken away.
 #[test]
 fn changes_of_data_are_counted() {
     use wire::ClientboundDataStorePacketUpdatesItem as Item;
-    let whole = |json: &str| {
-        wit::DataChange::Property(wit::DataProperty {
-            store: "s".into(),
-            property: "p".into(),
-            json: json.into(),
-        })
-    };
-    let part = || {
-        wit::DataChange::Path(wit::DataPath {
-            store: "s".into(),
-            property: "p".into(),
-            path: "a".into(),
-            value: wit::DataValue::Number(0.5),
-        })
-    };
+    let number = |name: &str| set(name, wit::DataValue::Number(0.5));
     let changes = vec![
-        whole("1"),
-        whole("2.5"),
-        part(),
-        part(),
-        whole("[true, null]"),
-        part(),
-        wit::DataChange::Removed("s".into()),
-        part(),
+        number("a"),
+        set("a", wit::DataValue::Truth(true)),
+        number("b"),
+        number("a"),
+        wit::DataChange::Removed("a".into()),
+        number("a"),
     ];
     let mut guest = Guest::new();
     guest
@@ -220,37 +202,26 @@ fn changes_of_data_are_counted() {
         .updates
         .iter()
         .map(|update| match update {
-            Item::DataStoreChange(change) => (change.update_count, None),
-            Item::DataStoreUpdate(update) => {
-                (update.property_update_count, Some(update.path_update_count))
-            }
-            Item::DataStoreRemoval(_) => (0, None),
+            Item::DataStoreChange(change) => (&*change.variable_name, change.update_count),
+            Item::DataStoreRemoval(gone) => (&*gone.variable_name, 0),
+            Item::DataStoreUpdate(update) => panic!("{update:?}"),
         })
         .collect();
     assert_eq!(
         counts,
-        [
-            (1, None),
-            (2, None),
-            (2, Some(1)),
-            (2, Some(2)),
-            (3, None),
-            (3, Some(1)),
-            (0, None),
-            (0, Some(1)),
-        ]
+        [("a", 1), ("a", 2), ("b", 1), ("a", 3), ("a", 0), ("a", 1)]
     );
-    let deep = format!("{}{}", "[".repeat(30), "]".repeat(30));
-    for (why, json) in [
-        ("deeper than 16", deep.as_str()),
-        ("cannot be read", "{"),
-        ("longer than", &format!("\"{}\"", "x".repeat(LONG))),
+    for (why, change) in [
+        ("the value", set("a", wit::DataValue::Number(f64::NAN))),
+        ("the variable is empty", number("")),
+        (
+            "longer than",
+            set("a", wit::DataValue::Text("x".repeat(LONG + 1))),
+        ),
     ] {
-        guest.refuses(why, |host, player| {
-            host.update_data(player, vec![whole(json)])
-        });
+        guest.refuses(why, |host, player| host.update_data(player, vec![change]));
     }
-    let endless = (0..=MOST).map(|_| part()).collect();
+    let endless = (0..=MOST).map(|_| number("a")).collect();
     guest.refuses("more than 256", |host, player| {
         host.update_data(player, endless)
     });
@@ -258,42 +229,32 @@ fn changes_of_data_are_counted() {
 
 /// A plugin that makes up a new name each time fills no memory.
 #[test]
-fn a_player_has_a_bounded_number_of_stores() {
+fn a_player_has_a_bounded_number_of_variables() {
     let mut guest = Guest::new();
-    let mut updates = 0;
-    for store in 0..100 {
-        let change = wit::DataChange::Property(wit::DataProperty {
-            store: format!("store {store}"),
-            property: "p".into(),
-            json: "0".into(),
-        });
-        let said = guest.call(|host, player| host.update_data(player, vec![change]));
-        assert_eq!(said.is_ok(), store < 64, "{store}: {said:?}");
-        updates += guest.sent().len();
+    let some = |from: usize, count: usize| -> Vec<wit::DataChange> {
+        (from..from + count)
+            .map(|v| set(&format!("v{v}"), wit::DataValue::Truth(true)))
+            .collect()
+    };
+    for from in [0, 256, 512] {
+        let changes = some(from, 256);
+        guest
+            .call(|host, player| host.update_data(player, changes))
+            .unwrap();
     }
-    assert_eq!(updates, 64);
-    // One change too many refuses the others with it, and none is counted.
-    let change = |store: &str, property: usize| {
-        wit::DataChange::Property(wit::DataProperty {
-            store: store.into(),
-            property: format!("p{property}"),
-            json: "0".into(),
-        })
-    };
-    let half = |from: usize| -> Vec<wit::DataChange> {
-        let properties = from..from + 200;
-        properties.map(|p| change("store 0", p)).collect()
-    };
-    let (first, second) = (half(0), half(200));
+    let most = some(768, 255);
     guest
-        .call(|host, player| host.update_data(player, first))
+        .call(|host, player| host.update_data(player, most))
         .unwrap();
     guest.sent();
-    guest.refuses("properties in a store", |host, player| {
-        host.update_data(player, second)
+    // One change too many refuses the others with it, and none is counted.
+    let two = some(1023, 2);
+    guest.refuses("1024 variables", |host, player| {
+        host.update_data(player, two)
     });
+    let last = some(1023, 1);
     guest
-        .call(|host, player| host.update_data(player, vec![change("store 0", 201)]))
+        .call(|host, player| host.update_data(player, last))
         .unwrap();
     let sent = guest.sent();
     let [McpePacketData::ClientboundDataStorePacket(data)] = sent.as_slice() else {
@@ -554,59 +515,6 @@ fn a_shape_with_a_wrong_number_is_not_sent() {
 }
 
 #[test]
-fn a_volume_is_added_once_and_removed_from_its_dimension() {
-    let corner = |x, y, z| wit::BlockPos { x, y, z };
-    let swamp = || wit::Volume {
-        identifier: "example:swamp".into(),
-        corners: (corner(10, 80, -4), corner(-10, 60, 4)),
-        fog: "minecraft:fog_swampland".into(),
-        priority: 3,
-    };
-    let mut guest = Guest::new();
-    let id = guest
-        .call(|host, player| host.add_volume(player, swamp()))
-        .unwrap();
-    let sent = guest.sent();
-    let [McpePacketData::AddVolumeEntityPacket(added)] = sent.as_slice() else {
-        panic!("{sent:?}");
-    };
-    assert_eq!(added.entity_network_id.raw_id, id);
-    assert_eq!(&*added.json_identifier, "example:swamp");
-    assert_eq!(added.dimension_type.value, 0);
-    let (low, high) = (&added.min_bounds, &added.max_bounds);
-    assert_eq!((low.x, low.y, low.z), (-10, 60, -4));
-    assert_eq!((high.x, high.y, high.z), (10, 80, 4));
-    let components = NBTTag::read(added.components.0.as_ref(), NetworkLittleEndian).unwrap();
-    let NBTTag::Compound(components) = components else {
-        panic!("{components:?}");
-    };
-    let Some(NBTTag::Compound(fog)) = components.0.get("minecraft:fog") else {
-        panic!("{components:?}");
-    };
-    assert_eq!(
-        fog.0.get("fog_identifier"),
-        Some(&NBTTag::String("minecraft:fog_swampland".to_owned().into()))
-    );
-    assert_eq!(fog.0.get("priority"), Some(&NBTTag::Int(3.into())));
-
-    guest
-        .call(|host, player| host.remove_volume(player, id))
-        .unwrap();
-    let removed = RemoveVolumeEntityPacket {
-        entity_network_id: wire::EntityNetId { raw_id: id },
-        dimension_type: wire::DimensionType { value: 0 },
-    };
-    assert_eq!(guest.sent(), [removed.into()]);
-    guest.refuses("no volume", |host, player| host.remove_volume(player, id));
-
-    let far = wit::Volume {
-        corners: (corner(i32::MIN, 0, 0), corner(0, 0, 0)),
-        ..swamp()
-    };
-    guest.refuses("a corner", |host, player| host.add_volume(player, far));
-}
-
-#[test]
 fn a_sound_is_played_and_changed_under_its_id() {
     let harp = wit::Sound {
         name: "note.harp".into(),
@@ -636,11 +544,11 @@ fn a_sound_is_played_and_changed_under_its_id() {
     let [McpePacketData::ClientboundUpdateSoundDataPacket(changed)] = sent.as_slice() else {
         panic!("{sent:?}");
     };
-    // The change stands in all seven places: its number, then the volume.
-    let mut place = vec![1];
-    place.extend(0.25_f32.to_le_bytes());
+    // The union's number and the event's own type, then the volume.
+    let mut event = vec![1, 1];
+    event.extend(0.25_f32.to_le_bytes());
     let encoded = bytes(changed);
-    assert_eq!(encoded[encoded.len() - 35..], place.repeat(7));
+    assert_eq!(encoded[encoded.len() - 6..], event);
 
     guest.refuses("the volume", |host, player| {
         host.change_sound(player, id, wit::SoundChange::SetVolume(f32::NAN))
@@ -968,66 +876,55 @@ fn a_party_cookie_is_answered_once() {
     assert!(guest.hears(answer("c")).is_empty());
 }
 
-/// Data counts only for a property the player was given, as it was last given;
-/// the next change of the plugin goes on from the client's count.
+/// Data counts only for a variable the player was given, and only when the client
+/// had seen its last value; the next change of the plugin goes on from the
+/// client's count.
 #[test]
 fn a_client_changes_only_data_it_was_given() {
     use wire::BedrockDduiDataStoreUpdateData as Data;
-    let given = wit::DataChange::Property(wit::DataProperty {
-        store: "s".into(),
-        property: "p".into(),
-        json: "{}".into(),
-    });
+    let give = |number| vec![set("slider", wit::DataValue::Number(number))];
     let mut guest = Guest::new();
     guest
-        .call(|host, player| host.update_data(player, vec![given]))
+        .call(|host, player| host.update_data(player, give(1.0)))
         .unwrap();
-    let update = |store: &str, property: &str, whole, data| ServerboundDataStorePacket {
+    let update = |variable: &str, count, data| ServerboundDataStorePacket {
         update: wire::BedrockDduiDataStoreUpdate {
-            data_store_name: store.into(),
-            property: property.into(),
-            path: "slider".into(),
+            variable_name: variable.into(),
             data,
-            property_update_count: whole,
-            path_update_count: 5,
+            update_count: count,
         },
     };
     for lie in [
-        update("t", "p", 1, Data::Bool(true)),
-        update("s", "q", 1, Data::Bool(true)),
-        update("s", "p", 0, Data::Bool(true)),
-        update("s", "p", 1, Data::Double(f64::NAN)),
-        update("s", "p", 1, Data::String("x".repeat(5000).into())),
-        update("s", &"p".repeat(300), 1, Data::Bool(true)),
+        update("another", 5, Data::Bool(true)),
+        update("slider", 0, Data::Bool(true)),
+        update("slider", 5, Data::Double(f64::NAN)),
+        update("slider", 5, Data::String("x".repeat(5000).into())),
+        update(&"p".repeat(300), 5, Data::Bool(true)),
     ] {
         assert!(guest.hears(lie).is_empty());
     }
     let heard = ClientMessage::DataChanged {
-        store: "s".into(),
-        property: "p".into(),
-        path: "slider".into(),
+        variable: "slider".into(),
         value: Data::Double(0.5),
     };
-    assert_eq!(guest.hears(update("s", "p", 1, Data::Double(0.5))), [heard]);
-    let ours = wit::DataChange::Path(wit::DataPath {
-        store: "s".into(),
-        property: "p".into(),
-        path: "slider".into(),
-        value: wit::DataValue::Number(1.0),
-    });
+    assert_eq!(
+        guest.hears(update("slider", 5, Data::Double(0.5))),
+        [heard]
+    );
+    guest.sent();
     guest
-        .call(|host, player| host.update_data(player, vec![ours]))
+        .call(|host, player| host.update_data(player, give(1.0)))
         .unwrap();
     let sent = guest.sent();
     let [McpePacketData::ClientboundDataStorePacket(data)] = sent.as_slice() else {
         panic!("{sent:?}");
     };
-    let [wire::ClientboundDataStorePacketUpdatesItem::DataStoreUpdate(next)] =
+    let [wire::ClientboundDataStorePacketUpdatesItem::DataStoreChange(next)] =
         data.updates.as_slice()
     else {
         panic!("{data:?}");
     };
-    assert_eq!((next.property_update_count, next.path_update_count), (1, 6));
+    assert_eq!(next.update_count, 6);
 }
 
 /// A client cannot fill a plugin's ears: names, sizes and the rate are bounded.

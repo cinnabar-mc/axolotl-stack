@@ -500,7 +500,6 @@ fn image(side: u32) -> jolyne::valentine::types::SkinImage {
 fn new_skin(id: &str) -> SerializedSkinRef {
     SerializedSkinRef {
         id: id.into(),
-        play_fab_id: "claimed".into(),
         resource_patch: r#"{"geometry":{"default":"geometry.humanoid.custom"}}"#.into(),
         image_data: image(64),
         geometry_data: r#"{"b":1, "a":0.5}"#.into(),
@@ -556,7 +555,6 @@ fn a_skin_change_reaches_the_others_and_later_joiners() {
     assert_eq!(&*shown.geometry_data, "{\"a\":0.50,\"b\":1}\n");
     assert_eq!(&*shown.geometry_data_min_engine_version, "0.0.0");
     assert_eq!(&*shown.full_id, "second-cape");
-    assert_eq!(&*shown.play_fab_id, "", "not the client's to claim");
     assert_eq!(&*shown.trusted_skin_flag, "false");
     assert_eq!(&*changes[0].localized_new_skin_name, "");
     assert!(skins(&h.drain()).is_empty(), "not echoed");

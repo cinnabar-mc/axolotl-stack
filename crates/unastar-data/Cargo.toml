@@ -19,6 +19,7 @@ thiserror = { workspace = true }
 serde_path_to_error = "0.1"
 
 [build-dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }
 bytes = { workspace = true }
 flate2 = { workspace = true }
 sha2 = { workspace = true }
@@ -32,6 +33,7 @@ proc-macro2 = { workspace = true }
 prettyplease = { workspace = true }
 
 [dev-dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }
 bytes = { workspace = true }
 valentine = { path = "../valentine", default-features = false, features = ["bedrock_1_26_70"] }
 sha2 = { workspace = true }

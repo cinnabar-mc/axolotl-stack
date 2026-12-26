@@ -119,18 +119,6 @@ interface types {
         attached-to: option<s64>,
     }
 
-    /// Part of the world that has its own fog for a player.
-    record volume {
-        /// What it is, for example "example:swamp".
-        identifier: string,
-        /// Its two corners.
-        corners: tuple<block-pos, block-pos>,
-        /// The fog of a resource pack inside it.
-        fog: string,
-        /// Where volumes overlap, the lowest goes first.
-        priority: s32,
-    }
-
     record sound {
         /// The name of the sound, for example "note.harp".
         name: string,
@@ -162,26 +150,15 @@ interface types {
         text(string),
     }
 
-    record data-property {
-        store: string,
-        property: string,
-        /// The whole new value, as JSON.
-        json: string,
-    }
-
-    record data-path {
-        store: string,
-        property: string,
-        /// Which part of the property.
-        path: string,
+    /// A variable of the data the screens of a resource pack show.
+    record data-variable {
+        name: string,
         value: data-value,
     }
 
-    /// A change of the data the screens of a resource pack show.
     variant data-change {
-        property(data-property),
-        path(data-path),
-        /// Takes a whole store away.
+        set(data-variable),
+        /// Takes the variable with this name away.
         removed(string),
     }
 
@@ -290,8 +267,8 @@ interface types {
     variant client-message {
         /// A data-driven screen this plugin opened is closed.
         screen-closed(closed-screen),
-        /// The player changed a part of a property this plugin gave.
-        data-changed(data-path),
+        /// The player changed a variable this plugin gave.
+        data-changed(data-variable),
         /// A script on the client says something, to every plugin that listens.
         script(script-message),
         /// The player's party answered a cookie of this plugin.
@@ -352,17 +329,13 @@ interface types {
         /// Makes the client read its data-driven screens again.
         reload-screens: func() -> result<_, string>;
         /// Changes the data those screens show: all of the changes, or none. A
-        /// player has 64 stores of 256 properties with 256 paths each.
+        /// player has 1024 variables.
         update-data: func(changes: list<data-change>) -> result<_, string>;
         /// Draws a shape and returns its id.
         draw-shape: func(shape: shape) -> result<u64, string>;
         /// Makes the shape with this id another one.
         change-shape: func(id: u64, shape: shape) -> result<_, string>;
         remove-shapes: func(ids: list<u64>) -> result<_, string>;
-        /// Adds a volume to the dimension the player is in and returns its id. A
-        /// player has 256 at once.
-        add-volume: func(volume: volume) -> result<u32, string>;
-        remove-volume: func(id: u32) -> result<_, string>;
         /// Plays a sound and returns its id, for change-sound.
         play-sound: func(sound: sound) -> result<u64, string>;
         change-sound: func(id: u64, change: sound-change) -> result<_, string>;

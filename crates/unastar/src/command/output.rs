@@ -5,7 +5,7 @@
 //! the vanilla `en_US.lang` instead.
 
 use jolyne::valentine::types::{
-    CommandOriginData, CommandOutput, CommandOutputMessage, EnumsTextPacketType, TextPacketBody,
+    CommandOriginData, CommandOutput as WireOutput, CommandOutputMessage, EnumsTextPacketType, TextPacketBody,
     TextPacketPayloadMessageOnly,
 };
 use jolyne::valentine::{CommandOutputPacket, TextPacket};
@@ -134,7 +134,7 @@ impl CommandOutput {
     pub fn to_packet(&self, origin: CommandOriginData) -> CommandOutputPacket {
         CommandOutputPacket {
             origin_data: origin,
-            output: CommandOutput {
+            output: WireOutput {
                 output_type: "alloutput".into(),
                 success_count: self.success_count,
                 output_messages: self
@@ -144,6 +144,7 @@ impl CommandOutput {
                         message_id: m.key.as_str().into(),
                         successful: m.success,
                         parameters: m.params.iter().map(|p| p.as_str().into()).collect(),
+                        raw_message: None,
                     })
                     .collect(),
                 data_set: None,

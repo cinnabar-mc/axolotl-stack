@@ -125,7 +125,6 @@ pub fn checked(mut skin: SerializedSkinRef) -> Result<SerializedSkinRef, SkinRef
     }
     skin.full_id = format!("{}{}", skin.id, skin.cape_id).into();
     // The server's to say, whatever the client claims.
-    skin.play_fab_id = "".into();
     skin.trusted_skin_flag = "false".into();
     skin.is_primary_user = false;
     // A geometry can grow when it is written BDS's way.
@@ -146,7 +145,7 @@ pub fn plain() -> SerializedSkinRef {
         image_data: SkinImage {
             width: SIDE,
             height: SIDE,
-            image_bytes: [0x80, 0x80, 0x80, 0xFF].repeat((SIDE * SIDE) as usize),
+            image_bytes: [0x80, 0x80, 0x80, 0xFF].repeat((SIDE * SIDE) as usize).into(),
         },
         geometry_data: "null\n".into(),
         geometry_data_min_engine_version: "0.0.0".into(),

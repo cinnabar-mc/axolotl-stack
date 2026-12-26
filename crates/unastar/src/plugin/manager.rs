@@ -463,29 +463,6 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self.show_packet(&self_, packet)
     }
 
-    fn add_volume(
-        &mut self,
-        self_: Resource<wit_types::Player>,
-        volume: wit_types::Volume,
-    ) -> wasmtime::Result<Result<u32, String>> {
-        let id = self.next_id();
-        let volume = shown::volume(self.world_mut(), id, &volume);
-        Ok(self
-            .show(
-                &self_,
-                volume.map(|volume| Show::AddVolume(Box::new(volume))),
-            )?
-            .map(|()| id))
-    }
-
-    fn remove_volume(
-        &mut self,
-        self_: Resource<wit_types::Player>,
-        id: u32,
-    ) -> wasmtime::Result<Result<(), String>> {
-        self.show(&self_, Ok(Show::RemoveVolume(id)))
-    }
-
     fn play_sound(
         &mut self,
         self_: Resource<wit_types::Player>,
@@ -1936,9 +1913,7 @@ mod tests {
         let mut events = crate::ecs::events::EventBuffer::default();
         let owner = || Some(PluginId("owner".into()));
         let changed = |value| ClientMessage::DataChanged {
-            store: "s".into(),
-            property: "p".into(),
-            path: "a".into(),
+            variable: "a".into(),
             value,
         };
         for (plugin_id, message) in [
