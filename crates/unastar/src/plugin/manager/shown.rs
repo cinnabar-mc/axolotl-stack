@@ -7,7 +7,7 @@
 //! definition allows. Else the call returns what is wrong and nothing is sent.
 
 use bevy_ecs::world::World;
-use jolyne::valentine::bedrock::codec::{BedrockCodec, BedrockString, Nbt};
+use jolyne::valentine::bedrock::codec::{BedrockCodec, BedrockString};
 use jolyne::valentine::types::{
     self as wire, EnumsClientboundTextureShiftPacketPayloadAction as TextureAction,
     EnumsGraphicsOverrideParameterType as GraphicsParameter,
@@ -16,14 +16,12 @@ use jolyne::valentine::types::{
     PrimitiveShapeDataPayloadExtraShapeData as ShapeData,
 };
 use jolyne::valentine::{
-    AddVolumeEntityPacket, ClientboundTextureShiftPacket, ClientboundUpdateSoundDataPacket,
+    ClientboundTextureShiftPacket, ClientboundUpdateSoundDataPacket,
     GraphicsOverrideParameterPacket, PlaySoundPacket, PlayerUpdateEntityOverridesPacket,
     PrimitiveShapesPacket, ScriptMessagePacket, SendPartyDestinationCookiePacket,
     ServerPresenceInfoPacket, ToastRequestPacket,
 };
-use serde_json::Value;
 use unastar_data::actor_definitions::PropertyKind;
-use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, tag};
 
 use super::wit_types as wit;
 use crate::dimension::Dimension;
@@ -43,8 +41,6 @@ const DESTINATION: usize = 64;
 const TEXT: usize = 4096;
 /// The longest JSON of a property and the longest script message, in bytes.
 const LONG: usize = 32 * 1024;
-/// How deep lists and maps in the JSON of a property may go.
-const DEEPEST: usize = 16;
 /// The most entries of any list in one call.
 const MOST: usize = 256;
 /// The most values by the time of day (Mojang's protocol notes).
@@ -60,8 +56,6 @@ const LOUDEST: f32 = 1_000.0;
 const HIGHEST: f32 = 256.0;
 /// How far actors are looked for, in blocks.
 const NEAR: f64 = 64.0;
-/// The engine version a volume's definition claims.
-const ENGINE_VERSION: &str = "1.26.51";
 
 /// Why a plugin's value is not sent.
 #[derive(Debug, thiserror::Error, PartialEq)]
@@ -74,10 +68,6 @@ pub(super) enum Wrong {
     TooMany(&'static str, usize),
     #[error("{0} is no number from {1} to {2}")]
     OutOfRange(&'static str, f64, f64),
-    #[error("the JSON cannot be read: {0}")]
-    Json(String),
-    #[error("the JSON goes deeper than {most} levels", most = DEEPEST)]
-    TooDeep,
     #[error("the id of a script message needs a namespace: \"example:name\"")]
     NoNamespace,
     #[error("the server gave nothing the id {0}")]
@@ -157,67 +147,14 @@ pub(super) fn screen(id: &str) -> Checked<BedrockString> {
 
 // ── The data of screens ─────────────────────────────────────────────────────
 
-fn dynamic(value: Value, depth: usize) -> Checked<wire::CerealDynamicValue> {
-    use wire::CerealDynamicValue as Dynamic;
-    if depth > DEEPEST {
-        return Err(Wrong::TooDeep);
-    }
-    Ok(match value {
-        Value::Null => Dynamic::None,
-        Value::Bool(truth) => Dynamic::Bool(truth),
-        Value::Number(number) => match number.as_i64() {
-            Some(whole) => Dynamic::Int64(whole),
-            None => Dynamic::Double(number.as_f64().unwrap_or_default()),
-        },
-        Value::String(text) => Dynamic::String(text.as_str().into()),
-        Value::Array(values) => Dynamic::List(
-            values
-                .into_iter()
-                .map(|value| dynamic(value, depth + 1))
-                .collect::<Checked<_>>()?,
-        ),
-        Value::Object(fields) => Dynamic::Map(
-            fields
-                .into_iter()
-                .map(|(key, value)| {
-                    Ok(wire::CerealDynamicValueMapItem {
-                        key: key.as_str().into(),
-                        value: dynamic(value, depth + 1)?,
-                    })
-                })
-                .collect::<Checked<_>>()?,
-        ),
-    })
-}
-
 fn data_change(change: wit::DataChange) -> Checked<DataChange> {
-    use wire::BedrockDduiDataStoreUpdateData as Data;
+    use wire::BedrockDduiDataStoreChangeTheNewVariableValue as Data;
     Ok(match change {
-        wit::DataChange::Property(wit::DataProperty {
-            store,
-            property,
-            json,
-        }) => {
-            name("the store", &store)?;
-            name("the property", &property)?;
-            text("the JSON", &json, LONG)?;
-            let value =
-                serde_json::from_str(&json).map_err(|error| Wrong::Json(error.to_string()))?;
-            DataChange::Property {
-                store,
-                property,
-                value: dynamic(value, 0)?,
-            }
-        }
-        wit::DataChange::Path(wit::DataPath {
-            store,
-            property,
-            path,
+        wit::DataChange::Set(wit::DataVariable {
+            name: variable,
             value,
         }) => {
-            name("the store", &store)?;
-            name("the property", &property)?;
-            name("the path", &path)?;
+            name("the variable", &variable)?;
             let value = match value {
                 wit::DataValue::Number(number) if number.is_finite() => Data::Double(number),
                 wit::DataValue::Number(_) => {
@@ -226,28 +163,22 @@ fn data_change(change: wit::DataChange) -> Checked<DataChange> {
                 wit::DataValue::Truth(truth) => Data::Bool(truth),
                 wit::DataValue::Text(value) => Data::String(text("the value", &value, LONG)?),
             };
-            DataChange::Path {
-                store,
-                property,
-                path,
-                value,
-            }
+            DataChange::Set { variable, value }
         }
-        wit::DataChange::Removed(store) => {
-            name("the store", &store)?;
-            DataChange::Removed { store }
+        wit::DataChange::Removed(variable) => {
+            name("the variable", &variable)?;
+            DataChange::Removed { variable }
         }
     })
 }
 
 pub(super) fn data(changes: Vec<wit::DataChange>) -> Checked<Vec<DataChange>> {
     few("the list of changes", &changes, MOST)?;
-    // Together no longer than one property may be, so that the packet stays small.
+    // Together no longer than one value may be, so that the packet stays small.
     let long: usize = changes
         .iter()
         .map(|change| match change {
-            wit::DataChange::Property(change) => change.json.len(),
-            wit::DataChange::Path(wit::DataPath {
+            wit::DataChange::Set(wit::DataVariable {
                 value: wit::DataValue::Text(value),
                 ..
             }) => value.len(),
@@ -440,65 +371,6 @@ pub(super) fn no_shapes(ids: &[u64]) -> Checked<PrimitiveShapesPacket> {
     ))
 }
 
-/// The components of `volume` are those its definition in a pack would have.
-pub(super) fn volume(
-    world: &World,
-    id: u32,
-    volume: &wit::Volume,
-) -> Checked<AddVolumeEntityPacket> {
-    let fog = name("the fog", &volume.fog)?;
-    let fog = [
-        (
-            "fog_identifier".to_owned(),
-            NBTTag::String(fog.to_string().into()),
-        ),
-        ("priority".to_owned(), NBTTag::Int(volume.priority.into())),
-    ];
-    let components = tag::Compound(
-        [(
-            "minecraft:fog".to_owned(),
-            NBTTag::Compound(tag::Compound(fog.into_iter().collect())),
-        )]
-        .into_iter()
-        .collect(),
-    );
-    let mut bytes = Vec::new();
-    NBTTag::Compound(components)
-        .write(&mut bytes, NetworkLittleEndian)
-        .map_err(|error| Wrong::Encoding(error.to_string()))?;
-    let identifier = name("the identifier", &volume.identifier)?;
-    let (one, other) = &volume.corners;
-    let far = FARTHEST as i32;
-    let inside = |corner: &wit::BlockPos| {
-        [corner.x, corner.y, corner.z]
-            .iter()
-            .all(|part| (-far..=far).contains(part))
-    };
-    if !(inside(one) && inside(other)) {
-        return Err(Wrong::OutOfRange("a corner", -FARTHEST, FARTHEST));
-    }
-    Ok(AddVolumeEntityPacket {
-        entity_network_id: wire::EntityNetId { raw_id: id },
-        components: Nbt(bytes.into()),
-        json_identifier: identifier,
-        instance_name: format!("volume_{id}").as_str().into(),
-        min_bounds: wire::BlockPos {
-            x: one.x.min(other.x),
-            y: one.y.min(other.y),
-            z: one.z.min(other.z),
-        },
-        max_bounds: wire::BlockPos {
-            x: one.x.max(other.x),
-            y: one.y.max(other.y),
-            z: one.z.max(other.z),
-        },
-        dimension_type: wire::DimensionType {
-            value: Dimension::of(world).wire(),
-        },
-        engine_version: ENGINE_VERSION.into(),
-    })
-}
-
 // ── Sounds ──────────────────────────────────────────────────────────────────
 
 fn volume_of_sound(value: f32) -> Checked<f32> {
@@ -526,50 +398,43 @@ pub(super) fn sound(id: u64, sound: &wit::Sound) -> Checked<PlaySoundPacket> {
     })
 }
 
-/// One change of a sound that plays. The packet has seven places for it, each
-/// of which can hold any change; public server software fills all with the same
-/// one and reports that clients read the last.
+/// One change of a sound that plays.
 pub(super) fn sound_change(
     id: u64,
     change: wit::SoundChange,
 ) -> Checked<ClientboundUpdateSoundDataPacket> {
-    /// The same change as each of the seven types.
-    macro_rules! seven_times {
-        ($variant:ident($data:expr)) => {{
-            let data = $data;
-            ClientboundUpdateSoundDataPacket {
-                server_sound_handle: wire::ServerSoundHandle {
-                    server_sound_handle: id,
-                },
-                stop: wire::ClientboundUpdateSoundDataPacketStop::$variant(data.clone()),
-                set_volume: wire::ClientboundUpdateSoundDataPacketSetVolume::$variant(data.clone()),
-                set_pitch: wire::ClientboundUpdateSoundDataPacketSetPitch::$variant(data.clone()),
-                fade: wire::ClientboundUpdateSoundDataPacketFade::$variant(data.clone()),
-                seek_to: wire::ClientboundUpdateSoundDataPacketSeekTo::$variant(data.clone()),
-                pause: wire::ClientboundUpdateSoundDataPacketPause::$variant(data.clone()),
-                resume: wire::ClientboundUpdateSoundDataPacketResume::$variant(data),
-            }
-        }};
-    }
+    use wire::{ClientboundUpdateSoundDataPacketEvent as Event, EnumsSoundDataEventType as Type};
     use wit::SoundChange as Change;
     let seconds = |value: f32| within("the seconds", value, 0.0, LARGEST);
-    Ok(match change {
-        Change::Stop => seven_times!(Stop(wire::SoundDataEventStop {})),
-        Change::SetVolume(volume) => seven_times!(SetVolume(wire::SoundDataEventSetVolume {
+    let event = match change {
+        Change::Stop => Event::Stop(wire::SoundDataEventStop { type_: Type::Stop }),
+        Change::SetVolume(volume) => Event::SetVolume(wire::SoundDataEventSetVolume {
+            type_: Type::SetVolume,
             volume: volume_of_sound(volume)?,
-        })),
-        Change::SetPitch(value) => seven_times!(SetPitch(wire::SoundDataEventSetPitch {
+        }),
+        Change::SetPitch(value) => Event::SetPitch(wire::SoundDataEventSetPitch {
+            type_: Type::SetPitch,
             pitch: pitch(value)?,
-        })),
-        Change::Fade(fade) => seven_times!(Fade(wire::SoundDataEventFade {
+        }),
+        Change::Fade(fade) => Event::Fade(wire::SoundDataEventFade {
+            type_: Type::Fade,
             duration: seconds(fade.seconds)?,
             target_volume: volume_of_sound(fade.volume)?,
-        })),
-        Change::Seek(to) => seven_times!(SeekTo(wire::SoundDataEventSeekTo {
+        }),
+        Change::Seek(to) => Event::SeekTo(wire::SoundDataEventSeekTo {
+            type_: Type::SeekTo,
             seconds: seconds(to)?,
-        })),
-        Change::Pause => seven_times!(Pause(wire::SoundDataEventPause {})),
-        Change::Resume => seven_times!(Resume(wire::SoundDataEventResume {})),
+        }),
+        Change::Pause => Event::Pause(wire::SoundDataEventPause { type_: Type::Pause }),
+        Change::Resume => Event::Resume(wire::SoundDataEventResume {
+            type_: Type::Resume,
+        }),
+    };
+    Ok(ClientboundUpdateSoundDataPacket {
+        server_sound_handle: wire::ServerSoundHandle {
+            server_sound_handle: id,
+        },
+        event,
     })
 }
 
@@ -837,21 +702,16 @@ pub(super) fn client_message(message: &ClientMessage) -> wit::ClientMessage {
                 reason: reason.to_owned(),
             })
         }
-        ClientMessage::DataChanged {
-            store,
-            property,
-            path,
-            value,
-        } => wit::ClientMessage::DataChanged(wit::DataPath {
-            store,
-            property,
-            path,
-            value: match value {
-                Data::Double(number) => wit::DataValue::Number(number),
-                Data::Bool(truth) => wit::DataValue::Truth(truth),
-                Data::String(text) => wit::DataValue::Text(text.to_string()),
-            },
-        }),
+        ClientMessage::DataChanged { variable, value } => {
+            wit::ClientMessage::DataChanged(wit::DataVariable {
+                name: variable,
+                value: match value {
+                    Data::Double(number) => wit::DataValue::Number(number),
+                    Data::Bool(truth) => wit::DataValue::Truth(truth),
+                    Data::String(text) => wit::DataValue::Text(text.to_string()),
+                },
+            })
+        }
         ClientMessage::Script { id, message } => {
             wit::ClientMessage::Script(wit::ScriptMessage { id, message })
         }
