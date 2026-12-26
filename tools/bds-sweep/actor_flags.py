@@ -6,7 +6,7 @@
 The files are `bds-extractor --decode CAPTURE/packets.jsonl --only AddActorPacket,SetActorDataPacket`, each
 decoded by an extractor of its own protocol. `summons` compares what `capture.py` recorded of every summonable
 actor: which flags its `AddActor` has set. `states` compares every flag the actors of `scripts/actor-states.txt`
-ever had, by the name each was summoned with. Flags are printed by number (bit of actor data 0, or 64 + bit of 92).
+ever had, by the name each was summoned with. Flags are printed by number (bit of actor data 0, 64 + bit of 92, 128 + bit of 139).
 """
 
 from __future__ import annotations
@@ -16,15 +16,19 @@ import sys
 from pathlib import Path
 
 
+# The actor data that hold flags, and the flag their first bit is.
+FIRST = {0: 0, 92: 64, 139: 128}
+
+
 def flags(packet: dict) -> set[int] | None:
-    """The set flags in a packet's actor data, or None when it has none of the two flag fields."""
+    """The set flags in a packet's actor data, or None when it has none of the flag fields."""
     found: set[int] = set()
     seen = False
     for item in packet['actor_data']['data']:
-        if item['id'] in (0, 92):
+        if item['id'] in FIRST:
             seen = True
             value = item['payload']['DataItemInt64Payload']['value'] % (1 << 64)
-            found |= {bit + (64 if item['id'] else 0) for bit in range(64) if value >> bit & 1}
+            found |= {bit + FIRST[item['id']] for bit in range(64) if value >> bit & 1}
     return found if seen else None
 
 

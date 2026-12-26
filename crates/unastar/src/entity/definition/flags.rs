@@ -10,7 +10,7 @@ use jolyne::valentine::actor_flags;
 use super::{ComponentKindsBuilder, DefinitionError};
 
 const WORD_BITS: u32 = u64::BITS;
-const WORDS: usize = (actor_flags::NAMEPLATE_DEPTH_TESTED / WORD_BITS + 1) as usize;
+pub const WORDS: usize = (actor_flags::ARMOR_HIDDEN / WORD_BITS + 1) as usize;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 #[error("actor flag index {0} is outside the catalogue-sized storage")]

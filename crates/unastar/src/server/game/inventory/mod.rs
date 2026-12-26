@@ -36,6 +36,8 @@ pub(crate) mod capture {
             .step_by(2)
             .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
             .collect();
+        // Recorded in protocol 2193.
+        let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
         let mut framed = Vec::with_capacity(bytes.len() + 5);
         let mut len = bytes.len() as u32;
         while len >= 0x80 {
@@ -2514,7 +2516,7 @@ mod grid_transaction_tests {
             actions.push(Action::DropActionData(
                 ItemStackRequestCerealDropActionData {
                     amount: 2,
-                    source: slot(Name::Combinedhotbarandinventorycontainer, 0, drop_id),
+                    source: slot(Name::CombinedHotbarAndInventoryContainer, 0, drop_id),
                     ..Default::default()
                 },
             ));
@@ -2529,20 +2531,20 @@ mod grid_transaction_tests {
             }),
             Action::ConsumeActionData(ItemStackRequestCerealConsumeActionData {
                 amount: 1,
-                source: slot(Name::Craftinginputcontainer, 28, input_id),
+                source: slot(Name::CraftingInputContainer, 28, input_id),
                 ..Default::default()
             }),
             take(
                 4,
-                slot(Name::Createdoutputcontainer, 50, -1),
-                slot(Name::Combinedhotbarandinventorycontainer, 1, 0),
+                slot(Name::CreatedOutputContainer, 50, -1),
+                slot(Name::CombinedHotbarAndInventoryContainer, 1, 0),
             ),
         ]);
         if late_failure {
             actions.push(take(
                 0,
-                slot(Name::Combinedhotbarandinventorycontainer, 1, -1),
-                slot(Name::Combinedhotbarandinventorycontainer, 2, 0),
+                slot(Name::CombinedHotbarAndInventoryContainer, 1, -1),
+                slot(Name::CombinedHotbarAndInventoryContainer, 2, 0),
             ));
         }
         let mut requests = vec![ItemStackRequestPacketDataRequestData {
@@ -2555,8 +2557,8 @@ mod grid_transaction_tests {
                 client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 { id: -3 },
                 actions: vec![take(
                     4,
-                    slot(Name::Combinedhotbarandinventorycontainer, 1, -1),
-                    slot(Name::Combinedhotbarandinventorycontainer, 2, 0),
+                    slot(Name::CombinedHotbarAndInventoryContainer, 1, -1),
+                    slot(Name::CombinedHotbarAndInventoryContainer, 2, 0),
                 )],
                 ..Default::default()
             });

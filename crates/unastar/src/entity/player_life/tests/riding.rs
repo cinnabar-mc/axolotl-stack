@@ -278,10 +278,10 @@ fn a_rider_gets_off_beside_its_mount_by_sneaking_or_by_asking() {
         // Not where it began: a player that got off beside it pushed it.
         let pig_at = feet_of(&mut h, pig);
         if sneak {
-            h.route(input(HOME, 0.0, &[Flag::Startsneaking, Flag::Sneaking]));
+            h.route(input(HOME, 0.0, &[Flag::StartSneaking, Flag::Sneaking]));
         } else {
             // Naming another actor gets nobody else off.
-            interact(&mut h, Interact::Stopriding, VIEWER);
+            interact(&mut h, Interact::StopRiding, VIEWER);
         }
         h.tick();
         let player = h.player;
@@ -293,7 +293,7 @@ fn a_rider_gets_off_beside_its_mount_by_sneaking_or_by_asking() {
         assert_eq!(links(&sent(&mut alex)), [off]);
         assert_eq!(shows_riding(&own), Some(false));
         let at = h.feet();
-        h.route(input(at, 0.0, &[Flag::Stopsneaking]));
+        h.route(input(at, 0.0, &[Flag::StopSneaking]));
         h.tick();
     }
 }
@@ -318,13 +318,13 @@ fn a_lying_client_moves_neither_its_mount_nor_itself() {
     mounted(&mut h, pig);
     h.drain();
     let lies = [
-        Flag::Startflying,
-        Flag::Startjumping,
+        Flag::StartFlying,
+        Flag::StartJumping,
         Flag::Jumping,
-        Flag::Startsprinting,
-        Flag::Startgliding,
-        Flag::Startswimming,
-        Flag::Isinclientpredictedvehicle,
+        Flag::StartSprinting,
+        Flag::StartGliding,
+        Flag::StartSwimming,
+        Flag::IsInClientPredictedVehicle,
     ];
     // Steady speed on normal ground at movement 0.25: the push
     // 0.25 × 0.25 × 0.98 over the friction loss 1 - 0.546.
@@ -472,10 +472,10 @@ fn clicks_the_server_refuses_mount_nothing() {
     use_on(&mut h, pig);
     assert_eq!(mount_of(h.world(), player), None, "out of reach");
     h.put(HOME);
-    h.route(input(HOME, 0.0, &[Flag::Startsneaking, Flag::Sneaking]));
+    h.route(input(HOME, 0.0, &[Flag::StartSneaking, Flag::Sneaking]));
     use_on(&mut h, pig);
     assert_eq!(mount_of(h.world(), player), None, "sneaking");
-    h.route(input(HOME, 0.0, &[Flag::Stopsneaking]));
+    h.route(input(HOME, 0.0, &[Flag::StopSneaking]));
     h.set_mode(GameMode::Spectator);
     use_on(&mut h, pig);
     assert_eq!(mount_of(h.world(), player), None, "spectating");
@@ -501,7 +501,7 @@ fn the_ride_button_shows_while_the_player_looks_at_a_mount_in_reach() {
     };
     // However often a client says it, once a tick counts.
     for _ in 0..100 {
-        interact(&mut h, Interact::Interactupdate, pig_id);
+        interact(&mut h, Interact::InteractUpdate, pig_id);
     }
     h.tick();
     assert_eq!(text(&mut h).as_deref(), Some("action.interact.ride.horse"));
@@ -513,7 +513,7 @@ fn the_ride_button_shows_while_the_player_looks_at_a_mount_in_reach() {
     h.put(HOME);
     h.tick();
     assert_eq!(text(&mut h).as_deref(), Some("action.interact.ride.horse"));
-    interact(&mut h, Interact::Interactupdate, 0);
+    interact(&mut h, Interact::InteractUpdate, 0);
     h.tick();
     assert_eq!(text(&mut h).as_deref(), Some(""), "looking away");
 }
@@ -538,7 +538,7 @@ fn a_mount_in_a_closed_pen_is_out_of_reach() {
     use_on(&mut h, pig);
     assert_eq!(mount_of(h.world(), player), None);
     let pig_id = id(&mut h, pig) as u64;
-    interact(&mut h, Interact::Interactupdate, pig_id);
+    interact(&mut h, Interact::InteractUpdate, pig_id);
     h.tick();
     assert_eq!(player_data(&h.drain(), ids::INTERACT_TEXT), None);
     // A doorway towards the player.
@@ -623,7 +623,7 @@ fn leaving_a_falling_mount_does_not_end_the_fall() {
         if change {
             mounted(&mut h, other);
         } else {
-            interact(&mut h, Interact::Stopriding, 0);
+            interact(&mut h, Interact::StopRiding, 0);
             h.tick();
             assert_eq!(mount_of(h.world(), player), None);
         }
@@ -640,7 +640,7 @@ fn a_rider_that_gets_off_in_mid_air_falls_on() {
         let mut h = harness(Difficulty::Easy);
         let pig = falling_ride(&mut h, 14.0);
         fall_to(&mut h, pig, 9.0);
-        interact(&mut h, Interact::Stopriding, 0);
+        interact(&mut h, Interact::StopRiding, 0);
         h.tick();
         let player = h.player;
         assert_eq!(mount_of(h.world(), player), None);
@@ -690,7 +690,7 @@ fn mounting_ends_a_fall_by_landing() {
     assert!((8.0..=15.0).contains(&health), "{health}");
 
     let player = h.player;
-    interact(&mut h, Interact::Stopriding, 0);
+    interact(&mut h, Interact::StopRiding, 0);
     h.tick();
     let world = h.world();
     world
@@ -730,7 +730,7 @@ fn plugins_hear_of_every_move_of_a_ride() {
     told_moves(&mut h);
     mounted(&mut h, pig);
     h.ticks(40);
-    interact(&mut h, Interact::Stopriding, 0);
+    interact(&mut h, Interact::StopRiding, 0);
     h.tick();
     let moves = told_moves(&mut h);
     assert!(moves.len() > 30, "{}", moves.len());

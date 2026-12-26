@@ -1,0 +1,391 @@
+{
+ "source": "BDS 1.26.71, tools/bds-sweep/connections.py: a player's clicks on a flat world, 2 runs alike",
+ "cases": {
+  "dust alone": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust east": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     "redstone",
+     1,
+     -1,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust north": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     "redstone",
+     0,
+     -1,
+     -1,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "0 0 -1": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    }
+   }
+  },
+  "dust alone, then clicked": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     null,
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust alone, then clicked twice": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     null,
+     0,
+     0,
+     0,
+     1
+    ],
+    [
+     null,
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust east then broken": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     "redstone",
+     1,
+     -1,
+     0,
+     1
+    ],
+    "setblock {east} {y} {z} air destroy"
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust east then broken, then clicked": {
+   "steps": [
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     "redstone",
+     1,
+     -1,
+     0,
+     1
+    ],
+    "setblock {east} {y} {z} air destroy",
+    [
+     null,
+     0,
+     0,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust up on stone east": {
+   "steps": [
+    "setblock {east} {y} {z} stone",
+    [
+     "redstone",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     "redstone",
+     1,
+     0,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "up",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "repeater alone": {
+   "steps": [
+    [
+     "repeater",
+     0,
+     -1,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "south",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "repeaters side by side": {
+   "steps": [
+    [
+     "repeater",
+     0,
+     -1,
+     0,
+     1
+    ],
+    [
+     "repeater",
+     1,
+     -1,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "south",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "south",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "scaffolding alone": {
+   "steps": [
+    [
+     "scaffolding",
+     0,
+     -1,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "fire on grass by flint and steel": {
+   "steps": [
+    [
+     "flint_and_steel",
+     0,
+     -1,
+     0,
+     1
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:fire",
+     "states": {
+      "age": 0,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    }
+   }
+  }
+ }
+}

@@ -157,7 +157,7 @@ fn input(position: DVec3, tick: u64) -> McpePacket {
             z: position.z as f32,
         },
         move_vector: Vec2 { x: 0.0, y: 0.0 },
-        input_data: vec![Flag::Verticalcollision],
+        input_data: vec![Flag::VerticalCollision],
         input_mode: EnumsInputMode::Mouse,
         play_mode: EnumsClientPlayMode::Normal,
         new_interaction_model: EnumsNewInteractionModel::Crosshair,

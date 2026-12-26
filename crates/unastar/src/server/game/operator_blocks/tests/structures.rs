@@ -35,6 +35,7 @@ fn press(mode: EnumsStructureBlockType, name: &str) -> StructureBlockUpdatePacke
         },
         trigger: true,
         is_waterlogged: false,
+        keep_structure_void: false,
     }
 }
 
@@ -299,15 +300,12 @@ fn a_structures_contents_are_not_sent() {
     bench.0.drain();
     for operation in [
         Operation::None,
-        Operation::Exportfromsavemode,
-        Operation::Exportfromloadmode,
-        Operation::Querysavedstructure,
+        Operation::ExportFromSaveMode,
+        Operation::ExportFromLoadMode,
+        Operation::QuerySavedStructure,
     ] {
         bench.send(StructureTemplateDataRequestPacket {
-            structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
-                unredacted: "mystructure:house".into(),
-                redacted: None,
-            },
+            structure_name: "mystructure:house".into(),
             structure_position: block_pos(HERE),
             requested_operation: operation,
             ..Default::default()

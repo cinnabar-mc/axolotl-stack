@@ -41,6 +41,8 @@ fn decode(hex: &str) -> McpePacketData {
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect();
+    // Recorded in protocol 2193.
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let mut framed = Vec::with_capacity(bytes.len() + 5);
     let mut len = bytes.len() as u32;
     while len >= 0x80 {

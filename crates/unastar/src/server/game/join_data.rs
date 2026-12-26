@@ -1,10 +1,10 @@
-//! Join payloads captured from BDS 1.26.51.
+//! Join payloads captured from BDS 1.26.71.
 //!
 //! The client requires `JigsawStructureData` before `StartGame`; BDS also
 //! sends `VoxelShapes` there. After `StartGame` BDS sends its camera presets,
 //! aim-assist presets and armour trim definitions, the same for every player
 //! and session. All five payloads are vendored verbatim under
-//! `data/bds-1.26.51/` (provenance and refresh steps in its README).
+//! `data/bds-1.26.71/` (provenance and refresh steps in its README).
 
 use bytes::Bytes;
 use jolyne::valentine::{
@@ -14,12 +14,12 @@ use jolyne::valentine::{
 use valentine::bedrock::codec::{BedrockCodec, Nbt};
 
 const JIGSAW_STRUCTURE_DATA: &[u8] =
-    include_bytes!("../../../data/bds-1.26.51/jigsaw_structure_data.nbt");
-const VOXEL_SHAPES: &[u8] = include_bytes!("../../../data/bds-1.26.51/voxel_shapes.bin");
-const CAMERA_PRESETS: &[u8] = include_bytes!("../../../data/bds-1.26.51/camera_presets.bin");
+    include_bytes!("../../../data/bds-1.26.71/jigsaw_structure_data.nbt");
+const VOXEL_SHAPES: &[u8] = include_bytes!("../../../data/bds-1.26.71/voxel_shapes.bin");
+const CAMERA_PRESETS: &[u8] = include_bytes!("../../../data/bds-1.26.71/camera_presets.bin");
 const CAMERA_AIM_ASSIST_PRESETS: &[u8] =
-    include_bytes!("../../../data/bds-1.26.51/camera_aim_assist_presets.bin");
-const TRIM_DATA: &[u8] = include_bytes!("../../../data/bds-1.26.51/trim_data.bin");
+    include_bytes!("../../../data/bds-1.26.71/camera_aim_assist_presets.bin");
+const TRIM_DATA: &[u8] = include_bytes!("../../../data/bds-1.26.71/trim_data.bin");
 
 /// BDS's jigsaw structure definitions. The vendored bytes are checked to be
 /// exactly one network-NBT compound by the tests below.
@@ -93,7 +93,7 @@ mod tests {
     fn post_start_game_payloads_match_the_bds_join_capture() {
         let capture = |file: &str| {
             let path = format!(
-                "{}/../bds-extractor/captures/1.26.51/member/join/{file}",
+                "{}/../bds-extractor/captures/1.26.71/member/join/{file}",
                 env!("CARGO_MANIFEST_DIR")
             );
             let bytes = std::fs::read(&path).unwrap_or_else(|e| panic!("{path}: {e}"));
@@ -101,19 +101,19 @@ mod tests {
             bytes[header..].to_vec()
         };
         assert_eq!(
-            capture("00043-CameraPresetsPacket.bin"),
+            capture("00044-CameraPresetsPacket.bin"),
             reencode(&camera_presets())
         );
         assert_eq!(CAMERA_PRESETS, reencode(&camera_presets()).as_slice());
         assert_eq!(
-            capture("00044-CameraAimAssistPresetsPacket.bin"),
+            capture("00045-CameraAimAssistPresetsPacket.bin"),
             reencode(&camera_aim_assist_presets())
         );
         assert_eq!(
             CAMERA_AIM_ASSIST_PRESETS,
             reencode(&camera_aim_assist_presets()).as_slice()
         );
-        assert_eq!(capture("00048-TrimDataPacket.bin"), reencode(&trim_data()));
+        assert_eq!(capture("00049-TrimDataPacket.bin"), reencode(&trim_data()));
         assert_eq!(TRIM_DATA, reencode(&trim_data()).as_slice());
         assert!(!camera_presets().camera_presets.presets.is_empty());
         assert!(!trim_data().trim_material_list.is_empty());

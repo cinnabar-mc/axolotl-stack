@@ -507,12 +507,12 @@ impl Room {
         }
         let ids = world.get::<super::RequestIdAssignments>(player).unwrap();
         let mut inside = Vec::new();
-        let names = [Name::Hotbarcontainer, Name::Inventorycontainer];
+        let names = [Name::HotbarContainer, Name::InventoryContainer];
         // The main slots have a name for all of them too.
         for slot in slots.iter().filter(|slot| !names.contains(&slot.name)) {
             let bundled = ids.bundles.inside(&slot.stack).unwrap_or_default();
             inside.extend(bundled.iter().zip(0..).map(|(stack, number)| Slot {
-                name: Name::Dynamiccontainer,
+                name: Name::DynamicContainer,
                 bundle: Some(slot.stack.net_id),
                 slot: number,
                 stack: stack.clone(),
@@ -526,30 +526,30 @@ impl Room {
 /// The containers the room's screens have, by their names in a list of steps.
 const CONTAINERS: [(&str, Name); 21] = [
     ("inv", MAIN),
-    ("hotbar", Name::Hotbarcontainer),
-    ("inventory", Name::Inventorycontainer),
-    ("cursor", Name::Cursorcontainer),
-    ("armor", Name::Armorcontainer),
-    ("offhand", Name::Offhandcontainer),
-    ("grid", Name::Craftinginputcontainer),
-    ("chest", Name::Levelentitycontainer),
-    ("barrel", Name::Barrelcontainer),
-    ("shulker", Name::Shulkerboxcontainer),
-    ("furnace-input", Name::Furnaceingredientcontainer),
-    ("furnace-fuel", Name::Furnacefuelcontainer),
-    ("furnace-output", Name::Furnaceresultcontainer),
-    ("anvil", Name::Anvilinputcontainer),
-    ("anvil-more", Name::Anvilmaterialcontainer),
-    ("grindstone", Name::Grindstoneinputcontainer),
-    ("grindstone-more", Name::Grindstoneadditionalcontainer),
-    ("enchanting", Name::Enchantinginputcontainer),
-    ("lapis", Name::Enchantingmaterialcontainer),
-    ("beacon", Name::Beaconpaymentcontainer),
+    ("hotbar", Name::HotbarContainer),
+    ("inventory", Name::InventoryContainer),
+    ("cursor", Name::CursorContainer),
+    ("armor", Name::ArmorContainer),
+    ("offhand", Name::OffhandContainer),
+    ("grid", Name::CraftingInputContainer),
+    ("chest", Name::LevelEntityContainer),
+    ("barrel", Name::BarrelContainer),
+    ("shulker", Name::ShulkerBoxContainer),
+    ("furnace-input", Name::FurnaceIngredientContainer),
+    ("furnace-fuel", Name::FurnaceFuelContainer),
+    ("furnace-output", Name::FurnaceResultContainer),
+    ("anvil", Name::AnvilInputContainer),
+    ("anvil-more", Name::AnvilMaterialContainer),
+    ("grindstone", Name::GrindstoneInputContainer),
+    ("grindstone-more", Name::GrindstoneAdditionalContainer),
+    ("enchanting", Name::EnchantingInputContainer),
+    ("lapis", Name::EnchantingMaterialContainer),
+    ("beacon", Name::BeaconPaymentContainer),
     // The first bundle the screen shows; `bundle2` is the second, and so on.
-    ("bundle", Name::Dynamiccontainer),
+    ("bundle", Name::DynamicContainer),
 ];
 /// The player's hotbar and inventory in one.
-const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
+const MAIN: Name = Name::CombinedHotbarAndInventoryContainer;
 
 /// A slot as a request names it.
 #[derive(Clone)]

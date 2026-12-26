@@ -253,8 +253,7 @@ fn bolt_packet(runtime_id: i64, at: DVec3) -> AddActorPacket {
         .expect("catalogue flag index");
     let words = flags.snapshot();
     let mut data = EntityMetadata::actor_base();
-    data.set_long(ids::RESERVED_0, words.words()[0] as i64);
-    data.set_long(ids::RESERVED_092, words.words()[1] as i64);
+    data.set_flags(words.words());
     data.set_float(ids::RESERVED_053, BOLT_BOX.0);
     data.set_float(ids::RESERVED_054, BOLT_BOX.1);
     AddActorPacket {

@@ -683,6 +683,7 @@ fn the_summon_tick_add_actor_shows_the_mob_before_its_first_move() {
     use valentine::bedrock::codec::BedrockCodec as _;
     let bytes =
         include_bytes!("../../../../../bds-extractor/captures/1.26.51/operator/summons/cow.bin");
+    let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
     let mut input = &bytes[1..];
     let native = jolyne::valentine::AddActorPacket::decode(&mut input, ()).unwrap();
     let mut server = GameServer::with_config(ServerConfig {
