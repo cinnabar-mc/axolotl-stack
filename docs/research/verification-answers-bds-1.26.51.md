@@ -257,3 +257,16 @@ Fixture: `contraptions.json`.
   it too; when air comes there it falls in the 3rd tick, unless its box (0.125 to each side) still touches the block behind: then it hangs. One of the 56 was gone in the tick of the push; why was not looked at.
 - **Not measured: hanging blocks.** Three ways to hang one failed: `/structure load` tells the blocks and they fall; a feature of a pack is refused by `/place`; `gravel_ore_feature` put no gravel into a floating
   slab of deepslate, four places a slab in 24 slabs.
+
+## T2. Stasis chambers
+
+`technical.py run pearl_alone` (`SPAWN=1 --label pearl_spawn`), `pearls`, `pearl_pull`; `backlog_tables.py stasis`. Fixture: `stasis.json`; test: `a_chamber_left_alone_pulls_whom_it_pulls_on_bds`
+(`crates/unastar/src/dimension/travel/tests/across.rs`). A pearl bobs in a column of bubbles, a trapdoor over it shuts, and its thrower is somewhere else.
+
+- **As long as its chunk stays loaded the pearl pulls** from 30, 700, 2,000 and 5,000 blocks alike, for 5 health: onto the trapdoor if it falls on it, into the water under it if it hits it from below.
+- **Left alone it is unloaded with its chunk**: after 200 ticks, the shortest tried, it is out of memory (the console does not list it). It comes back with the next visitor, goes on from where it was, lands, and **pulls nobody**, as after a restart.
+  The thrower at home, in the Nether and back, respawned or joined again: none is pulled.
+- **On the land of a spawn point it goes on alone**: the thrower's own point at the chamber or 7 chunks away, or another player's; 9 chunks away it does not. The Nether and back does no harm. When the player whose
+  point it is leaves the game the land goes, and the pearl with it: back again, they are not pulled.
+- So the session of `dimensions-bds-1.26.51.md`, whose chamber stood at the world's spawn, saw kept land.
+- A pearl thrown straight down still drifts 0.026 a tick and ends at the wall of a narrow shaft after some 20 ticks; the script took that drift away here, which changes nothing else (`pearl_pull`).

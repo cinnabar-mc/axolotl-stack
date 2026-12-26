@@ -326,7 +326,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a note block it heard keeps it from its owner: that is how `ignore_vibration` false is read: `minecraft:allay/behavior.follow_owner`
 - a panic, food, a mate, water, a lead or a mount ends the search as a failure (Minecraft Wiki): `minecraft:sniffer/behavior.random_search_and_dig`
 - a parrot gets off when its owner falls more than 0.5 blocks, is in water, flies, glides, sleeps, spectates, is hurt or dies, but not in its first second (Java Edition's list and time): `minecraft:player/rideable`
-- a pearl that flies out of the loaded chunks is gone, and one whose chunk unloads is saved, waits with it and pulls its thrower once it is loaded again: BDS 1.26.51 keeps one moving with every player 700 blocks away: `minecraft:ender_pearl`
 - a pearl that goes through a portal itself is not measured: it goes, and pulls its thrower if that is there: `minecraft:ender_pearl`
 - a pearl that hits a wall or a ceiling lands its thrower just outside the block (half a body sideways, a body down), and nowhere without room for the player: BDS was only seen landing pearls on open floor: `minecraft:ender_pearl`
 - a pet 12 or more blocks away teleports instead of walking: `minecraft:cat/behavior.follow_owner`, `minecraft:parrot/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`

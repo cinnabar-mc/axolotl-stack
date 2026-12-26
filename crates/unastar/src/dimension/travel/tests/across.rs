@@ -671,6 +671,83 @@ fn a_pearl_keeps_its_chunk() {
     assert!(room.pulled());
 }
 
+/// Whom a chamber pulls that was left alone (`unastar-data/data/measured/stasis.json`):
+/// its thrower only where somebody stayed or somebody's spawn point keeps its land. The
+/// rows known to differ are in `docs/research/differences-found.md`; one that agrees
+/// again has to leave the list.
+#[test]
+fn a_chamber_left_alone_pulls_whom_it_pulls_on_bds() {
+    const TABLE: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/stasis.json"
+    ));
+    const DIFFERS: [&str; 2] = [
+        "alone 1,400 ticks, thrower 5,000 away",
+        "the thrower's own spawn point 9 chunks away",
+    ];
+    // Who has a spawn point so many chunks east of the chamber; whether Alex stays there.
+    let cases: [(&str, Option<(&str, i32)>, bool); 6] = [
+        (
+            "somebody stays, thrower 5,000 away, 1,620 ticks",
+            None,
+            true,
+        ),
+        ("alone 1,400 ticks, thrower 5,000 away", None, false),
+        (
+            "the thrower's own spawn point at the chamber",
+            Some(("Steve", 0)),
+            false,
+        ),
+        (
+            "another player's spawn point at the chamber",
+            Some(("Alex", 0)),
+            false,
+        ),
+        (
+            "the thrower's own spawn point 7 chunks away",
+            Some(("Steve", 7)),
+            false,
+        ),
+        (
+            "the thrower's own spawn point 9 chunks away",
+            Some(("Steve", 9)),
+            false,
+        ),
+    ];
+    let table: serde_json::Value = serde_json::from_str(TABLE).expect("stasis.json");
+    let mut wrong = Vec::new();
+    for (case, point, stays) in cases {
+        let pulled = table[case]["pulled"].as_bool().expect(case);
+        let mut room = Room::with_a_floating_pearl();
+        room.join(2, "Alex", HOME);
+        for name in ["Steve", "Alex"] {
+            room.run(&format!("gamemode creative {name}"));
+            // Nobody's point is the world's spawn, which keeps its land as well.
+            room.run(&format!("spawnpoint {name} -5000 100 -5000"));
+        }
+        if let Some((name, chunks)) = point {
+            let x = POOL.x + 16 * chunks;
+            room.run(&format!("spawnpoint {name} {x} {SURFACE} {}", POOL.z));
+        }
+        room.run("tp Steve 5000 100 5000");
+        if !stays {
+            room.run("tp Alex -5000 100 5000");
+        }
+        room.settle();
+        for _ in 0..1_400 {
+            room.turn();
+        }
+        // The visitor who shuts it.
+        room.run(&format!("tp Alex {} {} {}", HOME.x, HOME.y, HOME.z));
+        room.settle();
+        room.shut();
+        if room.pulled() != pulled {
+            wrong.push(case);
+        }
+    }
+    assert_eq!(wrong, DIFFERS, "the rows that differ from BDS");
+}
+
 /// A stored pearl flies on after a restart, names its thrower and pulls
 /// nobody (Q7b, case (e)).
 #[test]

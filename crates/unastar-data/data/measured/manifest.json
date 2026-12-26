@@ -8331,6 +8331,49 @@
     }
    ]
   },
+  "stasis": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "stasis.json",
+     "rows": 25,
+     "sha256": "129096a8982312c9238c7609bfbe2c36ef9ceddd43732b6c404d43d3627f4261"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d9ed9e221c7a82e76921b7715353753d297c4f7a",
+   "method": "a pearl bobs over bubbles, its thrower goes away, a scout comes and the trapdoor over it shuts: whether the thrower is pulled; `stayed in memory`: whether the pearl was there in the tick the scout came. Away is 5,000 blocks where nothing is said; the rows with a spawn point were alone for 1,400 ticks and more. The rows of `its chunk ticks` were played once, all others in two worlds",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "pearl_alone-20261226T004310Z",
+     "items": 25
+    },
+    {
+     "dir": "pearl_alone-20261226T004528Z",
+     "items": 25
+    },
+    {
+     "dir": "pearl_spawn-20261226T004840Z",
+     "items": 25
+    },
+    {
+     "dir": "pearl_spawn-20261226T005342Z",
+     "items": 25
+    },
+    {
+     "dir": "pearls-20261226T002157Z",
+     "items": 25
+    },
+    {
+     "dir": "pearls-20261226T003129Z",
+     "items": 25
+    },
+    {
+     "dir": "pearl_pull-20261226T004151Z",
+     "items": 25
+    }
+   ]
+  },
   "structure_spawns": {
    "bds_version": "1.26.51",
    "files": [

@@ -264,7 +264,9 @@ trapdoors close (`/fill`), one run each:
 | (g) in the Nether | gone | stays in the Nether |
 | (h) in the Nether and back | gone | on the trapdoor |
 
-**A pearl ticks with nobody near** (`pearl-chunk`): with every player 700 blocks away for two minutes, and for 90 s more with its thrower
+**A pearl on land that is kept loaded ticks with nobody near.** Measured again on 2026-12-25 (`verification-answers-bds-1.26.51.md`, "T2. Stasis chambers"): this chamber stood at the world's
+spawn, whose land stays loaded for players without a spawn point of their own. Elsewhere a chamber left alone is unloaded at once, and its pearl then pulls nobody. What follows holds for kept land alone
+(`pearl-chunk`): with every player 700 blocks away for two minutes, and for 90 s more with its thrower
 offline, the pearl went on bobbing, while a cow 7 blocks from it stood still to the thousandth and walked on when a player came back.
 So the pearl moves, and pulls, where nothing else does. **Commands still take its chunk for unloaded**: all that time `/testforblock` in the
 pearl's own chunk answered `Cannot test for block outside of the world`, as it did 80 blocks away and as it does there without a pearl, while

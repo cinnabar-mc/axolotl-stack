@@ -1,7 +1,7 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
     python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | block-surroundings | picks | breaks | drops-many | holders | creative | living | surroundings | mobs | pushed | handled | growth | bone-meal | poplars | borders | settling | note-blocks
-        | structure-spawns | loaded-chunks | contraptions
+        | structure-spawns | loaded-chunks | contraptions | stasis
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
 where nothing is random, writes a file under `crates/unastar-data/data/measured/` with its manifest entry and prints
@@ -1206,5 +1206,48 @@ def contraptions() -> None:
     print(len(text) // 1024, 'KB')
 
 
+def stasis() -> None:
+    """T2, C17: whom a pearl in a stasis chamber pulls, and what becomes of the pearl when it is left alone."""
+    sources, worlds = [], [{}, {}]
+    for label in ('pearl_alone', 'pearl_spawn'):
+        pair = runs(label)
+        sources += pair
+        for world, path in zip(worlds, pair):
+            for _, what, value in cases(path)['alone']['rows']:
+                name, _, step = what.rpartition(': ')
+                if step == 'after':
+                    world.setdefault(name, {})['pulled'] = value[0] == 'PULLED'
+                elif step == 'seen again':
+                    # In memory all the time it is there at once; else it comes with its chunk.
+                    world.setdefault(name, {})['back after'] = value[0]
+    table = {}
+    for name, first in worlds[0].items():
+        second = worlds[1][name]
+        if first['pulled'] != second['pulled']:
+            raise SystemExit(f'{name}: the worlds disagree')
+        table[name] = {'pulled': first['pulled'], 'stayed in memory': max(first['back after'], second['back after']) == 1}
+    pair = runs('pearls')
+    sources += pair
+    for path in pair:
+        for name, case in cases(path).items():
+            for _, what, value in case['rows']:
+                if what.endswith(': after') and isinstance(value[1], list):
+                    where = value[1]
+                    key = 'nobody near for a minute, thrower ' + what.removesuffix(': after') if '@1' in name else what.removesuffix(': after')
+                    row = table.setdefault(key, {'pulled': False})
+                    if where[0] == 'overworld' and abs(where[3] - 2000) < 50:
+                        row['pulled'] = True
+    pull = runs('pearl_pull', 1)
+    sources += pull
+    for _, what, value in cases(pull[0])['pull']['rows']:
+        if what.endswith(': moves'):
+            table.setdefault(f'its chunk ticks, {what.removesuffix(": moves")}', {'pulled': True})
+    text = '{\n' + ',\n'.join(f' {json.dumps(name)}: {shut(row)}' for name, row in table.items()) + '\n}\n'
+    commit('stasis', 'stasis.json', text, len(table), sources,
+           'a pearl bobs over bubbles, its thrower goes away, a scout comes and the trapdoor over it shuts: whether the thrower is pulled; `stayed in memory`: whether the pearl was there in the tick the scout came. '
+           'Away is 5,000 blocks where nothing is said; the rows with a spawn point were alone for 1,400 ticks and more. The rows of `its chunk ticks` were played once, all others in two worlds')
+    print(len(table), 'rows', json.dumps(table, indent=1))
+
+
 if __name__ == '__main__':
-    {'structure-spawns': structure_spawns, 'loaded-chunks': loaded_chunks, 'contraptions': contraptions, 'note-blocks': note_blocks, 'settling': settling, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
+    {'stasis': stasis, 'structure-spawns': structure_spawns, 'loaded-chunks': loaded_chunks, 'contraptions': contraptions, 'note-blocks': note_blocks, 'settling': settling, 'borders': borders, 'growth': growth, 'bone-meal': bone_meal, 'poplars': poplars, 'stack-sizes': stack_sizes, 'creative': creative, 'clicks': clicks, 'block-surroundings': block_surroundings, 'picks': picks, 'breaks': breaks, 'drops-many': drops_many, 'holders': holders, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled}[sys.argv[1]]()
