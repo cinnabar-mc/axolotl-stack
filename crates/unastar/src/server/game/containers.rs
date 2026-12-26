@@ -57,7 +57,7 @@ use tracing::warn;
 use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
 use crate::entity::components::{
     BlockScreen, ContainerWindows, EnderChestInventory, Experience, Inventory, ItemEntityStack,
-    PlayerSession, RuntimeEntityId, ScreenKind,
+    PlayerSession, Position, RuntimeEntityId, ScreenKind,
 };
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
@@ -2016,18 +2016,40 @@ fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
     false
 }
 
+/// Half the width of a dropped item.
+const ITEM_REACH: f64 = 0.125;
+
+/// The dropped items the hopper at `pos` takes: those whose box reaches over it. BDS 1.26.51
+/// looks for them from the hopper's own chunk on, so one whose middle lies in the chunk
+/// before, by x or by z, stays where it is (`technical/hopper_columns.json`).
+fn items_over(world: &mut World, pos: IVec3) -> Vec<Entity> {
+    let reach = DVec3::new(ITEM_REACH, 0.0, ITEM_REACH);
+    // From the hopper's upper half on, where items rest on it.
+    let (min, max) = (
+        pos.as_dvec3() + DVec3::Y * 0.5 - reach,
+        pos.as_dvec3() + DVec3::new(1.0, 2.0, 1.0) + reach,
+    );
+    let mut items = actors::items_in(world, Aabb { min, max });
+    items.retain(|item| {
+        world.get::<Position>(*item).is_some_and(|position| {
+            let at = position.0;
+            let block = at.floor().as_ivec3();
+            // A box that only touches is not over it.
+            at.x > min.x && at.z > min.z && block.x >> 4 >= pos.x >> 4 && block.z >> 4 >= pos.z >> 4
+        })
+    });
+    items
+}
+
 fn hopper_pull(world: &mut World, pos: IVec3) -> bool {
     let above = pos + IVec3::Y;
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
     };
-    // The block space above the hopper, where items rest on it.
-    let area = Aabb {
-        min: pos.as_dvec3() + DVec3::new(0.0, 0.5, 0.0),
-        max: pos.as_dvec3() + DVec3::new(1.0, 2.0, 1.0),
-    };
-    let pulled = pull_from_container(world, above, &mut hopper, None)
-        .unwrap_or_else(|| pull_items(world, area, &mut hopper));
+    let pulled = pull_from_container(world, above, &mut hopper, None).unwrap_or_else(|| {
+        let items = items_over(world, pos);
+        pull_items(world, items, &mut hopper)
+    });
     if pulled && let Some(mut live) = container_mut(world, pos) {
         live.items = hopper;
     }
@@ -2069,11 +2091,11 @@ fn pull_from_container(
     Some(false)
 }
 
-/// Collect the dropped items in `area` into `hopper`. Returns whether it got
+/// Collect the dropped `items` into `hopper`. Returns whether it got
 /// any.
-fn pull_items(world: &mut World, area: Aabb, hopper: &mut Inventory) -> bool {
+fn pull_items(world: &mut World, items: Vec<Entity>, hopper: &mut Inventory) -> bool {
     let mut changed = false;
-    for entity in actors::items_in(world, area) {
+    for entity in items {
         let Some(stack) = actors::lying(world, entity) else {
             continue;
         };
