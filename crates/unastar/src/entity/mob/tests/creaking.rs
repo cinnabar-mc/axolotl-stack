@@ -13,7 +13,9 @@ use jolyne::valentine::McpePacketData;
 use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE, arena_of, block};
-use crate::entity::components::{ArmourInventory, GameMode, Health, Player, Position, Rotation};
+use crate::entity::components::{
+    ArmourInventory, GameMode, Health, Player, Position, Rotation, Velocity,
+};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::components::{Home, HomeRange};
 use crate::entity::mob::state::{AttackTarget, Dead};
