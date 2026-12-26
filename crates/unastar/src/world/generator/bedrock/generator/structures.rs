@@ -72,16 +72,47 @@ const OUTPOST_BIOMES: [&str; 6] = [
     "minecraft:cherry_grove",
 ];
 
+/// The other biomes with structures: those `/locate` found them in.
+const BIOMES: [(&str, &[&str]); 4] = [
+    ("minecraft:desert_pyramid", &["minecraft:desert"]),
+    (
+        "minecraft:jungle_pyramid",
+        &["minecraft:jungle", "minecraft:bamboo_jungle"],
+    ),
+    ("minecraft:swamp_hut", &["minecraft:swampland"]),
+    (
+        "minecraft:buried_treasure",
+        &["minecraft:beach", "minecraft:cold_beach"],
+    ),
+];
+
+/// The ids of the biomes with the structure `name`.
+fn biomes_with(name: &str) -> &'static [u16] {
+    static KNOWN: LazyLock<Vec<(&str, Vec<u16>)>> = LazyLock::new(|| {
+        let ids = |names: &[&str]| -> Vec<u16> {
+            unastar_data::biomes::iter()
+                .filter(|biome| names.contains(&biome.identifier.as_str()))
+                .filter_map(|biome| u16::try_from(biome.id).ok())
+                .collect()
+        };
+        let mut known: Vec<_> = (BIOMES.iter())
+            .map(|(name, biomes)| (*name, ids(biomes)))
+            .collect();
+        let mut outposts = VILLAGE_BIOMES.clone();
+        outposts.extend(ids(&OUTPOST_BIOMES));
+        known.push(("minecraft:pillager_outpost", outposts));
+        known.push(("minecraft:village", VILLAGE_BIOMES.clone()));
+        known
+    });
+    (KNOWN.iter().find(|(known, _)| *known == name)).map_or(&[], |(_, biomes)| biomes)
+}
+
 /// Whether the biome in the middle of a chunk has the structure `name`.
 fn suits(core: &JavaGenerator, name: &str, at: ChunkPos) -> bool {
     // High up there are no caves, whose biomes are not the surface's.
     let top = MIN_Y + WORLD_HEIGHT;
     let id = find_bedrock(&core.sample_climate(at.x * 16 + 8, top, at.z * 16 + 8));
-    VILLAGE_BIOMES.contains(&id)
-        || name == "minecraft:pillager_outpost"
-            && unastar_data::biomes::iter().any(|biome| {
-                biome.id == u32::from(id) && OUTPOST_BIOMES.contains(&biome.identifier.as_str())
-            })
+    biomes_with(name).contains(&id)
 }
 
 /// How many rings of chunks are searched for a structure without a grid.
@@ -165,11 +196,14 @@ impl BedrockGenerator {
         }
         let Conditions { accept, go_on } = conditions;
         let (seed, near) = (self.core.seed, &self.strongholds);
-        let grid = (unastar_data::structure_names::java(name).iter())
-            .find_map(|name| placement::overworld_grid(name));
-        if let Some((grid, name)) = grid {
+        let names = unastar_data::structure_names::java(name);
+        if let Some(grid) = names
+            .iter()
+            .find_map(|name| placement::overworld_grid(name))
+        {
             let from = ChunkPos::new(from.0 >> 4, from.1 >> 4);
-            let mut starts = |at: ChunkPos| suits(&self.core, name, at) && accept(at);
+            let mut starts =
+                |at: ChunkPos| names.iter().any(|name| suits(&self.core, name, at)) && accept(at);
             let at = locate::first(grid, seed, from, false, &mut starts, go_on)?;
             return Some((at.x * 16 + 8, at.z * 16 + 8));
         }
@@ -245,7 +279,74 @@ mod tests {
                 assert_eq!(found, Some((at(2), at(3))), "seed {seed}: {row}");
             }
         }
-        assert!(!BedrockGenerator::of_version(12345, 2).makes("mineshaft"));
+    }
+
+    /// Every question for a temple, a hut or a treasure at three seeds.
+    #[test]
+    fn temples_and_treasures_are_located_as_by_bds() {
+        use crate::world::generator::Finder;
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bds_1_26_51_overworld_structures.json"
+        )))
+        .unwrap();
+        let mut wrong = std::collections::BTreeMap::new();
+        for seed in [12345, 987_654_321, -7] {
+            let generator = BedrockGenerator::new(seed);
+            for (kind, rows) in fixture[seed.to_string()].as_object().unwrap() {
+                let name = kind.split(' ').next().unwrap();
+                if name != "temple" && name != "buried_treasure" {
+                    continue;
+                }
+                for row in rows.as_array().unwrap() {
+                    let at = |i: usize| row[i].as_i64().unwrap() as i32;
+                    let conditions = Conditions {
+                        accept: &mut |_| true,
+                        go_on: &|| true,
+                    };
+                    let found = generator.nearest_structure(name, (at(0), at(1)), conditions);
+                    let count = wrong.entry(name).or_insert((0, Vec::new()));
+                    count.0 += 1;
+                    if found != Some((at(2), at(3))) {
+                        count.1.push((seed, row.clone(), found));
+                    }
+                }
+            }
+        }
+        for (name, (asked, wrong)) in wrong {
+            println!("{name}: {} of {asked} otherwise: {wrong:?}", wrong.len());
+            assert!(wrong.is_empty(), "{name}: {wrong:?}");
+        }
+    }
+
+    /// Worlds that began before version 3 have none of them, neither in their chunks nor
+    /// for `/locate` (decision 0163).
+    #[test]
+    fn older_worlds_have_no_structures_built_in_code() {
+        use crate::world::generator::{Finder, Generator};
+        let fixture: serde_json::Value = serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bds_1_26_51_overworld_structures.json"
+        )))
+        .unwrap();
+        for version in 1..=3 {
+            let generator = BedrockGenerator::of_version(12345, version);
+            for name in ["mineshaft", "stronghold", "pillager_outpost"] {
+                assert_eq!(generator.makes(name), version == 3, "{name} in {version}");
+                let row = &fixture["12345"][name][0];
+                let at = |i: usize| row[i].as_i64().unwrap() as i32;
+                let conditions = Conditions {
+                    accept: &mut |_| true,
+                    go_on: &|| true,
+                };
+                let found = generator.nearest_structure(name, (at(0), at(1)), conditions);
+                assert_eq!(found.is_some(), version == 3, "{name} in {version}");
+                let chunk = ChunkPos::new(at(2) >> 4, at(3) >> 4);
+                let there = generator.structures_in(chunk);
+                let there = (there.iter()).any(|one| one.name.ends_with(name));
+                assert_eq!(there, version == 3, "{name} in {version}");
+            }
+        }
     }
 
     /// The strongholds below villages at three seeds: the one of -7 that is missing has

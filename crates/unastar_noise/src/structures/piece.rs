@@ -355,11 +355,11 @@ impl PieceBase {
 
     /// `createDispenser`.
     #[allow(clippy::too_many_arguments)]
-    pub fn create_dispenser<W: FeatureWorld + ?Sized>(
+    pub fn create_dispenser<W: FeatureWorld + ?Sized, R: PieceRandom + ?Sized>(
         &self,
         world: &mut W,
         bx: &BoundingBox,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         x: i32,
         y: i32,
         z: i32,
@@ -379,7 +379,7 @@ impl PieceBase {
             bx,
         );
         if world.get_state(pos).is(b::DISPENSER) {
-            world.set_block_entity(pos, BlockEntityData::loot(loot_table, rng.next_long()));
+            world.set_block_entity(pos, BlockEntityData::loot(loot_table, rng.loot_seed()));
         }
         true
     }

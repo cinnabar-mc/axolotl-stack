@@ -38,7 +38,7 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use crate::features::eval::BlockEntityData;
 use crate::features::eval::Inhabitant;
 use crate::features::java_blocks::{blocks as b, states};
-use crate::features::random::{FeatureRandom, LegacyRandom};
+use crate::features::random::{FeatureRandom, LegacyRandom, PieceRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaState};
 use crate::structures::context::StructureContext;
 use crate::structures::piece::{PieceBase, StructurePiece, create_chest_at};
@@ -96,9 +96,33 @@ fn single_piece_point<'a>(
     on_top_of_chunk_center(g, Heightmap::WorldSurfaceWg, make)
 }
 
+/// A temple or hut placed by BDS: `make` with the corner of the chunk, on the ground of
+/// the `width` x `depth` blocks from there. BDS asks for no dry land.
+fn placed_point<'a>(
+    g: &GenContext<'a>,
+    (width, depth): (i32, i32),
+    make: fn(i32, i32, i32) -> Box<dyn StructurePiece>,
+) -> GenerationStub<'a> {
+    let (x, z) = (g.min_block_x(), g.min_block_z());
+    GenerationStub {
+        position: BlockPos::new(x, 0, z),
+        build: Box::new(move |g| {
+            let columns = (z..z + depth).flat_map(|z| (x..x + width).map(move |x| (x, z)));
+            let heights =
+                columns.map(|(x, z)| g.ctx.first_free_height(x, z, Heightmap::WorldSurfaceWg));
+            vec![make(x, heights.sum::<i32>() / (width * depth), z)]
+        }),
+    }
+}
+
 /// `DesertPyramidStructure.findGenerationPoint` (a 21 x 21 single piece).
 pub fn find_desert_pyramid_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub<'a>> {
     debug_assert!(matches!(g.def.kind, StructureKind::DesertPyramid));
+    if g.placed.is_some() {
+        return Some(placed_point(g, (16, 16), |x, y, z| {
+            Box::new(DesertPyramidPiece::as_bds(x, y, z))
+        }));
+    }
     single_piece_point(g, 21, 21, |rng, x, z| {
         Box::new(DesertPyramidPiece::new(rng, x, z))
     })
@@ -107,6 +131,11 @@ pub fn find_desert_pyramid_point<'a>(g: &mut GenContext<'a>) -> Option<Generatio
 /// `JungleTempleStructure.findGenerationPoint` (a 12 x 15 single piece).
 pub fn find_jungle_temple_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub<'a>> {
     debug_assert!(matches!(g.def.kind, StructureKind::JungleTemple));
+    if g.placed.is_some() {
+        return Some(placed_point(g, (12, 15), |x, y, z| {
+            Box::new(JungleTemplePiece::as_bds(x, y, z))
+        }));
+    }
     single_piece_point(g, 12, 15, |rng, x, z| {
         Box::new(JungleTemplePiece::new(rng, x, z))
     })
@@ -115,6 +144,11 @@ pub fn find_jungle_temple_point<'a>(g: &mut GenContext<'a>) -> Option<Generation
 /// `SwampHutStructure.findGenerationPoint`.
 pub fn find_swamp_hut_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub<'a>> {
     debug_assert!(matches!(g.def.kind, StructureKind::SwampHut));
+    if g.placed.is_some() {
+        return Some(placed_point(g, (7, 9), |x, y, z| {
+            Box::new(SwampHutPiece::as_bds(x, y, z))
+        }));
+    }
     on_top_of_chunk_center(g, Heightmap::WorldSurfaceWg, |rng, x, z| {
         Box::new(SwampHutPiece::new(rng, x, z))
     })
@@ -124,6 +158,14 @@ pub fn find_swamp_hut_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub
 /// `(9, 90, 9)`.
 pub fn find_buried_treasure_point<'a>(g: &mut GenContext<'a>) -> Option<GenerationStub<'a>> {
     debug_assert!(matches!(g.def.kind, StructureKind::BuriedTreasure));
+    if g.placed.is_some() {
+        // BDS buries it in the middle of the chunk.
+        let at = BlockPos::new(g.min_block_x() + 8, 90, g.min_block_z() + 8);
+        return Some(GenerationStub {
+            position: at,
+            build: Box::new(move |_| vec![Box::new(BuriedTreasurePiece::new(at))]),
+        });
+    }
     on_top_of_chunk_center(g, Heightmap::OceanFloorWg, |_, x, z| {
         Box::new(BuriedTreasurePiece::new(BlockPos::new(x + 9, 90, z + 9)))
     })
@@ -172,6 +214,9 @@ pub struct ScatteredFeature {
     /// levels the piece once, in the first chunk decorated, and every later
     /// chunk reuses that height.
     live: std::sync::Mutex<Live>,
+    /// As BDS builds it: the height is known when it is laid out, so no chunk has to
+    /// remember anything for the others.
+    known_ground: bool,
 }
 
 impl ScatteredFeature {
@@ -204,6 +249,29 @@ impl ScatteredFeature {
                 dy: 0,
                 flags: 0,
             }),
+            known_ground: false,
+        }
+    }
+
+    /// One of BDS, at the height `ground`. It looks the same way everywhere: so do all
+    /// 7 temples and huts saved in 1.26.51 captures.
+    fn as_bds(x: i32, ground: i32, z: i32, [width, height, depth]: [i32; 3]) -> Self {
+        let (far_x, far_z) = (x + width - 1, z + depth - 1);
+        let bbox = BoundingBox::new(x, ground, z, far_x, ground + height - 1, far_z);
+        let mut base = PieceBase::new(0, bbox);
+        base.set_orientation(Some(Direction::South));
+        let live = Live {
+            height_position: ground.max(0),
+            dy: 0,
+            flags: 0,
+        };
+        Self {
+            base,
+            width,
+            height,
+            depth,
+            live: std::sync::Mutex::new(live),
+            known_ground: true,
         }
     }
 
@@ -214,6 +282,9 @@ impl ScatteredFeature {
 
     /// Persist the placement state for later chunks.
     fn store(&self, live: Live) {
+        if self.known_ground {
+            return;
+        }
         *self.live.lock().expect("scattered piece state") = live;
     }
 
@@ -363,10 +434,10 @@ impl Painter<'_> {
     }
 
     /// `generateBox(..., false, random, MossStoneSelector)`.
-    fn moss(
+    fn moss<R: PieceRandom + ?Sized>(
         &self,
         w: &mut dyn FeatureWorld,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         x0: i32,
         y0: i32,
         z0: i32,
@@ -391,7 +462,13 @@ impl Painter<'_> {
 }
 
 /// `JungleTemplePiece.MossStoneSelector`.
-fn moss_stone(rng: &mut FeatureRandom, _x: i32, _y: i32, _z: i32, _edge: bool) -> JavaState {
+fn moss_stone<R: PieceRandom + ?Sized>(
+    rng: &mut R,
+    _x: i32,
+    _y: i32,
+    _z: i32,
+    _edge: bool,
+) -> JavaState {
     if rng.next_float() < 0.4 {
         states::COBBLESTONE
     } else {
@@ -437,19 +514,22 @@ impl DesertPyramidPiece {
             sf: ScatteredFeature::new(rng, x, 64, z, 21, 15, 21),
         }
     }
+
+    /// One of BDS, on the height `ground`.
+    fn as_bds(x: i32, ground: i32, z: i32) -> Self {
+        Self {
+            sf: ScatteredFeature::as_bds(x, ground, z, [21, 15, 21]),
+        }
+    }
 }
 
-impl StructurePiece for DesertPyramidPiece {
-    scattered_piece_impl!(DesertPyramidPiece);
-
-    fn post_process(
+impl DesertPyramidPiece {
+    /// The blocks in `chunk_box`, drawn from `rng`.
+    fn place<R: PieceRandom + ?Sized>(
         &self,
         world: &mut dyn FeatureWorld,
-        _ctx: &dyn StructureContext,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         chunk_box: &BoundingBox,
-        _chunk: (i32, i32),
-        _pivot: BlockPos,
     ) {
         // Java evaluates `-random.nextInt(3)` in every chunk, but only the
         // first decorated chunk levels the shared piece with it.
@@ -688,6 +768,32 @@ impl StructurePiece for DesertPyramidPiece {
     }
 }
 
+impl StructurePiece for DesertPyramidPiece {
+    scattered_piece_impl!(DesertPyramidPiece);
+
+    fn post_process(
+        &self,
+        world: &mut dyn FeatureWorld,
+        _ctx: &dyn StructureContext,
+        rng: &mut FeatureRandom,
+        chunk_box: &BoundingBox,
+        _chunk: (i32, i32),
+        _pivot: BlockPos,
+    ) {
+        self.place(world, rng, chunk_box);
+    }
+
+    fn place_drawn(
+        &self,
+        world: &mut dyn FeatureWorld,
+        rng: &mut dyn PieceRandom,
+        chunk_box: &BoundingBox,
+    ) -> bool {
+        self.place(world, rng, chunk_box);
+        true
+    }
+}
+
 /// `addCellar`: `addCellarStairs` then `addCellarRoom`. The random draws come
 /// from the region random (`level.getRandom()`), not the structure random.
 fn add_cellar(pt: &Painter<'_>, w: &mut dyn FeatureWorld) {
@@ -892,19 +998,22 @@ impl JungleTemplePiece {
             sf: ScatteredFeature::new(rng, x, 64, z, 12, 10, 15),
         }
     }
+
+    /// One of BDS, on the height `ground`.
+    fn as_bds(x: i32, ground: i32, z: i32) -> Self {
+        Self {
+            sf: ScatteredFeature::as_bds(x, ground, z, [12, 10, 15]),
+        }
+    }
 }
 
-impl StructurePiece for JungleTemplePiece {
-    scattered_piece_impl!(JungleTemplePiece);
-
-    fn post_process(
+impl JungleTemplePiece {
+    /// The blocks in `chunk_box`, drawn from `rng`.
+    fn place<R: PieceRandom + ?Sized>(
         &self,
         world: &mut dyn FeatureWorld,
-        _ctx: &dyn StructureContext,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         chunk_box: &BoundingBox,
-        _chunk: (i32, i32),
-        _pivot: BlockPos,
     ) {
         let mut live = self.sf.lock();
         if !self
@@ -1142,6 +1251,32 @@ impl StructurePiece for JungleTemplePiece {
     }
 }
 
+impl StructurePiece for JungleTemplePiece {
+    scattered_piece_impl!(JungleTemplePiece);
+
+    fn post_process(
+        &self,
+        world: &mut dyn FeatureWorld,
+        _ctx: &dyn StructureContext,
+        rng: &mut FeatureRandom,
+        chunk_box: &BoundingBox,
+        _chunk: (i32, i32),
+        _pivot: BlockPos,
+    ) {
+        self.place(world, rng, chunk_box);
+    }
+
+    fn place_drawn(
+        &self,
+        world: &mut dyn FeatureWorld,
+        rng: &mut dyn PieceRandom,
+        chunk_box: &BoundingBox,
+    ) -> bool {
+        self.place(world, rng, chunk_box);
+        true
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Swamp hut
 // ---------------------------------------------------------------------------
@@ -1164,6 +1299,13 @@ impl SwampHutPiece {
         }
     }
 
+    /// One of BDS, on the height `ground`.
+    fn as_bds(x: i32, ground: i32, z: i32) -> Self {
+        Self {
+            sf: ScatteredFeature::as_bds(x, ground, z, [7, 7, 9]),
+        }
+    }
+
     /// World position where Java spawns the witch and the cat (local
     /// `(2, 2, 5)` of the levelled piece).
     pub fn spawn_pos(&self) -> BlockPos {
@@ -1172,17 +1314,13 @@ impl SwampHutPiece {
     }
 }
 
-impl StructurePiece for SwampHutPiece {
-    scattered_piece_impl!(SwampHutPiece);
-
-    fn post_process(
+impl SwampHutPiece {
+    /// The blocks in `chunk_box`, drawn from `_rng`.
+    fn place<R: PieceRandom + ?Sized>(
         &self,
         world: &mut dyn FeatureWorld,
-        _ctx: &dyn StructureContext,
-        _rng: &mut FeatureRandom,
+        _rng: &mut R,
         chunk_box: &BoundingBox,
-        _chunk: (i32, i32),
-        _pivot: BlockPos,
     ) {
         let mut live = self.sf.lock();
         if !self
@@ -1203,17 +1341,22 @@ impl StructurePiece for SwampHutPiece {
         let fence = states::OAK_FENCE;
         let air = states::AIR;
 
+        // BDS's walls are a block higher.
+        let roof = if self.sf.known_ground { 5 } else { 4 };
+        let top = roof - 1;
         pt.solid(w, 1, 1, 1, 5, 1, 7, planks);
-        pt.solid(w, 1, 4, 2, 5, 4, 7, planks);
+        pt.solid(w, 1, roof, 2, 5, roof, 7, planks);
         pt.solid(w, 2, 1, 0, 4, 1, 0, planks);
         pt.solid(w, 2, 2, 2, 3, 3, 2, planks);
-        pt.solid(w, 1, 2, 3, 1, 3, 6, planks);
-        pt.solid(w, 5, 2, 3, 5, 3, 6, planks);
-        pt.solid(w, 2, 2, 7, 4, 3, 7, planks);
-        pt.solid(w, 1, 0, 2, 1, 3, 2, log);
-        pt.solid(w, 5, 0, 2, 5, 3, 2, log);
-        pt.solid(w, 1, 0, 7, 1, 3, 7, log);
-        pt.solid(w, 5, 0, 7, 5, 3, 7, log);
+        // Above the door. In Java's hut that is the roof already.
+        pt.solid(w, 2, 4, 2, 4, 4, 2, planks);
+        pt.solid(w, 1, 2, 3, 1, top, 6, planks);
+        pt.solid(w, 5, 2, 3, 5, top, 6, planks);
+        pt.solid(w, 2, 2, 7, 4, top, 7, planks);
+        pt.solid(w, 1, 0, 2, 1, top, 2, log);
+        pt.solid(w, 5, 0, 2, 5, top, 2, log);
+        pt.solid(w, 1, 0, 7, 1, top, 7, log);
+        pt.solid(w, 5, 0, 7, 5, top, 7, log);
         pt.set(w, fence, 2, 3, 2);
         pt.set(w, fence, 3, 3, 7);
         pt.set(w, air, 1, 3, 4);
@@ -1228,14 +1371,14 @@ impl StructurePiece for SwampHutPiece {
         let east = stairs(states::SPRUCE_STAIRS, Direction::East);
         let west = stairs(states::SPRUCE_STAIRS, Direction::West);
         let south = stairs(states::SPRUCE_STAIRS, Direction::South);
-        pt.solid(w, 0, 4, 1, 6, 4, 1, north);
-        pt.solid(w, 0, 4, 2, 0, 4, 7, east);
-        pt.solid(w, 6, 4, 2, 6, 4, 7, west);
-        pt.solid(w, 0, 4, 8, 6, 4, 8, south);
-        pt.set(w, north.with("shape", "outer_right"), 0, 4, 1);
-        pt.set(w, north.with("shape", "outer_left"), 6, 4, 1);
-        pt.set(w, south.with("shape", "outer_left"), 0, 4, 8);
-        pt.set(w, south.with("shape", "outer_right"), 6, 4, 8);
+        pt.solid(w, 0, roof, 1, 6, roof, 1, north);
+        pt.solid(w, 0, roof, 2, 0, roof, 7, east);
+        pt.solid(w, 6, roof, 2, 6, roof, 7, west);
+        pt.solid(w, 0, roof, 8, 6, roof, 8, south);
+        pt.set(w, north.with("shape", "outer_right"), 0, roof, 1);
+        pt.set(w, north.with("shape", "outer_left"), 6, roof, 1);
+        pt.set(w, south.with("shape", "outer_left"), 0, roof, 8);
+        pt.set(w, south.with("shape", "outer_right"), 6, roof, 8);
         for z in [2, 7] {
             for x in [1, 5] {
                 p.fill_column_down(w, log, x, -1, z, chunk_box);
@@ -1256,6 +1399,32 @@ impl StructurePiece for SwampHutPiece {
                 });
             }
         }
+    }
+}
+
+impl StructurePiece for SwampHutPiece {
+    scattered_piece_impl!(SwampHutPiece);
+
+    fn post_process(
+        &self,
+        world: &mut dyn FeatureWorld,
+        _ctx: &dyn StructureContext,
+        rng: &mut FeatureRandom,
+        chunk_box: &BoundingBox,
+        _chunk: (i32, i32),
+        _pivot: BlockPos,
+    ) {
+        self.place(world, rng, chunk_box);
+    }
+
+    fn place_drawn(
+        &self,
+        world: &mut dyn FeatureWorld,
+        rng: &mut dyn PieceRandom,
+        chunk_box: &BoundingBox,
+    ) -> bool {
+        self.place(world, rng, chunk_box);
+        true
     }
 }
 
@@ -1284,22 +1453,13 @@ fn is_still_liquid(s: JavaState) -> bool {
     s == states::WATER || s == states::LAVA
 }
 
-impl StructurePiece for BuriedTreasurePiece {
-    fn base(&self) -> &PieceBase {
-        &self.base
-    }
-    fn base_mut(&mut self) -> &mut PieceBase {
-        &mut self.base
-    }
-
-    fn post_process(
+impl BuriedTreasurePiece {
+    /// The chest and its cover, its loot drawn from `rng`.
+    fn place<R: PieceRandom + ?Sized>(
         &self,
         world: &mut dyn FeatureWorld,
-        _ctx: &dyn StructureContext,
-        rng: &mut FeatureRandom,
+        rng: &mut R,
         chunk_box: &BoundingBox,
-        _chunk: (i32, i32),
-        _pivot: BlockPos,
     ) {
         let (x, z) = (self.base.bbox.min_x, self.base.bbox.min_z);
         let mut pos = BlockPos::new(x, world.get_height(Heightmap::OceanFloorWg, x, z), z);
@@ -1334,6 +1494,39 @@ impl StructurePiece for BuriedTreasurePiece {
             }
             pos = pos.below();
         }
+    }
+}
+
+impl StructurePiece for BuriedTreasurePiece {
+    fn base(&self) -> &PieceBase {
+        &self.base
+    }
+    fn base_mut(&mut self) -> &mut PieceBase {
+        &mut self.base
+    }
+
+    fn post_process(
+        &self,
+        world: &mut dyn FeatureWorld,
+        _ctx: &dyn StructureContext,
+        rng: &mut FeatureRandom,
+        chunk_box: &BoundingBox,
+        _chunk: (i32, i32),
+        _pivot: BlockPos,
+    ) {
+        self.place(world, rng, chunk_box);
+    }
+
+    fn place_drawn(
+        &self,
+        world: &mut dyn FeatureWorld,
+        rng: &mut dyn PieceRandom,
+        chunk_box: &BoundingBox,
+    ) -> bool {
+        // One draw is not the loot's: 3 of 3 saved chests have the second.
+        rng.loot_seed();
+        self.place(world, rng, chunk_box);
+        true
     }
 }
 

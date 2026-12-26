@@ -206,9 +206,53 @@ static OUTPOSTS: Grid = Grid {
     triangular: true,
 };
 
-/// The grid of a structure of the Overworld BDS builds in code, and what starts there.
-pub(super) fn overworld_grid(name: &str) -> Option<(&'static Grid, &'static str)> {
-    (name == "minecraft:pillager_outpost").then_some((&OUTPOSTS, "minecraft:pillager_outpost"))
+/// Temples, igloos and huts have one grid. The biome says which of them it is.
+static TEMPLES: Grid = Grid {
+    set: "minecraft:desert_pyramids",
+    spacing: 32,
+    range: 24,
+    salt: 14_357_617,
+    triangular: false,
+};
+
+static TREASURES: Grid = Grid {
+    set: "minecraft:buried_treasures",
+    spacing: 4,
+    range: 2,
+    salt: 16_842_397,
+    triangular: true,
+};
+
+/// The structures of the Overworld BDS builds in code that have a grid: Java's set, its
+/// name for them, and the grid. Which of its places have one, their biome says.
+const ON_GRIDS: [(&str, &str, &Grid); 5] = [
+    (
+        "minecraft:pillager_outposts",
+        "minecraft:pillager_outpost",
+        &OUTPOSTS,
+    ),
+    (
+        "minecraft:desert_pyramids",
+        "minecraft:desert_pyramid",
+        &TEMPLES,
+    ),
+    (
+        "minecraft:jungle_temples",
+        "minecraft:jungle_pyramid",
+        &TEMPLES,
+    ),
+    ("minecraft:swamp_huts", "minecraft:swamp_hut", &TEMPLES),
+    (
+        "minecraft:buried_treasures",
+        "minecraft:buried_treasure",
+        &TREASURES,
+    ),
+];
+
+/// The grid of a structure of the Overworld BDS builds in code.
+pub(super) fn overworld_grid(name: &str) -> Option<&'static Grid> {
+    let known = ON_GRIDS.iter().find(|(_, structure, _)| *structure == name);
+    known.map(|(.., grid)| *grid)
 }
 
 /// Chunks per cell of the strongholds' own grid.
@@ -335,15 +379,14 @@ pub(super) fn overworld(
             rng.0.skip(1);
             ("minecraft:stronghold", rng.0)
         }
-        "minecraft:pillager_outposts" => {
-            let rng = OUTPOSTS.starts(seed, x, z)?;
-            let name = "minecraft:pillager_outpost";
+        _ => {
+            let (_, name, grid) = ON_GRIDS.iter().find(|(of, ..)| *of == set)?;
+            let rng = grid.starts(seed, x, z)?;
             if !suits(name, ChunkPos::new(x, z)) {
                 return None;
             }
-            (name, rng)
+            (*name, rng)
         }
-        _ => return None,
     };
     Some(Placed {
         structure,
