@@ -4,10 +4,12 @@
 //! feedback (keys, parameters and side packets from the BDS 1.26.51 command
 //! capture) a real client would see.
 //!
-//! Binds a UDP socket on `127.0.0.1` only; ignored by default. Run with:
+//! Binds a free UDP port on `127.0.0.1` only; ignored by default, as it makes its
+//! own folder the working directory of the process and must not run beside another
+//! test in it. CI runs it on Linux, after `mob_e2e`. Run with:
 //!
 //! ```text
-//! cargo test -p unastar --test commands_e2e -- --ignored --nocapture
+//! cargo test -p unastar --test commands_e2e -- --ignored --test-threads=1 --nocapture
 //! ```
 
 use std::net::SocketAddr;
@@ -35,7 +37,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 const AVAILABLE_COMMANDS_ID: u8 = 76;
 
 #[test]
-#[ignore = "loopback socket run: use the native lock"]
+#[ignore = "plays against the clock: one at a time, with --ignored --test-threads=1"]
 fn operator_commands_answer_like_bds_over_loopback() {
     let dir = tempfile::tempdir().expect("temporary server directory");
     std::env::set_current_dir(dir.path()).expect("enter the temporary directory");

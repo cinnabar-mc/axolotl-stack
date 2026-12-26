@@ -21,12 +21,18 @@
 //!   and `MoveActorAbsolute` that the cows follow side by side instead of in
 //!   single file, without stacking on each other.
 //!
-//! The tests bind a UDP socket on `127.0.0.1` (never a public interface), so
-//! they are ignored by default. Run them with:
+//! The tests bind a free UDP port on `127.0.0.1` (never a public interface) and
+//! play about a minute in real time, so they are ignored by default. CI runs them
+//! on Linux, in a step of their own after the other programs. Run them with:
 //!
 //! ```text
-//! cargo test -p unastar --test mob_e2e -- --ignored --nocapture
+//! cargo test -p unastar --test mob_e2e -- --ignored --test-threads=1 --nocapture
 //! ```
+//!
+//! They must not run beside each other in one program: each makes its own folder
+//! the working directory, which a process has once. Beside other programs they
+//! share no port and no file, only the processor: they time what they see, so a
+//! busy machine can fail them.
 //!
 //! `RUST_LOG=unastar=debug` adds server logs. The observed packet sequence
 //! (elapsed time, packet name, key fields) is printed as it arrives.
@@ -197,7 +203,7 @@ const TEMPT_RADIUS: f32 = 16.0;
 static LOOPBACK: Mutex<()> = Mutex::new(());
 
 #[test]
-#[ignore = "loopback socket run: use the native lock"]
+#[ignore = "plays against the clock: one at a time, with --ignored --test-threads=1"]
 fn summoned_cow_is_hurt_killed_and_drops_loot() {
     run_loopback(Scenario::Cow, |config| {
         // A wide void platform: chunks generate inline and a panicking cow
@@ -207,7 +213,7 @@ fn summoned_cow_is_hurt_killed_and_drops_loot() {
 }
 
 #[test]
-#[ignore = "loopback socket run: use the native lock"]
+#[ignore = "plays against the clock: one at a time, with --ignored --test-threads=1"]
 fn chicken_summon_flap_egg_and_kill_over_loopback() {
     run_loopback(Scenario::Chicken, |config| {
         // The cow's platform; creative mode lets the bot take an egg from the
@@ -218,7 +224,7 @@ fn chicken_summon_flap_egg_and_kill_over_loopback() {
 }
 
 #[test]
-#[ignore = "loopback socket run: use the native lock"]
+#[ignore = "plays against the clock: one at a time, with --ignored --test-threads=1"]
 fn natural_spawning_populates_new_chunks_over_loopback() {
     run_loopback(Scenario::NaturalSpawning, |config| {
         // Grass at y = -61 and plains everywhere: cows, sheep, pigs and chickens
@@ -231,7 +237,7 @@ fn natural_spawning_populates_new_chunks_over_loopback() {
 }
 
 #[test]
-#[ignore = "loopback socket run: use the native lock"]
+#[ignore = "plays against the clock: one at a time, with --ignored --test-threads=1"]
 fn zombie_kills_the_player_who_then_respawns_over_loopback() {
     run_loopback(Scenario::Zombie, |config| {
         // The cow's platform, wide enough that the bot's own spawn chunk
@@ -245,7 +251,7 @@ fn zombie_kills_the_player_who_then_respawns_over_loopback() {
 }
 
 #[test]
-#[ignore = "loopback socket run: use the native lock"]
+#[ignore = "plays against the clock: one at a time, with --ignored --test-threads=1"]
 fn tempted_cows_spread_out_while_following_over_loopback() {
     run_loopback(Scenario::TemptedCows, |config| {
         // A platform wide enough for the 40-block walk, generated inline;
@@ -742,9 +748,8 @@ struct ZombieFight {
     hurt: usize,
     /// The bot's health updates: (packet tick, health, arrival).
     health: Vec<(u64, f32, Instant)>,
-    /// `SetActorMotion` to the bot, with the horizontal direction from the
-    /// zombie to the bot when it arrived.
-    knockbacks: Vec<(Vec3, (f32, f32))>,
+    /// `SetActorMotion` to the bot.
+    knockbacks: Vec<Vec3>,
     /// When the bot stepped back next to the zombie.
     teleports: Vec<Instant>,
     zombies_summoned: usize,
@@ -863,8 +868,7 @@ async fn watch_zombie_fight(bot: &mut Bot) -> (ZombieFight, u64) {
             McpePacketData::SetActorMotionPacket(motion)
                 if motion.target_runtime_id.actor_runtime_id == me =>
             {
-                let away = bot.direction_from(zombie);
-                fight.knockbacks.push((motion.motion, away));
+                fight.knockbacks.push(motion.motion);
             }
             McpePacketData::DeathInfoPacket(info) => {
                 fight.death_info = Some((
@@ -995,24 +999,27 @@ fn check_zombie_fight(bot: &Bot, fight: &ZombieFight, zombie: u64) {
     let hits = hit_updates.len();
 
     // One swing per hit (two when the zombie holds something), one hurt
-    // event and one knockback per hit.
+    // event and one knockback per hit that does not kill.
     let swings_per_hit = if weapon.is_some() { 2 } else { 1 };
     assert_eq!(
         swings,
         hits * swings_per_hit,
         "ActorEvent StartAttacking per hit (holding {weapon:?})"
     );
-    assert_eq!(fight.hurt, hits, "the bot's ActorEvent Hurt per hit");
+    // The hit that kills shows neither (docs/quirks/bds.md, "killing hit").
+    assert_eq!(fight.hurt, hits - 1, "the bot's ActorEvent Hurt per hit");
     assert_eq!(
         fight.knockbacks.len(),
-        hits,
+        hits - 1,
         "SetActorMotion knockback per hit"
     );
-    for (motion, (dx, dz)) in &fight.knockbacks {
+    // The zombie comes from +z, and a bot that steps back stands on its -z side.
+    // The bot's own position is no measure: it sends no inputs, so the server
+    // alone moves it with each push, and the zombie follows.
+    for motion in &fight.knockbacks {
         assert!(
-            motion.x * dx + motion.z * dz > 0.0 && motion.y > 0.0,
-            "the knockback {motion:?} pushes the bot up and away from the zombie \
-             (direction {dx:.2}, {dz:.2})"
+            motion.z < 0.0 && motion.x.abs() < -motion.z && motion.y > 0.0,
+            "the knockback {motion:?} pushes the bot up and away from the zombie"
         );
     }
 
