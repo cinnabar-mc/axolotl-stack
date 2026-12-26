@@ -235,8 +235,22 @@ fn bursts_work_the_blocks_bds_works() {
             let bds = if griefing { on } else { off };
             let mut a = quiet(33, GameMode::Creative);
             a.world().resource_mut::<GameRules>().mob_griefing = griefing;
-            let lit = [("lit", StateValue::Byte(1))];
-            let before = state_of(&name, if name.contains("candle") { &lit } else { &[] });
+            // They stood on the floor, and candles burnt.
+            let how = match name.as_str() {
+                "lever" => ("lever_direction", StateValue::Str("up_north_south")),
+                _ if name.ends_with("button") => ("facing_direction", StateValue::Int(1)),
+                _ if name.contains("candle") => ("lit", StateValue::Byte(1)),
+                // As it comes.
+                _ => ("", StateValue::Byte(0)),
+            };
+            let before = state_of(
+                &name,
+                if how.0.is_empty() {
+                    &[]
+                } else {
+                    std::slice::from_ref(&how)
+                },
+            );
             write_block(a.world(), at, before, false);
             if name.ends_with("_door") {
                 let upper = state_of(&name, &[("upper_block_bit", StateValue::Byte(1))]);
