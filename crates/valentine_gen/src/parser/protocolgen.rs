@@ -38,7 +38,11 @@ fn add_reference_symbols(
         );
     }
     let reference: ReferenceSymbols = serde_json::from_reader(reader)?;
-    result.symbols = lower_symbols(reference.symbols)?;
+    let mut tables = reference.symbols;
+    for measured in reference.measured {
+        add_measured_symbol(&mut tables, measured)?;
+    }
+    result.symbols = lower_symbols(tables)?;
     Ok(())
 }
 
@@ -79,6 +83,41 @@ fn parse_manifest(
     })
 }
 
+fn add_measured_symbol(
+    tables: &mut [CanonicalSymbolTable],
+    measured: MeasuredSymbol,
+) -> Result<(), String> {
+    let MeasuredSymbol {
+        table,
+        value,
+        replaces,
+        name,
+        evidence,
+    } = measured;
+    if evidence.is_empty() {
+        return Err(format!("measured symbol {name:?} names no evidence"));
+    }
+    let values = &mut tables
+        .iter_mut()
+        .find(|known| known.name == table)
+        .ok_or_else(|| format!("measured symbol {name:?} is for an unknown table {table:?}"))?
+        .values;
+    let published = values.iter_mut().find(|known| known.value == value);
+    match (published, replaces) {
+        (Some(published), Some(placeholder)) if published.name == placeholder => {
+            published.name = name;
+        }
+        (None, None) => values.push(CanonicalSymbolValue { name, value }),
+        (published, _) => {
+            return Err(format!(
+                "measured symbol {name:?}: the published name of {value} in {table} is {:?} now",
+                published.map(|known| known.name.as_str())
+            ));
+        }
+    }
+    Ok(())
+}
+
 #[derive(Deserialize)]
 struct CanonicalManifest {
     schema_version: u32,
@@ -91,6 +130,20 @@ struct CanonicalManifest {
 #[derive(Deserialize)]
 struct ReferenceSymbols {
     symbols: Vec<CanonicalSymbolTable>,
+    #[serde(default)]
+    measured: Vec<MeasuredSymbol>,
+}
+
+/// A name for a value the published tables leave out or call reserved, from what
+/// a recorded server does with it.
+#[derive(Deserialize)]
+struct MeasuredSymbol {
+    table: String,
+    value: u32,
+    /// The published placeholder it stands for; a value without one is new.
+    replaces: Option<String>,
+    name: String,
+    evidence: String,
 }
 
 #[derive(Deserialize)]
@@ -1096,5 +1149,31 @@ mod tests {
         add_reference_symbols(&mut parsed, symbols.as_bytes()).unwrap();
         assert_eq!(parsed.symbols[0].values, [("ON_FIRE".to_owned(), 0)]);
         assert!(add_reference_symbols(&mut parsed, symbols.as_bytes()).is_err());
+
+        // A measured name takes a placeholder's place or adds a value, never
+        // more than that.
+        let with = |measured: &str| {
+            let symbols = symbols.replacen(
+                "{\"symbols\"",
+                &format!("{{\"measured\":[{measured}],\"symbols\""),
+                1,
+            );
+            let mut parsed = parse_reader(manifest.as_bytes()).unwrap();
+            add_reference_symbols(&mut parsed, symbols.as_bytes())
+                .map(|()| parsed.symbols[0].values.clone())
+        };
+        let renamed =
+            r#"{"table":"Flags","value":0,"replaces":"ON_FIRE","name":"BURNS","evidence":"e"}"#;
+        assert_eq!(with(renamed).unwrap(), [("BURNS".to_owned(), 0)]);
+        let added = r#"{"table":"Flags","value":1,"name":"HIDDEN","evidence":"e"}"#;
+        assert_eq!(with(added).unwrap().len(), 2);
+        for wrong in [
+            renamed.replace("ON_FIRE", "RESERVED"),
+            added.replace(":1,", ":0,"),
+            added.replace("\"e\"", "\"\""),
+            added.replace("Flags", "Others"),
+        ] {
+            assert!(with(&wrong).is_err(), "{wrong}");
+        }
     }
 }

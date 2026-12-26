@@ -67,6 +67,7 @@ pub mod actor_data_i_ds {
     pub const FISHANGLE: u32 = 35u32;
     pub const FISHX: u32 = 33u32;
     pub const FISHZ: u32 = 34u32;
+    pub const FLAGS_FROM_128: u32 = 139u32;
     pub const FREEZING_EFFECT_STRENGTH: u32 = 120u32;
     pub const FUSE_TIME: u32 = 55u32;
     pub const GOAT_HORN_COUNT: u32 = 122u32;
@@ -116,7 +117,6 @@ pub mod actor_data_i_ds {
     pub const RESERVED_056: u32 = 56u32;
     pub const RESERVED_074: u32 = 74u32;
     pub const RESERVED_092: u32 = 92u32;
-    pub const RESERVED_139: u32 = 139u32;
     pub const ROW_TIME_LEFT: u32 = 13u32;
     pub const ROW_TIME_RIGHT: u32 = 14u32;
     pub const SCORE: u32 = 84u32;
@@ -156,6 +156,7 @@ pub mod actor_flags {
     pub const ADMIRING: u32 = 94u32;
     pub const ALWAYS_SHOW_NAME: u32 = 15u32;
     pub const ANGRY: u32 = 25u32;
+    pub const ARMOR_HIDDEN: u32 = 132u32;
     pub const BABY: u32 = 11u32;
     pub const BLOCKED_USING_DAMAGED_SHIELD: u32 = 75u32;
     pub const BLOCKED_USING_SHIELD: u32 = 74u32;

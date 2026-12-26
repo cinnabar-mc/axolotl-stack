@@ -123,7 +123,8 @@ fn native_integer_snapshots_exclude_interleaved_server_only_properties() {
             None,
         ),
     ] {
-        let mut input = bytes;
+        let bytes = bedrock_recordings::upgrade(bytes).unwrap();
+        let mut input = &bytes[..];
         let _header = VarUInt::decode(&mut input, ()).unwrap();
         let native = jolyne::valentine::AddActorPacket::decode(&mut input, ()).unwrap();
         assert!(input.is_empty());

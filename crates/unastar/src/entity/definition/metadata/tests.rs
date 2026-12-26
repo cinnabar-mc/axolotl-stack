@@ -150,6 +150,7 @@ fn living_metadata_matches_native_chicken_control() {
 
 fn assert_living_metadata_control(identifier: &str, bytes: &[u8]) {
     assert_eq!(bytes[0], 0x0d);
+    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let native = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());

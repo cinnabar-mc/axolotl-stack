@@ -132,17 +132,11 @@ fn start_game(server: &GameServer) -> StartGamePacket {
     start
 }
 
-/// Our StartGame is BDS 1.26.51's of a member's join but for the fields taken over here:
-/// those of the one world and player, and the two that differ on purpose (the row of
-/// `StartGamePacket` in `docs/parity/protocol.toml`).
-#[test]
-fn start_game_is_the_one_of_bds() {
+/// Our StartGame, as a member is told it, and a recorded one in the current layout.
+fn ours_and_bds(recorded: &[u8]) -> (StartGamePacket, StartGamePacket) {
     use valentine::bedrock::codec::BedrockCodec;
-    let bytes = include_bytes!(
-        "../../../../bds-extractor/captures/1.26.51/member/join/00016-StartGamePacket.bin"
-    );
-    let mut input = &bytes[1..];
-    let mut bds = StartGamePacket::decode(&mut input, ()).unwrap();
+    let mut input = &recorded[1..];
+    let bds = StartGamePacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
     let server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
@@ -153,8 +147,19 @@ fn start_game_is_the_one_of_bds() {
     });
     let template = server.ecs.world().resource::<ServerWorldTemplate>();
     let mut ours = template.0.start_game_template.clone();
-    let (survival, member) = (GameMode::Survival, PermissionLevel::Member);
-    announce_player(&mut ours, None, survival, member);
+    announce_player(&mut ours, None, GameMode::Survival, PermissionLevel::Member);
+    (ours, bds)
+}
+
+/// Our StartGame is BDS 1.26.71's of a member's join, field by field, but for the fields
+/// taken over here: those of the one world and player, and the two that differ on purpose
+/// (the row of `StartGamePacket` in `docs/parity/protocol.toml`). A client that dislikes
+/// one of them leaves without a word.
+#[test]
+fn start_game_is_the_one_of_bds() {
+    let (mut ours, mut bds) = ours_and_bds(include_bytes!(
+        "../../../../bds-extractor/captures/1.26.71/member/join/00016-StartGamePacket.bin"
+    ));
     // A client that is told otherwise plays sounds and sends them, which ends its session.
     assert!(ours.network_permissions.server_auth_sound_enabled);
 
@@ -170,20 +175,52 @@ fn start_game_is_the_one_of_bds() {
     ours.multiplayer_correlation_id = bds.multiplayer_correlation_id.clone();
     ours.settings.default_spawn_block_position = bds.settings.default_spawn_block_position.clone();
     ours.settings.day_cycle_stop_time = bds.settings.day_cycle_stop_time;
+    // Each server's own version: ours is the protocol's, the recorded one a patch of it.
+    assert_eq!(&*ours.server_version, jolyne::valentine::GAME_VERSION);
+    assert_eq!(&*bds.server_version, "1.26.71");
+    ours.server_version = bds.server_version.clone();
     // On purpose: nobody is told the seed, and no checksum is made up.
     assert_eq!(ours.settings.seed, 0);
     assert_eq!(ours.server_block_type_registry_checksum, 0);
     ours.settings.seed = bds.settings.seed;
     ours.server_block_type_registry_checksum = bds.server_block_type_registry_checksum;
-    // The same definitions, in another order.
+    // The rule 1.26.71 has more than our rules, which are still those of 1.26.51. This fails
+    // once it is among ours: then the lines go.
+    let hidden = |start: &StartGamePacket| {
+        let rules = &start.settings.rule_data.rules_list;
+        rules
+            .iter()
+            .position(|rule| &*rule.rule_name == "invisibleArmor")
+    };
+    assert_eq!(hidden(&ours), None);
+    let rule = hidden(&bds).expect("recorded");
+    bds.settings.rule_data.rules_list.remove(rule);
+    // In a test of their own.
+    ours.block_properties.clear();
+    bds.block_properties.clear();
+
+    let lines = |packet: &StartGamePacket| -> Vec<String> {
+        format!("{packet:#?}").lines().map(str::to_owned).collect()
+    };
+    let (ours, bds) = (lines(&ours), lines(&bds));
+    let different: Vec<_> = ours.iter().zip(&bds).filter(|(a, b)| a != b).collect();
+    assert!(different.is_empty(), "ours, BDS: {different:#?}");
+    assert_eq!(ours.len(), bds.len(), "ours: {ours:#?}, BDS: {bds:#?}");
+}
+
+/// The definitions of the blocks that need one are BDS's, in another order.
+#[test]
+fn start_game_defines_the_blocks_of_bds() {
+    let recorded = include_bytes!(
+        "../../../../bds-extractor/captures/1.26.51/member/join/00016-StartGamePacket.bin"
+    );
+    let (mut ours, mut bds) = ours_and_bds(&bedrock_recordings::upgrade(recorded).unwrap());
     for start in [&mut ours, &mut bds] {
         let blocks = &mut start.block_properties;
         blocks.sort_by_key(|block| block.block_name.to_string());
     }
     assert_eq!(bds.block_properties.len(), 98);
     assert!(ours.block_properties == bds.block_properties);
-    assert_eq!(ours.settings, bds.settings);
-    assert!(ours == bds);
 }
 
 /// A player with a mode of its own is told that, any other to follow the world's, which is

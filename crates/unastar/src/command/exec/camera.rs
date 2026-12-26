@@ -626,7 +626,7 @@ pub fn run_aimassist(ctx: &mut CommandContext<'_>, args: AimAssistArgs) -> Comma
 #[cfg(test)]
 mod bds_capture {
     use super::*;
-    use crate::command::exec::evidence::{Replay, assert_same_packets, decode_file};
+    use crate::command::exec::evidence::{Replay, assert_same_packets, decode_current};
     use jolyne::valentine::McpePacketData;
 
     /// Lines naming the segment's cow, whose unique id differs between servers.
@@ -687,11 +687,15 @@ mod bds_capture {
         let cameras = Cameras::vanilla();
         let (presets, _, splines) = cameras.join_packets();
         assert_eq!(
-            decode_file("member/join/00043-CameraPresetsPacket.bin"),
+            decode_current(include_bytes!(
+                "../../../../bds-extractor/captures/1.26.71/member/join/00044-CameraPresetsPacket.bin"
+            )),
             McpePacketData::CameraPresetsPacket(presets.clone())
         );
         assert_eq!(
-            decode_file("member/join/00045-CameraSplinePacket.bin"),
+            decode_current(include_bytes!(
+                "../../../../bds-extractor/captures/1.26.71/member/join/00046-CameraSplinePacket.bin"
+            )),
             McpePacketData::CameraSplinePacket(splines.clone())
         );
     }

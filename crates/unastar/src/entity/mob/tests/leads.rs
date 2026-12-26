@@ -587,6 +587,7 @@ fn bds_a_summoned_knot_has_the_captured_actor_data() {
     let bytes = include_bytes!(
         "../../../../../bds-extractor/captures/1.26.51/operator/summons/leash_knot.bin"
     );
+    let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
     let mut input = &bytes[1..];
     let mut native = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());

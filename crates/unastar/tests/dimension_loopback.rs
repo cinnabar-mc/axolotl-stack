@@ -174,7 +174,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
         loading_screen_packet_type: kind,
         loading_screen_id: change.loading_screen_id,
     };
-    say(client, screen(Screen::Startloadingscreen)).await;
+    say(client, screen(Screen::StartLoadingScreen)).await;
     say(
         client,
         PlayerActionPacket {
@@ -183,7 +183,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
         },
     )
     .await;
-    say(client, screen(Screen::Endloadingscreen)).await;
+    say(client, screen(Screen::EndLoadingScreen)).await;
     // The server is done too, and the column the player stands in is here. All
     // terrain is of the new dimension by now.
     let (mut done, mut stands) = (false, false);
@@ -205,7 +205,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
     // Its platform; the same request for another dimension is refused.
     for (dimension, answer) in [
         (dimension, Answer::Success),
-        ((dimension + 2) % 3, Answer::Wrongdimension),
+        ((dimension + 2) % 3, Answer::WrongDimension),
     ] {
         say(client, platform(dimension)).await;
         let answered = until(client, |packet| match packet {
