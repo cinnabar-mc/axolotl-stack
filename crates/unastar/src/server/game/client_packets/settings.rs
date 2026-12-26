@@ -40,8 +40,8 @@ fn may_set(world: &World, player: Entity) -> bool {
 /// is told so.
 pub fn commands_asked(world: &mut World, player: Entity, request: &SimpleEventPacket) {
     let asks = match request.type_ {
-        SimpleEvent::Enablecommands => true,
-        SimpleEvent::Disablecommands => false,
+        SimpleEvent::EnableCommands => true,
+        SimpleEvent::DisableCommands => false,
         _ => return,
     };
     let commands_enabled = cheats_allowed(world);

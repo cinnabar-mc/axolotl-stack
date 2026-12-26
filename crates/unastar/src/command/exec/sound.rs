@@ -109,6 +109,8 @@ pub(crate) fn play_sound(name: &str, at: DVec3, volume: f32, pitch: f32) -> Play
         bypass_listener_range_check: false,
         server_sound_handle: None,
         playback_position_seconds: None,
+        attach_options: None,
+        start_delay_seconds: None,
     }
 }
 

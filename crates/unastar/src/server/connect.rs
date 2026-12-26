@@ -42,11 +42,6 @@ pub enum JoinError {
 /// `disconnectionScreen.notAuthenticated` text).
 pub const NOT_AUTHENTICATED_MESSAGE: &str = "You need to authenticate to Microsoft services.";
 
-/// The same for one that came by the list of games on the local network, where offers name no
-/// key: the client is signed in, but only by address can it show that.
-pub const JOIN_BY_ADDRESS_MESSAGE: &str = "This server only takes players who prove their account, which \
-     the list of LAN games does not do. Add the server by its address, in the Servers tab.";
-
 /// Disconnect message for a join with an account that is in use (the client's
 /// `disconnectionScreen.loggedinOtherLocation` text).
 pub const ACCOUNT_IN_USE_MESSAGE: &str = "Logged in from other location";
@@ -125,9 +120,6 @@ pub async fn accept_join_sequence<T: Transport>(
         }
     }
 
-    let by_lan_list = config.server.transport == crate::config::ServerTransport::NetherNet
-        && handshake_stream.proven_peer_key().is_none();
-
     // 1. Network Settings
     let login = reasoned(handshake_stream.accept_network_settings()).await?;
 
@@ -141,14 +133,10 @@ pub async fn accept_join_sequence<T: Transport>(
     // Whatever it came over: a login whose key nobody proved may be a copy of
     // somebody's, and would play with what that player has.
     if config.server.online_mode && !identity.is_authenticated() {
-        let why = match by_lan_list {
-            true => JOIN_BY_ADDRESS_MESSAGE,
-            false => NOT_AUTHENTICATED_MESSAGE,
-        };
         let _ = packs
             .disconnect(
-                jolyne::valentine::EnumsConnectionDisconnectFailReason::Notauthenticated,
-                why,
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::NotAuthenticated,
+                NOT_AUTHENTICATED_MESSAGE,
             )
             .await;
         return Err(JoinError::UnprovenAccount);
@@ -162,7 +150,7 @@ pub async fn accept_join_sequence<T: Transport>(
     let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
         let _ = start_game_state
             .disconnect(
-                jolyne::valentine::EnumsConnectionDisconnectFailReason::Loggedinotherlocation,
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::LoggedInOtherLocation,
                 ACCOUNT_IN_USE_MESSAGE,
             )
             .await;

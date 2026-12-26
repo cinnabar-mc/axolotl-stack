@@ -268,6 +268,7 @@ pub fn add_actor_packet(
         actor_data: xp_orb_metadata(orb.value).snapshot(),
         synched_properties: Default::default(),
         actor_links: Vec::new(),
+        passenger_block_data: None,
     }
 }
 

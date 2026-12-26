@@ -141,7 +141,7 @@ pub(crate) fn camera_reported(
         .cloned()
         .unwrap_or_default();
     match report.action {
-        Action::Setfromcamerapreset => {
+        Action::SetFromCameraPreset => {
             // The answer BDS gives for the others names the four that have it.
             let root = preset.and_then(|preset| cameras.root(preset));
             let has_it = root

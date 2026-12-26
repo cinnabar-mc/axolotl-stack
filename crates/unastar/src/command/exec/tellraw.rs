@@ -24,7 +24,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TellRawArgs) -> CommandResult {
         let message = raw.render(ctx, player);
         ctx.send(
             player,
-            raw_text_packet(EnumsTextPacketType::Textobjectwhisper, message),
+            raw_text_packet(EnumsTextPacketType::TextObjectWhisper, message),
         );
     }
     Ok(CommandOutput::default())

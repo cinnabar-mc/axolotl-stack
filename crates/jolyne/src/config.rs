@@ -178,10 +178,11 @@ pub struct BedrockListenerConfig {
     /// (self-signed tokens or legacy chains). Ignored in online mode, which
     /// only accepts provider-signed tokens. Default: `true`.
     pub allow_legacy_auth: bool,
-    /// Run the ECDH handshake and AES-CTR batch encryption. Default: `true`
-    /// (NetherNet listeners default to `false`; DTLS already encrypts). The
-    /// handshake is what proves an online client holds its token's key, so
-    /// RakNet refuses online mode without it.
+    /// Run the ECDH handshake and AES-CTR batch encryption where the game
+    /// secures the connection (RakNet). Default: `true`. The handshake is what
+    /// proves an online client holds its token's key there, so RakNet refuses
+    /// online mode without it. No meaning over a transport that secures itself
+    /// (NetherNet): there the handshake is always exchanged and never encrypts.
     pub encryption_enabled: bool,
     /// Batch compression negotiated in `NetworkSettings`.
     pub compression: CompressionConfig,
@@ -270,7 +271,8 @@ pub struct ClientConfig {
     /// Resource pack download policy and bounds.
     pub packs: ClientPackPolicy,
     /// Refuse a server that answers `Login` with `PlayStatus(LoginSuccess)`
-    /// without first starting encryption (`ServerToClientHandshake`).
+    /// without first starting encryption (`ServerToClientHandshake`). Always
+    /// fulfilled over a transport that encrypts by itself (NetherNet).
     /// Default: `false` (servers that skip encryption are accepted).
     pub require_encryption: bool,
     /// The value of the `ClientCacheStatus` sent after `LoginSuccess`: whether

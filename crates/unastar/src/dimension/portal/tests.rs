@@ -628,7 +628,7 @@ impl Trip {
         for packet in self.player.drain() {
             if matches!(packet, McpePacketData::ChangeDimensionPacket(_)) {
                 let done = PlayerActionPacket {
-                    action: EnumsPlayerActionType::Changedimensionack,
+                    action: EnumsPlayerActionType::ChangeDimensionAck,
                     ..Default::default()
                 };
                 self.server.route_packets(vec![(1, inbound(done))]);
