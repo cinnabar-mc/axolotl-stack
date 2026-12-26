@@ -18,8 +18,6 @@ pub struct MovementPacketQueue(pub Vec<(Entity, MovementInput)>);
 pub enum MovementInput {
     /// Server-authoritative movement from PlayerAuthInput.
     AuthInput(Box<jolyne::valentine::PlayerAuthInputPacket>),
-    /// Discrete player actions (sprint, sneak, jump, etc.).
-    PlayerAction(jolyne::valentine::PlayerActionPacket),
 }
 
 /// Domain event buffer for the movement system.

@@ -13,10 +13,14 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use jolyne::valentine::types::{ItemUseInventoryTransaction, ItemUseOnActorInventoryTransaction};
+use jolyne::valentine::types::{
+    EnumsItemUseOnActorInventoryTransactionActionType as OnActorAction,
+    EnumsPlayerActionType as PlayerAction, ItemUseInventoryTransaction,
+    ItemUseOnActorInventoryTransaction,
+};
 use jolyne::valentine::{
     AnimatePacket, EnumsPlayerAuthInputPacketPayloadInputData as Flag, InteractPacket,
-    InventoryTransactionPacket,
+    InventoryTransactionPacket, PlayerActionPacket,
 };
 
 use super::*;
@@ -38,15 +42,40 @@ pub(super) struct Fixture {
     pub(super) header: serde_json::Value,
     /// Client packets by variant, in the order they were sent.
     pub(super) sent: BTreeMap<String, Vec<Sent>>,
+    /// The sounds the bystander heard from the race tick on, by variant.
+    pub(super) heard: BTreeMap<String, Vec<McpePacketData>>,
+    /// The first client tick from the race on in which the bystander was told of a hit or
+    /// of a hand, by variant.
+    pub(super) first_seen: BTreeMap<String, i64>,
 }
 
 pub(super) fn fixture(text: &str) -> Fixture {
     let mut lines = text.lines().filter(|line| !line.trim().is_empty());
     let header: serde_json::Value = serde_json::from_str(lines.next().unwrap()).unwrap();
     let mut sent: BTreeMap<String, Vec<Sent>> = BTreeMap::new();
+    let mut heard: BTreeMap<String, Vec<McpePacketData>> = BTreeMap::new();
+    let mut first_seen: BTreeMap<String, i64> = BTreeMap::new();
     for line in lines {
         let row: serde_json::Value = serde_json::from_str(line).unwrap();
         if row["dir"] != "c2s" {
+            let rel = row["rel"].as_i64().unwrap();
+            let in_race = (0..=16).contains(&rel);
+            if in_race
+                && row["player"] == "C"
+                && ["ActorEventPacket", "MobEquipmentPacket"]
+                    .iter()
+                    .any(|name| row["name"] == *name)
+            {
+                let variant = row["variant"].as_str().unwrap().to_owned();
+                let first = first_seen.entry(variant).or_insert(rel);
+                *first = rel.min(*first);
+            }
+            if in_race && row["player"] == "C" && row["name"] == "LevelSoundEventPacket" {
+                heard
+                    .entry(row["variant"].as_str().unwrap().to_owned())
+                    .or_default()
+                    .push(decode(row["hex"].as_str().unwrap()));
+            }
             continue;
         }
         sent.entry(row["variant"].as_str().unwrap().to_owned())
@@ -57,7 +86,12 @@ pub(super) fn fixture(text: &str) -> Fixture {
                 packet: decode(row["hex"].as_str().unwrap()),
             });
     }
-    Fixture { header, sent }
+    Fixture {
+        header,
+        sent,
+        heard,
+        first_seen,
+    }
 }
 
 impl Fixture {
@@ -189,13 +223,13 @@ fn resolve(sent: &[Sent], attacker: &str) -> Vec<Resolved> {
     for packet in sent.iter().filter(|packet| packet.player == attacker) {
         passes.entry(packet.rel).or_default().push(packet);
     }
-    for (tick, (pass, packets)) in (0u64..).zip(passes) {
+    for (pass, packets) in passes {
         for packet in packets {
-            let _ = queue.arrive(timing(&packet.packet), &packet.packet, tick);
+            let _ = queue.arrive(timing(&packet.packet), &packet.packet);
         }
         while let Some(input) = queue.next_input() {
             for held in &input.held {
-                if is_attack(held.action) {
+                if is_attack(held) {
                     resolved.push(Resolved {
                         pass,
                         before: applied.clone(),
@@ -372,37 +406,30 @@ fn under_strict_interactions_a_held_attack_uses_the_facing_from_before_its_input
 }
 
 #[test]
-fn held_actions_wait_for_the_next_input_and_keep_their_arrival_tick() {
+fn held_actions_wait_for_the_next_input() {
     let mut queue = PlayerQueue::default();
     assert_eq!(
-        queue.arrive(Timing::OnArrival, "chat", 1),
+        queue.arrive(Timing::OnArrival, "chat"),
         Arrived::Apply("chat")
     );
     assert_eq!(
-        queue.arrive(Timing::Unmeasured, "hotbar", 1),
-        Arrived::Unmeasured("hotbar")
+        queue.arrive(Timing::Unmeasured, "form"),
+        Arrived::Apply("form")
     );
-    assert_eq!(
-        queue.arrive(Timing::WithNextInput, "attack", 1),
-        Arrived::Queued
-    );
-    let attack = Held {
-        action: "attack",
-        arrived: 1,
-    };
-    assert_eq!(queue.held(), std::slice::from_ref(&attack));
-    assert_eq!(queue.arrive(Timing::Input, "input 1", 6), Arrived::Queued);
-    assert_eq!(queue.arrive(Timing::Input, "input 2", 6), Arrived::Queued);
-    assert_eq!(
-        queue.arrive(Timing::WithNextInput, "late attack", 6),
-        Arrived::Queued
-    );
+    for (timing, packet) in [
+        (Timing::WithNextInput, "attack"),
+        (Timing::WithNextInput, "switch"),
+        (Timing::Input, "input 1"),
+        (Timing::Input, "input 2"),
+        (Timing::WithNextInput, "late attack"),
+    ] {
+        assert_eq!(queue.arrive(timing, packet), Arrived::Queued);
+    }
     assert_eq!(queue.queued_inputs(), 2);
-    // The attack resolves with input 1, in tick 6, and still says it arrived in tick 1.
     assert_eq!(
         queue.next_input(),
         Some(QueuedInput {
-            held: vec![attack],
+            held: vec!["attack", "switch"],
             input: "input 1"
         })
     );
@@ -415,58 +442,33 @@ fn held_actions_wait_for_the_next_input_and_keep_their_arrival_tick() {
     );
     assert_eq!(queue.next_input(), None);
     // The attack after the last input stays held for the next one.
-    assert_eq!(queue.held().len(), 1);
-    assert_eq!(queue.held()[0].action, "late attack");
-    assert_eq!(queue.held()[0].arrived, 6);
+    assert_eq!(queue.held(), ["late attack"]);
 }
 
 #[test]
 fn a_client_that_sends_no_inputs_has_a_limited_number_of_actions_waiting() {
     let mut queue = PlayerQueue::default();
     for action in 0..MAX_HELD_ACTIONS {
-        assert_eq!(
-            queue.arrive(Timing::WithNextInput, action, 0),
-            Arrived::Queued
-        );
+        assert_eq!(queue.arrive(Timing::WithNextInput, action), Arrived::Queued);
     }
     for action in MAX_HELD_ACTIONS..3 * MAX_HELD_ACTIONS {
         assert_eq!(
-            queue.arrive(Timing::WithNextInput, action, 1),
-            Arrived::Dropped
+            queue.arrive(Timing::WithNextInput, action),
+            Arrived::Dropped(action)
         );
     }
     // The oldest are the ones kept, and the input that takes them makes room again.
-    assert_eq!(queue.arrive(Timing::Input, usize::MAX, 2), Arrived::Queued);
-    assert_eq!(queue.arrive(Timing::WithNextInput, 0, 2), Arrived::Queued);
+    assert_eq!(queue.arrive(Timing::Input, usize::MAX), Arrived::Queued);
+    assert_eq!(queue.arrive(Timing::WithNextInput, 0), Arrived::Queued);
     let taken = queue.next_input().unwrap().held;
-    assert!(taken.iter().map(|held| held.action).eq(0..MAX_HELD_ACTIONS));
+    assert!(taken.into_iter().eq(0..MAX_HELD_ACTIONS));
 }
 
+/// What a player does waits for its next input; commands, chat, swings and the opened
+/// inventory do not (`pvp-race-queue`, `-model`, `-switch-attack`), nor do stack requests
+/// (`switch-stack`).
 #[test]
-fn a_dead_players_held_actions_are_dropped_and_its_inputs_stay() {
-    let mut queue = PlayerQueue::default();
-    for (timing, packet) in [
-        (Timing::WithNextInput, "attack"),
-        (Timing::Input, "input"),
-        (Timing::WithNextInput, "late attack"),
-    ] {
-        assert_eq!(queue.arrive(timing, packet, 0), Arrived::Queued);
-    }
-    queue.drop_held();
-    assert!(queue.held().is_empty());
-    assert_eq!(
-        queue.next_input(),
-        Some(QueuedInput {
-            held: vec![],
-            input: "input"
-        })
-    );
-}
-
-/// Only what a capture placed has a timing: `pvp-race-queue` and `pvp-race-model` hold the
-/// commands, chat, swings, opened inventory, attacks and air uses.
-#[test]
-fn a_packet_kind_no_capture_placed_is_unmeasured() {
+fn what_a_player_does_waits_and_the_rest_does_not() {
     let transaction = |transaction| {
         McpePacketData::InventoryTransactionPacket(InventoryTransactionPacket {
             transaction,
@@ -495,6 +497,12 @@ fn a_packet_kind_no_capture_placed_is_unmeasured() {
             ..Default::default()
         })
     };
+    let player_action = |action| {
+        McpePacketData::PlayerActionPacket(PlayerActionPacket {
+            action,
+            ..Default::default()
+        })
+    };
     let animate = |action| {
         McpePacketData::AnimatePacket(AnimatePacket {
             action,
@@ -507,6 +515,7 @@ fn a_packet_kind_no_capture_placed_is_unmeasured() {
             vec![
                 McpePacketData::CommandRequestPacket(Default::default()),
                 McpePacketData::TextPacket(Default::default()),
+                McpePacketData::ItemStackRequestPacket(Default::default()),
                 animate(AnimateAction::Swing),
                 interact(InteractAction::Openinventory),
             ],
@@ -517,22 +526,28 @@ fn a_packet_kind_no_capture_placed_is_unmeasured() {
         ),
         (
             Timing::WithNextInput,
-            vec![on_actor(OnActorAction::Attack), item_use(UseAction::Use)],
-        ),
-        (
-            Timing::Unmeasured,
             vec![
+                on_actor(OnActorAction::Attack),
                 on_actor(OnActorAction::Interact),
+                item_use(UseAction::Use),
                 item_use(UseAction::Place),
                 item_use(UseAction::Useasattack),
                 transaction(Transaction::ItemReleaseInventoryTransaction(
                     Default::default(),
                 )),
+                McpePacketData::MobEquipmentPacket(Default::default()),
+                McpePacketData::BlockPickRequestPacket(Default::default()),
+                player_action(PlayerAction::Startsneaking),
+                player_action(PlayerAction::Startdestroyblock),
+            ],
+        ),
+        (
+            Timing::Unmeasured,
+            vec![
                 interact(InteractAction::Interactupdate),
                 animate(AnimateAction::Criticalhit),
-                McpePacketData::MobEquipmentPacket(Default::default()),
-                McpePacketData::ItemStackRequestPacket(Default::default()),
-                McpePacketData::PlayerActionPacket(Default::default()),
+                player_action(PlayerAction::Startjump),
+                player_action(PlayerAction::Respawn),
             ],
         ),
     ] {
@@ -560,11 +575,7 @@ fn players_resolve_in_reverse_join_order_like_bds() {
     for text in PAIRS {
         let pairs = fixture(text);
         let join = pairs.header["join_order"].as_str().unwrap().to_owned();
-        let mut order = PlayerOrder::default();
-        for player in join.chars() {
-            order.join(player);
-        }
-        let pass: Vec<char> = order.iter().collect();
+        let pass: Vec<char> = join.chars().rev().collect();
         for ((one, other), counts) in pairs.pair_deaths() {
             let first =
                 if pass.iter().position(|p| *p == one) < pass.iter().position(|p| *p == other) {
@@ -583,17 +594,4 @@ fn players_resolve_in_reverse_join_order_like_bds() {
         }
     }
     assert_eq!(checked, 4 * 3);
-}
-
-#[test]
-fn the_latest_joiner_goes_first_and_a_rejoin_counts_as_latest() {
-    let mut order = PlayerOrder::default();
-    for player in ["a", "b", "c"] {
-        order.join(player);
-    }
-    assert_eq!(order.iter().collect::<Vec<_>>(), ["c", "b", "a"]);
-    order.join("a");
-    assert_eq!(order.iter().collect::<Vec<_>>(), ["a", "c", "b"]);
-    order.leave("c");
-    assert_eq!(order.iter().collect::<Vec<_>>(), ["a", "b"]);
 }

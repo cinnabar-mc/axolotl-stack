@@ -16,7 +16,7 @@
 //! nor its movement toggles are read here; what it says of a vehicle is judged
 //! by `entity::vehicle::steer`.
 //! Each input's move (the copy's) and the sprint, swim and glide toggles it
-//! asks for go to [`PlayerMoves`], which `player_life::motion::settle_moves`
+//! asks for go to [`PlayerMoves`], which `player_life::motion::settle`
 //! applies right after (acceptance, `MOVING`, food exhaustion). Forwards
 //! block actions from AuthInput to the block packet queue. (`PlayerAction`
 //! respawn is routed to `player_life::respawn` instead.)
@@ -25,7 +25,6 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use glam::DVec3;
-use tracing::trace;
 
 /// Farthest one trusted `PlayerAuthInput` may move a player from its
 /// server-tracked position (from the server's copy, for a player that has
@@ -48,7 +47,6 @@ use crate::entity::player_life::authority::{
 };
 use crate::entity::player_life::environment::{FallStep, PlayerFall};
 use crate::entity::player_life::motion::{Move, PlayerMoves, Toggles};
-use crate::entity::player_life::pvp::{InputStart, Swing};
 use crate::entity::riding::Riding;
 use crate::entity::solid::{self, Solids};
 use crate::entity::vehicle::steer::{SteerReport, SteerReports};
@@ -170,9 +168,24 @@ pub struct RidingInputs<'w, 's> {
     drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
 }
 
+/// System, once a tick before its inputs: the time their players may spend goes on, and
+/// the copies of those glide no longer that the server stopped.
+pub fn begin_inputs(mut players: MovingPlayers, mut pacing: Pacing) {
+    pacing.tick();
+    // The copy glides only while the player does: the server may have refused the
+    // glide since, or ended it with its elytra.
+    for (_, _, state, .., motion, _) in &mut players {
+        if let Some(mut motion) = motion.filter(|motion| motion.body.gliding)
+            && !state.gliding
+        {
+            motion.end_glide();
+        }
+    }
+}
+
 /// ECS system: drain movement packet queue and apply state changes.
 ///
-/// Runs in `PacketApplySet`. Writes the movement components (Position, Rotation,
+/// Runs whenever `packet_apply` has inputs whose turn it is. Writes the movement components (Position, Rotation,
 /// PlayerState, PlayerInput, PlayerFall, PlayerMoves, PlayerMotion), reads the loaded
 /// chunks the movement simulation collides with, and sends each correction through
 /// the player's session.
@@ -189,13 +202,13 @@ pub fn apply_movement(
     registry: Option<Res<BlockRegistryResource>>,
     table: Option<Res<MotionTable>>,
     sessions: Query<&PlayerSession>,
-    mut starts: Query<&mut InputStart>,
-    tick: Option<Res<crate::ecs::resources::TickCounter>>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
     (mut riding, mut pacing, solids): (RidingInputs, Pacing, Option<Res<Solids>>),
     mut guard: Guard,
 ) {
-    let now = tick.map_or(0, |tick| tick.current);
+    if queue.0.is_empty() {
+        return;
+    }
     let _span = tracing::info_span!("apply_movement", count = queue.0.len()).entered();
     let world = MovementWorld {
         solids: solids.as_deref().map_or(&[][..], Solids::all),
@@ -206,20 +219,9 @@ pub fn apply_movement(
         riders: &riding.riders,
         trusted: guard.allows(Exploit::FalsePosition),
     };
-    pacing.tick();
-    // The copy glides only while the player does: the server may have refused the
-    // glide since, or ended it with its elytra.
-    for (_, _, state, .., motion, _) in &mut players {
-        if let Some(mut motion) = motion.filter(|motion| motion.body.gliding)
-            && !state.gliding
-        {
-            motion.end_glide();
-        }
-    }
     for (entity, mut input) in queue.0.drain(..) {
-        if let MovementInput::AuthInput(pk) = &mut input {
-            bring_angles_into_range(pk);
-        }
+        let MovementInput::AuthInput(pk) = &mut input;
+        bring_angles_into_range(pk);
         match input {
             MovementInput::AuthInput(pk) if sleepers.contains(entity) => {
                 // A sleeper stays in its bed (`player_life::sleep`): its
@@ -262,23 +264,6 @@ pub fn apply_movement(
                     .get(entity)
                     .ok()
                     .map(|(_, rotation, ..)| (rotation.pitch, rotation.yaw));
-                // Combat: the attacker's state an attack of this tick sees
-                // (`player_life::pvp`).
-                if let (Ok(mut start), Ok((position, _, state, input, fall, ..))) =
-                    (starts.get_mut(entity), players.get(entity))
-                    && start.tick != now
-                {
-                    *start = InputStart {
-                        tick: now,
-                        swing: Swing {
-                            eye: position.0,
-                            on_ground: input.on_ground,
-                            falling: fall.is_some_and(|fall| fall.fall.distance > 0.0),
-                            sprinting: state.sprinting,
-                            fall_distance: fall.map_or(0.0, |fall| fall.fall.distance),
-                        },
-                    };
-                }
                 let in_time = pacing
                     .paces
                     .get_mut(entity)
@@ -362,9 +347,6 @@ pub fn apply_movement(
                         .0
                         .push((entity, BlockAction::HeldInputActions(actions)));
                 }
-            }
-            MovementInput::PlayerAction(pk) => {
-                process_player_action(entity, &pk, &mut players, &mut events);
             }
         }
     }
@@ -645,49 +627,40 @@ fn bring_angles_into_range(pk: &mut jolyne::valentine::PlayerAuthInputPacket) {
     pk.player_head_rotation = yaw_in_range(pk.player_head_rotation);
 }
 
-/// Process a PlayerAction packet: sprint/sneak state, StartBreak event.
-fn process_player_action(
-    entity: Entity,
-    pk: &jolyne::valentine::PlayerActionPacket,
-    players: &mut MovingPlayers,
-    events: &mut ResMut<MovementEvents>,
-) {
-    trace!(action = ?pk.action, "PlayerAction received");
+/// Whether an action outside an input does anything here: routing drops the others.
+pub(super) fn does_something(action: &EnumsPlayerActionType) -> bool {
+    matches!(
+        action,
+        EnumsPlayerActionType::Startdestroyblock
+            | EnumsPlayerActionType::Startsneaking
+            | EnumsPlayerActionType::Stopsneaking
+    )
+}
 
+/// A `PlayerAction` packet whose turn it is: the sneak state, or a break told to plugins.
+pub(super) fn apply_player_action(
+    world: &mut World,
+    player: Entity,
+    pk: &jolyne::valentine::PlayerActionPacket,
+) {
     match pk.action {
-        EnumsPlayerActionType::Startjump => {
-            trace!("Player jumped");
-        }
         EnumsPlayerActionType::Startdestroyblock => {
-            events.0.push(ServerEvent::PlayerStartBreak {
-                entity,
-                position: (
-                    pk.block_position.x,
-                    pk.block_position.y,
-                    pk.block_position.z,
-                ),
+            let at = &pk.block_position;
+            let event = ServerEvent::PlayerStartBreak {
+                entity: player,
+                position: (at.x, at.y, at.z),
                 face: pk.face as u8,
-            });
-        }
-        EnumsPlayerActionType::Startsneaking => {
-            if let Ok((_, _, mut state, ..)) = players.get_mut(entity) {
-                state.sneaking = true;
+            };
+            if let Some(mut events) = world.get_resource_mut::<MovementEvents>() {
+                events.0.push(event);
             }
         }
-        EnumsPlayerActionType::Stopsneaking => {
-            if let Ok((_, _, mut state, ..)) = players.get_mut(entity) {
-                state.sneaking = false;
+        EnumsPlayerActionType::Startsneaking | EnumsPlayerActionType::Stopsneaking => {
+            if let Some(mut state) = world.get_mut::<PlayerState>(player) {
+                state.sneaking = pk.action == EnumsPlayerActionType::Startsneaking;
             }
         }
-        EnumsPlayerActionType::Changedimensionack => {
-            trace!("Player acknowledged dimension change");
-        }
-        EnumsPlayerActionType::Handledteleport => {
-            trace!("Player handled teleport");
-        }
-        _ => {
-            trace!(action = ?pk.action, "Unhandled player action");
-        }
+        _ => {}
     }
 }
 

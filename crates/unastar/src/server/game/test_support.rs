@@ -6,6 +6,7 @@ use bevy_ecs::prelude::{Entity, World};
 use glam::IVec3;
 
 use super::GameServer;
+use super::packet_apply::PlayerPackets;
 use super::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::entity::EntityRandom;
 use crate::entity::systems::BlockSource;
@@ -25,6 +26,18 @@ pub(crate) fn drops_world(seed: u64) -> World {
     ));
     world.insert_resource(EntityRandom::seeded(seed));
     world
+}
+
+/// Ends the turn of every player that did something and sent no input after it, as its
+/// next input would. For tests about what an attack, a use or a click does, which send no
+/// inputs: call it before the tick. On a server only an input ends a turn.
+pub(crate) fn end_turns(server: &mut GameServer) {
+    crate::dimension::each_world(server.ecs.world_mut(), |world| {
+        let mut players = world.query::<&mut PlayerPackets>();
+        for mut packets in players.iter_mut(world) {
+            packets.end_turn();
+        }
+    });
 }
 
 /// Far longer than a column takes to load, on a busy machine too.

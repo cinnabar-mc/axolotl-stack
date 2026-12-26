@@ -142,6 +142,7 @@ fn spears_take_the_enchantments_bds_puts_on_them() {
             .unwrap();
         let borrowed = BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap();
         server.route_packet(SESSION, McpePacketArgs, borrowed);
+        crate::server::game::test_support::end_turns(&mut server);
         server.tick();
         let ours: Vec<_> = std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|packet| output(&packet.data))
