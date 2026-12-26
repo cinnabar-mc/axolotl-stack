@@ -289,3 +289,12 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 - **Biomes:** 1,455 groups on floors of the biome's own block, by biome, block and time in `mobs/biomes.json`.
 - **The cap:** left alone, the monsters on a platform at midnight settle at 8 around one player, 9 when a group came last; ours is 8.
 - **Not asked:** spawning in water by its depth, phantoms, patrols, traders and structures' own mobs (the last three are with M13).
+
+## M16. A piston that pushes against a block
+
+`technical.py run piston_gap --repeat 2` (`technical/piston_gap.json`); read by `measured_gaps.rs`. 72 scenes, the same in both runs: a cow, a chicken, a villager, an item, or a cow and an item, before a piston
+that pushes east, north, up or down, with stone, a slab or a fence one or two cells behind them, and with nothing, slime or honey on the head.
+
+- **A mob** goes half the stroke in the first tick and is stopped by the block behind it; a tick later it rests against that block, inside the plate of the head if there is no room for it. The cow of 0.9 ends at 1.55 of 2.
+- **An item** goes 0.125 into the stone behind it, stays there while the head is out and slides back when it goes.
+- **Not asked**: south and west, players, and rows of blocks that are pulled back.
