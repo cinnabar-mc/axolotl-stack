@@ -91,7 +91,7 @@ required-features = ["full"]
 [[example]]
 name = "nethernet_endpoint_server"
 path = "examples/nethernet_endpoint_server.rs"
-required-features = ["server", "endpoint"]
+required-features = ["server", "endpoint", "discovery"]
 
 [[example]]
 name = "nethernet_server"

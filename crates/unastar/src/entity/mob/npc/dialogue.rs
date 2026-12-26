@@ -267,9 +267,9 @@ fn requested(
         return;
     };
     match request.request_type {
-        Request::Executeopeningcommands
-        | Request::Executeaction
-        | Request::Executeclosingcommands => {
+        Request::ExecuteOpeningCommands
+        | Request::ExecuteAction
+        | Request::ExecuteClosingCommands => {
             if answered(
                 world,
                 player,
@@ -280,7 +280,7 @@ fn requested(
                 answers.insert((player, request.request_type));
             }
         }
-        Request::Setname | Request::Setskin | Request::Setinteracttext | Request::Setactions => {
+        Request::SetName | Request::SetSkin | Request::SetInteractText | Request::SetActions => {
             if may_edit(world, player, npc) {
                 change(world, npc, request);
             }
@@ -299,13 +299,13 @@ fn may_edit(world: &World, player: Entity, npc: Entity) -> bool {
 fn change(world: &mut World, npc: Entity, request: &NpcRequestPacket) {
     let text: &str = &request.actions;
     match request.request_type {
-        Request::Setname if !text.is_empty() && text.chars().count() <= MAX_NAME => {
+        Request::SetName if !text.is_empty() && text.chars().count() <= MAX_NAME => {
             edit(world, npc, |npc| npc.name = text.to_owned());
         }
-        Request::Setinteracttext if text.chars().count() <= MAX_TEXT => {
+        Request::SetInteractText if text.chars().count() <= MAX_TEXT => {
             edit(world, npc, |npc| npc.text = text.to_owned());
         }
-        Request::Setskin => {
+        Request::SetSkin => {
             let skin = i32::from(request.action_index);
             let known = world
                 .get::<NpcConfig>(npc)
@@ -314,7 +314,7 @@ fn change(world: &mut World, npc: Entity, request: &NpcRequestPacket) {
                 edit(world, npc, |npc| npc.skin = skin);
             }
         }
-        Request::Setactions => match text.parse::<NpcActions>() {
+        Request::SetActions => match text.parse::<NpcActions>() {
             Ok(actions) => edit(world, npc, |npc| npc.set_actions(actions)),
             Err(error) => {
                 tracing::debug!(%error, "Ignoring an NPC's actions");
@@ -363,7 +363,7 @@ fn answered(
     }
     if !allowed {
         // Whatever it was, a closed screen is closed.
-        if request.request_type == Request::Executeclosingcommands {
+        if request.request_type == Request::ExecuteClosingCommands {
             world.entity_mut(player).remove::<OpenDialogue>();
         }
         return false;
@@ -373,11 +373,11 @@ fn answered(
     let commands: Vec<CommandLine>;
     let mut close = false;
     match request.request_type {
-        Request::Executeopeningcommands if !open.opening_ran && !open.button_pressed => {
+        Request::ExecuteOpeningCommands if !open.opening_ran && !open.button_pressed => {
             open.opening_ran = true;
             commands = actions.on(Trigger::Opening).cloned().collect();
         }
-        Request::Executeaction if !open.button_pressed => {
+        Request::ExecuteAction if !open.button_pressed => {
             let Some(button) = actions.button(request.action_index) else {
                 return false;
             };
@@ -385,7 +385,7 @@ fn answered(
             close = open.sent;
             commands = button.to_vec();
         }
-        Request::Executeclosingcommands => {
+        Request::ExecuteClosingCommands => {
             commands = actions.on(Trigger::Closing).cloned().collect();
             world.entity_mut(player).remove::<OpenDialogue>();
         }

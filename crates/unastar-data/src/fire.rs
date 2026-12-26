@@ -1,20 +1,17 @@
 //! How each canonical block state burns, and which blocks keep rain off what
 //! is below them.
 //!
-//! Both are native BDS 1.26.51 measurements (protocolgen's
-//! `block_state_data.json` and `block_properties_table.json`, embedded by
-//! `build/block_fire.rs`). The packs only say how the blocks they define
+//! The first is a native BDS 1.26.70 measurement (protocolgen's
+//! `block_state_data.json`, embedded by `build/block_fire.rs`), the second the
+//! material of the block (`BlockData::blocks_precipitation`). The packs only say how the blocks they define
 //! burn (`minecraft:flammable`); the test compares those with the table.
 
 use std::sync::LazyLock;
 
-use crate::blocks::{ALL_BLOCKS, get};
+use crate::blocks::ALL_BLOCKS;
 
 /// Three bytes per canonical state: catch odds, burn odds, lava flag.
 static TABLE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/block_fire.bin"));
-
-/// The blocks rain does not pass, one name per line.
-const COVERS: &str = include_str!(concat!(env!("OUT_DIR"), "/rain_covers.txt"));
 
 /// How a block state burns.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -46,8 +43,7 @@ pub fn of(state: u32) -> Flammability {
 static COVERED: LazyLock<Vec<bool>> = LazyLock::new(|| {
     let states: u32 = ALL_BLOCKS.iter().map(|block| block.state_id_count).sum();
     let mut covers = vec![false; states as usize];
-    for name in COVERS.lines() {
-        let block = get(name).expect("a native block is in the native palette");
+    for block in ALL_BLOCKS.iter().filter(|block| block.blocks_precipitation) {
         covers[block.min_state_id as usize..=block.max_state_id as usize].fill(true);
     }
     covers
@@ -64,6 +60,7 @@ pub fn stops_rain(state: u32) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::blocks::get;
 
     /// Every block the behaviour pack gives a `minecraft:flammable` burns in
     /// the measured table as the pack says.

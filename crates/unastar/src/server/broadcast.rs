@@ -125,6 +125,7 @@ pub(crate) fn build_add_player_packet(
         actor_links: vec![],
         device_id: "".into(),
         build_platform: EnumsBuildPlatform::Unknown,
+        passenger_block_data: None,
     }
 }
 
@@ -845,6 +846,7 @@ pub fn relay_player_swing(
         },
         data: packet.data,
         swing_source: packet.swing_source.clone(),
+        hand: packet.hand,
     });
     for viewer in players_seeing(world, player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {

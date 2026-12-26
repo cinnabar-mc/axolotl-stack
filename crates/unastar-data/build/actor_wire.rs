@@ -119,6 +119,8 @@ impl Capture {
 /// chain the original bytes, so the generated header/payload decoder sees its
 /// documented [Length][Header][Body] layout without copying the packet.
 fn decode(bytes: &[u8]) -> Result<McpePacketData, String> {
+    // Recorded in protocol 2193, decoded in the layout the current protocol gives it.
+    let bytes = &*bedrock_recordings::upgrade(bytes).map_err(|e| e.to_string())?;
     let length = VarUInt(u32::try_from(bytes.len()).map_err(|e| e.to_string())?);
     let mut prefix = [0; 5];
     length

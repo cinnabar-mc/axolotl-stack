@@ -107,7 +107,9 @@ impl<L: RawListener> BedrockListener<L> {
         self.inner.publish_status(&status, self.ports)?;
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
-            lan.set_server_data(status.lan_server_data()).await;
+            let mut data = status.lan_server_data();
+            data.accepts_self_signed_auth = !self.config.online_mode;
+            lan.set_server_data(data).await;
         }
         #[cfg(feature = "endpoint")]
         if let Some(endpoint) = &self.endpoint {
@@ -210,6 +212,8 @@ impl BedrockListener<tokio_nethernet::NetherNetListener> {
             },
             #[cfg(any(feature = "xbox-signaling", feature = "endpoint"))]
             signal_monitor_config: None,
+            #[cfg(feature = "endpoint")]
+            quiet: false,
         }
     }
 }
@@ -285,6 +289,8 @@ pub struct NetherNetBuilder {
     config: BedrockListenerConfig,
     #[cfg(any(feature = "xbox-signaling", feature = "endpoint"))]
     signal_monitor_config: Option<tokio_nethernet::SignalMonitorConfig>,
+    #[cfg(feature = "endpoint")]
+    quiet: bool,
 }
 
 #[cfg(feature = "nethernet")]
@@ -333,6 +339,14 @@ impl NetherNetBuilder {
             discovery,
             config,
         };
+        self
+    }
+
+    /// [`endpoint`](Self::endpoint) that says nothing about itself: `GET /v1/join` has an
+    /// empty body, as that of the dedicated server with `enable-lan-visibility=false`.
+    #[cfg(feature = "endpoint")]
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -436,7 +450,7 @@ impl NetherNetBuilder {
                 if let Some(monitor) = self.signal_monitor_config {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
-                endpoint = Some(handler.clone());
+                endpoint = (!self.quiet).then(|| handler.clone());
                 NetherNetListener::bind_with_signaling(handler, config)
             }
             #[cfg(feature = "xbox-signaling")]

@@ -46,6 +46,7 @@ fn operator_commands_answer_like_bds_over_loopback() {
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
 
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = 2;

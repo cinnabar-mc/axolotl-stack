@@ -1,7 +1,7 @@
 //! Build script: compiles the Bedrock-style generator's data ahead of time.
 //!
 //! Only active with the `bedrock-worldgen` feature. It reads the vanilla packs
-//! of a local BDS 1.26.51 install (Minecraft EULA: never committed) named by
+//! of a local BDS 1.26.7x install (Minecraft EULA: never committed) named by
 //! `UNASTAR_BDS_DIR`, plus protocolgen's native block data, and writes
 //! `OUT_DIR/bedrock_worldgen.rs` (see `unastar_bedrock_codegen`).
 
@@ -30,7 +30,7 @@ mod bedrock {
         let manifest =
             PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
         let native_dir =
-            manifest.join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
+            manifest.join("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native");
         if !native_dir.join("canonical_block_states.nbt").is_file() {
             panic!(
                 "protocolgen native data is missing at {}: run `git submodule update --init \
@@ -50,6 +50,10 @@ mod bedrock {
         let out =
             PathBuf::from(std::env::var("OUT_DIR").expect("OUT_DIR")).join("bedrock_worldgen.rs");
         std::fs::write(&out, source).unwrap_or_else(|e| panic!("writing {}: {e}", out.display()));
+        println!(
+            "cargo:rerun-if-changed={}",
+            unastar_bedrock_codegen::blocks::MATERIALS
+        );
         for input in &model.inputs {
             println!("cargo:rerun-if-changed={}", input.display());
         }

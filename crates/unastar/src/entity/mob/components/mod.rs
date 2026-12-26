@@ -258,6 +258,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::Hide,
         "marks a mob that hides; behavior.hide does it",
     ),
+    (
+        ActorComponent::CanStandOnBrittleIce,
+        "brittle ice does not break under anybody yet",
+    ),
 ];
 
 /// `minecraft:dimension_bound`: portals do not take the actor.
@@ -305,6 +309,7 @@ pub fn register_component_kinds(
     golem::register_component_kinds(builder)?;
     block_seat::register_component_kinds(builder)?;
     inert::<bodies::Hide>(builder)?;
+    inert::<bodies::CanStandOnBrittleIce>(builder)?;
     trader::register_component_kinds(builder)?;
     village::register_component_kinds(builder)?;
     village_life::register_component_kinds(builder)?;

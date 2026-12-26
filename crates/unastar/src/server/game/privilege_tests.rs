@@ -345,7 +345,10 @@ fn packets_that_claim_rights_change_nothing() {
             StructureBlockUpdatePacket {
                 block_position: structure_block.clone(),
                 structure_data: StructureEditorData {
-                    structure_name: "mystructure:lend".into(),
+                    structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                        unredacted: "mystructure:lend".into(),
+                        redacted: None,
+                    },
                     structure_block_type: EnumsStructureBlockType::Save,
                     ..Default::default()
                 },

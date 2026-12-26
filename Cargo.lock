@@ -5395,6 +5395,7 @@ name = "unastar-data"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bedrock-recordings",
  "bytes",
  "flate2",
  "prettyplease",
@@ -5485,7 +5486,7 @@ dependencies = [
 
 [[package]]
 name = "unastar_api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "wit-bindgen 0.53.0",

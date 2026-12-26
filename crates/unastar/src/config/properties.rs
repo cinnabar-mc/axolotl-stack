@@ -7,10 +7,12 @@
 //! ([`Properties::yield_to`]). What is taken and whatever has no effect here is
 //! named in the log, once per start.
 //!
-//! The keys and their values are those of the file BDS 1.26.51 ships.
+//! The keys and their values are those of the files BDS 1.26.51 and 1.26.71 ship.
 
+use std::net::{Ipv4Addr, SocketAddr};
 use std::path::{Path, PathBuf};
 
+use tokio_nethernet::UdpPorts;
 use toml_edit::{DocumentMut, Item, Value};
 use tracing::{info, warn};
 
@@ -42,6 +44,8 @@ enum Meaning {
     Sets(&'static str, &'static str, Read),
     /// The port of `.0` of the table `server`, an address.
     Port(&'static str),
+    /// The address of `.0` of the table `server`, without its port.
+    Host(&'static str),
     /// The seed of a new world.
     Seed,
     /// The server always does what this value says; another one has no effect.
@@ -50,7 +54,7 @@ enum Meaning {
     Nothing,
 }
 
-use Meaning::{Always, Nothing, Port, Seed, Sets};
+use Meaning::{Always, Host, Nothing, Port, Seed, Sets};
 
 /// Who may come in, and with which rights: losing one of these is not told in
 /// passing.
@@ -63,7 +67,8 @@ const GUARDS: [&str; 6] = [
     "default-player-permission-level",
 ];
 
-/// Every key of the `server.properties` of BDS 1.26.51, in its order.
+/// Every key of the `server.properties` of BDS 1.26.51, in its order, then those that came
+/// with 1.26.71. That one has no `transport` and no `server-portv6` any more.
 const KEYS: &[(&str, Meaning)] = &[
     ("server-name", Sets("server", "motd", text)),
     ("gamemode", Sets("server", "default_gamemode", game_mode)),
@@ -75,8 +80,8 @@ const KEYS: &[(&str, Meaning)] = &[
     ("allow-list", Sets("server", "allow_list", boolean)),
     ("server-port", Port("bind_address")),
     ("server-portv6", Port("bind_address_v6")),
-    ("server-ip", Nothing),
-    ("server-udp-ports", Nothing),
+    ("server-ip", Host("bind_address")),
+    ("server-udp-ports", Sets("server", "udp_ports", udp_ports)),
     ("transport", Sets("server", "transport", transport)),
     (
         "enable-lan-visibility",
@@ -187,6 +192,27 @@ const KEYS: &[(&str, Meaning)] = &[
     ("enable-profiler", Nothing),
     ("enable-editor-network-metrics", Nothing),
     ("convert-world-to-editor-project", Always("false")),
+    (
+        "server-public-ip",
+        Sets("server", "public_address", public_address),
+    ),
+    ("persistent-ticking-area-max-count", Always("10")),
+    ("persistent-ticking-area-max-chunks", Always("100")),
+    ("transient-ticking-area-max-chunks", Nothing),
+    ("server-performance-warning-threshold-ms", Nothing),
+    ("server-performance-warning-cooldown-minutes", Nothing),
+    (
+        "server-authoritative-entity-attack-range-validation",
+        Always("disabled"),
+    ),
+    (
+        "server-authoritative-entity-attack-request-validation",
+        Always("disabled"),
+    ),
+    (
+        "server-authoritative-entity-attack-range-tolerance",
+        Nothing,
+    ),
 ];
 
 fn value(value: impl Into<Value>) -> Result<Taken, &'static str> {
@@ -251,22 +277,60 @@ fn max_players(text: &str) -> Result<Taken, &'static str> {
     value(number(text, 1, u32::MAX.into(), "a positive whole number")?)
 }
 
-/// The default address of `ours` at another port. BDS listens on every address of the
-/// machine; whether this server does is for `unastar.toml` alone to say.
-fn port(ours: &str, text: &str) -> Result<Value, &'static str> {
-    let port = number(text, 1, u16::MAX.into(), "a whole number from 1 to 65535")?;
+/// The address of `ours` by default. A `server.properties` that says nothing about it does
+/// not open the server to other machines, as BDS would.
+fn default_address(ours: &str) -> String {
     let defaults = ServerConfigFile::default();
-    let ours = match ours {
+    match ours {
         "bind_address_v6" => defaults.bind_address_v6,
         _ => defaults.bind_address,
-    };
-    let host = ours.rsplit_once(':').map_or(&*ours, |(host, _)| host);
-    Ok(format!("{host}:{port}").into())
+    }
 }
 
-/// The port of an address with one.
-fn port_of(address: Option<&str>) -> Option<&str> {
-    address?.rsplit_once(':').map(|(_, port)| port)
+/// The host and the port of an address.
+fn parts(address: &str) -> (&str, &str) {
+    address.rsplit_once(':').unwrap_or((address, ""))
+}
+
+/// `address` with what `meaning`, a port or a host, takes from `text`.
+fn with(meaning: &Meaning, address: &str, text: &str) -> Result<String, &'static str> {
+    let (host, port) = parts(address);
+    if let Host(_) = meaning {
+        // Empty is every address, and the IPv4 one takes IPv6 players as well.
+        let ip = match text {
+            "" => Ipv4Addr::UNSPECIFIED.into(),
+            text => super::raw_ip(text).map_err(|_| "an address without a port, or empty")?,
+        };
+        let port = port.parse().unwrap_or_default();
+        return Ok(SocketAddr::new(ip, port).to_string());
+    }
+    let port = number(text, 1, u16::MAX.into(), "a whole number from 1 to 65535")?;
+    Ok(format!("{host}:{port}"))
+}
+
+/// Whether two addresses have the same port, or the same host.
+fn agree(meaning: &Meaning, ours: &str, theirs: &str) -> bool {
+    let of = |address| match meaning {
+        Host(_) => parts(address).0.to_owned(),
+        _ => parts(address).1.to_owned(),
+    };
+    of(ours) == of(theirs)
+}
+
+fn udp_ports(text: &str) -> Result<Taken, &'static str> {
+    if text.is_empty() {
+        return Ok(Taken::Default);
+    }
+    text.parse::<UdpPorts>()?;
+    value(text)
+}
+
+fn public_address(text: &str) -> Result<Taken, &'static str> {
+    if text.is_empty() {
+        return Ok(Taken::Default);
+    }
+    super::raw_ip(text)?;
+    value(text)
 }
 
 fn view_distance(text: &str) -> Result<Taken, &'static str> {
@@ -450,25 +514,28 @@ impl Properties {
     #[allow(clippy::result_large_err)]
     pub(super) fn apply(&self, config: &mut DocumentMut) -> Result<Report, ConfigError> {
         let mut report = Report::default();
+        // `server-ip` and `server-port` make one address together.
+        let mut made = Vec::new();
         for (key, value, meaning) in self.meanings() {
             match meaning {
-                Some(Port(ours)) => {
-                    let address = self.take(key, value, |text| port(ours, text))?;
+                Some(meaning @ (Port(ours) | Host(ours))) => {
                     let server = config.entry("server").or_insert(toml_edit::table());
                     let Some(server) = server.as_table_like_mut() else {
                         continue;
                     };
+                    let set = server.get(ours).and_then(Item::as_str);
+                    let owner = server.contains_key(ours) && !made.contains(ours);
+                    let before = set.map_or_else(|| default_address(ours), str::to_owned);
+                    let address = self.take(key, value, |text| with(meaning, &before, text))?;
+                    if !owner {
+                        made.push(*ours);
+                    }
                     let ours = (*ours).to_owned();
-                    match server.get(&ours) {
-                        None => {
-                            let shown = address.as_str().unwrap_or_default().to_owned();
-                            server.insert(&ours, Item::Value(address));
-                            report.taken.push((key.to_owned(), ours, shown));
-                        }
-                        Some(set) if port_of(set.as_str()) != port_of(address.as_str()) => {
-                            report.overruled.push((key.to_owned(), ours));
-                        }
-                        Some(_) => {}
+                    if !owner {
+                        server.insert(&ours, Item::Value(address.clone().into()));
+                        report.taken.push((key.to_owned(), ours, address));
+                    } else if !agree(meaning, &before, &address) {
+                        report.overruled.push((key.to_owned(), ours));
                     }
                 }
                 Some(Sets(table, ours, read)) => match self.take(key, value, *read)? {
@@ -529,8 +596,10 @@ impl Properties {
                         yielding.push((*table, *ours, key));
                     }
                 }
-                Some(Port(ours)) => {
-                    self.take(key, value, |text| port(ours, text))?;
+                Some(meaning @ (Port(ours) | Host(ours))) => {
+                    self.take(key, value, |text| {
+                        with(meaning, &default_address(ours), text)
+                    })?;
                     yielding.push(("server", *ours, key));
                 }
                 Some(Seed) => yielding.push(("world.generator", "seed", key)),

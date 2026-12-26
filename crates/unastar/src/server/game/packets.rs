@@ -115,14 +115,14 @@ impl GameServer {
                     {
                         q.0.push(entity);
                     }
-                } else if pk.action == jolyne::valentine::types::EnumsPlayerActionType::Stopsleeping
+                } else if pk.action == jolyne::valentine::types::EnumsPlayerActionType::StopSleeping
                 {
                     world
                         .get_resource_or_init::<crate::entity::player_life::sleep::WakeQueue>()
                         .0
                         .push((entity, crate::entity::player_life::sleep::WakeCause::Woken));
                 } else if pk.action
-                    == jolyne::valentine::types::EnumsPlayerActionType::Changedimensionack
+                    == jolyne::valentine::types::EnumsPlayerActionType::ChangeDimensionAck
                 {
                     exchange::acknowledged(world, entity);
                 } else if super::movement::does_something(&pk.action)
@@ -234,7 +234,7 @@ impl GameServer {
             }
             McpePacketData::RespawnPacket(pk) => {
                 // Only the client-ready state is the client's to send.
-                if pk.state == jolyne::valentine::types::EnumsPlayerRespawnState::Clientreadytospawn
+                if pk.state == jolyne::valentine::types::EnumsPlayerRespawnState::ClientReadyToSpawn
                     && let Some(mut q) = world
                         .get_resource_mut::<crate::entity::player_life::respawn::RespawnQueue>()
                 {
@@ -405,7 +405,7 @@ pub(super) fn air_use(
             })
         }
         T::ItemUseInventoryTransaction(use_item)
-            if use_item.action_type == ItemUse::Useasattack =>
+            if use_item.action_type == ItemUse::UseAsAttack =>
         {
             Some(UseRequest::AttackAir)
         }
@@ -452,7 +452,7 @@ fn has_creative_destroy(input: &jolyne::valentine::PlayerAuthInputPacket) -> boo
     input.player_block_actions.as_ref().is_some_and(|actions| {
         actions.iter().any(|action| {
             action.player_action_type
-                == jolyne::valentine::types::EnumsPlayerActionType::Creativedestroyblock
+                == jolyne::valentine::types::EnumsPlayerActionType::CreativeDestroyBlock
         })
     })
 }

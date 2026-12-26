@@ -151,6 +151,7 @@ fn eat_mine_and_shoot_over_loopback() {
     }
     let port = free_port();
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = format!("127.0.0.1:{port}");
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;

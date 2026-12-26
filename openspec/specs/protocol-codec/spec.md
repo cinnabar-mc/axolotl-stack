@@ -76,19 +76,17 @@ Evidence: crates/valentine/bedrock_core/src/bedrock/codec.rs (`prepare_decode_ve
 ### Requirement: Recursive value depth budget
 Generated recursive types SHALL enter a shared, thread-local budget of `MAX_RECURSIVE_VALUE_DEPTH` (64) active recursive value decodes via `RecursiveDecodeGuard`, and exceeding it MUST fail with `RecursiveDepthExceeded`. The budget SHALL be restored when a guarded decode returns successfully, returns an error, or unwinds. Borrowed typed views of recursive values SHALL enforce the same budget during borrowed decoding, before any conversion to owned packets.
 
-#### Scenario: Excessive nesting is rejected
-- **WHEN** a `CerealDynamicValue` list or map nested 128 levels deep is decoded
-- **THEN** decoding returns `RecursiveDepthExceeded`
+#### Scenario: Too deep
+- **WHEN** a recursive value is entered once more than `MAX_RECURSIVE_VALUE_DEPTH` times
+- **THEN** the guard returns `RecursiveDepthExceeded`
 
 #### Scenario: Budget is restored after failure
-- **WHEN** a shallow nested value is decoded on the same thread after a depth failure
-- **THEN** it decodes successfully and re-encodes to the original bytes
+- **WHEN** the values that were being decoded are dropped after a depth failure
+- **THEN** the whole budget is there again on the same thread
 
-#### Scenario: Borrowed packet decode
-- **WHEN** a borrowed MCPE packet whose payload contains an over-deep recursive value is decoded
-- **THEN** borrowed decoding returns `RecursiveDepthExceeded`
+No type of protocol 2259 is recursive; the budget stands for the next one that is.
 
-Evidence: crates/valentine/bedrock_core/src/bedrock/codec.rs (`MAX_RECURSIVE_VALUE_DEPTH`, `RecursiveDecodeGuard`), crates/valentine/tests/decode_safety.rs (`recursive_values_reject_excessive_depth_and_restore_budget`, `borrowed_packet_decode_enforces_recursive_budget`)
+Evidence: crates/valentine/bedrock_core/src/bedrock/codec.rs (`MAX_RECURSIVE_VALUE_DEPTH`, `RecursiveDecodeGuard`, test `recursive_values_have_a_budget_that_errors_give_back`)
 
 ### Requirement: NBT scanning over segmented buffers
 The codec SHALL decode `Nbt` (network little-endian, rooted), `Nbt::decode_little_endian` (fixed-width little-endian) and `NbtCompoundBody` (root-less compound children ending in TAG_End) by validating the structure and retaining the exact wire bytes. Decoding MUST succeed when the value spans several `Buf` chunks and MUST consume only that value's bytes. Nesting deeper than 512 containers MUST fail with `NbtDepthExceeded`, and unknown tags with `UnknownNbtTag`.
