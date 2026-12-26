@@ -100,6 +100,15 @@ pub enum AuthError {
     /// prove the client's key (RakNet): a captured `Login` could be replayed.
     #[error("online mode requires encryption on this transport")]
     OnlineModeRequiresEncryption,
+    /// The login is signed with another key than the one the peer proved to
+    /// hold when it connected: it may be a copy of somebody's login.
+    #[error("the login's key is not the connection's")]
+    KeyMismatch,
+    /// Online mode, over a transport that encrypts by itself, from a peer that
+    /// proved no key when it connected (NetherNet: an offer without an
+    /// identity, as clients make on the local network).
+    #[error("nothing proves that the client holds the login's key")]
+    KeyNotProven,
 }
 
 /// The handshake stage an error or timeout belongs to.
@@ -550,6 +559,9 @@ impl JolyneError {
     /// signature errors and other internals stay in the server's logs.
     pub fn disconnect_message(&self) -> &'static str {
         use EnumsConnectionDisconnectFailReason as R;
+        if matches!(self, Self::Auth(AuthError::KeyNotProven)) {
+            return "Your account can't be checked over the local network. Join this server by its address.";
+        }
         match self.disconnect_reason() {
             Some(R::NotAuthenticated) => "Authentication failed.",
             Some(R::LoadingStateTimeout) => "Timed out while joining the world.",

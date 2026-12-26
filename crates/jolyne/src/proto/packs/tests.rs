@@ -9,7 +9,11 @@ use crate::proto::conn::{Datagram, Framing};
 use crate::valentine::McpePacketData;
 
 fn conn() -> Connection {
-    Connection::new(Framing::RakNet, ConnectionOptions::default())
+    Connection::new(
+        Framing::RakNet,
+        crate::proto::conn::Security::Game,
+        ConnectionOptions::default(),
+    )
 }
 
 /// Moves every sealed transmit from `from` into `to` and returns the decoded packets.

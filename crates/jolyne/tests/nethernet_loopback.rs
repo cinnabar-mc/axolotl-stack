@@ -12,10 +12,12 @@ use jolyne::stream::NetherNetTransport;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::valentine::{McpePacketName, TextPacket};
 use jolyne::{
-    BedrockListener, BedrockListenerConfig, BedrockStream, Client, ClientConfig, WorldTemplate,
+    BedrockListener, BedrockListenerConfig, BedrockStream, Client, ClientConfig, JolyneError,
+    WorldTemplate,
 };
 use p384::SecretKey;
 use tokio::sync::{Mutex, mpsc};
+use tokio_nethernet::identity::Identity;
 use tokio_nethernet::{
     NetherNetDialer, NetherNetDialerConfig, NetherNetListener, NetherNetListenerConfig, Signal,
     Signaling, SignalingChannel, TransportConfig,
@@ -53,8 +55,9 @@ impl SignalingChannel for Local {
     }
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn full_join_over_nethernet_loopback() {
+/// A client whose offer is signed with `offer` (`None`: no identity, as on
+/// the local network) logs in with `login`; how that ends for the server.
+async fn join(offer: Option<SecretKey>, login: SecretKey) -> Result<(), JolyneError> {
     let (to_server, server_rx) = mpsc::channel(16);
     let (to_client, client_rx) = mpsc::channel(16);
     let raw = NetherNetListener::bind_with_signaling(
@@ -69,12 +72,11 @@ async fn full_join_over_nethernet_loopback() {
             ..Default::default()
         },
     );
-    // DTLS encrypts NetherNet; Bedrock encryption stays off, as on retail.
+    // DTLS encrypts NetherNet. The default setting changes nothing.
     let mut listener = BedrockListener::from_listener(
         raw,
         BedrockListenerConfig {
             online_mode: false,
-            encryption_enabled: false,
             ..Default::default()
         },
     );
@@ -87,6 +89,7 @@ async fn full_join_over_nethernet_loopback() {
         NetherNetDialerConfig {
             transport: TransportConfig::loopback_v4(),
             allow_identityless_server: true,
+            identity: offer.map(|key| Identity::generate_client(key.into()).unwrap().into()),
             ..Default::default()
         },
     );
@@ -96,8 +99,7 @@ async fn full_join_over_nethernet_loopback() {
         let stream = listener.accept().await.unwrap();
         let (mut play, _) = stream
             .accept_join_sequence(&WorldTemplate::default(), &key)
-            .await
-            .unwrap();
+            .await?;
         while !play
             .recv_packet_raw()
             .await
@@ -108,7 +110,7 @@ async fn full_join_over_nethernet_loopback() {
             .await
             .unwrap();
         // Dropping the listener closes its connections: keep it with `play`.
-        (play, listener)
+        Ok::<_, JolyneError>((play, listener))
     });
 
     let client = async {
@@ -120,10 +122,9 @@ async fn full_join_over_nethernet_loopback() {
         .await
         .unwrap();
         let label = SocketAddr::from(([127, 0, 0, 1], 0));
-        let (mut client, _) = handshake
-            .join(ClientHandshakeConfig::random(label, "Nether"))
-            .await
-            .unwrap();
+        let mut config = ClientHandshakeConfig::random(label, "Nether");
+        config.identity_key = login;
+        let (mut client, _) = handshake.join(config).await.ok()?;
         client
             .send_packet(TextPacket::default().into())
             .await
@@ -134,13 +135,34 @@ async fn full_join_over_nethernet_loopback() {
             .unwrap()
             .is(McpePacketName::TextPacket)
         {}
-        client
+        Some(client)
     };
-    let (_client, server) = tokio::time::timeout(Duration::from_secs(30), async {
+    let (client, server) = tokio::time::timeout(Duration::from_secs(30), async {
         tokio::join!(client, server)
     })
     .await
     .expect("join over NetherNet loopback timed out");
-    let (server, _listener) = server.unwrap();
+    let joined = server.unwrap();
+    assert_eq!(client.is_some(), joined.is_ok());
+    let (server, _listener) = joined?;
     assert!(server.metrics().packets_in > 0);
+    Ok(())
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn full_join_over_nethernet_loopback() {
+    let key = SecretKey::random(&mut rand::thread_rng());
+    join(None, key.clone()).await.unwrap();
+    join(Some(key.clone()), key).await.unwrap();
+}
+
+/// Whoever has a copy of somebody's login has not the key it was signed with.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_login_of_another_key_than_the_offers_is_refused() {
+    let [offer, login] = [(); 2].map(|()| SecretKey::random(&mut rand::thread_rng()));
+    let refused = join(Some(offer), login).await;
+    assert!(matches!(
+        refused,
+        Err(JolyneError::Auth(jolyne::error::AuthError::KeyMismatch))
+    ));
 }

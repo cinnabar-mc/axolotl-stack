@@ -162,7 +162,7 @@ Outbound packets SHALL be framed into a pending batch sealed by the `FlushMode` 
 Evidence: crates/jolyne/src/config.rs (`ConnectionOptions`, `FlushMode`), crates/jolyne/docs/ARCHITECTURE.md, crates/jolyne/src/proto/conn.rs (`flush_modes_immediate_manual_interval_and_auto_seal_limits`, `refused_batch_leaves_the_cipher_in_sync`, `failed_encode_keeps_the_pending_batch_intact`, `switching_to_interval_arms_the_timer_for_pending_packets`, `send_batch_splits_at_the_limit_with_the_requested_reliability`), crates/jolyne/src/proto/tests.rs (`start_game_and_spawn_answers_leave_as_single_batches`), crates/jolyne/src/stream/tests.rs (`manual_and_interval_flush_batch_packets`, `sends_wait_for_transport_capacity`)
 
 ### Requirement: Encryption handshake
-When `encryption_enabled`, the server SHALL send `ServerToClientHandshake` in plaintext (an ES384 JWT with its P-384 key in `x5u` and a 16-byte random salt), then switch both directions to AES-256-CTR keyed by `SHA256(salt || ECDH(P-384) x)` with the key's first 12 bytes as IV. Each encrypted batch MUST carry an 8-byte checksum, and a checksum failure MUST invalidate the cipher permanently. Unreliable batches MUST be refused while encrypted.
+Over a transport whose `SECURITY` is `Security::Game` (RakNet), when `encryption_enabled`, the server SHALL send `ServerToClientHandshake` in plaintext (an ES384 JWT with its P-384 key in `x5u` and a 16-byte random salt), then switch both directions to AES-256-CTR keyed by `SHA256(salt || ECDH(P-384) x)` with the key's first 12 bytes as IV. Each encrypted batch MUST carry an 8-byte checksum, and a checksum failure MUST invalidate the cipher permanently. Unreliable batches MUST be refused while encrypted.
 
 #### Scenario: Key derivation vector
 - **WHEN** the key is derived from private keys `0x01`×48 and `0x02`×48 and salt `00..0f`
@@ -181,6 +181,15 @@ When `encryption_enabled`, the server SHALL send `ServerToClientHandshake` in pl
 - **THEN** the client fails with `InvalidHandshake`; with the default `false` it continues
 
 Evidence: crates/jolyne/src/proto/handshake.rs (`derive_key_matches_an_independent_vector`, `token_roundtrip_derives_matching_keys`, `rejects_non_es384_and_tampered_tokens`), crates/jolyne/src/proto/tests.rs (`client_rejects_a_duplicate_server_handshake`), crates/jolyne/src/proto/crypto.rs (`BatchCipher`, `known_vectors_preserve_continuous_stream_and_batch_counter`, `tampering_zeroizes_plaintext_and_invalidates_cipher_permanently`, `exhausted_keystream_invalidates_instead_of_panicking`), crates/jolyne/src/proto/conn.rs (`checksum_failure_is_terminal_for_the_connection`, `unreliable_batches_are_refused_once_encrypted`), crates/jolyne/src/proto/tests.rs (`client_can_require_encryption`)
+
+### Requirement: Handshake over a transport that encrypts by itself
+Every `stream::Transport` SHALL state its `SECURITY`, without a default. Over `Security::Transport` (NetherNet: DTLS) the server SHALL send `ServerToClientHandshake` and wait for `ClientToServerHandshake`, both in plaintext and whatever `encryption_enabled` says, and neither side SHALL encrypt batches; `Connection::enable_encryption` MUST fail there. This is what BDS does ([measured](../../../docs/research/nethernet-bds-1.26.71.md)). `ClientConfig::require_encryption` counts as fulfilled. The answer proves nothing about the client's key: see xbl-auth, "Login key bound to the connection".
+
+#### Scenario: Plain handshake
+- **WHEN** a client joins over a transport that encrypts by itself, with `encryption_enabled` on or off and `require_encryption` set
+- **THEN** both handshake packets are exchanged, `LoginSuccess` follows, and no batch is encrypted
+
+Evidence: crates/jolyne/src/proto/conn.rs (`Security`), crates/jolyne/src/stream/transport/mod.rs (`Transport::SECURITY`), crates/jolyne/src/proto/tests.rs (`a_transport_that_encrypts_gets_the_handshake_in_plain`), crates/jolyne/tests/nethernet_loopback.rs (`full_join_over_nethernet_loopback`)
 
 ### Requirement: Bounded deferral of early packets
 A join phase that receives a packet belonging to a later phase SHALL keep it, compacted and in arrival order, and replay it ahead of unread packets into the next owner or the play session. The buffer MUST be bounded by `max_deferred_packets` and `max_deferred_bytes`, and overflowing it MUST fail the phase with `ProtocolError::DeferredOverflow`.
@@ -274,7 +283,7 @@ Evidence: crates/jolyne/src/error.rs (`disconnect_reason`, `disconnect_message`)
 The join and play logic SHALL run over any `stream::Transport`, whose `FRAMING` selects `Framing::RakNet` or `Framing::Unprefixed`; RakNet (feature `raknet`) and NetherNet (feature `nethernet`) adapters MUST be provided behind their features. Sends MUST wait for `poll_send_ready`, reliable transmits MUST map to RakNet `ReliableOrdered`, and a RakNet disconnection notification MUST surface as `ConnectionClosed`, not a transport error.
 
 #### Scenario: Join over NetherNet
-- **WHEN** a client and listener join over a loopback NetherNet connection with Bedrock encryption off
+- **WHEN** a client and listener join over a loopback NetherNet connection
 - **THEN** the join completes and play packets are exchanged
 
 #### Scenario: Join over RakNet

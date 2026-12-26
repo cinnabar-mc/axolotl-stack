@@ -7,10 +7,10 @@ use std::task::{Context, Poll};
 use futures::{Sink, Stream};
 use tokio_nethernet::{Message, NetherNetError, NetherNetStream};
 
-use super::{Datagram, Framing, Transmit, Transport};
+use super::{Datagram, Framing, Security, Transmit, Transport};
 
 /// A NetherNet connection. Batches carry no `0xFE` prefix and DTLS already
-/// encrypts the channel, so Bedrock encryption is normally off.
+/// encrypts the channel, so the game does not.
 pub struct NetherNetTransport {
     stream: NetherNetStream,
     /// WebRTC has no peer socket address; this is a logging label.
@@ -38,6 +38,7 @@ impl Transport for NetherNetTransport {
     type Error = NetherNetError;
 
     const FRAMING: Framing = Framing::Unprefixed;
+    const SECURITY: Security = Security::Transport;
 
     fn poll_send_ready(
         mut self: Pin<&mut Self>,

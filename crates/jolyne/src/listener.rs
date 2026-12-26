@@ -204,7 +204,7 @@ impl BedrockListener<tokio_nethernet::NetherNetListener> {
         NetherNetBuilder {
             signaling: NetherNetSignaling::None,
             config: BedrockListenerConfig {
-                // DTLS already encrypts NetherNet.
+                // DTLS encrypts NetherNet, whatever is said here.
                 encryption_enabled: false,
                 ..Default::default()
             },

@@ -29,7 +29,7 @@ use bytes::Bytes;
 use ctr::cipher::{KeyIvInit, StreamCipher};
 use jolyne::{
     proto::raw::decode_packet_raw,
-    stream::transport::{Datagram, Framing, RakNetTransport, Transmit, Transport},
+    stream::transport::{Datagram, Framing, RakNetTransport, Security, Transmit, Transport},
     valentine::{McpePacketArgs, McpePacketData},
 };
 use p384::{PublicKey, SecretKey, pkcs8::DecodePublicKey};
@@ -161,7 +161,13 @@ impl Recorder {
 
     /// Records one transport frame of a transport with `framing`; `direction`
     /// 0 is client to server.
-    fn frame(&mut self, framing: Framing, direction: usize, frame: &Bytes) -> Result<()> {
+    fn frame(
+        &mut self,
+        framing: Framing,
+        security: Security,
+        direction: usize,
+        frame: &Bytes,
+    ) -> Result<()> {
         if frame.is_empty() {
             return Ok(());
         }
@@ -216,9 +222,9 @@ impl Recorder {
             if direction == 1 {
                 match id {
                     143 => self.compression = true,
-                    // Over NetherNet the handshake is exchanged and nothing is
-                    // encrypted: DTLS is.
-                    3 if framing == Framing::RakNet => {
+                    // Where the transport encrypts, the handshake is exchanged and
+                    // the batches stay plain.
+                    3 if security == Security::Game => {
                         if let (_, McpePacketData::ServerToClientHandshakePacket(handshake)) =
                             McpePacketData::decode_inner_bytes(&mut packet.clone(), McpePacketArgs)?
                         {
@@ -276,7 +282,7 @@ impl<T: Transport> RecordingTransport<T> {
         self.recorder
             .lock()
             .map_err(|_| io::Error::other("capture lock poisoned"))?
-            .frame(T::FRAMING, direction, bytes)
+            .frame(T::FRAMING, T::SECURITY, direction, bytes)
             .map_err(|error| io::Error::other(format!("packet capture: {error:#}")))
     }
 }
@@ -284,6 +290,7 @@ impl<T: Transport> RecordingTransport<T> {
 impl<T: Transport> Transport for RecordingTransport<T> {
     type Error = io::Error;
     const FRAMING: Framing = T::FRAMING;
+    const SECURITY: Security = T::SECURITY;
 
     fn poll_send_ready(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.inner)
@@ -390,6 +397,7 @@ mod tests {
         capture
             .frame(
                 Framing::RakNet,
+                Security::Game,
                 0,
                 &Bytes::from_static(&[0xfe, 6, 0xc1, 1, 0, 0, 8, 0x91]),
             )
@@ -397,6 +405,7 @@ mod tests {
         capture
             .frame(
                 Framing::RakNet,
+                Security::Game,
                 1,
                 &Bytes::from_static(&[0xfe, 5, 2, 0, 0, 0, 0]),
             )
@@ -405,6 +414,7 @@ mod tests {
         capture
             .frame(
                 Framing::RakNet,
+                Security::Game,
                 1,
                 &Bytes::from_static(&[0xfe, 3, 0xff, 0x07, 0xaa, 5, 2, 0, 0, 0, 0]),
             )
@@ -438,6 +448,11 @@ mod tests {
             Framing::RakNet
         } else {
             Framing::Unprefixed
+        };
+        const SECURITY: Security = if RAKNET {
+            Security::Game
+        } else {
+            Security::Transport
         };
 
         fn poll_send_ready(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {

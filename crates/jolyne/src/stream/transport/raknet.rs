@@ -10,7 +10,7 @@ use tokio_raknet::protocol::reliability::Reliability;
 use tokio_raknet::protocol::state::DisconnectReason;
 use tokio_raknet::transport::{Message, RaknetStream};
 
-use super::{Datagram, Framing, Transmit, Transport};
+use super::{Datagram, Framing, Security, Transmit, Transport};
 
 /// A RakNet connection carrying Bedrock game frames (`0xFE` messages).
 pub struct RakNetTransport {
@@ -33,6 +33,7 @@ impl Transport for RakNetTransport {
     type Error = tokio_raknet::RaknetError;
 
     const FRAMING: Framing = Framing::RakNet;
+    const SECURITY: Security = Security::Game;
 
     fn poll_send_ready(
         mut self: Pin<&mut Self>,

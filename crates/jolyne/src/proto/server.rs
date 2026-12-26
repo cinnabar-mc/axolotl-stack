@@ -24,7 +24,7 @@ use std::time::Instant;
 use p384::SecretKey;
 use rand::RngCore;
 
-use super::conn::{Connection, Framing};
+use super::conn::{Connection, Framing, Security};
 use super::handshake;
 use super::packs::{MAX_PACK_ANSWER_BYTES, PackProgress, ServerPackExchange, ServerPacks};
 use super::phase::{Deferred, Failure, Owner, Phase, Step, deadline_after, unexpected};
@@ -343,6 +343,12 @@ impl Authenticated {
     /// Sends `ServerToClientHandshake` (plaintext) and enables encryption, or
     /// skips straight to `LoginSuccess` when encryption is disabled.
     ///
+    /// Over a transport that secures itself ([`Security::Transport`]) the
+    /// handshake is always sent and nothing is encrypted, so the client's
+    /// answer proves nothing. There `transport_key` decides, online and
+    /// offline: a login signed with another key is refused, and in online
+    /// mode one without a proven key is as well.
+    ///
     /// A provider-verified identity becomes authenticated only once the
     /// client proves it holds the token's key: by completing the encryption
     /// handshake, or, with encryption off, through `transport_key` (the key
@@ -355,7 +361,20 @@ impl Authenticated {
         transport_key: Option<&p384::PublicKey>,
         now: Instant,
     ) -> Result<Step<ServerEncryption, PacksReady>, Failure<Self>> {
-        if !self.shared.config.encryption_enabled {
+        let game_encrypts = self.conn.security() == Security::Game;
+        if !game_encrypts {
+            let identity = &mut self.login.identity;
+            match transport_key {
+                Some(key) if identity.key_matches(key) => identity.confirm_key_possession(),
+                Some(_) => return Err(Failure::new(AuthError::KeyMismatch, self)),
+                None if self.shared.config.online_mode
+                    || identity.trust() != Trust::Unauthenticated =>
+                {
+                    return Err(Failure::new(AuthError::KeyNotProven, self));
+                }
+                None => {}
+            }
+        } else if !self.shared.config.encryption_enabled {
             let identity = &mut self.login.identity;
             if transport_key.is_some_and(|key| identity.key_matches(key)) {
                 identity.confirm_key_possession();
@@ -381,15 +400,19 @@ impl Authenticated {
             let mut salt = [0u8; 16];
             rand::thread_rng().fill_bytes(&mut salt);
             let token = handshake::server_token(server_key, &salt)?;
-            let (key, iv) = handshake::derive_key(server_key, &client_key, &salt);
             self.conn.queue_packet(
                 &McpePacket::from(ServerToClientHandshakePacket {
                     handshake_web_token: token.into(),
                 }),
                 now,
             )?;
-            // Seals the handshake in plaintext, then switches both directions.
-            self.conn.enable_encryption(key, iv)
+            if game_encrypts {
+                let (key, iv) = handshake::derive_key(server_key, &client_key, &salt);
+                // Seals the handshake in plaintext, then switches both directions.
+                self.conn.enable_encryption(key, iv)
+            } else {
+                self.conn.flush()
+            }
         })();
         match result {
             Ok(()) => Ok(Step::Wait(ServerEncryption {
@@ -410,7 +433,8 @@ fn login_success(conn: &mut Connection, now: Instant) -> Result<(), JolyneError>
     conn.flush()
 }
 
-/// Phase 3: encryption enabled, waiting for `ClientToServerHandshake`.
+/// Phase 3: handshake sent (encryption on, unless the transport encrypts),
+/// waiting for `ClientToServerHandshake`.
 pub struct ServerEncryption {
     conn: Connection,
     shared: Shared,
@@ -447,11 +471,14 @@ impl Phase for ServerEncryption {
         }
         // The batch decrypted and its checksum verified, so the client
         // derived the ECDH secret from the identity key: it holds that key.
-        self.login.identity.confirm_key_possession();
+        // An answer in plaintext says nothing; the key was judged before.
+        if self.conn.is_encrypted() {
+            self.login.identity.confirm_key_possession();
+        }
         if let Err(error) = login_success(&mut self.conn, now) {
             return Err(Failure::new(error, self));
         }
-        tracing::debug!("encryption established");
+        tracing::debug!("handshake answered");
         Ok(Step::Next(PacksReady {
             conn: self.conn,
             config: self.shared.config,

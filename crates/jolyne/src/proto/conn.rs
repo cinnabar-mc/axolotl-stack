@@ -93,9 +93,23 @@ pub enum Framing {
     Unprefixed,
 }
 
+/// What keeps others from reading and changing a connection's batches.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Security {
+    /// The game's own encryption, once the handshake turned it on (RakNet).
+    Game,
+    /// The transport itself (NetherNet: DTLS). The handshake is exchanged as
+    /// well, but answered in plaintext, and batches are never encrypted: that
+    /// is what the dedicated server does. The answer therefore proves nothing
+    /// about the client's key; only the transport can
+    /// (`Transport::proven_peer_key`).
+    Transport,
+}
+
 /// Sans-IO Bedrock connection state for one peer.
 pub struct Connection {
     framing: Framing,
+    security: Security,
     // Boxed: the AES key schedules are large and connections move through
     // every phase transition (and async state machines) by value.
     send_cipher: Option<Box<BatchCipher>>,
@@ -126,14 +140,16 @@ pub struct Connection {
 type TransportQueue = std::sync::Arc<dyn Fn() -> usize + Send + Sync>;
 
 impl Connection {
-    /// Creates a plaintext, uncompressed connection using `framing`.
-    pub fn new(framing: Framing, options: ConnectionOptions) -> Self {
+    /// Creates a plaintext, uncompressed connection over a transport with
+    /// this framing and security.
+    pub fn new(framing: Framing, security: Security, options: ConnectionOptions) -> Self {
         let filter = PacketFilter {
             unknown: options.unknown_packets,
             custom: options.custom_packets,
         };
         Self {
             framing,
+            security,
             send_cipher: None,
             recv_cipher: None,
             codec: BatchCodec::plain(framing == Framing::RakNet),
@@ -202,6 +218,11 @@ impl Connection {
     /// The transport framing this connection was built with.
     pub fn framing(&self) -> Framing {
         self.framing
+    }
+
+    /// Who secures this connection's batches.
+    pub fn security(&self) -> Security {
+        self.security
     }
 
     /// Current options, including the flush mode set via
@@ -273,8 +294,15 @@ impl Connection {
     }
 
     /// Installs AES-256-CTR for both directions. Pending packets are sealed
-    /// first, so a queued `ServerToClientHandshake` leaves in plaintext.
+    /// first, so a queued `ServerToClientHandshake` leaves in plaintext. Fails
+    /// on a connection its transport secures: the peer would not follow.
     pub fn enable_encryption(&mut self, key: [u8; 32], iv: [u8; 12]) -> Result<(), JolyneError> {
+        if self.security == Security::Transport {
+            return Err(ProtocolError::InvalidHandshake(
+                "the transport encrypts, the game does not".into(),
+            )
+            .into());
+        }
         self.flush()?;
         self.send_cipher = Some(Box::new(BatchCipher::new(key, iv)));
         self.recv_cipher = Some(Box::new(BatchCipher::new(key, iv)));
@@ -799,8 +827,8 @@ mod tests {
 
     fn pair(options: ConnectionOptions) -> (Connection, Connection) {
         (
-            Connection::new(Framing::RakNet, options.clone()),
-            Connection::new(Framing::RakNet, options),
+            Connection::new(Framing::RakNet, Security::Game, options.clone()),
+            Connection::new(Framing::RakNet, Security::Game, options),
         )
     }
 
@@ -868,13 +896,18 @@ mod tests {
     #[test]
     fn flush_modes_immediate_manual_interval_and_auto_seal_limits() {
         let now = Instant::now();
-        let mut immediate = Connection::new(Framing::RakNet, ConnectionOptions::default());
+        let mut immediate = Connection::new(
+            Framing::RakNet,
+            Security::Game,
+            ConnectionOptions::default(),
+        );
         immediate.queue_packet(&status(), now).unwrap();
         immediate.queue_packet(&status(), now).unwrap();
         assert_eq!(immediate.metrics().batches_out, 2);
 
         let mut manual = Connection::new(
             Framing::RakNet,
+            Security::Game,
             ConnectionOptions {
                 flush: FlushMode::Manual,
                 max_packets_per_outbound_batch: 3,
@@ -890,6 +923,7 @@ mod tests {
 
         let mut interval = Connection::new(
             Framing::RakNet,
+            Security::Game,
             ConnectionOptions {
                 flush: FlushMode::Interval(Duration::from_millis(50)),
                 ..Default::default()
@@ -1006,6 +1040,7 @@ mod tests {
     fn switching_to_interval_arms_the_timer_for_pending_packets() {
         let mut conn = Connection::new(
             Framing::RakNet,
+            Security::Game,
             ConnectionOptions {
                 flush: FlushMode::Manual,
                 ..Default::default()
@@ -1026,6 +1061,7 @@ mod tests {
     fn send_batch_splits_at_the_limit_with_the_requested_reliability() {
         let mut conn = Connection::new(
             Framing::RakNet,
+            Security::Game,
             ConnectionOptions {
                 max_packets_per_outbound_batch: 2,
                 ..Default::default()
@@ -1041,7 +1077,11 @@ mod tests {
 
     #[test]
     fn unreliable_batches_are_refused_once_encrypted() {
-        let mut conn = Connection::new(Framing::RakNet, ConnectionOptions::default());
+        let mut conn = Connection::new(
+            Framing::RakNet,
+            Security::Game,
+            ConnectionOptions::default(),
+        );
         let now = Instant::now();
         conn.send_batch(&[status()], false, now).unwrap();
         assert!(!conn.poll_transmit().unwrap().reliable);
@@ -1056,7 +1096,11 @@ mod tests {
 
     #[test]
     fn raknet_frames_must_carry_the_batch_marker() {
-        let mut conn = Connection::new(Framing::RakNet, ConnectionOptions::default());
+        let mut conn = Connection::new(
+            Framing::RakNet,
+            Security::Game,
+            ConnectionOptions::default(),
+        );
         assert!(matches!(
             conn.handle_datagram(Datagram::SplitFirst {
                 first: 0x84,
@@ -1142,8 +1186,16 @@ mod tests {
 
     #[test]
     fn unprefixed_framing_roundtrips_with_compression() {
-        let mut a = Connection::new(Framing::Unprefixed, ConnectionOptions::default());
-        let mut b = Connection::new(Framing::Unprefixed, ConnectionOptions::default());
+        let mut a = Connection::new(
+            Framing::Unprefixed,
+            Security::Game,
+            ConnectionOptions::default(),
+        );
+        let mut b = Connection::new(
+            Framing::Unprefixed,
+            Security::Game,
+            ConnectionOptions::default(),
+        );
         a.enable_compression(BatchCompression::Snappy, 1, 0)
             .unwrap();
         b.enable_compression(BatchCompression::Snappy, 1, 0)
