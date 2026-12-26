@@ -53,7 +53,7 @@ fn golems_stand_in_every_orientation_with_either_pumpkin() {
                     .unwrap_or_else(|| panic!("an iron golem down {down}, arms {arm}"));
                 assert_eq!(built.actor, IRON_GOLEM);
                 assert_eq!(built.blocks.len(), 5);
-                assert_eq!(built.blocks[4], HEAD + down * 2, "it stands at its legs");
+                assert_eq!(built.blocks[4], HEAD + down * 2);
                 iron += 1;
             }
         }
@@ -149,9 +149,12 @@ fn a_survival_player_builds_golems_with_a_pumpkin_placed_last() {
         (IVec3::new(0, 1, 1), IRON),
         (IVec3::new(0, 1, -1), IRON),
     ];
+    let middle = DVec3::new(2.5, -60.0, 0.5);
+    // Its arms lie along z.
+    let edge = DVec3::new(3.0, -60.0, 0.0);
     for (body, top, golem) in [
-        (snow, CARVED, Some("minecraft:snow_golem")),
-        (iron, LIT, Some("minecraft:iron_golem")),
+        (snow, CARVED, Some(("minecraft:snow_golem", middle))),
+        (iron, LIT, Some(("minecraft:iron_golem", edge))),
         (iron, "minecraft:stone", None),
     ] {
         let mut replay = Replay::new();
@@ -169,16 +172,16 @@ fn a_survival_player_builds_golems_with_a_pumpkin_placed_last() {
         assert_eq!(left.unwrap().count, 1, "{top}: one block used");
         let built = mobs(world);
         let head = feet + IVec3::Y * 2;
-        let Some(golem) = golem else {
+        let Some((golem, place)) = golem else {
             assert!(built.is_empty(), "{top}: {built:?}");
             assert_ne!(world.block_at(head), Some(ids().air), "{top} was placed");
             continue;
         };
-        assert_eq!(
-            built,
-            [(golem.to_owned(), DVec3::new(2.5, -60.0, 0.5))],
-            "{top}"
-        );
+        let [(kind, at)] = &built[..] else {
+            panic!("{top}: {built:?}");
+        };
+        assert_eq!(kind, golem);
+        assert!(at.distance(place) < 0.1, "{top}: {at}");
         for pos in body.iter().map(|(offset, _)| feet + *offset).chain([head]) {
             assert_eq!(world.block_at(pos), Some(ids().air), "{top}: {pos}");
         }
@@ -198,6 +201,135 @@ fn a_survival_player_builds_golems_with_a_pumpkin_placed_last() {
             assert!(entries.contains("player"), "{entries}");
         }
     }
+}
+
+/// Every body of `measured/mobs/golems.json`, with its pumpkin put on it last:
+/// the same golem comes at the same place and looks the same way, the same
+/// blocks are left, and what BDS makes nothing of stays here too.
+#[test]
+fn golems_are_built_as_on_bds() {
+    type Case = (Vec<(String, f64, f64, f64, f32)>, String, String);
+    let mut table: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Case>> =
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../unastar-data/data/measured/mobs/golems.json"
+        )))
+        .expect("the golems read");
+    let cases = table.remove("built").expect("built");
+    assert_eq!(cases.len(), 55);
+    let body = IVec3::new(0, -55, 3);
+    let mut wrong = Vec::new();
+    for (name, (golems, left, top)) in cases {
+        let (kind, how) = name.split_once(", ").expect("a kind and a way");
+        let way = match how.strip_prefix("head ").map(|how| how.split(", ").next()) {
+            Some(Some("down")) => IVec3::NEG_Y,
+            Some(Some("to the player")) => IVec3::NEG_Z,
+            Some(Some("away")) => IVec3::Z,
+            Some(Some("left")) => IVec3::X,
+            Some(Some("right")) => IVec3::NEG_X,
+            Some(Some("up")) | None => IVec3::Y,
+            other => panic!("{name}: {other:?}"),
+        };
+        let arms = match how.rsplit("along ").next() {
+            Some("y") => IVec3::Y,
+            Some("z") => IVec3::Z,
+            _ => IVec3::X,
+        };
+        let named = |word: &str| format!("minecraft:{word}");
+        let mut replay = Replay::new();
+        let mut corner = None;
+        match kind {
+            "iron" => {
+                let foot = how.strip_prefix("a foot of ").unwrap_or("iron_block");
+                for cell in [body, body + arms, body - arms] {
+                    replay.set(cell, IRON);
+                }
+                replay.set(body - way, &named(foot));
+                if let Some((block, end)) = how.split_once(" beside the ") {
+                    let end = if end == "head" { way } else { -way };
+                    corner = Some((body + arms + end, named(block)));
+                }
+            }
+            "snow" => {
+                replay.set(body, SNOW);
+                replay.set(body - way, SNOW);
+            }
+            _ => {
+                let block = how.strip_prefix("of ").unwrap_or("copper_block");
+                replay.set(body, &named(block));
+            }
+        }
+        let head = if how.ends_with("pumpkin") {
+            how
+        } else {
+            "carved_pumpkin"
+        };
+        let head_at = body + way;
+        // A player's pumpkin looks at the player, who stands to the north.
+        let by_player = !how.starts_with("by ");
+        if how == "by /setblock" {
+            let player = replay.player;
+            let line = format!("/setblock {} {} {} {head}", head_at.x, head_at.y, head_at.z);
+            let output = crate::command::run_as_player(replay.world(), player, &line);
+            assert!(output.expect("a command").is_success(), "{line}");
+        } else {
+            let world = replay.world();
+            let registry = BlockRegistry::vanilla();
+            let state = registry.default_state_id_by_name(&named(head)).unwrap();
+            let looks = StateValue::Str(if by_player { "north" } else { "south" });
+            let state = registry
+                .get_by_runtime_id(state)
+                .and_then(|block| block.with_state_value(state, FACING, looks))
+                .expect("it faces a way");
+            set_block(world, head_at, state, false);
+            // Last, so that nothing beside it shakes a torch off; it stands on
+            // an arm or on the ground.
+            if let Some((cell, block)) = corner {
+                if replay.world().block_at(cell - IVec3::Y) == Some(ids().air) {
+                    replay.set(cell - IVec3::Y, "minecraft:grass_block");
+                }
+                replay.set(cell, &block);
+                assert_ne!(replay.world().block_at(cell), Some(ids().air), "{name}");
+            }
+            block_placed(replay.world(), head_at);
+        }
+        let world = replay.world();
+        let ours: Vec<(String, DVec3, f32)> = world
+            .query::<(&MobKind, &Position, &crate::entity::components::Rotation)>()
+            .iter(world)
+            .map(|(kind, at, turned)| {
+                let kind = kind.0.identifier.trim_start_matches("minecraft:");
+                (kind.to_owned(), at.0 - body.as_dvec3(), turned.yaw)
+            })
+            .collect();
+        let same = ours.len() == golems.len()
+            && ours.iter().zip(&golems).all(|(ours, bds)| {
+                ours.0 == bds.0
+                    && ours.1.distance(DVec3::new(bds.1, bds.2, bds.3)) < 0.01
+                    && (ours.2 - bds.4).rem_euclid(360.0) < 0.5
+            });
+        if !same {
+            wrong.push(format!("{name}: {ours:?}, BDS {golems:?}"));
+        }
+        for (cell, bds) in [(body, &left), (head_at, &top)] {
+            let state = world.block_at(cell).expect("a block");
+            let block = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+            let bds_name = bds.split('[').next().expect("a name");
+            let turned = block.state_value(state, FACING);
+            let bds_turned = ["north", "south"]
+                .into_iter()
+                .find(|way| bds.contains(&format!("cardinal_direction={way}")));
+            if block.string_id.trim_start_matches("minecraft:") != bds_name
+                || bds_turned.is_some_and(|way| turned != Some(StateValue::Str(way)))
+            {
+                wrong.push(format!(
+                    "{name}: {} {turned:?} is left, BDS {bds}",
+                    block.string_id
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "differ from BDS: {wrong:#?}");
 }
 
 /// A pumpkin on a copper block, waxed or not: the golem stands in the

@@ -5,10 +5,15 @@
 //! The pumpkin is the head. The body leads away from it in any of the six
 //! directions, and the iron golem's arms lie across the body along either
 //! other axis, so a golem may be built upright, lying down or upside down.
-//! The four corners beside an iron golem's head and feet must be air. The
-//! blocks go without drops, their break particles show, and the golem stands
-//! at the end of the body; the iron golem gets its `minecraft:from_player`
-//! event, so it never turns on players.
+//! The four corners beside an iron golem's head and feet must be air, not even
+//! grass or water. The blocks go without drops, their break particles show; the
+//! iron golem gets its `minecraft:from_player` event, so it never turns on
+//! players.
+//!
+//! The golem comes below, above or beside its head, as low as the lowest block
+//! of its body: the snow golem in the middle of the cell and a twentieth of a
+//! block up, the iron golem on the cell's edge, a block along z where its arms
+//! lie along x, along x where they lie along z, and both where they stand up.
 //!
 //! The copper golem stands where the pumpkin was, as oxidised as the copper
 //! block (`minecraft:from_player_default` and its like), and the block becomes
@@ -16,14 +21,10 @@
 //! neither the golem nor the chest is waxed then (Minecraft Wiki, for both
 //! editions).
 //!
-//! No block states the pattern in the packs and BDS was not asked: the
-//! orientations, the empty corners and the place the golem appears are Java
-//! Edition's (see the parity rows of the two pumpkins).
-//!
-//! Of the others only a pumpkin a player places builds. One that reaches a finished body
-//! another way does not: set by `/setblock`, moved by a piston, or carved
-//! there with shears. Whether BDS builds then is not measured. A dispenser builds
-//! with a carved pumpkin where that finishes a golem ([`pumpkin_dispensed`]).
+//! All of that is measured on BDS 1.26.51 (`measured/mobs/golems.json`), for a
+//! pumpkin that a player, a dispenser ([`pumpkin_dispensed`]) or `/setblock`
+//! puts there. Whether one that a piston moves there or shears carve there
+//! builds is not, and does not here.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -138,10 +139,14 @@ fn holds((first, last): (u32, u32), state: u32) -> bool {
 struct Built {
     actor: &'static str,
     blocks: Vec<IVec3>,
+    /// Where it comes.
+    feet: DVec3,
     /// The copper block that becomes this chest.
     chest: Option<(IVec3, u32)>,
 }
 
+/// How high over the ground a built snow golem comes.
+const SNOW_GOLEM_LIFT: f64 = 0.05;
 const SNOW_GOLEM: &str = "minecraft:snow_golem";
 const IRON_GOLEM: &str = "minecraft:iron_golem<minecraft:from_player>";
 
@@ -163,9 +168,11 @@ fn body_of(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<
     for down in DIRECTIONS {
         let (chest, legs) = (head + down, head + down * 2);
         if is(chest, ids.snow) && is(legs, ids.snow) {
+            let lowest = head.y.min(legs.y);
             return Some(Built {
                 actor: SNOW_GOLEM,
                 blocks: vec![head, chest, legs],
+                feet: head.with_y(lowest).as_dvec3() + DVec3::new(0.5, SNOW_GOLEM_LIFT, 0.5),
                 chest: None,
             });
         }
@@ -181,9 +188,14 @@ fn body_of(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<
             if arms.iter().all(|&pos| is(pos, ids.iron))
                 && corners.iter().all(|&pos| is(pos, (ids.air, ids.air)))
             {
+                let blocks = vec![head, chest, arms[0], arms[1], legs];
+                let lowest = blocks.iter().map(|block| block.y).min().unwrap_or(head.y);
+                // The edge that its arms do not lie along.
+                let edge = (IVec3::ONE - arm).with_y(0);
                 return Some(Built {
                     actor: IRON_GOLEM,
-                    blocks: vec![head, chest, arms[0], arms[1], legs],
+                    feet: (head.with_y(lowest) + edge).as_dvec3(),
+                    blocks,
                     chest: None,
                 });
             }
@@ -198,22 +210,21 @@ fn body_of(blocks: &impl BlockSource, ids: &GolemBlocks, head: IVec3) -> Option<
         Some(Built {
             actor: stage.golem,
             blocks: vec![head],
+            feet: head.as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
             chest: Some((body, stage.chest)),
         })
     })
 }
 
-/// A player placed a block at `pos`: when it completes a golem, its blocks
-/// become the golem.
-pub(super) fn block_placed(world: &mut World, pos: IVec3) {
+/// A player or `/setblock` placed a block at `pos`: when it completes a golem,
+/// its blocks become the golem.
+pub(crate) fn block_placed(world: &mut World, pos: IVec3) {
     let Some(ids) = GolemBlocks::of(world) else {
         return;
     };
     let Some(built) = built_at(&*world, &ids, pos) else {
         return;
     };
-    let legs = built.blocks[built.blocks.len() - 1];
-    let feet = legs.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
     let reference: ActorReference = match built.actor.parse() {
         Ok(reference) => reference,
         Err(error) => {
@@ -222,8 +233,15 @@ pub(super) fn block_placed(world: &mut World, pos: IVec3) {
         }
     };
     let facing = facing(world, pos);
+    // The copper golem looks where its pumpkin did, the others south.
+    let yaw = match (&built.chest, &facing) {
+        (Some(_), Some(StateValue::Str("north"))) => 180.0,
+        (Some(_), Some(StateValue::Str("east"))) => -90.0,
+        (Some(_), Some(StateValue::Str("west"))) => 90.0,
+        _ => 0.0,
+    };
     // The golem comes first: if it cannot, its blocks stay.
-    match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
+    match spawn_mob_as(world, &reference, built.feet, yaw, SpawnCause::Spawned) {
         Ok(golem) => mark_exchanged(world, golem),
         Err(error) => {
             tracing::warn!(%error, actor = built.actor, "a built golem could not spawn");

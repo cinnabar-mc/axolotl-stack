@@ -162,54 +162,85 @@ fn watch(a: &mut Arena, mob: Entity, projectile: &str, ticks: u32) -> Seen {
     seen
 }
 
+/// How BDS 1.26.51's blaze and ghast shoot (`measured/mobs/volleys.json`).
+#[derive(serde::Deserialize)]
+struct Volleys {
+    /// `{ticks between two shots: how often}`.
+    between: std::collections::BTreeMap<u32, u32>,
+    /// For how many ticks a charge showed, and how many later the shot came;
+    /// read off packets, so a tick more or less each.
+    shown: Vec<[u32; 2]>,
+}
+
+fn volleys(kind: &str) -> Volleys {
+    let mut table: std::collections::BTreeMap<String, std::collections::BTreeMap<String, Volleys>> =
+        serde_json::from_str(include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../unastar-data/data/measured/mobs/volleys.json"
+        )))
+        .expect("the volleys read");
+    let mut kinds = table.remove("volleys").expect("volleys");
+    kinds.remove(kind).expect(kind)
+}
+
+/// `seen` has only BDS's times between two shots, each of them, and shows each
+/// charge as long and as long before the shot.
+fn shoots_as_on_bds(seen: &Seen, bds: &Volleys) {
+    let between: Vec<u32> = seen.shots.windows(2).map(|two| two[1] - two[0]).collect();
+    for gap in &between {
+        assert!(bds.between.contains_key(gap), "{gap}: {seen:?}");
+    }
+    for gap in bds.between.keys() {
+        assert!(between.contains(gap), "never {gap}: {seen:?}");
+    }
+    let shown: Vec<[u32; 2]> = seen
+        .charged
+        .windows(2)
+        .filter(|two| two[0].1)
+        .filter_map(|two| {
+            let shot = seen.shots.iter().find(|shot| **shot > two[1].0)?;
+            Some([two[1].0 - two[0].0, shot - two[1].0])
+        })
+        .collect();
+    assert!(!shown.is_empty(), "{seen:?}");
+    for one in shown {
+        assert!(bds.shown.contains(&one), "shown {one:?}: {seen:?}");
+    }
+}
+
 /// `behavior.ranged_attack` (`charge_shoot_trigger` 4, `burst_shots` 3,
 /// `burst_interval` 0.3), `shooter`, `target_nearby_sensor`: a blaze shows
-/// its charge for 80 ticks, shoots three small fireballs six ticks apart and
-/// has to charge 160 ticks again.
+/// its charge for four seconds, shoots three small fireballs six ticks apart
+/// and shows nothing for four seconds more.
 #[test]
 fn a_blaze_shoots_bursts_of_three_small_fireballs() {
     let mut a = quiet(1, Difficulty::Normal, GameMode::Survival);
     a.move_player(GROUND + DVec3::X * 12.0);
     let blaze = a.adult(BLAZE, GROUND);
-    let seen = watch(&mut a, blaze, SMALL_FIREBALL, 380);
+    let seen = watch(&mut a, blaze, SMALL_FIREBALL, 480);
     let player = a.player;
     assert_eq!(
         a.world().get::<AttackTarget>(blaze).map(|t| t.0),
         Some(player)
     );
-    let shots = &seen.shots;
-    assert!(shots.len() >= 4, "{seen:?}");
-    let first = shots[0];
-    assert_eq!(
-        shots[1..4],
-        [first + 6, first + 12, first + 172],
-        "{seen:?}"
-    );
-    assert_eq!(
-        seen.charged[..2],
-        [(first - 80, true), (first + 12, false)],
-        "{seen:?}"
-    );
+    shoots_as_on_bds(&seen, &volleys("blaze"));
+    let first = seen.shots[0];
+    assert_eq!(seen.shots[1..3], [first + 6, first + 12], "{seen:?}");
+    // The first charge shows as soon as it has a target.
+    assert!(first < 110, "{seen:?}");
 }
 
 /// `behavior.ranged_attack` (`charge_shoot_trigger` 2,
 /// `charge_charged_trigger` 1): a ghast shows its charge for a second, shoots
-/// one fireball and shoots again after three, facing the player.
+/// one fireball and shoots again after four, facing the player.
 #[test]
-fn a_ghast_charges_a_fireball_every_three_seconds() {
+fn a_ghast_charges_a_fireball_every_four_seconds() {
     let mut a = quiet(2, Difficulty::Normal, GameMode::Survival);
     a.move_player(GROUND + DVec3::X * 16.0);
     let ghast = a.adult(GHAST, DVec3::new(0.5, 70.0, 0.5));
     a.world().entity_mut(ghast).remove::<FloatWanderGoal>();
-    let seen = watch(&mut a, ghast, FIREBALL, 150);
-    assert!(seen.shots.len() >= 2, "{seen:?}");
-    let first = seen.shots[0];
-    assert_eq!(seen.shots[1], first + 60, "{seen:?}");
-    assert_eq!(
-        seen.charged[..2],
-        [(first - 20, true), (first, false)],
-        "{seen:?}"
-    );
+    let seen = watch(&mut a, ghast, FIREBALL, 260);
+    shoots_as_on_bds(&seen, &volleys("ghast"));
     // East is yaw -90.
     let yaw = a.world().get::<Rotation>(ghast).unwrap().yaw;
     assert!((yaw + 90.0).abs() < 1.0, "it faces {yaw}");

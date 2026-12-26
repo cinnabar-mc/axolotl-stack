@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::entity::components::{Health, PhysicsBody};
-use crate::entity::mob::components::{GoHomeGoal, Home, PanicGoal};
+use crate::entity::mob::components::{GoHomeGoal, Home};
 use crate::entity::mob::persistence::MobUniqueId;
 use crate::entity::mob::state::{AttackTarget, BreedCooldown};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
@@ -293,6 +293,42 @@ fn a_broken_hive_lets_its_bees_out() {
     assert!(hunting.is_some(), "the bee outside did not mind");
 }
 
+/// A campfire does not calm the bees of a hive that is broken, and with one that
+/// a command or an explosion takes they are gone, as on BDS 1.26.51
+/// (`technical.py stings`, `hives`).
+#[test]
+fn only_a_players_break_lets_the_bees_out() {
+    let mut arena = hive(0);
+    let above = AT + IVec3::Y * 2;
+    arena.0.set(AT, "minecraft:air");
+    arena.put(
+        AT,
+        "minecraft:campfire",
+        "extinguished",
+        StateValue::Byte(0),
+    );
+    arena.put(above, HIVE, "honey_level", StateValue::Int(0));
+    let returning = bee(&mut arena);
+    bee_returned(arena.world(), returning, above);
+    arena.break_block(above);
+    assert_eq!(bees(&mut arena).len(), 1);
+    let player = arena.0.player;
+    let hunting = until(&mut arena, 200, |arena| {
+        let out = bees(arena);
+        let world = arena.world();
+        out.iter().any(|bee| {
+            world
+                .get::<AttackTarget>(*bee)
+                .is_some_and(|target| target.0 == player)
+        })
+    });
+    assert!(hunting.is_some(), "the smoke calmed it");
+    let mut arena = hive(0);
+    move_in(&mut arena, 3);
+    crate::server::game::blocks::destroy_block(arena.world(), AT);
+    assert_eq!(bees(&mut arena).len(), 0, "they came out");
+}
+
 /// Broken with silk touch the hive drops with its bees, which angers no one,
 /// and they live on where it is placed.
 #[test]
@@ -323,11 +359,12 @@ fn silk_touch_takes_a_hive_with_its_bees() {
     assert!(out.is_some(), "they moved in and stayed for good");
 }
 
-/// Fire beside a hive drives its bees out, who flee.
+/// Fire beside a hive does not drive the bees out: on BDS 1.26.51 none left in
+/// 1,000 ticks (`technical.py hives`).
 #[test]
-fn fire_beside_a_hive_drives_the_bees_out() {
+fn fire_beside_a_hive_lets_the_bees_be() {
     let mut arena = hive(0);
-    // Or it may burn the hive, whose bees are angry then and do not flee.
+    // Or it may burn the hive.
     let off = unastar_data::game_rules::GameRuleValue::Bool(false);
     let mut rules = arena.world().resource_mut::<GameRules>();
     rules.set_value("doFireTick", off).unwrap();
@@ -336,15 +373,8 @@ fn fire_beside_a_hive_drives_the_bees_out() {
         .0
         .set(AT + IVec3::new(1, -1, 0), "minecraft:netherrack");
     arena.0.set(AT + IVec3::X, "minecraft:fire");
-    let out = until(&mut arena, 30, |arena| bees(arena).len() == 2);
-    assert!(out.is_some());
-    // The first may be done with it when the second comes out.
-    let flees = until(&mut arena, 5, |arena| {
-        let bees = bees(arena);
-        let mut bees = bees.iter();
-        bees.any(|&bee| arena.world().get::<PanicGoal>(bee).is_some())
-    });
-    assert!(flees.is_some());
+    let out = until(&mut arena, 200, |arena| !bees(arena).is_empty());
+    assert!(out.is_none(), "one came out after {out:?} ticks");
 }
 
 /// A nest the world generator left without an actor has bees once its chunk

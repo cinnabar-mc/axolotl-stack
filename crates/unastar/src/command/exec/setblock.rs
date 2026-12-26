@@ -83,6 +83,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SetBlockArgs) -> CommandResult {
     }
     if block_at(ctx.world, (pos.x, pos.y, pos.z)) != Some(block) {
         set_block_by_command(ctx.world, pos, block);
+        crate::server::game::golems::block_placed(ctx.world, pos);
     }
     if mode == SetBlockMode::Destroy && block == *AIR {
         ice_broke(ctx.world, pos, old);

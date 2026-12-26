@@ -14,15 +14,17 @@
 //! no bee ever lived in, as the world generators leave them, gets its bees when
 //! its chunk loads (`ShouldSpawnBees`).
 //!
-//! **Anger.** A harvest or a break lets every bee out disturbed, unless a lit
-//! campfire smokes the hive ([`smoked`]); fire beside it drives them out as
-//! well. Broken with silk touch the bees stay in the item, and move in where it
-//! is placed.
+//! **Anger.** A player's harvest lets every bee out disturbed, unless a lit
+//! campfire smokes the hive ([`smoked`]); a player's break does so over a
+//! campfire too. Broken with silk touch the bees stay in the item, and move in
+//! where it is placed. A dispenser disturbs nobody, and with a hive that a
+//! command or an explosion takes the bees are gone. Fire beside it does not
+//! drive them out.
 //!
-//! Provisional, no capture shows a bee of BDS going in or out: the stays, the
-//! honey a bee brings, the reach of the smoke and of the fire, and what a
-//! dispenser does to the bees are Java Edition's; three bees in a fresh nest is
-//! the number the Bedrock edition is documented with.
+//! Measured on BDS 1.26.51 (`technical.py hives` and `stings`): all of that, how
+//! many live in one, the stays and that a bee brings one level. Provisional: the
+//! rare second level and the reach of the smoke, Java Edition's; three bees in a fresh nest is the number the Bedrock edition
+//! is documented with.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -64,8 +66,6 @@ const DOUBLE_HONEY_CHANCE: f64 = 0.01;
 const WORK_CHANCE: f64 = 0.005;
 /// Blocks below a hive from which a campfire smokes it.
 const SMOKE_REACH: i32 = 5;
-/// Ticks between two looks for fire beside a hive.
-const FIRE_CHECK_TICKS: u64 = 20;
 /// Ticks between two writes of the running stays to the chunk's actor; a reload
 /// takes a stay back by less than this. Bees that come and go are written at
 /// once, and stays that are over not again, so a hive at rest leaves its chunk
@@ -173,7 +173,6 @@ pub(super) fn phase(pos: IVec3) -> u64 {
 enum Exit {
     Calm,
     Disturbed,
-    Fire,
 }
 
 impl Exit {
@@ -182,7 +181,6 @@ impl Exit {
         match self {
             Self::Calm => "minecraft:exited_hive",
             Self::Disturbed => "minecraft:exited_disturbed_hive",
-            Self::Fire => "minecraft:exited_hive_on_fire",
         }
     }
 }
@@ -329,8 +327,8 @@ fn is_open(world: &World, pos: IVec3) -> bool {
     solid(world, pos) == Some(false)
 }
 
-/// Let every bee out of the hive at `pos`, on whichever side is open.
-fn evacuate(world: &mut World, pos: IVec3, exit: Exit) {
+/// Let every bee out of the hive at `pos`, on whichever side is open, angry.
+fn evacuate(world: &mut World, pos: IVec3) {
     let Some((block, state)) = hive_at(world, pos) else {
         return;
     };
@@ -353,7 +351,7 @@ fn evacuate(world: &mut World, pos: IVec3, exit: Exit) {
     let feet = doorstep(pos, step);
     let kept = bees
         .into_iter()
-        .filter(|bee| !let_out(world, pos, feet, bee, exit))
+        .filter(|bee| !let_out(world, pos, feet, bee, Exit::Disturbed))
         .collect();
     house(world, pos, kept);
 }
@@ -376,22 +374,6 @@ fn smoked(world: &World, pos: IVec3) -> bool {
     false
 }
 
-/// Whether fire burns in a cell around the hive at `pos`.
-fn fire_near(world: &World, pos: IVec3) -> bool {
-    (-1..=1).any(|x| {
-        (-1..=1).any(|y| {
-            (-1..=1).any(|z| {
-                let block = world
-                    .block_at(pos + IVec3::new(x, y, z))
-                    .and_then(|state| world.registry().get_by_runtime_id(state));
-                block.is_some_and(|block| {
-                    matches!(block.block_id(), BlockId::FIRE | BlockId::SOUL_FIRE)
-                })
-            })
-        })
-    })
-}
-
 /// Three honeycombs pop out of the hive at `pos`.
 fn pop_combs(world: &mut World, pos: IVec3) {
     for _ in 0..HONEYCOMBS {
@@ -401,13 +383,10 @@ fn pop_combs(world: &mut World, pos: IVec3) {
     }
 }
 
-/// The honey of the hive at `pos` is gone, and its bees know.
-fn harvested(world: &mut World, pos: IVec3, heard: &str, exit: Exit) {
+/// The honey of the hive at `pos` is gone.
+fn harvested(world: &mut World, pos: IVec3, heard: &str) {
     set_state(world, pos, HONEY, StateValue::Int(0));
     sound(world, pos.as_dvec3() + DVec3::ONE, heard, -1);
-    if !smoked(world, pos) {
-        evacuate(world, pos, exit);
-    }
 }
 
 pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
@@ -427,7 +406,10 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
         }
         _ => return None,
     };
-    harvested(world, click.pos, heard, Exit::Disturbed);
+    harvested(world, click.pos, heard);
+    if !smoked(world, click.pos) {
+        evacuate(world, click.pos);
+    }
     Some(true)
 }
 
@@ -436,12 +418,13 @@ fn is_full(world: &World, pos: IVec3) -> bool {
     hive_at(world, pos).is_some_and(|(block, state)| int(&block, state, HONEY) >= FULL)
 }
 
-/// A dispenser shears the hive at `pos`; whether there was honey.
+/// A dispenser shears the hive at `pos`; whether there was honey. The bees
+/// take no notice.
 pub(super) fn sheared_by_dispenser(world: &mut World, pos: IVec3) -> bool {
     let full = is_full(world, pos);
     if full {
         pop_combs(world, pos);
-        harvested(world, pos, "block.beehive.shear", Exit::Calm);
+        harvested(world, pos, "block.beehive.shear");
     }
     full
 }
@@ -452,7 +435,7 @@ pub(super) fn bottled_by_dispenser(world: &mut World, pos: IVec3) -> Option<Item
         return None;
     }
     let honey = crate::server::game::world_stack(world, "minecraft:honey_bottle", 1)?;
-    harvested(world, pos, "bucket.fill.water", Exit::Calm);
+    harvested(world, pos, "bucket.fill.water");
     Some(honey)
 }
 
@@ -502,10 +485,6 @@ fn tend(world: &mut World, pos: IVec3, now: u64, asleep: bool) {
         return;
     };
     let now = now + phase(pos);
-    if now.is_multiple_of(FIRE_CHECK_TICKS) && fire_near(world, pos) {
-        evacuate(world, pos, Exit::Fire);
-        return;
-    }
     if world
         .get_resource_or_init::<EntityRandom>()
         .0
@@ -625,14 +604,9 @@ pub(super) fn takes_bees(world: &World, tool: Option<&ItemStack>) -> bool {
         && tool.is_some_and(|tool| tool.enchantment_level(Enchantment::SilkTouch) > 0)
 }
 
-/// `bees` come out where their hive at `pos` was.
+/// `bees` come out where their hive at `pos` was, angry over a campfire too.
 pub(super) fn spill(world: &mut World, pos: IVec3, bees: &[Occupant]) {
-    let exit = if smoked(world, pos) {
-        Exit::Calm
-    } else {
-        Exit::Disturbed
-    };
     for bee in bees {
-        let_out(world, pos, doorstep(pos, IVec3::ZERO), bee, exit);
+        let_out(world, pos, doorstep(pos, IVec3::ZERO), bee, Exit::Disturbed);
     }
 }

@@ -1,0 +1,65 @@
+{
+ "speeds": {
+  "allay": [[0.072,0.073],[0.0721,0.0735],[0.0721,0.0735],[0.0722,0.073],[0.072,0.073],[0.0721,0.0735],[0.072,0.073],[0.072,0.073]],
+  "allay, slow": [[0.072,0.073],[0.0721,0.0735]],
+  "allay, swift": [[0.072,0.073],[0.0721,0.073]],
+  "bat": [[0.4318,0.8223],[0.5811,0.7891],[0.5436,0.7334],[0.513,0.8547],[0.555,0.7266],[0.5439,0.7278],[0.5813,0.7815],[0.5703,0.7252]],
+  "bee": [[0.1574,0.162],[0.1593,0.1634],[0.1612,0.163],[0.16,0.163],[0.159,0.163],[0.1613,0.163],[0.161,0.163],[0.162,0.163]],
+  "bee, slow": [[0.158,0.163],[0.1582,0.163]],
+  "bee, swift": [[0.161,0.163],[0.161,0.163]],
+  "parrot": [[0.1329,0.2126],[0.1598,0.215],[0.1243,0.2117],[0.0,0.0],[0.0,0.0],[0.0,0.0],[0.1539,0.2079],[0.0,0.0]],
+  "parrot, swift": [[0.0,0.0],[0.0,0.0]],
+  "phantom": [[0.064,0.223],[0.0716,0.2293],[0.061,0.2041],[0.061,0.207],[0.0755,0.1964],[0.068,0.19],[0.0638,0.2173],[0.0659,0.2024]]
+ },
+ "hives": {
+  "3 with nectar": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[2464,"bees outside",1],[2464,"honey","1"],[2465,"bees outside",2],[2465,"honey","2"],[2497,"bees outside",3],[2497,"honey","3"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[2440,"bees outside",1],[2440,"honey","1"],[2467,"bees outside",2],[2467,"honey","2"],[2485,"bees outside",3],[2485,"honey","3"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[2442,"bees outside",1],[2442,"honey","1"],[2462,"bees outside",3],[2462,"honey","3"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[2460,"bees outside",1],[2460,"honey","1"],[2474,"bees outside",2],[2474,"honey","2"],[2481,"bees outside",3],[2481,"honey","3"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[2451,"bees outside",1],[2451,"honey","1"],[2475,"bees outside",2],[2475,"honey","2"],[2494,"bees outside",3],[2494,"honey","3"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[2436,"bees outside",1],[2436,"honey","1"],[2453,"bees outside",2],[2453,"honey","2"],[2467,"bees outside",3],[2467,"honey","3"]]],
+  "3 without nectar": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[636,"bees outside",1],[658,"bees outside",2],[676,"bees outside",3]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[661,"bees outside",1],[673,"bees outside",2],[684,"bees outside",3]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[640,"bees outside",1],[678,"bees outside",2],[773,"bees outside",3]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[636,"bees outside",1],[665,"bees outside",2],[667,"bees outside",3]]],
+  "4 with nectar, bee_nest": [[[11,"bees outside",4],[11,"honey","0"],[37,"bees outside",3],[43,"bees outside",2],[58,"bees outside",1],[2447,"bees outside",2],[2447,"honey","1"],[2460,"bees outside",3],[2460,"honey","2"],[2468,"bees outside",4],[2468,"honey","3"],[2548,"bees outside",3]],[[11,"bees outside",4],[11,"honey","0"],[37,"bees outside",3],[43,"bees outside",2],[58,"bees outside",1],[2455,"bees outside",2],[2455,"honey","1"],[2459,"bees outside",3],[2459,"honey","2"],[2461,"bees outside",4],[2461,"honey","3"],[2492,"bees outside",3]]],
+  "4 with nectar, beehive": [[[11,"bees outside",4],[11,"honey","0"],[37,"bees outside",3],[43,"bees outside",2],[58,"bees outside",1],[2458,"bees outside",2],[2458,"honey","1"],[2468,"bees outside",3],[2468,"honey","2"],[2469,"bees outside",4],[2469,"honey","3"],[2574,"bees outside",3]],[[11,"bees outside",4],[11,"honey","0"],[37,"bees outside",3],[43,"bees outside",2],[58,"bees outside",1],[2473,"bees outside",3],[2473,"honey","2"],[2496,"bees outside",4],[2496,"honey","3"],[2580,"bees outside",3]]],
+  "gone, by /setblock": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[500,"honey","no hive"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[500,"honey","no hive"]]],
+  "gone, by /setblock destroy": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[500,"honey","no hive"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[500,"honey","no hive"]]],
+  "gone, by a piston": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[504,"honey","no hive"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[504,"honey","no hive"]]],
+  "gone, by an explosion": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[500,"honey","no hive"]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0],[500,"honey","no hive"]]],
+  "gone, not at all, a campfire under it": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0]]],
+  "gone, not at all, fire beside it": [[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0]],[[11,"bees outside",3],[11,"honey","0"],[35,"bees outside",2],[42,"bees outside",1],[61,"bees outside",0]]]
+ },
+ "pollinated": {
+  "beetroot": [[30,30],[30,30]],
+  "carrots": [[30,30],[30,30]],
+  "melon_stem": [[29,29],[30,30]],
+  "pitcher_crop": [[29,29],[30,30]],
+  "potatoes": [[30,30],[30,30]],
+  "pumpkin_stem": [[30,30],[30,30]],
+  "sweet_berry_bush": [[30,30],[30,30]],
+  "torchflower_crop": [[30,30],[30,30]],
+  "wheat": [[30,30],[30,30]]
+ },
+ "robbed": {
+  "/setblock destroy": [{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null}],
+  "a piston": [{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null}],
+  "an explosion": [{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null}],
+  "bottled": [{"all in":true,"most outside after":1,"first sting":25},{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":1,"first sting":25},{"all in":false,"most outside after":0,"first sting":null}],
+  "broken by hand": [{"all in":true,"most outside after":2,"first sting":null},{"all in":false,"most outside after":0,"first sting":24},{"all in":true,"most outside after":1,"first sting":null},{"all in":false,"most outside after":0,"first sting":26}],
+  "broken by hand over a campfire": [{"all in":true,"most outside after":1,"first sting":90},{"all in":true,"most outside after":1,"first sting":30},{"all in":false,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":34}],
+  "broken with silk touch": [{"all in":true,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":null}],
+  "not at all": [{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null}],
+  "sheared": [{"all in":false,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":28},{"all in":false,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":28}],
+  "sheared by a dispenser": [{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null},{"all in":true,"most outside after":0,"first sting":null}],
+  "sheared over a campfire": [{"all in":false,"most outside after":0,"first sting":null},{"all in":false,"most outside after":0,"first sting":null},{"all in":true,"most outside after":1,"first sting":null},{"all in":false,"most outside after":0,"first sting":null}]
+ },
+ "allays": {
+  "a jukebox 10 blocks above": [1,1,1,1],
+  "a jukebox 11 blocks above": [1,1,1,1],
+  "a jukebox 12 blocks above": [1,1,1,1],
+  "a jukebox 15 blocks above": [1,1,1,1],
+  "a jukebox 2 blocks above": [2,2,2,2],
+  "a jukebox 5 blocks above": [2,2,2,2],
+  "a jukebox 8 blocks above": [2,2,2,2],
+  "a jukebox 9 blocks above": [2,2,2,2],
+  "no jukebox": [1,1,1,1]
+ },
+ "healing": {
+  "healing from 1": [[[1,1],[9,2],[19,3],[29,4],[39,5],[49,6]],[[1,1],[9,2],[19,3],[29,4],[39,5],[49,6]],[[1,1],[9,2],[19,3],[29,4],[39,5],[49,6]],[[1,1],[9,2],[19,3],[29,4],[39,5],[49,6]]],
+  "healing from 10": [[[1,10],[9,11],[19,12],[29,13],[39,14],[49,15]],[[1,10],[9,11],[19,12],[29,13],[39,14],[49,15]],[[1,10],[9,11],[19,12],[29,13],[39,14],[49,15]],[[1,10],[9,11],[19,12],[29,13],[39,14],[49,15]]]
+ }
+}

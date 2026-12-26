@@ -219,3 +219,30 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
 - **Slimes** float up in water and in lava, magma cubes in water only: in lava they stand on the floor and hop (our slimes sank; mended).
 - **Witches** throw every 61 ticks from up to 9 blocks, drink for 33, and leave no potion when they die as they drink (11 of 11).
 - **Not asked:** doors, how a group of piglins and hoglins is counted, ravagers (measured with the raids), and what belongs to M13.
+
+## M12. Bees, allays, phantoms and parrots
+
+`run flying | hives --repeat 2`, `run flying --repeat 2 --label flying_effects`, `TIMES=2 run stings | allays --repeat 2`, `run phantoms`, then `census_tables.py flyers`. Tests: `ai/flight.rs`, `utility/tests/hives.rs`.
+
+- **Hovering:** a bee cruises at 0.163 blocks a tick and an allay at 0.073, with Speed V and Slowness IV too: the push is the square of `flying_speed` times 0.98, two thirds of it forward and all of it up or down, against a
+  drag of 0.91 (ours took the movement speed for one of the two and flew at 0.49 and 0.11; mended). A parrot is much of the time on the ground and as fast as 0.21.
+- **Hives** hold three bees; a fourth waits outside. They stay 600 ticks, 2,400 with nectar, and each load is one level of honey (30 of 30).
+- **Who disturbs them:** a player who shears or bottles without a campfire below, or breaks the hive by hand, is stung about 25 ticks later. The campfire calms a harvest and not a break (ours calmed both; mended). A dispenser disturbs
+  nobody, and with a hive that a command or an explosion takes the bees are gone (ours let them out; mended). With silk touch they stay in the item. Fire beside the hive drives nobody out (`--label hives_fire`; ours did; mended).
+- **Pollen** is good for ten stages: three bees grew 30, each right under a bee.
+- **Allays** dance up to 9 blocks below a jukebox and not at 10, are duplicated by an amethyst shard only then, heal 1 every 10 ticks, and throw what they bring one item a tick.
+- **Phantoms** dive some 50 ticks after they came, 24 blocks up, deal 6, and dive at a player under glass or stone too: then most sit on the roof (nine flights).
+- **Not asked:** parrots on shoulders, note blocks, how a phantom circles.
+
+## M14. Golems, fire and wind
+
+`run golems --repeat 2`, then `census_tables.py golems`. Test: `server/game/golems/tests.rs`.
+
+- **Building:** the head may be up, down or to any side, the iron golem's arms along either other axis; carved and lit pumpkins build, plain ones do not; a player, a dispenser and `/setblock` can put the last block (ours refused the
+  command; mended). Nothing may stand in the four corners of the iron golem's T, not even grass, water or a torch.
+- **Where it comes:** as low as the lowest block of the body, at the head: the snow golem in the middle of its cell and 0.05 up, the iron golem on the edge of the cell, a block along z where its arms lie along x, along x where they
+  lie along z, along both where they stand up; the copper golem in the head's cell, facing as the pumpkin did (ours stood at the foot and looked south; mended).
+- **Copper:** the block becomes a chest of its age, waxed or not; cut copper and bulbs build nothing.
+- **Volleys** (`run volleys --repeat 2`, `census_tables.py volleys`; `tests/shooters.rs`): a blaze's three shots are 6 ticks apart and the next burst starts 161 after the last of them; a ghast shoots every 81. The first comes after 81 and 41 ticks: the
+  charge starts at nothing and, after a burst, as far below it as its trigger is above (ours made blazes wait 160 for the first too, and ghasts shoot every 60; mended). It shows for 79 and 19 ticks and no longer when the shots come. Fireballs
+  start one block ahead, 1.4 and 0.5 above the feet. A snow golem throws every 21 ticks, a breeze every 45 to 63 with pauses of 121 and more for its jumps.

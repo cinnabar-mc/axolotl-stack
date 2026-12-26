@@ -9935,6 +9935,107 @@
      "items": 8
     }
    ]
+  },
+  "mob_flyers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/flyers.json",
+     "rows": 51,
+     "sha256": "97d527fcb87bb577ee0073009a6b1e4d3984eaaf98bc005f5cd654b4d8901862"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 57656fc3c1bf9af1dc33ae34e53ef735d1da943b",
+   "method": "`speeds`: the nine-tenths and the greatest horizontal step of a flight of 600 ticks in a glass hall, with Speed V and Slowness IV too; `hives`: how many bees are outside and how much honey there is, from tick 10 on (gone at tick 500); `pollinated`: how often a plant under three bees with nectar grew in 1,200 ticks, and how often a bee was right above it; `robbed`: a hive with three bees with nectar beside a survival player at tick 110; `allays`: how many there are after an amethyst shard with a jukebox playing so far above; `healing`: the health of a hurt one",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "flying-20261225T214323Z",
+     "items": 51
+    },
+    {
+     "dir": "flying-20261225T214403Z",
+     "items": 51
+    },
+    {
+     "dir": "flying_effects-20261225T214951Z",
+     "items": 51
+    },
+    {
+     "dir": "flying_effects-20261225T215030Z",
+     "items": 51
+    },
+    {
+     "dir": "hives-20261225T215505Z",
+     "items": 51
+    },
+    {
+     "dir": "hives-20261225T215927Z",
+     "items": 51
+    },
+    {
+     "dir": "stings-20261225T225407Z",
+     "items": 51
+    },
+    {
+     "dir": "stings-20261225T225715Z",
+     "items": 51
+    },
+    {
+     "dir": "allays-20261225T225926Z",
+     "items": 51
+    },
+    {
+     "dir": "allays-20261225T230025Z",
+     "items": 51
+    }
+   ]
+  },
+  "mob_golems": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/golems.json",
+     "rows": 55,
+     "sha256": "441fd675f1748d51ab0c5d56b7b3a7af255d726512372f3a6dac0476c3a870ce"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 8476aa6e90a5d6ced266bae898d92ad6fa2884d6",
+   "method": "a body with the pumpkin put on it last, by a player unless the name says otherwise: which golem came, its place from the corner of the block below the head (the copper block, the middle of the iron T, the upper snow) and its yaw; then what stands in that block's place and in the head's",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "golems-20261225T230639Z",
+     "items": 55
+    },
+    {
+     "dir": "golems-20261225T230706Z",
+     "items": 55
+    }
+   ]
+  },
+  "mob_volleys": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/volleys.json",
+     "rows": 4,
+     "sha256": "dd333c24a1dc74413136b2f1267cc308aa205bfb0f4436099b9122d794bdb422"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 6572c514a1814b0519151d018778de7a25264a0d",
+   "method": "one that cannot walk over a still survival player 8 to 50 blocks off (the snow golem: a zombie 4 blocks off): how many shots, the ticks between two, where they start from its feet (towards the player is -z) and, by the packets, for how many ticks its charge shows and how many later the first shot comes",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "volleys-20261225T230741Z",
+     "items": 4
+    },
+    {
+     "dir": "volleys-20261225T231315Z",
+     "items": 4
+    }
+   ]
   }
  }
 }

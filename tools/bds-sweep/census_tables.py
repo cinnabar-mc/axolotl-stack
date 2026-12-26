@@ -1,6 +1,6 @@
 """Tables of the census of the mobs (docs/research/verification-backlog.md, M2) that need more than the script pack's own rows.
 
-    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | rates | spoils | crossbows | barter | witches | clutches | shuns | captains | gilded
+    python tools/bds-sweep/census_tables.py cadence | records | drawn | touches | hands | despawns | biomes | rates | spoils | crossbows | barter | witches | clutches | shuns | captains | gilded | flyers | golems | volleys
 
 `cadence` reads the packets of the last two `cadence` runs, `records` and `drawn` the saved actors of the last two `records` runs (labels
 `records` and `records_many`; `technical/scenarios/records.py`). Each writes one file of `crates/unastar-data/data/measured/mobs/`.
@@ -657,5 +657,127 @@ def spoils() -> None:
     print(len(out), 'kinds,', len(paid), 'paid')
 
 
+def flyers() -> None:
+    """How fast flyers cruise, what bees do with hives and plants, and what allays do (M12)."""
+    speeds: dict[str, list] = defaultdict(list)
+    for label in ('flying', 'flying_effects'):
+        for _, scene, rows in every_run(label):
+            at = [value for _, what, value in rows if what == 'at']
+            steps = sorted(math.hypot(b[0] - a[0], b[2] - a[2]) for a, b in zip(at, at[1:]))
+            kind, how = scene.split(', ')
+            if steps:
+                speeds[kind if how.isdigit() else f'{kind}, {how}'].append([round(steps[int(0.9 * (len(steps) - 1))], 4), round(steps[-1], 4)])
+    hives, grown = defaultdict(list), defaultdict(list)
+    for _, scene, rows in every_run('hives'):
+        if scene == 'over cocoa':
+            # It fell off at once: there was no log beside it.
+            continue
+        if scene.startswith('over '):
+            told = [value for _, what, value in rows if what == 'grew']
+            grown[scene[5:]].append([len(told), sum(bool(above) for *_, above in told)])
+        else:
+            hives[re.sub(r', \d$', '', scene)].append([[tick, what, value] for tick, what, value in rows if tick < 3590])
+    stings = defaultdict(list)
+    for _, _, rows in every_run('stings'):
+        for _, scene, told in rows:
+            if scene == '-':
+                continue
+            # Only where all three were in when it happened does the hive answer for them.
+            inside = min((tick for tick, what, value in told if what == 'bees outside' and value == 0 and tick < 110), default=None)
+            later = [value for tick, what, value in told if what == 'bees outside' and inside and tick > inside]
+            hurt = next((tick - 110 for tick, what, _ in told if what == 'hurt' and tick > 110), None)
+            stings[scene.rsplit(', ', 1)[0]].append({'all in': inside is not None, 'most outside after': max(later, default=0), 'first sting': hurt})
+    dancing, healing = defaultdict(list), defaultdict(list)
+    for _, _, rows in every_run('allays'):
+        for _, scene, told in rows:
+            name = scene.rsplit(', ', 1)[0]
+            if 'jukebox' in name:
+                dancing[name].append(max(value for _, what, value in told if what == 'allays'))
+            elif name.startswith('healing'):
+                healing[name].append([[tick, value] for tick, what, value in told if what == 'health'][:6])
+    text = '{\n' + ',\n'.join([lines('speeds', speeds), lines('hives', hives), lines('pollinated', grown), lines('robbed', stings), lines('allays', dancing), lines('healing', healing)]) + '\n}\n'
+    commit('mob_flyers', 'mobs/flyers.json', text, sum(map(len, (speeds, hives, grown, stings, dancing, healing))), [*runs('flying'), *runs('flying_effects'), *runs('hives'), *runs('stings'), *runs('allays')],
+           '`speeds`: the nine-tenths and the greatest horizontal step of a flight of 600 ticks in a glass hall, with Speed V and Slowness IV too; `hives`: how many bees are outside and how much honey there is, from tick 10 on (gone at '
+           'tick 500); `pollinated`: how often a plant under three bees with nectar grew in 1,200 ticks, and how often a bee was right above it; `robbed`: a hive with three bees with nectar beside a survival player at tick 110; `allays`: how '
+           'many there are after an amethyst shard with a jukebox playing so far above; `healing`: the health of a hurt one')
+    print(dict(speeds), dict(grown), dict(dancing), sep='\n')
+    for scene, row in stings.items():
+        print(scene, row)
+
+
+def golems() -> None:
+    """What golems are built of and where they come (M14)."""
+    said = [{x[1]: x[2] for case in json.loads(source.read_text(encoding='utf-8')).values() for x in case['rows']} for source in runs('golems')]
+    assert said[0] == said[1]
+    text = '{\n' + lines('built', said[0]) + '\n}\n'
+    commit('mob_golems', 'mobs/golems.json', text, len(said[0]), runs('golems'),
+           'a body with the pumpkin put on it last, by a player unless the name says otherwise: which golem came, its place from the corner of the block below the head (the copper block, the middle of the iron T, the upper snow) '
+           'and its yaw; then what stands in that block\'s place and in the head\'s')
+    print(len(said[0]), 'builds')
+
+
+def uint(data: bytes, at: int) -> tuple[int, int]:
+    """A variable-length number and where the next field is."""
+    number = shift = 0
+    while True:
+        byte = data[at]
+        at += 1
+        number |= (byte & 127) << shift
+        shift += 7
+        if byte < 128:
+            return number, at
+
+
+def volleys() -> None:
+    """When blazes, ghasts and snow golems shoot and show their charge (M14)."""
+    table: dict[str, dict] = {}
+    for source, scene, rows in every_run('volleys'):
+        shots = [[tick, *value] for tick, what, value in rows if what == 'shot']
+        row = table.setdefault(scene.split(',')[0], {'shots': 0, 'between': Counter(), 'from': [], 'shown': set()})
+        row['shots'] += len(shots)
+        row['between'].update(b[0] - a[0] for a, b in zip(shots, shots[1:]))
+        row['from'] = sorted({*map(tuple, row['from']), *(tuple(one[2:5]) for one in shots)})
+    for source in runs('volleys'):
+        # The flag of a charge that shows (27) and the shots, by the server's packets, 50 ms a tick.
+        kind = rid = on = start = None
+        for line in (source.with_suffix('') / 'BDSSweep' / 'packets.jsonl').read_text(encoding='utf-8').splitlines():
+            record = json.loads(line)
+            if record['dir'] != 's2c' or record['id'] not in (13, 39):
+                continue
+            data = bytes.fromhex(record['hex'])
+            _, at = uint(data, 0)
+            now = round(record['t_ms'] / 50)
+            if record['id'] == 13:
+                _, at = uint(data, at)
+                came, at = uint(data, at)
+                size, at = uint(data, at)
+                name = data[at:at + size].decode()[10:]
+                if name in ('blaze', 'ghast'):
+                    kind, rid, on, start = name, came, False, None
+                elif 'fireball' in name and start is not None and not on:
+                    table[kind]['shown'].add((start[1] - start[0], now - start[1]))
+                    start = None
+                continue
+            of, at = uint(data, at)
+            entries, at = uint(data, at)
+            # Flags alone or first: key 0, the type twice, a number.
+            if of != rid or entries > 9 or data[at:at + 3] != b'\x00\x07\x07':
+                continue
+            flags, _ = uint(data, at + 3)
+            shows = bool(flags >> 1 >> 27 & 1) if not flags & 1 else not bool(flags >> 1 >> 27 & 1)
+            if shows and not on:
+                start = [now, None]
+            elif on and not shows and start:
+                start[1] = now
+            on = shows
+    out = {kind: {'shots': row['shots'], 'between': dict(sorted(row['between'].items())), 'from': row['from'], 'shown': sorted(row['shown'])} for kind, row in table.items()}
+    text = '{\n' + lines('volleys', out) + '\n}\n'
+    commit('mob_volleys', 'mobs/volleys.json', text, len(out), runs('volleys'),
+           'one that cannot walk over a still survival player 8 to 50 blocks off (the snow golem: a zombie 4 blocks off): how many shots, the ticks between two, where they start from its feet (towards the player is -z) and, '
+           'by the packets, for how many ticks its charge shows and how many later the first shot comes')
+    for kind, row in out.items():
+        print(kind, row)
+
+
 if __name__ == '__main__':
-    {'rates': rates, 'spoils': spoils, 'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
+    {'volleys': volleys, 'golems': golems, 'flyers': flyers, 'rates': rates, 'spoils': spoils, 'shuns': shuns, 'captains': captains, 'gilded': gilded, 'clutches': clutches, 'crossbows': crossbows, 'barter': barter, 'witches': witches, 'touches': touches, 'hands': hands, 'despawns': despawns, 'biomes': biomes, 'cadence': cadence, 'records': records, 'drawn': drawn}[sys.argv[1]]()
