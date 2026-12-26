@@ -315,6 +315,25 @@ were given one item every 10 ticks won 960 contests like a tossed coin, neighbou
 Observers, dust and repeaters have one: L1, step 3. What the committed circuit sweeps show stays as it is
 (`measured/redstone/`), the five observers that pulsed a tick early included.
 
+## A piston that loses its head, or its base
+
+[`piston_heads`: both kinds with a stone in front, two sessions of 148 cells and two of 8 with a player; the power comes at tick 10, and the move takes the ticks 14 and 15. The sessions differ by a tick in some explosions and in a player's digging, in nothing else.]
+
+1. **The head broken while the piston is extended: the piston breaks too, one tick later, and drops itself.** By `/setblock air`, `/setblock air destroy` and an explosion alike (an explosion sometimes takes both at once). The head never drops anything. **The stone that was pushed stays** where it is. By a player both are gone in the same tick, with one piston in survival and
+   nothing in creative.
+2. **What is put in the head's place then stays as it is**: a torch, a frame, a stone, a chest with its seven emeralds, water. Power off or on does nothing more, there is no piston left. Nothing is pulled.
+3. **The base broken while it is extended**: the head is gone in the next tick, without a drop, and the stone stays. The base drops a piston by `destroy`, an explosion and a player in survival, nothing by `/setblock air` and in creative.
+4. **In the moves** (played with both forms of `/setblock` only, not by hand or explosion):
+
+   | Broken | In the first tick of the move | In the second | Up to the first, or after |
+   |---|---|---|---|
+   | the head, going out | **the piston stays, extended without a head**; the stone arrives | the piston breaks in the next tick; the stone arrives | (before: there is no head yet, only the stone in front) after: as in 1 |
+   | the head, going back | the piston stays and works on; **a sticky one's stone, on its way into that place, is gone without a drop** | the same | before, though the power is off: as in 1; after: the piston has drawn it in, and what is broken is the stone, which drops as a stone does |
+   | the base, going out or back | the stone on its way is set down at once where it was going; the head goes at once or in the next tick | the same | as in 3 |
+
+5. **A piston extended without a head** (the first case of 4) works on: power off and on again it has its head back, and a sticky one pulls its stone. A block set beside its base or beside the head's place changes nothing. **As soon as anything is set in the head's place itself it breaks, one tick later, and drops**; the torch, frame, stone, chest or water stays. So a piston never draws back over
+   something that stands there.
+
 ## TNT that is broken as it gets power
 
 [`technical/tnt_race.json`: a block of redstone set, or a lever turned on, beside TNT by a script, and a client in survival or creative that breaks the TNT at nearly the same time; 392 tries in two sessions]

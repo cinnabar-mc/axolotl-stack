@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | village-newcomers | village-pool | few-commands | tempt-sounds
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | village-newcomers | village-pool | piston-heads | few-commands | tempt-sounds
     python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
@@ -499,6 +499,37 @@ def village_pool() -> None:
     print(text)
 
 
+def piston_heads() -> None:
+    """What becomes of an extended piston that loses its head or its base (`piston_heads`, and by a player's hand)."""
+    sources, table = [], {}
+    for label in ('piston_heads', 'piston_heads_player'):
+        for path in sessions(label):
+            sources.append(path)
+            for name, scene in json.loads(path.read_text(encoding='utf-8')).items():
+                start = scene['rows'][0][0]
+                row: dict[str, list] = {'base': [], 'head': [], 'front': [], 'drops': []}
+                seen = set()
+                for tick, what, value in scene['rows']:
+                    if what in row and what != 'drops':
+                        row[what].append([tick - start, value.split('[')[0]])
+                    elif '#' in what and what not in seen and value:
+                        seen.add(what)
+                        # Seen first further off, it is a neighbour's, thrown or washed over.
+                        if isinstance(value[-1], str) and value[0] < 4:
+                            row['drops'].append([tick - start, value[-1]])
+                    elif what == 'in the chest' and value != 'none':
+                        row['the chest holds'] = value
+                table.setdefault(name, []).append(row)
+    differ = [name for name, rows in table.items() if any(row != rows[0] for row in rows)]
+    # One row where both sessions are the same.
+    table = {name: rows if name in differ else rows[0] for name, rows in table.items()}
+    text = '{\n' + lines('pistons', table) + '\n}\n'
+    commit('technical_piston_heads', 'technical/piston_heads.json', text, len(table), sources,
+           'a piston facing east with a stone in front of it, power beside its back from tick 10 to 50 (30 in "after the power went"; 70 for a player) and again from 80 (110): each block as [tick, what it is from then on], what dropped as [tick, item]. Without another tick in its name the blow falls at 30; '
+           'a player starts to dig then. "as it came out": the head is taken away in tick 14, in which it appears, and the thing is set at 24, otherwise at 34. A list of two where the sessions differ')
+    print(len(table), 'cells,', len(text) // 1024, 'KB, sessions differ in', differ)
+
+
 def village_children() -> None:
     """How many children two villagers have by beds and bread, when, and what each costs."""
     sources, table = sessions('village_children'), {}
@@ -878,4 +909,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'village-newcomers': village_newcomers, 'village-pool': village_pool, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'village-newcomers': village_newcomers, 'village-pool': village_pool, 'piston-heads': piston_heads, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()

@@ -192,3 +192,14 @@ BDS [`village_newcomers`]; ours: `entity/mob/village/census.rs`, fix/village-rec
 | who has to have worked for a golem | 7 of ten villagers were too few where one of the ten was a nitwit (two sessions, no golem in 8,000 ticks), 8 of ten were enough | three in four of those **who can work**: nitwits and children are left out, so 7 of 9 are enough there |
 | how often a cat is tried | on a beat: every 1,200 ticks to the tick | at random, one tick in 700 |
 | the same in both | no cat for three villagers with beds, one for four; within 8 blocks of the middle; a golem about every 600 ticks when one is missing (ours 700) | |
+
+## A piston whose head is broken
+
+BDS [`piston_heads`]; ours: `server/game/redstone/pistons.rs`, fix/piston-front-taken at 9a974cbec, read, not run.
+
+| | BDS | Ours |
+|---|---|---|
+| the head broken while extended | the piston breaks one tick later and drops | the piston stays, extended |
+| something put in the head's place, then power off | never happens: a piston without a head breaks as soon as anything is set there | `retract` spares what stands there and pulls nothing |
+| the head broken in the first tick of the way out | the piston stays without a head and works on, until something is set in its place | |
+| the place broken into which a sticky piston is pulling a block | that block is lost without a drop | not looked at |

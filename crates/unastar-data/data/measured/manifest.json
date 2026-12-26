@@ -8991,6 +8991,37 @@
     }
    ]
   },
+  "technical_piston_heads": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/piston_heads.json",
+     "rows": 156,
+     "sha256": "087595ac0ec8708804bc6bb64162d8ed9a26c64c7dd7984cf947239f394532c9"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 23fcdb6abfd01100475f4e1382f7efb467fe5a84",
+   "method": "a piston facing east with a stone in front of it, power beside its back from tick 10 to 50 (30 in \"after the power went\"; 70 for a player) and again from 80 (110): each block as [tick, what it is from then on], what dropped as [tick, item]. Without another tick in its name the blow falls at 30; a player starts to dig then. \"as it came out\": the head is taken away in tick 14, in which it appears, and the thing is set at 24, otherwise at 34. A list of two where the sessions differ",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "piston_heads-20261226T004425Z",
+     "items": 156
+    },
+    {
+     "dir": "piston_heads-20261226T004436Z",
+     "items": 156
+    },
+    {
+     "dir": "piston_heads_player-20261226T004151Z",
+     "items": 156
+    },
+    {
+     "dir": "piston_heads_player-20261226T004309Z",
+     "items": 156
+    }
+   ]
+  },
   "technical_player_records": {
    "bds_version": "1.26.51",
    "files": [
