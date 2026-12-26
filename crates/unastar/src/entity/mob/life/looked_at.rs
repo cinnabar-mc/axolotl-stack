@@ -211,7 +211,9 @@ fn camera_passes(block: &str) -> bool {
     CAMERA_PASSES.iter().any(|kind| block.ends_with(kind))
 }
 
-const CAMERA_PASSES: [&str; 1] = ["glass"];
+/// The kinds of them, by the end of their names: all blocks of BDS 1.26.71 were asked, and
+/// what else lets a look by does so by its shape.
+const CAMERA_PASSES: [&str; 4] = ["glass", "glass_pane", "_bars", "copper_grate"];
 
 /// The nearest player looking at `mob` of those it may scan.
 fn looking_player(
@@ -255,4 +257,74 @@ fn looking_player(
                 .total_cmp(&b.1.distance_squared(eye))
         })
         .map(|(player, _, _)| player)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use serde::Deserialize;
+
+    use super::*;
+
+    /// A column of one block on the third block from the origin along +z, else air.
+    struct Column(u32);
+
+    impl BlockSource for Column {
+        fn block_at(&self, pos: IVec3) -> Option<u32> {
+            let there = pos.x == 0 && pos.z == 3 && (0..4).contains(&pos.y);
+            Some(if there { self.0 } else { *AIR })
+        }
+
+        fn registry(&self) -> &BlockRegistry {
+            BlockRegistry::vanilla()
+        }
+    }
+
+    #[derive(Deserialize)]
+    struct Recorded {
+        #[serde(rename = "camera passes")]
+        passes: Vec<String>,
+        #[serde(rename = "camera stops")]
+        stops: Vec<String>,
+        /// Those that do either, by how they stand.
+        #[serde(rename = "camera by state")]
+        by_state: BTreeMap<String, serde_json::Value>,
+    }
+
+    /// Through a column of each block of the game a creaking feels a player's look, or does
+    /// not, as on BDS 1.26.71. Up to one in fifty may differ: how a block stands by default
+    /// and how fine its box is decide for the thin ones.
+    #[test]
+    fn a_camera_looks_through_the_blocks_of_bds() {
+        let text = include_str!("../testdata/bds-1.26.71-creaking.json");
+        let recorded: Recorded = serde_json::from_str(text).unwrap();
+        assert!(recorded.passes.len() > 150 && recorded.stops.len() > 700);
+        assert!(!recorded.by_state.is_empty());
+        let eye = DVec3::new(0.5, 1.62, 0.5);
+        let points = [2.7 * 0.85, 2.7 * 0.5, 0.5].map(|up| DVec3::new(0.5, up, 5.5));
+        let passes = recorded.passes.iter().map(|name| (name, true));
+        let stops = recorded.stops.iter().map(|name| (name, false));
+        let (mut asked, mut differ) = (0, Vec::new());
+        for (name, bds) in passes.chain(stops) {
+            let id = format!("minecraft:{name}");
+            let Some(block) = BlockRegistry::vanilla().get_by_name(&id) else {
+                continue;
+            };
+            let there = Column(block.default_state_id);
+            let clear = camera_passes(&id);
+            let ours = clear || points.iter().any(|&point| can_see(&there, eye, point));
+            assert!(!clear || bds, "{name} hides on BDS");
+            asked += 1;
+            if ours != bds {
+                differ.push(name);
+            }
+        }
+        assert!(asked > 900, "{asked}");
+        assert!(
+            differ.len() * 50 <= asked,
+            "{} of {asked}: {differ:?}",
+            differ.len()
+        );
+    }
 }

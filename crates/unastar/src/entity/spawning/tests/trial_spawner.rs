@@ -1,5 +1,5 @@
-//! Trial spawners, and spawn eggs on spawners of both kinds. The numbers are those
-//! of `block_update::trial_spawner`, no recording of BDS.
+//! Trial spawners, and spawn eggs on spawners of both kinds, with the times of BDS 1.26.71
+//! (`mob/testdata/bds-1.26.71-trial-spawner.json`, `tools/bds-sweep/trials_fixture.py`).
 
 use super::*;
 use crate::entity::components::{ActiveEffect, EffectType, Effects, ItemEntityStack};
@@ -234,14 +234,18 @@ fn a_trial_is_won_rewarded_and_rests() {
     }
 }
 
-/// The zombies of an ominous trial wield the pack's gear, and the clients are shown what
-/// happens.
+/// The zombies of a chamber's ominous trial wield the pack's gear, and the clients are
+/// shown what happens.
 #[test]
 fn an_ominous_trial_arms_its_mobs() {
     use crate::entity::mob::gear::{GearSlot, MobEquipment};
     use jolyne::valentine::McpePacketData;
     let (mut server, mut rx) = trial(1, 96);
     let world = server.ecs.world_mut();
+    let mut actor = block_actors::read(world, CAGE).unwrap();
+    let config = NBTTag::Compound(tag::Compound::default());
+    actor.0.insert("ominous_config".into(), config);
+    block_actors::write(world, CAGE, actor);
     hold(world, CAGE, "minecraft:zombie");
     for _ in 0..200 {
         tick(&mut server, &mut rx, 1);
@@ -672,4 +676,193 @@ fn a_trial_spawner_of_another_server_is_left_alone() {
         }
         assert!(held(world, CAGE).is_some());
     }
+}
+
+#[derive(serde::Deserialize)]
+struct Recorded {
+    /// Players, `ordinary` or `ominous`, and what happened on which tick.
+    fights: Vec<(usize, String, Vec<Vec<serde_json::Value>>)>,
+    /// Ticks an item hung.
+    waits: Vec<u64>,
+}
+
+/// What happened, with its tick: `state N`, `mob`, `reward`.
+type Told = Vec<(u64, String)>;
+
+/// How many mobs and rewards came, and the times of a fight: from waking to the first
+/// mob, the least between two mobs, from the win to the open shutter, to the first
+/// reward, between two and from the last to the rest.
+#[derive(Debug, PartialEq)]
+struct Times {
+    mobs: usize,
+    rewards: usize,
+    first: u64,
+    between: u64,
+    opens: u64,
+    pays: u64,
+    next: Option<u64>,
+    shuts: u64,
+}
+
+fn times(told: &Told) -> Times {
+    let at = |what: &str| -> Vec<u64> {
+        let of = told.iter().filter(|(_, told)| told == what);
+        of.map(|(tick, _)| *tick).collect()
+    };
+    let state = |n: i32| at(&format!("state {n}"))[0];
+    let (mobs, rewards) = (at("mob"), at("reward"));
+    let gaps = |ticks: &[u64]| ticks.windows(2).map(|two| two[1] - two[0]).min();
+    Times {
+        mobs: mobs.len(),
+        rewards: rewards.len(),
+        first: mobs[0] - state(2),
+        between: gaps(&mobs).unwrap(),
+        opens: state(4) - state(3),
+        pays: rewards[0] - state(4),
+        next: gaps(&rewards),
+        shuts: state(5) - rewards[rewards.len() - 1],
+    }
+}
+
+/// A trial of one player and of two, whose mobs fall fifty ticks after they came, runs in
+/// the times of BDS. A place without room costs a tick or a few there and here.
+#[test]
+fn a_trial_keeps_the_time_of_bds() {
+    let text = include_str!("../../mob/testdata/bds-1.26.71-trial-spawner.json");
+    let recorded: Recorded = serde_json::from_str(text).unwrap();
+    let mut asked = 0;
+    for (players, _, told) in recorded.fights.iter().filter(|fight| fight.1 == "ordinary") {
+        let bds: Told = told
+            .iter()
+            .map(|row| {
+                let what = row[1].as_str().unwrap();
+                let state = row
+                    .get(2)
+                    .map_or(String::new(), |state| format!(" {state}"));
+                (row[0].as_u64().unwrap(), format!("{what}{state}"))
+            })
+            .collect();
+        let bds = times(&bds);
+
+        let (mut server, mut rx) = trial(*players as i64, 110);
+        let mut ours: Told = Vec::new();
+        let mut alive: Vec<(Entity, u64)> = Vec::new();
+        let (mut at, mut paid) = (-1, 0);
+        for now in 0..1500 {
+            tick(&mut server, &mut rx, 1);
+            for (mob, name, ..) in mobs(&mut server) {
+                if name == BLAZE && !alive.iter().any(|(known, _)| *known == mob) {
+                    alive.push((mob, now));
+                    ours.push((now, "mob".into()));
+                    // It stays where it is, and hurts nobody.
+                    let world = server.ecs.world_mut();
+                    world
+                        .entity_mut(mob)
+                        .remove::<crate::entity::mob::ai::MobBrain>();
+                }
+            }
+            for (mob, came) in &alive {
+                if now == came + 50 {
+                    server.ecs.world_mut().despawn(*mob);
+                }
+            }
+            let world = server.ecs.world_mut();
+            let mut items = world.query::<&ItemEntityStack>();
+            let lie = items.iter(world).count();
+            if lie > paid {
+                ours.push((now, "reward".into()));
+            }
+            paid = lie;
+            let state = state(&mut server);
+            if state != at {
+                ours.push((now, format!("state {state}")));
+                at = state;
+            }
+            if state == 5 {
+                break;
+            }
+        }
+        let ours = times(&ours);
+        let near = |ours: u64, bds: u64, by: u64| ours.abs_diff(bds) <= by;
+        assert_eq!((ours.mobs, ours.rewards), (bds.mobs, bds.rewards));
+        assert!(
+            (40..=46).contains(&bds.first)
+                && (40..=46).contains(&ours.first)
+                && near(ours.between, bds.between, 2)
+                && near(ours.opens, bds.opens, 1)
+                && near(ours.pays, bds.pays, 2)
+                && near(ours.shuts, bds.shuts, 2)
+                && ours.next.unwrap_or(30) == bds.next.unwrap_or(30),
+            "{players} players: BDS {bds:?}, ours {ours:?}"
+        );
+        asked += 1;
+    }
+    assert!(asked >= 3);
+}
+
+/// In an ominous fight an item hangs up whenever the world's clock comes to a multiple of
+/// 160 ticks, as over every spawner of BDS at once, and for as long as there; the clients
+/// are told what hangs and how long.
+#[test]
+fn items_hang_by_the_clock_as_on_bds() {
+    use jolyne::valentine::types::DataItemEntryPayload;
+    use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids};
+    let text = include_str!("../../mob/testdata/bds-1.26.71-trial-spawner.json");
+    let recorded: Recorded = serde_json::from_str(text).unwrap();
+    assert!(recorded.waits.iter().all(|wait| (60..=121).contains(wait)));
+    for (_, _, told) in recorded.fights.iter().filter(|fight| fight.1 == "ominous") {
+        let hung: Vec<u64> = told
+            .iter()
+            .filter(|row| row[1] == "hangs")
+            .map(|row| row[0].as_u64().unwrap())
+            .collect();
+        // The sessions were not started on the same tick of the clock.
+        assert!(
+            hung.len() > 5 && hung.iter().all(|at| (at - hung[0]) % 160 == 0),
+            "{hung:?}"
+        );
+    }
+
+    let (mut server, mut rx) = trial(1, 111);
+    give_omen(&mut server, "trial_omen", 0);
+    while rx.try_recv().is_ok() {}
+    let mut hung = 0;
+    for _ in 0..700 {
+        server.tick();
+        let now = server.ecs.world().resource::<TickCounter>().current;
+        for (mob, name, ..) in mobs(&mut server) {
+            if name == BLAZE {
+                let world = server.ecs.world_mut();
+                world
+                    .entity_mut(mob)
+                    .remove::<crate::entity::mob::ai::MobBrain>();
+            }
+        }
+        while let Ok(packet) = rx.try_recv() {
+            let McpePacketData::AddActorPacket(added) = packet.data else {
+                continue;
+            };
+            if added.actor_type.to_string() != ITEM_SPAWNER {
+                continue;
+            }
+            hung += 1;
+            assert!(now % 160 <= 2, "hung up on tick {now}");
+            let told = |id| {
+                let mut data = added.actor_data.data.iter();
+                data.find(|entry| entry.id == id)
+                    .map(|entry| &entry.payload)
+            };
+            assert!(matches!(
+                told(ids::DISPLAY_TILE_RUNTIME_ID),
+                Some(DataItemEntryPayload::DataItemCompoundTagPayload(item))
+                    if item.value.0.windows(10).any(|text| text == b"minecraft:")
+            ));
+            assert!(matches!(
+                told(ids::DISPLAY_OFFSET),
+                Some(DataItemEntryPayload::DataItemIntPayload(wait))
+                    if (60..=120).contains(&wait.value)
+            ));
+        }
+    }
+    assert!((3..=5).contains(&hung), "{hung}");
 }

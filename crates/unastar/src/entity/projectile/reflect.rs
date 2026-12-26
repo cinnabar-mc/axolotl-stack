@@ -117,7 +117,7 @@ pub struct Held(Entity);
 /// BDS 1.26.71 turns it and halves its speed once, and then holds it: as long as the mob
 /// stands where it was met it stays there, while its motion goes on ageing (gravity,
 /// drag). Once the mob is away it flies on with what is left. It stays its owner's: a
-/// pearl still takes its thrower along.
+/// pearl still takes its thrower along, and flies through them as it did on its way out.
 pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVec3) -> bool {
     if world.get::<Held>(projectile) == Some(&Held(mob)) {
         age(world, projectile);

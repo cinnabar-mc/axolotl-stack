@@ -690,7 +690,7 @@ fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
 /// A projectile that bounced off a breeze stays its shooter's: a pearl takes its
 /// thrower to where it lands once the breeze let go of it.
 #[test]
-fn a_bounced_projectile_is_still_its_shooters_and_can_hit_them() {
+fn a_bounced_projectile_is_still_its_shooters() {
     let mut a = quiet(13, Difficulty::Normal, GameMode::Creative);
     let breeze = dummy(&mut a, BREEZE, GROUND);
     let player = a.player;
@@ -722,21 +722,6 @@ fn a_bounced_projectile_is_still_its_shooters_and_can_hit_them() {
     let feet = a.feet(player) - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
     // They stood 17 blocks away.
     assert!(feet.distance(GROUND) < 12.0 && feet.x > 1.0, "{feet}");
-
-    let cow = dummy(&mut a, COW, GROUND + DVec3::Z * 8.0);
-    for bounced_off in [None, Some(breeze)] {
-        let world = a.world();
-        let from = GROUND + DVec3::new(4.0, 1.0, 8.0);
-        let arrow = "minecraft:arrow";
-        let arrow = spawn_mob(world, arrow, from, 0.0, SpawnCause::Spawned).unwrap();
-        world.entity_mut(arrow).insert(Velocity(DVec3::NEG_X * 1.6));
-        let mut flight = world.get_mut::<ProjectileFlight>(arrow).unwrap();
-        flight.owner = Some(cow);
-        flight.bounced_off = bounced_off;
-        a.ticks(10);
-        let hurt = health(&mut a, cow).current < 10_000.0;
-        assert_eq!(hurt, bounced_off.is_some());
-    }
 }
 
 fn head_off(a: &mut Arena, mob: Entity, yaw: f32) -> f32 {
