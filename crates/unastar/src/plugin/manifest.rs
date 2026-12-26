@@ -15,7 +15,7 @@ impl std::fmt::Display for PluginId {
 
 /// Version of the `unastar:plugin` WIT package this host implements. Must match
 /// the `package` line in `crates/unastar-api/wit/*.wit` (checked by a test).
-pub const HOST_API_VERSION: &str = "0.3.0";
+pub const HOST_API_VERSION: &str = "0.4.0";
 
 /// The manifest file (`plugin.toml`) for a plugin. Unknown keys are rejected,
 /// like the server config, so a misspelt key fails loading instead of being ignored.
@@ -55,10 +55,10 @@ impl PluginManifest {
             Ok(())
         } else {
             anyhow::bail!(
-                "plugin {} needs plugin API {}, but this server provides {}",
+                "plugin {} was built for plugin API {}, but this server provides {HOST_API_VERSION}: \
+                 it needs a build for {HOST_API_VERSION}",
                 self.id,
-                self.api_version,
-                HOST_API_VERSION
+                self.api_version
             )
         }
     }
@@ -126,7 +126,7 @@ mod tests {
 id = "test.plugin"
 name = "Test"
 version = "1.0.0"
-api_version = "0.3.0"
+api_version = "0.4.0"
 "#;
 
     fn parse(toml: &str) -> Result<PluginManifest, toml_edit::de::Error> {
@@ -148,14 +148,15 @@ api_version = "0.3.0"
 
     #[test]
     fn api_version_must_be_compatible_with_the_host() {
-        assert!(with_api("0.3.0").check_api_version().is_ok());
+        assert!(with_api("0.4.0").check_api_version().is_ok());
         for bad in [
             "0.1.0",
-            "0.4.0",
+            "0.3.0",
+            "0.5.0",
             "1.2.0",
-            "0.3.1",
-            "0.3",
-            "0.3.0-beta",
+            "0.4.1",
+            "0.4",
+            "0.4.0-beta",
             "x",
             "0.2.0",
         ] {

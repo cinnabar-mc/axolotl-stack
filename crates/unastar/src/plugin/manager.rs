@@ -1637,7 +1637,7 @@ mod tests {
         ];
         let mut wat = String::from(
             r#"(component $root
-            (import "unastar:plugin/types@0.3.0" (instance $types
+            (import "unastar:plugin/types@0.4.0" (instance $types
                 (export "player" (type (sub resource)))
                 (type $pos (record (field "x" s32) (field "y" s32) (field "z" s32)))
                 (export "block-pos" (type (eq $pos)))
@@ -1665,7 +1665,7 @@ mod tests {
             (alias export $types "form-answer" (type $form-answer))
             (alias export $types "client-message" (type $client-message))
             (core func $player-drop (canon resource.drop $player))
-            (import "unastar:plugin/host@0.3.0" (instance $host
+            (import "unastar:plugin/host@0.4.0" (instance $host
                 (alias outer $root $pos (type $host-pos))
                 (export "get-tick-id" (func (result u64)))
                 (export "set-block" (func (param "pos" $host-pos) (param "block-id" u32)))))
@@ -1759,7 +1759,7 @@ mod tests {
                 id: PluginId("test".into()),
                 name: "test".into(),
                 version: "1".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 capabilities: Default::default(),
                 subscriptions: [crate::ecs::events::EventKind::PlayerChat].into(),
                 limits: PluginLimits::default(),
@@ -1967,7 +1967,7 @@ mod tests {
             id: PluginId(id.into()),
             name: id.into(),
             version: "1".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             capabilities: Default::default(),
             subscriptions: subscriptions.iter().copied().collect(),
             limits: PluginLimits::default(),
@@ -2228,7 +2228,7 @@ mod tests {
                 id: PluginId("test".into()),
                 name: "test".into(),
                 version: "1".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 capabilities: Default::default(),
                 subscriptions: [subscription].into(),
                 limits: PluginLimits::default(),
@@ -2506,7 +2506,7 @@ mod tests {
         std::fs::create_dir(&plugin).unwrap();
         std::fs::write(
             plugin.join("plugin.toml"),
-            "id = 'old'\nname = 'old'\nversion = '1.0.0'\napi_version = '0.1.0'\n",
+            "id = 'old'\nname = 'old'\nversion = '1.0.0'\napi_version = '0.3.0'\n",
         )
         .unwrap();
         let mut manager = PluginManager {
@@ -2516,7 +2516,11 @@ mod tests {
             tps: TpsMeter::default(),
         };
         let old = manager.load_plugin(&dir.path().join("old")).unwrap_err();
-        assert!(old.to_string().contains("0.1.0"), "{old}");
+        assert_eq!(
+            old.to_string(),
+            "plugin old was built for plugin API 0.3.0, but this server provides 0.4.0: \
+             it needs a build for 0.4.0"
+        );
         assert!(manager.pending.is_empty());
     }
 

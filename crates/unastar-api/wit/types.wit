@@ -1,4 +1,4 @@
-package unastar:plugin@0.3.0;
+package unastar:plugin@0.4.0;
 
 interface types {
     record vec3 {

@@ -1,12 +1,12 @@
 # plugin-host Specification
 
 ## Purpose
-Unastar runs gameplay plugins as WebAssembly components under Wasmtime. The contract between host and guest is the `unastar:plugin@0.3.0` WIT world in `crates/unastar-api/wit`; Rust layout and native dynamic-library ABIs never cross the boundary. This capability covers the WIT world, the guest-side Rust API (`unastar_api::Plugin`, `export_plugin!`, `#[unastar_api_macros::plugin]`), and the host in `crates/unastar/src/plugin` (discovery, manifest, instantiation, resource limits, event dispatch, cancellation, default behaviour, trap handling and shutdown). It does not cover how plugins are built or installed, or what each gameplay system does after a plugin allows an event.
+Unastar runs gameplay plugins as WebAssembly components under Wasmtime. The contract between host and guest is the `unastar:plugin@0.4.0` WIT world in `crates/unastar-api/wit`; Rust layout and native dynamic-library ABIs never cross the boundary. This capability covers the WIT world, the guest-side Rust API (`unastar_api::Plugin`, `export_plugin!`, `#[unastar_api_macros::plugin]`), and the host in `crates/unastar/src/plugin` (discovery, manifest, instantiation, resource limits, event dispatch, cancellation, default behaviour, trap handling and shutdown). It does not cover how plugins are built or installed, or what each gameplay system does after a plugin allows an event.
 
 ## Requirements
 
 ### Requirement: WIT world contract
-The plugin API SHALL be the WIT package `unastar:plugin@0.3.0`, world `unastar-plugin`, importing the `types` and `host` interfaces and exporting one typed function per lifecycle hook and game event. Player parameters MUST be `borrow<player>`. Host and guest bindings MUST both be generated from the one WIT directory `crates/unastar-api/wit`, so any change to the world is an API change that MUST bump the package version.
+The plugin API SHALL be the WIT package `unastar:plugin@0.4.0`, world `unastar-plugin`, importing the `types` and `host` interfaces and exporting one typed function per lifecycle hook and game event. Player parameters MUST be `borrow<player>`. Host and guest bindings MUST both be generated from the one WIT directory `crates/unastar-api/wit`, so any change to the world is an API change that MUST bump the package version.
 
 #### Scenario: Exported functions
 - **WHEN** the world is inspected
@@ -19,7 +19,7 @@ The plugin API SHALL be the WIT package `unastar:plugin@0.3.0`, world `unastar-p
 - **AND** the `player` resource provides `get-name`, `get-uuid`, `get-position`, `get-rotation`, `get-health`, `get-max-health`, `get-game-mode`, `send-message`, `teleport`, `give-item`, `kick`, `show-form` and `close-forms`
 
 #### Scenario: Host instantiates a component built against the world
-- **WHEN** the host instantiates a component that imports `unastar:plugin/types@0.3.0` and `unastar:plugin/host@0.3.0` and exports every function of the world
+- **WHEN** the host instantiates a component that imports `unastar:plugin/types@0.4.0` and `unastar:plugin/host@0.4.0` and exports every function of the world
 - **THEN** instantiation succeeds and each export is callable with canonical-ABI arguments
 
 #### Scenario: Single source of bindings
@@ -78,16 +78,16 @@ At startup the host SHALL scan `plugins/` under the server's working directory (
 Evidence: crates/unastar/src/plugin/manager.rs (`load_plugins`, `load_plugin`), crates/unastar/src/plugin/manifest.rs, crates/unastar/src/ecs/events.rs (`EventKind`), crates/unastar/src/server/runtime.rs, crates/example-plugin/plugin.toml
 
 ### Requirement: Strict manifest and API version check
-The manifest parser SHALL reject unknown keys, at the top level and inside `[limits]`, so a misspelt key fails that plugin's load instead of loading with defaults. Before compiling the component the host MUST check `api_version` against `HOST_API_VERSION` (`0.3.0`, the WIT package version) by Cargo's caret rule: it MUST be `MAJOR.MINOR.PATCH` with no suffix, on the same `0.3` line, and not newer than the host. A plugin that fails either check MUST NOT load.
+The manifest parser SHALL reject unknown keys, at the top level and inside `[limits]`, so a misspelt key fails that plugin's load instead of loading with defaults. Before compiling the component the host MUST check `api_version` against `HOST_API_VERSION` (`0.4.0`, the WIT package version) by Cargo's caret rule: it MUST be `MAJOR.MINOR.PATCH` with no suffix, on the same `0.4` line, and not newer than the host. A plugin that fails either check MUST NOT load.
 
 #### Scenario: Misspelt key
 - **WHEN** a `plugin.toml` contains `subscription = ["tick"]` or `[limits] max_memroy = 1`
 - **THEN** parsing fails with an error naming that key and the plugin is not loaded
 
 #### Scenario: Incompatible API version
-- **WHEN** a manifest declares `api_version` `0.1.0`, `0.2.0`, `0.4.0`, `1.2.0`, `0.3.1`, `0.3` or `0.3.0-beta`
+- **WHEN** a manifest declares `api_version` `0.1.0`, `0.3.0`, `0.5.0`, `1.2.0`, `0.4.1`, `0.4` or `0.4.0-beta`
 - **THEN** the check fails with an error naming the plugin, the version it needs and the version the host provides
-- **AND** `0.3.0` passes
+- **AND** `0.4.0` passes
 
 #### Scenario: Example plugin manifest
 - **WHEN** `crates/example-plugin/plugin.toml` is parsed

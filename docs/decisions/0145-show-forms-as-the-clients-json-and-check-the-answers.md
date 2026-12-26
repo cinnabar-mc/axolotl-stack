@@ -49,6 +49,9 @@ Toasts, data-driven screens, shapes, volumes, sounds, rendering settings and pro
 no text format of Mojang's for them, only packets. The host gives the ids, checks every value and answers with what is wrong. The
 general import that sends any packet stays rejected for the reason above. They belong to `0.3.0`, which no release has.
 
+Protocol 2259 (Bedrock 1.26.70) removed volumes and made the data of screens named variables with a number, a truth or a text. The
+contract follows the packets, and is `0.4.0` since.
+
 ### Confirmation
 
 `openspec/specs/plugin-host/spec.md` ("Plugins show forms", "Form answers are checked") and its tests.
