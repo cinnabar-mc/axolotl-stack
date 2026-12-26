@@ -1,4 +1,4 @@
-"""The `village_life` group: `MODE=bounds PART=0..7 | players PART=0..2, 4, 6 | children | golems (PART=1: what one takes) | cats` (`--label village_bounds_0`), `TAKE=1` to take what
+"""The `village_life` group: `MODE=bounds PART=0..7 | players PART=0..2, 4, 6 | children | golems (PART=1 and 2: what one takes) | cats` (`--label village_bounds_0`), `TAKE=1` to take what
 a village brings forth away, `NEAR=20` for one village of so many beds and villagers around the player, whose cats do not despawn, `TICKS=8000` for golems and cats. The villages BDS saved are read out of the world after the stop."""
 
 import os

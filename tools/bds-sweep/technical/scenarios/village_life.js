@@ -29,7 +29,7 @@ const NEAR = [[70, 70], [-70, 70], [70, -70], [-70, -70]];
 // Rows of beds in the west, villagers beside them, their work in the east.
 const settle = (c, beds, count, jobs) => {
   for (let n = 0; n < beds; n++) bed(c, [-14 + 3 * (n % 5), 0, -9 + 2 * Math.floor(n / 5)]);
-  for (let n = 0; n < jobs; n++) c.set([4 + 2 * (n % 5), 0, -8 + 6 * Math.floor(n / 5)], JOBS[n]);
+  for (let n = 0; n < jobs; n++) c.set([4 + 2 * (n % 5), 0, -8 + 6 * Math.floor(n / 5)], JOBS[n % JOBS.length]);
   for (let n = 0; n < count; n++) villager(c, [-13 + 3 * (n % 5), 0, 1 + 2 * Math.floor(n / 5)]);
 };
 const count = (c, t, every = 200) => {
@@ -121,7 +121,9 @@ if (mode === 'children') {
 if (mode === 'golems' || mode === 'cats') {
   // PART=1: what a golem takes: villagers, beds, a bed for each, and whether a child counts. Every nitwit and stray child is replaced there.
   const rules = [[20, 9, 9, false, 'nine villagers'], [19, 10, 10, false, 'nineteen beds'], [20, 10, 9, false, 'one held out of reach of any bed'], [20, 10, 7, false, 'one child and two without work']];
-  const villages = mode === 'golems' && part === 1 ? rules : mode === 'golems' ? [[20, 10, 10], [20, 10, 8], [20, 10, 7], [20, 10, 10, true]] : shared.near ? [[shared.near, shared.near, 0]] : [[3, 3, 0], [4, 4, 0], [8, 8, 0], [20, 20, 0]];
+  // PART=2: one villager more than the village has beds, the same with a bed for each, and three in four at work to the man.
+  const more = [[20, 21, 20, false, 'one more than beds'], [20, 20, 20, false, 'a bed for each'], [21, 21, 20, false, 'a bed for each of 21'], [20, 12, 9, false, 'nine of twelve at work']];
+  const villages = mode === 'golems' && part === 1 ? rules : mode === 'golems' && part === 2 ? more : mode === 'golems' ? [[20, 10, 10], [20, 10, 8], [20, 10, 7], [20, 10, 10, true]] : shared.near ? [[shared.near, shared.near, 0]] : [[3, 3, 0], [4, 4, 0], [8, 8, 0], [20, 20, 0]];
   villages.forEach(([beds, count_, jobs, homeless, rule], i) => {
     const bedless = rule === rules[2][4], child = rule === rules[3][4];
     scenarios[`${beds} beds, ${count_} villagers, ${jobs} at work${homeless ? ', one walled in after it had its bed' : ''}${rule ? `: ${rule}` : ''}`] = {

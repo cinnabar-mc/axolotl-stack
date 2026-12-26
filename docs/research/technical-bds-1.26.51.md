@@ -380,7 +380,7 @@ A bell is taken at night as in the morning; those 31 to 33 blocks away or 11 to 
 - They do not stay with the player about 100 blocks away: most were gone before the next came, those named by a script too.
 
 **What a village knows it deals out, however far its villagers stand** [`village_pool`: a founder held still beside three beds, three tables and a bell, and a second villager held 20, 30, 36 or 60 blocks to the east with nothing within its own reach; 1,200 ticks, two sessions]: the second one had a bed, the bell and work from the
-founder's side in every case (8 of 8 a bed and the bell, 7 of 8 work; the eighth was a nitwit). At 60 blocks it stands 27 outside the village's bounds. How far off that ends is not measured yet.
+founder's side in every case (8 of 8 a bed and the bell, 7 of 8 work; the eighth was a nitwit). **A villager belongs to a village up to 64 blocks outside its bounds**, as a new bed does: with the edge 33 blocks from the founder it had all three at 96 blocks and at 98 it was not even in the village's record (two sessions each).
 
 - **Both got their work in the same tick**, in all six cells where both can work, 111 to 177 ticks after they came.
 - Not the nearest place: the founder had the table furthest from it three times while the nearest was free or went to the other. Of the three beds the two that were set first were taken every time, now this way round, now that.
