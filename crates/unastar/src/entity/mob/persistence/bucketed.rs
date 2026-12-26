@@ -14,10 +14,11 @@ use crate::item::nbt::DiskNbt;
 /// colours are groups), health, colour, properties, growth and the pause after
 /// breeding. Reading back takes these tags only, whatever else the item
 /// carries.
-const KEPT: [&str; 8] = [
+const KEPT: [&str; 9] = [
     "definitions",
     "Attributes",
     "Color",
+    "Color2",
     "properties",
     "Age",
     "GrowthPaused",

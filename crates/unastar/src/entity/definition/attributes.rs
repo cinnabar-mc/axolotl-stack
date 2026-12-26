@@ -281,6 +281,12 @@ impl ActorAttributes {
         &self.layout
     }
 
+    /// Every attribute by its name, in the layout's order.
+    pub fn rows(&self) -> impl Iterator<Item = (&str, AttributeValue)> {
+        let names = self.layout.names().iter().map(AsRef::as_ref);
+        names.zip(self.values.iter().copied())
+    }
+
     pub fn get(&self, id: &AttributeId) -> Result<AttributeValue, AttributeError> {
         if !Arc::ptr_eq(&self.layout, &id.owner) {
             return Err(AttributeError::ForeignHandle);

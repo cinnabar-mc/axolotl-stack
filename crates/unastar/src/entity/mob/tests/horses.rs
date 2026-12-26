@@ -1051,6 +1051,9 @@ fn a_record_in_bedrocks_form_loads_and_cannot_cheat() {
         root.0
             .insert("ChestItems".into(), list(vec![NBTTag::Compound(saddle)]));
         root.0.remove("OwnerUUID");
+        // The look follows from the groups; these are of the horse it was made from.
+        root.0.remove("Variant");
+        root.0.remove("MarkVariant");
         let horse = restore_mob(a.world(), &bytes(root)).unwrap();
         a.ticks(1);
         assert_eq!(worn(&mut a, horse), [SADDLE, ""]);

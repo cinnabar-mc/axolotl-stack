@@ -52,8 +52,8 @@ pub fn save(world: &World, mount: Entity) -> Option<(&'static str, NBTTag)> {
     (!links.is_empty()).then_some((LINKS, NBTTag::List(tag::List(links))))
 }
 
-/// Read the links of a restored mount. More than any mob has seats are
-/// refused with the record.
+/// Read the links of a restored mount. More than any mob has seats are an error,
+/// which costs it the links.
 pub fn restore(
     world: &mut World,
     mount: Entity,

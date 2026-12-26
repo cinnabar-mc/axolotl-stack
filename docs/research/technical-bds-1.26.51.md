@@ -773,3 +773,18 @@ Ours: the same (`block_update/frosted_ice.rs`).
 - A red mushroom pops off in the first two (14 and 13) and stands from 12 on.
 
 Ours (#211) spreads it alike.
+
+## A mob's timer in a saved world or structure
+
+[`timers`: mobs of our own with a `minecraft:timer` of 60 s once, 20 s looping and 15 to 45 s at random, and a copper golem, saved into a structure 300 ticks after they came]
+
+**BDS saves the world tick at which the timer goes off next**, `TimeStamp` (long), not what is left of it. So a timer runs on while its mob is in no world:
+
+| Loaded | The timer of 60 s goes off | Looping |
+|---|---|---|
+| in the same world, 20 ticks after the save | in the same tick as the original's | in step with the original |
+| in the same world, 300 ticks after it was due | in the next tick, once | in the next tick, and every 400 ticks from there: it does not catch up |
+| in a younger world, saved at tick 1,524 and loaded at about 84 and 624 | when that world reaches the saved tick, 2,424 | the same |
+
+- A copper golem's `TimeStamp` was 525,496 ticks after it came, 26,275 s, inside the 25,200 to 27,600 of its file. In a younger world it would turn that much later.
+- After it went off, a timer that does not loop still has a `TimeStamp`, one round further on, and does not go off again.
