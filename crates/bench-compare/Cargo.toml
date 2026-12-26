@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }
 anyhow.workspace = true
 async-trait.workspace = true
 futures.workspace = true

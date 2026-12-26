@@ -83,6 +83,7 @@ fn packet_text_roundtrip_translation() {
                 message_type: TextPacketPayloadMessageAndParamsMessageType::Translate,
                 message: "chat.type.text".into(),
                 parameter_list: vec!["Player1".into(), "Hello".into()],
+                queue: false,
             }),
             senders_xuid: Default::default(),
             platform_id: Default::default(),

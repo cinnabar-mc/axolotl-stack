@@ -23731,7 +23731,6 @@ impl crate::bedrock::codec::BedrockCodec for SpawnSettings {
 pub enum EnumsGameType {
     Undefined,
     Survival,
-    WorldDefault,
     Creative,
     Adventure,
     Default,
@@ -23743,7 +23742,6 @@ impl crate::bedrock::codec::BedrockSized for EnumsGameType {
         let _val: i32 = match self {
             EnumsGameType::Undefined => -1,
             EnumsGameType::Survival => 0,
-            EnumsGameType::WorldDefault => 0,
             EnumsGameType::Creative => 1,
             EnumsGameType::Adventure => 2,
             EnumsGameType::Default => 5,
@@ -23761,7 +23759,6 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGameType {
         let val: i32 = match self {
             EnumsGameType::Undefined => -1,
             EnumsGameType::Survival => 0,
-            EnumsGameType::WorldDefault => 0,
             EnumsGameType::Creative => 1,
             EnumsGameType::Adventure => 2,
             EnumsGameType::Default => 5,
@@ -23782,7 +23779,6 @@ impl crate::bedrock::codec::BedrockCodec for EnumsGameType {
         match val {
             -1 => Ok(EnumsGameType::Undefined),
             0 => Ok(EnumsGameType::Survival),
-            0 => Ok(EnumsGameType::WorldDefault),
             1 => Ok(EnumsGameType::Creative),
             2 => Ok(EnumsGameType::Adventure),
             5 => Ok(EnumsGameType::Default),
@@ -34801,11 +34797,8 @@ impl Default for EnumsStructureBlockType {
 pub enum EnumsRotation {
     None,
     Rotate90,
-    Clockwise90,
     Rotate180,
-    Clockwise180,
     Rotate270,
-    CounterClockwise90,
     Unknown(u8),
 }
 impl crate::bedrock::codec::BedrockSized for EnumsRotation {
@@ -34813,11 +34806,8 @@ impl crate::bedrock::codec::BedrockSized for EnumsRotation {
         let _val: u8 = match self {
             EnumsRotation::None => 0,
             EnumsRotation::Rotate90 => 1,
-            EnumsRotation::Clockwise90 => 1,
             EnumsRotation::Rotate180 => 2,
-            EnumsRotation::Clockwise180 => 2,
             EnumsRotation::Rotate270 => 3,
-            EnumsRotation::CounterClockwise90 => 3,
             EnumsRotation::Unknown(v) => *v,
         };
         1usize
@@ -34829,11 +34819,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsRotation {
         let val: u8 = match self {
             EnumsRotation::None => 0,
             EnumsRotation::Rotate90 => 1,
-            EnumsRotation::Clockwise90 => 1,
             EnumsRotation::Rotate180 => 2,
-            EnumsRotation::Clockwise180 => 2,
             EnumsRotation::Rotate270 => 3,
-            EnumsRotation::CounterClockwise90 => 3,
             EnumsRotation::Unknown(v) => *v,
         };
         val.encode(buf)
@@ -34847,11 +34834,8 @@ impl crate::bedrock::codec::BedrockCodec for EnumsRotation {
         match val {
             0 => Ok(EnumsRotation::None),
             1 => Ok(EnumsRotation::Rotate90),
-            1 => Ok(EnumsRotation::Clockwise90),
             2 => Ok(EnumsRotation::Rotate180),
-            2 => Ok(EnumsRotation::Clockwise180),
             3 => Ok(EnumsRotation::Rotate270),
-            3 => Ok(EnumsRotation::CounterClockwise90),
             other => Ok(EnumsRotation::Unknown(other)),
         }
     }

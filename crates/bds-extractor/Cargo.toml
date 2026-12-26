@@ -40,3 +40,6 @@ hex.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 zuri_nbt.workspace = true
+
+[dev-dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }

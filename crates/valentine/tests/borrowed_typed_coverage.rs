@@ -15,11 +15,11 @@ fn corpus_packets_decode_as_typed_views_and_match_owned() {
         let file = entry["file"].as_str().unwrap();
         let batch = bytes::Bytes::from(std::fs::read(corpus.join(file)).unwrap());
         assert_eq!(batch[0], 0xfe, "{name}: batch marker");
-        let entries = batch.slice(1..);
+        // The corpus is of protocol 2193: every packet in its current layout.
+        let entries = bytes::Bytes::from(bedrock_recordings::upgrade_framed(&batch[1..]).unwrap());
         let mut owned_input = BorrowedReader::new(&entries, entries.len());
         let mut borrowed_input = BorrowedReader::new(&entries, entries.len());
         let mut output = BytesMut::new();
-        output.extend_from_slice(&[0xfe]);
         while owned_input.has_remaining() {
             let owned =
                 McpePacketData::decode_inner_reader(&mut owned_input, McpePacketArgs).unwrap();
@@ -47,7 +47,7 @@ fn corpus_packets_decode_as_typed_views_and_match_owned() {
                 .unwrap();
         }
         assert!(!borrowed_input.has_remaining(), "{name}: trailing frame");
-        assert_eq!(output.as_ref(), batch.as_ref(), "{name}: re-encoded wire");
+        assert_eq!(output.as_ref(), entries.as_ref(), "{name}: re-encoded wire");
     }
 }
 

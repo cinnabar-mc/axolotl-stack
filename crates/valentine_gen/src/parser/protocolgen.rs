@@ -409,10 +409,14 @@ fn lower_node(node: CanonicalNode, types: &mut HashMap<String, Type>) -> Result<
                     .code
                     .as_str(),
             )?;
+            let mut values = HashSet::new();
             let variants = node
 				.variants
 				.unwrap_or_default()
 				.into_iter()
+                // A second name for a value (`WorldDefault` is `Survival`, 0) is the
+                // same on the wire; the first one names it.
+                .filter(|variant| values.insert(variant.value))
 				.map(|variant| {
                     if variant.decode.is_some() || variant.encode.kind != "void" {
                         return Err(format!(
@@ -1060,6 +1064,26 @@ mod tests {
         assert_eq!(parse_reader(same.as_bytes()).unwrap().types.len(), 1);
         let different = manifest(&color("Color.json#", "u8"));
         assert!(parse_reader(different.as_bytes()).is_err());
+    }
+
+    #[test]
+    fn the_first_name_of_an_enum_value_stands_for_its_aliases() {
+        let fixture = reused_type_id_manifest(
+            "enums/Mode",
+            &enum_node(
+                "u8",
+                &[("Survival", 0), ("WorldDefault", 0), ("Creative", 1)],
+            ),
+            &enum_node("u8", &[("Survival", 0), ("Creative", 1)]),
+        );
+        let parsed = parse_reader(fixture.as_bytes()).expect("one enum");
+        let Type::Enum { variants, .. } = &parsed.types["enums/Mode"] else {
+            panic!("an enum");
+        };
+        assert_eq!(
+            variants.as_slice(),
+            [("Survival".to_owned(), 0), ("Creative".to_owned(), 1)]
+        );
     }
 
     #[test]

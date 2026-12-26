@@ -281,7 +281,7 @@ impl ExtractedData {
                 .map(|item| {
                     let version_str = match item.item_version {
                         jolyne::valentine::types::EnumsItemVersion::Legacy => "legacy".to_string(),
-                        jolyne::valentine::types::EnumsItemVersion::Datadriven => {
+                        jolyne::valentine::types::EnumsItemVersion::DataDriven => {
                             "data_driven".to_string()
                         }
                         jolyne::valentine::types::EnumsItemVersion::None => "none".to_string(),

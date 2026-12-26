@@ -25,7 +25,7 @@
 //! | `!party-changed [PARTY_ID LEADER]` | `PartyChanged`, without party info when no id is given |
 //! | `!packs-ready` | `ResourcePacksReadyForValidation` |
 //! | `!ddui-closed FORM_ID REASON` | `ServerboundDataDrivenScreenClosed` |
-//! | `!data-store NAME PROPERTY PATH VALUE` | `ServerboundDataStore`; `VALUE` is `true`, `false`, a number or a string |
+//! | `!data-store VARIABLE VALUE` | `ServerboundDataStore`; `VALUE` is `true`, `false`, a number or a string |
 //! | `!cookie COOKIE true\|false` | `PartyDestinationCookieResponse` |
 //! | `!chat TEXT...` | `Text` chat from the player (its name, empty XUID) |
 //! | `!packet HEX...` | the packet with these bytes, id header first; `{me}`, `{peer}` and `{actor}` stand for a runtime id, `{me.id}` for a unique id as a varint, `{me.raw}` for one in eight bytes, `{eyes}` for the player's eyes as three floats |
@@ -487,8 +487,8 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
             reason: args.get(1..).map(|w| w.join(" ")).unwrap_or_default(),
         },
         "data-store" => {
-            ensure!(args.len() == 4, "expected NAME PROPERTY PATH VALUE");
-            let data = match args[3] {
+            ensure!(args.len() == 2, "expected VARIABLE VALUE");
+            let data = match args[1] {
                 "true" => BedrockDduiDataStoreUpdateData::Bool(true),
                 "false" => BedrockDduiDataStoreUpdateData::Bool(false),
                 value => match value.parse::<f64>() {
@@ -497,12 +497,9 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
                 },
             };
             ActionKind::DataStore(BedrockDduiDataStoreUpdate {
-                data_store_name: args[0].into(),
-                property: args[1].into(),
-                path: args[2].into(),
+                variable_name: args[0].into(),
                 data,
-                property_update_count: 1,
-                path_update_count: 1,
+                update_count: 1,
             })
         }
         "cookie" => ActionKind::Cookie {
@@ -626,6 +623,7 @@ impl ActionKind {
                     target_actor_runtime_id: me,
                     data: *data,
                     swing_source: None,
+                    hand: EnumsHandSlot::Mainhand,
                 }
                 .into(),
             ],
@@ -813,7 +811,7 @@ mod tests {
             "!party-changed abc true",
             "!packs-ready",
             "!ddui-closed 3 closed by user",
-            "!data-store store prop path 1.5",
+            "!data-store variable 1.5",
             "!cookie abc true",
             "!chat hello there",
             "!command-request probe-id say hi",

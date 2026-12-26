@@ -53,7 +53,11 @@ pub fn load() -> Result<Vec<Case>> {
             let length = wire::read_var_u32(&mut rest)? as usize;
             let prefix = start.len() - rest.len();
             ensure!(length <= rest.len(), "{}: truncated frame", entry.name);
-            frames.push(start.slice(..prefix + length));
+            // The corpus is of protocol 2193: every packet in its current layout.
+            frames.push(Bytes::from(
+                bedrock_recordings::upgrade_framed(&start[..prefix + length])
+                    .with_context(|| entry.name.clone())?,
+            ));
             rest.advance(length);
             payload_bytes += length;
         }

@@ -1943,8 +1943,11 @@ name = \"valentine\"
 
         // Exercise IR shapes shared by frontends but absent from this canonical fixture.
         use crate::ir::{Container, Field, Packet, Primitive, Type};
-        let mut parsed =
-            crate::parser::protocolgen::parse(args.protocolgen_manifest.as_ref().unwrap()).unwrap();
+        let mut parsed = crate::parser::protocolgen::parse(
+            args.protocolgen_manifest.as_ref().unwrap(),
+            &manifest_dir.join("reference/actor-symbols.json"),
+        )
+        .unwrap();
         let body = Container {
             name: "BareBytesPacket".into(),
             fields: vec![

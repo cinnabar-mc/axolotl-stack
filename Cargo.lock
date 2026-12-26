@@ -418,6 +418,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "bedrock-recordings",
  "bytes",
  "clap",
  "client-diff",
@@ -465,11 +466,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock-recordings"
+version = "0.1.0"
+
+[[package]]
 name = "bench-compare"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "bedrock-recordings",
  "bytes",
  "clap",
  "criterion",
@@ -5632,6 +5638,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bedrock-protocol-contract-1-26-70",
+ "bedrock-recordings",
  "bitflags 2.10.0",
  "bytes",
  "criterion",

@@ -6,7 +6,7 @@
 //! kept complete against the generated enum) and on every packet of the
 //! captured corpora (real field values).
 
-use bytes::{Buf, BytesMut};
+use bytes::{Buf, Bytes, BytesMut};
 use valentine::bedrock::borrowed::BorrowedReader;
 use valentine::bedrock::codec::BedrockSized;
 use valentine::bedrock::version::v1_26_70::*;
@@ -172,8 +172,6 @@ fn every_packet() -> (Vec<&'static str>, Vec<McpePacketData>) {
         ItemRegistryPacket,
         ClientboundDebugRendererPacket,
         SyncActorPropertyPacket,
-        AddVolumeEntityPacket,
-        RemoveVolumeEntityPacket,
         SimulationTypePacket,
         NpcDialoguePacket,
         EduUriResourcePacket,
@@ -254,6 +252,21 @@ fn every_packet() -> (Vec<&'static str>, Vec<McpePacketData>) {
         PartyDestinationCookieResponsePacket,
         SetPlayerFurnaceOptionsPacket,
         RecordStartedPacket,
+        ClientboundMatchmakingStatePacket,
+        ServerboundStonecutterSetRecipePacket,
+        ClientboundStonecutterSetRecipePacket,
+        ServerboundMatchmakingCancelPacket,
+        SetPassengerOfBlockPacket,
+        ServerboundCursorItemDragPacket,
+        ClientboundPlayAudioContentPacket,
+        ServerboundRegisterAudioContentPacket,
+        ChatPacket,
+        ServerboundRequestOnlineMusicPlaybackPacket,
+        ClientboundOnlineMusicPlaybackResponsePacket,
+        PlayerToggleArmorVisibilityRequestPacket,
+        ClientboundMusicPlaybackFailurePacket,
+        VirtualContainerOpenPacket,
+        VirtualContainerClosePacket,
     )
 }
 
@@ -346,7 +359,8 @@ fn encoded_size_matches_the_encoding_of_every_captured_packet() {
         let batch = bytes::Bytes::from(
             std::fs::read(corpus.join(entry["file"].as_str().unwrap())).unwrap(),
         );
-        let entries = batch.slice(1..);
+        // The corpus is of protocol 2193: every packet in its current layout.
+        let entries = Bytes::from(bedrock_recordings::upgrade_framed(&batch[1..]).unwrap());
         let mut input = BorrowedReader::new(&entries, entries.len());
         while input.has_remaining() {
             let (_, data) = McpePacketData::decode_inner_reader(&mut input, McpePacketArgs)
@@ -361,7 +375,8 @@ fn encoded_size_matches_the_encoding_of_every_captured_packet() {
     ] {
         for line in fixtures.lines() {
             let value: serde_json::Value = serde_json::from_str(line).unwrap();
-            let packet = hex(value["hex"].as_str().unwrap());
+            let recorded = hex(value["hex"].as_str().unwrap());
+            let packet = bedrock_recordings::upgrade(&recorded).unwrap();
             // The captures omit the batch-entry length.
             let mut framed = BytesMut::new();
             let mut len = packet.len();

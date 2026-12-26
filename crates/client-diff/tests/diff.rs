@@ -113,7 +113,7 @@ fn modern_login_masks_embedded_certificate_keys_but_preserves_client_claims() {
         }
         let mut bytes = Vec::new();
         McpePacket::from(LoginPacket {
-            client_network_version: 2193,
+            client_network_version: 2259,
             connection_request: request.into(),
         })
         .data

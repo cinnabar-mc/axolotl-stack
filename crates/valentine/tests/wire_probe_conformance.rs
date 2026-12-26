@@ -1,4 +1,7 @@
 #![cfg(feature = "bedrock_1_26_70")]
+//! Protocol 2193 recordings, read in the layout of the current protocol
+//! (`bedrock-recordings`).
+//!
 //! Packets exchanged with BDS 1.26.51 (offline, creative, flat world) by a
 //! gophertunnel-fork client with identity `8b8d7d29-25ef-4d61-8c7d-897a10c72a91`,
 //! recorded on 2026-10-24 (`fixtures/conformance/wire_probe.jsonl`, packet
@@ -41,7 +44,10 @@ fn fixture(case: &str) -> Vec<u8> {
         .lines()
         .map(|line| serde_json::from_str::<serde_json::Value>(line).expect("fixture json"))
         .find(|value| value["case"] == case)
-        .map(|value| hex(value["hex"].as_str().unwrap()))
+        .map(|value| {
+            let recorded = hex(value["hex"].as_str().unwrap());
+            bedrock_recordings::upgrade(&recorded).unwrap().into_owned()
+        })
         .unwrap_or_else(|| panic!("fixture {case}"))
 }
 

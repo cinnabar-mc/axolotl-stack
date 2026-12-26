@@ -7,33 +7,33 @@ It re-exports generated version crates behind feature flags and keeps the shared
 ## Current Workspace Version
 
 The checked-in workspace targets Bedrock **26.51**, network protocol **2193**.
-The canonical protocolgen manifest labels this release `1.26.51`; Valentine
+The canonical protocolgen manifest labels this release `1.26.70`; Valentine
 uses that schema label for its module and Cargo feature names.
 
-- `bedrock_1_26_51` (default feature)
-- `valentine::bedrock::protocol::v1_26_51::*`
-- `valentine::bedrock::version::v1_26_51::*`
-- `valentine::bedrock::v1_26_51::*` (compatibility alias)
+- `bedrock_1_26_70` (default feature)
+- `valentine::bedrock::protocol::v1_26_70::*`
+- `valentine::bedrock::version::v1_26_70::*`
+- `valentine::bedrock::v1_26_70::*` (compatibility alias)
 
 ## Layout
 
 - `src/bedrock/`: shared Bedrock-facing API, version aliases, codec/context/error re-exports
 - `bedrock_core/`: shared codec/runtime primitives used by every generated version crate
-- `bedrock_versions/v1_26_51/`: generated protocol crate for the current version
+- `bedrock_versions/v1_26_70/`: generated protocol crate for the current version
 
 ## Import Paths
 
 Prefer:
 
 ```rust
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 ```
 
 Compatibility aliases still exist:
 
 ```rust
-use valentine::bedrock::v1_26_51::*;
-use valentine::bedrock::protocol::v1_26_51::*;
+use valentine::bedrock::v1_26_70::*;
+use valentine::bedrock::protocol::v1_26_70::*;
 ```
 
 Use `protocol::vX_Y_Z` when you explicitly want the raw generated version crate/module layout.
@@ -78,7 +78,7 @@ appropriate data source explicitly.
 Actor reference constants are generated alongside the codecs:
 
 ```rust
-use valentine::bedrock::version::v1_26_51::{
+use valentine::bedrock::version::v1_26_70::{
     actor_data_i_ds as actor_data_ids, actor_flags,
 };
 

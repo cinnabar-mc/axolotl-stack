@@ -103,7 +103,7 @@ fn nested_arrays(bytes: usize) -> String {
 fn client_data(fields: serde_json::Value) -> String {
     let mut data = json!({
         "DeviceOS": 1,
-        "GameVersion": "1.26.51",
+        "GameVersion": "1.26.70",
         "LanguageCode": "en_US",
         "SkinId": "skin",
         "SkinResourcePatch": STANDARD.encode(r#"{"geometry":{"default":"geometry.custom"}}"#),

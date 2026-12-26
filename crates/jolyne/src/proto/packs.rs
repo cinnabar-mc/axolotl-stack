@@ -29,9 +29,9 @@ use super::conn::Connection;
 use super::phase::deadline_after;
 use crate::error::{JolyneError, PackError};
 use crate::valentine::{
-    ContentIdentity, Experiments, McpePacket, PackIdVersion, PackInfoData, PackInstanceId,
-    ResourcePackChunkDataPacket, ResourcePackChunkRequestPacket, ResourcePackClientResponsePacket,
-    ResourcePackClientResponsePacketPayloadDownloading,
+    ContentIdentity, EnumsEditorEditorPackType, Experiments, McpePacket, PackIdVersion,
+    PackInfoData, PackInstanceId, ResourcePackChunkDataPacket, ResourcePackChunkRequestPacket,
+    ResourcePackClientResponsePacket, ResourcePackClientResponsePacketPayloadDownloading,
     ResourcePackClientResponsePacketPayloadDownloadingFinished,
     ResourcePackClientResponsePacketPayloadResourcePackStackFinished,
     ResourcePackClientResponsePacketResponse, ResourcePackDataInfoPacket, ResourcePackStackPacket,
@@ -443,7 +443,7 @@ impl ServerPackExchange {
                 toggles: vec![],
                 experiments_ever_toggled: false,
             },
-            include_editor_packs: false,
+            editor_pack_types: EnumsEditorEditorPackType::None,
         };
         conn.queue_packet(&McpePacket::from(stack), now)?;
         conn.flush()?;
