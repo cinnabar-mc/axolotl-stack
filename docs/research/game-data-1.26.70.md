@@ -2,7 +2,9 @@
 
 Sources: Mojang's samples `v1.26.50.4` against `v1.26.70.3`
 (`python crates/unastar-data/tools/pack_changes.py v1.26.50.4 v1.26.70.3` prints every field) and protocolgen's
-native tables of both releases. No server was asked for this page; what one should be asked is at the end.
+native tables of both releases. What the dedicated server 1.26.71 does is in
+[changes-bds-1.26.71.md](changes-bds-1.26.71.md). `crates/unastar-data/tests/recorded_join.rs` compares our items, biomes and
+block definitions with its recorded join: all are the same.
 
 ## The packs
 
@@ -26,6 +28,8 @@ Mobs whose play changes:
 - A guardian hits for 6 instead of 5, an elder guardian for 8.
 - 18 kinds, undead and cold ones, are immune to the new effect `freezing`; 14 of them do not freeze in powder snow any more either.
 - Mobs that pick things up leave wolf, horse and nautilus armour.
+- Evokers, ocelots, phantoms, pillagers, shulkers, vindicators and wither skeletons lose the old friction: their documents
+  moved from before format 1.26.20, which is what gives a mob the flag. Ours goes by the same version.
 - A sulfur cube that ate blue ice becomes a cold one: it lays a circle of frosted ice.
 - The ghast's fireball does not light the ground where it hits (`catch_fire`, `spread_fire` are off).
 - A lamb starts out white (`entity_born`); an adult horse is 1.4 by 1.6; one sits lower on a cushion; a strider's rider gets off where
@@ -60,24 +64,22 @@ Also different: ice and frosted ice take 1 of the light that passes, not 3, and 
 | Missing | We use |
 |---|---|
 | A block's material (liquid, stops rain, blocks motion), an item's use animation: gone from the native tables since 1.26.60 | 1.26.51's for what existed then; the pack's for its new blocks; for `brittle_ice`, `ice_crystal` and `icicle` an older block's, unmeasured (`data/overrides/block_materials.json`) |
-| Numbers of the potions of freezing | nothing: their two recipes are left out |
-| Creative inventory, actor list, commands, game rules, `/give` | the 1.26.51 recordings, under that name |
-| Which walls a client has to be told of | all 125 blocks of the packs are defined, as for 1.26.51 |
+| Creative inventory, recipes and potions, actor list | the recorded join of 1.26.71 |
+| Commands, game rules, `/help`, `/give` | the 1.26.51 recordings, under that name |
 
-## To ask the dedicated server
+## Ingredients name their data value
 
-1. Dust: a dot, one neighbour, a line, a corner, a cross, a step up and down. Which `redstone_<side>` does each have? Does
-   an observer see an arm change?
-2. A repeater locked by one beside it: in which tick does `locked` turn, and is it kept when it is placed so?
-3. Fire on stone, on planks, on the side of planks, under planks: which `minecraft:connection_<side>`?
-4. Chorus plants beside, on and under end stone, chorus flowers and stone.
-5. Scaffolding held from the side, before and after its check: `bottom`?
-6. The same six in a world saved by 1.26.51: what does the server make of them when it loads it?
-7. Rain on, water into and a piston against brittle ice, an icicle and an ice crystal.
-8. A new recording of the join: creative inventory, recipes (numbers of the potions), actors, commands, game rules, blocks
-   defined in `StartGame`; the number of the effect `freezing`; the particle an ice ball leaves.
-9. Break times, sounds and drops of the 27 building blocks.
-10. `level.dat` of 1.26.71: its version fields.
+An ingredient that fixes a data value has it in its name on the wire too (`minecraft:oak_planks:0`): every one of the 5,977 in the
+recorded recipes, and none that takes any value. 1.26.51 sent the name alone.
+
+## Still to ask the dedicated server
+
+1. Does an observer see an arm of dust change? In which tick is a repeater locked?
+2. The six blocks above in a world saved by 1.26.51: what does the server make of them when it loads it?
+3. Fire under planks with nothing beside it.
+4. Rain on, water into and a piston against brittle ice, an icicle and an ice crystal.
+5. The number of the effect `freezing`; the particle an ice ball leaves.
+6. Break times, sounds and drops of the 27 building blocks.
 
 ## Left to build
 

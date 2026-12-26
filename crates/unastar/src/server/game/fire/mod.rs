@@ -318,8 +318,9 @@ fn fire_at(blocks: &impl BlockSource, pos: IVec3, age: i32) -> Option<u32> {
 }
 
 /// `fire` as it burns at `pos`: with no floor and no fuel under it, it hangs on the fuel
-/// beside and above it (`minecraft:connection_<side>`, in the state since 1.26.60). As in
-/// Java Edition, not measured on BDS.
+/// beside and above it (`minecraft:connection_<side>`, in the state since 1.26.60). Measured
+/// on BDS 1.26.71 for wool beside it (`docs/research/changes-bds-1.26.71.md`); fuel above
+/// it is as in Java Edition.
 pub(crate) fn clinging(blocks: &impl BlockSource, pos: IVec3, fire: u32) -> u32 {
     let stands = on_full_top(blocks, pos) || catch(blocks, pos - IVec3::Y) > 0;
     let entry = BlockRegistry::vanilla().get_by_runtime_id(fire);

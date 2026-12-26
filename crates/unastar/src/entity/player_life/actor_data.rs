@@ -27,6 +27,8 @@
 //!   with `BLOCKED_USING_DAMAGED_SHIELD` for one update when a shield blocks
 //!   a hit ([`blocked_with_shield`]);
 //! - 120, how far powder snow froze it ([`super::hazards`]);
+//! - 139, the third flag word: `ARMOR_HIDDEN` while the player wishes its armour not to
+//!   be drawn ([`hide_armor`]);
 //! - 127, 128 and 129: the block and dimension of the last death and whether
 //!   the player ever died.
 //!
@@ -117,6 +119,8 @@ pub struct Synced {
     pub width: f32,
     pub height: f32,
     pub flags2: i64,
+    /// Key 139: the flags from 128 on.
+    pub flags3: i64,
     pub death_pos: IVec3,
     pub death_dimension: i32,
     pub has_died: bool,
@@ -142,6 +146,7 @@ impl Synced {
             width: WIDTH,
             height: STANDING_HEIGHT,
             flags2: base_flags2(),
+            flags3: 0,
             death_pos: IVec3::ZERO,
             death_dimension: 0,
             has_died: false,
@@ -173,6 +178,8 @@ pub struct PlayerActorData {
     was_invisible: bool,
     /// The player last sneaked without a shield: `TRANSITION_BLOCKING` stays set.
     sneaked: bool,
+    /// The player asked for its armour to be hidden ([`hide_armor`]).
+    armor_hidden: bool,
     /// A movement toggle was refused: the next update resends the flag
     /// words and key 139.
     resync: bool,
@@ -202,6 +209,7 @@ impl PlayerActorData {
             entered_bed: [0.0; 3],
             was_invisible: false,
             sneaked: false,
+            armor_hidden: false,
             resync: false,
             moving: false,
             ticked: false,
@@ -440,6 +448,7 @@ fn current(world: &World, player: Entity, data: &PlayerActorData) -> Synced {
         } else {
             0
         },
+        flags3: i64::from(data.armor_hidden) << (actor_flags::ARMOR_HIDDEN - 128),
         death_pos: data.death_pos,
         death_dimension: data.death_dimension,
         has_died: data.has_died,
@@ -621,6 +630,9 @@ fn changed_rows(before: &Synced, now: &Synced, keys: Keys) -> Vec<DataItemEntry>
         let [x, y, z] = now.entered_bed;
         rows.push(vec3(ids::ENTER_BED_POSITION, x, y, z));
     }
+    if !box_only && now.flags3 != before.flags3 {
+        rows.push(long(ids::FLAGS_FROM_128, now.flags3));
+    }
     rows
 }
 
@@ -697,7 +709,8 @@ pub fn send_changes(world: &mut World, player: Entity, keys: Keys) {
                 .unwrap_or(rows.len());
             rows.insert(at, long(ids::RESERVED_092, now.flags2));
         }
-        rows.push(long(ids::FLAGS_FROM_128, 0));
+        rows.retain(|row| row.id != ids::FLAGS_FROM_128);
+        rows.push(long(ids::FLAGS_FROM_128, now.flags3));
     }
     if rows.is_empty() {
         return;
@@ -734,6 +747,36 @@ pub fn blocked_with_shield(world: &mut World, player: Entity) {
         flag2(actor_flags::BLOCKED_USING_SHIELD) | flag2(actor_flags::BLOCKED_USING_DAMAGED_SHIELD);
     let flags2 = data.sent.flags2;
     send_rows(world, player, vec![long(ids::RESERVED_092, flags2)]);
+}
+
+/// `player` asks for its worn armour to be drawn or not (packet 364). While the game rule
+/// `invisibleArmor` is off, which it is by default, nothing comes of it (BDS 1.26.71,
+/// `docs/research/changes-bds-1.26.71.md`). The armour itself is told as ever: it is the
+/// clients that do not draw it.
+pub fn hide_armor(world: &mut World, player: Entity, hide: bool) {
+    let rules = world.get_resource::<crate::world::rules::GameRules>();
+    let allowed = rules.is_some_and(crate::world::rules::GameRules::hides_armor);
+    set_armor_hidden(world, player, hide && allowed);
+}
+
+/// The rule `invisibleArmor` was switched off: all armour shows, and stays so when it is
+/// on again.
+pub fn show_all_armor(world: &mut World) {
+    let mut players = world.query::<(Entity, &PlayerActorData)>();
+    let hidden = players.iter(world).filter(|(_, data)| data.armor_hidden);
+    let hidden: Vec<Entity> = hidden.map(|(player, _)| player).collect();
+    for player in hidden {
+        set_armor_hidden(world, player, false);
+    }
+}
+
+fn set_armor_hidden(world: &mut World, player: Entity, hidden: bool) {
+    let data = world.get_mut::<PlayerActorData>(player);
+    let Some(mut data) = data.filter(|data| data.armor_hidden != hidden) else {
+        return;
+    };
+    data.armor_hidden = hidden;
+    send_changes(world, player, Keys::All);
 }
 
 /// A movement toggle of `player` was refused: its next update (the one sent
@@ -980,7 +1023,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_float(ids::FREEZING_EFFECT_STRENGTH, sent.freezing);
     m.set_float(ids::MOVEMENT_SOUND_DISTANCE_OFFSET, 1.0);
     m.set_int(ids::HEARTBEAT_INTERVAL_TICKS, 20);
-    m.set_int(ids::HEARTBEAT_SOUND_EVENT, 614);
+    m.set_int(ids::HEARTBEAT_SOUND_EVENT, 620);
     m.set_payload(ids::PLAYER_LAST_DEATH_POS, pos(0, sent.death_pos).payload);
     m.set_int(ids::PLAYER_LAST_DEATH_DIMENSION, sent.death_dimension);
     m.set_byte(ids::PLAYER_HAS_DIED, i8::from(sent.has_died));
@@ -997,7 +1040,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_int(ids::AIM_ASSIST_PRIORITY_PRESET_ID, -1);
     m.set_int(ids::AIM_ASSIST_PRIORITY_CATEGORY_ID, -1);
     m.set_int(ids::AIM_ASSIST_PRIORITY_ACTOR_ID, -1);
-    m.set_long(ids::FLAGS_FROM_128, 0);
+    m.set_long(ids::FLAGS_FROM_128, sent.flags3);
     m.set_float(ids::NAMEPLATE_RENDER_DISTANCE_MAX, 64.0);
     m.into_data().data
 }

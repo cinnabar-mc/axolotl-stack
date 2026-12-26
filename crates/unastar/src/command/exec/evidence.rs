@@ -67,6 +67,7 @@ impl Captured {
                         params: m.parameters.iter().map(|p| p.to_string()).collect(),
                         success: m.successful,
                     })
+                    .map(since_1_26_71)
                     .collect(),
             }),
             _ => None,
@@ -91,6 +92,16 @@ impl Captured {
         let rest = self.command.strip_prefix('!')?;
         rest.split_once(' ')
     }
+}
+
+/// A message of the recording, which is of 1.26.51, as 1.26.71 has it: the answer to
+/// `/time set` names the clock (`docs/research/changes-bds-1.26.71.md`).
+fn since_1_26_71(mut message: CommandMessage) -> CommandMessage {
+    if message.key == "commands.time.set" {
+        message.key = "commands.time.clock.set".into();
+        message.params.insert(0, "minecraft:overworld".into());
+    }
+    message
 }
 
 fn named<'a>(packets: &'a [McpePacketData], name: &str) -> Vec<&'a McpePacketData> {

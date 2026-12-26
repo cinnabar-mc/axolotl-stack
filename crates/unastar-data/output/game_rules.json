@@ -1,8 +1,8 @@
 {
-  "bds_version": "1.26.51",
-  "protocol": 2193,
-  "capture": "crates/bds-extractor/captures/1.26.51/member/join/00037-GameRulesChangedPacket.bin",
-  "capture_sha256": "7b41bfb056c59c01e106377413d5aa60aec53ad34c4a915b1b2b30286049cf12",
+  "bds_version": "1.26.71",
+  "protocol": 2259,
+  "capture": "crates/bds-extractor/captures/1.26.71/member/join/00038-GameRulesChangedPacket.bin",
+  "capture_sha256": "d3d7e41d700908c0830781fb0a5e23a2504ba5ebaf167510a28401df4b978018",
   "rules": [
     {
       "name": "commandBlockOutput",
@@ -272,6 +272,13 @@
     },
     {
       "name": "tntExplosionDropDecay",
+      "editable": true,
+      "value": {
+        "bool": false
+      }
+    },
+    {
+      "name": "invisibleArmor",
       "editable": true,
       "value": {
         "bool": false

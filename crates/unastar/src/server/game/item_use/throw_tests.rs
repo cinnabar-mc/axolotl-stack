@@ -294,6 +294,29 @@ fn bds_events(window: &[&Record]) -> Vec<Event> {
     out
 }
 
+/// The sounds of the recording, which is of 1.26.51, as 1.26.71 has them
+/// (`docs/research/changes-bds-1.26.71.md`): `throw` after the projectile's `disappeared`,
+/// and what breaks sounds `land`, not `glass`.
+fn as_since_1_26_71(mut events: Vec<Event>) -> Vec<Event> {
+    let is = |event: &Event, sound: &str| matches!(event, Event::Sound(name, _) if name == sound);
+    let sounds: Vec<usize> = (0..events.len())
+        .filter(|&i| matches!(events[i], Event::Sound(..)))
+        .collect();
+    for pair in sounds.windows(2) {
+        if is(&events[pair[0]], "throw") && is(&events[pair[1]], "disappeared") {
+            events.swap(pair[0], pair[1]);
+        }
+    }
+    for event in &mut events {
+        if let Event::Sound(name, _) = event
+            && name == "glass"
+        {
+            *name = "land".to_owned();
+        }
+    }
+    events
+}
+
 #[test]
 fn throwables_answer_like_bds() {
     let records = records(BDS);
@@ -316,7 +339,7 @@ fn throwables_answer_like_bds() {
             .iter()
             .filter(|record| scenario.inputs.contains(&record.input))
             .collect();
-        let bds = by_kind(bds_events(&window));
+        let bds = by_kind(as_since_1_26_71(bds_events(&window)));
         let client: Vec<&&Record> = window.iter().filter(|record| record.from_client).collect();
         let mut ours = Vec::new();
         let mut orbs = Vec::new();

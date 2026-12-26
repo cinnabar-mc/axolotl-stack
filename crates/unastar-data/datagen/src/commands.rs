@@ -288,7 +288,7 @@ fn from_packet(
     })
 }
 
-const GAME_RULES_FIXTURE: &str = "member/join/00037-GameRulesChangedPacket.bin";
+const GAME_RULES_FIXTURE: &str = "member/join/00038-GameRulesChangedPacket.bin";
 
 /// `output/game_rules.json` from the committed join `GameRulesChanged` fixture.
 pub fn write_game_rules(output_dir: &Path) -> miette::Result<()> {
@@ -296,13 +296,13 @@ pub fn write_game_rules(output_dir: &Path) -> miette::Result<()> {
     use valentine::bedrock::version::v1_26_70::GameRuleRuleValue;
 
     let root =
-        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bds-extractor/captures/1.26.51");
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bds-extractor/captures/1.26.71");
     let path = root.join(GAME_RULES_FIXTURE);
     let bytes =
         std::fs::read(&path).map_err(|e| miette::miette!("read {}: {e}", path.display()))?;
     let sha256 = hex::encode(Sha256::digest(&bytes));
     let manifest: serde_json::Value = serde_json::from_str(
-        &std::fs::read_to_string(extractor_manifest("member"))
+        &std::fs::read_to_string(root.join("member/manifest.json"))
             .map_err(|e| miette::miette!("read member manifest: {e}"))?,
     )
     .map_err(|e| miette::miette!("member manifest: {e}"))?;
@@ -346,9 +346,9 @@ pub fn write_game_rules(output_dir: &Path) -> miette::Result<()> {
         })
         .collect::<miette::Result<Vec<_>>>()?;
     let artifact = GameRulesArtifact {
-        bds_version: "1.26.51".into(),
-        protocol: 2193,
-        capture: format!("crates/bds-extractor/captures/1.26.51/{GAME_RULES_FIXTURE}"),
+        bds_version: "1.26.71".into(),
+        protocol: 2259,
+        capture: format!("crates/bds-extractor/captures/1.26.71/{GAME_RULES_FIXTURE}"),
         capture_sha256: sha256,
         rules,
     };

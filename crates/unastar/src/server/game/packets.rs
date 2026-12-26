@@ -300,6 +300,9 @@ impl GameServer {
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);
             }
+            McpePacketData::PlayerToggleArmorVisibilityRequestPacket(pk) => {
+                crate::entity::player_life::actor_data::hide_armor(world, entity, pk.hide_armor);
+            }
             McpePacketData::EmoteListPacket(pk) => {
                 super::client_packets::relay_emote_list(world, entity, &pk);
             }

@@ -128,7 +128,7 @@ Current golden artifacts:
   compact rows in `src/items.json`, decoded once by `items::vanilla()`; no
   per-item Rust constants remain. Native offhand/head capability tags and reviewed
   effective bucket stack limits are applied by datagen, with drift checks.
-- `creative.kdl`: the creative inventory BDS sends a joining player (`data/measured/creative_inventory.json`).
+- `creative.kdl`: the creative inventory BDS sends a joining player (`data/measured/creative_inventory.json`, from the recorded join of 1.26.71: `tools/extract_creative.py`).
 - `loot_tables.json` (**OUT_DIR only**): the 338 canonical tables of the vanilla
   pack plus `data/overrides/loot_tables/blocks.json`, decoded at startup by
   `loot::vanilla() -> &unastar_rules::loot::LootTables`. Tables retain the
@@ -140,8 +140,8 @@ Current golden artifacts:
   binomial providers, `table_bonus`, `block_state_property`, `inverted`). I11 owns
   vanilla loot completion and BDS RNG parity.
 - Optional `biome_packets.kdl` / `entity_identifiers.kdl`: validated BDS captures.
-- `actor_identifiers.json`: measured BDS 1.26.51 capture facts (137 rows,
-  protocol 2193), including JSON-less built-in actors. `actor_identifiers::vanilla`
+- `actor_identifiers.json`: measured BDS 1.26.71 capture facts (139 rows,
+  protocol 2259), including JSON-less built-in actors. `actor_identifiers::vanilla`
   retains `rid`, `id`, `bid`, `hasspawnegg`, `summonable` and capture row order.
   The artefact records TOOLING's source path/commit and raw-packet SHA-256.
 - `available_commands.json`: the `AvailableCommands` packet BDS 1.26.51 sends at
@@ -210,7 +210,7 @@ mob-death or native-RNG parity evidence.
 
 Legacy recipe spellings (`minecraft:coal:1`, `minecraft:fish`, etc.) normalize
 through `data/measured/recipe_legacy_identities.json`, a small projection of the
-pinned 1.26.51 CraftingData capture; no raw/cooked mob table is maintained.
+pinned 1.26.71 CraftingData capture; no raw/cooked mob table is maintained.
 The shared `item_identity` module decodes this projection once for both recipe
 loading and entity/item-field compilation. Ingredient and result aliases remain
 separate because ingredient aux can be unrestricted. Numeric aux lookups use
@@ -222,9 +222,9 @@ Name-only aliases preserve an explicit ingredient aux; only an alias with a
 measured aux replaces that constraint.
 
 `recipes::native` loads the other measured facts absent from pack JSON:
-159 native shaped recipes, 1,241 native shapeless recipes, 1,456 user-data
+161 native shaped recipes, 1,241 native shapeless recipes, 1,456 user-data
 recipes, 14 stable multi-recipe identities, native result NBT/state identities,
-and 46 potion aux identities. Native variant UUID groups are retained by stable
+and 48 potion aux identities. Native variant UUID groups are retained by stable
 group names rather than captured random UUID values. Potion aux values are
 uniquely solved from the complete captured reagent-labelled graph, not a
 hand-written numeric enum. These are D4 measurements, not committed copies of
@@ -232,7 +232,8 @@ pack-derived recipe rows. Regenerate all three measured files from this crate
 directory with:
 
 ```powershell
-python tools/extract_recipe_identities.py C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z/member/join/00054-CraftingDataPacket.json
+cargo run -p unastar-data --example recorded_json -- ../bds-extractor/captures/1.26.71/member/definitions/00055-CraftingDataPacket.bin > crafting.json
+python tools/extract_recipe_identities.py crafting.json
 ```
 
 Unastar's `crafting::CraftingCatalog` consumes these families into one frozen

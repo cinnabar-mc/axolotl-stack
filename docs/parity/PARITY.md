@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 244 | 16 | 6 | 137 | 44 | 41 | 89.2% | 44 | 21.7% |
+| [Protocol](#protocol) | 244 | 15 | 6 | 138 | 44 | 41 | 89.7% | 44 | 21.7% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
 
@@ -74,13 +74,13 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 4 |
 
-**Protocol**: 22 open rows free, 0 claimed.
+**Protocol**: 21 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
 | clientbound | 12 | 8 | 4 |
 | bidirectional | 5 | 3 | 2 |
-| serverbound | 5 | 5 | 0 |
+| serverbound | 4 | 4 | 0 |
 
 Nothing in this domain is claimed.
 
@@ -1350,7 +1350,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bone meal spreads it to one more face, in its block, beside it or around the corner, each spot as likely (Java Edition): `minecraft:glow_lichen`
 - bone meal turns it into a big dripleaf of 2 to 5 blocks, less where there is no room: `minecraft:small_dripleaf_block`
 - both halves give as much power as players look in, up to 15, strong power to the block below (public references): `minecraft:trapped_chest`
-- bottom (since 1.26.60) as in Java Edition: held from the side with no scaffolding under it: `minecraft:scaffolding`
 - breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
@@ -1456,8 +1455,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - lightning leaves a waxed statue as it is (Java Edition): `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`
 - lightning takes all the oxidation off the statue it strikes, which keeps its pose and its golem (Java Edition): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - lights when a player hits or clicks it, or a mob or a player who does not sneak walks on it (Java Edition): `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`
-- minecraft:connection_<side> (since 1.26.60) as in Java Edition: chorus on every side, end stone below: `minecraft:chorus_plant`
-- minecraft:connection_<side> (since 1.26.60) as in Java Edition: fuel beside and above a fire with no floor and no fuel under it: `minecraft:fire`
+- minecraft:connection_up of a fire under fuel, with no floor, is as in Java Edition; the sides are measured: `minecraft:fire`
 - mined without Silk Touch, not in creative, it leaves water over ground or a liquid (Java Edition): `minecraft:frosted_ice`
 - mobs and items are pushed as BDS pushes a player: `minecraft:bubble_column`
 - mud over it dries to clay as often as water drips: `minecraft:pointed_dripstone`
@@ -1933,7 +1931,7 @@ One row per 1.26.70 packet: inbound packets are handled, outbound packets are se
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 82 | 3 | 2 | 58 | 4 | 15 | 92.5% | 4 | 6.0% |
 | clientbound | 151 | 8 | 4 | 79 | 35 | 25 | 90.5% | 35 | 27.8% |
-| serverbound | 11 | 5 | 0 | 0 | 5 | 1 | 50.0% | 5 | 50.0% |
+| serverbound | 11 | 4 | 0 | 1 | 5 | 1 | 60.0% | 5 | 50.0% |
 
 ### Protocol gaps
 
@@ -1953,7 +1951,7 @@ One row per 1.26.70 packet: inbound packets are handled, outbound packets are se
 
 **serverbound**
 
-- missing: `PlayerToggleArmorVisibilityRequestPacket`, `ServerboundCursorItemDragPacket`, `ServerboundRegisterAudioContentPacket`, `ServerboundRequestOnlineMusicPlaybackPacket`, `ServerboundStonecutterSetRecipePacket`
+- missing: `ServerboundCursorItemDragPacket`, `ServerboundRegisterAudioContentPacket`, `ServerboundRequestOnlineMusicPlaybackPacket`, `ServerboundStonecutterSetRecipePacket`
 
 ### Protocol provisional values
 
@@ -1996,6 +1994,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a refused edit gets no message; the client is shown the block again when the target or a value was wrong: `CommandBlockUpdatePacket`
 - a refused switch is answered with the crafter's switches as they are: `PlayerToggleCrafterSlotRequestPacket`
 - a reported hand is shown once a tick, with what the server holds; no capture has a client reporting one: `MobEquipmentPacket`
+- a request to show the armour again takes the flag away; only requests to hide are recorded: `PlayerToggleArmorVisibilityRequestPacket`
 - a returning player whose point a bed set gets the bed's block too, as when it was set; that join is not recorded: `SetSpawnPositionPacket`
 - a script's circle has its segments where a sphere has them: `PrimitiveShapesPacket`
 - a script's override names a property by its place among all synced properties of the actor: `PlayerUpdateEntityOverridesPacket`

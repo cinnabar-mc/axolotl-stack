@@ -2013,7 +2013,7 @@ pub(crate) fn set_block_by_command(world: &mut World, pos: IVec3, block_runtime_
     // Told when this returns, as [`set_block`]'s are.
     together::together(world, |world| {
         show(world, &block_layer, pos, false);
-        super::block_update::world_changed(world, pos, true);
+        super::block_update::world_set_by_command(world, pos);
     });
 }
 

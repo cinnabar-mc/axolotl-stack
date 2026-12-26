@@ -89,8 +89,8 @@ fn stability(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
 }
 
 /// `state` as it stands at `pos`: with a `bottom`, in the state since 1.26.60, where it
-/// hangs beside what holds it and has no scaffolding under it. As in Java Edition, not
-/// measured on BDS.
+/// hangs beside what holds it and has no scaffolding under it. As BDS 1.26.71 saves
+/// it (`docs/research/changes-bds-1.26.71.md`).
 pub(super) fn with_bottom(
     blocks: &impl BlockSource,
     pos: IVec3,

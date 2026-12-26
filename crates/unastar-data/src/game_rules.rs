@@ -1,4 +1,4 @@
-//! The game rules BDS 1.26.51 announces at join (`GameRulesChanged`), in its
+//! The game rules BDS 1.26.71 announces at join (`GameRulesChanged`), in its
 //! order and with its default values, as data.
 //!
 //! `unastar-data-gen --commands-only` decodes the committed bds-extractor
@@ -55,12 +55,12 @@ static VANILLA: LazyLock<GameRulesArtifact> = LazyLock::new(|| {
     let artifact: GameRulesArtifact =
         serde_json::from_str(include_str!("../output/game_rules.json"))
             .expect("captured game rules");
-    assert_eq!(artifact.bds_version, "1.26.51");
-    assert_eq!(artifact.protocol, 2193);
+    assert_eq!(artifact.bds_version, "1.26.71");
+    assert_eq!(artifact.protocol, 2259);
     artifact
 });
 
-/// BDS 1.26.51's game rules with their defaults, in join order.
+/// BDS 1.26.71's game rules with their defaults, in join order.
 pub fn vanilla() -> &'static [GameRuleDefault] {
     &VANILLA.rules
 }
@@ -72,7 +72,7 @@ mod tests {
     #[test]
     fn captured_rules_decode_with_bds_defaults() {
         let rules = vanilla();
-        assert_eq!(rules.len(), 39);
+        assert_eq!(rules.len(), 40);
         assert_eq!(rules[0].name, "commandBlockOutput");
         let keep = rules.iter().find(|r| r.name == "keepInventory").unwrap();
         assert_eq!(keep.value, GameRuleValue::Bool(false));
