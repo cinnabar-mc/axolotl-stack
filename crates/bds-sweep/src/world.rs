@@ -24,7 +24,7 @@ use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 use unastar_data::blocks::{self, BlockData};
 
-use crate::physics::{Aabb, Block as Motion, Terrain};
+use crate::physics::{Aabb, Block as Motion, Solid, Terrain};
 
 /// The heights of a dimension: its lowest sub-chunk index and the number of
 /// sub-chunks in a column.
@@ -248,6 +248,9 @@ pub struct World {
     /// The network hashes of single blocks of packs, which [`Block`] has no
     /// state for.
     of_packs: HashMap<[i32; 3], u32>,
+    /// The actors a player stands on or runs into: those of a scenario, which a client's
+    /// own world has none of.
+    pub solids: Vec<Solid>,
 }
 
 impl Default for World {
@@ -259,6 +262,7 @@ impl Default for World {
             requested: HashSet::new(),
             refusals_expected: false,
             of_packs: HashMap::new(),
+            solids: Vec::new(),
         }
     }
 }
@@ -508,14 +512,18 @@ impl World {
 
     /// One block change (`UpdateBlock`, an `UpdateSubChunkBlocks` entry).
     pub fn set_block(&mut self, pos: [i32; 3], hash: u32, layer: usize) -> Result<()> {
+        self.put(pos, state_of(hash)?, layer)?;
+        if layer == 0 && !STATES.contains_key(&hash) {
+            self.of_packs.insert(pos, hash);
+        }
+        Ok(())
+    }
+
+    /// The canonical state `state` at `pos` from now on.
+    pub fn put(&mut self, pos: [i32; 3], state: u32, layer: usize) -> Result<()> {
         ensure!(layer < 2, "block layer {layer}");
-        let state = state_of(hash)?;
         if layer == 0 {
-            if STATES.contains_key(&hash) {
-                self.of_packs.remove(&pos);
-            } else {
-                self.of_packs.insert(pos, hash);
-            }
+            self.of_packs.remove(&pos);
         }
         let key = [pos[0] >> 4, pos[1] >> 4, pos[2] >> 4];
         let column = [key[0], key[2]];
@@ -559,6 +567,10 @@ impl Terrain for World {
                 .and_then(|layer| unastar_data::motion::liquid(layer.state));
         }
         motion
+    }
+
+    fn actors(&self, area: &Aabb, out: &mut Vec<Solid>) {
+        out.extend(self.solids.iter().filter(|s| s.aabb.intersects(area)));
     }
 }
 

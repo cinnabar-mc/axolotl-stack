@@ -206,6 +206,26 @@ impl BlockSpec {
     }
 }
 
+/// The arguments of a `/setblock` as the corpora write them: `x y z name`, then the
+/// states that differ (`["name"="value",...]`).
+pub fn set_block(args: &str) -> Result<([i32; 3], BlockState)> {
+    let mut parts = args.splitn(5, ' ');
+    let mut next = || parts.next().context("a part is missing");
+    let pos = [next()?.parse()?, next()?.parse()?, next()?.parse()?];
+    let name = format!("minecraft:{}", next()?);
+    let states = match parts.next() {
+        None => BTreeMap::new(),
+        Some(states) => {
+            let list = states
+                .strip_prefix('[')
+                .and_then(|states| states.strip_suffix(']'))
+                .context("states outside brackets")?;
+            serde_json::from_str(&format!("{{{}}}", list.replace("\"=", "\":")))?
+        }
+    };
+    Ok((pos, BlockSpec { name, states }.resolve()?))
+}
+
 impl BlockState {
     /// Its collision boxes in block-local coordinates, as
     /// `[min_x, min_y, min_z, max_x, max_y, max_z]` (BDS 1.26.51's shapes).
@@ -695,6 +715,23 @@ impl Scenario {
             .iter()
             .filter(|e| e.after == tick)
             .find_map(|e| e.velocity)
+    }
+
+    /// The blocks the server sets after input `tick` (`/setblock` events), in order.
+    /// Only what the command sets: the simulation has no falling blocks.
+    pub fn blocks_after(&self, tick: u32) -> Result<Vec<([i32; 3], BlockState)>> {
+        self.commands_after(tick)
+            .filter_map(|command| command.strip_prefix("/setblock "))
+            .map(|args| set_block(args).with_context(|| format!("/setblock {args}")))
+            .collect()
+    }
+
+    /// Changes `world` as the server does after input `tick`.
+    pub fn change(&self, world: &mut World, tick: u32) -> Result<()> {
+        for (pos, block) in self.blocks_after(tick)? {
+            world.put(pos, block.state, 0)?;
+        }
+        Ok(())
     }
 
     /// The commands to send after input `tick`.
@@ -1250,13 +1287,14 @@ pub fn freeze(body: &mut Body, world: &World) {
 
 /// Play `scenario` through `unastar_rules::movement`.
 pub fn simulate(scenario: &Scenario) -> Result<ScenarioTrace> {
-    let world = scenario.world()?;
+    let mut world = scenario.world()?;
     let mut body = scenario.start_body();
     // The input BDS rests after the start teleport.
     physics::rest(&mut body, &world);
     let mut trace = ScenarioTrace::default();
     let mut wear = scenario.elytra_wear();
     for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
+        scenario.change(&mut world, tick - 1)?;
         if let Some(velocity) = scenario.velocity_after(tick - 1) {
             body.velocity = velocity;
         }
@@ -1308,6 +1346,19 @@ mod tests {
             states: BTreeMap::new(),
         };
         assert_eq!(stone.resolve().unwrap().command_text(), "stone");
+    }
+
+    #[test]
+    fn a_setblock_names_a_place_and_a_state() {
+        let (pos, block) = set_block("0 100 -2 stone").unwrap();
+        assert_eq!(pos, [0, 100, -2]);
+        assert_eq!(block.command_text(), "stone");
+        let slab = "smooth_stone_slab [\"minecraft:vertical_half\"=\"top\"]";
+        let (_, block) = set_block(&format!("1 2 3 {slab}")).unwrap();
+        assert_eq!(block.command_text(), slab);
+        for bad in ["0 100 stone", "0 100 2", "0 100 2 stone open", "0 1 2 ston"] {
+            assert!(set_block(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

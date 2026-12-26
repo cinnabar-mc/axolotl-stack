@@ -77,6 +77,8 @@ pub(crate) mod placement;
 mod placement_capture_tests;
 #[cfg(test)]
 mod placement_item_tests;
+#[cfg(feature = "bedrock-worldgen")]
+pub(crate) mod placing;
 mod plugins;
 pub(crate) mod power;
 #[cfg(test)]
@@ -495,15 +497,25 @@ impl GameServer {
         }
 
         let mut world_template = WorldTemplate::default();
+        // The first position of a player and the block of the world spawn: on the
+        // ground of a flat world, else on the platform of a void one.
+        let (eyes, block) = match config.world.generator.flat_surface() {
+            Some(y) => (y as f32 + crate::entity::PLAYER_EYE_HEIGHT as f32, y),
+            None => (17.0, 17),
+        };
         world_template.start_game_template.position = Vec3 {
             x: 0.5,
-            y: 17.0,
+            y: eyes,
             z: 0.5,
         };
         world_template
             .start_game_template
             .settings
-            .default_spawn_block_position = BlockPos { x: 0, y: 17, z: 0 };
+            .default_spawn_block_position = BlockPos {
+            x: 0,
+            y: block,
+            z: 0,
+        };
         world_template
             .start_game_template
             .settings
@@ -748,6 +760,11 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
+        // What players stand on beside blocks, once for all inputs of the tick.
+        ecs.world_mut()
+            .init_resource::<crate::entity::solid::Solids>();
+        ecs.schedule_mut()
+            .add_systems(crate::entity::solid::collect.before(PacketApplySet));
         ecs.schedule_mut().add_systems(
             (exchange::repeat_old_view, exchange::repeat_view)
                 .in_set(crate::ecs::ChunkSet)
@@ -1179,6 +1196,14 @@ impl GameServer {
         // Structures that waited for their chunks or are animated (exclusive).
         ecs.schedule_mut().add_systems(
             crate::command::exec::structure::tick_builds
+                .in_set(EntityLogicSet)
+                .after(containers::end_tick)
+                .before(block_update::stepped::step_on_blocks),
+        );
+        // `/place` structures that waited for their chunks (exclusive).
+        #[cfg(feature = "bedrock-worldgen")]
+        ecs.schedule_mut().add_systems(
+            placing::tick
                 .in_set(EntityLogicSet)
                 .after(containers::end_tick)
                 .before(block_update::stepped::step_on_blocks),
@@ -3410,6 +3435,36 @@ mod tests {
             !later.contains(&McpePacketName::PlayStatusPacket),
             "PlayerSpawn is sent once"
         );
+    }
+
+    /// Without a configured place a player starts on the grass of a flat world, at
+    /// the height BDS has it, or where an old world of ours has it: from y 17, where
+    /// all once started, the fall to y -60 would kill.
+    #[test]
+    fn players_start_on_the_ground_of_a_flat_world() {
+        use crate::world::{WorldConfig, WorldGenerator};
+        for (generator, ground) in [
+            (WorldGenerator::SuperFlat, -60),
+            (WorldGenerator::RaisedFlat, 4),
+        ] {
+            let mut server = GameServer::with_config(ServerConfig {
+                world: WorldConfig {
+                    generator,
+                    ..WorldConfig::default()
+                },
+                ..ServerConfig::default()
+            });
+            let world = server.ecs.world_mut();
+            let start = &world
+                .resource::<types::ServerWorldTemplate>()
+                .0
+                .start_game_template;
+            let feet = f64::from(start.position.y) - crate::entity::PLAYER_EYE_HEIGHT;
+            assert!((feet - f64::from(ground)).abs() < 1e-4, "{feet}");
+            assert_eq!(start.settings.default_spawn_block_position.y, ground);
+            let respawn = world.resource::<crate::entity::player_life::respawn::WorldSpawn>();
+            assert_eq!(respawn.0.y.floor() as i32, ground + 1);
+        }
     }
 
     /// The view streams within the player's send window: the first tick sends

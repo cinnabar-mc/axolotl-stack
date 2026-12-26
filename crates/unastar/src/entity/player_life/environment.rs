@@ -31,14 +31,15 @@
 //! - water puts out [`Burning`]; rain on its head puts it out too;
 //! - each hurt condition whose filter holds deals its damage per tick
 //!   (under the hurt timer, so lava's 4 lands every 10 ticks);
-//! - lava sets the player alight for [`LAVA_IGNITE_TICKS`] and fire blocks
-//!   deal their damage and set it alight for [`FIRE_BLOCK_IGNITE_TICKS`];
+//! - lava sets the player alight for [`LAVA_IGNITE_TICKS`];
+//! - a fire block deals its damage with every input played in it, and sets the
+//!   player alight for [`FIRE_BLOCK_IGNITE_TICKS`] ([`touch_fire`]);
 //! - a lit campfire deals its damage ([`CAMPFIRES`]) without setting it alight
 //!   (magma, cactus and the like: `super::hazards`);
 //! - a burning player takes [`BURN_DAMAGE`] on every tick its remaining
 //!   fire time is a multiple of [`BURN_INTERVAL_TICKS`] (under the hurt
-//!   timer). In a fire block the remaining time stays at the block's 8 s, so
-//!   the burn tries every tick; out of it the burns come 20, 40, ... ticks
+//!   timer). In a fire block every input sets the remaining time to 8 s, so the
+//!   burn tries in every tick that has one; out of it the burns come 20, 40, ... ticks
 //!   before the fire goes out (BDS 1.26.51, `fire` phase of
 //!   `testdata/bds-1.26.51-movement.json`: seven burns 20 ticks apart after
 //!   the fire block went, the last 20 ticks before `ONFIRE` went off);
@@ -66,14 +67,15 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     FallDistance, GameMode, Player, PlayerSession, Position, RuntimeEntityId,
 };
-use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::fall::{
     LandingTable, play_block_fall_sound, play_landing_sound, resolve_landing,
 };
+use crate::entity::mob::combat::{Hit, HurtTimer};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
+use crate::server::game::InputPace;
 use crate::server::game::utility::holds_lava;
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
 use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
@@ -87,9 +89,6 @@ pub struct PlayerFall {
     pub landing: Option<f64>,
     /// The feet before the input of the unresolved landing.
     pub landed_from: Option<DVec3>,
-    /// It got off onto the top of its mount, where the server's copy of it
-    /// finds no ground: the way down from there does not hurt.
-    pub spared: Option<Spared>,
     /// It goes up from a knockback given a while ago, further up: what it has fallen
     /// since then still counts, less the way up.
     pub rises: bool,
@@ -110,20 +109,6 @@ pub struct FallStep {
     pub late_push: bool,
 }
 
-/// The way down from the top of a mount (`entity::riding`). Provisional, until
-/// the movement judge takes such a mount for ground.
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct Spared {
-    /// The height of the feet over the place it got off.
-    rise: f64,
-    /// Inputs that rested up there: the first after a teleport do.
-    rests: u8,
-}
-
-/// Inputs a player may rest where it got off before that place counts as
-/// ground like any other.
-const MOST_RESTS: u8 = 20;
-
 /// The shortest fall (as [`FallDistance`] counts it) whose landing sounds.
 /// The falls behind the BDS 1.26.51 race captures' `land` sounds are 0.84
 /// and longer; a one-block step down counts 0.77 and is in no capture. Where
@@ -137,12 +122,8 @@ impl PlayerFall {
         let FallStep { dy, on_ground, .. } = step;
         if step.flying {
             self.fall = FallDistance::default();
-            self.spared = None;
             self.rises = false;
             return;
-        }
-        if let Some(spared) = &mut self.spared {
-            spared.rise += dy;
         }
         if step.glide.is_some_and(|speed| speed > -GLIDE_SAFE_DESCENT) {
             self.fall.distance = 1.0;
@@ -152,15 +133,6 @@ impl PlayerFall {
         self.fall = self.fall.after_move(dy, on_ground, None);
         if self.rises {
             self.fall.distance = (before - dy).max(0.0);
-        }
-        if on_ground && let Some(mut spared) = self.spared.take() {
-            let below = (-spared.rise).max(0.0);
-            if let Some(distance) = &mut self.fall.landed {
-                *distance = (*distance - below).max(0.0);
-            } else if below < 0.5 && spared.rests < MOST_RESTS {
-                spared.rests += 1;
-                self.spared = Some(spared);
-            }
         }
         if let Some(distance) = self.fall.landed {
             self.landing = Some(
@@ -524,7 +496,6 @@ pub fn hurt_players_by_environment(
             && let Some(mut fall) = world.get_mut::<PlayerFall>(player)
         {
             fall.fall = FallDistance::default();
-            fall.spared = None;
         }
         contact::tick(world, player, feet, overlap.portal);
         if overlap.end_portal {
@@ -561,35 +532,58 @@ pub fn hurt_players_by_environment(
                 );
             }
         }
-        if let Some(damage) = overlap.fire
-            && hurtable(world, player)
-        {
-            hurt_player(
-                world,
-                player,
-                &environment_hit(damage, ActorDamageCause::Fire),
-            );
+        if let Some(damage) = overlap.fire {
+            let inputs = world
+                .get::<InputPace>(player)
+                .map_or(1, InputPace::played_this_tick);
+            for _ in 0..inputs {
+                touch_fire(world, player, now, damage, !overlap.water);
+            }
         }
         if let Some((damage, cause)) = overlap.campfire
             && hurtable(world, player)
         {
             hurt_player(world, player, &environment_hit(damage, cause));
         }
-        if !overlap.water {
-            let ignite = if overlap.lava {
-                Some(LAVA_IGNITE_TICKS)
-            } else {
-                overlap.fire.map(|_| FIRE_BLOCK_IGNITE_TICKS)
-            };
-            if let Some(ticks) = ignite
-                && hurtable(world, player)
-            {
-                ignite_player(world, player, now, ticks);
-            }
+        if overlap.lava && !overlap.water && hurtable(world, player) {
+            ignite_player(world, player, now, LAVA_IGNITE_TICKS);
         }
         burn(world, player, now);
     }
     super::actor_data::leave_player_tick(world);
+}
+
+/// One input of `player` in a fire block that deals `damage`, and sets it alight unless it
+/// stands in water too.
+///
+/// BDS 1.26.51 (`testdata/bds-1.26.51-fire.json`): a player that sends nothing is not hurt,
+/// 100 ticks long. With an input a tick the first hurt is the fire's (`fire`) and most of the
+/// next are the burning's (`fire_tick`): each touch sets the burning to its whole length, a
+/// multiple of [`BURN_INTERVAL_TICKS`], so it is due in every tick that had an input, and only
+/// where the hurt window runs out in one without does the next touch come first. Two inputs
+/// in a tick burn no longer than one. Soul fire deals its 2 at once, or 1 by burning and the
+/// other with the next input.
+fn touch_fire(world: &mut World, player: Entity, now: u64, damage: f32, lights: bool) {
+    if !hurtable(world, player) {
+        return;
+    }
+    // Inputs come before the hurt window runs down in a tick, the burning after it: to a
+    // touch every window is a tick longer, the one it meets and the one it begins. What it
+    // deals inside of one, and what armour leaves of it, is for the hit to say.
+    if let Some(mut window) = world.get_mut::<HurtTimer>(player) {
+        window.until_tick += 1;
+    }
+    hurt_player(
+        world,
+        player,
+        &environment_hit(damage, ActorDamageCause::Fire),
+    );
+    if let Some(mut window) = world.get_mut::<HurtTimer>(player) {
+        window.until_tick -= 1;
+    }
+    if lights && hurtable(world, player) {
+        ignite_player(world, player, now, FIRE_BLOCK_IGNITE_TICKS);
+    }
 }
 
 /// Set `player` alight for at least `ticks` from `now`.

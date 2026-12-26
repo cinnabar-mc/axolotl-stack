@@ -398,8 +398,9 @@ pub const FALL_SAFE_DISTANCE: f64 = 3.0;
 pub const HORSE_SAFE_FALL_BONUS: f64 = 3.0;
 pub const HORSE_FALL_DAMAGE_SHARE: f64 = 0.5;
 /// ... and this much farther for a fox that comes down from its pounce, which
-/// lifts it nearly five blocks. Provisional: the Minecraft Wiki's five safe
-/// blocks; without a pounce BDS 1.26.51 hurts it like others.
+/// lifts it 4.17 blocks: none of 21 pounces hurt a fox on BDS 1.26.51
+/// (`measured/mobs/hands.json`), which without a pounce it hurts like others.
+/// How much farther it could fall is the Minecraft Wiki's (five blocks in all).
 pub const POUNCE_SAFE_FALL_BONUS: f64 = 2.0;
 /// The landing block is the one this far below the feet.
 pub const FALL_LANDING_PROBE: f64 = 0.2;
@@ -1498,8 +1499,14 @@ pub const SWIM_LIFT_REACH: f64 = 0.25;
 pub const SWIM_SEARCH_TICKS: u64 = 4;
 /// ... and waits this long after a search that found nothing.
 pub const SWIM_RETRY_TICKS: u64 = 20;
-/// Upward speed of a fish flopping on land; provisional: Java Edition's fish.
-pub const FLOP_JUMP: f64 = 0.4;
+/// Upward speed of a fish, a dolphin or a guardian that hops out of the water
+/// (BDS 1.26.51, `mobs/census.json`).
+pub const FLOP_JUMP: f64 = 0.5;
+/// A tadpole's.
+pub const TADPOLE_FLOP_JUMP: f64 = 0.8;
+/// The speed a fish, tadpole or dolphin loses out of the water each tick on top
+/// of what its physics takes; fish have no gravity and no drag of their own.
+pub const BEACHED_PULL: f64 = 0.1;
 /// Largest sideways speed a flop adds on each axis; provisional: as above.
 pub const FLOP_DRIFT: f64 = 0.05;
 /// A swimmer looks for its school again every this many ticks, on its own turn.
@@ -1543,9 +1550,8 @@ pub const ELDER_BEAM_TICKS: u32 = 60;
 pub const BEAM_REST_TICKS: u64 = 40;
 /// What the spikes of a guardian do to whoever hits it by hand; the wiki's.
 pub const SPIKES_DAMAGE: f32 = 2.0;
-/// The sideways and the upward speed of a guardian's hop on land; Java
-/// Edition's.
-pub const GUARDIAN_HOP: (f64, f64) = (0.4, 0.5);
+/// The sideways speed of a guardian's hop on land; Java Edition's.
+pub const GUARDIAN_HOP_DRIFT: f64 = 0.4;
 /// The elder's curse: Mining Fatigue III for five minutes, on every player
 /// within this many blocks that does not have it, looked for this often (the
 /// wiki: at once, for players that lost it too).

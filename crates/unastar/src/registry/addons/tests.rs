@@ -786,6 +786,9 @@ fn entities_are_no_larger_than_the_server_can_move() {
         let entity = &mut document["minecraft:entity"];
         entity["components"]["minecraft:collision_box"] = json!({"width": width, "height": 1});
         entity["component_groups"]["ours:grown"] = json!({"minecraft:scale": {"value": scale}});
+        // One in twenty cows is a calf, half as large.
+        let events = entity["events"].as_object_mut().unwrap();
+        events.remove("minecraft:entity_spawned").unwrap();
         document
     };
     let documents = [

@@ -113,7 +113,7 @@ def command_cart(line: str) -> list:
 def extras(plan: Path) -> dict:
     """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, each
-    (kind, line) and more of `command_block`, and of a command block minecart), `summonable` (actors BDS lets nobody summon, which the scenarios may make), `changed` (actors whose definition a function changes), `shared` (data for the scenarios), `console` (lines typed some seconds after
+    (kind, line) and more of `command_block`, and of a command block minecart), `summonable` (actors BDS lets nobody summon, which the scenarios may make), `changed` (actors whose definition a function changes), `actors` (structures of one actor each, by kind), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
     stopped at the group's `options.stop` tick, and a second session reads on from its first; with `back` its players join again, with `kill` the server is
     killed there instead of stopped)."""
@@ -168,6 +168,9 @@ def install(world: Path, plan: Path, more: dict) -> None:
              for name, lines in more.get('blocks', {}).items()}
     saved |= {name: structure((1, 1, 1), [('activator_rail', None)], [command_cart(line)])
               for name, line in more.get('carts', {}).items()}
+    # An actor /summon refuses comes out of a structure.
+    saved |= {name: structure((1, 1, 1), [('air', None)], [[('identifier', (STRING, f'minecraft:{kind}')), ('Pos', (LIST, (FLOAT, [0.5, 0.0, 0.5]))),
+                                                               ('Rotation', (LIST, (FLOAT, [0.0, 0.0])))]]) for name, kind in more.get('actors', {}).items()}
     for name, data in saved.items():
         (pack / 'structures' / 'tech').mkdir(parents=True, exist_ok=True)
         (pack / 'structures' / 'tech' / f'{name}.mcstructure').write_bytes(data)
