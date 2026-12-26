@@ -58,7 +58,6 @@ use super::constants::{
     GLIDE_SAFE_DESCENT, LAVA_IGNITE_TICKS, VOID_DAMAGE, VOID_DEPTH,
 };
 use super::hurt::{apply_hit, send_player_event};
-use super::pvp::InputStart;
 use super::rules::PlayerRules;
 use super::{Dead, hurt_player};
 use crate::dimension::portal::{contact, end, gateway};
@@ -149,10 +148,6 @@ impl PlayerFall {
 pub fn end_fall(world: &mut World, player: Entity) {
     if let Some(mut fall) = world.get_mut::<PlayerFall>(player) {
         *fall = PlayerFall::default();
-    }
-    if let Some(mut start) = world.get_mut::<InputStart>(player) {
-        start.swing.falling = false;
-        start.swing.fall_distance = 0.0;
     }
 }
 
@@ -392,6 +387,7 @@ pub fn land_players(
         // A rider lands on what its mount stands on.
         let feet = crate::entity::riding::falls::landing_feet(world, player).unwrap_or(feet);
         if !hurtable(world, player) {
+            crate::server::game::eggs::land(world, player, feet);
             crate::server::game::nature::farmland::land(world, player, feet, fallen);
             continue;
         }

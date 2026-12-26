@@ -1,8 +1,6 @@
 # Tasks
 
-One pull request per section; the headings carry the PR numbers of [design.md](design.md#migration-plan).
-3a, 3b and 3c can run in parallel. 5 needs 2 and 4. Paths without a crate are in
-`crates/unastar/src/`. Every PR also runs section 7.
+Paths without a crate are in `crates/unastar/src/`.
 
 ## 1. Evidence and model (this PR)
 
@@ -14,76 +12,42 @@ One pull request per section; the headings carry the PR numbers of [design.md](d
 - [x] 1.6 End-to-end replays (`packet_order_replay.rs`, ignored until 5), compared with what most BDS trials agree on; pair races judged by who dies
 - [x] 1.7 Quirk rows (`docs/quirks/bds.md`), decision 0045 (accepted), solution notes
 
-## 2. Capture the unmeasured kinds against a held attack (needs BDS)
+## 2. What was built, 2026-12-25 (branch `feat/ordered-packets`)
 
-Files: `tools/bds-sweep/pvp_race_scripts.py`, `pvp_race_summary.py`, `pvp_race_fixture.py`, `crates/bds-sweep/src/bin/order_probe.rs`, `server/game/testdata/pvp-race-*.jsonl`, `server/game/packet_order.rs`, `server/game/packet_order_tests.rs`, `docs/quirks/bds.md`.
+The split into six pull requests is given up: `packet_apply.rs` hands each packet to its domain's
+existing function when it is its turn, so no handler had to be rewritten first. The change lands
+alone.
 
-- [ ] 2.1 Hotbar switch (`MobEquipment`), item stack request, container close, item release, use on a block, block actions inside `PlayerAuthInput`, interacting with an actor and respawn: each before and after a held attack and its input, separate and batched, 10 trials per variant
-- [ ] 2.2 A command sent right after an input of the same tick (`/setblock` after the input that starts breaking the block): the order `a_command_sent_after_an_input_waits_for_it` asserts without evidence
-- [ ] 2.3 List each measured kind in `timing` and test it against its fixture; a quirk row for each odd result
+- [x] 2.1 Captures: hotbar switches, attacks without inputs, steps over the edge of the reach, for a player and a cow (first session, `docs/research/technical-bds-1.26.51.md`), cut into `pvp-race-switch-attack*`, `-silent`, `-step*`
+- [x] 2.2 `PlayerPackets`, one queue a player; routing puts what a player does into it (`packet_order::timing`, `packet_apply::Step`)
+- [x] 2.3 `apply_client_packets`: the only system that applies them; players latest joiner first; moves of players with nothing waiting share one run of the movement system
+- [x] 2.4 Limits: 64 actions, 600 ticks, no item data; death, leaving and another dimension end what waits
+- [x] 2.4a What was dropped is taken back at its client: blocks, slots, the selected slot (`packet_apply::Owed`)
+- [x] 2.5 `InputStart` and the arrival tick are gone (decision 0155); every attack is heard; the reach to a mob is that to a player
+- [x] 2.6 Health is sent latest joiner first
+- [x] 2.7 The replays and the two tests in `player_life/tests/pvp.rs` are no longer ignored; replays of the new captures
 
-## 3a. Movement handler for one input (no behaviour change)
+- [x] 2.8 A use and a click are done with the slot their packet names, if its item is there (`switch-use`, `switch-place`); a placement remembers it until the plugins have seen it
+- [x] 2.9 Commands run before everything the players did, also one sent after an input (`command-after-input`); `CommandOrder` is gone. Stack requests are carried out on arrival (`switch-stack`)
 
-Files: `server/game/movement.rs`, `entity/player_life/motion.rs`, `server/game/elytra.rs`.
+- [x] 2.10 What follows a break or a placement in its tick waits until that is done, with its slot (`blocks::WaitingBlockActions`)
+- [x] 2.11 Viewers are told of a hand when the switch is carried out, four times a tick at most and then at its end
 
-- [ ] 3a.1 `apply_auth_input` and `apply_player_action` for one packet; `apply_movement` drains its queue through them and still records `InputStart`
-- [ ] 3a.2 `settle_moves`: settle one player's moves through a function that can run after every input; the system still calls it once after the tick's inputs
-- [ ] 3a.3 `tick_gliding`: the usable-elytra check as a function for one player; the wear stays once a tick
+## 3. The rest
 
-## 3b. Block, inventory, item-use and throw handlers (no behaviour change)
+- [x] 3.1 Two sessions of every kind are the fixtures and are replayed (`packet_order_replay.rs`)
+- [x] 3.2 BDS mines on once a break has begun, keeps the progress when the tool changes and breaks a block set there meanwhile (`switch-break`): built since the breaking capture of 2026-11-10 (`docs/quirks/bds.md`, Blocks / mining). It goes on by inputs, idle ones too, and not in ticks without one: measured again on 2026-12-25 with 10 ticks without inputs in the middle
+- [ ] 3.3 Plugin events in the order things happen: `consolidate_domain_events` goes
 
-Files: `server/game/blocks.rs`, `server/game/inventory/mod.rs`, `server/game/item_use/mod.rs`, `entity/projectile/launch.rs`.
+## 4. Close the change
 
-- [ ] 3b.1 `apply_block_actions_of_input` and `apply_block_click`; the wait for a break's commit stays
-- [ ] 3b.2 One handler per `InventoryAction`
-- [ ] 3b.3 One handler per `UseRequest`, then the throws it queued
+- [x] 4.1 `InboundQueues::drain_tick` keeps rotating: it decides who comes first among what is applied on arrival (two players' requests at one chest), where BDS's order across players is not measured and a fixed one would always favour the same player
+- [ ] 4.2 `packet_order_bench` in release with 100 players; numbers into design.md
+- [ ] 4.3 `player.combat` and `player.movement` rows; archive into `server-authority`; the command-order solution note stale
 
-## 3c. Mob-action, chat and command, respawn and routing-time handlers (no behaviour change)
+## 5. Validate
 
-Files: `entity/mob/interaction/actions.rs`, `server/game/commands.rs`, `entity/player_life/respawn.rs`, `server/game/packets.rs`, `server/broadcast.rs`, `server/game/client_packets.rs`, `server/game/books.rs`, `server/game/signs.rs`.
-
-- [ ] 3c.1 One handler per use-on-actor transaction, player hits (0046) included; `play_hit_sounds` stays once a tick, before the tick's first packet
-- [ ] 3c.2 One handler for a chat line and one for a command request; console lines and `/schedule` stay in a system
-- [ ] 3c.3 One handler per respawn request
-- [ ] 3c.4 What `route_owned_packet` applies while routing (swings, emotes, emote lists, books, signs, blob status, closed screens) in one handler, still called while routing
-- [ ] 3c.5 The malformed-input gate (`MalformedInput`, `refuse_malformed_input`) as a function that takes the input, still called while routing
-
-## 4. Client packet log and one dispatcher in today's order (no behaviour change; needs 3a, 3b, 3c)
-
-Files: `server/game/packet_apply.rs` (new), `server/game/packets.rs`, `server/game/packet_queues.rs`, `server/game/packet_domains.rs`, `server/game/mod.rs`, `server/game/packet_order_bench.rs`, the tests that push into the queues directly.
-
-- [ ] 4.1 `ClientPacketLog` resource; `route_packet` only appends, and the malformed-input gate and the routing-time handlers move to the dispatcher
-- [ ] 4.2 `apply_client_packets` (exclusive, `PacketApplySet`) calls every handler in today's order; where the schedule leaves two systems unordered it picks one order and says so
-- [ ] 4.3 Replace the domain systems and their edges in the schedule; `announce_players` stays before the dispatcher, `apply_chunk_requests` after it, `consolidate_domain_events` last
-- [ ] 4.4 Remove the packet queues; move the tests that push into them to `route_packet` or the handlers
-- [ ] 4.5 Rerun `packet_order_bench` on the dispatcher and update design.md; `command_order_tests.rs` stays green
-
-## 5. Switch to the network pass and the player pass (needs 2 and 4)
-
-Files: `server/game/packet_apply.rs`, `server/game/packet_order.rs`, `server/game/movement.rs`, `entity/player_life/motion.rs`, `entity/player_life/pvp.rs`, `entity/player_life/respawn.rs`, `entity/mob/interaction/actions.rs`, `server/game/commands.rs`, `server/game/packets.rs`, `server/game/packet_queues.rs`, `server/game/mod.rs`, `server/game/packet_order_replay.rs`, `server/game/command_order_tests.rs`, `entity/player_life/tests/pvp.rs`, `docs/quirks/bds.md`, `docs/parity/systems.toml`, `docs/parity/PARITY.md`.
-
-- [ ] 5.1 Network pass over the log with a `PlayerQueue` component per player, then the player pass in `PlayerOrder`; each input is settled before the next
-- [ ] 5.2 Held actions: at most `MAX_HELD_ACTIONS`, the newest dropped with a debug log; `drop_held` when the player dies; gone with the entity when it leaves
-- [ ] 5.3 A held attack calls `resolve_held_attack` with `Swing::now` from before its input and `Held::arrived`; remove `InputStart` and `Swing::for_attack`
-- [ ] 5.4 Remove `CommandOrder`, `run_early_commands`, `applied_before_commands` and `consolidate_domain_events`
-- [ ] 5.5 Un-ignore the replays in `packet_order_replay.rs` and the two ignored tests in `entity/player_life/tests/pvp.rs`. `an_attack_after_the_input_that_ends_the_sprint_is_a_plain_hit` sends no input after its attack, so the attack would stay held: give the test one more input and tick
-- [ ] 5.6 `command_order_tests.rs`: the BDS replay stays green; `a_command_sent_after_an_input_waits_for_it` follows the capture from 2.2 (the network pass applies the command first, the opposite of what it asserts today)
-- [ ] 5.7 Send players' health in `PlayerOrder` too: BDS sent the later joiner's first in 39 of 40 mutual trials, while `sync_player_attributes` follows the ECS query order. The four mutual and two kill replays compare that order. File: `server/game/attributes.rs`
-- [ ] 5.8 Quirk rows from "Planned" to "Copied"; `docs/parity/systems.toml` (`player.combat`, `player.movement` tests, with their owners), then `cargo run -p parity -- generate` and `-- check`
-
-## 6. Replace the session rotation and close the change (needs 5)
-
-Files: `crates/unastar/src/network/inbound.rs`, `openspec/specs/server-authority/spec.md`, `openspec/changes/ordered-packet-apply/`, `docs/decisions/0036-run-a-command-before-its-players-later-inputs.md`, `docs/decisions/README.md`, `docs/solutions/server/`.
-
-- [ ] 6.1 `InboundQueues::drain_tick` visits sessions latest joiner first; replace the test `the_first_session_of_a_tick_rotates`
-- [ ] 6.2 Archive into `server-authority`; update the Evidence lines
-- [ ] 6.3 Mark 0036 superseded by 0045; mark the command-order solution note stale
-
-## 7. Validate (every PR)
-
-- [ ] 7.1 `cargo fmt --all -- --check`
-- [ ] 7.2 `cargo clippy -p unastar --all-targets -- -D warnings` (and `-p bds-sweep` in 2)
-- [ ] 7.3 `cargo test -p unastar --lib --tests`
-- [ ] 7.4 In 4 and 5: `cargo test -p unastar --release --lib packet_order_bench -- --ignored --nocapture`; the packet stage stays within the design's numbers
-- [ ] 7.5 `cargo run -p parity -- check`; `openspec validate --all --strict`; `bun tools/agents/check-links.ts`
-- [ ] 7.6 `review-change`
+- [ ] 5.1 `cargo clippy -p unastar --all-targets -- -D warnings`
+- [ ] 5.2 `cargo test -p unastar --lib --tests`, the loopback tests included: their clients send an input after each action now
+- [ ] 5.3 `parity -- check`; `openspec validate --all --strict`; `bun tools/agents/check-links.ts`
+- [ ] 5.4 `review-change`

@@ -1389,11 +1389,11 @@ Commands follow BDS 1.26.51 (`src/command/`):
   (so `/stop`, `/op`, `/deop`, `/allowlist`, `/permission`, `/save` work there);
   like BDS, each answer is one log record (messages one per line, `ERROR` when
   the command failed), printed in English from the vanilla `en_US.lang`.
-- **Order:** a player's command request that arrives before that player's
-  inputs of the tick runs before them, so a `/setblock` sent just before an
-  input is in place for it, as on BDS
-  (`src/server/game/command_order_tests.rs`). A request that arrives after an
-  input runs after all of the tick's inputs.
+- **Order:** a player's command runs on arrival, before everything the players
+  did that waits for an input, so a `/setblock` is in place for that player's
+  inputs of the tick, also for one sent just before it, as on BDS
+  (`src/server/game/command_order_tests.rs`). The console's lines run after the
+  players' inputs.
 
 Every command BDS advertises is implemented except `/packstack` and `/ride`
 (and the Editor's `/editor-allowlist`); these stay advertised exactly as BDS
@@ -1847,10 +1847,10 @@ of `docs/quirks/bds.md`.
 |---|---|---|
 | Checks: dead attacker, immune victim (creative, spectator), the `pvp` rule, held slot and item, claimed position within 6, reach 6.7 / 12 between positions | done | sweep; no facing or wall check (strict entity interactions off, as BDS's default) |
 | Damage: weapon, Sharpness, Strength and Weakness, crit x 1.5 (falling, off the ground, no Blindness or Slow Falling), no difficulty scaling | done | sweep |
-| Victim: armour with toughness, Protection, Resistance, then the hurt window (arrival ticks, excess hit pushes and restarts it) | done | sweep |
+| Victim: armour with toughness, Protection, Resistance, then the hurt window (counted from the tick an attack is carried out in; an excess hit pushes and restarts it) | done | sweep |
 | Knockback: half the victim's velocity kept, netherite resistance, the sprint and Knockback second push | done | sweep; the victim's velocity is the one its client reported (no server-side player simulation yet) |
 | Feedback: `SetLastHurtBy`, crit and magic-crit `Animate`, the attack sound a tick later to all but the attacker | done | sweep |
-| Order: attacks after their player's input of the tick, and different players' attacks in one tick | not done | needs packets applied in BDS's order (decision 0045); ignored tests |
+| Order: an attack with its player's next input, after what was sent before it; players latest joiner first | done | race captures replayed by `server/game/packet_order_replay.rs` (decisions 0045, 0155) |
 | Shields and totems of undying | partial | BDS shield and totem captures of `/damage` hits (`server/game/item_use/shield_totem_tests.rs`); a player's blocked hit is not measured; open points in the `minecraft:shield` and `minecraft:totem_of_undying` rows of `docs/parity/items.toml` |
 | Mace smash | done | not measured above a jump's fall, which is a plain crit; numbers from the Minecraft Wiki |
 
@@ -1918,19 +1918,22 @@ saved that way is rewritten in BDS's form the next time it is saved). Reading
 follows what BDS reads: the key places a
 record whatever its Y byte, bytes after the last storage are skipped, and a
 palette may list more entries than its bit width indexes. Damage that BDS would
-paper over fails the column instead: an index past its palette, or an unknown
-block name, state or NBT shape (`docs/quirks/bds.md`, "World / storage";
+paper over fails the column instead: an index past its palette or an unknown
+NBT shape (`docs/quirks/bds.md`, "World / storage";
 `tests/bds_subchunks.rs` against `tests/fixtures/bds_1_26_51_subchunks.json`,
-written by `tools/bds-sweep/subchunk_fixture.py`). Block names and states are
-not upgraded, so a sub-chunk an older Bedrock version wrote with a block or
-state renamed since fails its column too.
+written by `tools/bds-sweep/subchunk_fixture.py`). Blocks an older Bedrock version
+wrote are read under their names of today (`unastar_data::block_upgrade`), also those
+saved by data value or by number. A block nobody knows, of a newer game, is
+`minecraft:unknown` while the server runs; its own name, states and version are saved
+again as long as it stands.
 
 A world keeps each chunk as the version that last saved it did. Of those from 1.0 on this
 server reads what older versions keep elsewhere: the version under its key from before
 1.16.100, one biome a column (before 1.18) and the actors in one record (before 1.18.30).
-Saving the chunk moves all three to today's records. A chunk from before 1.0, and one
-whose blocks are saved by number (before 1.2.13), fails its column, so it is never
-generated over.
+Saving the chunk moves all three to today's records. A chunk from before 1.0 fails its
+column, so it is never generated over. As BDS does, loading an old chunk works out the arms
+of fences and panes and the corners of stairs, which were not saved before 1.26.50
+(`server::game::upgraded`), and names a head by its block actor. Loading alone writes nothing.
 
 Sub-chunk records are saved as BDS writes them when a chunk unloads, byte for
 byte: palette entries in the order edits added them, the smallest width that holds them, a
@@ -1944,9 +1947,9 @@ be served in place. Biomes go to Data3D with
 the "same as below" marker only above the last stored section: BDS stops loading a
 chunk with the marker under a stored section. Its heights are relative to y -64 and
 it has 24 sections in every dimension, where BDS uses the dimension's bottom and
-height. The column's other records differ from BDS's too: version 41 where BDS
-writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
-deletes (`0x77`) on save. BDS loads unastar's columns either way.
+height. The column's version is 41 where BDS writes 42, and none of the per-chunk records
+BDS adds (`0x3f`, `0x40`, `0x41`) is written: BDS keeps every block of such a chunk,
+raises the version and adds the records itself (`tools/bds-sweep/old_chunks.py`).
 Loaded columns start clean, while generated or edited columns are saved by the
 autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff

@@ -162,9 +162,12 @@ fn a_spin_is_the_release() {
     let motion = PlayerMotion::spawned(eye);
     r.world().entity_mut(player).insert(motion);
     crate::server::game::blocks::set_block(r.world(), IVec3::new(4, 64, 2), *blocks::WATER, false);
+    // An input that starts the spin, and what `packet_apply` does right after it.
     let spin = |r: &mut Range| {
         let mut motion = r.world().get_mut::<PlayerMotion>(player).unwrap();
-        motion.riptide.launch(0.0, 0.0).is_some()
+        let spun = motion.riptide.launch(0.0, 0.0).is_some();
+        crate::entity::projectile::trident::pay_for_spin(r.world(), player);
+        spun
     };
     r.send(UseRequest::UseAir);
     r.ticks(5);
@@ -200,6 +203,38 @@ fn a_spin_is_the_release() {
     r.world().get_mut::<HeldSlot>(player).unwrap().0 = 1;
     r.ticks(2);
     assert!(!spin(&mut r));
+}
+
+/// The push is paid for with the trident that was drawn: moved away or swapped for a
+/// lesser one before the input that would start the spin, it gives none.
+#[test]
+fn a_trident_moved_away_gives_no_push() {
+    use crate::entity::projectile::trident::disarm_all_without_trident;
+    let drawn = trident(&[(Enchantment::Riptide, 3)]);
+    for (swapped_for, spins) in [
+        (drawn.clone(), true),
+        (trident(&[(Enchantment::Riptide, 1)]), false),
+        (trident(&[]), false),
+        (ItemStack::empty(), false),
+    ] {
+        let mut r = range(&[]);
+        r.wield(drawn.clone(), 0.0);
+        let player = r.player;
+        let eye = r.world().get::<Position>(player).unwrap().0;
+        r.world()
+            .entity_mut(player)
+            .insert(PlayerMotion::spawned(eye));
+        let water = IVec3::new(4, 64, 2);
+        crate::server::game::blocks::set_block(r.world(), water, *blocks::WATER, false);
+        r.send(UseRequest::UseAir);
+        r.ticks(13);
+        let world = r.world();
+        let mut main = world.get_mut::<MainInventory>(player).unwrap();
+        main.0.set_item(0, swapped_for).unwrap();
+        disarm_all_without_trident(world);
+        let mut motion = world.get_mut::<PlayerMotion>(player).unwrap();
+        assert_eq!(motion.riptide.launch(0.0, 0.0).is_some(), spins);
+    }
 }
 
 #[test]

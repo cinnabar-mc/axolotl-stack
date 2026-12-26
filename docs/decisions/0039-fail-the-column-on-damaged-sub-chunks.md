@@ -38,6 +38,9 @@ longer than its width) are still copied.
 
 ## More Information
 
+Since [0156](0156-upgrade-old-worlds-with-the-public-schemas.md) a name or state nobody knows no longer fails the column: it is
+kept beside `minecraft:unknown` and written back. The rest stands.
+
 Measurements: `docs/solutions/storage/bds-subchunk-palettes-are-nbt-block-states.md`.
 Tests: `crates/unastar/src/world/chunk.rs` (`indices_outside_the_palette_are_errors_not_panics`),
-`crates/unastar/src/world/chunk/persistent.rs` (`unknown_or_mistyped_entries_are_errors_not_substitutes`).
+`crates/unastar/src/world/chunk/persistent.rs` (`entries_of_another_shape_are_errors`).

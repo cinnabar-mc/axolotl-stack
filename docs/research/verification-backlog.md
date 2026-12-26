@@ -131,6 +131,7 @@ Two kinds of rows need **no session**:
   chorus, big dripleaf, vines, spore blossoms, mushrooms) on: a full block, a top and a bottom slab, stairs, glass, leaves, mud, soul sand, honey, a
   hopper, a fence, scaffolding, farmland, sand and grass, in light 0, 12 and 13. Rails beside no rail, one, two at a corner, one a block up.
   A cactus beside a block. Scaffolding on scaffolding, looking down, level and up, six and seven out. Two spike tips meeting, also sneaking.
+  A use of snowballs and a placement of cobblestone whose packet names a slot that is empty, one that holds another item, and one that holds the item in another count, each with something throwable and placeable in hand and without.
   Spawn eggs on a top, a side and in water; an egg on a grown mob of its kind. Boats, minecarts, armor stands and paintings on floor, wall, water and rail.
   Structure and command blocks as a survival player, a creative one and a creative operator.
 - **Record:** the job's own: the block afterwards, the held stack, every packet both ways; for eggs and vehicles the `AddActor`.
@@ -776,7 +777,7 @@ finish line: every line of the technical list `measured`.
 | X8 Eyes of ender | - | At seed 12345, thrown 1,000, 200, 20 and 5 blocks from a stronghold: `AddActor` and every move, when it ends, how many of 100 shatter, with what event and sound; in the Nether, the End and a flat world | one client |
 | X3 Cannons and items | P6, P7, P8, M6 | Four pearls in one tick; pearls, arrows and items beside one to 20 TNT, wind bursts and pistons, their speed each tick; arrows on buttons and strings; tridents with Loyalty and Channeling; items that merge, are taken by a hopper, a mob and a player in one tick; five minutes in a chunk that ticks and one that does not | script pack, one client |
 | X4 Doubling | D1 to D9, D12, D14 to D16, D18 to D20 | The step lists of [the comparison](#the-same-random-steps-on-both-servers), then one scene for each that shows a difference | needs the client of I3 |
-| X5 Stops and kills | D8, D11, D13, D17 | A world with everything in flight (items, orbs, sand, TNT, arrows, a trident, a moved chest, a brew, a queued function): `stop`, a kill of the process at 0, 5 and 30 s, an unload; how often BDS writes a running world, and in which order | `restart` group; a kill needs `bds_runtime.py` to allow it |
+| X5 Stops and kills | D8, D11, D13, D17 | A world with everything in flight (items, orbs, sand, TNT, arrows, a trident, a moved chest, a brew, a queued function): `stop`, a kill of the process at 0, 5 and 30 s, an unload; how often BDS writes a running world, and in which order; `tools/bds-sweep/old_chunks.py` in a natural world: what comes below y 0 of a chunk from before 1.18 | `restart` group; a kill needs `bds_runtime.py` to allow it |
 | X6 Movement | #131 and "Not measured" in the movement notes | Riptide, dolphins, standing on boats and shulkers, freezing in powder snow. A pitch of 120 and -320: what a second client is told of it, and a snowball thrown at each; a walk at yaw 1000 and 1e9, and a head yaw of 1000 and 1e9 as the second client is told it | `tools/movement-diff` |
 
 ## Answered already: do not ask again

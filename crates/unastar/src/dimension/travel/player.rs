@@ -50,7 +50,6 @@ use crate::entity::player_life::death::DeathMessageOverride;
 use crate::entity::player_life::environment::{Burning, PlayerFall};
 use crate::entity::player_life::hazards::Exposure;
 use crate::entity::player_life::motion::{InWater, PlayerMoves};
-use crate::entity::player_life::pvp::InputStart;
 use crate::entity::player_life::respawn::{
     PlayerSpawnPoint, RespawnQueue, WORLD_SPAWN_SEARCH, feet_block,
 };
@@ -83,6 +82,7 @@ use crate::server::game::join::preload::WaitsForAreas;
 use crate::server::game::locator::{self, LocatorBar};
 use crate::server::game::lodestone::{Asked, Requests};
 use crate::server::game::maps::MapViews;
+use crate::server::game::packet_apply::PlayerPackets;
 use crate::server::game::roster::RosterEntry;
 use crate::server::game::sculk::shrieker::WardenWarning;
 use crate::server::game::shown::Shown;
@@ -142,6 +142,7 @@ carried! {
     last_active: LastActive,
     malformed_input: MalformedInput,
     input_pace: InputPace,
+    packets: PlayerPackets,
     violations: Violations,
     fatal_request: FatalInventoryRequest,
     // How it lives.
@@ -247,7 +248,6 @@ left_behind! {
     PlayerFall,
     InWater,
     Submerged,
-    InputStart,
     ThrownUp,
     SneakTicks,
     GlideTicks,
@@ -479,9 +479,12 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         PlayerMoves::default(),
         PlayerFall::default(),
         InWater::default(),
-        InputStart::default(),
     ));
     carried.put(&mut entity);
+    // Its place among the players stays; what waited there is not done here.
+    if let Some(mut packets) = entity.get_mut::<PlayerPackets>() {
+        packets.clear();
+    }
     let player = entity.id();
     let actor = ActorRef::of(world, player);
     if let Some((session, unique_id)) = online {

@@ -4,8 +4,12 @@ area: server
 tags: [packets, ordering, commands, PlayerAuthInput, scheduling, tick, setblock]
 date: 2026-11-10
 origin: fix(commands) command/input order commit on the round-2 COMMANDS branch
-status: current
+status: stale
 ---
+
+> Stale since 2026-12-25: `server/game/packet_apply.rs` applies each player's packets in the order
+> they were sent, and commands before all of them, also one sent after an input (BDS 1.26.51,
+> decision 0045). `CommandOrder` is gone.
 
 ## Context
 A live side-by-side breaking run (the scripted `bds-sweep-client` against BDS and unastar)
