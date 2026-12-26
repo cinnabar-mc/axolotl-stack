@@ -171,7 +171,7 @@ fn ip_recently_connected(
 ) -> bool {
     !peer.ip().to_canonical().is_loopback()
         && sessions.iter().any(|(addr, state)| {
-            addr.ip() == peer.ip()
+            holder(addr.ip()) == holder(peer.ip())
                 && now
                     .checked_duration_since(state.created_at)
                     .is_some_and(|age| age < MOJANG_SAME_IP_WINDOW)
@@ -688,6 +688,40 @@ mod tests {
         fn session(&self, peer: &str) -> Option<&SessionState> {
             self.sessions.get(&peer.parse().unwrap())
         }
+    }
+
+    /// The addresses of an IPv6 /64 are one peer: for how soon it may come again, and for
+    /// how many sessions it has.
+    #[test]
+    fn an_ipv6_network_is_one_peer() {
+        let mut admission = Admission::vanilla();
+        admission.config.max_pending_connections = 2;
+        let now = Instant::now();
+        let at = |step: u64| now + Duration::from_millis(100 * step);
+        assert!(
+            admission
+                .request2("[2001:db8::1]:1", 1400, 1, at(0))
+                .is_some()
+        );
+        let soon = admission.request2("[2001:db8::2]:1", 1400, 2, at(0));
+        assert_eq!(refusal(soon), IpRecentlyConnected::ID);
+        let other = admission.request2("[2001:db8:0:1::1]:1", 1400, 3, at(0));
+        reply2_mtu(other, "[2001:db8:0:1::1]:1");
+        // Those of everybody do not count here, only the sessions of each peer.
+        admission.pending.clear();
+        assert!(
+            admission
+                .request2("[2001:db8::2]:1", 1400, 2, at(1))
+                .is_some()
+        );
+        admission.pending.clear();
+        assert!(
+            admission
+                .request2("[2001:db8::3]:1", 1400, 4, at(2))
+                .is_none()
+        );
+        let other = admission.request2("[2001:db8:0:1::2]:1", 1400, 5, at(2));
+        reply2_mtu(other, "[2001:db8:0:1::2]:1");
     }
 
     fn reply2_mtu(reply: Option<VanillaReply>, peer: &str) -> u16 {

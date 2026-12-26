@@ -460,7 +460,7 @@ fn a_driver_that_gets_off_is_told_where_its_boat_is() {
     }
     assert_eq!(moves(&h.drain(), boat_id), 0);
     h.route(InteractPacket {
-        action: EnumsInteractPacketPayloadAction::Stopriding,
+        action: EnumsInteractPacketPayloadAction::StopRiding,
         ..Default::default()
     });
     h.ticks(3);
@@ -577,7 +577,7 @@ fn a_player_rides_a_minecart() {
     assert!(moves(&h.drain(), cart_id) > 20);
 
     h.route(InteractPacket {
-        action: EnumsInteractPacketPayloadAction::Stopriding,
+        action: EnumsInteractPacketPayloadAction::StopRiding,
         ..Default::default()
     });
     h.tick();
@@ -610,7 +610,7 @@ fn a_boat_with_a_chest_is_rowed_and_opened_by_its_driver() {
     };
     let boat_id = id(&mut h, boat);
     h.route(InteractPacket {
-        action: EnumsInteractPacketPayloadAction::Openinventory,
+        action: EnumsInteractPacketPayloadAction::OpenInventory,
         ..Default::default()
     });
     h.tick();

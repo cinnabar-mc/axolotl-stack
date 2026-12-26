@@ -42,15 +42,16 @@
 //! (header included, no batch length).
 
 use anyhow::{Context, Result, bail, ensure};
+use bds_extractor::transport::{self, TransportKind};
 use clap::Parser;
 use jolyne::raw::RawPacket;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
-    BedrockStream, Client, JolyneError, Play,
-    stream::RakNetTransport,
+    BedrockStream, Client, ClientConfig, JolyneError, Play,
+    stream::{Handshake, transport::Transport},
     valentine::{
         ActorRuntimeId, AnimatePacket, BlockPos,
-        CerealizerNetworkItemStackDescriptorSerializedData as Item, CommandOriginDatajson,
+        CerealizerNetworkItemStackDescriptorSerializedData as Item, CommandOriginData,
         CommandRequestPacket, ContainerClosePacket, EnumsAnimatePacketPayloadAction,
         EnumsClientPlayMode, EnumsContainerEnumName, EnumsHandSlot, EnumsInputMode,
         EnumsInteractPacketPayloadAction, EnumsItemReleaseInventoryTransactionActionType,
@@ -85,6 +86,9 @@ use tracing::info;
 struct Args {
     #[arg(long, default_value = "127.0.0.1:19132")]
     addr: SocketAddr,
+    /// What the server speaks: BDS 1.26.51 RakNet, 1.26.71 only NetherNet.
+    #[arg(long, value_enum, default_value_t)]
+    transport: TransportKind,
     /// The script to play.
     #[arg(long)]
     script: PathBuf,
@@ -209,11 +213,11 @@ fn block_action(text: &str) -> Result<PlayerBlockActionData> {
     let [x, y, z, face] = floats::<4>(at)?.map(|v| v as i32);
     Ok(PlayerBlockActionData {
         player_action_type: match name {
-            "start" => EnumsPlayerActionType::Startdestroyblock,
-            "abort" => EnumsPlayerActionType::Abortdestroyblock,
-            "crack" => EnumsPlayerActionType::Crackblock,
-            "continue" => EnumsPlayerActionType::Continuedestroyblock,
-            "predict" => EnumsPlayerActionType::Predictdestroyblock,
+            "start" => EnumsPlayerActionType::StartDestroyBlock,
+            "abort" => EnumsPlayerActionType::AbortDestroyBlock,
+            "crack" => EnumsPlayerActionType::CrackBlock,
+            "continue" => EnumsPlayerActionType::ContinueDestroyBlock,
+            "predict" => EnumsPlayerActionType::PredictDestroyBlock,
             other => bail!("unknown block action {other}"),
         },
         position: BlockPos { x, y, z },
@@ -393,8 +397,8 @@ fn parse_script(text: &str) -> Result<Vec<(u64, Line)>> {
     Ok(lines)
 }
 
-struct Player {
-    stream: BedrockStream<Play, Client, RakNetTransport>,
+struct Player<T: Transport> {
+    stream: BedrockStream<Play, Client, T>,
     runtime_id: u64,
     position: Vec3,
     rotation: Vec2,
@@ -413,7 +417,7 @@ struct Player {
     window: Option<(u8, u8)>,
 }
 
-impl Player {
+impl<T: Transport> Player<T> {
     fn input(&mut self, spec: &InputSpec) -> McpePacket {
         self.tick += 1;
         if let Some([x, y, z]) = spec.pos {
@@ -542,7 +546,7 @@ impl Player {
         McpePacket::from(InventoryTransactionPacket {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                 Box::new(ItemUseInventoryTransaction {
-                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                     hand: EnumsHandSlot::Mainhand,
                     from_position: self.position.clone(),
                     client_interact_prediction:
@@ -575,9 +579,9 @@ impl Player {
         let slot = |slot: u8| ItemStackRequestCerealSlotInfoData {
             fullcontainername: FullContainerName {
                 container_name: if slot < 9 {
-                    EnumsContainerEnumName::Hotbarcontainer
+                    EnumsContainerEnumName::HotbarContainer
                 } else {
-                    EnumsContainerEnumName::Inventorycontainer
+                    EnumsContainerEnumName::InventoryContainer
                 },
                 ..Default::default()
             },
@@ -609,7 +613,7 @@ impl Player {
 
     fn open_inventory(&self) -> McpePacket {
         McpePacket::from(InteractPacket {
-            action: EnumsInteractPacketPayloadAction::Openinventory,
+            action: EnumsInteractPacketPayloadAction::OpenInventory,
             target_runtime_id: ActorRuntimeId {
                 actor_runtime_id: self.runtime_id,
             },
@@ -681,11 +685,11 @@ impl Player {
                 self.position = packet.pos.clone();
             }
             McpePacketData::RespawnPacket(packet) => match packet.state {
-                EnumsPlayerRespawnState::Searchingforspawn => {
+                EnumsPlayerRespawnState::SearchingForSpawn => {
                     return vec![
                         McpePacket::from(RespawnPacket {
                             position: packet.position.clone(),
-                            state: EnumsPlayerRespawnState::Clientreadytospawn,
+                            state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                             player_runtime_id: ActorRuntimeId {
                                 actor_runtime_id: self.runtime_id,
                             },
@@ -693,7 +697,7 @@ impl Player {
                         self.action(EnumsPlayerActionType::Respawn),
                     ];
                 }
-                EnumsPlayerRespawnState::Readytospawn => {
+                EnumsPlayerRespawnState::ReadyToSpawn => {
                     self.position = packet.position.clone();
                 }
                 _ => {}
@@ -724,7 +728,7 @@ fn chat(name: &str, text: &str) -> McpePacket {
 fn command_request(command: &str) -> McpePacket {
     McpePacket::from(CommandRequestPacket {
         command: command.into(),
-        origin: CommandOriginDatajson {
+        origin: CommandOriginData {
             type_: "player".into(),
             ..Default::default()
         },
@@ -834,11 +838,11 @@ impl Log {
 }
 
 /// Sends `packets` from `player` as one batch (or one packet), recording them.
-async fn send(
+async fn send<T: Transport>(
     log: &mut Log,
     tick: u64,
     index: usize,
-    player: &mut Player,
+    player: &mut Player<T>,
     packets: Vec<McpePacket>,
 ) -> Result<()> {
     if packets.is_empty() {
@@ -870,11 +874,11 @@ async fn send(
     Ok(())
 }
 
-async fn received(
+async fn received<T: Transport>(
     log: &mut Log,
     tick: u64,
     index: usize,
-    player: &mut Player,
+    player: &mut Player<T>,
     packet: Result<RawPacket, JolyneError>,
 ) -> Result<bool> {
     let packet = match packet {
@@ -932,10 +936,17 @@ async fn received(
     Ok(true)
 }
 
-async fn join(args: &Args, index: usize) -> Result<Player> {
-    let config = ClientHandshakeConfig::random(args.addr, NAMES[index]);
+async fn join<T: Transport>(
+    args: &Args,
+    index: usize,
+    config: ClientHandshakeConfig,
+    transport: T,
+) -> Result<Player<T>> {
     let (stream, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-        BedrockStream::connect(args.addr).await?.join(config).await
+        BedrockStream::<Handshake, Client, _>::from_transport(transport, ClientConfig::default())
+            .await?
+            .join(config)
+            .await
     })
     .await
     .context("login timed out")?
@@ -961,10 +972,10 @@ async fn join(args: &Args, index: usize) -> Result<Player> {
 
 /// One script tick: idle inputs of players without a scripted one, then the
 /// tick's lines in order. Returns false on `exit`.
-async fn play_tick(
+async fn play_tick<T: Transport>(
     log: &mut Log,
     tick: u64,
-    players: &mut [&mut Player; 3],
+    players: &mut [&mut Player<T>; 3],
     lines: &[Line],
 ) -> Result<bool> {
     let runtime_ids = [
@@ -1080,13 +1091,37 @@ async fn run(args: Args) -> Result<()> {
             .with_context(|| format!("reading {}", args.script.display()))?,
     )?;
     std::fs::create_dir_all(&args.out)?;
-    let mut log = Log {
+    let log = Log {
         out: BufWriter::new(std::fs::File::create(args.out.join("events.jsonl"))?),
         started: Instant::now(),
         seq: 0,
         batch: 0,
     };
-    let mut joined: [Option<Player>; 3] = [None, None, None];
+    let addr = args.addr;
+    match args.transport {
+        TransportKind::Raknet => {
+            play(args, script, log, async |_| {
+                transport::raknet(addr, None).await
+            })
+            .await
+        }
+        TransportKind::Nethernet => {
+            play(args, script, log, async |config: &ClientHandshakeConfig| {
+                transport::nethernet(addr, None, &config.identity_key).await
+            })
+            .await
+        }
+    }
+}
+
+/// Joins the players over what `connect` opens for each and plays the script.
+async fn play<T: Transport>(
+    args: Args,
+    script: Vec<(u64, Line)>,
+    mut log: Log,
+    connect: impl AsyncFn(&ClientHandshakeConfig) -> Result<T>,
+) -> Result<()> {
+    let mut joined: [Option<Player<T>>; 3] = [None, None, None];
     ensure!(
         args.join_order.len() == 3,
         "--join-order names all three players"
@@ -1094,7 +1129,9 @@ async fn run(args: Args) -> Result<()> {
     for label in args.join_order.chars() {
         let index = player_index(&label.to_string())?;
         ensure!(joined[index].is_none(), "{label} joins twice");
-        joined[index] = Some(join(&args, index).await?);
+        let config = ClientHandshakeConfig::random(args.addr, NAMES[index]);
+        let transport = connect(&config).await?;
+        joined[index] = Some(join(&args, index, config, transport).await?);
     }
     let [Some(mut a), Some(mut b), Some(mut c)] = joined else {
         bail!("--join-order names all three players");

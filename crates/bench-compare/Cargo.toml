@@ -5,6 +5,7 @@ edition.workspace = true
 publish = false
 
 [dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }
 anyhow.workspace = true
 async-trait.workspace = true
 futures.workspace = true
@@ -20,7 +21,7 @@ rand.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "net", "sync", "macros", "io-util"] }
 tokio-raknet.workspace = true
 tokio-nethernet = { workspace = true, features = ["discovery"] }
-valentine = { workspace = true, features = ["bedrock_1_26_51"] }
+valentine = { workspace = true, features = ["bedrock_1_26_70"] }
 
 [dev-dependencies]
 criterion.workspace = true

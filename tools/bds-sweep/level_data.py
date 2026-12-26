@@ -300,7 +300,7 @@ def run_player(extractor: Path, out: Path, name: str, script: list[str], *, play
     runs `script` and leaves; its capture goes to OUT/NAME."""
     path = out / f'{name}-script.txt'
     path.write_text('\n'.join(script) + '\n', encoding='utf-8')
-    command = [str(extractor), '--addr', bds_runtime.ADDR, '--name', player, '--timeout', '120',
+    command = [str(extractor), *bds_runtime.CLIENT_ADDRESS, '--name', player, '--timeout', '120',
                '--capture-dir', str(out / name), '--log', 'info', '--commands', str(path),
                '--command-wait', '600', '--uuid', uuid or PLAYER_UUID]
     with (out / f'{name}-extractor.log').open('w', encoding='utf-8') as log:

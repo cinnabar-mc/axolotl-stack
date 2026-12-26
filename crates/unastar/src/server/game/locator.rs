@@ -46,7 +46,7 @@ use jolyne::valentine::types::{
     EnumsServerWaypointGroupAction as Action, LocatorBarWaypointPayload, MceColor,
     PlayerLocationPacketLocation, PlayerLocationPacketPayloadCoordinatesLocation,
     PlayerLocationPacketPayloadHiddenLocation, PlayerLocationPacketPayloadHiddenLocationPacketType,
-    ServerWaypointPayload, Vec2, Vec3, WaypointGroupWaypointHandlejson, WorldPosition,
+    ServerWaypointPayload, Vec2, Vec3, WaypointGroupWaypointHandle, WorldPosition,
 };
 use jolyne::valentine::{LocatorBarPacket, McpePacket, PlayerLocationPacket};
 use unastar_data::game_rules::GameRuleValue;
@@ -209,7 +209,7 @@ impl Waypoint {
     fn payload(&self, action: Action, fields: u32) -> LocatorBarWaypointPayload {
         let has = |field: u32| fields & field != 0;
         LocatorBarWaypointPayload {
-            group_handle: WaypointGroupWaypointHandlejson { uuid: self.handle },
+            group_handle: WaypointGroupWaypointHandle { uuid: self.handle },
             server_waypoint_payload: ServerWaypointPayload {
                 update_flag: fields,
                 is_visible: has(field::VISIBLE).then_some(self.visible),

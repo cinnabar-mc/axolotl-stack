@@ -933,7 +933,7 @@ mod swing_tests {
         relay_player_swing(
             &mut world,
             swinger,
-            &swing(1, EnumsAnimatePacketPayloadAction::Criticalhit),
+            &swing(1, EnumsAnimatePacketPayloadAction::CriticalHit),
         );
         let mut long = swing(1, EnumsAnimatePacketPayloadAction::Swing);
         long.swing_source = Some("x".repeat(MAX_SWING_SOURCE_BYTES + 1).as_str().into());

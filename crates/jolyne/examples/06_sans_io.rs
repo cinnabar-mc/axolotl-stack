@@ -103,13 +103,21 @@ async fn main() -> anyhow::Result<()> {
     // `0xFE` batch marker RakNet carries in front of every batch.
     let now = Instant::now();
     let mut server = ServerHandshake::new(
-        Connection::new(Framing::RakNet, server_config.connection.clone()),
+        Connection::new(
+            Framing::RakNet,
+            jolyne::proto::conn::Security::Game,
+            server_config.connection.clone(),
+        ),
         server_config.clone(),
         now,
     );
     // Queues `RequestNetworkSettings`.
     let mut client = ClientSettings::new(
-        Connection::new(Framing::RakNet, client_config.connection.clone()),
+        Connection::new(
+            Framing::RakNet,
+            jolyne::proto::conn::Security::Game,
+            client_config.connection.clone(),
+        ),
         &client_config,
         now,
     )?;

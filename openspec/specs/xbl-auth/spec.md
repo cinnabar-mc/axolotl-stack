@@ -228,7 +228,7 @@ A string of the client data SHALL be at most 64 KiB, unless it is itself the val
 Evidence: crates/jolyne/src/auth/client_data.rs (`check_string_lengths`, `MAX_GEOMETRY_BYTES`, `MAX_SKIN_JSON_DEPTH`, `skin_json_is_bounded_in_depth_and_size`, `only_the_long_fields_may_hold_long_strings`), crates/unastar/src/server/game/roster/skin.rs (`geometry_that_nests_or_goes_on_without_end_is_refused`)
 
 ### Requirement: Authenticated only after key proof
-A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connection proves the client holds the token's key, by completing the encryption handshake or through `Transport::proven_peer_key`. `xuid()`, `playfab_id()` and `title_id()` MUST return `None` unless the identity is `Authenticated`. Online mode with encryption off MUST be refused on RakNet; on other transports an unproven identity MUST be downgraded to `Unauthenticated`.
+A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connection proves the client holds the token's key, by completing the encryption handshake or through `Transport::proven_peer_key`. `xuid()`, `playfab_id()` and `title_id()` MUST return `None` unless the identity is `Authenticated`. Online mode with encryption off MUST be refused on RakNet; on a message transport that does not encrypt by itself an unproven identity MUST be downgraded to `Unauthenticated`.
 
 #### Scenario: Handshake completes
 - **WHEN** an online login finishes the encryption handshake
@@ -243,10 +243,27 @@ A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connec
 - **THEN** `bind` fails with `AuthError::OnlineModeRequiresEncryption`
 
 #### Scenario: Transport-proven key
-- **WHEN** encryption is off on a message transport
+- **WHEN** encryption is off on a message transport that does not encrypt by itself
 - **THEN** the identity is `Authenticated` only if the transport-proven key equals the login's key, else `Unauthenticated`
 
 Evidence: crates/jolyne/src/auth/types.rs (`Trust`, `ValidatedIdentity`), crates/jolyne/src/proto/server.rs (`Authenticated::start_encryption`, `ServerEncryption`), crates/jolyne/src/listener.rs, crates/jolyne/src/proto/tests.rs (`online_identity_is_authenticated_only_after_the_encryption_handshake`, `replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline`, `online_mode_without_encryption_is_refused_on_raknet`, `unencrypted_online_login_trusts_only_a_transport_proven_key`), crates/jolyne/tests/raknet_listener.rs (`online_raknet_listener_requires_encryption`), crates/jolyne/src/auth/security_tests.rs (`online_identity_carries_playfab_and_title_ids`)
+
+### Requirement: Login key bound to the connection
+Over `Security::Transport` the server SHALL accept a login only if its key equals `Transport::proven_peer_key` (NetherNet: the key that signed the offer's DTLS fingerprint), online and offline; another MUST be refused with `AuthError::KeyMismatch`. Without a proven key online mode MUST refuse with `AuthError::KeyNotProven` and tell the player to join by address. The answer to the handshake MUST NOT count as a proof there.
+
+#### Scenario: Copied login
+- **WHEN** a client sends a login that is signed with another key than its offer
+- **THEN** it is refused, online and offline
+
+#### Scenario: Nothing proven, online
+- **WHEN** an online server gets a login over an offer without an identity
+- **THEN** it is refused with `NotAuthenticated`
+
+#### Scenario: Offline
+- **WHEN** an offline login names an account, whether its key is proven or not
+- **THEN** `xuid()` stays `None`, so it gets no operator rights
+
+Evidence: crates/jolyne/src/proto/server.rs (`Authenticated::start_encryption`), crates/jolyne/src/proto/tests.rs (`over_a_secure_transport_an_online_login_needs_its_key_proven`, `offline_no_login_over_a_secure_transport_has_an_account`), crates/jolyne/tests/nethernet_loopback.rs (`a_login_of_another_key_than_the_offers_is_refused`), crates/unastar/src/server/game/mod.rs (`configured_operators_are_granted_on_join_by_proven_xuid`)
 
 ### Requirement: Offline mode is never authenticated
 With `online_mode` off the server SHALL read the token's claims without signature or expiry checks and mark the identity `Trust::Unauthenticated`; client data MUST still verify against the claimed `cpk`. Authentication types 1 and 2 (self-signed tokens or legacy chains) MUST be accepted only offline with `allow_legacy_auth`, and online mode MUST reject them with `AuthError::LegacyAuthDisabled`.

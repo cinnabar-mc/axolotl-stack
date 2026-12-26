@@ -4,8 +4,10 @@
 """
 
 import json
+import os
 import re
 import struct
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -439,6 +441,30 @@ class RuntimeSlotTest(unittest.TestCase):
         self.assertEqual(properties['server-portv6'], bds_runtime.PORT + 1)
         self.assertEqual(properties['enable-lan-visibility'], 'false')
         self.assertEqual(bds_runtime.ADDR, f'127.0.0.1:{bds_runtime.PORT}')
+
+    def test_the_version_decides_the_transport(self):
+        def session(**env: str) -> dict:
+            code = ('import json, bds_runtime as r; print(json.dumps([r.CLIENT_ADDRESS, r.base_properties("level"), '
+                    'r.EXPECTED_VERSION, r.CAPTURES.name]))')
+            clean = {key: value for key, value in os.environ.items() if not key.startswith('BDS_')}
+            out = subprocess.run([sys.executable, '-c', code], cwd=Path(bds_runtime.__file__).parent,
+                                 env={**clean, 'BDS_PORT': '19140', **env}, capture_output=True, text=True, check=True)
+            return json.loads(out.stdout)
+
+        # The recordings of 1.26.51 stay repeatable: nothing new is said to the client or the server.
+        address, properties, version, captures = session()
+        self.assertEqual((address, version, captures), (['--addr', '127.0.0.1:19140'], '26.51', '1.26.51'))
+        self.assertEqual(properties['server-portv6'], 19141)
+        self.assertFalse({'transport', 'server-ip', 'server-udp-ports', 'allow-list'} & set(properties))
+
+        address, properties, version, captures = session(BDS_VERSION='1.26.71')
+        self.assertEqual(address, ['--addr', '127.0.0.1:19140', '--transport', 'nethernet'])
+        self.assertEqual((version, captures), ('26.71', '1.26.71'))
+        self.assertEqual((properties['server-ip'], properties['server-udp-ports']), ('127.0.0.1', 19140))
+        self.assertFalse({'transport', 'server-portv6'} & set(properties))
+
+        address, properties, *_ = session(BDS_TRANSPORT='nethernet')
+        self.assertEqual((address[-1], properties['transport']), ('nethernet', 'nethernet'))
 
 
 class UnbreakingTable(unittest.TestCase):

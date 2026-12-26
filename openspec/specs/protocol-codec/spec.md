@@ -1,7 +1,7 @@
 # protocol-codec Specification
 
 ## Purpose
-The Bedrock wire codec: the shared runtime primitives in `crates/valentine/bedrock_core` (the `BedrockCodec`/`BedrockSized` traits, scalar and varint codecs, strings, NBT, bitsets, borrowed readers and `DecodeError`) and the contracts that generated version crates such as `crates/valentine/bedrock_versions/v1_26_51` uphold when they compose those primitives into packets and MCPE frames. `crates/valentine/src` re-exports both behind version feature flags. Transport (RakNet/NetherNet), batching/compression and session state are out of scope; generation of the packet code is covered by `protocol-generator`.
+The Bedrock wire codec: the shared runtime primitives in `crates/valentine/bedrock_core` (the `BedrockCodec`/`BedrockSized` traits, scalar and varint codecs, strings, NBT, bitsets, borrowed readers and `DecodeError`) and the contracts that generated version crates such as `crates/valentine/bedrock_versions/v1_26_70` uphold when they compose those primitives into packets and MCPE frames. `crates/valentine/src` re-exports both behind version feature flags. Transport (RakNet/NetherNet), batching/compression and session state are out of scope; generation of the packet code is covered by `protocol-generator`.
 
 ## Requirements
 
@@ -118,7 +118,7 @@ Generated version crates SHALL frame game packets as `[0xFE] [var-u32 length] [v
 - **WHEN** two encoded frames are concatenated and the first is decoded
 - **THEN** the remaining input equals exactly the second frame, which then decodes to the same packet
 
-Evidence: crates/valentine/bedrock_versions/v1_26_51/src/mcpe.rs (`decode_game_frame`, `decode_inner`, `decode_bounded_payload`), crates/valentine/bedrock_core/src/bedrock/borrowed.rs (`RawMcpeFrame::decode`), crates/valentine/tests/bedrock_roundtrip.rs (`owned_mcpe_frame_leaves_next_frame_unconsumed`)
+Evidence: crates/valentine/bedrock_versions/v1_26_70/src/mcpe.rs (`decode_game_frame`, `decode_inner`, `decode_bounded_payload`), crates/valentine/bedrock_core/src/bedrock/borrowed.rs (`RawMcpeFrame::decode`), crates/valentine/tests/bedrock_roundtrip.rs (`owned_mcpe_frame_leaves_next_frame_unconsumed`)
 
 ### Requirement: Owned frame decoding rejects trailing bytes
 Owned MCPE packet decoding SHALL fail with `TrailingPacketBytes { remaining }` when the typed packet decoder does not consume its entire declared payload, with no packet-specific exceptions. The check MUST apply to every owned entry point (generic `Buf`, `Bytes`, and `BorrowedReader` paths) and MUST NOT count bytes that belong to subsequent batch entries.
@@ -127,7 +127,7 @@ Owned MCPE packet decoding SHALL fail with `TrailingPacketBytes { remaining }` w
 - **WHEN** a valid `DisconnectPacket` frame has its declared length increased by 3 and 3 extra bytes appended to its payload
 - **THEN** owned decoding returns `TrailingPacketBytes { remaining: 3 }`
 
-Evidence: crates/valentine/bedrock_versions/v1_26_51/src/mcpe.rs (`decode_small_payload`), crates/valentine_gen/src/generator/mod.rs, crates/valentine/tests/bedrock_roundtrip.rs (`owned_mcpe_frame_rejects_trailing_payload_bytes`)
+Evidence: crates/valentine/bedrock_versions/v1_26_70/src/mcpe.rs (`decode_small_payload`), crates/valentine_gen/src/generator/mod.rs, crates/valentine/tests/bedrock_roundtrip.rs (`owned_mcpe_frame_rejects_trailing_payload_bytes`)
 
 ### Requirement: Shared-input entries are consumed atomically
 Once an entry's declared length has been validated, the shared-input entry points (`decode_inner_bytes`, `decode_inner_reader`, and the borrowed `decode_inner_with_remaining`/`decode_inner_reader`) SHALL advance past the complete entry even when its header or payload is rejected, so the next entry stays decodable. An invalid length prefix SHALL consume only the prefix.
@@ -136,7 +136,7 @@ Once an entry's declared length has been validated, the shared-input entry point
 - **WHEN** a batch holds a truncated `DisconnectPacket` entry followed by a valid entry and the first is decoded
 - **THEN** decoding returns an error, the cursor is positioned at the start of the valid entry, and decoding again yields the valid packet with no input left
 
-Evidence: crates/valentine/bedrock_versions/v1_26_51/src/mcpe.rs (`decode_inner_bytes`, `decode_inner_reader`), crates/valentine/bedrock_versions/v1_26_51/src/borrowed.rs (`BorrowedMcpePacket::decode_entry`), crates/valentine/tests/borrowed_decode.rs (`shared_frame_errors_preserve_the_next_entry`)
+Evidence: crates/valentine/bedrock_versions/v1_26_70/src/mcpe.rs (`decode_inner_bytes`, `decode_inner_reader`), crates/valentine/bedrock_versions/v1_26_70/src/borrowed.rs (`BorrowedMcpePacket::decode_entry`), crates/valentine/tests/borrowed_decode.rs (`shared_frame_errors_preserve_the_next_entry`)
 
 ### Requirement: Borrowed decoding
 Borrowed decoding (`BorrowedReader`, `BorrowedStr`, `Borrowed*Packet` views) SHALL slice `Bytes` input without copying. `BorrowedStr` SHALL keep raw wire bytes until owned conversion normalizes them. Borrowed `decode_inner`, `decode_game_frame` and `from_raw_frame` MUST reject unconsumed payload bytes with `TrailingPacketBytes`; the `*_with_remaining` and `decode_inner_reader` variants SHALL report the count instead. `into_owned` MUST equal owned decoding.
@@ -153,7 +153,7 @@ Borrowed decoding (`BorrowedReader`, `BorrowedStr`, `Borrowed*Packet` views) SHA
 - **WHEN** a `SetTimePacket` entry has one extra byte inside its declared length and is decoded with borrowed `decode_inner`, `decode_game_frame` and `from_raw_frame`
 - **THEN** each returns `TrailingPacketBytes { remaining: 1 }` exactly as owned `decode_inner` does, the `*_with_remaining` variants decode it and report 1, and the following entry still decodes
 
-Evidence: crates/valentine/bedrock_core/src/bedrock/borrowed.rs (test `bounded_reader_shares_fields_without_exposing_the_next_frame`), crates/valentine/bedrock_versions/v1_26_51/src/borrowed.rs (`BorrowedMcpePacket::decode_inner`, `decode_inner_with_remaining`), crates/valentine_gen/src/generator/borrowed.rs, crates/valentine/tests/borrowed_decode.rs (`borrowed_decoding_rejects_trailing_packet_bytes_like_owned`), crates/valentine/tests/borrowed_typed_coverage.rs (`corpus_packets_decode_as_typed_views_and_match_owned`, `borrowed_union_strings_share_input_and_convert_lossily`)
+Evidence: crates/valentine/bedrock_core/src/bedrock/borrowed.rs (test `bounded_reader_shares_fields_without_exposing_the_next_frame`), crates/valentine/bedrock_versions/v1_26_70/src/borrowed.rs (`BorrowedMcpePacket::decode_inner`, `decode_inner_with_remaining`), crates/valentine_gen/src/generator/borrowed.rs, crates/valentine/tests/borrowed_decode.rs (`borrowed_decoding_rejects_trailing_packet_bytes_like_owned`), crates/valentine/tests/borrowed_typed_coverage.rs (`corpus_packets_decode_as_typed_views_and_match_owned`, `borrowed_union_strings_share_input_and_convert_lossily`)
 
 ### Requirement: Union and enum discriminant handling
 Generated unions SHALL encode their control value followed by the selected variant's payload and MUST reject an unknown control value with `InvalidEnumValue` and a truncated control or payload with an error, in both owned and borrowed decoding. Generated scalar enums SHALL be open: an unrecognised wire value SHALL decode into an `Unknown` variant that carries the raw value and re-encodes it unchanged.
@@ -166,7 +166,7 @@ Generated unions SHALL encode their control value followed by the selected varia
 - **WHEN** each `DisconnectPacketMessagesUnion` variant is encoded
 - **THEN** the bytes match the protocolgen contract crate's encoding and decode back to the same variant
 
-Evidence: crates/valentine/tests/union_conformance.rs, crates/valentine/tests/borrowed_typed_coverage.rs (`borrowed_union_rejects_unknown_controls_and_truncated_payloads`), crates/valentine/bedrock_versions/v1_26_51/src/types.rs
+Evidence: crates/valentine/tests/union_conformance.rs, crates/valentine/tests/borrowed_typed_coverage.rs (`borrowed_union_rejects_unknown_controls_and_truncated_payloads`), crates/valentine/bedrock_versions/v1_26_70/src/types.rs
 
 ### Requirement: Encode/decode round-trip fidelity
 Decoding a valid packet encoding and re-encoding it SHALL reproduce the original bytes, and `BedrockSized::encoded_size` SHALL equal the bytes `encode` writes. Captured BDS fixtures and the protocolgen corpus MUST round-trip byte-for-byte. Binary buffer fields (`bytes::Bytes`) MUST round-trip every byte value and SHALL share the input allocation when decoded from `Bytes`.
@@ -216,10 +216,10 @@ The codec SHALL encode fixed-width bitsets as seven payload bits per continuatio
 Evidence: crates/valentine/bedrock_core/src/bedrock/codec.rs (`encode_bitset`, `decode_bitset`, tests `continuation_bitset_round_trips_declared_boundary_bits`, `continuation_bitset_zero_is_one_byte_and_rejects_excess_bits`)
 
 ### Requirement: Versioned public surface
-`valentine` SHALL expose each generated version crate behind a Cargo feature named `bedrock_<major>_<minor>_<patch>`, re-exported at `valentine::bedrock::protocol::vX_Y_Z` and `valentine::bedrock::version::vX_Y_Z`, the latter also carrying `GAME_VERSION`, `PROTOCOL_VERSION` and `INFO`. The default feature SHALL be `bedrock_1_26_51`, exposing game version `1.26.51` and network protocol `2193`.
+`valentine` SHALL expose each generated version crate behind a Cargo feature named `bedrock_<major>_<minor>_<patch>`, re-exported at `valentine::bedrock::protocol::vX_Y_Z` and `valentine::bedrock::version::vX_Y_Z`, the latter also carrying `GAME_VERSION`, `PROTOCOL_VERSION` and `INFO`. The default feature SHALL be `bedrock_1_26_70`, exposing game version `1.26.51` and network protocol `2193`.
 
 #### Scenario: Default version metadata
 - **WHEN** `valentine` is built with default features
-- **THEN** `valentine::bedrock::version::v1_26_51::PROTOCOL_VERSION` is `2193` and `GAME_VERSION` is `"1.26.51"`
+- **THEN** `valentine::bedrock::version::v1_26_70::PROTOCOL_VERSION` is `2259` and `GAME_VERSION` is `"1.26.70"`
 
 Evidence: crates/valentine/Cargo.toml, crates/valentine/src/bedrock/version.rs, crates/valentine/src/bedrock/protocol/mod.rs, crates/valentine/tests/version_support.rs

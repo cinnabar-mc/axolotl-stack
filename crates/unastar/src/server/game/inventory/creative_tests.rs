@@ -185,7 +185,7 @@ fn with_creative_player(test: impl FnOnce(Session) + Send + 'static) {
             let mut session = Session { server, player, rx };
             // Pressing E: the client opens its (creative) inventory screen.
             session.send(InventoryAction::Interact(InteractPacket {
-                action: EnumsInteractPacketPayloadAction::Openinventory,
+                action: EnumsInteractPacketPayloadAction::OpenInventory,
                 ..Default::default()
             }));
             test(session);

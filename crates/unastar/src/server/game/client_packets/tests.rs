@@ -720,7 +720,7 @@ fn unknown_screen_close_reasons_end_the_connection_like_bds() {
     };
     assert_eq!(
         warning.violation_severity,
-        EnumsPacketViolationSeverity::Terminatingconnection
+        EnumsPacketViolationSeverity::TerminatingConnection
     );
     // The captures are stored without BDS's reader-failure line.
     assert!(!crate::network::violation::has_reader_failure(
@@ -906,7 +906,7 @@ fn reports_nobody_asked_for_get_no_answer() {
         ModalFormResponsePacket {
             form_id: u32::MAX,
             json_response: None,
-            form_cancel_reason: Some(EnumsModalFormCancelReason::Userclosed),
+            form_cancel_reason: Some(EnumsModalFormCancelReason::UserClosed),
         }
         .into(),
         UpdateClientOptionsPacket {

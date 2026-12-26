@@ -251,6 +251,11 @@ impl UnastarServer {
         let listener_config =
             listener_config(&self.config.server, resource_packs, resource_pack_timeout);
         let doors = listeners::bind(&self.config.server, listener_config).await?;
+        self.run_at(doors).await
+    }
+
+    /// Runs the server for whoever comes in by `doors`.
+    async fn run_at(&mut self, doors: listeners::Doors) -> Result<(), Box<dyn std::error::Error>> {
         info!("Listening on {}", doors.address);
 
         // Where dead players respawn: the world spawn the level data holds,
@@ -664,7 +669,7 @@ fn spawn_or_reject(
     if !admitted {
         warn!(session_id, name = %data.display_name, "Rejecting player who may not join");
         let _ = reject_tx.try_send(McpePacket::from(DisconnectPacket {
-            reason: EnumsConnectionDisconnectFailReason::Notallowed,
+            reason: EnumsConnectionDisconnectFailReason::NotAllowed,
             messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
                 DisconnectPacketMessages {
                     message: NOT_ALLOWED_MESSAGE.into(),
@@ -1073,7 +1078,7 @@ mod tests {
                 };
                 assert_eq!(
                     told.reason,
-                    jolyne::valentine::EnumsConnectionDisconnectFailReason::Notallowed
+                    jolyne::valentine::EnumsConnectionDisconnectFailReason::NotAllowed
                 );
             })
             .unwrap()

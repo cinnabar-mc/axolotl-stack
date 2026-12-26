@@ -468,8 +468,8 @@ fn refuse_malformed_input(world: &mut bevy_ecs::world::World, entity: bevy_ecs::
     };
     let _ = session.send(McpePacket::from(
         crate::network::violation::packet_violation(
-            EnumsPacketViolationType::Packetmalformed,
-            EnumsPacketViolationSeverity::Terminatingconnection,
+            EnumsPacketViolationType::PacketMalformed,
+            EnumsPacketViolationSeverity::TerminatingConnection,
             144,
             Some("PlayerAuthInputPacket: unsupported player block action type"),
         ),

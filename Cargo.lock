@@ -418,15 +418,20 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "bedrock-recordings",
  "bytes",
  "clap",
  "client-diff",
+ "futures",
  "hex",
  "jolyne",
+ "p384",
  "serde",
  "serde_json",
  "sha2 0.10.9",
  "tokio",
+ "tokio-nethernet",
+ "tokio-raknet",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -439,6 +444,7 @@ name = "bds-sweep"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "bds-extractor",
  "clap",
  "client-diff",
  "hex",
@@ -455,7 +461,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bedrock-protocol-1-26-51"
+name = "bedrock-protocol-contract-1-26-70"
 version = "0.1.0"
 dependencies = [
  "bytes",
@@ -465,11 +471,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock-recordings"
+version = "0.1.0"
+
+[[package]]
 name = "bench-compare"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "bedrock-recordings",
  "bytes",
  "clap",
  "criterion",
@@ -5631,7 +5642,8 @@ name = "valentine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bedrock-protocol-1-26-51",
+ "bedrock-protocol-contract-1-26-70",
+ "bedrock-recordings",
  "bitflags 2.10.0",
  "bytes",
  "criterion",
@@ -5643,12 +5655,12 @@ dependencies = [
  "tokio-raknet",
  "tracing-subscriber",
  "uuid",
- "valentine_bedrock_1_26_51",
+ "valentine_bedrock_1_26_70",
  "valentine_bedrock_core",
 ]
 
 [[package]]
-name = "valentine_bedrock_1_26_51"
+name = "valentine_bedrock_1_26_70"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.10.0",

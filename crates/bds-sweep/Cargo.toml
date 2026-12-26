@@ -18,6 +18,7 @@ path = "src/movement_diff.rs"
 
 [dependencies]
 jolyne = { workspace = true, features = ["client", "raknet"] }
+bds-extractor = { path = "../bds-extractor" }
 client-diff = { path = "../client-diff" }
 unastar-data = { path = "../unastar-data" }
 unastar-rules = { path = "../unastar-rules" }

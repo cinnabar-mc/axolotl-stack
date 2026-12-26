@@ -28,7 +28,7 @@ const FLOOD_REFUSAL: Refusal = (
 );
 /// Sent to a client whose packet could never be admitted ([`Inbound::TooLarge`]).
 const TOO_LARGE_REFUSAL: Refusal = (
-    EnumsConnectionDisconnectFailReason::Badpacket,
+    EnumsConnectionDisconnectFailReason::BadPacket,
     "Packet too large.",
 );
 
@@ -36,7 +36,7 @@ fn terminates_connection(packet: &McpePacket) -> bool {
     match &packet.data {
         McpePacketData::DisconnectPacket(_) => true,
         McpePacketData::PacketViolationWarningPacket(warning) => {
-            warning.violation_severity == EnumsPacketViolationSeverity::Terminatingconnection
+            warning.violation_severity == EnumsPacketViolationSeverity::TerminatingConnection
         }
         _ => false,
     }

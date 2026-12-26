@@ -16,7 +16,7 @@ use bytes::Bytes;
 use p384::SecretKey;
 
 use super::batch::BatchCompression;
-use super::conn::Connection;
+use super::conn::{Connection, Security};
 use super::handshake;
 use super::packs::{ClientPackExchange, ClientPackPolicy, DownloadedPack, PackProgress};
 use super::phase::{Deferred, Failure, Owner, Phase, Step, deadline_after, unexpected};
@@ -131,7 +131,7 @@ impl Phase for ClientSettings {
             Err(error) => return Err(Failure::new(error, self)),
         };
         let (algorithm, level) = match settings.compression_algorithm {
-            NetworkSettingsPacketCompressionAlgorithm::Zlib => (BatchCompression::Deflate, 7),
+            NetworkSettingsPacketCompressionAlgorithm::ZLib => (BatchCompression::Deflate, 7),
             NetworkSettingsPacketCompressionAlgorithm::Snappy => (BatchCompression::Snappy, 1),
             NetworkSettingsPacketCompressionAlgorithm::None => (BatchCompression::None, 0),
             NetworkSettingsPacketCompressionAlgorithm::Unknown(value) => {
@@ -192,6 +192,7 @@ impl ClientLogin {
                 conn: self.conn,
                 shared: self.shared,
                 identity_key,
+                answered: false,
             }),
             Err(error) => Err(Failure::new(error, self)),
         }
@@ -206,15 +207,20 @@ pub struct ClientHandshake {
     shared: Shared,
     identity_key: SecretKey,
     deferred: Deferred,
+    /// `ServerToClientHandshake` came and was answered.
+    answered: bool,
 }
 owner!(ClientHandshake);
 
 impl ClientHandshake {
     fn on_server_handshake(&mut self, token: &str, now: Instant) -> Result<(), JolyneError> {
         let (server_key, salt) = handshake::verify_server_token(token)?;
-        let (key, iv) = handshake::derive_key(&self.identity_key, &server_key, &salt);
-        // The server already encrypts; our acknowledgement must be encrypted too.
-        self.conn.enable_encryption(key, iv)?;
+        if self.conn.security() == Security::Game {
+            let (key, iv) = handshake::derive_key(&self.identity_key, &server_key, &salt);
+            // The server already encrypts; our acknowledgement must be encrypted too.
+            self.conn.enable_encryption(key, iv)?;
+        }
+        self.answered = true;
         self.conn
             .queue_packet(&McpePacket::from(ClientToServerHandshakePacket {}), now)?;
         self.conn.flush()
@@ -250,7 +256,7 @@ impl Phase for ClientHandshake {
                 data: McpePacketData::ServerToClientHandshakePacket(handshake),
                 ..
             }) => {
-                if self.conn.is_encrypted() {
+                if self.answered {
                     Err(ProtocolError::InvalidHandshake("duplicate handshake".into()).into())
                 } else {
                     self.on_server_handshake(&handshake.handshake_web_token, now)
@@ -261,15 +267,17 @@ impl Phase for ClientHandshake {
                 data: McpePacketData::PlayStatusPacket(status),
                 ..
             }) => match status.status {
-                PlayStatusPacketStatus::Loginsuccess
-                    if self.shared.require_encryption && !self.conn.is_encrypted() =>
+                PlayStatusPacketStatus::LoginSuccess
+                    if self.shared.require_encryption
+                        && self.conn.security() == Security::Game
+                        && !self.conn.is_encrypted() =>
                 {
                     Err(ProtocolError::InvalidHandshake(
                         "LoginSuccess without encryption; the client requires it".into(),
                     )
                     .into())
                 }
-                PlayStatusPacketStatus::Loginsuccess => Ok(true),
+                PlayStatusPacketStatus::LoginSuccess => Ok(true),
                 other => Err(JolyneError::LoginRefused(other)),
             },
             Ok(_) => Err(unexpected(Self::PHASE, &packet)),
@@ -481,7 +489,7 @@ impl ClientSpawn {
                     self.requested_radius = true;
                     self.conn.queue_packet(
                         &Self::loading_screen(
-                            EnumsServerboundLoadingScreenPacketType::Startloadingscreen,
+                            EnumsServerboundLoadingScreenPacketType::StartLoadingScreen,
                         ),
                         now,
                     )?;
@@ -505,8 +513,8 @@ impl ClientSpawn {
             McpePacketData::VoxelShapesPacket(shapes) => self.voxel_shapes = Some(shapes),
             McpePacketData::ItemRegistryPacket(registry) => self.item_registry = Some(registry),
             McpePacketData::PlayStatusPacket(status) => match status.status {
-                PlayStatusPacketStatus::Playerspawn => self.spawned = true,
-                PlayStatusPacketStatus::Loginsuccess => {}
+                PlayStatusPacketStatus::PlayerSpawn => self.spawned = true,
+                PlayStatusPacketStatus::LoginSuccess => {}
                 other => return Err(JolyneError::LoginRefused(other)),
             },
             McpePacketData::ChunkRadiusUpdatedPacket(update) => {
@@ -556,7 +564,7 @@ impl Phase for ClientSpawn {
         let runtime_id = start_game.runtime_id.actor_runtime_id;
         let sent = (|| {
             self.conn.queue_packet(
-                &Self::loading_screen(EnumsServerboundLoadingScreenPacketType::Endloadingscreen),
+                &Self::loading_screen(EnumsServerboundLoadingScreenPacketType::EndLoadingScreen),
                 now,
             )?;
             self.conn.queue_packet(

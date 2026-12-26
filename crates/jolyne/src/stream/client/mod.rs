@@ -164,7 +164,7 @@ impl<T: Transport> BedrockStream<Handshake, Client, T> {
         mut transport: T,
         config: ClientConfig,
     ) -> Result<Self, JolyneError> {
-        let conn = Connection::new(T::FRAMING, config.connection.clone());
+        let conn = Connection::new(T::FRAMING, T::SECURITY, config.connection.clone());
         let mut owner = core::ClientSettings::new(conn, &config, driver::now())?;
         let deadline = owner.deadline();
         driver::flush_out_by(

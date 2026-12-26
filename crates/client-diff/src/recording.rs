@@ -1,10 +1,10 @@
 //! Client-side wire recording shared by the `jolyne` capture client and
 //! `bds-extractor`.
 //!
-//! [`RecordingTransport`] wraps a RakNet transport and hands every frame, in
-//! both directions, to a [`Recorder`]. The recorder follows the session the
-//! way the peer does (compression after `NetworkSettings`, AES-256-CTR after
-//! `ServerToClientHandshake`, derived from the client identity key), splits
+//! [`RecordingTransport`] wraps any jolyne transport and hands every frame, in
+//! both directions and with the transport's framing, to a [`Recorder`]. The recorder follows the session the
+//! way the peer does (compression after `NetworkSettings`, over RakNet AES-256-CTR
+//! after `ServerToClientHandshake`, derived from the client identity key), splits
 //! batches and writes one [`crate::Record`] JSONL line per packet: the
 //! decrypted, decompressed, unbatched packet including its varuint header,
 //! without the batch-entry length.
@@ -29,7 +29,7 @@ use bytes::Bytes;
 use ctr::cipher::{KeyIvInit, StreamCipher};
 use jolyne::{
     proto::raw::decode_packet_raw,
-    stream::transport::{Datagram, Framing, RakNetTransport, Transmit, Transport},
+    stream::transport::{Datagram, Framing, RakNetTransport, Security, Transmit, Transport},
     valentine::{McpePacketArgs, McpePacketData},
 };
 use p384::{PublicKey, SecretKey, pkcs8::DecodePublicKey};
@@ -59,13 +59,8 @@ fn numeric_varint(data: &[u8]) -> Result<(u32, usize)> {
 
 // Split numeric packet frames before typed dispatch so future/unknown packets
 // are retained verbatim, even when Jolyne itself cannot interpret them.
-fn capture_entries(frame: &Bytes, compression: bool) -> Result<Vec<Bytes>> {
+fn capture_entries(payload: Bytes, compression: bool) -> Result<Vec<Bytes>> {
     const MAX: usize = 4 * 1024 * 1024;
-    let payload = if frame.first() == Some(&0xfe) {
-        frame.slice(1..)
-    } else {
-        frame.clone()
-    };
     let payload = if compression {
         let (&algorithm, compressed) = payload.split_first().context("empty compressed capture")?;
         let decompressed = match algorithm {
@@ -164,19 +159,34 @@ impl Recorder {
         self.seq
     }
 
-    /// Records one transport frame; `direction` 0 is client to server.
-    fn frame(&mut self, direction: usize, frame: &Bytes) -> Result<()> {
+    /// Records one transport frame of a transport with `framing`; `direction`
+    /// 0 is client to server.
+    fn frame(
+        &mut self,
+        framing: Framing,
+        security: Security,
+        direction: usize,
+        frame: &Bytes,
+    ) -> Result<()> {
         if frame.is_empty() {
             return Ok(());
         }
+        let batch = match framing {
+            Framing::RakNet => {
+                ensure!(frame[0] == 0xfe, "RakNet frame without the batch marker");
+                frame.slice(1..)
+            }
+            // The first byte belongs to the batch, also when it is 0xfe.
+            Framing::Unprefixed => frame.clone(),
+        };
         let data = if let Some(ciphers) = &mut self.ciphers {
-            ensure!(frame.len() >= 9, "truncated encrypted frame");
-            let mut plain = frame.to_vec();
-            ciphers[direction].apply_keystream(&mut plain[1..]);
+            ensure!(batch.len() >= 8, "truncated encrypted frame");
+            let mut plain = batch.to_vec();
+            ciphers[direction].apply_keystream(&mut plain);
             let end = plain.len() - 8;
             let mut digest = Sha256::new();
             digest.update(self.counters[direction].to_le_bytes());
-            digest.update(&plain[1..end]);
+            digest.update(&plain[..end]);
             digest.update(self.key.context("capture cipher has no key")?);
             ensure!(
                 digest.finalize()[..8] == plain[end..],
@@ -186,9 +196,9 @@ impl Recorder {
             plain.truncate(end);
             Bytes::from(plain)
         } else {
-            frame.clone()
+            batch
         };
-        let packets = capture_entries(&data, self.compression)?;
+        let packets = capture_entries(data, self.compression)?;
         for packet in packets {
             let payload = packet_bytes(&packet)?;
             let id = numeric_varint(payload)?.0 & 1023;
@@ -212,7 +222,9 @@ impl Recorder {
             if direction == 1 {
                 match id {
                     143 => self.compression = true,
-                    3 => {
+                    // Where the transport encrypts, the handshake is exchanged and
+                    // the batches stay plain.
+                    3 if security == Security::Game => {
                         if let (_, McpePacketData::ServerToClientHandshakePacket(handshake)) =
                             McpePacketData::decode_inner_bytes(&mut packet.clone(), McpePacketArgs)?
                         {
@@ -255,14 +267,14 @@ impl Recorder {
     }
 }
 
-/// A RakNet transport that records every frame it sends and receives.
-pub struct RecordingTransport {
-    inner: RakNetTransport,
+/// A transport that records every frame it sends and receives.
+pub struct RecordingTransport<T = RakNetTransport> {
+    inner: T,
     recorder: Arc<Mutex<Recorder>>,
 }
 
-impl RecordingTransport {
-    pub fn new(inner: RakNetTransport, recorder: Arc<Mutex<Recorder>>) -> Self {
+impl<T: Transport> RecordingTransport<T> {
+    pub fn new(inner: T, recorder: Arc<Mutex<Recorder>>) -> Self {
         Self { inner, recorder }
     }
 
@@ -270,14 +282,15 @@ impl RecordingTransport {
         self.recorder
             .lock()
             .map_err(|_| io::Error::other("capture lock poisoned"))?
-            .frame(direction, bytes)
+            .frame(T::FRAMING, T::SECURITY, direction, bytes)
             .map_err(|error| io::Error::other(format!("packet capture: {error:#}")))
     }
 }
 
-impl Transport for RecordingTransport {
+impl<T: Transport> Transport for RecordingTransport<T> {
     type Error = io::Error;
-    const FRAMING: Framing = Framing::RakNet;
+    const FRAMING: Framing = T::FRAMING;
+    const SECURITY: Security = T::SECURITY;
 
     fn poll_send_ready(mut self: Pin<&mut Self>, cx: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
         Pin::new(&mut self.inner)
@@ -382,14 +395,26 @@ mod tests {
         // RequestNetworkSettings with a two-byte varuint packet header, and
         // PlayStatus, each in an uncompressed pre-negotiation RakNet batch.
         capture
-            .frame(0, &Bytes::from_static(&[0xfe, 6, 0xc1, 1, 0, 0, 8, 0x91]))
+            .frame(
+                Framing::RakNet,
+                Security::Game,
+                0,
+                &Bytes::from_static(&[0xfe, 6, 0xc1, 1, 0, 0, 8, 0x91]),
+            )
             .unwrap();
         capture
-            .frame(1, &Bytes::from_static(&[0xfe, 5, 2, 0, 0, 0, 0]))
+            .frame(
+                Framing::RakNet,
+                Security::Game,
+                1,
+                &Bytes::from_static(&[0xfe, 5, 2, 0, 0, 0, 0]),
+            )
             .unwrap();
         // An unknown numeric ID must be retained without losing neighboring packets.
         capture
             .frame(
+                Framing::RakNet,
+                Security::Game,
                 1,
                 &Bytes::from_static(&[0xfe, 3, 0xff, 0x07, 0xaa, 5, 2, 0, 0, 0, 0]),
             )
@@ -412,5 +437,134 @@ mod tests {
         assert_eq!(records[2]["id"], 1023);
         assert_eq!(records[2]["hex"], "ff07aa");
         assert_eq!(records[3]["hex"], "0200000000");
+    }
+
+    /// A transport with one frame to receive; what is sent is dropped.
+    struct OneFrame<const RAKNET: bool>(Option<Bytes>);
+
+    impl<const RAKNET: bool> Transport for OneFrame<RAKNET> {
+        type Error = io::Error;
+        const FRAMING: Framing = if RAKNET {
+            Framing::RakNet
+        } else {
+            Framing::Unprefixed
+        };
+        const SECURITY: Security = if RAKNET {
+            Security::Game
+        } else {
+            Security::Transport
+        };
+
+        fn poll_send_ready(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn start_send(self: Pin<&mut Self>, _: Transmit) -> io::Result<()> {
+            Ok(())
+        }
+        fn poll_flush(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_close(self: Pin<&mut Self>, _: &mut TaskContext<'_>) -> Poll<io::Result<()>> {
+            Poll::Ready(Ok(()))
+        }
+        fn poll_recv(
+            mut self: Pin<&mut Self>,
+            _: &mut TaskContext<'_>,
+        ) -> Poll<Option<io::Result<Datagram>>> {
+            Poll::Ready(self.0.take().map(|frame| Ok(Datagram::Contiguous(frame))))
+        }
+        fn peer_addr(&self) -> SocketAddr {
+            ([127, 0, 0, 1], 0).into()
+        }
+    }
+
+    /// The `hex` of the records made of `frame`, received over a transport
+    /// with the framing of `RAKNET`, `encrypted` or plain.
+    fn received<const RAKNET: bool>(frame: Vec<u8>, encrypted: bool) -> Result<Vec<String>> {
+        let path = std::env::temp_dir().join(format!("client-diff-{}.jsonl", uuid::Uuid::new_v4()));
+        let mut recorder = Recorder::create(&path, SecretKey::from_slice(&[1; 48])?)?;
+        if encrypted {
+            recorder.key = Some(KEY);
+            recorder.ciphers = Some([cipher(), cipher()]);
+        }
+        let mut transport = RecordingTransport::new(
+            OneFrame::<RAKNET>(Some(Bytes::from(frame.clone()))),
+            Arc::new(Mutex::new(recorder)),
+        );
+        let mut cx = TaskContext::from_waker(std::task::Waker::noop());
+        let outcome = Pin::new(&mut transport).poll_recv(&mut cx);
+        drop(transport);
+        let text = std::fs::read_to_string(&path)?;
+        std::fs::remove_file(path)?;
+        let Poll::Ready(Some(datagram)) = outcome else {
+            bail!("nothing received");
+        };
+        assert_eq!(datagram?.into_bytes(), frame, "the frame is passed on");
+        text.lines()
+            .map(|line| {
+                let record: serde_json::Value = serde_json::from_str(line)?;
+                Ok(record["hex"].as_str().context("hex")?.to_owned())
+            })
+            .collect()
+    }
+
+    const KEY: [u8; 32] = [7; 32];
+
+    fn cipher() -> Cipher {
+        Cipher::new_from_slices(&KEY, &[3; 16]).unwrap()
+    }
+
+    /// `batch` as the first encrypted batch of a session.
+    fn encrypt(batch: &[u8]) -> Vec<u8> {
+        let mut digest = Sha256::new();
+        digest.update(0u64.to_le_bytes());
+        digest.update(batch);
+        digest.update(KEY);
+        let mut sealed = batch.to_vec();
+        sealed.extend_from_slice(&digest.finalize()[..8]);
+        cipher().apply_keystream(&mut sealed);
+        sealed
+    }
+
+    /// A packet of 254 bytes: its length prefix is `fe 01`.
+    fn long_packet() -> Vec<u8> {
+        let mut packet = vec![0xff, 0x07];
+        packet.resize(254, 0xaa);
+        packet
+    }
+
+    #[test]
+    fn a_raknet_frame_starts_with_the_batch_marker() {
+        let packet = long_packet();
+        let batch = [&[0xfe, 1][..], &packet].concat();
+        let expected = vec![hex::encode(&packet)];
+        let frame = [&[0xfe][..], &batch].concat();
+        assert_eq!(received::<true>(frame, false).unwrap(), expected);
+        let frame = [&[0xfe][..], &encrypt(&batch)].concat();
+        assert_eq!(received::<true>(frame, true).unwrap(), expected);
+        // Without the marker it is no batch, whatever it holds.
+        assert!(received::<true>(vec![5, 2, 0, 0, 0, 0], false).is_err());
+    }
+
+    #[test]
+    fn a_nethernet_length_prefix_of_0xfe_is_not_a_batch_marker() {
+        let packet = long_packet();
+        let batch = [&[0xfe, 1][..], &packet].concat();
+        let expected = vec![hex::encode(&packet)];
+        assert_eq!(received::<false>(batch.clone(), false).unwrap(), expected);
+        // PlayStatus: five bytes, no marker before the length.
+        let status = vec![5, 2, 0, 0, 0, 0];
+        assert_eq!(received::<false>(status, false).unwrap(), ["0200000000"]);
+    }
+
+    #[test]
+    fn a_nethernet_session_stays_plain_after_the_handshake() {
+        // ServerToClientHandshake (its token is not even read) and, in the
+        // same batch, PlayStatus.
+        let batch = vec![2, 3, 0, 5, 2, 0, 0, 0, 0];
+        let expected = ["0300", "0200000000"];
+        assert_eq!(received::<false>(batch.clone(), false).unwrap(), expected);
+        let raknet = [&[0xfe][..], &batch].concat();
+        assert!(received::<true>(raknet, false).is_err());
     }
 }

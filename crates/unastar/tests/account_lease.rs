@@ -149,7 +149,7 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         match join(address, account).await {
             Err(JolyneError::Disconnected(refusal)) => assert_eq!(
                 refusal.reason,
-                EnumsConnectionDisconnectFailReason::Loggedinotherlocation
+                EnumsConnectionDisconnectFailReason::LoggedInOtherLocation
             ),
             Err(error) => panic!("refused without a word: {error}"),
             Ok(_) => panic!("the account is in the world twice"),

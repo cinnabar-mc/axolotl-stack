@@ -34,9 +34,10 @@ at the port that answered it; whether BDS does is a question in
 player needs a UDP port of their own through the firewall, and no real client has joined this server over it yet.
 
 Two ports of NetherNet take questions from anybody. At the HTTP port TCP proves the address; at the one for the local
-network nothing does, so it hears neighbours alone. An offer names addresses to check, up to 128: checking them all
-would let one datagram send 38,400 packets to somebody else, so a client is checked only at the address it offered
-from, at four ports at most. One that is reachable elsewhere is found by its own checks.
+network nothing does, so it hears neighbours alone. What a session sends before it is connected is bounded by us, not
+by what the other side writes: it goes to the address the offer came from, at four ports at most, and to at most four
+more addresses that proved the session's password, 60 checks to each from each of our addresses, and one for each
+check that comes from there. A client that is reachable elsewhere is found by its own checks.
 
 When the first listener ends, the server saves and stops: running on without a door helps nobody.
 

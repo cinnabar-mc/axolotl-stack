@@ -178,8 +178,6 @@ pub enum McpePacketName {
     ItemRegistryPacket = 162u32,
     ClientboundDebugRendererPacket = 164u32,
     SyncActorPropertyPacket = 165u32,
-    AddVolumeEntityPacket = 166u32,
-    RemoveVolumeEntityPacket = 167u32,
     SimulationTypePacket = 168u32,
     NpcDialoguePacket = 169u32,
     EduUriResourcePacket = 170u32,
@@ -260,6 +258,21 @@ pub enum McpePacketName {
     PartyDestinationCookieResponsePacket = 350u32,
     SetPlayerFurnaceOptionsPacket = 351u32,
     RecordStartedPacket = 352u32,
+    ClientboundMatchmakingStatePacket = 353u32,
+    ServerboundStonecutterSetRecipePacket = 354u32,
+    ClientboundStonecutterSetRecipePacket = 355u32,
+    ServerboundMatchmakingCancelPacket = 356u32,
+    SetPassengerOfBlockPacket = 357u32,
+    ServerboundCursorItemDragPacket = 358u32,
+    ClientboundPlayAudioContentPacket = 359u32,
+    ServerboundRegisterAudioContentPacket = 360u32,
+    ChatPacket = 361u32,
+    ServerboundRequestOnlineMusicPlaybackPacket = 362u32,
+    ClientboundOnlineMusicPlaybackResponsePacket = 363u32,
+    PlayerToggleArmorVisibilityRequestPacket = 364u32,
+    ClientboundMusicPlaybackFailurePacket = 365u32,
+    VirtualContainerOpenPacket = 366u32,
+    VirtualContainerClosePacket = 367u32,
 }
 impl McpePacketName {
     /// Creates an `McpePacketName` from its raw numeric identifier.
@@ -417,8 +430,6 @@ impl McpePacketName {
             162u32 => Ok(McpePacketName::ItemRegistryPacket),
             164u32 => Ok(McpePacketName::ClientboundDebugRendererPacket),
             165u32 => Ok(McpePacketName::SyncActorPropertyPacket),
-            166u32 => Ok(McpePacketName::AddVolumeEntityPacket),
-            167u32 => Ok(McpePacketName::RemoveVolumeEntityPacket),
             168u32 => Ok(McpePacketName::SimulationTypePacket),
             169u32 => Ok(McpePacketName::NpcDialoguePacket),
             170u32 => Ok(McpePacketName::EduUriResourcePacket),
@@ -499,6 +510,21 @@ impl McpePacketName {
             350u32 => Ok(McpePacketName::PartyDestinationCookieResponsePacket),
             351u32 => Ok(McpePacketName::SetPlayerFurnaceOptionsPacket),
             352u32 => Ok(McpePacketName::RecordStartedPacket),
+            353u32 => Ok(McpePacketName::ClientboundMatchmakingStatePacket),
+            354u32 => Ok(McpePacketName::ServerboundStonecutterSetRecipePacket),
+            355u32 => Ok(McpePacketName::ClientboundStonecutterSetRecipePacket),
+            356u32 => Ok(McpePacketName::ServerboundMatchmakingCancelPacket),
+            357u32 => Ok(McpePacketName::SetPassengerOfBlockPacket),
+            358u32 => Ok(McpePacketName::ServerboundCursorItemDragPacket),
+            359u32 => Ok(McpePacketName::ClientboundPlayAudioContentPacket),
+            360u32 => Ok(McpePacketName::ServerboundRegisterAudioContentPacket),
+            361u32 => Ok(McpePacketName::ChatPacket),
+            362u32 => Ok(McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket),
+            363u32 => Ok(McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket),
+            364u32 => Ok(McpePacketName::PlayerToggleArmorVisibilityRequestPacket),
+            365u32 => Ok(McpePacketName::ClientboundMusicPlaybackFailurePacket),
+            366u32 => Ok(McpePacketName::VirtualContainerOpenPacket),
+            367u32 => Ok(McpePacketName::VirtualContainerClosePacket),
             _ => Err(crate::bedrock::error::DecodeError::InvalidPacketId { id }),
         }
     }
@@ -2007,26 +2033,6 @@ impl From<SyncActorPropertyPacket> for McpePacket {
         McpePacket::from(McpePacketData::from(packet))
     }
 }
-impl From<AddVolumeEntityPacket> for McpePacketData {
-    fn from(packet: AddVolumeEntityPacket) -> Self {
-        McpePacketData::AddVolumeEntityPacket(packet)
-    }
-}
-impl From<AddVolumeEntityPacket> for McpePacket {
-    fn from(packet: AddVolumeEntityPacket) -> Self {
-        McpePacket::from(McpePacketData::from(packet))
-    }
-}
-impl From<RemoveVolumeEntityPacket> for McpePacketData {
-    fn from(packet: RemoveVolumeEntityPacket) -> Self {
-        McpePacketData::RemoveVolumeEntityPacket(packet)
-    }
-}
-impl From<RemoveVolumeEntityPacket> for McpePacket {
-    fn from(packet: RemoveVolumeEntityPacket) -> Self {
-        McpePacket::from(McpePacketData::from(packet))
-    }
-}
 impl From<SimulationTypePacket> for McpePacketData {
     fn from(packet: SimulationTypePacket) -> Self {
         McpePacketData::SimulationTypePacket(packet)
@@ -2827,6 +2833,156 @@ impl From<RecordStartedPacket> for McpePacket {
         McpePacket::from(McpePacketData::from(packet))
     }
 }
+impl From<ClientboundMatchmakingStatePacket> for McpePacketData {
+    fn from(packet: ClientboundMatchmakingStatePacket) -> Self {
+        McpePacketData::ClientboundMatchmakingStatePacket(packet)
+    }
+}
+impl From<ClientboundMatchmakingStatePacket> for McpePacket {
+    fn from(packet: ClientboundMatchmakingStatePacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ServerboundStonecutterSetRecipePacket> for McpePacketData {
+    fn from(packet: ServerboundStonecutterSetRecipePacket) -> Self {
+        McpePacketData::ServerboundStonecutterSetRecipePacket(packet)
+    }
+}
+impl From<ServerboundStonecutterSetRecipePacket> for McpePacket {
+    fn from(packet: ServerboundStonecutterSetRecipePacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ClientboundStonecutterSetRecipePacket> for McpePacketData {
+    fn from(packet: ClientboundStonecutterSetRecipePacket) -> Self {
+        McpePacketData::ClientboundStonecutterSetRecipePacket(packet)
+    }
+}
+impl From<ClientboundStonecutterSetRecipePacket> for McpePacket {
+    fn from(packet: ClientboundStonecutterSetRecipePacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ServerboundMatchmakingCancelPacket> for McpePacketData {
+    fn from(packet: ServerboundMatchmakingCancelPacket) -> Self {
+        McpePacketData::ServerboundMatchmakingCancelPacket(packet)
+    }
+}
+impl From<ServerboundMatchmakingCancelPacket> for McpePacket {
+    fn from(packet: ServerboundMatchmakingCancelPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<SetPassengerOfBlockPacket> for McpePacketData {
+    fn from(packet: SetPassengerOfBlockPacket) -> Self {
+        McpePacketData::SetPassengerOfBlockPacket(packet)
+    }
+}
+impl From<SetPassengerOfBlockPacket> for McpePacket {
+    fn from(packet: SetPassengerOfBlockPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ServerboundCursorItemDragPacket> for McpePacketData {
+    fn from(packet: ServerboundCursorItemDragPacket) -> Self {
+        McpePacketData::ServerboundCursorItemDragPacket(packet)
+    }
+}
+impl From<ServerboundCursorItemDragPacket> for McpePacket {
+    fn from(packet: ServerboundCursorItemDragPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ClientboundPlayAudioContentPacket> for McpePacketData {
+    fn from(packet: ClientboundPlayAudioContentPacket) -> Self {
+        McpePacketData::ClientboundPlayAudioContentPacket(Box::new(packet))
+    }
+}
+impl From<ClientboundPlayAudioContentPacket> for McpePacket {
+    fn from(packet: ClientboundPlayAudioContentPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ServerboundRegisterAudioContentPacket> for McpePacketData {
+    fn from(packet: ServerboundRegisterAudioContentPacket) -> Self {
+        McpePacketData::ServerboundRegisterAudioContentPacket(packet)
+    }
+}
+impl From<ServerboundRegisterAudioContentPacket> for McpePacket {
+    fn from(packet: ServerboundRegisterAudioContentPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ChatPacket> for McpePacketData {
+    fn from(packet: ChatPacket) -> Self {
+        McpePacketData::ChatPacket(Box::new(packet))
+    }
+}
+impl From<ChatPacket> for McpePacket {
+    fn from(packet: ChatPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ServerboundRequestOnlineMusicPlaybackPacket> for McpePacketData {
+    fn from(packet: ServerboundRequestOnlineMusicPlaybackPacket) -> Self {
+        McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(packet)
+    }
+}
+impl From<ServerboundRequestOnlineMusicPlaybackPacket> for McpePacket {
+    fn from(packet: ServerboundRequestOnlineMusicPlaybackPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ClientboundOnlineMusicPlaybackResponsePacket> for McpePacketData {
+    fn from(packet: ClientboundOnlineMusicPlaybackResponsePacket) -> Self {
+        McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(packet)
+    }
+}
+impl From<ClientboundOnlineMusicPlaybackResponsePacket> for McpePacket {
+    fn from(packet: ClientboundOnlineMusicPlaybackResponsePacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<PlayerToggleArmorVisibilityRequestPacket> for McpePacketData {
+    fn from(packet: PlayerToggleArmorVisibilityRequestPacket) -> Self {
+        McpePacketData::PlayerToggleArmorVisibilityRequestPacket(packet)
+    }
+}
+impl From<PlayerToggleArmorVisibilityRequestPacket> for McpePacket {
+    fn from(packet: PlayerToggleArmorVisibilityRequestPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<ClientboundMusicPlaybackFailurePacket> for McpePacketData {
+    fn from(packet: ClientboundMusicPlaybackFailurePacket) -> Self {
+        McpePacketData::ClientboundMusicPlaybackFailurePacket(packet)
+    }
+}
+impl From<ClientboundMusicPlaybackFailurePacket> for McpePacket {
+    fn from(packet: ClientboundMusicPlaybackFailurePacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<VirtualContainerOpenPacket> for McpePacketData {
+    fn from(packet: VirtualContainerOpenPacket) -> Self {
+        McpePacketData::VirtualContainerOpenPacket(packet)
+    }
+}
+impl From<VirtualContainerOpenPacket> for McpePacket {
+    fn from(packet: VirtualContainerOpenPacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
+impl From<VirtualContainerClosePacket> for McpePacketData {
+    fn from(packet: VirtualContainerClosePacket) -> Self {
+        McpePacketData::VirtualContainerClosePacket(packet)
+    }
+}
+impl From<VirtualContainerClosePacket> for McpePacket {
+    fn from(packet: VirtualContainerClosePacket) -> Self {
+        McpePacket::from(McpePacketData::from(packet))
+    }
+}
 /// Represents the header information extracted from a Minecraft Bedrock Edition game packet.
 ///
 /// This includes the packet's unique ID and the source/destination subclient IDs.
@@ -2992,8 +3148,6 @@ pub enum McpePacketData {
     ItemRegistryPacket(ItemRegistryPacket),
     ClientboundDebugRendererPacket(ClientboundDebugRendererPacket),
     SyncActorPropertyPacket(SyncActorPropertyPacket),
-    AddVolumeEntityPacket(AddVolumeEntityPacket),
-    RemoveVolumeEntityPacket(RemoveVolumeEntityPacket),
     SimulationTypePacket(SimulationTypePacket),
     NpcDialoguePacket(NpcDialoguePacket),
     EduUriResourcePacket(EduUriResourcePacket),
@@ -3074,6 +3228,21 @@ pub enum McpePacketData {
     PartyDestinationCookieResponsePacket(PartyDestinationCookieResponsePacket),
     SetPlayerFurnaceOptionsPacket(SetPlayerFurnaceOptionsPacket),
     RecordStartedPacket(RecordStartedPacket),
+    ClientboundMatchmakingStatePacket(ClientboundMatchmakingStatePacket),
+    ServerboundStonecutterSetRecipePacket(ServerboundStonecutterSetRecipePacket),
+    ClientboundStonecutterSetRecipePacket(ClientboundStonecutterSetRecipePacket),
+    ServerboundMatchmakingCancelPacket(ServerboundMatchmakingCancelPacket),
+    SetPassengerOfBlockPacket(SetPassengerOfBlockPacket),
+    ServerboundCursorItemDragPacket(ServerboundCursorItemDragPacket),
+    ClientboundPlayAudioContentPacket(Box<ClientboundPlayAudioContentPacket>),
+    ServerboundRegisterAudioContentPacket(ServerboundRegisterAudioContentPacket),
+    ChatPacket(Box<ChatPacket>),
+    ServerboundRequestOnlineMusicPlaybackPacket(ServerboundRequestOnlineMusicPlaybackPacket),
+    ClientboundOnlineMusicPlaybackResponsePacket(ClientboundOnlineMusicPlaybackResponsePacket),
+    PlayerToggleArmorVisibilityRequestPacket(PlayerToggleArmorVisibilityRequestPacket),
+    ClientboundMusicPlaybackFailurePacket(ClientboundMusicPlaybackFailurePacket),
+    VirtualContainerOpenPacket(VirtualContainerOpenPacket),
+    VirtualContainerClosePacket(VirtualContainerClosePacket),
 }
 impl McpePacketData {
     /// Returns the `McpePacketName` (ID) for the current packet variant.
@@ -3302,8 +3471,6 @@ impl McpePacketData {
                 McpePacketName::ClientboundDebugRendererPacket
             }
             McpePacketData::SyncActorPropertyPacket(_) => McpePacketName::SyncActorPropertyPacket,
-            McpePacketData::AddVolumeEntityPacket(_) => McpePacketName::AddVolumeEntityPacket,
-            McpePacketData::RemoveVolumeEntityPacket(_) => McpePacketName::RemoveVolumeEntityPacket,
             McpePacketData::SimulationTypePacket(_) => McpePacketName::SimulationTypePacket,
             McpePacketData::NpcDialoguePacket(_) => McpePacketName::NpcDialoguePacket,
             McpePacketData::EduUriResourcePacket(_) => McpePacketName::EduUriResourcePacket,
@@ -3458,6 +3625,49 @@ impl McpePacketData {
                 McpePacketName::SetPlayerFurnaceOptionsPacket
             }
             McpePacketData::RecordStartedPacket(_) => McpePacketName::RecordStartedPacket,
+            McpePacketData::ClientboundMatchmakingStatePacket(_) => {
+                McpePacketName::ClientboundMatchmakingStatePacket
+            }
+            McpePacketData::ServerboundStonecutterSetRecipePacket(_) => {
+                McpePacketName::ServerboundStonecutterSetRecipePacket
+            }
+            McpePacketData::ClientboundStonecutterSetRecipePacket(_) => {
+                McpePacketName::ClientboundStonecutterSetRecipePacket
+            }
+            McpePacketData::ServerboundMatchmakingCancelPacket(_) => {
+                McpePacketName::ServerboundMatchmakingCancelPacket
+            }
+            McpePacketData::SetPassengerOfBlockPacket(_) => {
+                McpePacketName::SetPassengerOfBlockPacket
+            }
+            McpePacketData::ServerboundCursorItemDragPacket(_) => {
+                McpePacketName::ServerboundCursorItemDragPacket
+            }
+            McpePacketData::ClientboundPlayAudioContentPacket(_) => {
+                McpePacketName::ClientboundPlayAudioContentPacket
+            }
+            McpePacketData::ServerboundRegisterAudioContentPacket(_) => {
+                McpePacketName::ServerboundRegisterAudioContentPacket
+            }
+            McpePacketData::ChatPacket(_) => McpePacketName::ChatPacket,
+            McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(_) => {
+                McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket
+            }
+            McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(_) => {
+                McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket
+            }
+            McpePacketData::PlayerToggleArmorVisibilityRequestPacket(_) => {
+                McpePacketName::PlayerToggleArmorVisibilityRequestPacket
+            }
+            McpePacketData::ClientboundMusicPlaybackFailurePacket(_) => {
+                McpePacketName::ClientboundMusicPlaybackFailurePacket
+            }
+            McpePacketData::VirtualContainerOpenPacket(_) => {
+                McpePacketName::VirtualContainerOpenPacket
+            }
+            McpePacketData::VirtualContainerClosePacket(_) => {
+                McpePacketName::VirtualContainerClosePacket
+            }
         }
     }
     /// Encodes the packet payload as a batch entry: `[Length] [Header] [Body]`.
@@ -3923,12 +4133,6 @@ impl McpePacketData {
             McpePacketData::SyncActorPropertyPacket(v) => {
                 v.encode(buf)?;
             }
-            McpePacketData::AddVolumeEntityPacket(v) => {
-                v.encode(buf)?;
-            }
-            McpePacketData::RemoveVolumeEntityPacket(v) => {
-                v.encode(buf)?;
-            }
             McpePacketData::SimulationTypePacket(v) => {
                 v.encode(buf)?;
             }
@@ -4167,6 +4371,51 @@ impl McpePacketData {
                 v.encode(buf)?;
             }
             McpePacketData::RecordStartedPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundMatchmakingStatePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundStonecutterSetRecipePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundStonecutterSetRecipePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundMatchmakingCancelPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::SetPassengerOfBlockPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundCursorItemDragPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundPlayAudioContentPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundRegisterAudioContentPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ChatPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::PlayerToggleArmorVisibilityRequestPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundMusicPlaybackFailurePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::VirtualContainerOpenPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::VirtualContainerClosePacket(v) => {
                 v.encode(buf)?;
             }
         }
@@ -4640,12 +4889,6 @@ impl McpePacketData {
             McpePacketData::SyncActorPropertyPacket(v) => {
                 v.encode(buf)?;
             }
-            McpePacketData::AddVolumeEntityPacket(v) => {
-                v.encode(buf)?;
-            }
-            McpePacketData::RemoveVolumeEntityPacket(v) => {
-                v.encode(buf)?;
-            }
             McpePacketData::SimulationTypePacket(v) => {
                 v.encode(buf)?;
             }
@@ -4884,6 +5127,51 @@ impl McpePacketData {
                 v.encode(buf)?;
             }
             McpePacketData::RecordStartedPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundMatchmakingStatePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundStonecutterSetRecipePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundStonecutterSetRecipePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundMatchmakingCancelPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::SetPassengerOfBlockPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundCursorItemDragPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundPlayAudioContentPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundRegisterAudioContentPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ChatPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::PlayerToggleArmorVisibilityRequestPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::ClientboundMusicPlaybackFailurePacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::VirtualContainerOpenPacket(v) => {
+                v.encode(buf)?;
+            }
+            McpePacketData::VirtualContainerClosePacket(v) => {
                 v.encode(buf)?;
             }
         }
@@ -6071,20 +6359,6 @@ impl McpePacketData {
                     Self::decode_payload::<SyncActorPropertyPacket, _>(payload_buf, ())?
                 }
             }
-            McpePacketName::AddVolumeEntityPacket => {
-                if std::mem::size_of::<AddVolumeEntityPacket>() <= 256 {
-                    Self::decode_small_payload::<AddVolumeEntityPacket, _>(payload_buf, ())?
-                } else {
-                    Self::decode_payload::<AddVolumeEntityPacket, _>(payload_buf, ())?
-                }
-            }
-            McpePacketName::RemoveVolumeEntityPacket => {
-                if std::mem::size_of::<RemoveVolumeEntityPacket>() <= 256 {
-                    Self::decode_small_payload::<RemoveVolumeEntityPacket, _>(payload_buf, ())?
-                } else {
-                    Self::decode_payload::<RemoveVolumeEntityPacket, _>(payload_buf, ())?
-                }
-            }
             McpePacketName::SimulationTypePacket => {
                 if std::mem::size_of::<SimulationTypePacket>() <= 256 {
                     Self::decode_small_payload::<SimulationTypePacket, _>(payload_buf, ())?
@@ -6720,6 +6994,165 @@ impl McpePacketData {
                     Self::decode_payload::<RecordStartedPacket, _>(payload_buf, ())?
                 }
             }
+            McpePacketName::ClientboundMatchmakingStatePacket => {
+                if std::mem::size_of::<ClientboundMatchmakingStatePacket>() <= 256 {
+                    Self::decode_small_payload::<ClientboundMatchmakingStatePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ClientboundMatchmakingStatePacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::ServerboundStonecutterSetRecipePacket => {
+                if std::mem::size_of::<ServerboundStonecutterSetRecipePacket>() <= 256 {
+                    Self::decode_small_payload::<ServerboundStonecutterSetRecipePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ServerboundStonecutterSetRecipePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::ClientboundStonecutterSetRecipePacket => {
+                if std::mem::size_of::<ClientboundStonecutterSetRecipePacket>() <= 256 {
+                    Self::decode_small_payload::<ClientboundStonecutterSetRecipePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ClientboundStonecutterSetRecipePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::ServerboundMatchmakingCancelPacket => {
+                if std::mem::size_of::<ServerboundMatchmakingCancelPacket>() <= 256 {
+                    Self::decode_small_payload::<ServerboundMatchmakingCancelPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ServerboundMatchmakingCancelPacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::SetPassengerOfBlockPacket => {
+                if std::mem::size_of::<SetPassengerOfBlockPacket>() <= 256 {
+                    Self::decode_small_payload::<SetPassengerOfBlockPacket, _>(payload_buf, ())?
+                } else {
+                    Self::decode_payload::<SetPassengerOfBlockPacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::ServerboundCursorItemDragPacket => {
+                if std::mem::size_of::<ServerboundCursorItemDragPacket>() <= 256 {
+                    Self::decode_small_payload::<ServerboundCursorItemDragPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ServerboundCursorItemDragPacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::ClientboundPlayAudioContentPacket => {
+                if std::mem::size_of::<ClientboundPlayAudioContentPacket>() <= 256 {
+                    Self::decode_small_payload::<ClientboundPlayAudioContentPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ClientboundPlayAudioContentPacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::ServerboundRegisterAudioContentPacket => {
+                if std::mem::size_of::<ServerboundRegisterAudioContentPacket>() <= 256 {
+                    Self::decode_small_payload::<ServerboundRegisterAudioContentPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ServerboundRegisterAudioContentPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::ChatPacket => {
+                if std::mem::size_of::<ChatPacket>() <= 256 {
+                    Self::decode_small_payload::<ChatPacket, _>(payload_buf, ())?
+                } else {
+                    Self::decode_payload::<ChatPacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket => {
+                if std::mem::size_of::<ServerboundRequestOnlineMusicPlaybackPacket>() <= 256 {
+                    Self::decode_small_payload::<ServerboundRequestOnlineMusicPlaybackPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ServerboundRequestOnlineMusicPlaybackPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket => {
+                if std::mem::size_of::<ClientboundOnlineMusicPlaybackResponsePacket>() <= 256 {
+                    Self::decode_small_payload::<ClientboundOnlineMusicPlaybackResponsePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ClientboundOnlineMusicPlaybackResponsePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::PlayerToggleArmorVisibilityRequestPacket => {
+                if std::mem::size_of::<PlayerToggleArmorVisibilityRequestPacket>() <= 256 {
+                    Self::decode_small_payload::<PlayerToggleArmorVisibilityRequestPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<PlayerToggleArmorVisibilityRequestPacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::ClientboundMusicPlaybackFailurePacket => {
+                if std::mem::size_of::<ClientboundMusicPlaybackFailurePacket>() <= 256 {
+                    Self::decode_small_payload::<ClientboundMusicPlaybackFailurePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                } else {
+                    Self::decode_payload::<ClientboundMusicPlaybackFailurePacket, _>(
+                        payload_buf,
+                        (),
+                    )?
+                }
+            }
+            McpePacketName::VirtualContainerOpenPacket => {
+                if std::mem::size_of::<VirtualContainerOpenPacket>() <= 256 {
+                    Self::decode_small_payload::<VirtualContainerOpenPacket, _>(payload_buf, ())?
+                } else {
+                    Self::decode_payload::<VirtualContainerOpenPacket, _>(payload_buf, ())?
+                }
+            }
+            McpePacketName::VirtualContainerClosePacket => {
+                if std::mem::size_of::<VirtualContainerClosePacket>() <= 256 {
+                    Self::decode_small_payload::<VirtualContainerClosePacket, _>(payload_buf, ())?
+                } else {
+                    Self::decode_payload::<VirtualContainerClosePacket, _>(payload_buf, ())?
+                }
+            }
         };
         Ok((
             GameHeader {
@@ -7248,12 +7681,6 @@ impl crate::bedrock::codec::BedrockSized for McpePacketData {
             McpePacketData::SyncActorPropertyPacket(v) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(v)
             }
-            McpePacketData::AddVolumeEntityPacket(v) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(v)
-            }
-            McpePacketData::RemoveVolumeEntityPacket(v) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(v)
-            }
             McpePacketData::SimulationTypePacket(v) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(v)
             }
@@ -7490,6 +7917,49 @@ impl crate::bedrock::codec::BedrockSized for McpePacketData {
                 crate::bedrock::codec::BedrockSized::encoded_size(v)
             }
             McpePacketData::RecordStartedPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ClientboundMatchmakingStatePacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ServerboundStonecutterSetRecipePacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ClientboundStonecutterSetRecipePacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ServerboundMatchmakingCancelPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::SetPassengerOfBlockPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ServerboundCursorItemDragPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ClientboundPlayAudioContentPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ServerboundRegisterAudioContentPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ChatPacket(v) => crate::bedrock::codec::BedrockSized::encoded_size(v),
+            McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::PlayerToggleArmorVisibilityRequestPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::ClientboundMusicPlaybackFailurePacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::VirtualContainerOpenPacket(v) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(v)
+            }
+            McpePacketData::VirtualContainerClosePacket(v) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(v)
             }
         }

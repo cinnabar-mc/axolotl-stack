@@ -51,7 +51,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bds_runtime  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
-DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / '1.26.51'
+DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION
 MAX_BYTES = 128 * 1024
 # World payload and per-tick world/actor traffic: depends on the terrain and
 # nearby mobs, not on the join contract.
