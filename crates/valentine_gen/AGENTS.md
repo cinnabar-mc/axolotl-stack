@@ -6,17 +6,17 @@ how it works is in [README.md](README.md) ("Generator pipeline", corrections sec
 
 ## Rules
 
-- **Never edit generated output** (`crates/valentine/bedrock_versions/v1_26_51`,
+- **Never edit generated output** (`crates/valentine/bedrock_versions/v1_26_70`,
   `crates/valentine/src/bedrock`). Behaviour that must survive regeneration goes in the parser,
   IR analysis or emitter. CI regenerates and fails on any diff.
-- **Never edit the pinned protocolgen manifest** (`protocolgen/generated/1.26.51/`, a submodule).
+- **Never edit the pinned protocolgen manifest** (`protocolgen/generated/1.26.70/`, a submodule).
   Capture-proven defects go in `src/parser/protocolgen_corrections.rs`, keyed on packet + field,
   pinning the node they replace and the protocol version whose captures prove them; write the
   upstream report in `PROTOCOLGEN_ISSUES.md`. Mojang/Endstone corrections live in `overrides/`
   and `overrides-endstone/`; every entry is fail-closed and carries a `why`.
 - **Never infer wire ordinals or codecs.** Fail generation instead of guessing.
-- `generated/1.26.50/` is Preview 25 (protocol 2187), not stable. Only `1.26.51` (protocol 2193)
-  is supported.
+- Only `1.26.70` (protocol 2259) is supported. Recordings of 1.26.51 are read through
+  `crates/valentine/recordings`, never through a second version crate.
 - Emit with `quote` / `syn` / `proc-macro2` / `prettyplease`, not strings. Emitted Rust uses
   explicit imports and clear module boundaries; avoid glob ambiguity.
 - Packet argument typing has **one source of truth**: signatures, codec args and packet dispatch

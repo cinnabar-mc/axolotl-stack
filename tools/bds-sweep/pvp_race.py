@@ -38,7 +38,7 @@ def run(script: Path, out: Path, timeout: int, join_order: str = 'ABC',
     shutil.copyfile(script, out / 'script.txt')
     properties = bds_runtime.base_properties(LEVEL, **WORLD)
     properties.update(extra or {})
-    command = [str(PROBE), '--addr', bds_runtime.ADDR, '--script', str(out / 'script.txt'),
+    command = [str(PROBE), *bds_runtime.CLIENT_ADDRESS, '--script', str(out / 'script.txt'),
                '--out', str(out), '--join-order', join_order]
     (out / 'session.json').write_text(json.dumps({
         'bds_version': bds_runtime.EXPECTED_VERSION,

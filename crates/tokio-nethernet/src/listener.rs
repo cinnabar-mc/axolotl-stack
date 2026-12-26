@@ -35,6 +35,10 @@ pub struct NetherNetListenerConfig {
     pub max_pending_connections: usize,
     /// Local server SDP identity; absent values use the upstream-generated self identity.
     pub identity: Option<Arc<crate::identity::Identity>>,
+    /// The key of the self identity when `identity` is absent; `None` for a new one. Clients
+    /// keep the keys of servers they trust, so a server that has the same one after a restart
+    /// is not asked about again.
+    pub identity_key: Option<p384::ecdsa::SigningKey>,
     /// Optional client-token authorization; otherwise Login must authenticate and bind its cpk.
     pub verify_client_token: Option<Arc<dyn crate::identity::TokenVerifier>>,
     /// Explicit local/testing opt-out; upstream rejects identityless clients by default.
@@ -64,6 +68,7 @@ impl Default for NetherNetListenerConfig {
             max_sdp_size: DEFAULT_MAX_SDP_SIZE,
             max_pending_connections: DEFAULT_MAX_PENDING_CONNECTIONS,
             identity: None,
+            identity_key: None,
             verify_client_token: None,
             allow_identityless_client: false,
             signal_monitor: None,
@@ -445,8 +450,11 @@ impl ListenerActor {
         let server_identity = if let Some(identity) = &self.config.identity {
             Some(identity.clone())
         } else if self.signaling.requires_identity() {
+            let configured = &self.config.identity_key;
             let key = self.generated_identity_key.get_or_insert_with(|| {
-                p384::ecdsa::SigningKey::random(&mut p384::elliptic_curve::rand_core::OsRng)
+                configured.clone().unwrap_or_else(|| {
+                    p384::ecdsa::SigningKey::random(&mut p384::elliptic_curve::rand_core::OsRng)
+                })
             });
             Some(Arc::new(crate::identity::Identity::generate_server(
                 key.clone(),
@@ -1258,6 +1266,33 @@ mod tests {
                 limit: MAX_SOURCE_CANDIDATES
             })
         ));
+    }
+
+    /// An offer that also names a place it did not come from: nothing is sent there.
+    #[tokio::test]
+    async fn an_offer_sends_nothing_to_others() {
+        let (outbound, _replies) = mpsc::channel(4);
+        let mut actor = actor(Arc::new(RecordingSignaling(outbound)), loopback_config());
+        let near = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let other = tokio::net::UdpSocket::bind("127.0.0.2:0").await.unwrap();
+        let at = |socket: &tokio::net::UdpSocket| {
+            let address = socket.local_addr().unwrap();
+            let (ip, port) = (address.ip(), address.port());
+            format!("a=candidate:7 1 udp 2113937151 {ip} {port} typ host\r\n")
+        };
+        let offer = Signal {
+            data: format!("{}{}{}", offer_sdp(), at(&other), at(&near)),
+            ..offer(1)
+        };
+        let source = near.local_addr().unwrap().ip();
+        actor.handle_connect_request(offer, Some(source)).unwrap();
+        let mut packet = [0; 2048];
+        for _ in 0..10 {
+            let checked = timeout(Duration::from_secs(10), near.recv(&mut packet)).await;
+            checked.expect("a check").unwrap();
+        }
+        let sent = other.try_recv(&mut packet);
+        assert!(sent.is_err(), "nothing for somebody else: {sent:?}");
     }
 
     /// None of its candidates is checked, and it connects by its own checks.

@@ -160,15 +160,16 @@ mod dimension;
 mod lockstep;
 
 use anyhow::{Context, Result, bail, ensure};
+use bds_extractor::transport::{self, TransportKind};
 use clap::Parser;
-use client_diff::recording::{self, Recorder};
+use client_diff::recording::{self, Recorder, RecordingTransport};
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
     stream::{Handshake, transport::Transport},
     valentine::{
         ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPickRequestPacket,
-        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginData,
         CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload, DimensionType,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
         EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
@@ -212,6 +213,10 @@ mod vehicle;
 struct Args {
     #[arg(long, default_value = "127.0.0.1:19132")]
     addr: SocketAddr,
+    /// What the server speaks: BDS 1.26.51 is measured over RakNet, 1.26.71
+    /// knows only NetherNet.
+    #[arg(long, value_enum, default_value_t)]
+    transport: TransportKind,
     #[arg(long, default_value = "BDSSweep")]
     name: String,
     /// Login timeout in seconds
@@ -1220,7 +1225,7 @@ fn parse_script(text: &str) -> Result<Vec<(u64, Step)>> {
 fn command_request(command: &str) -> McpePacket {
     McpePacket::from(CommandRequestPacket {
         command: command.into(),
-        origin: CommandOriginDatajson {
+        origin: CommandOriginData {
             type_: "player".into(),
             ..Default::default()
         },
@@ -1726,7 +1731,7 @@ impl Player {
     fn command(&self, text: String) -> McpePacket {
         McpePacket::from(CommandRequestPacket {
             command: text.into(),
-            origin: CommandOriginDatajson {
+            origin: CommandOriginData {
                 type_: "player".into(),
                 uuid: self.uuid,
                 ..Default::default()
@@ -1763,15 +1768,15 @@ impl Player {
         actions.append(&mut self.queued_actions);
         if let Some(mining) = &mut self.mining {
             let action = if mining.elapsed == 0 {
-                EnumsPlayerActionType::Startdestroyblock
+                EnumsPlayerActionType::StartDestroyBlock
             } else if mining.predict_after != 0 && mining.elapsed >= mining.predict_after {
-                EnumsPlayerActionType::Predictdestroyblock
+                EnumsPlayerActionType::PredictDestroyBlock
             } else {
-                EnumsPlayerActionType::Continuedestroyblock
+                EnumsPlayerActionType::ContinueDestroyBlock
             };
             actions.push(block_action(action, mining));
             mining.elapsed += 1;
-            if action == EnumsPlayerActionType::Predictdestroyblock {
+            if action == EnumsPlayerActionType::PredictDestroyBlock {
                 self.mining = None;
             }
         }
@@ -1785,7 +1790,7 @@ impl Player {
             Order::Stop => {
                 if let Some(mining) = self.mining.take() {
                     self.pending = Some(block_action(
-                        EnumsPlayerActionType::Abortdestroyblock,
+                        EnumsPlayerActionType::AbortDestroyBlock,
                         &mining,
                     ));
                 }
@@ -1793,7 +1798,7 @@ impl Player {
             Order::Release => {
                 if self.mining.take().is_some() {
                     self.pending = Some(PlayerBlockActionData {
-                        player_action_type: EnumsPlayerActionType::Stopdestroyblock,
+                        player_action_type: EnumsPlayerActionType::StopDestroyBlock,
                         position: BlockPos::default(),
                         facing: 0,
                     });
@@ -1873,7 +1878,7 @@ impl Player {
             }
             Order::Dismount => {
                 return Ok(vec![McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Stopriding,
+                    action: EnumsInteractPacketPayloadAction::StopRiding,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -1893,16 +1898,16 @@ impl Player {
             }
             Order::Jab => {
                 return Ok(vec![self.use_item(
-                    EnumsItemUseInventoryTransactionActionType::Useasattack,
+                    EnumsItemUseInventoryTransactionActionType::UseAsAttack,
                 )]);
             }
             Order::JabInput => {
                 self.packed_use =
-                    Some(self.item_use(EnumsItemUseInventoryTransactionActionType::Useasattack));
+                    Some(self.item_use(EnumsItemUseInventoryTransactionActionType::UseAsAttack));
             }
             Order::Swing => {
                 self.pressed
-                    .push(EnumsPlayerAuthInputPacketPayloadInputData::Missedswing);
+                    .push(EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing);
                 return Ok(vec![self.animate_swing()]);
             }
             Order::Animate => return Ok(vec![self.animate_swing()]),
@@ -1931,7 +1936,7 @@ impl Player {
                 };
             }
             Order::DimensionDone => {
-                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                let ack = self.action(EnumsPlayerActionType::ChangeDimensionAck);
                 return Ok(self.travel.finish(ack));
             }
             Order::CreditsDone => {
@@ -1945,14 +1950,14 @@ impl Player {
             }
             Order::MissedSwing => self
                 .pressed
-                .push(EnumsPlayerAuthInputPacketPayloadInputData::Missedswing),
+                .push(EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing),
             Order::ReleaseItem => {
                 return Ok(vec![self.release_item(
                     EnumsItemReleaseInventoryTransactionActionType::Release,
                 )]);
             }
             Order::StopSleeping => {
-                return Ok(vec![self.action(EnumsPlayerActionType::Stopsleeping)]);
+                return Ok(vec![self.action(EnumsPlayerActionType::StopSleeping)]);
             }
             Order::Consume => {
                 return Ok(vec![self.release_item(
@@ -2036,7 +2041,7 @@ impl Player {
             Order::ReleaseFlags(flags) => self.held.retain(|flag| !flags.contains(flag)),
             Order::UseItem => {
                 self.pressed
-                    .push(EnumsPlayerAuthInputPacketPayloadInputData::Startusingitem);
+                    .push(EnumsPlayerAuthInputPacketPayloadInputData::StartUsingItem);
                 return Ok(vec![
                     self.use_item(EnumsItemUseInventoryTransactionActionType::Use),
                 ]);
@@ -2059,7 +2064,7 @@ impl Player {
                 );
                 self.pending_craft = Some(craft);
                 return Ok(vec![McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -2087,7 +2092,7 @@ impl Player {
                 }
                 self.pending_equip = Some((slot, armour));
                 return Ok(vec![McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -2123,7 +2128,7 @@ impl Player {
     ) -> ItemUseInventoryTransaction {
         ItemUseInventoryTransaction {
             action_type,
-            trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+            trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
             face: 255,
             slot: i32::from(self.selected_slot),
             hand: EnumsHandSlot::Mainhand,
@@ -2223,7 +2228,7 @@ impl Player {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                 Box::new(ItemUseInventoryTransaction {
                     action_type: EnumsItemUseInventoryTransactionActionType::Place,
-                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                     position: BlockPos {
                         x: order.pos[0],
                         y: order.pos[1],
@@ -2360,7 +2365,7 @@ impl Player {
             DropSource::Inventory => {
                 self.pending_drop = Some(drop);
                 packets.push(McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -2398,10 +2403,10 @@ impl Player {
                                 fullcontainername: FullContainerName {
                                     container_name: match drop.source {
                                         DropSource::Hotbar => {
-                                            EnumsContainerEnumName::Hotbarcontainer
+                                            EnumsContainerEnumName::HotbarContainer
                                         }
                                         DropSource::Inventory => {
-                                            EnumsContainerEnumName::Inventorycontainer
+                                            EnumsContainerEnumName::InventoryContainer
                                         }
                                     },
                                     dynamic_id: None,
@@ -2447,7 +2452,7 @@ impl Player {
                             amount: 1,
                             source: ItemStackRequestCerealSlotInfoData {
                                 fullcontainername: FullContainerName {
-                                    container_name: EnumsContainerEnumName::Hotbarcontainer,
+                                    container_name: EnumsContainerEnumName::HotbarContainer,
                                     dynamic_id: None,
                                 },
                                 slot,
@@ -2455,7 +2460,7 @@ impl Player {
                             },
                             destination: ItemStackRequestCerealSlotInfoData {
                                 fullcontainername: FullContainerName {
-                                    container_name: EnumsContainerEnumName::Armorcontainer,
+                                    container_name: EnumsContainerEnumName::ArmorContainer,
                                     dynamic_id: None,
                                 },
                                 slot: armour,
@@ -2473,7 +2478,7 @@ impl Player {
         let [in_a, in_b] = [a, b].map(|slot| self.inventory[slot].clone().unwrap_or_default());
         let change = |slot: usize, from: &_, to: &_| InventoryAction {
             source: InventorySource {
-                source_type: EnumsInventorySourceType::Containerinventory,
+                source_type: EnumsInventorySourceType::ContainerInventory,
                 container_id: Some(0),
                 ..Default::default()
             },
@@ -2498,7 +2503,7 @@ impl Player {
     /// The client opens its own inventory.
     fn open_inventory(&self) -> McpePacket {
         McpePacket::from(InteractPacket {
-            action: EnumsInteractPacketPayloadAction::Openinventory,
+            action: EnumsInteractPacketPayloadAction::OpenInventory,
             target_runtime_id: ActorRuntimeId {
                 actor_runtime_id: self.runtime_id,
             },
@@ -2526,13 +2531,13 @@ impl Player {
             (
                 put.lapis,
                 put.count,
-                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                EnumsContainerEnumName::EnchantingMaterialContainer,
                 ENCHANT_MATERIAL,
             ),
             (
                 put.item,
                 1,
-                EnumsContainerEnumName::Enchantinginputcontainer,
+                EnumsContainerEnumName::EnchantingInputContainer,
                 ENCHANT_INPUT,
             ),
         ] {
@@ -2548,7 +2553,7 @@ impl Player {
                     ItemStackRequestCerealPlaceActionData {
                         actiontype: EnumsItemStackRequestActionType::Place,
                         amount,
-                        source: slot_info(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
+                        source: slot_info(EnumsContainerEnumName::HotbarContainer, from, net_id),
                         destination: slot_info(container, slot, 0),
                     },
                 ),
@@ -2565,12 +2570,12 @@ impl Player {
         let mut actions = Vec::new();
         for (container, slot, to) in [
             (
-                EnumsContainerEnumName::Enchantinginputcontainer,
+                EnumsContainerEnumName::EnchantingInputContainer,
                 ENCHANT_INPUT,
                 to[0],
             ),
             (
-                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                EnumsContainerEnumName::EnchantingMaterialContainer,
                 ENCHANT_MATERIAL,
                 to[1],
             ),
@@ -2587,7 +2592,7 @@ impl Player {
                         actiontype: EnumsItemStackRequestActionType::Place,
                         amount,
                         source: slot_info(container, slot, net_id),
-                        destination: slot_info(EnumsContainerEnumName::Hotbarcontainer, to, 0),
+                        destination: slot_info(EnumsContainerEnumName::HotbarContainer, to, 0),
                     },
                 ),
             );
@@ -2621,13 +2626,13 @@ impl Player {
             (cost, net_id) = offer(position)?;
         }
         let mut consumed = vec![(
-            EnumsContainerEnumName::Enchantinginputcontainer,
+            EnumsContainerEnumName::EnchantingInputContainer,
             ENCHANT_INPUT,
             1,
         )];
         if lapis > 0 {
             consumed.push((
-                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                EnumsContainerEnumName::EnchantingMaterialContainer,
                 ENCHANT_MATERIAL,
                 lapis,
             ));
@@ -2635,7 +2640,7 @@ impl Player {
         let id = self.request_id()?;
         let mut actions = vec![Action::CraftRecipeActionData(
             ItemStackRequestCerealCraftRecipeActionData {
-                actiontype: EnumsItemStackRequestActionType::Craftrecipe,
+                actiontype: EnumsItemStackRequestActionType::CraftRecipe,
                 recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id: net_id },
                 numberofrequestedcrafts: 1,
             },
@@ -2657,8 +2662,8 @@ impl Player {
             ItemStackRequestCerealPlaceActionData {
                 actiontype: EnumsItemStackRequestActionType::Place,
                 amount: 1,
-                source: slot_info(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, id),
-                destination: slot_info(EnumsContainerEnumName::Hotbarcontainer, order.to, 0),
+                source: slot_info(EnumsContainerEnumName::CreatedOutputContainer, OUTPUT, id),
+                destination: slot_info(EnumsContainerEnumName::HotbarContainer, order.to, 0),
             },
         ));
         info!(position, cost, lapis, id, "asking for an enchantment");
@@ -2689,7 +2694,7 @@ impl Player {
         let (mut laid, mut undone) = (Vec::new(), Vec::new());
         let mut made = vec![Action::CraftRecipeActionData(
             ItemStackRequestCerealCraftRecipeActionData {
-                actiontype: EnumsItemStackRequestActionType::Craftrecipe,
+                actiontype: EnumsItemStackRequestActionType::CraftRecipe,
                 recipe_net_id: TypedServerNetIdstructRecipeNetIdTag {
                     raw_id: craft.recipe,
                 },
@@ -2704,27 +2709,27 @@ impl Player {
                 .with_context(|| format!("hotbar slot {from} has no synchronized stack"))?;
             laid.push(place(
                 1,
-                slot_info(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
-                slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, 0),
+                slot_info(EnumsContainerEnumName::HotbarContainer, from, net_id),
+                slot_info(EnumsContainerEnumName::CraftingInputContainer, cell, 0),
             ));
             made.push(Action::ConsumeActionData(
                 ItemStackRequestCerealConsumeActionData {
                     actiontype: EnumsItemStackRequestActionType::Consume,
                     amount: 1,
-                    source: slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
+                    source: slot_info(EnumsContainerEnumName::CraftingInputContainer, cell, lay),
                 },
             ));
             let back = free.next().context("no free hotbar slot")?;
             undone.push(place(
                 1,
-                slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
-                slot_info(EnumsContainerEnumName::Hotbarcontainer, back, 0),
+                slot_info(EnumsContainerEnumName::CraftingInputContainer, cell, lay),
+                slot_info(EnumsContainerEnumName::HotbarContainer, back, 0),
             ));
         }
         made.push(place(
             craft.count,
-            slot_info(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, make),
-            slot_info(EnumsContainerEnumName::Hotbarcontainer, craft.to, 0),
+            slot_info(EnumsContainerEnumName::CreatedOutputContainer, OUTPUT, make),
+            slot_info(EnumsContainerEnumName::HotbarContainer, craft.to, 0),
         ));
         info!(?craft, lay, make, "crafting in the inventory");
         let request = |id, actions| ItemStackRequestPacketDataRequestData {
@@ -2907,11 +2912,11 @@ impl Player {
         let player_block_actions = if actions.is_empty() {
             None
         } else {
-            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::Performblockactions);
+            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::PerformBlockActions);
             Some(actions)
         };
         let item_use_transaction = self.packed_use.take().map(|item_use_transaction| {
-            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::Performiteminteraction);
+            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::PerformItemInteraction);
             PackedItemUseLegacyInventoryTransaction {
                 legacy_request_id: Default::default(),
                 legacy_set_item_slots: None,
@@ -3002,7 +3007,7 @@ impl Player {
         );
         let around = physics::Aabb::from_feet(self.body.feet, 0.6, 1.8).expand([0.0, -1.0, 0.0]);
         let loaded = self.world.loaded(&around);
-        let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+        let ack = self.action(EnumsPlayerActionType::ChangeDimensionAck);
         packets.extend(self.travel.input(loaded, || ack));
         for command in script.into_iter().flat_map(|s| s.commands) {
             packets.push(self.command(command));
@@ -3338,7 +3343,7 @@ impl Player {
                     return Ok(Vec::new());
                 };
                 for action in moved.actions.actions {
-                    if action.source.source_type == EnumsInventorySourceType::Containerinventory
+                    if action.source.source_type == EnumsInventorySourceType::ContainerInventory
                         && action.source.container_id == Some(0)
                         && action.slot < 36
                     {
@@ -3378,8 +3383,8 @@ impl Player {
                     for container in response.containers.iter().flatten() {
                         if !matches!(
                             container.full_container_name.container_name,
-                            EnumsContainerEnumName::Enchantinginputcontainer
-                                | EnumsContainerEnumName::Enchantingmaterialcontainer
+                            EnumsContainerEnumName::EnchantingInputContainer
+                                | EnumsContainerEnumName::EnchantingMaterialContainer
                         ) {
                             continue;
                         }
@@ -3437,15 +3442,15 @@ impl Player {
                 if !self.travel.stay {
                     self.place(&packet.position, false);
                 }
-                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                let ack = self.action(EnumsPlayerActionType::ChangeDimensionAck);
                 return Ok(self.travel.begin(packet.loading_screen_id, ack));
             }
             McpePacketData::RespawnPacket(packet) => match packet.state {
-                EnumsPlayerRespawnState::Searchingforspawn => {
+                EnumsPlayerRespawnState::SearchingForSpawn => {
                     return Ok(vec![
                         McpePacket::from(RespawnPacket {
                             position: packet.position,
-                            state: EnumsPlayerRespawnState::Clientreadytospawn,
+                            state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                             player_runtime_id: ActorRuntimeId {
                                 actor_runtime_id: self.runtime_id,
                             },
@@ -3453,7 +3458,7 @@ impl Player {
                         self.action(EnumsPlayerActionType::Respawn),
                     ]);
                 }
-                EnumsPlayerRespawnState::Readytospawn => {
+                EnumsPlayerRespawnState::ReadyToSpawn => {
                     info!(position = ?packet.position, probe = ?self.teleport_mode, "respawn position");
                     if matches!(
                         self.teleport_mode,
@@ -3616,7 +3621,6 @@ async fn connect_and_play(
     if let Some(uuid) = uuid {
         config.uuid = uuid;
     }
-    let uuid = config.uuid;
     let scenarios = args
         .scenarios
         .as_deref()
@@ -3634,32 +3638,35 @@ async fn connect_and_play(
                 .map(|recorder| Arc::new(Mutex::new(recorder)))
         })
         .transpose()?;
+    let play = Playing {
+        config,
+        timeout: Duration::from_secs(args.timeout),
+        scenarios,
+        script,
+        link,
+    };
     let session = async {
-        if let Some(recorder) = &recorder {
-            let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
+        match (args.transport, &recorder) {
+            (TransportKind::Raknet, Some(recorder)) => {
                 let local = args.from.map(|ip| SocketAddr::new(ip, 0));
-                let transport = recording::connect_from(args.addr, local, recorder.clone()).await?;
-                let stream = BedrockStream::<Handshake, Client, _>::from_transport(
-                    transport,
-                    ClientConfig::default(),
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(stream.join(config).await?)
-            })
-            .await
-            .context("login timed out")?
-            .context("login")?;
-            info!("spawned as {name}");
-            run_session(play, game, uuid, scenarios, script, link).await
-        } else {
-            let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-                BedrockStream::connect(args.addr).await?.join(config).await
-            })
-            .await
-            .context("login timed out")?
-            .context("login")?;
-            info!("spawned as {name}");
-            run_session(play, game, uuid, scenarios, script, link).await
+                play.on(recording::connect_from(args.addr, local, recorder.clone()).await?)
+                    .await
+            }
+            (TransportKind::Raknet, None) => {
+                play.on(transport::raknet(args.addr, args.from).await?)
+                    .await
+            }
+            (TransportKind::Nethernet, recorder) => {
+                let key = &play.config.identity_key;
+                let connected = transport::nethernet(args.addr, args.from, key).await?;
+                match recorder {
+                    Some(recorder) => {
+                        play.on(RecordingTransport::new(connected, recorder.clone()))
+                            .await
+                    }
+                    None => play.on(connected).await,
+                }
+            }
         }
     }
     .await;
@@ -3674,6 +3681,37 @@ async fn connect_and_play(
         );
     }
     session
+}
+
+/// One player's session, before its connection.
+struct Playing {
+    config: ClientHandshakeConfig,
+    /// Bounds the login.
+    timeout: Duration,
+    scenarios: Option<ScenarioScript>,
+    script: Vec<(u64, Step)>,
+    link: Option<SessionLink>,
+}
+
+impl Playing {
+    /// Logs in over `transport` and plays.
+    async fn on<T: Transport>(self, transport: T) -> Result<()> {
+        let (name, uuid) = (self.config.display_name.clone(), self.config.uuid);
+        let (play, game) = tokio::time::timeout(self.timeout, async {
+            BedrockStream::<Handshake, Client, _>::from_transport(
+                transport,
+                ClientConfig::default(),
+            )
+            .await?
+            .join(self.config)
+            .await
+        })
+        .await
+        .context("login timed out")?
+        .context("login")?;
+        info!("spawned as {name}");
+        run_session(play, game, uuid, self.scenarios, self.script, self.link).await
+    }
 }
 
 /// What one lockstep step makes `player` send.
@@ -4147,13 +4185,13 @@ there"
         .unwrap();
         assert_eq!(
             p.block_actions()[0].player_action_type,
-            EnumsPlayerActionType::Startdestroyblock
+            EnumsPlayerActionType::StartDestroyBlock
         );
         p.order(Order::Release).unwrap();
         assert_eq!(
             p.block_actions(),
             [PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Stopdestroyblock,
+                player_action_type: EnumsPlayerActionType::StopDestroyBlock,
                 position: BlockPos::default(),
                 facing: 0,
             }]
@@ -4181,7 +4219,7 @@ there"
                         actions: InventoryTransaction {
                             actions: vec![InventoryAction {
                                 source: InventorySource {
-                                    source_type: EnumsInventorySourceType::Containerinventory,
+                                    source_type: EnumsInventorySourceType::ContainerInventory,
                                     container_id: Some(0),
                                     bit_flags: None,
                                 },
@@ -4612,7 +4650,7 @@ there"
             assert_eq!(
                 assert_drop(
                     request,
-                    EnumsContainerEnumName::Hotbarcontainer,
+                    EnumsContainerEnumName::HotbarContainer,
                     2,
                     count,
                     12345
@@ -4642,7 +4680,7 @@ there"
             let McpePacketData::InteractPacket(open) = &open.data else {
                 panic!("expected Interact");
             };
-            assert_eq!(open.action, EnumsInteractPacketPayloadAction::Openinventory);
+            assert_eq!(open.action, EnumsInteractPacketPayloadAction::OpenInventory);
             assert_eq!(open.target_runtime_id.actor_runtime_id, player.runtime_id);
             synchronize(&mut player, 9, 64, Some(9876));
             let packets = open_inventory(&mut player);
@@ -4650,7 +4688,7 @@ there"
             assert_eq!(
                 assert_drop(
                     &packets[0],
-                    EnumsContainerEnumName::Inventorycontainer,
+                    EnumsContainerEnumName::InventoryContainer,
                     9,
                     count,
                     9876
@@ -4718,7 +4756,7 @@ there"
         };
         assert_drop(
             request,
-            EnumsContainerEnumName::Inventorycontainer,
+            EnumsContainerEnumName::InventoryContainer,
             9,
             1,
             72,
@@ -4745,13 +4783,13 @@ there"
             McpePacketData::ContainerClosePacket(_)
         ));
         assert_eq!(
-            assert_drop(request, EnumsContainerEnumName::Hotbarcontainer, 0, 1, 71),
+            assert_drop(request, EnumsContainerEnumName::HotbarContainer, 0, 1, 71),
             -1
         );
         let next = player.order(drop).unwrap();
         assert_eq!(next.len(), 1);
         assert_eq!(
-            assert_drop(&next[0], EnumsContainerEnumName::Hotbarcontainer, 0, 1, 71),
+            assert_drop(&next[0], EnumsContainerEnumName::HotbarContainer, 0, 1, 71),
             -3
         );
     }
@@ -4784,7 +4822,7 @@ there"
             .unwrap();
         assert_drop(
             &packets[0],
-            EnumsContainerEnumName::Hotbarcontainer,
+            EnumsContainerEnumName::HotbarContainer,
             0,
             7,
             999,
@@ -4808,7 +4846,7 @@ there"
             .unwrap();
         assert_drop(
             &packets[0],
-            EnumsContainerEnumName::Hotbarcontainer,
+            EnumsContainerEnumName::HotbarContainer,
             0,
             5,
             1000,
@@ -4889,7 +4927,7 @@ there"
         assert_eq!(actions.len(), 1);
         assert_eq!(
             actions[0].player_action_type,
-            EnumsPlayerActionType::Abortdestroyblock
+            EnumsPlayerActionType::AbortDestroyBlock
         );
         assert!(player.block_actions().is_empty());
     }
@@ -4965,7 +5003,7 @@ there"
             ("bds-sweep:held-flags none", Order::HeldFlags(Vec::new())),
             (
                 "bds-sweep:action creative-destroy 1 -59 0 1",
-                Order::Action(EnumsPlayerActionType::Creativedestroyblock, [1, -59, 0], 1),
+                Order::Action(EnumsPlayerActionType::CreativeDestroyBlock, [1, -59, 0], 1),
             ),
             (
                 r#"{ message: "bds-sweep:attack-named front" }"#,
@@ -4999,7 +5037,7 @@ there"
         let jab = item_use(&p.order(Order::Jab).unwrap()[0]);
         assert_eq!(
             jab.action_type,
-            EnumsItemUseInventoryTransactionActionType::Useasattack
+            EnumsItemUseInventoryTransactionActionType::UseAsAttack
         );
         assert_eq!((jab.slot, jab.item.net_id_variant), (2, Some(7)));
         let used = item_use(&p.order(Order::UseItem).unwrap()[0]);
@@ -5024,7 +5062,7 @@ there"
                 .unwrap()
                 .item_use_transaction
                 .action_type,
-            EnumsItemUseInventoryTransactionActionType::Useasattack
+            EnumsItemUseInventoryTransactionActionType::UseAsAttack
         );
         let stone = p.world.block([1, -61, 0]).unwrap().network_hash();
         let order = parse_order("bds-sweep:use-on 1 -61 0 1").unwrap();

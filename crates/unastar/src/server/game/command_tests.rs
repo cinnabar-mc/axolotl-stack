@@ -528,7 +528,7 @@ fn a_teleport_cannot_be_undone_by_the_input_already_on_its_way() {
                     y: 17.0,
                     z: 0.5,
                 },
-                input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision],
+                input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision],
                 ..Default::default()
             })),
         ));

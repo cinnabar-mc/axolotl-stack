@@ -388,7 +388,7 @@ pub fn edit_transaction(
     };
     let creative = |slot, from_item, to_item| InventoryAction {
         source: InventorySource {
-            source_type: EnumsInventorySourceType::Creativeinventory,
+            source_type: EnumsInventorySourceType::CreativeInventory,
             container_id: None,
             bit_flags: None,
         },
@@ -406,7 +406,7 @@ pub fn edit_transaction(
                     actions: vec![
                         InventoryAction {
                             source: InventorySource {
-                                source_type: EnumsInventorySourceType::Containerinventory,
+                                source_type: EnumsInventorySourceType::ContainerInventory,
                                 container_id: Some(0),
                                 bit_flags: None,
                             },

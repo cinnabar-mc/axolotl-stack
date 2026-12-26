@@ -108,7 +108,7 @@ mod tests {
 
     fn breaks(world: &mut World, player: Entity) -> bool {
         let start = jolyne::valentine::PlayerBlockActionData {
-            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            player_action_type: EnumsPlayerActionType::StartDestroyBlock,
             position: BlockPos {
                 x: MINED.x,
                 y: MINED.y,

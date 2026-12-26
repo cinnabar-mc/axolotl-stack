@@ -126,35 +126,35 @@ const fn rule(store: Store, first: u8, len: u8, kind: SlotKind) -> ContainerRule
 
 const VALIDATORS: &[(Name, ContainerRule)] = &[
     (
-        Name::Hotbarcontainer,
+        Name::HotbarContainer,
         rule(Store::Main, 0, 9, SlotKind::Plain),
     ),
     (
-        Name::Inventorycontainer,
+        Name::InventoryContainer,
         rule(Store::Main, 9, 27, SlotKind::Plain),
     ),
     (
-        Name::Combinedhotbarandinventorycontainer,
+        Name::CombinedHotbarAndInventoryContainer,
         rule(Store::Main, 0, 36, SlotKind::Plain),
     ),
     (
-        Name::Cursorcontainer,
+        Name::CursorContainer,
         rule(Store::Ui, 0, 1, SlotKind::Plain),
     ),
     (
-        Name::Armorcontainer,
+        Name::ArmorContainer,
         rule(Store::Armor, 0, 4, SlotKind::Armor),
     ),
     (
-        Name::Offhandcontainer,
+        Name::OffhandContainer,
         rule(Store::Offhand, 0, 2, SlotKind::Offhand),
     ),
     (
-        Name::Craftinginputcontainer,
+        Name::CraftingInputContainer,
         rule(Store::Ui, 28, 4, SlotKind::Plain),
     ),
     (
-        Name::Createdoutputcontainer,
+        Name::CreatedOutputContainer,
         rule(Store::Ui, 50, 1, SlotKind::CreatedOutput),
     ),
 ];
@@ -168,19 +168,19 @@ struct ScreenPolicy {
 }
 
 const OPEN_CONTAINERS: &[Name] = &[
-    Name::Hotbarcontainer,
-    Name::Inventorycontainer,
-    Name::Combinedhotbarandinventorycontainer,
-    Name::Cursorcontainer,
-    Name::Armorcontainer,
-    Name::Offhandcontainer,
-    Name::Craftinginputcontainer,
-    Name::Createdoutputcontainer,
+    Name::HotbarContainer,
+    Name::InventoryContainer,
+    Name::CombinedHotbarAndInventoryContainer,
+    Name::CursorContainer,
+    Name::ArmorContainer,
+    Name::OffhandContainer,
+    Name::CraftingInputContainer,
+    Name::CreatedOutputContainer,
 ];
 const SCREENS: &[ScreenPolicy] = &[
     ScreenPolicy {
         screen: ScreenKind::None,
-        allowed: &[Name::Hotbarcontainer],
+        allowed: &[Name::HotbarContainer],
         crafting_first: 0,
         crafting_len: 0,
         destroy: false,
@@ -203,10 +203,10 @@ const SCREENS: &[ScreenPolicy] = &[
 
 /// Player containers every block-container screen also allows (BDS "+std").
 const BLOCK_SCREEN_STANDARD: &[Name] = &[
-    Name::Combinedhotbarandinventorycontainer,
-    Name::Hotbarcontainer,
-    Name::Inventorycontainer,
-    Name::Cursorcontainer,
+    Name::CombinedHotbarAndInventoryContainer,
+    Name::HotbarContainer,
+    Name::InventoryContainer,
+    Name::CursorContainer,
 ];
 
 /// The block's own containers on its screen: chest, ender chest, hopper,
@@ -225,38 +225,38 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
         | ContainerKind::Hopper
         | ContainerKind::Dispenser
         | ContainerKind::Dropper => {
-            (name == Name::Levelentitycontainer).then_some(())?;
+            (name == Name::LevelEntityContainer).then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
         ContainerKind::Crafter => {
             matches!(
                 name,
-                Name::Levelentitycontainer | Name::Crafterlevelentitycontainer
+                Name::LevelEntityContainer | Name::CrafterLevelEntityContainer
             )
             .then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
         ContainerKind::Barrel => {
-            (name == Name::Barrelcontainer).then_some(())?;
+            (name == Name::BarrelContainer).then_some(())?;
             block(0, screen.size, SlotKind::Plain)
         }
         ContainerKind::ShulkerBox => {
-            (name == Name::Shulkerboxcontainer).then_some(())?;
+            (name == Name::ShulkerBoxContainer).then_some(())?;
             block(0, screen.size, SlotKind::ShulkerBox)
         }
         ContainerKind::BrewingStand => match name {
-            Name::Brewingstandinputcontainer => block(0, 1, SlotKind::Plain),
-            Name::Brewingstandresultcontainer => block(1, 3, SlotKind::BrewingBottle),
-            Name::Brewingstandfuelcontainer => block(4, 1, SlotKind::BrewingFuel),
+            Name::BrewingStandInputContainer => block(0, 1, SlotKind::Plain),
+            Name::BrewingStandResultContainer => block(1, 3, SlotKind::BrewingBottle),
+            Name::BrewingStandFuelContainer => block(4, 1, SlotKind::BrewingFuel),
             _ => None,
         },
         ContainerKind::Furnace | ContainerKind::BlastFurnace | ContainerKind::Smoker => {
             let smelter = screen.kind.smelter().expect("furnace kinds smelt");
             match name {
                 _ if name == smelter.ingredient => block(0, 1, SlotKind::Plain),
-                Name::Furnacefuelcontainer => block(1, 1, SlotKind::FurnaceFuel),
+                Name::FurnaceFuelContainer => block(1, 1, SlotKind::FurnaceFuel),
                 // BDS does not forbid placing into the result slot.
-                Name::Furnaceresultcontainer => block(2, 1, SlotKind::Plain),
+                Name::FurnaceResultContainer => block(2, 1, SlotKind::Plain),
                 _ => None,
             }
         }
@@ -267,7 +267,7 @@ fn block_rule(screen: BlockScreen, name: Name) -> Option<ContainerRule> {
 /// `HorseEquipContainer` (saddle, armour) and `LevelEntityContainer` (the
 /// chest), both by the mount's numbering.
 fn mount_rule(screen: MountScreen, name: Name) -> Option<ContainerRule> {
-    matches!(name, Name::Horseequipcontainer | Name::Levelentitycontainer).then(|| {
+    matches!(name, Name::HorseEquipContainer | Name::LevelEntityContainer).then(|| {
         let slots = screen.slots;
         rule(Store::Block, 0, u8::MAX, SlotKind::Mount { slots })
     })
@@ -303,74 +303,74 @@ const fn station_slots(kind: StationKind) -> &'static [(Name, u8, SlotKind)] {
     use SlotKind::{BeaconPayment, EnchantingInput, EnchantingMaterial, Grindstone, Plain};
     match kind {
         StationKind::Anvil => &[
-            (Name::Anvilinputcontainer, ANVIL_INPUT_SLOT, Plain),
-            (Name::Anvilmaterialcontainer, ANVIL_MATERIAL_SLOT, Plain),
+            (Name::AnvilInputContainer, ANVIL_INPUT_SLOT, Plain),
+            (Name::AnvilMaterialContainer, ANVIL_MATERIAL_SLOT, Plain),
         ],
         StationKind::Grindstone => &[
             (
-                Name::Grindstoneinputcontainer,
+                Name::GrindstoneInputContainer,
                 GRINDSTONE_INPUT_SLOT,
                 Grindstone,
             ),
             (
-                Name::Grindstoneadditionalcontainer,
+                Name::GrindstoneAdditionalContainer,
                 GRINDSTONE_ADDITIONAL_SLOT,
                 Grindstone,
             ),
         ],
         StationKind::SmithingTable => &[
             (
-                Name::Smithingtableinputcontainer,
+                Name::SmithingTableInputContainer,
                 SMITHING_INPUT_SLOT,
                 Plain,
             ),
             (
-                Name::Smithingtablematerialcontainer,
+                Name::SmithingTableMaterialContainer,
                 SMITHING_MATERIAL_SLOT,
                 Plain,
             ),
             (
-                Name::Smithingtabletemplatecontainer,
+                Name::SmithingTableTemplateContainer,
                 SMITHING_TEMPLATE_SLOT,
                 Plain,
             ),
         ],
         StationKind::EnchantingTable => &[
             (
-                Name::Enchantinginputcontainer,
+                Name::EnchantingInputContainer,
                 ENCHANTING_INPUT_SLOT,
                 EnchantingInput,
             ),
             (
-                Name::Enchantingmaterialcontainer,
+                Name::EnchantingMaterialContainer,
                 ENCHANTING_MATERIAL_SLOT,
                 EnchantingMaterial,
             ),
         ],
         StationKind::Stonecutter => &[(
-            Name::Stonecutterinputcontainer,
+            Name::StonecutterInputContainer,
             STONECUTTER_INPUT_SLOT,
             Plain,
         )],
         StationKind::CartographyTable => &[
             (
-                Name::Cartographyinputcontainer,
+                Name::CartographyInputContainer,
                 CARTOGRAPHY_INPUT_SLOT,
                 Plain,
             ),
             (
-                Name::Cartographyadditionalcontainer,
+                Name::CartographyAdditionalContainer,
                 CARTOGRAPHY_ADDITIONAL_SLOT,
                 Plain,
             ),
         ],
         StationKind::Loom => &[
-            (Name::Loominputcontainer, LOOM_BANNER_SLOT, Plain),
-            (Name::Loomdyecontainer, LOOM_DYE_SLOT, Plain),
-            (Name::Loommaterialcontainer, LOOM_PATTERN_SLOT, Plain),
+            (Name::LoomInputContainer, LOOM_BANNER_SLOT, Plain),
+            (Name::LoomDyeContainer, LOOM_DYE_SLOT, Plain),
+            (Name::LoomMaterialContainer, LOOM_PATTERN_SLOT, Plain),
         ],
         StationKind::Beacon => &[(
-            Name::Beaconpaymentcontainer,
+            Name::BeaconPaymentContainer,
             BEACON_PAYMENT_SLOT,
             BeaconPayment,
         )],
@@ -387,7 +387,7 @@ pub fn station_inputs(kind: StationKind) -> Vec<u8> {
 
 /// A station's own containers: its input slots and the created output.
 fn station_rule(kind: StationKind, name: Name) -> Option<ContainerRule> {
-    if name == Name::Createdoutputcontainer {
+    if name == Name::CreatedOutputContainer {
         return player_rule(name);
     }
     station_slots(kind)
@@ -399,7 +399,7 @@ fn station_rule(kind: StationKind, name: Name) -> Option<ContainerRule> {
 /// The trade screen's own containers: the two slots and the created output.
 fn trade_rule(name: Name) -> Option<ContainerRule> {
     let slot = match name {
-        Name::Createdoutputcontainer => return player_rule(name),
+        Name::CreatedOutputContainer => return player_rule(name),
         Name::Trade2Ingredient1Container => TRADE_FIRST_SLOT,
         Name::Trade2Ingredient2Container => TRADE_SECOND_SLOT,
         _ => return None,
@@ -440,7 +440,7 @@ impl ScreenKind {
             return None;
         }
         let mut rule = player_rule(name)?;
-        if name == Name::Craftinginputcontainer {
+        if name == Name::CraftingInputContainer {
             rule.first = screen.crafting_first;
             rule.len = screen.crafting_len;
         }

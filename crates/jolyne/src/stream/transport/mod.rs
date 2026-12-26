@@ -19,7 +19,7 @@ use std::pin::Pin;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-pub use crate::proto::conn::{Datagram, Framing, Transmit};
+pub use crate::proto::conn::{Datagram, Framing, Security, Transmit};
 
 /// A message-oriented transport with sink-style backpressure.
 ///
@@ -32,6 +32,10 @@ pub trait Transport: Unpin + Send {
 
     /// RakNet prefixes batches with `0xFE`; message transports do not.
     const FRAMING: Framing;
+
+    /// Whether the game has to encrypt its batches over this transport, or the
+    /// transport does. There is no default: every transport says it.
+    const SECURITY: Security;
 
     /// Waits for capacity for one message.
     fn poll_send_ready(self: Pin<&mut Self>, cx: &mut Context<'_>)
@@ -68,9 +72,9 @@ pub trait Transport: Unpin + Send {
     }
 
     /// The P-384 key the peer proved it holds at the transport layer, if any
-    /// (NetherNet: the SDP identity assertion bound to DTLS). With Bedrock
-    /// encryption off, an online login is authenticated only when its
-    /// identity key equals this key.
+    /// (NetherNet: the SDP identity assertion bound to DTLS). Over a
+    /// transport that secures itself a login is accepted only with this key,
+    /// and an online one is refused when there is none.
     fn proven_peer_key(&self) -> Option<p384::PublicKey> {
         None
     }

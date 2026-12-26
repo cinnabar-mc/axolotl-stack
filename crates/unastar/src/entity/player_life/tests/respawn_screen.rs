@@ -56,8 +56,8 @@ enum State {
 impl State {
     fn of(state: EnumsPlayerRespawnState) -> Option<Self> {
         match state {
-            EnumsPlayerRespawnState::Searchingforspawn => Some(Self::Searchingforspawn),
-            EnumsPlayerRespawnState::Readytospawn => Some(Self::Readytospawn),
+            EnumsPlayerRespawnState::SearchingForSpawn => Some(Self::Searchingforspawn),
+            EnumsPlayerRespawnState::ReadyToSpawn => Some(Self::Readytospawn),
             _ => None,
         }
     }
@@ -84,7 +84,7 @@ fn client_ready() -> McpePacket {
             y: 0.0,
             z: 0.0,
         },
-        state: EnumsPlayerRespawnState::Clientreadytospawn,
+        state: EnumsPlayerRespawnState::ClientReadyToSpawn,
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: SESSION,
         },

@@ -265,6 +265,7 @@ fn broadcast_death_message(world: &World, message: &DeathMessage) {
                 .iter()
                 .map(|parameter| parameter.as_str().into())
                 .collect(),
+            queue: false,
         }),
         senders_xuid: "".into(),
         platform_id: "".into(),

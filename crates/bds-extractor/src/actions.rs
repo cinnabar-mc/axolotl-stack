@@ -25,7 +25,7 @@
 //! | `!party-changed [PARTY_ID LEADER]` | `PartyChanged`, without party info when no id is given |
 //! | `!packs-ready` | `ResourcePacksReadyForValidation` |
 //! | `!ddui-closed FORM_ID REASON` | `ServerboundDataDrivenScreenClosed` |
-//! | `!data-store NAME PROPERTY PATH VALUE` | `ServerboundDataStore`; `VALUE` is `true`, `false`, a number or a string |
+//! | `!data-store VARIABLE VALUE` | `ServerboundDataStore`; `VALUE` is `true`, `false`, a number or a string |
 //! | `!cookie COOKIE true\|false` | `PartyDestinationCookieResponse` |
 //! | `!chat TEXT...` | `Text` chat from the player (its name, empty XUID) |
 //! | `!packet HEX...` | the packet with these bytes, id header first; `{me}`, `{peer}` and `{actor}` stand for a runtime id, `{me.id}` for a unique id as a varint, `{me.raw}` for one in eight bytes, `{eyes}` for the player's eyes as three floats |
@@ -40,7 +40,7 @@ use jolyne::valentine::types::{
     ActorRuntimeId, BedrockDduiDataStoreUpdate, BedrockDduiDataStoreUpdateData, BlockPos,
     BookEditActionAddPage, BookEditActionDeletePage, BookEditActionFinalize,
     BookEditActionReplacePage, BookEditActionSwapPages, BookEditPacketOperation,
-    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginData,
     EnumsAnimatePacketPayloadAction, EnumsHandSlot, EnumsInteractPacketPayloadAction,
     EnumsItemUseInventoryTransactionActionType, EnumsItemUseInventoryTransactionPredictedResult,
     EnumsItemUseInventoryTransactionTriggerType, EnumsRewindType,
@@ -345,10 +345,10 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
         "interact" => {
             let action = match arg(args, 0, "interact action")? {
                 "invalid" => EnumsInteractPacketPayloadAction::Invalid,
-                "stop-riding" => EnumsInteractPacketPayloadAction::Stopriding,
-                "mouseover" => EnumsInteractPacketPayloadAction::Interactupdate,
-                "npc-open" => EnumsInteractPacketPayloadAction::Npcopen,
-                "open-inventory" => EnumsInteractPacketPayloadAction::Openinventory,
+                "stop-riding" => EnumsInteractPacketPayloadAction::StopRiding,
+                "mouseover" => EnumsInteractPacketPayloadAction::InteractUpdate,
+                "npc-open" => EnumsInteractPacketPayloadAction::NpcOpen,
+                "open-inventory" => EnumsInteractPacketPayloadAction::OpenInventory,
                 other => EnumsInteractPacketPayloadAction::Unknown(number(other, "action")?),
             };
             let position = match args.len() {
@@ -411,9 +411,9 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
         "animate" => ActionKind::Animate {
             action: match arg(args, 0, "animate action")? {
                 "swing" => EnumsAnimatePacketPayloadAction::Swing,
-                "wake-up" => EnumsAnimatePacketPayloadAction::Wakeup,
-                "critical-hit" => EnumsAnimatePacketPayloadAction::Criticalhit,
-                "magic-critical-hit" => EnumsAnimatePacketPayloadAction::Magiccriticalhit,
+                "wake-up" => EnumsAnimatePacketPayloadAction::WakeUp,
+                "critical-hit" => EnumsAnimatePacketPayloadAction::CriticalHit,
+                "magic-critical-hit" => EnumsAnimatePacketPayloadAction::MagicCriticalHit,
                 other => EnumsAnimatePacketPayloadAction::Unknown(number(other, "action")?),
             },
             data: args
@@ -487,8 +487,8 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
             reason: args.get(1..).map(|w| w.join(" ")).unwrap_or_default(),
         },
         "data-store" => {
-            ensure!(args.len() == 4, "expected NAME PROPERTY PATH VALUE");
-            let data = match args[3] {
+            ensure!(args.len() == 2, "expected VARIABLE VALUE");
+            let data = match args[1] {
                 "true" => BedrockDduiDataStoreUpdateData::Bool(true),
                 "false" => BedrockDduiDataStoreUpdateData::Bool(false),
                 value => match value.parse::<f64>() {
@@ -497,12 +497,9 @@ fn parse_action(verb: &str, args: &[&str]) -> Result<ActionKind> {
                 },
             };
             ActionKind::DataStore(BedrockDduiDataStoreUpdate {
-                data_store_name: args[0].into(),
-                property: args[1].into(),
-                path: args[2].into(),
+                variable_name: args[0].into(),
                 data,
-                property_update_count: 1,
-                path_update_count: 1,
+                update_count: 1,
             })
         }
         "cookie" => ActionKind::Cookie {
@@ -588,7 +585,7 @@ impl ActionKind {
                     transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                         Box::new(ItemUseInventoryTransaction {
                             action_type: EnumsItemUseInventoryTransactionActionType::Use,
-                            trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                            trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                             slot: i32::from(*slot),
                             hand: EnumsHandSlot::Mainhand,
                             item: actors.item(*slot),
@@ -626,6 +623,7 @@ impl ActionKind {
                     target_actor_runtime_id: me,
                     data: *data,
                     swing_source: None,
+                    hand: EnumsHandSlot::Mainhand,
                 }
                 .into(),
             ],
@@ -699,7 +697,7 @@ impl ActionKind {
             } => vec![
                 CommandRequestPacket {
                     command: command.as_str().into(),
-                    origin: CommandOriginDatajson {
+                    origin: CommandOriginData {
                         type_: "player".into(),
                         request_id: request_id.as_str().into(),
                         ..Default::default()
@@ -813,7 +811,7 @@ mod tests {
             "!party-changed abc true",
             "!packs-ready",
             "!ddui-closed 3 closed by user",
-            "!data-store store prop path 1.5",
+            "!data-store variable 1.5",
             "!cookie abc true",
             "!chat hello there",
             "!command-request probe-id say hi",

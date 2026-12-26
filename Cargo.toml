@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/valentine",
     "crates/valentine/bedrock_core",
+    "crates/valentine/recordings",
     "crates/jolyne",
     "crates/unastar",
     "crates/unastar_noise",

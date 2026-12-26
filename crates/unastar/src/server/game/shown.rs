@@ -1,5 +1,5 @@
 //! What plugins show one player and nobody else: toasts, screens of a resource
-//! pack and their data, shapes, volumes, sounds, rendering settings.
+//! pack and their data, shapes, sounds, rendering settings.
 //!
 //! BDS 1.26.51 sends these packets for behaviour-pack scripts only; here
 //! plugins ask for them (`plugin/manager/shown.rs` checks what they give).
@@ -17,14 +17,14 @@ use std::fmt;
 
 use bevy_ecs::prelude::{Component, Entity, World};
 use jolyne::valentine::types::{
-    BedrockDduiDataStoreChange, BedrockDduiDataStoreRemoval, BedrockDduiDataStoreUpdate,
-    BedrockDduiDataStoreUpdateData, CerealDynamicValue, ClientboundDataStorePacketUpdatesItem,
-    DimensionType,
+    BedrockDduiDataStoreChange, BedrockDduiDataStoreChangeTheNewVariableValue,
+    BedrockDduiDataStoreRemoval, BedrockDduiDataStoreUpdateData,
+    ClientboundDataStorePacketUpdatesItem,
 };
 use jolyne::valentine::{
-    AddVolumeEntityPacket, ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket,
-    McpePacket, PartyDestinationCookieResponsePacket, RemoveVolumeEntityPacket,
-    ScriptMessagePacket, SendPartyDestinationCookiePacket, ServerboundDataStorePacket,
+    ClientboundDataDrivenUiShowScreenPacket, ClientboundDataStorePacket, McpePacket,
+    PartyDestinationCookieResponsePacket, ScriptMessagePacket, SendPartyDestinationCookiePacket,
+    ServerboundDataStorePacket,
 };
 
 use super::client_packets::limits;
@@ -32,12 +32,9 @@ use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::PlayerSession;
 use crate::plugin::manifest::PluginId;
 
-/// The most a player is shown at once of each kind that is remembered. More is
-/// refused: the names are a plugin's and could go on forever.
-const MOST_STORES: usize = 64;
-const MOST_PROPERTIES: usize = 256;
-const MOST_PATHS: usize = 256;
-const MOST_VOLUMES: usize = 256;
+/// The most variables a player has at once. More is refused: the names are a
+/// plugin's and could go on forever.
+const MOST_VARIABLES: usize = 1024;
 /// The most screens and the most cookies whose answers are waited for. The
 /// oldest is forgotten for the next one.
 const MOST_AWAITED: usize = 8;
@@ -53,8 +50,6 @@ pub enum Show {
     Data(Vec<DataChange>),
     Screen(ClientboundDataDrivenUiShowScreenPacket),
     Cookie(SendPartyDestinationCookiePacket),
-    AddVolume(Box<AddVolumeEntityPacket>),
-    RemoveVolume(u32),
 }
 
 impl Show {
@@ -70,8 +65,6 @@ pub enum Refused {
     Gone,
     #[error("the player has {0} {1} already")]
     Full(usize, &'static str),
-    #[error("the player has no volume {0}")]
-    NoVolume(u32),
 }
 
 /// A packet for one client.
@@ -88,19 +81,12 @@ impl fmt::Debug for ForClient {
 /// A change of the data that data-driven screens show.
 #[derive(Debug, Clone)]
 pub enum DataChange {
-    Property {
-        store: String,
-        property: String,
-        value: CerealDynamicValue,
-    },
-    Path {
-        store: String,
-        property: String,
-        path: String,
-        value: BedrockDduiDataStoreUpdateData,
+    Set {
+        variable: String,
+        value: BedrockDduiDataStoreChangeTheNewVariableValue,
     },
     Removed {
-        store: String,
+        variable: String,
     },
 }
 
@@ -112,9 +98,7 @@ pub enum ClientMessage {
         reason: &'static str,
     },
     DataChanged {
-        store: String,
-        property: String,
-        path: String,
+        variable: String,
         value: BedrockDduiDataStoreUpdateData,
     },
     Script {
@@ -127,44 +111,21 @@ pub enum ClientMessage {
     },
 }
 
-/// The data of one name and the plugin that gave it first.
-#[derive(Debug, Default)]
-struct Store {
-    owner: Option<PluginId>,
-    properties: HashMap<String, Updates>,
-}
-
-/// How often a property was sent. By Mojang's protocol notes the count of the
-/// property goes up only when all of it changes, and starts those of its paths
-/// again.
-#[derive(Debug, Default)]
-struct Updates {
-    whole: u32,
-    paths: HashMap<String, u32>,
+/// Whose a variable is, which is who gave it first, and how often it changed.
+#[derive(Debug)]
+struct Variable {
+    owner: PluginId,
+    count: u32,
 }
 
 /// What a player was shown that later packets depend on.
 #[derive(Component, Debug, Default)]
 pub struct Shown {
-    stores: HashMap<String, Store>,
+    variables: HashMap<String, Variable>,
     /// The open screens and the unanswered cookies, oldest first, and whose
     /// they are.
     screens: Vec<(u32, PluginId)>,
     cookies: Vec<(String, PluginId)>,
-    /// The dimension each volume is in, by its id.
-    volumes: HashMap<u32, i32>,
-}
-
-/// The entry `key` of `map`, a new one only while there are fewer than `most`.
-fn entry<'a, V: Default>(
-    map: &'a mut HashMap<String, V>,
-    key: &str,
-    most: usize,
-) -> Option<&'a mut V> {
-    if !map.contains_key(key) && map.len() >= most {
-        return None;
-    }
-    Some(map.entry(key.to_owned()).or_default())
 }
 
 /// Waits for the answer to `asked`, of `plugin`.
@@ -187,61 +148,18 @@ fn answered<T: PartialEq<U>, U: ?Sized>(
 impl Shown {
     /// Whether all of `changes` fit, counted as if none took anything away.
     fn fits(&self, changes: &[DataChange]) -> Result<(), Refused> {
-        let mut stores: HashSet<&str> = self.stores.keys().map(String::as_str).collect();
-        let mut properties: HashMap<&str, HashSet<&str>> = HashMap::new();
-        let mut paths: HashMap<(&str, &str), HashSet<&str>> = HashMap::new();
-        for change in changes {
-            let (store, property, path) = match change {
-                DataChange::Property {
-                    store, property, ..
-                } => (store.as_str(), property.as_str(), None),
-                DataChange::Path {
-                    store,
-                    property,
-                    path,
-                    ..
-                } => (store.as_str(), property.as_str(), Some(path.as_str())),
-                DataChange::Removed { .. } => continue,
-            };
-            let known = self.stores.get(store);
-            stores.insert(store);
-            let of_store = properties.entry(store).or_insert_with(|| {
-                known
-                    .into_iter()
-                    .flat_map(|store| store.properties.keys())
-                    .map(String::as_str)
-                    .collect()
-            });
-            of_store.insert(property);
-            if of_store.len() > MOST_PROPERTIES {
-                return Err(Refused::Full(MOST_PROPERTIES, "properties in a store"));
-            }
-            let Some(path) = path else {
-                continue;
-            };
-            let of_property = paths.entry((store, property)).or_insert_with(|| {
-                known
-                    .and_then(|store| store.properties.get(property))
-                    .into_iter()
-                    .flat_map(|updates| updates.paths.keys())
-                    .map(String::as_str)
-                    .collect()
-            });
-            of_property.insert(path);
-            if of_property.len() > MOST_PATHS {
-                return Err(Refused::Full(MOST_PATHS, "paths in a property"));
-            }
-        }
-        if stores.len() > MOST_STORES {
-            return Err(Refused::Full(MOST_STORES, "data stores"));
+        let new: HashSet<&str> = changes
+            .iter()
+            .filter_map(|change| match change {
+                DataChange::Set { variable, .. } => Some(variable.as_str()),
+                DataChange::Removed { .. } => None,
+            })
+            .filter(|variable| !self.variables.contains_key(*variable))
+            .collect();
+        if self.variables.len() + new.len() > MOST_VARIABLES {
+            return Err(Refused::Full(MOST_VARIABLES, "variables"));
         }
         Ok(())
-    }
-
-    fn updates(&mut self, plugin: &PluginId, store: String, property: String) -> &mut Updates {
-        let store = self.stores.entry(store).or_default();
-        store.owner.get_or_insert_with(|| plugin.clone());
-        store.properties.entry(property).or_default()
     }
 
     /// `change` as the client is told it.
@@ -252,44 +170,23 @@ impl Shown {
     ) -> ClientboundDataStorePacketUpdatesItem {
         use ClientboundDataStorePacketUpdatesItem as Item;
         match change {
-            DataChange::Property {
-                store,
-                property,
-                value,
-            } => {
-                let updates = self.updates(plugin, store.clone(), property.clone());
-                updates.whole = updates.whole.wrapping_add(1);
-                updates.paths.clear();
+            DataChange::Set { variable, value } => {
+                let name = variable.as_str().into();
+                let known = self.variables.entry(variable).or_insert_with(|| Variable {
+                    owner: plugin.clone(),
+                    count: 0,
+                });
+                known.count = known.count.wrapping_add(1);
                 Item::DataStoreChange(Box::new(BedrockDduiDataStoreChange {
-                    data_store_name: store.as_str().into(),
-                    property: property.as_str().into(),
-                    update_count: updates.whole,
-                    the_new_property_value: value,
+                    variable_name: name,
+                    update_count: known.count,
+                    the_new_variable_value: value,
                 }))
             }
-            DataChange::Path {
-                store,
-                property,
-                path,
-                value,
-            } => {
-                let updates = self.updates(plugin, store.clone(), property.clone());
-                let whole = updates.whole;
-                let count = updates.paths.entry(path.clone()).or_default();
-                *count = count.wrapping_add(1);
-                Item::DataStoreUpdate(Box::new(BedrockDduiDataStoreUpdate {
-                    data_store_name: store.as_str().into(),
-                    property: property.as_str().into(),
-                    path: path.as_str().into(),
-                    data: value,
-                    property_update_count: whole,
-                    path_update_count: *count,
-                }))
-            }
-            DataChange::Removed { store } => {
-                self.stores.remove(&store);
+            DataChange::Removed { variable } => {
+                self.variables.remove(&variable);
                 Item::DataStoreRemoval(BedrockDduiDataStoreRemoval {
-                    data_store_name: store.as_str().into(),
+                    variable_name: variable.as_str().into(),
                 })
             }
         }
@@ -313,22 +210,6 @@ impl Shown {
                     .map(|change| self.data(plugin, change))
                     .collect();
                 ClientboundDataStorePacket { updates }.into()
-            }
-            Show::AddVolume(volume) => {
-                if self.volumes.len() >= MOST_VOLUMES {
-                    return Err(Refused::Full(MOST_VOLUMES, "volumes"));
-                }
-                self.volumes
-                    .insert(volume.entity_network_id.raw_id, volume.dimension_type.value);
-                (*volume).into()
-            }
-            Show::RemoveVolume(id) => {
-                let dimension = self.volumes.remove(&id).ok_or(Refused::NoVolume(id))?;
-                RemoveVolumeEntityPacket {
-                    entity_network_id: jolyne::valentine::types::EntityNetId { raw_id: id },
-                    dimension_type: DimensionType { value: dimension },
-                }
-                .into()
             }
         })
     }
@@ -400,18 +281,17 @@ pub(super) fn party_answered(
     }
 }
 
-/// The player changed something on a screen: counts when the property is one it
-/// was given, as it was last given. A later change of ours goes on from the
-/// client's count.
+/// The player changed something on a screen: counts when the variable is one it
+/// was given and the client had seen our last change of it. A later change of
+/// ours goes on from the client's count.
 pub(super) fn data_changed(world: &mut World, player: Entity, packet: &ServerboundDataStorePacket) {
     let update = &packet.update;
-    let names = [&update.data_store_name, &update.property, &update.path];
     let (long, right) = match &update.data {
         BedrockDduiDataStoreUpdateData::Double(number) => (0, number.is_finite()),
         BedrockDduiDataStoreUpdateData::Bool(_) => (0, true),
         BedrockDduiDataStoreUpdateData::String(text) => (text.len(), text.len() <= LONGEST_TEXT),
     };
-    if !right || names.iter().any(|name| name.len() > LONGEST_NAME) {
+    if !right || update.variable_name.len() > LONGEST_NAME {
         return;
     }
     if !limits::take(world, player, long) {
@@ -420,28 +300,20 @@ pub(super) fn data_changed(world: &mut World, player: Entity, packet: &Serverbou
     let Some(mut shown) = world.get_mut::<Shown>(player) else {
         return;
     };
-    let Some(store) = shown.stores.get_mut(&*update.data_store_name) else {
-        return;
-    };
-    let owner = store.owner.clone();
-    let Some(updates) = store
-        .properties
-        .get_mut(&*update.property)
-        .filter(|updates| updates.whole == update.property_update_count)
+    let Some(variable) = shown
+        .variables
+        .get_mut(&*update.variable_name)
+        .filter(|variable| variable.count <= update.update_count)
     else {
         return;
     };
-    let Some(count) = entry(&mut updates.paths, &update.path, MOST_PATHS) else {
-        return;
-    };
-    *count = update.path_update_count;
+    variable.count = update.update_count;
+    let owner = variable.owner.clone();
     let changed = ClientMessage::DataChanged {
-        store: update.data_store_name.to_string(),
-        property: update.property.to_string(),
-        path: update.path.to_string(),
+        variable: update.variable_name.to_string(),
         value: update.data.clone(),
     };
-    tell(world, player, owner, changed);
+    tell(world, player, Some(owner), changed);
 }
 
 /// A script of the client said something. Ids without a namespace and what is no

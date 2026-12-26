@@ -139,7 +139,7 @@ impl GameServer {
             world
                 .get::<PlayerSpawnPoint>(entity)
                 .map_or_else(join_spawn_position, |point| {
-                    let kind = EnumsSpawnPositionType::Playerrespawn;
+                    let kind = EnumsSpawnPositionType::PlayerRespawn;
                     let block = feet_block(point.position);
                     let anchor = AnchorSpawn::of(world, entity);
                     let dimension = anchor.map_or(Dimension::Overworld, |spawn| spawn.dimension);
@@ -317,7 +317,7 @@ pub(crate) fn join_spawn_position() -> SetSpawnPositionPacket {
         z: i32::MIN,
     };
     SetSpawnPositionPacket {
-        spawn_position_type: EnumsSpawnPositionType::Playerrespawn,
+        spawn_position_type: EnumsSpawnPositionType::PlayerRespawn,
         block_position: unset.clone(),
         dimensiontype: DimensionType { value: 3 },
         spawn_block_pos: unset,

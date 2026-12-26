@@ -50,7 +50,7 @@ pub mod transport;
 #[cfg(test)]
 mod test_support;
 
-pub use transport::{IpFilter, TransportConfig};
+pub use transport::{IpFilter, SharedPorts, TransportConfig, UdpPorts};
 
 #[cfg(feature = "discovery")]
 pub mod discovery;

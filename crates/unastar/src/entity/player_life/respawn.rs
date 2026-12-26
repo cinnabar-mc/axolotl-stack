@@ -211,7 +211,7 @@ pub fn open_respawn_screen(world: &World, player: Entity) {
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(respawn_packet(
             died_at,
-            EnumsPlayerRespawnState::Searchingforspawn,
+            EnumsPlayerRespawnState::SearchingForSpawn,
         ));
     }
 }
@@ -224,7 +224,7 @@ fn answer_client(world: &World, player: Entity) {
     if let Some(session) = world.get::<PlayerSession>(player) {
         let _ = session.send(respawn_packet(
             respawn_position(world, player),
-            EnumsPlayerRespawnState::Readytospawn,
+            EnumsPlayerRespawnState::ReadyToSpawn,
         ));
     }
 }
@@ -247,7 +247,7 @@ fn search_for_spawn(world: &World, player: Entity) {
     };
     let _ = session.send(respawn_packet_at(
         search,
-        EnumsPlayerRespawnState::Searchingforspawn,
+        EnumsPlayerRespawnState::SearchingForSpawn,
     ));
 }
 

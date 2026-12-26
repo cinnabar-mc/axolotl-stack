@@ -84,7 +84,7 @@ impl ShownBundles {
 
 fn container(id: i32) -> FullContainerName {
     FullContainerName {
-        container_name: Name::Dynamiccontainer,
+        container_name: Name::DynamicContainer,
         // A stack network ID, counted from 1.
         dynamic_id: u32::try_from(id).ok(),
     }

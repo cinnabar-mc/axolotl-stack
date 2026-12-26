@@ -33,21 +33,21 @@ impl Request<'_, '_> {
             .and_then(|id| id.checked_sub(1));
         let (index, offer) = index
             .and_then(|index| Some((index, self.ctx.station.offers?.get(index)?)))
-            .ok_or(Status::Failedtofindrecipebynetid)?;
+            .ok_or(Status::FailedToFindRecipeByNetId)?;
         if times == 0 {
-            return Err(Status::Invalidnumcrafts);
+            return Err(Status::InvalidNumCrafts);
         }
         if !offer.unlocked {
-            return Err(Status::Actionrequestnotallowed);
+            return Err(Status::ActionRequestNotAllowed);
         }
         if times > offer.uses_left.get() {
-            return Err(Status::Invalidcraftresult);
+            return Err(Status::InvalidCraftResult);
         }
         let count = u32::from(offer.gives.count)
             .checked_mul(times)
             .and_then(|count| u8::try_from(count).ok())
             .filter(|&count| count > 0)
-            .ok_or(Status::Invalidnumcrafts)?;
+            .ok_or(Status::InvalidNumCrafts)?;
         self.owed = offer
             .costs
             .iter()
@@ -74,19 +74,19 @@ impl Request<'_, '_> {
     ) -> Result<(), Status> {
         let slot = self
             .resolve(source)
-            .ok_or(Status::Consumeditemoutofallowedslotrange)?;
+            .ok_or(Status::ConsumedItemOutOfAllowedSlotRange)?;
         let Some(key) = slot.key.filter(|(store, index)| {
             *store == Store::Main || (*store == Store::Ui && *index != CREATED_OUTPUT_SLOT)
         }) else {
-            return Err(Status::Consumeditemoutofallowedslotrange);
+            return Err(Status::ConsumedItemOutOfAllowedSlotRange);
         };
         self.settle(&slot)?;
         let from = self.stack(&slot).clone();
         if amount == 0 || from.count < amount {
-            return Err(Status::Consumedtoomuchfromslot);
+            return Err(Status::ConsumedTooMuchFromSlot);
         }
         if !self.net_id_matches(source.net_id_variant, &slot) {
-            return Err(Status::Mismatchslotexpectedconsumeditemnetidvariant);
+            return Err(Status::MismatchSlotExpectedConsumedItemNetIdVariant);
         }
         let mut left = u32::from(amount);
         for owed in &mut self.owed {
@@ -98,7 +98,7 @@ impl Request<'_, '_> {
         }
         if left > 0 {
             // Another item, or more of it than the trade takes.
-            return Err(Status::Mismatchslotexpectedconsumeditem);
+            return Err(Status::MismatchSlotExpectedConsumedItem);
         }
         let remaining = from.count - amount;
         self.touch(source, slot.key);

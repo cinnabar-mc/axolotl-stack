@@ -45,7 +45,7 @@ impl Shown {
             json_response: answer.map(Into::into),
             form_cancel_reason: answer
                 .is_none()
-                .then_some(EnumsModalFormCancelReason::Userclosed),
+                .then_some(EnumsModalFormCancelReason::UserClosed),
         };
         GameServer::route_owned_packet(&mut self.world, self.player, 1, response.into());
     }
@@ -164,7 +164,7 @@ fn a_busy_client_is_not_a_player_who_closed_the_form() {
         GameServer::route_owned_packet(&mut shown.world, shown.player, 1, response.into());
         shown.heard().remove(0).1
     };
-    let busy = Some(EnumsModalFormCancelReason::Userbusy);
+    let busy = Some(EnumsModalFormCancelReason::UserBusy);
     assert_eq!(respond(None, busy), Answer::Busy);
     assert_eq!(respond(None, None), Answer::Closed);
     let other = Some(EnumsModalFormCancelReason::Unknown(9));

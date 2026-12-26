@@ -5,7 +5,7 @@ description: Regenerate and verify the Valentine Bedrock protocol crate after ch
 
 # Regenerate the protocol crate
 
-Generated code (`crates/valentine/bedrock_versions/v1_26_51`, `crates/valentine/src/bedrock`) is
+Generated code (`crates/valentine/bedrock_versions/v1_26_70`, `crates/valentine/src/bedrock`) is
 never edited by hand. Read `crates/valentine_gen/AGENTS.md` first.
 
 ## Steps
@@ -25,7 +25,7 @@ never edited by hand. Read `crates/valentine_gen/AGENTS.md` first.
    ```sh
    cargo run -p valentine_gen -- --latest
    cargo fmt --all
-   git diff --stat -- crates/valentine/bedrock_versions/v1_26_51 crates/valentine/src/bedrock crates/valentine/Cargo.toml
+   git diff --stat -- crates/valentine/bedrock_versions/v1_26_70 crates/valentine/src/bedrock crates/valentine/Cargo.toml
    ```
 4. **Explain the diff.** Every changed generated line must follow from your change. Unrelated
    churn means non-determinism or a wrong submodule checkout (`git submodule update --init --recursive`).
