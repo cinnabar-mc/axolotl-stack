@@ -1,0 +1,11 @@
+// Sniffers that were given the scent: how far off they dig, how long, where the seed lies, what ends the search,
+// whether they dig a place twice, and which of a pair lays the egg.
+import { attempt, each, far, parts, place, round, short } from './animals.js';
+const S = {};
+const scent = (m) => m.triggerEvent('minecraft:on_scenting_success');
+S['digs'] = { repeat: 20, size: [48, 6, 48], ticks: 1100, run: async (a) => { const m = await a.grown('sniffer', [24, 0, 24], { label: 'sniffer' }); await a.wait(10); a.note('scent', a.local(m.location)); scent(m); await a.wait(1050); } };
+S['digs on island'] = { repeat: 4, size: [48, 6, 48], ticks: 1100, build: (a) => { a.fill([0, -1, 0], [47, -1, 47], 'stone'); a.fill([32, -1, 24], [32, -1, 24], 'dirt'); a.fill([16, -1, 24], [16, -1, 24], 'dirt'); }, run: async (a) => { const m = await a.grown('sniffer', [24, 0, 24], { label: 'sniffer' }); await a.wait(10); for (let i = 0; i < 100; i++) { scent(m); await a.wait(10); } } };
+for (const [name, act] of Object.entries({ food: (a, m) => { const p = a.player([24, 0, 30], { label: 'player' }); a.hold(p, 'torchflower_seeds'); }, hurt: (a, m) => m.applyDamage(1, { cause: 'magic' }), wet: (a, m) => { const [x, , z] = a.local(m.location).map(Math.floor); for (let i = -2; i < 3; i++) for (let k = -2; k < 3; k++) a.set([x + i, 0, z + k], 'water'); }, lead: (a, m) => { const h = a.spawn('armor_stand', [24, 0, 24]); place(a, h, a.local(m.location)); m.getComponent('minecraft:leashable').leashTo(h); } }))
+  S[`stopped by ${name}`] = { repeat: 2, size: [48, 6, 48], ticks: 700, run: async (a) => { const m = await a.grown('sniffer', [24, 0, 24], { label: 'sniffer' }); await a.wait(10); scent(m); await a.wait(12); a.note('act', attempt(() => { act(a, m); return true; }) ?? 'threw'); await a.wait(600); } };
+S['eggs'] = { repeat: 6, size: [16, 6, 16], run: async (a) => { const p = a.player([8, 0, 1], { label: 'player' }); const x = await a.grown('sniffer', [6, 0, 8], { label: 'one' }), y = await a.grown('sniffer', [11, 0, 8], { label: 'two' }); await a.wait(3); for (const m of [x, y]) { a.hold(p, a.item('torchflower_seeds', 2)); await a.wait(1); p.interactWithEntity(m); } a.run(`clear "${p.name}"`, false); await a.wait(400); } };
+export const scenarios = S;

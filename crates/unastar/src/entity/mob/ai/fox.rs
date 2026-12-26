@@ -6,17 +6,20 @@
 //!   while no actor comes within `mob_detect_dist` and `mob_detect_height` of
 //!   its box. Actors that pass `wake_mob_exceptions` (sneaking or trusted
 //!   players, foxes) do not count, spectators neither. A hurt or a target
-//!   wakes it too. Its filters and what is near are looked up once in
-//!   [`NAP_LOOK_TICKS`], each fox on its own tick.
+//!   wakes it too. Its filters and what is near are looked up as it comes and
+//!   once in [`NAP_LOOK_TICKS`], each fox on its own tick. The cooldown is that
+//!   of a fox that was woken: a new one falls asleep at once.
 //! - Without cover above it, it tries random places around it, ten a try, and
 //!   walks to the first covered one a path reaches.
-//! - Food in its mouth is eaten [`CHEW_TICKS`] after `delay_before_eating`:
-//!   30 seconds in all, as the Minecraft Wiki has it.
+//! - Food in its mouth it begins to eat (`EATING`) after `delay_before_eating`
+//!   ticks, chews every [`CHEW_EVERY`] and has eaten [`CHEW_TICKS`] later;
+//!   not while it sleeps.
 //! - It takes the actor that last hurt a player it trusts within
 //!   `within_radius` as its target, once per hurt, and never another player it
 //!   trusts.
 //!
-//! No BDS capture has a fox beyond its summon; the conditions follow the
+//! The naps, the meal and the defence are those of BDS 1.26.71
+//! (`docs/research/animals-bds-1.26.71.md`); the search for cover follows the
 //! definition and its published field descriptions.
 
 use bevy_ecs::prelude::*;
@@ -35,7 +38,7 @@ use crate::entity::mob::components::fox::{
     DefendTrustedGoal, EatCarriedGoal, FindCoverGoal, NapGoal, PounceGoal,
 };
 use crate::entity::mob::constants::{
-    CHEW_SOUND_TICKS, CHEW_TICKS, FIND_COVER_RETRY_TICKS, FLEE_SUN_ATTEMPTS, FLEE_SUN_RANGE_XZ,
+    CHEW_EVERY, CHEW_TICKS, FIND_COVER_RETRY_TICKS, FLEE_SUN_ATTEMPTS, FLEE_SUN_RANGE_XZ,
     FLEE_SUN_RANGE_Y, HURT_BY_TARGET_MEMORY_TICKS, NAP_LOOK_TICKS,
 };
 use crate::entity::mob::events::MobFacts;
@@ -47,8 +50,11 @@ use crate::entity::systems::BlockSource;
 /// Runtime state of the fox's goals.
 #[derive(Debug, Default)]
 pub struct FoxState {
-    /// The next tick a nap may start; drawn when first asked.
-    nap_ready: Option<u64>,
+    /// The next tick a nap may start.
+    nap_ready: u64,
+    napping: bool,
+    /// It has looked whether it may nap.
+    looked: bool,
     nap_since: u64,
     /// Something spoke against a nap at the fox's last look.
     restless: bool,
@@ -140,7 +146,8 @@ impl GoalContext<'_> {
     /// last looked: whether it is under cover (which reads the whole column
     /// above it) and who is near is only looked up on its turn.
     fn may_nap(&mut self, goal: &NapGoal) -> bool {
-        if next_turn(self.world, self.entity, self.tick, NAP_LOOK_TICKS) == self.tick {
+        let first = !std::mem::replace(&mut self.states.fox.looked, true);
+        if first || next_turn(self.world, self.entity, self.tick, NAP_LOOK_TICKS) == self.tick {
             self.states.fox.restless =
                 !goal.can_nap.evaluate(&self.facts_with(None)) || self.disturbed(goal);
         }
@@ -151,18 +158,13 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<NapGoal>() else {
             return false;
         };
-        let Some(ready) = self.states.fox.nap_ready else {
-            self.states.fox.nap_ready = Some(self.tick + goal.cooldown.draw(self.rng));
-            // Awake until its first look.
-            self.states.fox.restless = true;
-            return false;
-        };
-        self.tick >= ready && self.may_nap(goal)
+        self.tick >= self.states.fox.nap_ready && self.may_nap(goal)
     }
 
     fn nap_start(&mut self) {
         self.nav.stop(self.movement);
         self.states.fox.nap_since = self.tick;
+        self.states.fox.napping = true;
         self.effects.flags.push((actor_flags::SLEEPING, true));
     }
 
@@ -174,9 +176,10 @@ impl GoalContext<'_> {
     }
 
     fn nap_stop(&mut self) {
+        self.states.fox.napping = false;
         self.effects.flags.push((actor_flags::SLEEPING, false));
         if let Some(goal) = self.config::<NapGoal>() {
-            self.states.fox.nap_ready = Some(self.tick + goal.cooldown.draw(self.rng));
+            self.states.fox.nap_ready = self.tick + goal.cooldown.draw(self.rng);
         }
     }
 
@@ -253,7 +256,9 @@ impl GoalContext<'_> {
                 self.tick
             }
         };
+        // A sleeping one keeps its food (BDS 1.26.71: 18 foxes for 1,100 ticks).
         self.tick >= since + goal.delay_ticks
+            && !self.states.fox.napping
             && self.states.targets.target.is_none()
             && self.body.on_ground
     }
@@ -261,6 +266,7 @@ impl GoalContext<'_> {
     fn eat_carried_can_continue(&self) -> bool {
         self.config::<EatCarriedGoal>().is_some()
             && self.carried_food().is_some()
+            && !self.states.fox.napping
             && self.states.targets.target.is_none()
             && self.tick <= self.states.fox.chew_until
     }
@@ -270,8 +276,8 @@ impl GoalContext<'_> {
         if left == 0 {
             self.states.fox.carried = None;
             self.effects.land.push(LandWork::EatHeld);
-        } else if left.is_multiple_of(CHEW_SOUND_TICKS) {
-            self.effects.land.push(LandWork::Chew);
+        } else if (CHEW_TICKS - left) % CHEW_EVERY == 1 {
+            self.effects.land.push(LandWork::Bite);
         }
     }
 
@@ -349,7 +355,10 @@ impl GoalContext<'_> {
             Goal::Nap => self.nap_start(),
             Goal::FindCover => self.cover_start(),
             Goal::Pounce => self.pounce_start(),
-            Goal::EatCarriedItem => self.states.fox.chew_until = self.tick + CHEW_TICKS,
+            Goal::EatCarriedItem => {
+                self.states.fox.chew_until = self.tick + CHEW_TICKS;
+                self.effects.flags.push((actor_flags::EATING, true));
+            }
             Goal::DefendTrusted => self.defend_trusted_start(),
             _ => {}
         }
@@ -360,6 +369,7 @@ impl GoalContext<'_> {
             Goal::Nap => self.nap_stop(),
             Goal::FindCover => self.cover_stop(),
             Goal::Pounce => self.pounce_stop(),
+            Goal::EatCarriedItem => self.effects.flags.push((actor_flags::EATING, false)),
             Goal::DefendTrusted => self.target_stop(TargetSource::DefendTrusted),
             _ => {}
         }

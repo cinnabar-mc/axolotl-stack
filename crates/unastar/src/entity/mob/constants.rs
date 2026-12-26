@@ -1777,13 +1777,11 @@ pub const NAP_LOOK_TICKS: u64 = 10;
 /// fox may try every tick in a thunderstorm (`cooldown_time` 0).
 pub const FIND_COVER_RETRY_TICKS: u64 = 20;
 /// Ticks a fox chews before its food is gone: with the 28 before it begins
-/// (`delay_before_eating`) and the one it starts in, the 70 every one of 21
-/// foxes of BDS 1.26.71 kept what it was given.
-pub const CHEW_TICKS: u64 = 41;
-/// Ticks between two chews of a fox or a panda; provisional.
-pub const CHEW_SOUND_TICKS: u64 = 5;
-/// The sound event of a chewing mob (`sounds.json` has it for both).
-pub const EAT_SOUND: &str = "eat";
+/// (`delay_before_eating`) the 70 every one of 27 foxes of BDS 1.26.71 had it.
+pub const CHEW_TICKS: u64 = 42;
+/// Ticks between two chews of a fox or a panda, the first in the tick after it
+/// begins (BDS 1.26.71).
+pub const CHEW_EVERY: u64 = 5;
 /// Ticks between two path searches to a stalked target; provisional.
 pub const POUNCE_REPATH_TICKS: u32 = 10;
 /// A stalking fox's head turn, degrees a tick; provisional.

@@ -4,7 +4,8 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::actor_flags;
+use jolyne::valentine::types::EnumsActorEvent;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 use uuid::Uuid;
@@ -346,6 +347,71 @@ fn a_fox_carries_one_item_and_prefers_food() {
         (count(&mut a, fox, emerald), count(&mut a, fox, apple)),
         (2, 2)
     );
+}
+
+/// `eat_carried_item` as nine foxes of BDS 1.26.71 did it: `EATING` 28 ticks
+/// after they got an apple, its crumbs in the tick after and every fifth, nine
+/// times in all, gone after 70, and no sound of it.
+#[test]
+fn a_fox_eats_its_apple_as_on_bds() {
+    let mut a = quiet(15, |_| None);
+    let fox = fox(&mut a, GROUND);
+    a.ticks(2);
+    a.move_player(GROUND + DVec3::X * 14.0);
+    a.ticks(1);
+    a.packets();
+    let apple = world_stack(a.world(), "minecraft:apple", 1).unwrap();
+    let mut gear = MobEquipment::default();
+    gear.set(GearSlot::Mainhand, apple, true);
+    a.world().entity_mut(fox).insert(gear);
+    let (mut eats, mut crumbs, mut gone) = (Vec::new(), Vec::new(), None);
+    for tick in 0..80 {
+        a.ticks(1);
+        if flag(&mut a, fox, actor_flags::EATING) {
+            eats.push(tick);
+        }
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::ActorEventPacket(sent)
+                    if sent.event_id == EnumsActorEvent::Feed =>
+                {
+                    crumbs.push(tick);
+                }
+                McpePacketData::LevelSoundEventPacket(sound) => {
+                    assert_ne!(&*sound.sound_event, "eat");
+                }
+                _ => {}
+            }
+        }
+        if gone.is_none() && mouth(&mut a, fox).is_none() {
+            gone = Some(tick);
+        }
+    }
+    let start = eats[0];
+    assert!((27..=29).contains(&start), "it eats from tick {start}");
+    let wanted: Vec<i32> = (0..9).map(|n| start + 1 + 5 * n).collect();
+    assert_eq!(crumbs, wanted);
+    assert_eq!(gone, Some(start + 42));
+    assert!(eats.len() <= 43, "{} ticks", eats.len());
+}
+
+/// `nap`: a fox that comes to be under a roof by day sleeps at once and keeps
+/// the food in its mouth while it does (18 of BDS's, 1,100 ticks long).
+#[test]
+fn a_sleeping_fox_does_not_eat() {
+    let mut a = quiet(16, |pos| (pos.y == 68).then(|| block("minecraft:stone")));
+    crate::world::clock::set_time(a.world(), NOON);
+    let fox = fox(&mut a, GROUND);
+    let apple = world_stack(a.world(), "minecraft:apple", 1).unwrap();
+    let mut gear = MobEquipment::default();
+    gear.set(GearSlot::Mainhand, apple, true);
+    a.world().entity_mut(fox).insert(gear);
+    wait(&mut a, 5, "it sleeps", |a| {
+        flag(a, fox, actor_flags::SLEEPING)
+    });
+    a.ticks(300);
+    assert!(flag(&mut a, fox, actor_flags::SLEEPING));
+    assert_eq!(mouth(&mut a, fox).as_deref(), Some("minecraft:apple"));
 }
 
 /// What a fox eats does to it what it does to a player (BDS 1.26.71): a golden

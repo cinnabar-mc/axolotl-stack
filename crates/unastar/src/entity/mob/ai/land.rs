@@ -14,11 +14,10 @@ use crate::entity::EntityRandom;
 use crate::entity::components::{OnGround, Position, Velocity};
 use crate::entity::goal_selector::GoalSpec;
 use crate::entity::mob::components::JumpConfig;
-use crate::entity::mob::constants::{DEFAULT_JUMP_POWER, EAT_SOUND};
+use crate::entity::mob::constants::DEFAULT_JUMP_POWER;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
 use crate::entity::mob::interaction::interact::{feed_event, roll_interaction_loot};
 use crate::entity::mob::life::teleport::teleport_to;
-use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, Persistent};
 use crate::entity::spawn_item_drop;
 use crate::server::game::item_use::food::take_effect;
@@ -27,9 +26,8 @@ use crate::server::game::world_stack;
 /// What a land animal's goal changes besides the animal.
 #[derive(Debug, Clone, PartialEq)]
 pub enum LandWork {
-    /// It chews what it holds: sound and crumbs.
-    Chew,
-    /// The crumbs of a chew alone: BDS 1.26.71 sends no sound for a panda's.
+    /// It chews what it holds. BDS 1.26.71 sends the crumbs and no sound, for
+    /// foxes and pandas alike.
     Bite,
     /// How long it has been eating (`EATING_COUNTER`).
     Bites(i32),
@@ -112,7 +110,6 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: LandWork) {
         return;
     }
     match work {
-        LandWork::Chew => chew(world, mob),
         LandWork::Bite => {
             if let Some(held) = mainhand(world, mob).cloned() {
                 feed_event(world, mob, &held);
@@ -150,16 +147,6 @@ pub(crate) fn hold(world: &mut World, mob: Entity, stack: crate::item::ItemStack
         .unwrap_or_default();
     equipment.set(GearSlot::Mainhand, stack, true);
     world.entity_mut(mob).insert((equipment, Persistent));
-}
-
-fn chew(world: &mut World, mob: Entity) {
-    let Some(held) = mainhand(world, mob).cloned() else {
-        return;
-    };
-    feed_event(world, mob, &held);
-    if let Some(centre) = body_centre(world, mob) {
-        play_level_sound(world, Some(mob), centre, EAT_SOUND, -1);
-    }
 }
 
 /// The places a chorus fruit tries before its eater stays where it is.

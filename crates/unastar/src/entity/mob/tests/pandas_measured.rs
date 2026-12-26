@@ -17,7 +17,7 @@ use crate::server::game::world_stack;
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 
 fn number(a: &mut Arena, mob: Entity, key: u32) -> f32 {
-    use jolyne::valentine::DataItemEntryPayload as Payload;
+    use jolyne::valentine::types::DataItemEntryPayload as Payload;
     match a.world().get::<EntityMetadata>(mob).unwrap().get(key) {
         Some(Payload::DataItemFloatPayload(value)) => value.value,
         Some(Payload::DataItemIntPayload(value)) => value.value as f32,

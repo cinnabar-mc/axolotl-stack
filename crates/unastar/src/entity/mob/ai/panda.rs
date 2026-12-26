@@ -8,7 +8,7 @@
 //! - It snacks on what it holds, or walks to an item it likes within
 //!   [`SNACK_SEARCH`] blocks and, with mobGriefing on, takes one. It sits, after
 //!   a while begins to eat (`EATING`, [`EATS_ONE_IN`]), chews every
-//!   [`CHEW_SOUND_TICKS`] ticks and is done some ticks after
+//!   [`CHEW_EVERY`] ticks and is done some ticks after
 //!   [`EATS_AT_LEAST`] ([`DONE_ONE_IN`]). Then it gets up, and takes the next
 //!   one at once if one is near. The wait between two snacks does not hold back
 //!   food a player gave it (`mob::interaction::give`).
@@ -41,7 +41,7 @@ use crate::entity::mob::components::panda::{
     LayDownGoal, RandomSittingGoal, RollGoal, ScaredGoal, SnackingGoal, SneezeGoal,
 };
 use crate::entity::mob::constants::{
-    CHEW_SOUND_TICKS, DONE_ONE_IN, EATS_AT_LEAST, EATS_ONE_IN, PICKUP_HEAD_TURN, ROLL_HOP,
+    CHEW_EVERY, DONE_ONE_IN, EATS_AT_LEAST, EATS_ONE_IN, PICKUP_HEAD_TURN, ROLL_HOP,
     ROLL_HOP_TICKS, ROLL_SPEED, ROLL_TICKS, SITS_LATER, SNACK_REACH, SNACK_SEARCH,
     SNACK_SEARCH_TICKS, SNACK_TAKE_TICKS, SNEEZE_MOST_STARTLED,
 };
@@ -457,7 +457,7 @@ impl GoalContext<'_> {
                     self.states.panda.snack = Snack::Done;
                     // One near is next, without a wait.
                     self.states.panda.another = true;
-                } else if ticks % CHEW_SOUND_TICKS == 1 {
+                } else if ticks % CHEW_EVERY == 1 {
                     self.effects.land.push(LandWork::Bite);
                 }
             }
