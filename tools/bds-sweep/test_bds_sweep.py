@@ -444,6 +444,21 @@ class RuntimeSlotTest(unittest.TestCase):
         self.assertEqual(properties['enable-lan-visibility'], 'false')
         self.assertEqual(bds_runtime.ADDR, f'127.0.0.1:{bds_runtime.PORT}')
 
+    def test_a_session_that_fell_behind_is_known(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'bds.log'
+            bds = bds_runtime.Bds({}, log, endstone=False)
+            asked = []
+            bds.command = asked.append
+            bds.lines.put('[2026-12-26 13:44:18:501 INFO] Game time is 1000')
+            clock, tick = bds._game_time()
+            self.assertEqual((asked, tick), (['time query gametime'], 1000))
+            for ticks, kept in ((1000 + 20 * 60, True), (1000 + 19 * 60, False)):
+                bds._started = (clock - 60, 1000)
+                bds.lines.put(f'[2026-12-26 13:45:18:501 INFO] Game time is {ticks}')
+                bds._measure_pace()
+                self.assertEqual(bds_runtime.kept_pace(Path(folder)), kept)
+
     def test_the_version_decides_the_transport(self):
         def session(**env: str) -> dict:
             code = ('import json, bds_runtime as r; print(json.dumps([r.CLIENT_ADDRESS, r.base_properties("level"), '

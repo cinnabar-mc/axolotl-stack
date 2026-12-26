@@ -14,6 +14,11 @@ against, so 1.26.51 plays them again: `--old-runtime` is a slot of it (port `--o
 when something differs, because what spawns by luck differs too (`replay_wire.py`). Their subject is the script. A `dimension:NAME` is a scene of
 `dimensions.py` (`DIMENSIONS`), played the same way; there the console's answers and the saved blocks count as well.
 
+`drops-chance` plays both versions too: 4,000 draws of every cell whose drops vary in the table (400 there), and of the blocks whose
+loot table changed (`CHANGED_TABLES`), whose new counts are always written.
+
+A session in which the server fell behind 20 ticks a second (`bds_runtime.kept_pace`) is played again, twice at most.
+
 What comes out goes to `crates/bds-extractor/captures/<version>/replayed.jsonl`, up to three lines a scene, one for each
 result, in place of the lines the scene had:
 
@@ -49,6 +54,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bds_runtime  # noqa: E402
 import replay_wire  # noqa: E402
 import summarize  # noqa: E402
+from sweep import state_key  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
 OLD = '1.26.51'
@@ -199,8 +205,9 @@ def play_dimension(name: str, args: argparse.Namespace) -> list[dict]:
 
     def once(label: str, environment: dict[str, str], tools: Path):
         out = root / label
-        subprocess.run([sys.executable, str(script), name, '--out', str(out)], env={**environment, 'BDS_SWEEP_BIN': str(tools)},
-                       check=True, stdout=subprocess.DEVNULL)
+        command = [sys.executable, str(script), name, '--out']
+        out = at_pace(out, lambda folder: subprocess.run([*command, str(folder)], env={**environment, 'BDS_SWEEP_BIN': str(tools)},
+                                                         check=True, stdout=subprocess.DEVNULL))
         said = replay_wire.console(out / 'bds.log')
         for packets in sorted(out.glob('*/packets.jsonl')):
             said += replay_wire.answers(replay_wire.decode(tools / 'bds-extractor.exe', packets), text)
@@ -238,11 +245,12 @@ def play_script(name: str, args: argparse.Namespace) -> list[dict]:
 
     def once(label: str, environment: dict[str, str], tools: Path):
         out = root / label
-        command = [sys.executable, str(Path(__file__).with_name('script.py')), str(script), '--out', str(out),
+        command = [sys.executable, str(Path(__file__).with_name('script.py')), str(script),
                    '--client', str(tools / 'bds-sweep-client.exe')]
         if observer.exists():
             command += ['--observer', str(observer)]
-        subprocess.run(command, env=environment, check=True, stdout=subprocess.DEVNULL)
+        out = at_pace(out, lambda folder: subprocess.run([*command, '--out', str(folder)], env=environment, check=True,
+                                                         stdout=subprocess.DEVNULL))
         said = replay_wire.answers(replay_wire.decode(tools / 'bds-extractor.exe', out / 'client-capture' / 'packets.jsonl'), text)
         # A capture is 10 to 100 MB; the comparison needs only what was said.
         shutil.rmtree(out)
@@ -276,14 +284,70 @@ def report(lines: list[dict]) -> None:
               '' if line['result'] == SAME else json.dumps(line['subjects'])[:1500], flush=True)
 
 
+def at_pace(out: Path, run: Callable[[Path], object]) -> Path:
+    """Plays into `out`, and again beside it while the server did not keep its pace."""
+    for attempt in range(3):
+        folder = out if not attempt else out.with_name(f'{out.name}-again{attempt}')
+        run(folder)
+        if bds_runtime.kept_pace(folder):
+            return folder
+        print(f'{folder.name}: the server fell behind', flush=True)
+    raise RuntimeError(f'{out.name}: the server fell behind three times; the machine is too busy')
+
+
+def sweep(arguments: list[str], out: Path, client: Path, environment: dict[str, str] | None = None) -> Path:
+    command = [sys.executable, str(Path(__file__).with_name('sweep.py')), *arguments, '--client', str(client), '--timeout', '7200']
+    return at_pace(out, lambda folder: subprocess.run([*command, '--out', str(folder)], env=environment, check=True))
+
+
 def play(scene: Scene, name: str, client: Path) -> list[Path]:
     root = bds_runtime.SWEEPS / f'replay-{name}-{time.strftime("%Y%m%dT%H%M%S")}'
-    runs = []
-    for index, arguments in enumerate(scene.sweeps):
-        runs.append(root / str(index))
-        subprocess.run([sys.executable, str(Path(__file__).with_name('sweep.py')), *arguments, '--client', str(client),
-                        '--out', str(runs[-1]), '--timeout', '7200'], check=True)
-    return runs
+    return [sweep(arguments, root / str(index), client) for index, arguments in enumerate(scene.sweeps)]
+
+
+CHANGED_TABLES = ('minecraft:red_shrub', 'minecraft:shelf_mushroom')
+
+
+def chance_keys(measured: Path) -> list[str]:
+    """The cells of `drops-chance`, named as `sweep.py` does. A block that popped off while it was sampled (a button
+    without a wall) only looks like chance in the table; its cases are not `empirical`."""
+    keys = []
+    for path in sorted((measured / 'block_drops').glob('*.json')):
+        block = json.loads(path.read_text(encoding='utf-8'))
+        for case in block['cases']:
+            if case.get('observed') and (block['block'] in CHANGED_TABLES or len(case['observed']) > 1 and case['fit'] == 'empirical'):
+                keys += [f'{state_key(block["block"], state)}|{tool}' for state in case['states'] for tool in case['tools']]
+    return keys
+
+
+def replay_chance(args: argparse.Namespace) -> None:
+    keys = chance_keys(summarize.MEASURED)
+    root = bds_runtime.SWEEPS / f'replay-drops-chance-{time.strftime("%Y%m%dT%H%M%S")}'
+    root.mkdir(parents=True)
+    (root / 'keys.json').write_text(json.dumps(keys), encoding='utf-8')
+    arguments = ['drops', '--blocks', ','.join(sorted({key.split('[')[0] for key in keys})), '--states', 'all', '--samples', '4000',
+                 '--keys', str(root / 'keys.json')]
+    old_side = {**{key: value for key, value in os.environ.items() if key != 'BDS_VENV'}, 'BDS_VERSION': OLD,
+                'BDS_RUNTIME': str(args.old_runtime), 'BDS_PORT': str(args.old_port),
+                **({'BDS_VENV': str(args.old_venv)} if args.old_venv else {})}
+
+    def cells(run: Path) -> Cells:
+        found: Cells = {}
+        for row in summarize.results(run):
+            subject, cell = row['key'].split('[', 1)
+            found.setdefault(subject, {})[f'[{cell}'] = row.get('outcomes')
+        return found
+
+    new = cells(sweep(arguments, root / 'new', args.client.resolve()))
+    old = cells(sweep(arguments, root / 'old', (args.old_tools / 'bds-sweep-client.exe').resolve(), old_side))
+    judged = judge(Scene([], '', drops, drop_counts), old, new)
+    lines = lines_of('drops-chance', judged)
+    folder = record('drops-chance', lines) / 'replayed'
+    folder.mkdir(exist_ok=True)
+    rows = ',\n'.join(f' {json.dumps(s)}: {json.dumps(new[s], sort_keys=True)}'
+                      for s in sorted({*judged[DIFFERS], *CHANGED_TABLES} & new.keys()))
+    (folder / 'drops-chance.json').write_text('{\n' + rows + '\n}\n', encoding='utf-8', newline='\n')
+    report(lines)
 
 
 def main() -> int:
@@ -295,6 +359,7 @@ def main() -> int:
     parser.add_argument('--old-runtime', type=Path)
     parser.add_argument('--old-port', type=int, default=19142)
     parser.add_argument('--old-tools', type=Path)
+    parser.add_argument('--old-venv', type=Path, help='the environment with the Endstone of 1.26.51')
     args = parser.parse_args()
     if args.list or not args.scene:
         for name, scene in SCENES.items():
@@ -312,6 +377,10 @@ def main() -> int:
             lines = (play_script if kind == 'script' else play_dimension)(part, args)
             record(name, lines)
             report(lines)
+        elif name == 'drops-chance':
+            if not (args.old_runtime and args.old_tools):
+                parser.error('drops-chance needs --old-runtime and --old-tools')
+            replay_chance(args)
         elif name in SCENES:
             replay_table(name, args)
         else:

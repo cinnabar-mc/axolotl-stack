@@ -20,6 +20,9 @@ runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
 * somebody else works on this machine: this process, and with it every server
   and client it starts, runs at below-normal priority, and a server starts
   only while `MIN_FREE_GB` can still be committed (it waits for that);
+* how fast the server ticked is asked at the start and at the end of a session
+  (`Bds.pace`, and `<log>.pace.json`): on a busy machine a scene that
+  measures time has to be played again (`kept_pace`);
 * the server is stopped with the `stop` console command (graceful LevelDB
   close), killed only after a timeout.
 
@@ -29,6 +32,7 @@ Never launches the Minecraft client.
 from __future__ import annotations
 
 import ctypes
+import json
 import os
 import queue
 import re
@@ -95,6 +99,19 @@ def wait_for_memory() -> None:
         time.sleep(15)
 
 
+# A server that falls behind never catches up, so its whole session shows it. The two questions cost a few ticks.
+MIN_PACE = 0.985
+
+
+def pace_file(log: Path) -> Path:
+    return log.with_name(log.name + '.pace.json')
+
+
+def kept_pace(folder: Path) -> bool:
+    """Whether every session logged under `folder` ticked at its pace, 20 times a second."""
+    return all(json.loads(path.read_text(encoding='utf-8'))['pace'] >= MIN_PACE for path in folder.rglob('*.pace.json'))
+
+
 def bds_processes() -> list[str]:
     """Executable paths of running `bedrock_server` processes started from this
     runtime's `server/` folder. A process whose path cannot be read (another
@@ -157,6 +174,9 @@ class Bds:
         self.lines: queue.Queue[str] = queue.Queue()
         self.history: list[str] = []
         self._reader: threading.Thread | None = None
+        self._started: tuple[float, int] | None = None
+        # Ticks of the session for each twentieth of a second; None when the server did not say.
+        self.pace: float | None = None
 
     @property
     def port(self) -> int:
@@ -180,6 +200,7 @@ class Bds:
         try:
             self._start()
             self.wait_for(r'Server started\.', self.startup_timeout)
+            self._started = self._game_time()
         except BaseException:
             self.__exit__(None, None, None)
             raise
@@ -235,9 +256,34 @@ class Bds:
         self.process.stdin.write(line + '\n')
         self.process.stdin.flush()
 
+    def _game_time(self) -> tuple[float, int] | None:
+        """`(clock, tick)`; None when no answer comes. Lines that arrive meanwhile stay where scenes look for them."""
+        try:
+            self.command('time query gametime')
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    self.history.append(self.lines.get(timeout=0.2))
+                except queue.Empty:
+                    continue
+                if (match := re.search(r'(?i)game ?time\D*(\d+)', self.history[-1])):
+                    del self.history[-1]
+                    return time.monotonic(), int(match[1])
+        except OSError:
+            pass
+        return None
+
+    def _measure_pace(self) -> None:
+        ended = self._game_time() if self._started else None
+        if self._started and ended and ended[0] - self._started[0] > 10:
+            seconds = ended[0] - self._started[0]
+            self.pace = (ended[1] - self._started[1]) / (20 * seconds)
+            pace_file(self.log_path).write_text(json.dumps({'pace': round(self.pace, 4), 'seconds': round(seconds, 1)}) + '\n')
+
     def __exit__(self, *_exc) -> None:
         try:
             if self.process and self.process.poll() is None:
+                self._measure_pace()
                 try:
                     self.command('stop')
                     self.process.wait(timeout=60)

@@ -94,7 +94,7 @@ def answers(decoded: Path, script: str) -> collections.Counter:
 STARTUP = re.compile(r'Version|Session ID|Build ID|Branch|Commit ID|Configuration|server\.properties|Level Name|Profiler|Game mode|'
                      r'Difficulty|Content logging|Opening level|Accepting clients|IPv[46]|Pack Stack|signaling|Server started|TELEMETRY|'
                      r'[Tt]elemetry|=====|Server stop|Stopping server|CDN config|Player (dis)?connected|Player Spawned|Starting Server|'
-                     r'port|how_to\.html|without NetherNet|bds-sweep:mark|Running AutoCompaction|###|CREATING')
+                     r'port|how_to\.html|without NetherNet|(?i:game ?time)|bds-sweep:mark|Running AutoCompaction|###|CREATING')
 
 
 def console(log: Path) -> collections.Counter:
