@@ -476,8 +476,11 @@ fn vehicles_seat_whom_they_seat_on_bds() {
                 world
                     .entity_mut(one)
                     .remove::<(SpawnEntityConfig, SpawnEntityTimers)>();
-                a.ticks(3);
-                let rides = mount_of(a.world(), one) == Some(cart);
+                // A tadpole hops over the cart first, for a dozen ticks.
+                let rides = (0..40).any(|_| {
+                    a.ticks(1);
+                    mount_of(a.world(), one) == Some(cart)
+                });
                 if rides != (what == "takes") {
                     found.push(format!("{kind}: seated in a {vehicle}: {rides}"));
                 }

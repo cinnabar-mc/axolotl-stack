@@ -1046,7 +1046,11 @@ fn think(
             velocity,
             max_turn,
             gravity: physics.gravity,
-            beached: kind.0.native.beached.filter(|_| !leaping),
+            beached: kind
+                .0
+                .native
+                .beached
+                .filter(|_| !leaping && !states.beam.burns()),
             first: states.swimmer.first_tick(),
             effects: effect_physics,
             sway,

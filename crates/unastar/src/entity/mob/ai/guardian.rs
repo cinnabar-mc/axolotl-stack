@@ -38,6 +38,13 @@ pub struct BeamState {
 }
 
 impl BeamState {
+    /// Whether the mob is at its beam. A guardian on land lies still meanwhile and hops
+    /// again in the tick the beam hits (BDS 1.26.51, the captures of `technical.py
+    /// meeting`, all eight scenes of the two kinds).
+    pub(super) fn burns(&self) -> bool {
+        self.target.is_some()
+    }
+
     /// Whether the mob is due to swim off; asking uses it up.
     pub(super) fn take_swim_off(&mut self) -> bool {
         std::mem::take(&mut self.swims_off)
