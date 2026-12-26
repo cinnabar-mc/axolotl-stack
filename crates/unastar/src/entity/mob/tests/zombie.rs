@@ -98,6 +98,7 @@ fn flag(world: &World, mob: Entity, index: u32) -> bool {
 
 fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
+    let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());

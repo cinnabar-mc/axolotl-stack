@@ -143,6 +143,7 @@ fn spawned_adult_chicken_add_actor_matches_native_summon() {
         "../../../../../bds-extractor/captures/1.26.51/operator/summons/chicken.bin"
     );
     assert_eq!(bytes[0], 0x0d);
+    let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
     let mut input = &bytes[1..];
     let native = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
@@ -451,6 +452,7 @@ fn summoned_egg_add_actor_matches_native_summon() {
             "../../../../../bds-extractor/captures/1.26.51/operator/summons/egg.bin"
         );
         assert_eq!(bytes[0], 0x0d);
+        let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
         let mut input = &bytes[1..];
         let packet = AddActorPacket::decode(&mut input, ()).unwrap();
         assert!(input.is_empty());

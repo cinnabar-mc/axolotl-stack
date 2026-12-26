@@ -59,6 +59,7 @@ fn read(relative: &str) -> Vec<u8> {
 /// A fixture's payload, without its varuint packet ID header.
 pub(crate) fn payload(relative: &str) -> Vec<u8> {
     let bytes = read(relative);
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let header = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
     bytes[header..].to_vec()
 }
@@ -790,6 +791,8 @@ fn packets_bds_ignores_get_no_answer() {
                     continue;
                 }
                 let bytes = read(&file);
+                // Recorded in protocol 2193.
+                let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
                 let mut framed = Vec::with_capacity(bytes.len() + 5);
                 valentine::bedrock::codec::VarUInt(bytes.len() as u32)
                     .encode(&mut framed)

@@ -438,6 +438,7 @@ fn spawned_mobs_start_with_the_native_downward_velocity() {
     ];
     for (identifier, bytes) in summons {
         assert_eq!(bytes[0], 0x0d, "{identifier}: an AddActor capture");
+        let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
         let mut input = &bytes[1..];
         let native = jolyne::valentine::AddActorPacket::decode(&mut input, ()).unwrap();
         let mob = spawn_mob(
