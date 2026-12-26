@@ -15,7 +15,10 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{AddPlayerPacket, PlayerActionPacket, actor_data_i_ds as ids};
 
 use super::*;
-use crate::entity::components::{ActiveEffect, ArmourInventory, EffectType, Effects, Hunger};
+use crate::entity::components::{
+    ActiveEffect, ArmourInventory, EffectType, Effects, Hunger, RuntimeEntityId,
+};
+use crate::entity::player_life::actor_data::PlayerActorData;
 use crate::item::test_support::stack;
 
 /// What a client received about one actor that these tests compare.

@@ -33,12 +33,12 @@ Mojang's protocol notes at `772b0b69` (`developer_notes/`). The dedicated server
 
 | Packet | Change | What we do |
 |---|---|---|
-| `NetworkSettings` | + SCTP recovery profile | `Default`. **To record.** |
-| `ResourcePackStack` | "include editor packs" became the editor pack type | `None`. **To record.** |
-| `StartGame` | + editor level migration version, + managed chat in the join info | `Legacy`, no join info. **To record.** |
+| `NetworkSettings` | + SCTP recovery profile | `Default`, as BDS 1.26.71 sends it. |
+| `ResourcePackStack` | "include editor packs" became the editor pack type | `None`, as BDS 1.26.71 sends it. |
+| `StartGame` | + editor level migration version, + managed chat in the join info | `Legacy` and no managed chat in the (empty) join info, as BDS 1.26.71 sends them. |
 | `AddPlayer`, `AddActor` | + block the actor sits on | Absent. |
-| `PlayerList`, `PlayerSkin` | PlayFab ID moved from the skin to the list entry; image bytes keep their layout | Empty, as before: it is not the client's to claim. **To record.** |
-| `LevelChunk` | + "is a client biome update" | `false`. **To record.** |
+| `PlayerList`, `PlayerSkin` | PlayFab ID moved from the skin to the list entry; image bytes keep their layout | Empty, as before: it is not the client's to claim. BDS 1.26.71 sends it empty to offline players; online ones are not recorded. |
+| `LevelChunk` | + "is a client biome update" | `false`, as BDS 1.26.71 sends it. |
 | `Text` | + queue flag on translated messages | `false`. **To record** for a disc's "now playing". |
 | `Animate` | + hand | Main hand for our own; a player's swing is passed on with the hand it named. |
 | `InventoryTransaction` | + hand on "use on actor" and "release" | Decoded; the main hand is used, as before. **Open:** the offhand. |
@@ -53,7 +53,7 @@ Mojang's protocol notes at `772b0b69` (`developer_notes/`). The dedicated server
 | `DimensionData` | + cloud height, + render clouds | Only sent for custom dimensions, which we have none of. |
 | `ItemStackRequest`, `PlayerAuthInput` | action 18 is "craft at the disc press"; "not implemented" and "results" moved to 19 and 20 | Follows from the codec. The disc press is **open**. |
 | `PlayerAction`, `PlayerAuthInput` | action 38 and input 65 became "swap offhand" | **Open.** No effect. |
-| `ClientMovementPredictionSync` | actor flags: 133 bits (131) | The two new ones are unnamed; one hides worn armor. **To record:** their place, and that no other flag moved. |
+| `ClientMovementPredictionSync` | actor flags: 133 bits (131) | The two new ones are appended: 132 is `ARMOR_HIDDEN` (measured: worn armor is not drawn); 131 has no known name or meaning: Mojang's notes tell of the other alone, and BDS 1.26.71 never set it while recorded. No other flag was seen to move ([measurements](changes-bds-1.26.71.md#actor-flags-two-are-appended-none-moved)). |
 | `CameraPresets`, `EditorNetwork`, `EducationSettings`, `ServerboundDiagnostics`, `PlayerVideoCapture`, `ClientboundAttributeLayerSync`, `LegacyTelemetryEvent` | layout | Not sent by us, or only decoded. |
 | Enums | + disconnect reasons 150–159, + container names 67–71 (disc press, virtual), + the mob frostbite (199579) and the ice ball (4194460), + a persona piece type (28; "unsupported" is 29 now) | In the codec. The mob and the item are v70-data's. |
 
