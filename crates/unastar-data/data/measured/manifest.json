@@ -9219,29 +9219,60 @@
    "files": [
     {
      "path": "technical/village_newcomers.json",
-     "rows": 8,
-     "sha256": "ca912d938b599e10b0c1418953ad912539dea103d2e1199d30633900336a4232"
+     "rows": 12,
+     "sha256": "2e4d12049276978313ebe34d556d5f8280b8ed4b076130d9c804665765211731"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 49bce5d1e8275b02454018e4453708dcf9a93222",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 164a8a7eea4239096db1cc605ac6396897f7a1b3",
    "method": "four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village's origin (the middle of its bounds is at -13, -9), one entry a session. A nitwit among them leaves one fewer at work. Cats that are left there despawn in between",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_golems-20261225T230926Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_golems-20261225T232329Z",
-     "items": 8
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T001308Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T002001Z",
+     "items": 12
     },
     {
      "dir": "village_cats-20261225T231632Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_cats-20261225T233025Z",
-     "items": 8
+     "items": 12
+    }
+   ]
+  },
+  "technical_village_pool": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_pool.json",
+     "rows": 4,
+     "sha256": "7cb6ea4bab777d812c65849b22b9a1742ad2e83e4f3c57b85bdf449d2923ca61"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 164a8a7eea4239096db1cc605ac6396897f7a1b3",
+   "method": "a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). One entry a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "villages_pool0-20261226T002656Z",
+     "items": 4
+    },
+    {
+     "dir": "villages_pool0-20261226T002807Z",
+     "items": 4
     }
    ]
   },

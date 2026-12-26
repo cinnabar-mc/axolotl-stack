@@ -357,7 +357,7 @@ stands up to 128 blocks away, and never within 900 ticks when it stands 144 or m
 [`village_player`, eleven distances; one of 14 villagers inside that range did not take it]. In a ticking area without a player
 villagers walk, find beds and sleep, but take no job.
 
-**How far a villager looks for work, a bed and a bell** [`village_reach`: a villager held still from its first tick, one place each, two sessions, every answer the same]: for all three, counted in blocks from its own, **from 16 west and north to 15 east and south, and from 4 below to 3 above**. A place at 16 east or south, 17 west or
+**How far a villager finds a new place: work, a bed or a bell** [`village_reach`: a villager alone, held still from its first tick, one place each, two sessions, every answer the same; what a village knows already is another matter, below]: for all three, counted in blocks from its own, **from 16 west and north to 15 east and south, and from 4 below to 3 above**. A place at 16 east or south, 17 west or
 north, 4 up or 5 down is not taken in 700 ticks. For a bed its head counts. It takes the table 65 to 111 ticks after it came.
 A bell is taken at night as in the morning; those 31 to 33 blocks away or 11 to 13 higher or lower were not.
 
@@ -370,13 +370,20 @@ A bell is taken at night as in the morning; those 31 to 33 blocks away or 11 to 
 - They came to the villages with 8, 9 or 10 of ten at work (9 to 13 each), and **to none with 7 of ten (0 in both sessions)**. There one of the ten was a nitwit each time, so 7 of the nine who can work did: a nitwit counts among those who do not. Three in four of all fits, and so does any limit above 7 and up to 8 of ten.
 - Without one, the next came after 601 ticks on average (56 intervals), at no fixed beat; one in 700 a tick fits, and so does one in 500. The first came 1,009 to 1,443 ticks after the villagers in five of the six villages, and after 3,637 in one.
 - They stand up to 8 blocks from the middle of the village's bounds on both axes, on the ground.
-- How many beds and villagers it takes was not varied, nor what a villager without a bed does: in all four villages each of the ten had one, the one that was walled in 58 blocks from the middle, outside the bounds, as well (it had taken it in its first five ticks, and stayed in the village's record).
+- **It takes ten villagers and twenty beds**: nine at work with 20 beds got none, ten at work with 19 beds none (two sessions each). **A child counts as one who does not work**: with one child, seven at work and two grown ones without work none came (twice).
+- Whether each villager needs a bed is open: in all these villages each of the ten had one, the one that was walled in 58 blocks from the middle, outside the bounds, as well (it had taken it in its first five ticks, and stayed in the village's record), and so had one that was held 19 blocks from the nearest bed from the start: the village gave it one 31 blocks away. There 8 of the ten had worked, and 18 and 7 golems came.
 
 **Cats that come to a village** [the same fixture; 3, 4, 8 and 20 villagers with a bed each, nobody at work]:
 
 - **One every 1,200 ticks, to the tick**, while the village has room for one, in all 14 villages with 4 or more villagers; the first 1,198 to 1,445 ticks after them. **None with three villagers** (0 in both sessions). They need nobody at work, and come in the same square as the golems.
 - With four beds it has room for one: once a beat passed without a new cat, 2,400 ticks between two. How many a larger village has at most is not measured yet.
 - They do not stay with the player about 100 blocks away: most were gone before the next came, those named by a script too.
+
+**What a village knows it deals out, however far its villagers stand** [`village_pool`: a founder held still beside three beds, three tables and a bell, and a second villager held 20, 30, 36 or 60 blocks to the east with nothing within its own reach; 1,200 ticks, two sessions]: the second one had a bed, the bell and work from the
+founder's side in every case (8 of 8 a bed and the bell, 7 of 8 work; the eighth was a nitwit). At 60 blocks it stands 27 outside the village's bounds. How far off that ends is not measured yet.
+
+- **Both got their work in the same tick**, in all six cells where both can work, 111 to 177 ticks after they came.
+- Not the nearest place: the founder had the table furthest from it three times while the nearest was free or went to the other. Of the three beds the two that were set first were taken every time, now this way round, now that.
 
 **A villager has all its offers as soon as it has its work**, those of every tier, 7 to 10 of them, and before anybody clicks at it (read from the saved records of a village BDS made, `village_world.py native`: 6 of 6 with work that nobody had clicked).
 

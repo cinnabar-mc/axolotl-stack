@@ -181,6 +181,8 @@ BDS: [technical-bds-1.26.51.md](technical-bds-1.26.51.md), last section. Ours: `
 
 BDS [`village_reach`]: for work, a bed and a bell 16 blocks to the west and north and 15 to the east and south, 4 down and 3 up. Ours (`PLACE_REACH` in `entity/mob/village/mod.rs`, fix/village-records at 0e2d720cf, read, not run): 16 and 4 on every side, so a place 16 east or south or 4 up is taken where BDS leaves it. For a bell ours looks 32 and 12 (`BELL_REACH`), twice and three times as far as BDS.
 
+That is how a place is found that the village does not know. **What it knows BDS gives to any of its villagers, 60 blocks away too** [`village_pool`]; in ours each villager has only what lies within its own reach.
+
 ## Golems and cats that come to a village
 
 BDS [`village_newcomers`]; ours: `entity/mob/village/census.rs`, fix/village-records at 0e2d720cf, read, not run.

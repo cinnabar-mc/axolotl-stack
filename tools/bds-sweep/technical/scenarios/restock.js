@@ -5,7 +5,8 @@ import { bed } from './village.js';
 import { shared } from './shared.js';
 
 const P = 'BDSSweep';
-const DAY = shared.mode === 'day';
+// `days`: the night after the first day is skipped, and the second day is played as well.
+const DAYS = shared.mode === 'days', DAY = shared.mode === 'day' || DAYS;
 export const options = {
   players: [P], stand: [[8.5, -60, 8.5, -90, 0]], settle: 40, areas: [], time: DAY ? '0' : '3000', rules: [`dodaylightcycle ${DAY}`],
 };
@@ -21,7 +22,7 @@ const look = (c, at, label) => {
 };
 
 const day = {
-  ticks: 13000,
+  ticks: DAYS ? 26000 : 13000,
   build(c) {
     c.fill([1, 0, -2], [6, 3, 2], 'barrier').fill([2, 0, -1], [5, 2, 1], 'air');
     c.set([5, 0, 1], 'fletching_table');
@@ -32,6 +33,7 @@ const day = {
     c.run(`summon villager ${c.text([2, 0, 0])} 0 0 minecraft:spawn_from_village f1`);
   },
   each(c, t) {
+    if (t === 13000) c.run('time set 24000');
     const one = people(c)[0];
     c.change('variant', one?.getComponent('minecraft:variant')?.value ?? 'gone');
     if (one && t % 10 === 0) c.change('fletcher at', [one.location.x, one.location.y, one.location.z].map((v, i) => Math.round((v - [c.origin.x, c.origin.y, c.origin.z][i]) * 10) / 10));
@@ -52,6 +54,9 @@ const standing = {
     c.fill([1, 0, -2], [6, 3, 2], 'barrier').fill([2, 0, -1], [5, 2, 1], 'air');
     c.set([5, 0, 1], 'fletching_table');
     bed(c, [4, 0, -1]);
+    // The other one in a pen of its own with its own table: free, it took the first one's.
+    c.fill([1, 0, 7], [6, 3, 11], 'barrier').fill([2, 0, 8], [5, 2, 10], 'air');
+    c.set([5, 0, 10], 'fletching_table');
     bed(c, [4, 0, 8]);
     c.run(`gamemode survival ${P}`);
     c.order(P, 'select 4');

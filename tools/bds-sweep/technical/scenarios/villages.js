@@ -7,7 +7,7 @@ import { shared } from './shared.js';
 
 const { what, part } = shared;
 const DAY = what === 'job';
-export const options = { players: ['BDSSweep'], stand: [[8.5, -60, 8.5]], settle: 5, time: DAY || (what === 'bell' && part === 3) ? '2000' : what === 'bell' && (part === 4 || part === 5) ? '9000' : '14500', areas: [], rules: ['dodaylightcycle false'] };
+export const options = { players: ['BDSSweep'], stand: [[8.5, -60, 8.5]], settle: 5, time: DAY || what === 'pool' || (what === 'bell' && part === 3) ? '2000' : what === 'bell' && (part === 4 || part === 5) ? '9000' : '14500', areas: [], rules: ['dodaylightcycle false'] };
 export const scenarios = {};
 
 const cases = [];
@@ -42,17 +42,29 @@ if (what === 'bell') {
   for (const h of [3, 4]) cases.push([`bell ${h} up`, { far: [h + 3, h, 0], from: [0, 0, 0], h }]);
   for (const h of [4, 5]) cases.push([`bell ${h} down`, { far: [-3, 0, 0], from: [h + 2, h, 0], h }]);
 }
-const HELD = DAY || what === 'claim' || what === 'bell';
+// `pool`: a villager beside three beds, three tables and a bell, and another one held so far to the east of it: does the village give it what the first one found?
+if (what === 'pool') {
+  cases.length = 0;
+  // The bounds end 33 blocks to the east; the far ones two a session, in the west, so that both villagers stay near the player.
+  for (const d of [20, 30, 36, 60, 96, 98, 0, 0, 80, 110]) cases.push([`pool, the other ${d} blocks away`, { far: [d, 0, 0], from: [0, 0, 0], h: 0 }]);
+}
+const HELD = DAY || what === 'claim' || what === 'bell' || what === 'pool';
 cases.slice(part * 4, part * 4 + 4).forEach(([name, { far, from, h, two, alone }], i) => {
-  const [dx, dz] = [[40, 60], [-110, 60], [40, -60], [-110, -60]][i];
+  if (what === 'pool' && !far[0]) return;
+  const [dx, dz] = what === 'pool' && part ? [[-110, 60], [-110, -60]][i] : [[40, 60], [-110, 60], [40, -60], [-110, -60]][i];
   scenarios[name] = {
     origin: [8 + dx, -60, 8 + dz],
-    ticks: HELD ? 700 : Math.max(...far.map(Math.abs)) > 20 ? 1600 : 800,
+    ticks: what === 'pool' ? 1200 : HELD ? 700 : Math.max(...far.map(Math.abs)) > 20 ? 1600 : 800,
     build(c) {
       if (h) stair(c, h);
       const beside = [from[0], from[1], from[2] + 2];
       if (what === 'claim') bed(c, [far[0] - 1, far[1], far[2]]);
       else if (what === 'bell') (bed(c, beside), c.set(far, 'bell'));
+      else if (what === 'pool') {
+        for (const z of [2, 4, 6]) (bed(c, [0, 0, z]), c.set([-3, 0, z], ['fletching_table', 'loom', 'barrel'][z / 2 - 1]));
+        c.set([-3, 0, 0], 'bell');
+        villager(c, far);
+      }
       else if (DAY) {
         c.set(far, 'fletching_table');
         if (!alone) bed(c, beside);
@@ -65,7 +77,7 @@ cases.slice(part * 4, part * 4 + 4).forEach(([name, { far, from, h, two, alone }
     },
     at: {
       0(c) {
-        c.all = villagers(c, [[-6, 0, -6], [16, 16, 6]]);
+        c.all = villagers(c, [[-6, 0, -6], [what === 'pool' ? 112 : 16, 16, 6]]);
         c.note('villagers', c.all.length);
         if (HELD) c.all.forEach((e) => e.addEffect('slowness', 2000, { amplifier: 254, showParticles: false }));
       },

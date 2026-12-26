@@ -1,6 +1,6 @@
 """Compact tables out of the runs that answer docs/research/verification-backlog.md, with what our own data says.
 
-    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | village-newcomers | few-commands | tempt-sounds
+    python tools/bds-sweep/backlog_tables.py stack-sizes | clicks | picks | living | meeting | surroundings | mobs | pushed | handled | swimmers | natural | structures | village-records | village-children | village-reach | village-newcomers | village-pool | few-commands | tempt-sounds
     python tools/bds-sweep/backlog_tables.py lead-pull FILE FILE
 
 Each command takes the last two runs of its group (`technical.py run GROUP --repeat 2`), stops when they differ
@@ -442,7 +442,7 @@ def village_reach() -> None:
 def village_newcomers() -> None:
     """When and where golems and cats come to a village (`village_life MODE=golems TAKE=1`, `MODE=cats`)."""
     sources, table = [], {}
-    for label in ('village_golems', 'village_cats'):
+    for label in ('village_golems', 'village_golem_rules', 'village_cats'):
         for path in sessions(label):
             sources.append(path)
             for name, scene in json.loads(path.read_text(encoding='utf-8')).items():
@@ -451,14 +451,42 @@ def village_newcomers() -> None:
                 rows = scene['rows']
                 came = {f'{kind}s': [[tick, *value[1:]] for tick, what, value in rows if what == kind] for kind in ('iron_golem', 'cat')}
                 # With TAKE=1 there is never one left to count.
-                there = {} if label == 'village_golems' else {'cats there, every 400 ticks': [[tick, value] for tick, what, value in rows if what == 'cats']}
+                there = {} if 'golem' in label else {'cats there, every 400 ticks': [[tick, value] for tick, what, value in rows if what == 'cats']}
                 name = name.replace('one without a bed', 'one walled in after it had its bed')
-                table.setdefault(name + (', each taken away at once' if label == 'village_golems' else ''), []).append({**came, **there})
+                table.setdefault(name + (', each taken away at once' if 'golem' in label else ''), []).append({**came, **there})
     text = '{\n' + lines('villages', table) + '\n}\n'
     commit('technical_village_newcomers', 'technical/village_newcomers.json', text, len(table), sources,
            'four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village\'s origin (the middle of its bounds is at -13, -9), one entry a session. '
            'A nitwit among them leaves one fewer at work. Cats that are left there despawn in between')
     print(len(text) // 1024, 'KB')
+
+
+def village_pool() -> None:
+    """Which places of a village a villager gets that stands far from all of them (`villages` with `VILLAGES=pool0` .. `pool2`)."""
+    folder = bds_runtime.RUNTIME / 'captures' / 'technical'
+    sources, table = [], {}
+    for part in range(3):
+        cells = [(48, 68), (-102, 68), (48, -52), (-102, -52)] if part == 0 else [(-102, 68), (-102, -52)]
+        for path in sorted(folder.glob(f'villages_pool{part}-2*Z.json'))[-2:]:
+            sources.append(path)
+            run = json.loads(path.read_text(encoding='utf-8'))
+            world = {name.split(' taken')[0]: value for _, name, value in run['world']['rows'] if ' taken' in name}
+            for (name, scene), (x, z) in zip([one for one in run.items() if one[0] != 'world'], cells):
+                far = int(name.split()[3])
+                row = {}
+                for who, at in (('founder', 0), ('other', far)):
+                    # Both are held still: whose places these are is told by where it stands.
+                    row[who] = {kind: next(([place[0] - x, place[2] - z] for person, place in places if person != 'gone' and abs(person[0] - x - at) < 3 and abs(person[2] - z) < 3), None) for kind, places in world.items()}
+                    # The villagers in the order the script saw them: the founder is the one at 0.
+                    index = next((what.split()[1] for _, what, at_ in scene['rows'] if what.startswith('at ') and abs(at_[0] - at) < 3), None)
+                    jobs = [[tick, value] for tick, what, value in scene['rows'] if what == f'profession {index}' and value]
+                    row[who]['profession from tick'] = jobs[0] if jobs else None
+                table.setdefault(name, []).append(row)
+    text = '{\n' + lines('villages', table) + '\n}\n'
+    commit('technical_village_pool', 'technical/village_pool.json', text, len(table), sources,
+           'a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, '
+           'as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). One entry a session')
+    print(text)
 
 
 def village_children() -> None:
@@ -840,4 +868,4 @@ def handled() -> None:
 
 
 if __name__ == '__main__':
-    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'village-newcomers': village_newcomers, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()
+    {'stack-sizes': stack_sizes, 'clicks': clicks, 'picks': picks, 'living': living, 'meeting': meeting, 'surroundings': surroundings, 'mobs': mobs, 'pushed': pushed, 'handled': handled, 'swimmers': swimmers, 'natural': natural, 'structures': structures, 'village-records': village_records, 'village-children': village_children, 'village-reach': village_reach, 'village-newcomers': village_newcomers, 'village-pool': village_pool, 'lead-pull': lead_pull, 'few-commands': few_commands, 'tempt-sounds': tempt_sounds}[sys.argv[1]]()

@@ -1,0 +1,8 @@
+{
+ "villages": {
+  "pool, the other 20 blocks away": [{"founder": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [111, 4]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": null, "profession from tick": [0, 14]}}, {"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [147, 2]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [147, 4]}}],
+  "pool, the other 30 blocks away": [{"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [141, 2]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [141, 4]}}, {"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [177, 4]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [177, 2]}}],
+  "pool, the other 36 blocks away": [{"founder": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [111, 2]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 4], "profession from tick": [111, 3]}}, {"founder": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [147, 4]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [147, 2]}}],
+  "pool, the other 60 blocks away": [{"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [171, 4]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 4], "profession from tick": [171, 3]}}, {"founder": {"beds": [1, 2], "bells": [-3, 0], "work": null, "profession from tick": [0, 14]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 4], "profession from tick": [117, 3]}}]
+ }
+}

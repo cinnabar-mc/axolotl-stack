@@ -1,5 +1,5 @@
 """The `villages` group: how far away a villager takes a job site (by day) and a bed (by night). Four cells
-around the player a session: `VILLAGES=job0` .. `job4`, `bed0` .. `bed3`, and `claim0` .. `claim3`, `bell0` and `bell1`, which read the beds and bells taken out of the saved village records (`--label villages_job0`)."""
+around the player a session: `VILLAGES=job0` .. `job4`, `bed0` .. `bed3`, and `claim0` .. `claim3`, `bell0` .. `bell7` and `pool0`, which read the places taken out of the saved village records (`--label villages_job0`)."""
 
 import os
 import re
@@ -12,8 +12,8 @@ import leveldb_read  # noqa: E402
 
 
 def claims(world: Path) -> dict:
-    """Every bed (its head) and bell a villager has taken, and where the villager stood when the world was saved."""
-    places, people = {'beds': [], 'bells': []}, {}
+    """Every bed (its head), bell and table a villager has taken, and where the villager stood when the world was saved."""
+    places, people = {'beds': [], 'bells': [], 'work': []}, {}
     for key, value in leveldb_read.read_db(world / 'db').items():
         if key.startswith(b'actorprefix'):
             actor = le_nbt.plain(le_nbt.read(value)[1])
@@ -29,4 +29,4 @@ def claims(world: Path) -> dict:
 
 def extras() -> dict:
     what, part = re.fullmatch(r'([a-z]+)(\d)', os.environ.get('VILLAGES', 'job0')).groups()
-    return {'shared': {'what': what, 'part': int(part)}, 'players': ['BDSSweep'], 'properties': {'view_distance': 14, 'tick_distance': 12}, **({'after': claims} if what in ('claim', 'bell') else {})}
+    return {'shared': {'what': what, 'part': int(part)}, 'players': ['BDSSweep'], 'properties': {'view_distance': 14, 'tick_distance': 12}, **({'after': claims} if what in ('claim', 'bell', 'pool') else {})}
