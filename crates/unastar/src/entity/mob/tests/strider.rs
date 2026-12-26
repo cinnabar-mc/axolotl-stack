@@ -22,7 +22,6 @@ use crate::entity::mob::components::{
     KnockbackPower, MoveToLiquidGoal, RandomLookAroundGoal, RandomStrollGoal,
 };
 use crate::entity::mob::constants::AFLOAT_DEPTH;
-use crate::entity::mob::gear;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::LastHurt;
 use crate::entity::mob::*;

@@ -47,7 +47,7 @@ pub(super) fn kills(
             .is_some_and(|kind| kind.0.actor_type == Some(wanted))
     };
     owner.is_some_and(|owner| world.get::<Player>(owner).is_some())
-        && is(projectile, ActorType::LargeFireball)
+        && is(projectile, ActorType::Fireball)
         && is(actor, ActorType::Ghast)
 }
 
