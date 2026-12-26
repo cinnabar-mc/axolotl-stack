@@ -11,6 +11,7 @@ on:
       - "crates/valentine_gen/**"
       - "crates/bds-extractor/captures/1.26.71/**"
       - "crates/bds-extractor/tests/captures.rs"
+      - "crates/valentine/bedrock_core/**"
       - "crates/valentine/bedrock_versions/v1_26_70/**"
       - "crates/valentine/src/bedrock/**"
       - ".github/workflows/wire-conformance.yml"
@@ -20,6 +21,7 @@ on:
       - "crates/valentine_gen/**"
       - "crates/bds-extractor/captures/1.26.71/**"
       - "crates/bds-extractor/tests/captures.rs"
+      - "crates/valentine/bedrock_core/**"
       - "crates/valentine/bedrock_versions/v1_26_70/**"
       - "crates/valentine/src/bedrock/**"
   workflow_dispatch:

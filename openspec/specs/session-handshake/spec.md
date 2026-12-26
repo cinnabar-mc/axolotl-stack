@@ -28,7 +28,7 @@ The server SHALL accept packets only in the order `RequestNetworkSettings`, `Log
 
 #### Scenario: Post-encryption packets match BDS bytes
 - **WHEN** the server finishes the encryption handshake and offers no packs
-- **THEN** it sends `PlayStatus(LoginSuccess)`, `ResourcePacksInfo` (nil template UUID, version `0.0.0`) and `ResourcePackStack` (base game version `1.26.51`) with exactly the BDS bodies
+- **THEN** it sends `PlayStatus(LoginSuccess)`, `ResourcePacksInfo` (nil template UUID, version `0.0.0`) and `ResourcePackStack` (base game version `*`) with exactly the BDS bodies
 
 #### Scenario: Wrong first packet
 - **WHEN** the first packet a server receives is not `RequestNetworkSettings`

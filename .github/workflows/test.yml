@@ -110,6 +110,9 @@ jobs:
           cargo test -p parity
           python3 -m unittest discover -s tools/parity-backlog -p "test_*.py"
           cargo test -p unastar-packs -p unastar-data
+          # Every committed BDS recording round-trips, those of protocol 2193 in
+          # the 2259 layout `bedrock-recordings` gives them.
+          cargo test -p bedrock-recordings -p bds-extractor
           # The movement differential: unastar against the committed BDS
           # traces, the known answers and the other BDS runs.
           cargo test -p bds-sweep
