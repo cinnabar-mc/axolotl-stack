@@ -1153,12 +1153,11 @@ impl Motion {
             !authority::inside_blocks(terrain, feet, height) && !enters(terrain, &copy, feet)
         };
         let claim = self.caught_up(input.feet, self.body.feet);
-        let below = [claim[0], claim[1] - authority::MOST, claim[2]];
-        let under = Aabb::from_feet(below, WIDTH, authority::MOST).inflate([
-            -slack(claim[0]),
-            0.0,
-            -slack(claim[2]),
-        ]);
+        // Under where the copy is: a place a little in a wall has the wall under it.
+        let [x, _, z] = copy.feet;
+        let below = [x, claim[1] - authority::MOST, z];
+        let under =
+            Aabb::from_feet(below, WIDTH, authority::MOST).inflate([-slack(x), 0.0, -slack(z)]);
         let ground = match input.flags.vertical_collision {
             false => Ground::None,
             true if super::collides(terrain, &under) => Ground::Near,

@@ -1026,51 +1026,69 @@ fn a_late_player_teleported_into_the_air_is_not_corrected_again_and_again() {
 }
 
 /// What a client gains by its word is an allowance: half a block at once and 0.7 blocks a
-/// second after that, however it goes about it, and no fall ends by it.
+/// second after that, however it goes about it.
 #[test]
 fn a_word_moves_the_copy_no_farther_than_its_allowance() {
-    let play = |claim: &dyn Fn(&Body) -> [f32; 3], from: [f32; 3], inputs: usize| {
-        let mut motion = at_rest(from);
-        for _ in 0..inputs {
-            let says = Input {
-                feet: claim(&motion.body),
-                flags: Flags {
-                    vertical_collision: true,
-                    ..Flags::default()
-                },
-                ..Input::default()
-            };
-            motion.input(&says, &FLOOR, &Situation::default());
-        }
-        motion.body
-    };
     for ahead in [0.051, 0.07, 0.099] {
-        let body = play(
-            &|copy| [copy.feet[0] + ahead, copy.feet[1], copy.feet[2]],
-            [0.5, 0.0, 0.5],
-            200,
-        );
-        let went = body.feet[0] - 0.5;
+        let mut motion = at_rest([0.5, 0.0, 0.5]);
+        for _ in 0..200 {
+            let [x, y, z] = motion.body.feet;
+            motion.input(&stands_at([x + ahead, y, z]), &FLOOR, &Situation::default());
+        }
+        let went = motion.body.feet[0] - 0.5;
         // And 0.005 a tick of pull, twice that with the ground's friction.
         assert!(
             went <= 0.5 + 200.0 * (0.035 + 0.011),
             "{ahead} ahead: {went}"
         );
     }
-    // Falling from 12 up it says it stands a little over where the copy is.
-    let honest = play(&|copy| copy.feet, [0.5, 12.0, 0.5], 16);
-    for over in [0.06, 0.3, 0.6] {
-        let body = play(
-            &|copy| [copy.feet[0], copy.feet[1] - 0.0784 + over, copy.feet[2]],
-            [0.5, 12.0, 0.5],
-            16,
-        );
-        assert!(
-            body.velocity[1] < honest.velocity[1] * 0.8,
-            "{over} over: {} against {}",
-            body.velocity[1],
-            honest.velocity[1]
-        );
+}
+
+/// The input of a client that says it stands at `feet`.
+fn stands_at(feet: [f32; 3]) -> Input {
+    Input {
+        feet,
+        flags: Flags {
+            vertical_collision: true,
+            ..Flags::default()
+        },
+        ..Input::default()
+    }
+}
+
+/// No fall ends by a client's word: one that taps the jump key and says with every input
+/// that it stands a little over where the copy ends it, falls as an honest one does, also
+/// along a wall it says it is a little in, which is under that place and no ground. (It
+/// climbed: it stood on its word at the top of each jump.)
+#[test]
+fn a_word_ends_no_fall() {
+    let wall = Field(|[x, y, _]| if y < 0 || x == 1 { STONE } else { Block::AIR });
+    let fall = |into: f32, over: f32| {
+        let mut motion = at_rest([0.7, 60.0, 0.5]);
+        for input in 0..60 {
+            let taps = Controls {
+                jump: input % 2 == 0,
+                ..Controls::default()
+            };
+            let mut own = motion.body;
+            step(&mut own, &taps, &wall);
+            let [x, y, z] = own.feet;
+            let mut says = stands_at([x + into, y + over, z]);
+            says.controls = taps;
+            motion.input(&says, &wall, &Situation::default());
+        }
+        motion.body.feet[1]
+    };
+    let honest = fall(0.0, 0.0);
+    for over in [-0.01, 0.051, 0.3] {
+        for into in [0.0, 0.00499, 0.06, 0.099] {
+            let height = fall(into, over);
+            // What the pull makes of a second: more than 40 blocks deep all the same.
+            assert!(
+                height < honest + 5.0,
+                "{over} over, {into} in: {height}, {honest}"
+            );
+        }
     }
 }
 
