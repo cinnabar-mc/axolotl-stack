@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 11 | 574 | 725 | 167 | 99.2% | 725 | 55.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
-| [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
+| [Commands](#commands) | 88 | 0 | 5 | 41 | 41 | 1 | 94.3% | 41 | 47.1% |
 | [Protocol](#protocol) | 231 | 3 | 6 | 139 | 44 | 39 | 95.3% | 44 | 22.9% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
@@ -67,7 +67,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 0 |
 
-**Commands**: 0 open rows free, 4 claimed.
+**Commands**: 1 open rows free, 4 claimed.
+
+| Free family | Open | Missing | Partial |
+|---|---:|---:|---:|
+| hidden | 1 | 0 | 1 |
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
@@ -1752,13 +1756,14 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 
 ## Commands
 
-One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permission, execution and output match BDS. Status file: [commands.toml](commands.toml).
+One row per command BDS 1.26.51 names in `AvailableCommands`: syntax, permission, execution and output match BDS. Status file: [commands.toml](commands.toml).
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 1 | 4 | 2 | 0 | 85.7% | 2 | 28.6% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
 | gamedirectors | 60 | 0 | 3 | 29 | 28 | 0 | 95.0% | 28 | 46.7% |
+| hidden | 6 | 0 | 1 | 2 | 3 | 0 | 83.3% | 3 | 50.0% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | owner | 10 | 0 | 0 | 3 | 6 | 1 | 100.0% | 6 | 66.7% |
 
@@ -1774,11 +1779,16 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 - `replaceitem`: slot.armor.body puts horse armour on a wild horse on BDS and answers an exception here
 - `summon`: elder_guardian_ghost is the one actor of BDS's list that is refused (with a literal reason): its AddActor is recorded, what it does and how long it stays is not
 
+**hidden**
+
+- `agent`: the agent itself: on the console, /execute as <player> run agent create makes one on BDS, and move, turn, attack, destroy, place, till, collect, drop, transfer, tp and the inventory queries work on it (what it answers is recorded; its actor and packets are not). Here that answers not implemented
+
 ### Commands provisional values
 
 Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it and clears the way to `verified`.
 
 - /weather rain in a thunderstorm also sends 3004: `weather`
+- TNT and copper grates, whose materials were not asked about, count as solid: `gettopsolidblock`
 - a bare old name in a filter is only its first variant (wool is white wool, as /clear @s wool leaves red wool alone on BDS): `clone`, `fill`, `testforblock`
 - a block is called by the key of its default state whatever state it is in: `testforblock`
 - a block that brings water into a dry place is sent with its liquid layer: `fill`
@@ -1796,10 +1806,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a negative circle radius answers commands.generic.num.tooSmall [radius, 0]: `tickingarea`
 - a player that joins for the first time, or comes back without a point of its own, stands on whole ground up to spawnRadius blocks from the spawn along x and z, every column alike: `setworldspawn`
 - a player who follows the world default is saved as such, and takes a default that changed while it was away: `gamemode`
+- a player's connection, device session, correlation and random numbers and the server's session id are empty or 0, as BDS leaves what it does not know: `listd`
 - a queued load is forgotten when the server stops: `structure`
 - a rule no biome uses answers that it does not fit; of the 41 only overworld_underground_diorite_feature was measured: `place`
 - a saved area beyond the command's limits is kept and listed but loads nothing: `tickingarea`
 - a second layer is written only for a box with liquids, its blocks after the first layer's in the palette: `structure`
+- a selector in a member's /me is refused, as BDS refuses one in the message of /tell: `me`
 - a summoned fang bites once like an evoker's and is gone after 22 ticks, though it tells clients that it has no end (-1), as on BDS: `summon`
 - a tame mount's armour slot is left alone by what it does not take, as its saddle slot on BDS; slot.chest is a container without slots also on one that carries a chest; what goes into slot.inventory of a donkey without a chest is answered with success, as on BDS, and is not kept; on BDS it was not looked for: `replaceitem`
 - a ticking area that does not exist yet is waited for: `schedule`
@@ -1878,6 +1890,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a text over 16 selectors or 8 KiB with the names in is refused with commands.generic.invalidMessage: `title`
 - an actor bound to its dimension stays, with a literal failure: `teleport`
 - at most 16 structures of /place wait for their chunks in a dimension, each for up to 5 minutes, and a place farther out than 30,000,000 blocks answers that it is not loaded: ours: `place`
+- at most 512 targets: `querytarget`
 - diagnostics stopcapture answers that it is not implemented, where BDS writes a capture of its script runtime to a file: there is no such runtime here: `script`
 - it finds what the world's own generator makes: abandoned camps only in a Bedrock-style world, and without Java templates in the build only the structures built in code: `locate`
 - nested calls stop at depth 64: `function`

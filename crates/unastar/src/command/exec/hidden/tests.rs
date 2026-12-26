@@ -9,8 +9,9 @@ use crate::command::{CommandOutput, CommandSource, execute};
 use crate::entity::components::PlayerUuid;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::protection::{Protection, Tier};
+use crate::server::game::ServerConfigResource;
 use crate::server::game::commands::run_player_request;
-use bevy_ecs::prelude::{Entity, With, World};
+use bevy_ecs::prelude::{Entity, With};
 use glam::DVec3;
 use jolyne::valentine::types::CommandOriginDatajson;
 use jolyne::valentine::{CommandRequestPacket, McpePacketData};
@@ -486,7 +487,8 @@ fn gettopsolidblock_wants_an_actor_and_a_loaded_place() {
 fn no_tier_opens_them_to_a_player() {
     for tier in Tier::ALL {
         let mut scene = Scene::new();
-        scene.h.world().insert_resource(Protection::of_tier(tier));
+        let world = scene.h.world();
+        world.resource_mut::<ServerConfigResource>().0.protection = Protection::of_tier(tier);
         for who in ["HcVisitor", "HcMember", "HcOp"] {
             for (line, name) in [
                 (
