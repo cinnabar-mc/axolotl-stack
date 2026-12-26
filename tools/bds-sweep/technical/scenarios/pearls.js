@@ -12,12 +12,13 @@ export const options = { players, stand: players.map(() => HOME), settle: 40, ar
 const TOP = -20;
 const round = (n) => Math.round(n * 100) / 100;
 const out = (who, x, z) => (c) => c.run(`execute in overworld run tp ${who} ${x} -60 ${z}`);
-const nether = (who) => (c) => c.run(`execute in nether run tp ${who} 300 120 300`);
+// In creative there: the rock would kill them.
+const nether = (who) => (c) => (c.run(`gamemode creative ${who}`), c.run(`execute in nether run tp ${who} 300 120 300`));
 // What happens to each thrower between the throw and the lid, by the tick from GONE on.
 const FIRST = {
   'at home, 5,000 blocks away': {},
   'in the Nether': { 0: (c, who) => nether(who)(c) },
-  'in the Nether and back': { 0: (c, who) => nether(who)(c), 200: (c, who) => out(who, -3000, -3000)(c) },
+  'in the Nether and back': { 0: (c, who) => nether(who)(c), 200: (c, who) => (out(who, -3000, -3000)(c), c.run(`gamemode survival ${who}`)) },
   'offline, joins after it landed': { 0: (c, who) => c.order(who, 'quit') },
   'left and joined again': { 0: (c, who) => c.order(who, 'quit'), 400: (c, who, n) => c.ask('join', who, n) },
   'died and came back': { 0: (c, who) => c.run(`kill ${who}`) },
@@ -57,9 +58,16 @@ const throwIn = (c, n, k) => {
     c.order(who, 'look 0 90');
   }
   if (k === 115) c.run(`tp ${who} ${x + 0.5} ${TOP + 7} ${z + 0.5} 0 90`);
-  if (k === 119) c.order(who, 'use');
-  if (k === 130) c.run(`tp ${who} ${HOME.join(' ')}`);
-  if (k === 155) c.note(`${n} pearl`, pearlOf(c, n) ? round(pearlOf(c, n).location.y - TOP) : 'none');
+  // Not through `order`: its closing sign would make this a use on a block.
+  if (k === 119) c.run(`tellraw ${who} {"rawtext":[{"text":"bds-sweep:use"}]}`);
+  // Even straight down a pearl drifts 0.026 a tick and ends at the glass: it starts anew, from rest, in the middle.
+  if (k === 122) {
+    const pearl = pearlOf(c, n);
+    pearl?.teleport({ x: x + 0.5, y: TOP + 4, z: z + 0.5 });
+    pearl?.clearVelocity();
+  }
+  if (k === 150) c.run(`tp ${who} ${HOME.join(' ')}`);
+  if (k === 145) c.note(`${n} pearl`, pearlOf(c, n) ? round(pearlOf(c, n).location.y - TOP) : 'none');
 };
 // The range each pearl moved in, and whether it is there, over the ticks since the last call.
 const range = {};
@@ -91,6 +99,7 @@ const shut = (c, n, k, name) => {
   }
   if (k === LOOK - 1) c.note(`${name}: after`, [c.dimension.getBlock({ x: spot(n)[0], y: TOP + 1, z: spot(n)[1] }).permutation.getState('open_bit') ? 'open' : 'shut', pose(thrower(n)), pearlOf(c, n) ? 'the pearl is there' : 'gone']);
 };
+const ASKED = [[GONE + 700, 'nobody near'], [GONE + 1480, 'nobody near'], [8000, 'nobody online'], [9300, 'nobody online']];
 export const scenarios = {
   chambers: {
     origin: HOME,
@@ -101,6 +110,7 @@ export const scenarios = {
       follow(c);
       if (session === 2) {
         if (t === 0) c.note('players', world.getAllPlayers().length);
+        for (const when of [100, 107, 180]) if (t === when) (c.note('asked', 'after the restart, nobody online'), c.ask('console', 'querytarget @e[type=ender_pearl]'));
         if (t === 200) tell(c, 'after the restart, nobody online');
         if (t === 200) c.ask('join', SCOUT, players.length - 1);
         // The thrower of the first is there before anybody loads its chamber, that of the second after.
@@ -117,6 +127,8 @@ export const scenarios = {
       const n = Math.floor((t - BUILD) / EACH);
       if (n >= 0 && n < 8) throwIn(c, n, (t - BUILD) % EACH);
       if (t === GONE) tell(c, 'while they were made');
+      // Scripts do not see what does not tick; the console does. Its answers are in the log.
+      for (const [when, what] of ASKED) if (t === when || t === when + 7) (c.note('asked', what), c.ask('console', 'querytarget @e[type=ender_pearl]'));
       if (t >= GONE) names.forEach((name, i) => FIRST[name][t - GONE]?.(c, players[i], i));
       if (t === SHUT) tell(c, 'a minute with nobody near');
       const m = Math.floor((t - SHUT) / LOOK);

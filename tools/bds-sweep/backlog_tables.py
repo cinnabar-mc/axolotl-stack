@@ -1042,6 +1042,11 @@ def structure_spawns() -> None:
     print(len(out), 'runs,', len(text) // 1024, 'KB')
 
 
+# Where the players of `kept_box.js` walk: six ways out, and with RING once around at 7.
+WALKED = [(0, 0), *((dx * n, dz * n) for dx, dz in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (-1, -1)) for n in range(1, 12))]
+RING = [(x, z) for x in range(-7, 8) for z in range(-7, 8) if 7 in (abs(x), abs(z)) or x == z == 0]
+
+
 def loaded_chunks() -> None:
     """T2, C15 and C16: what stays or gets loaded without ticking."""
     sources, times = [], {}
@@ -1066,6 +1071,27 @@ def loaded_chunks() -> None:
         if said[0] != said[1]:
             raise SystemExit(f'{label}: the worlds disagree: {said}')
         kept.append(f'  {json.dumps(label)}: {shut(said[0])}')
+    pair = runs('point_moves')
+    sources += pair
+    moved = [[[what, value] for _, what, value in cases(path)['points']['rows'] if not isinstance(value, dict) and what != 'where they are'] for path in pair]
+    if moved[0] != moved[1]:
+        raise SystemExit(f'point_moves: the worlds disagree: {moved}')
+    set_there = [sorted([*map(int, at.split())] for at, tick in value.items() if tick <= 5) for path in pair for _, _, value in cases(path)['points']['rows'] if isinstance(value, dict)]
+    if any(one != set_there[0] for one in set_there):
+        raise SystemExit(f'point_moves: other chunks: {set_there}')
+    box: dict = {}
+    for label, count in (('kept_box', 2), ('kept_box_12', 1), ('kept_box_ring', 2)):
+        for path in runs(label, count):
+            sources.append(path)
+            left = {tuple(at) for _, what, value in cases(path)['box']['rows'] for at in value if what == 'the own spawn point: after 400 ticks'}
+            others = [what for _, what, value in cases(path)['box']['rows'] if 'after 400' in what and 'spawn' not in what and value]
+            if others:
+                raise SystemExit(f'{path.stem}: {others} kept something')
+            walked = set(RING if 'ring' in label else WALKED)
+            for at in walked:
+                box.setdefault(at, set()).add(at in left)
+    if any(len(seen) > 1 for seen in box.values()):
+        raise SystemExit(f'the box: the worlds disagree at {[at for at, seen in box.items() if len(seen) > 1]}')
     pair = runs('world_spawn')
     sources += pair
     stories = []
@@ -1079,11 +1105,13 @@ def loaded_chunks() -> None:
         stories.append(story)
     # The hopper starts a tick or two apart: both worlds' counts are kept.
     story = {name: {what: [one[name].get(what) for one in stories] for what in ('loaded', 'moved') if any(what in one[name] for one in stories)} for name in stories[0]}
-    text = ('{\n "arrivals": {\n' + ',\n'.join(lines_) + '\n },\n "kept": {\n' + ',\n'.join(kept) + '\n },\n "world spawn": {\n'
+    text = ('{\n "arrivals": {\n' + ',\n'.join(lines_) + '\n },\n "kept": {\n' + ',\n'.join(kept) + '\n },\n'
+            f' "box": {{"stay": {shut(sorted(at for at, seen in box.items() if True in seen))}, "go": {shut(sorted(at for at, seen in box.items() if False in seen))}}},\n'
+            f' "the point changes": {{"told": {shut(moved[0])}, "loaded around a new point": {shut(set_there[0])}}},\n "world spawn": {{\n'
             + ',\n'.join(f'  {json.dumps(name)}: {shut(said)}' for name, said in story.items()) + '\n }\n}\n')
     commit('loaded_chunks', 'loaded_chunks.json', text, len(lines_) + len(kept) + len(story), sources,
            'arrivals: a scout comes to a place of natural terrain; `ready`: the chunks [x, z] from the middle that ticked within 5 ticks in every world (loaded before), `others`: [times, least, middle, most] '
-           'ticks the rest took. kept: ticks a chunk stays after its player left. world spawn: a fresh flat world, step by step: chunks that ticked and are still loaded, and the items a hopper has moved')
+           'ticks the rest took. kept: ticks a chunk stays after its player left. box: chunks [x, z] from the chunk of the own spawn point that a player walked through, which of them stay 400 ticks after it left and which go, at view distance 6 and 12. the point changes: [what, [gone, tick]], the points change at tick 700, that of the player in the Nether at 1100. world spawn: a fresh flat world, step by step: chunks that ticked and are still loaded, and the items a hopper has moved')
     print(len(text) // 1024, 'KB')
 
 
@@ -1144,6 +1172,26 @@ def contraptions() -> None:
             seen = [[[tick, what, value] for tick, what, value in rows_ if what in ('composter', 'in hopper') and tick] for rows_ in both_]
             assert seen[0] == seen[1], name
             composters[name] = seen[0]
+    pair = runs('leads_trident')
+    sources += pair
+    tridents = {}
+    for way in cases(pair[0]):
+        axis = 0 if way in ('east', 'west') else 2
+        for path in pair:
+            throws: dict = {}
+            for _, what, value in cases(path)[way]['rows']:
+                off, what = what.split(' ', 1)
+                one = throws.setdefault(off, {'at': None, 'moves': [], 'falls': None})
+                if what == 'stands':
+                    one['at'] = value[axis]
+                elif what == 'moves' and value[1] == 'gone':
+                    one['moves'] = 'gone'
+                elif what == 'moves' and value[0] < 35:
+                    one['moves'].append([value[0], round(value[1][axis] - one['at'], 2)])
+                elif what == 'moves' and one['falls'] is None:
+                    one['falls'] = value[0]
+            tridents.setdefault(way, []).extend([one['at'], one['moves'], one['falls']] for one in throws.values())
+    add('a trident in a pushed block', {way: sorted(throws) for way, throws in tridents.items()})
     add('hopper: ticks until it has the item', hoppers)
     add('where a dropped item ends', stairs)
     add('TNT ends at', tnt)
@@ -1152,7 +1200,9 @@ def contraptions() -> None:
     commit('contraption_leads', 'contraptions.json', text, text.count('\n') - len(parts) * 2, sources,
            'order: eight things made one after the other (0 to 7) that hit the ground or blow up in one tick, by the order they did, round by round. pulled out: an actor that a piston takes from a loaded '
            'chunk that does not tick at tick 5, the ground under it gone at 20, what the name says at 90: the tick it falls. hopper: the item lies so many sixteenths of a block from the middle of the hopper along x; '
-           'null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5')
+           'null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5. '
+           'a trident in a pushed block: by the way of the push [where it stood along the push, 0 to 1 on the block, [[tick after the power, how far it has gone]], the tick it falls]; the block it then stands on '
+           'becomes glass at 20 and air at 35; null: it hangs on')
     print(len(text) // 1024, 'KB')
 
 

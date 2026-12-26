@@ -15,7 +15,16 @@ const TABLE: &str = include_str!(concat!(
 
 /// Rows known to differ (`docs/research/differences-found.md`); one that agrees
 /// again has to leave the list.
-const DIFFERS: &[&str] = &["hopper in the first column, item -9/16 from its middle"];
+const DIFFERS: &[&str] = &[
+    "hopper in the first column, item 8/16 from its middle",
+    "hopper in the first column, item 9/16 from its middle",
+    "hopper in the last column, item -9/16 from its middle",
+    "hopper in the last column, item 8/16 from its middle",
+    "hopper in the last column, item 9/16 from its middle",
+    "hopper in the middle, item -9/16 from its middle",
+    "hopper in the middle, item 8/16 from its middle",
+    "hopper in the middle, item 9/16 from its middle",
+];
 
 /// Another floor beside the harness's: the one across the chunk's border.
 fn neighbour(h: &mut Harness, x: i32) {

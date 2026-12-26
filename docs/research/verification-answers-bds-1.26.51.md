@@ -223,7 +223,7 @@ is the control. For places that have ticked, an armor stand tells when they go (
 | Place, its player 5,000 blocks away | Loaded |
 |---|---|
 | the own spawn point (`/spawnpoint`), its player was never there | **3 x 5 chunks**: 1 to the east and west, 2 to the north and south |
-| the own spawn point, its player was there | everything that was loaded around the player stays, two minutes at least |
+| the own spawn point, land around it that was loaded once | **stays within 15 x 15 chunks around it, but for the four corner chunks** (7 to a side; 221 chunks), with a view distance of 6 and of 12 alike (`kept_box`) |
 | the own spawn point by a respawn anchor in the Nether | stays |
 | the own spawn point by a bed | stays, watched for ten seconds |
 | the world's spawn, for a player without a spawn point | stays while that player is online |
@@ -233,8 +233,9 @@ is the control. For places that have ticked, an armor stand tells when they go (
 
 - **None of it ticks**: a hopper at the world's spawn moved nothing while its player was away. With nobody online nothing is loaded, five minutes after the last one left and from the first tick after a
   restart: BDS has no spawn chunks as Java had.
-- What is kept goes when its player leaves the game.
-- No 15 x 15 or 17 x 17 chunks appear anywhere. In three early runs places of players who had just hung or been given a map stayed 25 seconds and more, those of players without one too; four later runs
+- What is kept goes when its player leaves the game, and in the tick after the point is moved. It stays while the player is in the Nether and after `/clearspawnpoint`. A point set from the Nether has its 3 x 5 too
+  (`point_moves`). A zombie on kept land is there after more than two minutes.
+- A player who carries a map or hung one in a frame and walks around it keeps nothing: no 17 x 17 chunks appear. In three early runs places of players who had just hung or been given a map stayed 25 seconds and more, those of players without one too; four later runs
   made for it, two of them with the same timing, show nothing of it. What held them is not known.
 - Scripts are no use for what is in a bundle: BDS stops when a script reads it from a player's slot.
 - Redstone in such chunks runs on and commands do not reach them: `technical-bds-1.26.51.md`, L2.
@@ -251,4 +252,8 @@ Fixture: `contraptions.json`.
 - **What a dispenser or dropper drops into stairs** leaves them by the low side, upright and upside down.
 - **TNT in a block** stays there; its first tick there lifts it to the next whole block, no more.
 - **A full composter over a full hopper** stays full; over one with room it is empty a tick later. Nothing is lost.
-- **Not measured:** hanging blocks (structures tell what they load, two ways by a terrain feature placed nothing) and the trident beside a pushed block.
+- **A trident that stands in a block a piston pushes** always goes along (`leads_trident`, 56 throws, `a` its place along the push, 0 to 1 on the block). East and south: 1 block if `a` is under 0.5, else half a block,
+  in the 4th tick after the power. West and north: half a block in the 4th tick and half in the 5th if `a` is under 0.5, else 1 and then half, so 1.5 blocks. It does not stick anew. Glass in place of the block holds
+  it too; when air comes there it falls in the 3rd tick, unless its box (0.125 to each side) still touches the block behind: then it hangs. One of the 56 was gone in the tick of the push; why was not looked at.
+- **Not measured: hanging blocks.** Four ways to hang one failed: `/structure load` tells the blocks and they fall; a feature of a pack is refused by `/place`; `gravel_ore_feature` put no gravel into a floating
+  slab of deepslate, placed once and four times.

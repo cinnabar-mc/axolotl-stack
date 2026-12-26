@@ -10,7 +10,11 @@ export const options = { players, stand: players.map(() => HOME), settle: 40, ar
 const place = (i) => [2000 + 2000 * i, 4000];
 const FAR = 11;
 const WAYS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1]];
-const PATH = [[0, 0], ...WAYS.flatMap(([dx, dz]) => [...Array.from({ length: FAR }, (_, n) => [dx * (n + 1), dz * (n + 1)]), [0, 0]])];
+// `ring`: once around at 7 chunks, for the corners.
+const R = 7;
+const side = Array.from({ length: 2 * R }, (_, n) => n - R);
+const RING = [[0, 0], ...side.map((n) => [n, -R]), ...side.map((n) => [R, n]), ...side.map((n) => [-n, R]), ...side.map((n) => [-R, -n])];
+const PATH = shared.ring ? RING : [[0, 0], ...WAYS.flatMap(([dx, dz]) => [...Array.from({ length: FAR }, (_, n) => [dx * (n + 1), dz * (n + 1)]), [0, 0]])];
 const STEP = 14;
 const START = 60;
 const LEAVE = START + PATH.length * STEP + 20;

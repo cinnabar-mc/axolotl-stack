@@ -6693,53 +6693,61 @@
    "files": [
     {
      "path": "contraptions.json",
-     "rows": 105,
-     "sha256": "4c7d54af7575a9a4a21ba4669ac039756f880c1f91f36faba117ebf8d762b39c"
+     "rows": 109,
+     "sha256": "197274af621f0d4e05fa43699ac1aa14c33eebe99547a5d3983dbe1d073abc80"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62f42c1308b7a1d166104d50699451532fd1f4ed",
-   "method": "order: eight things made one after the other (0 to 7) that hit the ground or blow up in one tick, by the order they did, round by round. pulled out: an actor that a piston takes from a loaded chunk that does not tick at tick 5, the ground under it gone at 20, what the name says at 90: the tick it falls. hopper: the item lies so many sixteenths of a block from the middle of the hopper along x; null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 9f6b2f24deba0b6f5a2766f2ce0fdb95ed72f6ea",
+   "method": "order: eight things made one after the other (0 to 7) that hit the ground or blow up in one tick, by the order they did, round by round. pulled out: an actor that a piston takes from a loaded chunk that does not tick at tick 5, the ground under it gone at 20, what the name says at 90: the tick it falls. hopper: the item lies so many sixteenths of a block from the middle of the hopper along x; null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5. a trident in a pushed block: by the way of the push [where it stood along the push, 0 to 1 on the block, [[tick after the power, how far it has gone]], the tick it falls]; the block it then stands on becomes glass at 20 and air at 35; null: it hangs on",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "leads_order-20261225T213804Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_order-20261225T214020Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_order_near-20261225T214832Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_order_near-20261225T215127Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_reload-20261225T214623Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_reload-20261225T214801Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_frozen-20261225T220818Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_frozen-20261225T220941Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_cells-20261225T221809Z",
-     "items": 105
+     "items": 109
     },
     {
      "dir": "leads_cells-20261225T221819Z",
-     "items": 105
+     "items": 109
+    },
+    {
+     "dir": "leads_trident-20261226T001620Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_trident-20261226T001910Z",
+     "items": 109
     }
    ]
   },
@@ -7546,11 +7554,11 @@
     {
      "path": "loaded_chunks.json",
      "rows": 22,
-     "sha256": "ea3433861ed2244d5c49cd744eed87530ca07268995827e5676850b3a8315411"
+     "sha256": "e986689d6152a14355f54e08cd9a629f3c9ce4b146024dcf67b4583110372979"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 62f42c1308b7a1d166104d50699451532fd1f4ed",
-   "method": "arrivals: a scout comes to a place of natural terrain; `ready`: the chunks [x, z] from the middle that ticked within 5 ticks in every world (loaded before), `others`: [times, least, middle, most] ticks the rest took. kept: ticks a chunk stays after its player left. world spawn: a fresh flat world, step by step: chunks that ticked and are still loaded, and the items a hopper has moved",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 9f6b2f24deba0b6f5a2766f2ce0fdb95ed72f6ea",
+   "method": "arrivals: a scout comes to a place of natural terrain; `ready`: the chunks [x, z] from the middle that ticked within 5 ticks in every world (loaded before), `others`: [times, least, middle, most] ticks the rest took. kept: ticks a chunk stays after its player left. box: chunks [x, z] from the chunk of the own spawn point that a player walked through, which of them stay 400 ticks after it left and which go, at view distance 6 and 12. the point changes: [what, [gone, tick]], the points change at tick 700, that of the player in the Nether at 1100. world spawn: a fresh flat world, step by step: chunks that ticked and are still loaded, and the items a hopper has moved",
    "source": "bds_sweep",
    "sweeps": [
     {
@@ -7615,6 +7623,34 @@
     },
     {
      "dir": "kept_time_bed-20261225T232805Z",
+     "items": 22
+    },
+    {
+     "dir": "point_moves-20261225T233052Z",
+     "items": 22
+    },
+    {
+     "dir": "point_moves-20261225T233408Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_box-20261225T234703Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_box-20261225T234840Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_box_12-20261225T235103Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_box_ring-20261226T001314Z",
+     "items": 22
+    },
+    {
+     "dir": "kept_box_ring-20261226T001434Z",
      "items": 22
     },
     {
