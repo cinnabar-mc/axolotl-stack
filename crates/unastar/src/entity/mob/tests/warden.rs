@@ -17,7 +17,7 @@ use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{GROUND, flag, target, wait};
 use crate::entity::components::{
     ActiveEffect, ArmourInventory, EffectType, Effects, GameMode, Health, Player, PlayerInput,
-    PlayerState, Velocity,
+    PlayerState, Position, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::warden::{InvestigateGoal, SniffGoal, SonicBoomGoal};
@@ -722,7 +722,7 @@ fn a_boom_comes_where_when_and_as_hard_as_on_bds() {
 /// `anger_level`, `vibration_listener`: balls that land near it, thrown by the
 /// player or by nobody: which of them it hears, and how much each angers it.
 #[test]
-fn balls_anger_it_as_they_did_on_bds() {
+fn a_second_projectile_gives_the_shooter_away() {
     let mut compared = 0;
     for (name, runs) in measured("warden", "noise-anger-quiet") {
         let Some((head, balls)) = name.split_once(", balls ") else {
