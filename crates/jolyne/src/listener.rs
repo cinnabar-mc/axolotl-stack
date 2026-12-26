@@ -300,12 +300,12 @@ enum NetherNetSignaling {
     Lan {
         addr: String,
         discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
-        config: tokio_nethernet::NetherNetListenerConfig,
+        config: Box<tokio_nethernet::NetherNetListenerConfig>,
     },
     #[cfg(feature = "endpoint")]
     Endpoint {
         handler: Arc<tokio_nethernet::endpoint::Handler>,
-        config: tokio_nethernet::NetherNetListenerConfig,
+        config: Box<tokio_nethernet::NetherNetListenerConfig>,
     },
     #[cfg(feature = "xbox-signaling")]
     Xbox {
@@ -337,7 +337,7 @@ impl NetherNetBuilder {
         self.signaling = NetherNetSignaling::Lan {
             addr: addr.into(),
             discovery,
-            config,
+            config: Box::new(config),
         };
         self
     }
@@ -358,7 +358,10 @@ impl NetherNetBuilder {
         handler: Arc<tokio_nethernet::endpoint::Handler>,
         config: tokio_nethernet::NetherNetListenerConfig,
     ) -> Self {
-        self.signaling = NetherNetSignaling::Endpoint { handler, config };
+        self.signaling = NetherNetSignaling::Endpoint {
+            handler,
+            config: Box::new(config),
+        };
         self
     }
 
@@ -409,7 +412,7 @@ impl NetherNetBuilder {
         #[cfg(feature = "discovery")]
         let lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>;
         #[cfg(feature = "endpoint")]
-        let mut endpoint = None;
+        let endpoint: Option<Arc<tokio_nethernet::endpoint::Handler>>;
         let inner = match self.signaling {
             NetherNetSignaling::None => {
                 return Err(JolyneError::Io(std::io::Error::new(
@@ -429,11 +432,15 @@ impl NetherNetBuilder {
                     .await
                     .map_err(JolyneError::Io)?;
                 lan = Some(discovery.clone());
+                #[cfg(feature = "endpoint")]
+                {
+                    endpoint = None;
+                }
                 NetherNetListener::bind_with_signaling(
                     discovery,
                     NetherNetListenerConfig {
                         allow_identityless_client: true,
-                        ..config
+                        ..*config
                     },
                 )
             }
@@ -451,7 +458,7 @@ impl NetherNetBuilder {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
                 endpoint = (!self.quiet).then(|| handler.clone());
-                NetherNetListener::bind_with_signaling(handler, config)
+                NetherNetListener::bind_with_signaling(handler, *config)
             }
             #[cfg(feature = "xbox-signaling")]
             NetherNetSignaling::Xbox {
@@ -463,6 +470,10 @@ impl NetherNetBuilder {
                 #[cfg(feature = "discovery")]
                 {
                     lan = None;
+                }
+                #[cfg(feature = "endpoint")]
+                {
+                    endpoint = None;
                 }
                 let xbox = XboxSignaling::connect_with_url(
                     signaling_url,
