@@ -33,7 +33,7 @@ Evidence: crates/tokio-nethernet/src/endpoint.rs (`Handler::handle_request`, `Cl
 Verified by: `cargo test -p tokio-nethernet --features endpoint`
 
 ### Requirement: LAN discovery listener behaviour
-`DiscoveryListener` SHALL receive into a 65535-byte buffer and drop any datagram that fills it. Without server data it MUST send a request every `broadcast_interval` (2 s) to each interface's directed broadcast; while announcing it MUST only answer requests at their source. Peer addresses MUST be learned only from responses and messages, and peer state MUST be bounded. LAN negotiation MUST be non-trickle and MUST NOT require identities.
+`DiscoveryListener` SHALL receive into a 65535-byte buffer and drop any datagram that fills it. Without server data it MUST send a request every `broadcast_interval` (2 s) to each interface's directed broadcast; while announcing it MUST only answer requests at their source. Peer addresses MUST be learned only from responses and messages, and peer state MUST be bounded. LAN negotiation MUST be non-trickle and MUST NOT require identities. A signal to a peer whose header has a version MUST be repeated 100, 200, 400 and four times 500 ms after the last until the peer acknowledges it; of a repeated one every copy MUST be acknowledged and one handled. Responses and signals MUST fit 1232 bytes where names and candidates can be left out for it.
 
 #### Scenario: Large SDP over UDP
 - **WHEN** a message packet carrying a `CONNECTREQUEST` with an SDP of 256 candidate lines arrives after three truncated copies of it
@@ -68,6 +68,26 @@ Verified by: `cargo test -p tokio-nethernet --features endpoint`
 - **THEN** the update still lands, because the data sits behind a synchronous lock that is never held across an await
 - **AND** on the HTTP endpoint `Client`, which has no pong data, the call is ignored with a debug log instead of panicking
 
+#### Scenario: A repeated offer
+- **WHEN** the same offer of a 1.26.70 peer arrives three times at a guarded listener
+- **THEN** three acknowledgements go back, one signal is delivered and one offer is counted
+
+#### Scenario: A peer of before 1.26.70
+- **WHEN** the last packet of a peer had version 0
+- **THEN** it gets a signal once, in a plain message packet
+
+#### Scenario: Invalid reliable packets
+- **WHEN** a reliable packet has version 0, sequence 0, another sender inside or another recipient
+- **THEN** it is neither acknowledged nor handled
+
+#### Scenario: Long names and many candidates
+- **WHEN** the server data would take more than 587 bytes, or a signal more than 1123
+- **THEN** the names are cut, the longer first, and the candidates least near the peer are left out, one at least staying
+
+#### Scenario: Requests over IPv6
+- **WHEN** a listener is on `[::]`
+- **THEN** it is in the group `ff02::1` on every interface with IPv6, also on one that comes up later
+
 #### Scenario: Announcing listeners look for nobody
 - **WHEN** a listener with server data receives a response
 - **THEN** it keeps neither the response nor the address
@@ -84,6 +104,7 @@ Verified by: `cargo test -p tokio-nethernet --features endpoint`
 - **AND** a full table gives a newcomer the oldest place of the address that holds the most
 
 Evidence: crates/tokio-nethernet/src/discovery/mod.rs (`DiscoveryListener`, `request_destinations`, `recv_error_action`, `RECV_ERROR_INITIAL_BACKOFF`, `RECV_ERROR_MAX_BACKOFF`, tests `receive_errors_never_stop_listening`, `contended_pong_data_update_is_not_dropped`, `large_sdp_survives_udp_receive`, `bounded_state_and_full_signal_queue_do_not_block`, `recipient_filter_and_response_expiry`, `expiry_keeps_addresses_60s_and_servers_5s`, `requests_do_not_make_a_peer_addressable`, `directed_broadcasts_follow_interfaces`), crates/tokio-nethernet/tests/discovery_test.rs (`test_discovery_connect_flow`, `lan_offers_and_answers_carry_inline_candidates`, `announcing_listener_sends_no_requests`, `test_discovery_broadcast`), crates/tokio-nethernet/PARITY.md (rows L9-L17, N1, N7, S9)
+Evidence for 1.26.70: crates/tokio-nethernet/src/discovery/{packet,reliable,fit,on_link}.rs, tests `a_repeated_offer_is_one_offer`, `an_invalid_reliable_packet_gets_no_answer`, `codec_matches_go_nethernet_marshal`, `names_are_cut_the_longer_first`, `the_candidates_near_the_peer_stay`
 Evidence for the guard: crates/tokio-nethernet/src/discovery/on_link.rs, crates/tokio-nethernet/src/peers.rs, tests `a_guarded_server_takes_a_number_of_offers_from_neighbours`, `a_guarded_server_answers_a_number_of_requests`, `an_announcing_server_keeps_no_responses`
 Verified by: `cargo test -p tokio-nethernet --features discovery`
 
