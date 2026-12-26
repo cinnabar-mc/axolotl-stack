@@ -71,6 +71,11 @@ const SYSTEMS: &[(&str, &str, &str)] = &[
         "world.dimensions",
         "nether and end dimensions, portals and travel between them",
     ),
+    (
+        "world",
+        "world.flat_world",
+        "the flat world: its layers, height, biome and spawn (a level type, so no data file lists it)",
+    ),
     ("world", "world.world_border", "world border limits"),
     (
         "world",

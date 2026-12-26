@@ -63,6 +63,21 @@ const BODY_ARMOUR: [(&str, f32, f32); 6] = [
     ("netherite", 19.0, 3.0),
 ];
 
+/// The knockback resistance netherite armour gives a mount: as much as one piece gives
+/// who wears it. Provisional: Minecraft Wiki "Horse Armor" and "Nautilus Armor".
+const NETHERITE_BODY_RESISTANCE: f32 = 0.1;
+
+/// The knockback resistance of the armour the mount `actor` wears.
+pub(crate) fn body_knockback_resistance(world: &World, actor: Entity) -> f32 {
+    let worn = crate::entity::mob::mounts::storage::body_armour(world, actor);
+    let material = worn.and_then(|stack| body_armour_material(stack.item_id()));
+    if material == Some("netherite") {
+        NETHERITE_BODY_RESISTANCE
+    } else {
+        0.0
+    }
+}
+
 /// The material of the mount armour `item`.
 fn body_armour_material(item: &str) -> Option<&str> {
     let name = item.strip_prefix("minecraft:")?;

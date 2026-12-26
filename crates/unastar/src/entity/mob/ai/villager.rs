@@ -79,8 +79,12 @@ const WORK_SOUNDS: [(&str, &str); 11] = [
     ("toolsmith", "block.smithing_table.use"),
     ("weaponsmith", "block.grindstone.use"),
 ];
-/// What is heard of `profession` at work.
+/// What BDS saves as the sound of the job site of `profession`: what is heard at work,
+/// and of a farmer its composter.
 pub fn work_sound(profession: &str) -> Option<&'static str> {
+    if profession == "farmer" {
+        return Some("block.composter.fill");
+    }
     let mut sounds = WORK_SOUNDS.iter();
     sounds
         .find(|(name, _)| *name == profession)

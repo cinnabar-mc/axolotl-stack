@@ -5,9 +5,11 @@
 
 use crate::command::prelude::*;
 use crate::command::selector::normalize_type;
+use crate::entity::components::Health;
 use crate::entity::geometry::yaw_towards;
 use crate::entity::mob::interaction::naming::name_mob;
 use crate::entity::mob::leash::knot;
+use crate::entity::mob::state::Persistent;
 use crate::entity::mob::{MobRegistry, MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::vehicle;
 use crate::entity::xp_orb::spawn_orb;
@@ -161,6 +163,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SummonArgs) -> CommandResult {
     }
     let position = vehicle::place::summoned_at(ctx.world, &identifier, position);
     let entity = spawn_mob(ctx.world, &identifier, position, yaw, cause).map_err(refused)?;
+    // What the command makes never despawns, named or not: BDS 1.26.51 saves it
+    // as `Persistent` (`measured/mobs/records.json`), a script's spawn not.
+    if ctx.world.get::<Health>(entity).is_some() {
+        ctx.world.entity_mut(entity).insert(Persistent);
+    }
     if let Some(event) = event {
         crate::entity::mob::events::fire_event(ctx.world, entity, &event, None)
             .map_err(|_| CommandOutput::failure("commands.summon.failed", vec![]))?;

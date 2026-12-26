@@ -194,7 +194,8 @@ pub(crate) fn multiface_bits(entry: &BlockEntry) -> Option<(&'static str, &'stat
 /// What a multi-face block does when the block on `from` changes: a face
 /// on that side whose holder is gone comes off (`Some(Some(state))`), and
 /// the block pops (`Some(None)`) when no face is left, a block without faces
-/// at its first neighbour change. `None` when nothing happens.
+/// at its first neighbour change. `None` when nothing happens. What changes above
+/// a vine may have held any of its sides (Java Edition: provisional).
 pub(crate) fn multiface_after(
     blocks: &impl BlockSource,
     pos: IVec3,
@@ -207,25 +208,28 @@ pub(crate) fn multiface_after(
     if bits == 0 {
         return Some(None);
     }
-    let &(face, bit) = faces.iter().find(|(face, _)| *face == from)?;
-    if bits & bit == 0 {
+    let vine = entry.block_id() == BlockId::VINE;
+    let falls = |&&(face, bit): &&(Face, i32)| {
+        if bits & bit == 0 || !(face == from || vine && from == Face::Up) {
+            return false;
+        }
+        // A vine also hangs from the same side of the vine above it (public
+        // references of both editions; no sweep had a vine above).
+        let hangs = vine
+            && blocks.block_at(pos + IVec3::Y).is_some_and(|above| {
+                blocks.registry().is(above, BlockId::VINE)
+                    && int(entry, above, property).is_some_and(|sides| sides & bit != 0)
+            });
+        !hangs
+            && !blocks
+                .block_at(pos + face.offset())
+                .is_none_or(|holder| holds(blocks, holder, face.opposite(), None))
+    };
+    let lost: i32 = faces.iter().filter(falls).map(|(_, bit)| bit).sum();
+    if lost == 0 {
         return None;
     }
-    // A vine also hangs from the same side of the vine above it (public
-    // references of both editions; no sweep had a vine above).
-    let hangs = entry.block_id() == BlockId::VINE
-        && blocks.block_at(pos + IVec3::Y).is_some_and(|above| {
-            blocks.registry().is(above, BlockId::VINE)
-                && int(entry, above, property).is_some_and(|sides| sides & bit != 0)
-        });
-    let held = hangs
-        || blocks
-            .block_at(pos + face.offset())
-            .is_none_or(|holder| holds(blocks, holder, face.opposite(), None));
-    if held {
-        return None;
-    }
-    let rest = bits & !bit;
+    let rest = bits & !lost;
     Some((rest != 0).then(|| {
         entry
             .with_state_value(state, property, StateValue::Int(rest))

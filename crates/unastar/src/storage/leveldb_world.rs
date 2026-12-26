@@ -16,14 +16,14 @@ use crate::dimension::{Dimension, DimensionRules};
 use crate::item::nbt::{DiskNbt, unique_id_of, without_storage_keys};
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
-    ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider,
+    ChunkColumn, Groundless, StorageError, StorageResult, StoredActor, WorldProvider,
 };
 use crate::storage::{bds_structures, keys};
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::DATA3D_HEIGHTMAP_LEN;
 use crate::world::chunk::pending_ticks::{self, PendingTick, PendingTicks};
 use crate::world::known_structures::{Known, KnownStructure};
-use crate::world::{Chunk, ChunkPos, known_structures};
+use crate::world::{Chunk, ChunkPos, WorldBounds, known_structures};
 use zuri_nbt::NBTTag;
 
 /// LevelDB-based world provider.
@@ -195,6 +195,79 @@ fn listed_actors(
         }
     }
     Ok(listed)
+}
+
+/// The actors of the chunk at `pos`: those it lists, and those an older game put into one
+/// record. `None` without either.
+fn actors_at(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    other_keys: &OtherKeys,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<Option<Vec<StoredActor>>> {
+    let mut found = None;
+    if let Some(digest) = get(keys::entity_ids_key(pos, dim))? {
+        if digest.len() % 8 != 0 {
+            return Err(StorageError::Deserialization(format!(
+                "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
+                pos.x,
+                pos.z,
+                digest.len()
+            )));
+        }
+        let listed = listed_actors(&get, pos, &digest)?;
+        let mut other_keys = other_keys.lock();
+        for (unique_id, key) in listed.elsewhere {
+            let keys = other_keys.entry(unique_id).or_default();
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        found = Some(listed.actors);
+    }
+    let Some(data) = get(keys::chunk_key(pos, dim, &[keys::KEY_OLD_ACTORS]))? else {
+        return Ok(found);
+    };
+    let old = old_actors(&data).map_err(|e| {
+        StorageError::Deserialization(format!("chunk ({}, {}) actors: {e}", pos.x, pos.z))
+    })?;
+    let mut actors = found.unwrap_or_default();
+    for mut actor in old {
+        let id = actor.unique_id;
+        // One in both was saved again since.
+        if actors.iter().any(|actor| actor.unique_id == id) {
+            continue;
+        }
+        // It was saved with another chunk since, and the server stopped before this one
+        // was: what it is now is there.
+        let since = get(keys::entity_data_key(keys::actor_key(id)))?;
+        if let Some(nbt) = since.filter(|nbt| unique_id_of(nbt) == Some(id)) {
+            actor.nbt = nbt;
+        }
+        actors.push(actor);
+    }
+    Ok(Some(actors))
+}
+
+/// The block entities stored for the chunk at `pos`.
+fn block_entities_at(
+    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
+    pos: ChunkPos,
+    dim: i32,
+) -> StorageResult<Vec<BlockEntity>> {
+    let Some(data) = get(keys::block_entities_key(pos, dim))? else {
+        return Ok(Vec::new());
+    };
+    // A hive has the records of its bees in it.
+    let data = without_storage_keys(&data);
+    let mut input = &data[..];
+    let mut out = Vec::new();
+    while !input.is_empty() {
+        out.push(BlockEntity::read_disk_nbt(&mut input).map_err(|e| {
+            StorageError::Deserialization(format!("chunk ({}, {}) block entity: {e}", pos.x, pos.z))
+        })?);
+    }
+    Ok(out)
 }
 
 /// Where else the actors `written` have records.
@@ -434,27 +507,13 @@ impl WorldProvider for LevelDBWorldProvider {
                         })?;
                     }
 
-                    if let Some(data) = db
-                        .get(&keys::block_entities_key(pos, dim), &read_opts)
-                        .map_err(StorageError::Database)?
-                    {
-                        // A hive has the records of its bees in it.
-                        let data = without_storage_keys(&data);
-                        let mut input = &data[..];
-                        while !input.is_empty() {
-                            let entity = BlockEntity::read_disk_nbt(&mut input).map_err(|e| {
-                                StorageError::Deserialization(format!(
-                                    "chunk ({}, {}) block entity: {e}",
-                                    pos.x, pos.z
-                                ))
-                            })?;
-                            let position = entity.position();
-                            if !chunk.set_block_entity(entity) {
-                                return Err(StorageError::Deserialization(format!(
-                                    "block entity {position:?} is outside chunk ({}, {})",
-                                    pos.x, pos.z
-                                )));
-                            }
+                    for entity in block_entities_at(get, pos, dim)? {
+                        let position = entity.position();
+                        if !chunk.set_block_entity(entity) {
+                            return Err(StorageError::Deserialization(format!(
+                                "block entity {position:?} is outside chunk ({}, {})",
+                                pos.x, pos.z
+                            )));
                         }
                     }
 
@@ -462,6 +521,10 @@ impl WorldProvider for LevelDBWorldProvider {
                         chunk.set_known_structures(known);
                     }
 
+                    chunk.name_old_skulls();
+                    if let Some([mark]) = get(keys::unshaped_key(pos, dim))?.as_deref() {
+                        chunk.read_unshaped_mark(*mark);
+                    }
                     let mut waits = [Vec::new(), Vec::new()];
                     for (key, waits) in keys::pending_ticks_keys(pos, dim).iter().zip(&mut waits) {
                         if let Some(data) =
@@ -476,43 +539,7 @@ impl WorldProvider for LevelDBWorldProvider {
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<key>` records listed by the
                     // chunk's `digp` digest of concatenated 8-byte keys.
-                    if let Some(digest) = db
-                        .get(&keys::entity_ids_key(pos, dim), &read_opts)
-                        .map_err(StorageError::Database)?
-                    {
-                        if digest.len() % 8 != 0 {
-                            return Err(StorageError::Deserialization(format!(
-                                "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
-                                pos.x,
-                                pos.z,
-                                digest.len()
-                            )));
-                        }
-                        let listed = listed_actors(get, pos, &digest)?;
-                        column.actors = listed.actors;
-                        let mut other_keys = other_keys.lock();
-                        for (unique_id, key) in listed.elsewhere {
-                            let keys = other_keys.entry(unique_id).or_default();
-                            if !keys.contains(&key) {
-                                keys.push(key);
-                            }
-                        }
-                    }
-                    if let Some(data) = get(keys::chunk_key(pos, dim, &[keys::KEY_OLD_ACTORS]))? {
-                        let old = old_actors(&data).map_err(|e| {
-                            StorageError::Deserialization(format!(
-                                "chunk ({}, {}) actors: {e}",
-                                pos.x, pos.z
-                            ))
-                        })?;
-                        for actor in old {
-                            // One in both was saved again since.
-                            if column.actors.iter().all(|a| a.unique_id != actor.unique_id) {
-                                column.actors.push(actor);
-                            }
-                        }
-                    }
-
+                    column.actors = actors_at(get, &other_keys, pos, dim)?.unwrap_or_default();
                     Ok(Some(column))
                 }
                 Ok(false) => Ok(None),
@@ -520,6 +547,46 @@ impl WorldProvider for LevelDBWorldProvider {
             }
         };
         task::spawn_blocking(move || db.read(read))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    }
+
+    async fn load_groundless(&self, pos: ChunkPos, dim: i32) -> StorageResult<Groundless> {
+        let (db, other_keys) = (self.db.clone(), self.other_keys.clone());
+        let read = move |db: &DB| {
+            let options = ReadOptions::new();
+            let get = |key: Vec<u8>| db.get(&key, &options).map_err(StorageError::Database);
+            Ok(Groundless {
+                actors: actors_at(get, &other_keys, pos, dim)?,
+                block_entities: block_entities_at(get, pos, dim)?,
+            })
+        };
+        task::spawn_blocking(move || db.read(read))
+            .await
+            .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    }
+
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        let find = move |db: &DB| {
+            let read = ReadOptions::new();
+            let mut entries = db.iter(&read);
+            entries.seek_to_first();
+            let mut found = Vec::new();
+            while found.len() < most && entries.valid() {
+                let key = entries.key();
+                let chunk = key.and_then(|key| keys::chunk_of_version_key(&key, dim));
+                found.extend(chunk.filter(|pos| bounds.contains(*pos)));
+                entries.next_native();
+            }
+            Ok(found)
+        };
+        let db = self.db.clone();
+        task::spawn_blocking(move || db.read(find))
             .await
             .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
     }
@@ -586,6 +653,7 @@ impl WorldProvider for LevelDBWorldProvider {
             .collect();
 
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
+        let unshaped = col.chunk.unshaped_mark();
         let waits = col.chunk.pending_ticks();
         let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
         let waits_keys = keys::pending_ticks_keys(pos, dim);
@@ -614,6 +682,13 @@ impl WorldProvider for LevelDBWorldProvider {
 
             if let Some(known) = known {
                 put_structures(db, &mut batch, pos, dim, &known)?;
+            }
+
+            let unshaped_key = keys::unshaped_key(pos, dim);
+            if let Some(mark) = unshaped {
+                batch.put(&unshaped_key, &[mark]);
+            } else if db.get(&unshaped_key)?.is_some() {
+                batch.delete(&unshaped_key);
             }
 
             // Version
@@ -1071,6 +1146,124 @@ mod tests {
         Ok(())
     }
 
+    /// The actors of an old chunk without its ground are read as those of one with it: the
+    /// save after the ground is made takes their record away.
+    #[tokio::test]
+    async fn old_actors_without_ground_are_read_too() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(-7, 30);
+        let actors = put_old_chunk(&provider, pos);
+        let mut batch = WriteBatch::new();
+        batch.delete(&keys::chunk_key(pos, 0, &[keys::KEY_OLD_VERSION]));
+        batch.delete(&keys::subchunk_key(pos, 0, 0));
+        provider.db.write(&batch)?;
+        assert!(provider.load_column(pos, 0).await?.is_none());
+        let mut made = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        crate::storage::people(&mut made, &provider, 0).await?;
+        assert!(made.chunk.is_populated());
+        let read = |column: &ChunkColumn| -> Vec<Vec<u8>> {
+            column
+                .actors
+                .iter()
+                .map(|actor| actor.nbt.clone())
+                .collect()
+        };
+        assert_eq!(read(&made), actors);
+        provider.save_column(pos, 0, &made).await?;
+        assert_eq!(read(&provider.load_column(pos, 0).await?.unwrap()), actors);
+        Ok(())
+    }
+
+    /// An actor of an old chunk that was saved with another chunk before the server stopped
+    /// is what it was then, in whichever of the two it is found.
+    #[tokio::test]
+    async fn an_old_actor_saved_elsewhere_is_what_it_became() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let (old, entered) = (ChunkPos::new(-7, 30), ChunkPos::new(-6, 30));
+        let [_, second] = put_old_chunk(&provider, old);
+        let named: NBTTag = zuri_nbt::tag::Compound::builder()
+            .with_string("identifier", "minecraft:cow")
+            .with_string("CustomName", "Bella")
+            .with_long("UniqueID", 11i64)
+            .build()
+            .into();
+        let mut nbt = Vec::new();
+        named.write(&mut nbt, DiskNbt).unwrap();
+        let bella = StoredActor { unique_id: 11, nbt };
+        let column = column_of(entered, std::slice::from_ref(&bella));
+        provider.save_column(entered, 0, &column).await?;
+
+        let loaded = provider.load_column(old, 0).await?.unwrap();
+        assert_eq!(loaded.actors.len(), 2);
+        assert_eq!(loaded.actors[0], bella);
+        assert_eq!(loaded.actors[1].nbt, second);
+        Ok(())
+    }
+
+    /// A block nobody knows, in both layers: `minecraft:unknown` while the world runs,
+    /// and what it was in the world. Once it is replaced it is gone.
+    #[tokio::test]
+    async fn unknown_blocks_are_saved_as_they_were() -> StorageResult<()> {
+        use crate::registry::BlockRegistry;
+        use crate::world::chunk::blocks;
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(3, 3);
+        let mut chunk = Chunk::new(pos.x, pos.z);
+        chunk.set_block_layers(1, 2, 3, *blocks::STONE, Some(*blocks::WATER));
+        chunk.set_block(4, 5, 6, *blocks::DIRT);
+        provider
+            .save_column(pos, 0, &ChunkColumn::new(chunk))
+            .await?;
+        // Of a newer game: names of ours, made into others of the same length.
+        let key = keys::subchunk_key(pos, 0, 0);
+        let mut record = provider.db.get(&key)?.unwrap();
+        let mut rename = |from: &[u8], to: &[u8]| {
+            let found = record.windows(from.len()).position(|part| part == from);
+            let at = found.expect("the name is in the record");
+            record[at..at + to.len()].copy_from_slice(to);
+        };
+        rename(b"minecraft:stone", b"minecraft:zzone");
+        rename(b"minecraft:water", b"minecraft:zzter");
+        put(&provider, &key, &record);
+
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        let name = |state: u32| {
+            let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+            entry.string_id.to_string()
+        };
+        let (block, layer) = (
+            column.chunk.get_block(1, 2, 3),
+            column.chunk.get_block_layer(1, 2, 3, 1),
+        );
+        assert_eq!(name(block), "minecraft:unknown");
+        assert_eq!(name(layer), "minecraft:unknown");
+        assert_ne!(block, layer, "each keeps its own name");
+        assert_eq!(column.chunk.get_block(4, 5, 6), *blocks::DIRT);
+
+        // Another block changes, and the chunk is saved.
+        column.chunk.set_block(4, 5, 6, *blocks::GRASS_BLOCK);
+        provider.save_column(pos, 0, &column).await?;
+        let saved = provider.db.get(&key)?.unwrap();
+        let has = |saved: &[u8], name: &[u8]| saved.windows(name.len()).any(|part| part == name);
+        assert!(has(&saved, b"minecraft:zzone") && has(&saved, b"minecraft:zzter"));
+        assert!(!has(&saved, b"minecraft:unknown"));
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(column.chunk.get_block(1, 2, 3), block);
+        assert_eq!(column.chunk.get_block_layer(1, 2, 3, 1), layer);
+
+        column
+            .chunk
+            .set_block_layers(1, 2, 3, *blocks::DIRT, Some(*blocks::AIR));
+        provider.save_column(pos, 0, &column).await?;
+        let column = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(column.chunk.get_block(1, 2, 3), *blocks::DIRT);
+        assert_eq!(column.chunk.get_block_layer(1, 2, 3, 1), *blocks::AIR);
+        Ok(())
+    }
+
     /// What cannot be read is an error, never a missing chunk.
     #[tokio::test]
     async fn an_old_chunk_that_cannot_be_read_is_not_missing() -> StorageResult<()> {
@@ -1089,10 +1282,10 @@ mod tests {
             &keys::chunk_key(short, 0, &[keys::KEY_2D_DATA]),
             &[0; 700],
         );
-        // Blocks by number, as before 1.2.13.
+        // Blocks by number that end too early.
         let numbers = ChunkPos::new(3, 1);
         put_old_chunk(&provider, numbers);
-        put(&provider, &keys::subchunk_key(numbers, 0, 0), &[0; 6145]);
+        put(&provider, &keys::subchunk_key(numbers, 0, 0), &[0; 6144]);
         let actor = ChunkPos::new(4, 1);
         put_old_chunk(&provider, actor);
         put(
@@ -1368,22 +1561,24 @@ mod tests {
             .save_column(pos, 0, &ChunkColumn::new(chunk))
             .await
             .expect("save column");
-        // Subchunk version 1 is not a layout the loader accepts.
+        // There is no version 10, and what follows the 1 is not laid out as in version 1.
         let original = provider
             .db
             .get(&keys::subchunk_key(pos, 0, 0))
             .unwrap()
             .expect("stone subchunk stored");
-        let mut unsupported = original.clone();
-        unsupported[0] = 1;
-        put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
+        for version in [1, 10] {
+            let mut unsupported = original.clone();
+            unsupported[0] = version;
+            put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
 
-        let loaded = provider.load_column(pos, 0).await;
-        assert!(
-            matches!(loaded, Err(StorageError::Deserialization(_))),
-            "undecodable subchunk must fail the load, got {:?}",
-            loaded.map(|column| column.is_some())
-        );
+            let loaded = provider.load_column(pos, 0).await;
+            assert!(
+                matches!(loaded, Err(StorageError::Deserialization(_))),
+                "undecodable subchunk must fail the load, got {:?}",
+                loaded.map(|column| column.is_some())
+            );
+        }
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
     }
@@ -1579,5 +1774,53 @@ mod tests {
         // A close ends a hold instead of waiting for its end.
         provider.hold_files().await.unwrap();
         provider.close().await.unwrap();
+    }
+
+    /// A chest of a ruined portal in a chunk BDS 1.26.51 saved without its ground: `0, 70,
+    /// 942` in the Nether.
+    const LONE_CHEST: &str = "0a0000031200426c6f636b456e7469747956657273696f6e0000000001080046696e6461626c65000905004974656d7300000000000809004c6f6f745461626c6525006c6f6f745f7461626c65732f6368657374732f7275696e65645f706f7274616c2e6a736f6e030d004c6f6f745461626c6553656564c90c127a080200696405004368657374030100780000000003010079460000000301007aae03000000";
+
+    /// It counts where the ground that is made has the same chest, with BDS's seed for its
+    /// loot, and nowhere else.
+    #[tokio::test]
+    async fn a_chest_without_its_ground_needs_the_same_chest() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(0, 58);
+        let chest: Vec<u8> = (0..LONE_CHEST.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&LONE_CHEST[at..at + 2], 16).unwrap())
+            .collect();
+        let mut batch = WriteBatch::new();
+        batch.put(&keys::block_entities_key(pos, 1), &chest);
+        provider.database().write(&batch)?;
+        assert!(provider.load_column(pos, 1).await?.is_none());
+        let stored = BlockEntity::read_disk_nbt(&mut &chest[..]).unwrap();
+        let made = |id: &str| {
+            let mut fields = stored.bedrock_compound().unwrap().unwrap();
+            fields.0.insert("id".into(), NBTTag::String(id.into()));
+            fields
+                .0
+                .insert("LootTableSeed".into(), NBTTag::Int(1.into()));
+            BlockEntity::from_bedrock_compound(fields).unwrap()
+        };
+        for (there, kept) in [
+            (Some(made("Chest")), Some(&stored)),
+            (Some(made("Barrel")), Some(&made("Barrel"))),
+            (None, None),
+        ] {
+            let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+            if let Some(there) = there {
+                assert!(column.chunk.set_block_entity(there));
+            }
+            crate::storage::people(&mut column, &provider, 1).await?;
+            // By their fields: the bytes have them in any order.
+            let fields = |entity: &BlockEntity| entity.bedrock_compound().unwrap().unwrap();
+            let there = column.chunk.block_entities().first();
+            assert_eq!(there.map(fields), kept.map(fields));
+            // Without a list of actors the chunk gets its own animals.
+            assert!(!column.chunk.is_populated());
+        }
+        Ok(())
     }
 }
