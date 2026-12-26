@@ -28,7 +28,9 @@ use crate::entity::projectile::{
     trident,
 };
 use crate::entity::spawn_item_drop;
-use crate::item::enchant::{with_block_lists, with_custom_name, with_enchantments, with_item_tag};
+use crate::item::enchant::{
+    with_block_lists, with_custom_name, with_durability_damage, with_enchantments, with_item_tag,
+};
 use crate::registry::BlockRegistry;
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig, blocks, world_stack};
@@ -133,7 +135,7 @@ fn records_of_bds_load_and_are_written_back() {
     let world = server.ecs.world_mut();
     let mut kinds = HashMap::new();
     for actor in fixture["actors"].as_array().unwrap() {
-        let NBTTag::Compound(mut bds) = nbt(actor) else {
+        let NBTTag::Compound(bds) = nbt(actor) else {
             panic!("a record");
         };
         let identifier = format!("{:?}", bds.0["identifier"]);
@@ -147,10 +149,6 @@ fn records_of_bds_load_and_are_written_back() {
             assert_eq!(feet.y.fract(), 0.0, "{identifier} lies at {feet}");
         }
         let ours = fields(&save(world, loaded));
-        // The block of a block item follows from its name here.
-        if let Some(NBTTag::Compound(item)) = bds.0.get_mut("Item") {
-            item.0.remove("Block");
-        }
         for (name, value) in &bds.0 {
             match ours.get(name) {
                 Some(saved) => assert_eq!(saved, value, "{identifier}: {name}"),
@@ -266,7 +264,7 @@ fn one_of_each(h: &mut Replay) -> Vec<(&'static str, Entity)> {
 
     let sword = with_custom_name(&item(world, "minecraft:diamond_sword"), Some("Old"));
     let sword = with_block_lists(
-        &sword.with_damage(3),
+        &with_durability_damage(&sword, 3),
         &["minecraft:stone".to_owned()],
         &["minecraft:dirt".to_owned(), "minecraft:web".to_owned()],
     );
@@ -621,7 +619,7 @@ fn a_broken_record_is_kept_and_costs_no_other() {
         change(
             &block_record,
             BLOCK,
-            Some(compound("minecraft:no_such_block")),
+            Some(NBTTag::Compound(tag::Compound::default())),
         ),
         change(&block_record, BLOCK, None),
         item_record[..item_record.len() / 2].to_vec(),
