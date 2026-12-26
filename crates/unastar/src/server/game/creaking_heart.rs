@@ -331,7 +331,7 @@ fn run_trail(world: &World, creaking: Entity, pos: IVec3, left: u32) {
     if run < TRAIL_SHOWN {
         trail(world, creaking, pos, (1, 1));
     }
-    if run % TRAIL_BEAT == 0
+    if run.is_multiple_of(TRAIL_BEAT)
         && let Some(from) = body_centre(world, creaking)
     {
         let way = TRAIL_STARTS + (1.0 - TRAIL_STARTS) * f64::from(run) / f64::from(TRAIL_TICKS);

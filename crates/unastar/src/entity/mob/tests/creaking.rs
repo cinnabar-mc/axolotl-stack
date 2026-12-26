@@ -363,7 +363,7 @@ fn a_heart_shows_where_its_creaking_is() {
                     trails += 1;
                 }
                 McpePacketData::LevelSoundEventPacket(sound)
-                    if sound.sound_event.to_string() == "block.creaking_heart.trail" =>
+                    if sound.sound_event == "block.creaking_heart.trail" =>
                 {
                     heard.push(sound.data);
                 }

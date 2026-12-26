@@ -818,7 +818,7 @@ fn items_hang_by_the_clock_as_on_bds() {
             .collect();
         // The sessions were not started on the same tick of the clock.
         assert!(
-            hung.len() > 5 && hung.iter().all(|at| (at - hung[0]) % 160 == 0),
+            hung.len() > 5 && hung.iter().all(|at| (at - hung[0]).is_multiple_of(160)),
             "{hung:?}"
         );
     }
@@ -842,7 +842,7 @@ fn items_hang_by_the_clock_as_on_bds() {
             let McpePacketData::AddActorPacket(added) = packet.data else {
                 continue;
             };
-            if added.actor_type.to_string() != ITEM_SPAWNER {
+            if added.actor_type != ITEM_SPAWNER {
                 continue;
             }
             hung += 1;

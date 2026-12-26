@@ -11,7 +11,7 @@ use jolyne::valentine::McpePacketData;
 use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE, arena_of};
-use crate::entity::components::{GameMode, Health, OnGround, Position, Velocity};
+use crate::entity::components::{GameMode, Health, OnGround, Velocity};
 use crate::entity::mob::components::explode::Explode;
 use crate::entity::mob::*;
 use crate::entity::projectile::wind::go_off;
