@@ -306,7 +306,9 @@ MovementConfig
 MovementSounds
 MovingIn
 NameableConfig
+NameShown
 NapGoal
+NaturalMob
 NearestAttackableTargetGoal
 NextAmbientName
 NextBeat

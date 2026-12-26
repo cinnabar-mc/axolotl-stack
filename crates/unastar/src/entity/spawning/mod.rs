@@ -43,11 +43,17 @@ use crate::registry::BlockRegistry;
 
 /// Marks a mob the natural cycle spawned on the surface; it counts towards
 /// the surface population caps. Every other mob (spawn eggs, `/summon`,
-/// breeding, restored from storage, underground spawns) counts towards the
-/// underground caps.
+/// breeding, underground spawns) counts towards the underground caps. Its record
+/// says so (`Surface`).
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
 #[component(storage = "SparseSet")]
 pub struct SurfaceMob;
+
+/// Marks a mob that appeared by itself, wherever: its record says so
+/// (`NaturalSpawn`), as BDS's do.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[component(storage = "SparseSet")]
+pub struct NaturalMob;
 
 /// Compile the spawn rules in `files`, and those of the structures, against a
 /// server's mob and block registries.

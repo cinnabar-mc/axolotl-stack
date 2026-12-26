@@ -41,14 +41,7 @@ const OPEN: &[&str] = &[
     "npc, young: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
     // The small cube counts as a young one.
     "sulfur_cube, young: groups, IsBaby Some(0.0), BDS Some(1.0)",
-    // A name of /summon shows from afar.
-    "armor_stand, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
-    "cow, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
-    "villager, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
-    "zombie, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
-    "npc, named: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
-    "npc, plain: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
-    "npc, young: back, CustomNameVisible Byte(Byte(0)), BDS Byte(Byte(1))",
+    "sulfur_cube, young: back, IsBaby Byte(Byte(0)), BDS Byte(Byte(1))",
     // BDS keeps the same group twice, we once.
     "a bee that left its hive: back, definitions, 6 entries, BDS 7",
     "cat, young: back, definitions, 4 entries, BDS 3",
@@ -56,6 +49,12 @@ const OPEN: &[&str] = &[
     // An empty box is saved slot by slot here.
     "command_block_minecart, plain: back, ChestItems, 5 entries, BDS 1",
     "command_block_minecart, young: back, ChestItems, 5 entries, BDS 1",
+    // BDS gives it a size by itself when no group does. None is without one in a world:
+    // these were summoned with an event they do not have.
+    "magma_cube, young: back, Size Byte(Byte(0)), BDS Byte(Byte(1))",
+    "magma_cube, young: back, Variant Int(Int(0)), BDS Int(Int(1))",
+    "slime, young: back, Size Byte(Byte(0)), BDS Byte(Byte(1))",
+    "slime, young: back, Variant Int(Int(0)), BDS Int(Int(1))",
     // One that spawns nothing more.
     "ocelot, plain: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
     "wandering_trader, plain: back, entries.SpawnTimer Int(Int(0)), BDS Int(Int(-1))",
@@ -66,12 +65,11 @@ const OPEN: &[&str] = &[
 const OUR_TAGS: &[&str] = &[
     // The dimension of the world the record is in.
     "DimensionId",
-    // What BDS keeps as the tick a timer runs out in, `TimeStamp`.
-    "TimerRemaining",
-    "TimerSpan",
     // The rabbit's appetite: no rabbit BDS saved says anything of it.
     "CarrotsEaten",
     "MoreCarrotTicks",
+    // Where in a vehicle its place is meant.
+    "UnastarAtOrigin",
     // A projectile's flight, and a crossbow's enchantment.
     "Critical",
     "FlightTicks",
@@ -83,11 +81,152 @@ const OUR_TAGS: &[&str] = &[
     "InteractiveText",
 ];
 
+/// Tags of BDS a record of ours goes without when they say nothing: 0, nobody, an empty
+/// hand or list. BDS takes one that is missing for the same. With anything in them they
+/// have to be there.
+const EMPTY: &[&str] = &[
+    "AllayDuplicationCooldown",
+    "Anger",
+    "Armor",
+    "AttackCooldownActors",
+    "BatFlags",
+    "Chested",
+    "Color",
+    "Color2",
+    "Command",
+    "CurrentTickCount",
+    "CustomName",
+    "Dead",
+    "DeathTime",
+    "ExecuteOnFirstTick",
+    "FallDistance",
+    "GrowthPaused",
+    "HasExecuted",
+    "HighTierCuredDiscount",
+    "HomeDimensionId",
+    "HomePos",
+    "Invulnerable",
+    "IsAngry",
+    "IsAutonomous",
+    "IsBaby",
+    "IsEating",
+    "IsGliding",
+    "IsGlobal",
+    "IsIllagerCaptain",
+    "IsInRaid",
+    "IsOrphaned",
+    "IsOutOfControl",
+    "IsScared",
+    "IsStunned",
+    "IsSwimming",
+    "IsTamed",
+    "IsTrusting",
+    "LastExecution",
+    "LastOutput",
+    "LastOutputParams",
+    "LeasherID",
+    "LootDropped",
+    "LowTierCuredDiscount",
+    "Mainhand",
+    "MarkVariant",
+    "NearbyCuredDiscount",
+    "NearbyCuredDiscountTimeStamp",
+    "Offhand",
+    "PortalCooldown",
+    "Pose",
+    "ReactToBell",
+    "Riches",
+    "Saddled",
+    "Sheared",
+    "ShowBottom",
+    "Sitting",
+    "SkinID",
+    "SlotDropChances",
+    "SpawnedByNight",
+    "SpawnedFromVillage",
+    "State",
+    "Strength",
+    "StrengthMax",
+    "SuccessCount",
+    "Tags",
+    "TargetID",
+    "TickDelay",
+    "Ticking",
+    "TradeExperience",
+    "TradeTier",
+    "TrustedPlayersAmount",
+    "Variant",
+    "Willing",
+    "auxValue",
+    "boundX",
+    "boundY",
+    "boundZ",
+    "enchantFlame",
+    "enchantInfinity",
+    "enchantPower",
+    "enchantPunch",
+    "hasBoundOrigin",
+    "isCreative",
+    "mobEffects",
+    "properties",
+];
+
+/// Tags of BDS no record of ours has, whatever they say, and why.
+const LEFT_OUT: &[(&str, &str)] = &[
+    // The moment it was saved in, over a second later.
+    ("Cooldown", "the ticks until the warden listens again"),
+    ("HurtTime", "the red of its last hit"),
+    ("IsRoaring", "the warden roars again"),
+    ("TargetID", "it looks for a target again"),
+    ("VibrationListener", "a vibration on its way to it"),
+    // Said elsewhere in the record.
+    ("ItemInHand", "`Mainhand` once more"),
+    ("PersistSit", "`Sitting` once more"),
+    // Drawn anew by both servers where it is missing.
+    (
+        "canPickupItems",
+        "drawn by lot for every mob, ours for those that go by it",
+    ),
+    ("hasSetCanPickupItems", "the same"),
+    // A villager's or a cat's without a village; `village/record.rs` writes one it has.
+    ("DwellingUniqueID", "no village"),
+    ("PreferredProfession", "what it would like to be"),
+    (
+        "RewardPlayersOnFirstFounding",
+        "of a village it has none of",
+    ),
+    // Gaps, in the row `world.persistence`.
+    (
+        "Lifetime",
+        "an endermite's age: its two minutes begin again",
+    ),
+    (
+        "SkipBodySlotUpgrade",
+        "what BDS does without it was not looked at",
+    ),
+    ("AllowUnderwater", "of a wind charge in the air"),
+];
+
+/// Whether a tag says nothing ([`EMPTY`]).
+fn says_nothing(tag: &NBTTag) -> bool {
+    match tag {
+        NBTTag::Byte(value) => value.0 == 0,
+        NBTTag::Short(value) => value.0 == 0,
+        NBTTag::Int(value) => value.0 == 0,
+        NBTTag::Long(value) => matches!(value.0, 0 | -1),
+        // The least an `i32` can be is where nobody's home is.
+        NBTTag::Float(value) => value.0 == 0.0 || value.0 == i32::MIN as f32,
+        NBTTag::String(value) => value.0.is_empty(),
+        NBTTag::List(values) => values.0.iter().all(says_nothing),
+        NBTTag::Compound(fields) => fields.0.values().all(says_nothing),
+        _ => false,
+    }
+}
+
 /// Written by us with another value on purpose: who picked an item up is not
 /// known of what a script put there, and a load gives a new look to the rest.
 const NOT_COMPARED: &[&str] = &[
     "WasPickedUp",
-    "Attributes",
     "InventoryVersion",
     // The table leaves out what tells the place and the moment.
     "Motion",
@@ -205,6 +344,9 @@ fn bytes(tags: &Map<String, Value>, id: i64) -> Vec<u8> {
         NBTTag::List(tag::List(list.collect()))
     };
     fields.insert("Pos".to_owned(), floats(&[0.5, SURFACE, 0.5]));
+    // The table leaves it out too; it tells whose record a vehicle's is.
+    let fallen = NBTTag::Float(tag::Float(0.0));
+    fields.insert("FallDistance".to_owned(), fallen);
     fields.insert("Rotation".to_owned(), floats(&[0.0, 0.0]));
     fields.insert("UniqueID".to_owned(), NBTTag::Long(tag::Long(id)));
     let mut out = Vec::new();
@@ -400,6 +542,47 @@ fn compare(path: &str, ours: &NBTTag, bds: &NBTTag, found: &mut Vec<String>) {
     }
 }
 
+/// Where two lists of attributes differ: every one BDS has is there, no other, and each
+/// has the same fields with the same numbers. BDS gives a mob a bare default for one that
+/// is missing.
+fn attributes_differ(ours: &NBTTag, bds: &NBTTag) -> Vec<String> {
+    let by_name = |list: &NBTTag| -> BTreeMap<String, tag::Compound> {
+        let NBTTag::List(list) = list else {
+            panic!("no list: {list:?}");
+        };
+        let row = |row: &NBTTag| match row {
+            NBTTag::Compound(row) => match row.0.get("Name") {
+                Some(NBTTag::String(name)) => (name.0.clone(), row.clone()),
+                other => panic!("an attribute named {other:?}"),
+            },
+            other => panic!("no compound: {other:?}"),
+        };
+        list.0.iter().map(row).collect()
+    };
+    let (ours, bds) = (by_name(ours), by_name(bds));
+    let mut found = Vec::new();
+    for name in ours.keys().chain(bds.keys()).collect::<BTreeSet<_>>() {
+        let path = format!("Attributes.{name}");
+        match (ours.get(name), bds.get(name)) {
+            (Some(ours), Some(bds)) => {
+                for field in bds.0.keys().filter(|field| !ours.0.contains_key(*field)) {
+                    found.push(format!("{path}, no {field}"));
+                }
+                let (ours, bds) = (ours.clone(), bds.clone());
+                compare(
+                    &path,
+                    &NBTTag::Compound(ours),
+                    &NBTTag::Compound(bds),
+                    &mut found,
+                );
+            }
+            (Some(_), None) => found.push(format!("{path}, which BDS does not have")),
+            (None, _) => found.push(format!("{path} is missing")),
+        }
+    }
+    found
+}
+
 /// A record BDS wrote loads here and is written back with the same names,
 /// types and values: homes, riders, chests, what a mob wears and holds, genes,
 /// grudges, trades, tempers, timers of eggs.
@@ -439,6 +622,10 @@ fn a_record_of_bds_is_written_back_as_it_came() {
                 continue;
             }
             match bds.0.get(tag) {
+                Some(other) if tag == "Attributes" => {
+                    let wrong = attributes_differ(value, other);
+                    found.extend(wrong.iter().map(|wrong| format!("{name}: back, {wrong}")));
+                }
                 Some(other) => {
                     let mut wrong = Vec::new();
                     compare(tag, value, other, &mut wrong);
@@ -446,6 +633,16 @@ fn a_record_of_bds_is_written_back_as_it_came() {
                 }
                 // One without the thing says so by leaving it out, as BDS does.
                 None => found.push(format!("{name}: back, {tag}, which BDS does not write")),
+            }
+        }
+        for (tag, value) in &bds.0 {
+            let tag = tag.as_str();
+            let known = ours.0.contains_key(tag)
+                || NOT_COMPARED.contains(&tag)
+                || LEFT_OUT.iter().any(|(name, _)| *name == tag)
+                || EMPTY.contains(&tag) && says_nothing(value);
+            if !known {
+                found.push(format!("{name}: back, no {tag}, BDS {value:?}"));
             }
         }
         world.despawn(mob);

@@ -17,14 +17,16 @@ struct Source {
 fn sources() -> Vec<Source> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
     let test_only = |path: &str| {
-        path.split('/').any(|part| {
-            part == "tests"
-                || part.ends_with("tests.rs")
-                || part.contains("bench")
-                || part.starts_with("bds_")
-                || part.contains("test_support")
-                || part == "evidence.rs"
-        })
+        // Named for whose players it reads, not for a recording.
+        !path.ends_with("/bds_players.rs")
+            && path.split('/').any(|part| {
+                part == "tests"
+                    || part.ends_with("tests.rs")
+                    || part.contains("bench")
+                    || part.starts_with("bds_")
+                    || part.contains("test_support")
+                    || part == "evidence.rs"
+            })
     };
     let mut folders: Vec<PathBuf> = vec![root.clone()];
     let mut sources = Vec::new();

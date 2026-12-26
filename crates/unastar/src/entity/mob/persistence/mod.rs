@@ -14,22 +14,25 @@
 //! | `Motion` | List of 3 Float | velocity, blocks per tick |
 //! | `OnGround` | Byte | |
 //! | `definitions` | List of String | `+<identifier>`, then every component group added (`+group`) or removed (`-group`) in order of its latest change |
-//! | `Attributes` | List of Compound | `minecraft:health` with `Base`, `Current`, `Max`, `Min`, `DefaultMax`, `DefaultMin`; for a mob with a spawn knockback resistance (the zombie) also `minecraft:knockback_resistance` as BDS saves it: `Base` 0, `Current` the resistance, `Min` -2, `Max` 1 (and the same defaults), `Modifiers` holding one `RandomSpawnBonus` (`Amount` the resistance, `Operation` 0, `Operand` 2, fixed `UUIDMost`/`UUIDLeast`); for the zombie classes also `minecraft:follow_range` at `Base` 16 (`Max` 2048, `Min` 0, the same defaults), with a rolled follow-range bonus as one `RandomSpawnBonus` multiplier (`Amount` the bonus, `Operation` 2, `Operand` 2, the same id) and `Current` base × (1 + bonus); for a mob that drew its speed or jump from a range (the horse) also `minecraft:movement` and `minecraft:horse.jump_strength` ([`super::mounts::stats`]) |
+//! | `Attributes` | List of Compound | every attribute the mob has ([`attributes`]). Read back are its health, the bonuses it rolled, what is left of an Absorption, and the speed and jump it drew ([`super::mounts::stats`]); the others follow from its definition |
+//! | `NaturalSpawn`, `Surface` | Byte | it appeared by itself, and on the surface ([`crate::entity::spawning`]) |
+//! | `OwnerNew` | Long | the `UniqueID` of the player it belongs to, -1 for nobody ([`super::life::pets`]) |
 //! | `properties` | Compound | actor properties by name; enums by value name |
-//! | `Persistent` | Byte | never despawns |
+//! | `Air` | Short | the ticks of air it has left, of one with `minecraft:breathable`; at most what its definition gives it, and at least where it is hurt |
+//! | `Persistent` | Byte | it never despawns by itself; left out otherwise |
 //! | `InLove` | Int | remaining love ticks, when in love |
 //! | `BreedCooldown` | Int | remaining breed-cooldown ticks, when cooling down |
 //! | `Age` | Int | baby age: negative ticks until grown, when growing |
 //! | `GrowthPaused` | Byte | baby growth paused |
 //! | `entries` | List of Compound | `minecraft:spawn_entity` timers by rule: `SpawnTimer` (Int, ticks until the rule fires, 0 = roll a new wait) and `StopSpawning` (Byte, a fired single-use rule) |
 //! | `HasExecuted` | Byte | `minecraft:timer`: it fired already (listed for timers on minecraft.wiki) |
-//! | `TimerRemaining`, `TimerSpan` | Int, Int | `minecraft:timer`: ticks until it fires, the span it was drawn. Our names: BDS keeps a Long `TimeStamp` beside `HasExecuted`, whose meaning is unknown, so it is neither read nor written |
+//! | `TimeStamp` | Long | `minecraft:timer`: the tick of the world it runs out in. It goes on while the mob is stored. `TimerRemaining` and `TimerSpan` (Int), ours from before, are still read |
 //! | `UnastarTransformation` | Int | ticks until it turns into something else (a cure, a zombie under water), once that began |
 //! | `Mainhand`, `Offhand` | List of 1 item Compound | held items ([`crate::entity::mob::gear::persist`]: `Name`, `Count`, `Damage`, `WasPickedUp`, optional `tag`) |
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `ChestItems`, `InventoryVersion` | List of item Compounds, String | what the mob carries (`minecraft:inventory`): each slot's item with its `Slot` (Byte) |
-//! | `Nuisances` | List of Compound | the players a warden is angry at, `ActorId` (Long) and `Anger` (Int) ([`crate::entity::mob::life::suspicion`]) |
+//! | `Nuisances` | List of Compound | the players a warden is angry at, `ActorId` (Long), `Anger` (Int) and `Priority` (Byte, 1 in each one BDS saved) ([`crate::entity::mob::life::suspicion`]) |
 //! | `AllayDuplicationCooldown` | Long | ticks until the allay can be duplicated again, when it waits ([`crate::entity::mob::life::allay`]) |
 //! | `PendingEquip` | List of 1 item Compound | an item it took and has not put on yet. Our name, as the next one: neither is in the public description of BDS's records |
 //! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
@@ -38,6 +41,9 @@
 //! | `LinksTag` | List of Compound | mob riders ([`crate::entity::riding::persist`]): `entityID` (Long, the rider's `UniqueID`) and `linkID` (Int, its place) |
 //! | `CustomName` | String | the name a name tag or a command gave the mob, when named |
 //! | `CustomNameVisible` | Byte | the name shows from afar (`minecraft:nameable` `always_show`), with `CustomName` |
+//! | `ActiveEffects` | List of Compound | the effects on it (`effects`) |
+//! | `Sheared` | Byte | it is shorn |
+//! | `Size` | Byte | how big a slime, magma cube or sulfur cube is, its `Variant` again: BDS goes by this one |
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
 //! | `HomePos`, `HomeDimensionId` | List of 3 Float, Int | where the mob belongs (`minecraft:home`, [`super::life::home`]), when it has a home |
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
@@ -70,10 +76,12 @@
 //! have walked into another chunk and been unloaded with it, and that chunk's
 //! list names the same record.
 
+mod attributes;
 #[cfg(test)]
 pub(in crate::entity::mob) mod bds_zombie;
 mod bucketed;
 mod copied;
+pub(crate) mod effects;
 mod load;
 pub mod loose;
 mod save;
@@ -83,6 +91,8 @@ use std::collections::{HashMap, HashSet};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
+use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::tag;
 
 pub(crate) use bucketed::{bucket_record, release_bucketed, release_housed, whole_record};
 pub(crate) use copied::{copy_record, spawn_copy};
@@ -101,6 +111,7 @@ use crate::entity::mob::leash::knot::LeashKnot;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::village::saved::SavedVillages;
 use crate::entity::painting::{self, Painting};
+use crate::entity::vehicle::VehicleClass;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::item_use::fishing::FishingHook;
 use crate::server::game::waits::{self, StoredWaits, Unused, Waits};
@@ -112,6 +123,7 @@ use crate::world::ecs::{
 };
 
 pub(super) const HEALTH_ATTRIBUTE: &str = "minecraft:health";
+pub(super) const ABSORPTION_ATTRIBUTE: &str = "minecraft:absorption";
 pub(super) const KNOCKBACK_RESISTANCE_ATTRIBUTE: &str = "minecraft:knockback_resistance";
 pub(super) const FOLLOW_RANGE_ATTRIBUTE: &str = "minecraft:follow_range";
 /// The attribute modifier a zombie's random knockback resistance is saved
@@ -122,6 +134,8 @@ pub(super) const SPAWN_BONUS_MODIFIER: &str = "RandomSpawnBonus";
 /// The dimension of a stored actor, and the ticks until a portal takes it.
 pub(super) const DIMENSION: &str = "DimensionId";
 pub(super) const PORTAL_COOLDOWN: &str = "PortalCooldown";
+pub(super) const TIMER_AT: &str = "TimeStamp";
+/// What this server wrote in place of [`TIMER_AT`] before.
 pub(super) const TIMER_REMAINING: &str = "TimerRemaining";
 const TRANSFORMATION: &str = "UnastarTransformation";
 pub(super) const TIMER_SPAN: &str = "TimerSpan";
@@ -225,6 +239,25 @@ type Savable = (
     Without<FishingHook>,
 );
 
+/// Ours, in the records of vehicles this server writes: their `Pos` is [`above_feet`].
+const AT_ORIGIN: &str = "UnastarAtOrigin";
+
+/// Whether `Pos` in the record of a vehicle is [`above_feet`]. Until 2026-12-25 this
+/// server saved the feet, also of a vehicle of BDS, whose `FallDistance` it kept; it wrote
+/// `Persistent` into every record, which BDS never does for a vehicle (37 records).
+fn saved_at_origin(record: &tag::Compound) -> bool {
+    let has = |name: &str| record.0.contains_key(name);
+    has(AT_ORIGIN) || has("FallDistance") && !has("Persistent")
+}
+
+/// How far above the feet of the actor `identifier` the `Pos` of its record is: BDS
+/// 1.26.51 saves a boat and a minecart where it tells clients they are.
+fn above_feet(identifier: &str) -> f64 {
+    ActorType::from_name(identifier)
+        .and_then(VehicleClass::of)
+        .map_or(0.0, VehicleClass::network_y_offset)
+}
+
 /// What became of the actors with a unique ID.
 #[derive(Resource, Debug, Default)]
 pub struct ActorIds {
@@ -235,6 +268,10 @@ pub struct ActorIds {
     /// actor that left the world with its chunk ([`unload_mob`]) is in
     /// neither set.
     gone: HashSet<i64>,
+    /// Have a record that no stored list names: their chunk was written after they left it
+    /// for another. The write of that one lists them again; if they die first, any write
+    /// deletes the record. Changed by finished writes only ([`ListsWritten`]).
+    unlisted: HashSet<i64>,
     /// [`Self::gone`] is pruned when it reaches this size (0: not set yet).
     prune_at: usize,
 }
@@ -255,6 +292,7 @@ impl ActorIds {
         let gone = std::mem::take(&mut self.gone);
         self.gone = listed
             .flat_map(|store| store.stored.iter().chain(&store.writing))
+            .chain(&self.unlisted)
             .copied()
             .filter(|id| gone.contains(id))
             .collect();
@@ -269,6 +307,8 @@ fn unique_id_inserted(mut world: DeferredWorld<'_>, context: HookContext) {
     if let Some(mut ids) = world.get_resource_mut::<ActorIds>() {
         ids.live.insert(id);
         ids.gone.remove(&id);
+        // One that comes from storage came by a list.
+        ids.unlisted.remove(&id);
     }
 }
 
@@ -866,7 +906,74 @@ fn snapshot(
             stores_waits: !waiting.is_empty(),
         });
     }
+    let ids = world.resource::<ActorIds>();
+    let mut dead: Vec<i64> = ids.unlisted.intersection(&ids.gone).copied().collect();
+    if !dead.is_empty() {
+        // Its own chunk deletes the record of one that is listed, together with what
+        // became of its things.
+        let named: HashSet<i64> = crate::dimension::worlds(world)
+            .flat_map(|world| {
+                let stores = world.try_query::<&ChunkActorStore>();
+                stores.map_or_else(Vec::new, |mut stores| {
+                    let ids =
+                        |store: &ChunkActorStore| [&store.stored[..], &store.writing].concat();
+                    stores.iter(world).flat_map(ids).collect()
+                })
+            })
+            .collect();
+        dead.retain(|id| !named.contains(id));
+        dead.sort_unstable();
+        if let Some(column) = snapshots.iter_mut().find_map(|s| s.column.as_mut()) {
+            column.removed_actors.extend(dead);
+        }
+    }
     snapshots
+}
+
+/// How many actors have a record no list names (tests).
+#[cfg(test)]
+pub(crate) fn unlisted(world: &World) -> usize {
+    world
+        .get_resource::<ActorIds>()
+        .map_or(0, |ids| ids.unlisted.len())
+}
+
+/// What the write of a chunk changes about which actors the stored lists name.
+#[derive(Debug, Default)]
+pub struct ListsWritten {
+    listed: Vec<i64>,
+    removed: Vec<i64>,
+    /// Listed before, and alive elsewhere.
+    left: Vec<i64>,
+}
+
+impl ListsWritten {
+    /// Of the write of `column` over a chunk whose list was `stored`.
+    pub(crate) fn of(stored: &[i64], column: &ChunkColumn) -> Self {
+        let listed = column.actors.iter().map(|actor| actor.unique_id).collect();
+        Self::from_lists(stored, listed, column.removed_actors.clone())
+    }
+
+    pub(crate) fn from_lists(stored: &[i64], listed: Vec<i64>, removed: Vec<i64>) -> Self {
+        let still: HashSet<i64> = listed.iter().chain(&removed).copied().collect();
+        let left = stored.iter().copied().filter(|id| !still.contains(id));
+        Self {
+            left: left.collect(),
+            listed,
+            removed,
+        }
+    }
+
+    /// The write is done.
+    pub(crate) fn settle(self, world: &mut World) {
+        let Some(mut ids) = world.get_resource_mut::<ActorIds>() else {
+            return;
+        };
+        for id in self.listed.iter().chain(&self.removed) {
+            ids.unlisted.remove(id);
+        }
+        ids.unlisted.extend(self.left);
+    }
 }
 
 /// Record that `snapshot` was written: storage now lists exactly its actors
@@ -879,6 +986,10 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
         return;
     };
     note_waits(&mut chunk, snapshot.stores_waits);
+    let stored = chunk
+        .get::<ChunkActorStore>()
+        .map_or(&[][..], |store| store.stored.as_slice());
+    let written = ListsWritten::of(stored, column);
     if let Some(mut store) = chunk.get_mut::<ChunkActorStore>() {
         store.stored.clear();
         store
@@ -888,6 +999,7 @@ pub fn mark_saved(world: &mut World, snapshot: &ChunkSnapshot) {
     if let Some(mut flags) = chunk.get_mut::<ChunkStateFlags>() {
         flags.clear_dirty();
     }
+    written.settle(world);
     for &mob in &snapshot.mobs {
         if let Ok(mut mob) = world.get_entity_mut(mob) {
             mob.remove::<Exchanged>();

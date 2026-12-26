@@ -5,29 +5,39 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use zuri_nbt::err::{NBTError, ReadError};
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::{self, CameThrough};
-use crate::entity::components::{Health, OnGround, Projectile, Rotation, Tags, Velocity};
+use crate::entity::components::{
+    AirSupply, Health, OnGround, Projectile, Rotation, Tags, Velocity,
+};
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue, PropertyError};
 use crate::entity::definition::{GroupChange, apply_pending_definitions, queue_group_change};
+use crate::entity::mob::ai::set_flag;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
-use crate::entity::mob::components::{Timer, TransformationConfig, TransformationDue};
+use crate::entity::mob::components::{
+    BreathableConfig, Timer, TransformationConfig, TransformationDue,
+};
+use crate::entity::mob::interaction::bribe;
+use crate::entity::mob::interaction::naming::show_name;
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::anger::Angry;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
 use crate::entity::mob::{MobKind, MobSpawnError, SpawnCause, derive_entity, spawn_mob};
 use crate::entity::painting;
-use crate::item::nbt::{DiskNbt, without_storage_keys};
+use crate::entity::spawning::{NaturalMob, SurfaceMob};
+use crate::item::nbt::{WorldNbtError, read_world, without_storage_keys};
 use crate::server::game::unpack_carried;
 
 use super::loose::kept::Ages;
 use super::save::{KeptTags, current_tick};
 use super::{
-    ActorIds, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    MobUniqueId, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN,
-    TRANSFORMATION,
+    ABSORPTION_ATTRIBUTE, ActorIds, DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE,
+    KNOCKBACK_RESISTANCE_ATTRIBUTE, MobUniqueId, PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, TIMER_AT,
+    TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
 use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
@@ -35,7 +45,7 @@ use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 #[derive(Debug, thiserror::Error)]
 pub enum ActorDecodeError {
     #[error("actor NBT: {0}")]
-    Nbt(#[from] NBTError<ReadError>),
+    Nbt(#[from] WorldNbtError),
     #[error("trailing bytes after the actor compound")]
     TrailingBytes,
     #[error("actor root is not a compound")]
@@ -76,6 +86,27 @@ pub enum ActorDecodeError {
     UnknownItem(&'static str),
     #[error(transparent)]
     UnknownBlock(#[from] crate::registry::block::UnknownBlockState),
+}
+
+impl ActorDecodeError {
+    /// The tag of the record whose value is the trouble, when the actor is better off
+    /// without that value than not in the world ([`restore_in`]).
+    fn bad_value(&self) -> Option<&'static str> {
+        match self {
+            // Without its composition it is another mob: a grown one, a wild one.
+            Self::WrongType {
+                name: "definitions",
+                ..
+            } => None,
+            Self::WrongType { name, .. }
+            | Self::WrongFloatList { name, .. }
+            | Self::NotFinite(name)
+            | Self::OutOfRange(name) => Some(name),
+            // A pet would be nobody's for ever (`Pet`, decision 0082). What it carries (`Gear`, `UnknownItem`) and is made of (`UnknownBlock`)
+            // would be lost with the next save.
+            _ => None,
+        }
+    }
 }
 
 /// Read access to a decoded actor compound.
@@ -266,6 +297,18 @@ pub(super) fn restore_stored(world: &mut World, nbt: &[u8]) -> Result<Entity, Re
     restore_in(world, nbt, Some(here))
 }
 
+/// One bad value costs that value and not the mob: it is taken out of the record, and
+/// the mob made again without it. What a mob makes no sense without is missing then and
+/// still refuses it, as does all that names things a save would lose:
+///
+/// - `identifier`, `UniqueID`, `Pos`, and `Motif` and the direction of a painting: it is
+///   nothing, or nowhere;
+/// - `definitions`, also with a group nobody knows: it would be another mob;
+/// - its items, wrong or not known here;
+/// - the owner of a pet;
+/// - anything of a dropped item, an orb or a falling block, which are little else.
+///
+/// A refused record stays in its chunk as it is ([`super::restore_some_actors`]).
 fn restore_in(
     world: &mut World,
     nbt: &[u8],
@@ -273,13 +316,38 @@ fn restore_in(
 ) -> Result<Entity, RestoreError> {
     let nbt = without_storage_keys(nbt);
     let mut input = &nbt[..];
-    let root = NBTTag::read(&mut input, DiskNbt).map_err(ActorDecodeError::from)?;
+    let root = read_world(&mut input).map_err(ActorDecodeError::from)?;
     if !input.is_empty() {
         return Err(ActorDecodeError::TrailingBytes.into());
     }
-    let NBTTag::Compound(root) = root else {
+    let NBTTag::Compound(mut root) = root else {
         return Err(ActorDecodeError::NotACompound.into());
     };
+    loop {
+        let error = match restore_record(world, &root, only) {
+            Err(RestoreError::Decode(error)) => error,
+            restored => return restored,
+        };
+        // Each round takes a tag away, so it ends.
+        let loose = matches!(
+            root.0.get("identifier"),
+            Some(NBTTag::String(name)) if super::loose::is_loose(&name.0)
+        );
+        let bad = error
+            .bad_value()
+            .filter(|name| !loose && root.0.remove(*name).is_some());
+        let Some(tag) = bad else {
+            return Err(error.into());
+        };
+        tracing::warn!(%error, tag, "A stored actor comes back without one of its values");
+    }
+}
+
+fn restore_record(
+    world: &mut World,
+    root: &tag::Compound,
+    only: Option<Dimension>,
+) -> Result<Entity, RestoreError> {
     let fields = Fields(&root.0);
     let identifier = fields.string("identifier")?;
     let unique_id = fields.long("UniqueID")?;
@@ -300,7 +368,10 @@ fn restore_in(
         })?;
     let [yaw, pitch] = fields.floats::<2>("Rotation")?.unwrap_or_default();
     let motion = fields.floats::<3>("Motion")?.unwrap_or_default();
-    let position = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
+    let mut position = DVec3::new(f64::from(x), f64::from(y), f64::from(z));
+    if super::saved_at_origin(root) {
+        position.y -= super::above_feet(identifier);
+    }
 
     if identifier == crate::entity::mob::leash::knot::IDENTIFIER {
         return Ok(crate::entity::mob::leash::knot::restore(
@@ -309,14 +380,15 @@ fn restore_in(
     }
     if identifier == painting::IDENTIFIER {
         let motif = fields.string("Motif")?;
-        let direction = match fields.byte("Dir")? {
+        let direction = match fields.byte("Direction")? {
             Some(direction) => direction,
-            None => fields
-                .byte("Direction")?
-                .ok_or(ActorDecodeError::MissingField {
-                    name: "Dir",
+            None => {
+                let missing = ActorDecodeError::MissingField {
+                    name: "Direction",
                     kind: "Byte",
-                })?,
+                };
+                painting::other_direction(fields.byte("Dir")?.ok_or(missing)?)
+            }
         };
         return painting::restore(world, position, direction, motif, unique_id)
             .ok_or_else(|| ActorDecodeError::Painting(motif.to_owned()).into());
@@ -508,11 +580,21 @@ fn restore_state(
     let age = fields.int("Age")?;
     let growth_paused = fields.flag("GrowthPaused")?;
     let on_ground = fields.flag("OnGround")?;
+    let second_colour = fields.byte("Color2")?;
+    let air = fields.short("Air")?;
     let timer = fields
         .int(TIMER_REMAINING)?
         .zip(fields.int(TIMER_SPAN)?)
         .filter(|(remaining, _)| *remaining >= 0);
+    let timer_at = fields
+        .optional_long(TIMER_AT)?
+        .and_then(|at| u64::try_from(at).ok());
     let timer_fired = fields.flag(TIMER_FIRED)?;
+    let shorn = fields.flag("Sheared")?;
+    let angry = fields.flag("IsAngry")?;
+    let name_shown = fields.flag("CustomNameVisible")?;
+    let natural = fields.flag("NaturalSpawn")?;
+    let surface = fields.flag("Surface")?;
     let transformation = fields.int(TRANSFORMATION)?;
     let color = match fields.0.get("Color") {
         None => None,
@@ -545,12 +627,14 @@ fn restore_state(
     if let Some((current, max)) = health
         && let Some(mut component) = entity.get_mut::<Health>()
     {
-        if let Some(max) = max {
+        // A number no mob can have is none: it would be in every record from now on.
+        if let Some(max) = max.filter(|max| max.is_finite() && *max >= 1.0) {
             component.max = max;
         }
-        if let Some(current) = current {
+        if let Some(current) = current.filter(|current| current.is_finite()) {
             component.current = current;
         }
+        component.current = component.current.clamp(0.0, component.max);
     }
     if let Some(properties) = properties {
         let mut component = entity
@@ -562,9 +646,16 @@ fn restore_state(
                 NBTTag::Int(v) => NamedPropertyValue::Int(v.0),
                 NBTTag::Float(v) => NamedPropertyValue::Float(v.0),
                 NBTTag::String(v) => NamedPropertyValue::Enum(&v.0),
-                _ => return Err(ActorDecodeError::PropertyTag { name: name.clone() }),
+                _ => {
+                    let error = ActorDecodeError::PropertyTag { name: name.clone() };
+                    tracing::warn!(%error, "A stored actor comes back without a property");
+                    continue;
+                }
             };
-            component.set_named(name, value)?;
+            // A pack may have changed since: the others hold.
+            if let Err(error) = component.set_named(name, value) {
+                tracing::warn!(%error, name, "A stored actor comes back without a property");
+            }
         }
     }
     if let Some(mut rotation) = entity.get_mut::<Rotation>() {
@@ -572,6 +663,16 @@ fn restore_state(
     }
     if let Some(mut velocity) = entity.get_mut::<Velocity>() {
         velocity.0 = DVec3::from_array(motion.map(f64::from));
+    }
+    // Its groups gave it a full supply.
+    if let Some(air) = air
+        && let Some(hurt_at) = entity
+            .get::<BreathableConfig>()
+            .map(|config| config.hurt_at)
+        && let Some(mut supply) = entity.get_mut::<AirSupply>()
+    {
+        let most = supply.max_ticks.max(hurt_at);
+        supply.current_ticks = i32::from(air).clamp(hurt_at, most);
     }
     if let Some(mut ground) = entity.get_mut::<OnGround>() {
         ground.0 = on_ground;
@@ -582,6 +683,12 @@ fn restore_state(
             &mut entity,
             crate::entity::mob::components::color::ActorColor(colour),
         );
+    }
+    if let Some(colour) = second_colour.filter(|colour| *colour != 0)
+        && let Some(mut metadata) = entity.get_mut::<EntityMetadata>()
+    {
+        // A tropical fish's pattern.
+        metadata.set_byte(ids::COLOR_2_INDEX, (colour & 0xf) as i8);
     }
     if persistent {
         entity.insert(Persistent);
@@ -621,7 +728,14 @@ fn restore_state(
         crate::entity::mob::leash::restore(world, mob, holder);
     }
     // The composition started its timer afresh; go on with the saved one.
-    if let Some((remaining, span_ticks)) = timer
+    if let Some(at) = timer_at
+        && let Some(mut timer) = world.get_mut::<Timer>(mob)
+    {
+        // A tick of the world, also in a structure that is loaded much later, or in a
+        // younger world, where it waits (`docs/quirks/bds.md`).
+        timer.deadline = at;
+        timer.fired = timer_fired;
+    } else if let Some((remaining, span_ticks)) = timer
         && let Some(mut timer) = world.get_mut::<Timer>(mob)
     {
         timer.deadline = now + u64::from(remaining.unsigned_abs());
@@ -642,6 +756,24 @@ fn restore_state(
         timers.restore(fields.0.get("entries"), legacy, now);
     }
     crate::entity::mob::gear::persist::restore(world, mob, fields.0)?;
+    let absorption = attribute(ABSORPTION_ATTRIBUTE).and_then(|found| float(found, "Current"));
+    super::effects::restore(world, mob, fields.0, absorption.unwrap_or(0.0))?;
+    if shorn {
+        set_flag(&mut world.entity_mut(mob), actor_flags::SHEARED, true);
+    }
+    // Its anger began again with its groups, and shows only from the next tick on.
+    if angry && world.get::<Angry>(mob).is_some() {
+        set_flag(&mut world.entity_mut(mob), actor_flags::ANGRY, true);
+    }
+    if natural {
+        world.entity_mut(mob).insert(NaturalMob);
+    }
+    if surface {
+        world.entity_mut(mob).insert(SurfaceMob);
+    }
+    if name_shown {
+        show_name(&mut world.entity_mut(mob));
+    }
     crate::entity::mob::life::wild_records::restore(world, mob, fields.0)?;
     crate::entity::mob::armor_stand::restore(world, mob, fields.0)?;
     crate::entity::mob::life::allay::restore(world, mob, fields.0)?;
@@ -649,6 +781,9 @@ fn restore_state(
     crate::entity::mob::trade::record::restore(world, mob, fields.0)?;
     crate::entity::mob::village::record::restore(world, mob, fields.0)?;
     crate::entity::mob::life::shore_records::restore(world, mob, fields.0)?;
+    if let Some(ticks) = fields.int(bribe::BRIBE_TIME)? {
+        bribe::restore(world, mob, ticks);
+    }
     crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::mob::ai::spell::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;

@@ -293,6 +293,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         world.get::<Hunger>(entity).cloned().unwrap_or_default()
     };
     if dead {
+        // It comes back without its effects, and so without a Health Boost.
+        let boost = world
+            .get::<crate::entity::effects::EffectModifiers>(entity)
+            .map_or(0.0, |modifiers| modifiers.health_boost);
+        health.max = (health.max - boost).max(1.0);
         health.current = health.max;
     }
     let experience = world.get::<Experience>(entity).cloned().unwrap_or_default();
@@ -372,6 +377,20 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             .copied()
             .unwrap_or_default(),
         seen_credits: world.get::<SeenCredits>(entity).is_some(),
+        effects: if dead {
+            Vec::new()
+        } else {
+            crate::entity::effects::saved::stored(world, entity)
+        },
+        absorption: if dead {
+            0.0
+        } else {
+            crate::entity::effects::absorption(world, entity)
+        },
+        taken_from_bds: world
+            .get::<crate::server::bds_players::TakenFromBds>(entity)
+            .map(|taken| taken.0.clone())
+            .unwrap_or_default(),
         held_slot: world
             .get::<HeldSlot>(entity)
             .map(|slot| slot.0)
@@ -2061,12 +2080,23 @@ impl GameServer {
             .unwrap_or_default();
         let mut air = None;
         let screens = saved_data.as_ref().map(|saved| saved.screens);
+        let (stored_effects, absorption) = saved_data
+            .as_mut()
+            .map(|saved| (std::mem::take(&mut saved.effects), saved.absorption))
+            .unwrap_or_default();
+        let taken_from_bds = saved_data
+            .as_mut()
+            .map(|saved| std::mem::take(&mut saved.taken_from_bds))
+            .unwrap_or_default();
         if let Some(saved) = saved_data {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
             own_game_mode = join::own_game_mode(saved.game_mode);
             held_slot.0 = saved.held_slot;
-            health.current = saved.health;
-            health.max = saved.max_health;
+            // Until 2026-12-25 one who left with a Health Boost lost the effect and kept
+            // its maximum. Nothing else raises a player's.
+            let most = health.max + crate::entity::effects::saved::boost_of(&stored_effects);
+            health.max = saved.max_health.min(most);
+            health.current = saved.health.min(health.max);
             hunger.food_level = saved.food;
             hunger.saturation = saved.saturation;
             hunger.exhaustion = saved.exhaustion;
@@ -2197,6 +2227,9 @@ impl GameServer {
         if seen_credits {
             player.insert(SeenCredits);
         }
+        if !taken_from_bds.is_empty() {
+            player.insert(crate::server::bds_players::TakenFromBds(taken_from_bds));
+        }
         if let Some(point) = spawn_point.filter(|_| anchor != Some(None)) {
             let anchor = anchor.flatten();
             player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
@@ -2261,6 +2294,12 @@ impl GameServer {
             runtime_id,
         });
         self.send_join_packets(entity);
+        crate::entity::effects::saved::restore(
+            self.ecs.world_mut(),
+            entity,
+            &stored_effects,
+            absorption,
+        );
         join::preload::joined(self.ecs.world_mut(), entity);
         self.announce_join(entity);
         appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);

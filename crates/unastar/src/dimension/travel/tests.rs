@@ -471,6 +471,9 @@ fn own(room: &mut Room, session: u64) -> (serde_json::Value, BTreeSet<String>) {
         record.dimension = 0;
         // Counts on.
         record.time_since_rest = 0;
+        for effect in &mut record.effects {
+            effect.ticks = 0;
+        }
         let components = world.inspect_entity(player).expect("it is here");
         let components = components.map(|component| component.name().to_string());
         (serde_json::to_value(record).unwrap(), components.collect())

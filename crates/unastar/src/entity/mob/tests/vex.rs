@@ -684,7 +684,8 @@ fn a_vex_with_a_damage_timer_starts_decaying_in_its_range() {
 }
 
 /// Saved and loaded again a vex goes on with the damage timer it had: the
-/// time left, its span and whether it fired are kept, not drawn again.
+/// tick it runs out in and whether it fired are kept, not drawn again. How long it was
+/// at its start is not saved, on BDS neither.
 #[test]
 fn a_reloaded_vex_keeps_its_damage_timer() {
     use crate::entity::mob::components::Timer;
@@ -700,7 +701,8 @@ fn a_reloaded_vex_keeps_its_damage_timer() {
         let nbt = encode_for_tests(world, vex);
         world.despawn(vex);
         let vex = restore_mob(world, &nbt).unwrap();
-        assert_eq!(world.get::<Timer>(vex), Some(&before), "fired: {fired}");
+        let after = world.get::<Timer>(vex).unwrap();
+        assert_eq!((after.deadline, after.fired), (before.deadline, fired));
     }
 }
 

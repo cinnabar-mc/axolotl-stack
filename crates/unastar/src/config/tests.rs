@@ -200,7 +200,8 @@ fn storage_settings_reach_runtime_configuration() {
             format!(
                 "{VOID_WORLD}[world]\nstorage_provider = '{provider}'\nblazedb_cache_chunks = 73\n\
                  [players]\ndata_dir = 'custom-playerdata'\nleveldb_enabled = false\n\
-                 save_on_disconnect = false\nsave_previous_position = false"
+                 save_on_disconnect = false\nsave_previous_position = false\n\
+                 take_over_from_bds = false"
             ),
         )
         .unwrap();
@@ -212,6 +213,7 @@ fn storage_settings_reach_runtime_configuration() {
         assert!(!config.players.leveldb_enabled);
         assert!(!config.players.save_on_disconnect);
         assert!(!config.players.save_previous_position);
+        assert!(!config.players.take_over_from_bds);
     }
 }
 
