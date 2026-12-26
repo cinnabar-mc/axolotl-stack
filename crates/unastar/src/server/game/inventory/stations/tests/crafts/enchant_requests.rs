@@ -34,7 +34,7 @@ fn status(name: &str) -> Status {
         Status::MissingMaterialItem,
     ]
     .into_iter()
-    .find(|status| format!("{status:?}") == name)
+    .find(|status| format!("{status:?}").eq_ignore_ascii_case(name))
     .unwrap_or_else(|| panic!("{name}"))
 }
 

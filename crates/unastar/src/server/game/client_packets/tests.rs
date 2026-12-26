@@ -51,7 +51,7 @@ const AMBIENT: [&str; 21] = [
 /// The runs whose guest sent the relay script (two trials).
 const RELAY_RUNS: [&str; 2] = ["relay", "relay-first"];
 
-fn read(relative: &str) -> Vec<u8> {
+pub(crate) fn read(relative: &str) -> Vec<u8> {
     let path = format!("{PROTOCOL}/{relative}");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
@@ -763,17 +763,17 @@ fn unknown_screen_close_reasons_end_the_connection_like_bds() {
 
 /// Client packets BDS answers with nothing, in both relay runs: the
 /// interactions, the party and pack packets, a known screen close reason,
-/// the data store and the destination cookie. unastar routes them to no
+/// and the destination cookie (the data store too, whose packet of 1.26.51 protocol 2259
+/// has no form for). unastar routes them to no
 /// answer either.
 #[test]
 fn packets_bds_ignores_get_no_answer() {
     use jolyne::valentine::McpePacketArgs;
-    const IGNORED: [&str; 7] = [
+    const IGNORED: [&str; 6] = [
         "InteractPacket",
         "PartyChangedPacket",
         "ResourcePacksReadyForValidationPacket",
         "ServerboundDataDrivenScreenClosedPacket",
-        "ServerboundDataStorePacket",
         "PartyDestinationCookieResponsePacket",
         "BookEditPacket",
     ];
