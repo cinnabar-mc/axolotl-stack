@@ -52,7 +52,7 @@ use tracing::{info, warn};
 use uuid::Uuid;
 use zuri_nbt::{NBTTag, tag};
 
-use crate::block_entity::item_from_nbt;
+use crate::block_entity::{is_no_item, item_from_nbt};
 use crate::entity::components::{ENDER_CHEST_SIZE, PLAYER_UI_SIZE};
 use crate::entity::mob::persistence::effects;
 use crate::entity::player_life::respawn::standing_in;
@@ -445,9 +445,14 @@ impl Takeover {
             };
             let count = entry_fields.byte("Count")?.unwrap_or(0);
             let item = entry_fields.string("Name")?.unwrap_or_default();
-            if count == 0 || item.is_empty() || item == "minecraft:air" {
+            if count == 0 || is_no_item(&entry.0) || item == "minecraft:air" {
                 continue;
             }
+            // Before 1.6 an item had a number for its name.
+            let item = match entry.0.get("id") {
+                Some(NBTTag::Short(number)) if item.is_empty() => number.0.to_string(),
+                _ => item.to_owned(),
+            };
             // An item inside another one, in a shulker box, stays in that one's data
             // with its name, known or not.
             let stack = item_from_nbt(entry, &self.items, &self.blocks)

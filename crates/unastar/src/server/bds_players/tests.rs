@@ -649,6 +649,42 @@ fn a_login_with_online_mode_gets_nothing_by_an_id() {
     assert!(runtime.block_on(server.bds_has_it()));
 }
 
+/// Before 1.6 an item was saved by its number. One that stands for an item of today comes
+/// over as that; another is no empty slot either, and stops the takeover.
+#[tokio::test]
+async fn an_item_saved_by_its_number_is_no_empty_slot() {
+    let numbered = |number: i16| {
+        let Tag::Compound(mut fields) = item("", 3, 5) else {
+            unreachable!("an item is a compound");
+        };
+        fields.remove("Name");
+        fields.insert("id".into(), Tag::Short(number));
+        Tag::Compound(fields)
+    };
+    let server = Server::new();
+    server.change(|fields| put(fields, "Inventory", 5, numbered(32_000)));
+    let PlayerOfBds::Found(found) = server
+        .world
+        .find(Claim::SelfSigned(server.id))
+        .await
+        .unwrap()
+    else {
+        panic!("it stands");
+    };
+    let why = server.takeover.read(&found, UUID).unwrap_err();
+    assert!(why.contains("32000"), "the log names it: {why}");
+    assert!(server.joins().await.unwrap().is_none());
+
+    let server = Server::new();
+    server.change(|fields| put(fields, "Inventory", 5, numbered(264)));
+    let record = server.joins().await.unwrap().expect("taken over");
+    let diamonds = &record.inventory[5];
+    assert_eq!(
+        (diamonds.item_id.as_str(), diamonds.count),
+        ("minecraft:diamond", 3)
+    );
+}
+
 /// An item nobody knows here stops the whole takeover. The player joins without
 /// anything; once the item is known, an empty-handed player gets all of it.
 #[tokio::test]
