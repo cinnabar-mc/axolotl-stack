@@ -99,3 +99,24 @@ Fire: on the ground every side is 0, also beside planks; fire that clings to woo
 
 Chorus plants: 1 towards chorus plants, flowers, and the end stone below; not towards end stone beside them. They follow when an
 arm is taken away.
+
+## Ten scenes of 1.26.51, played again
+
+Each scene ran on 1.26.51 (the eight with clients twice, to tell chance from change) and on 1.26.71 at the same time, with the same
+script. What only luck explains (which mob spawned where) is left out.
+
+| Area | Scene | Alike | What differs |
+|---|---|---|---|
+| Mobs | `AddActor` of 112 actors | 108; the other four are three babies and a rabbit's colour | data 126 (the heartbeat's sound) is 620, was 614: six sound events were put in before it. Flag 127 of seven mobs, see above |
+| Blocks | `breaking.txt` | everything but one | **Haste II digs dirt 1.4 times as fast, no longer 2.016 times** (crack speed 6116, was 8807): 1 + 0.2 a level is left, the extra 1.2 for each level is gone |
+| Items | `buckets-eggs.txt`, `containers-flint.txt` | all | fire has its new states |
+| Combat | `spears.txt` | all | |
+| Projectiles | `throwables.txt` | all but the sounds | the `throw` sound names the projectile, not the player; a splash potion or bottle that breaks sends `land` from the projectile, not `glass` |
+| Player | `sleeping.txt`, `elytra.txt` | all but one answer | window 124 has 57 slots, was 54 (in every scene). A new actor data 141 (2) comes with a player's whole data |
+| Commands | `command-script.txt`, 908 lines | 888 of the 903 that 1.26.51 answers alike twice | `/time set` and `/time add` answer `commands.time.clock.set` / `.added` with the clock's name; `/time set -5` is refused; `/gamerule` lists `invisibleArmor`; `/gametest runset` no longer names the tag |
+| Dimensions | `frames`, `travel` | all blocks; the packets in the same order | |
+| World, Nether and End | `terrain`, seed 12345 | 15.7 million blocks, 327 answers of `/locate` | only the new states of fire and chorus |
+| World, Overworld | 58 columns of seed 12345 | away from ice caves 6,279 blocks differ; two worlds of 1.26.51 differ in 4,381 | **ice caves** (biome 196) replace deepslate and stone by packed ice and calcite in 10 columns. Whether ore and clay moved a little elsewhere is open |
+
+The Endstone sweeps run as well, with Endstone 0.11.18 (`BDS_VENV`): `armor-slots` over 2,108 items took 17 s, and the 2,075 known items
+go into the same slots as before.

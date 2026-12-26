@@ -36,7 +36,8 @@ from pathlib import Path
 
 RUNTIME = Path(os.environ.get('BDS_RUNTIME', 'C:/Users/jvigu/orca/bds-runtime')).resolve()
 SERVER = RUNTIME / 'server'
-PYTHON = RUNTIME / 'venv' / 'Scripts' / 'python.exe'
+# Endstone supports one BDS version each: a slot of another version has its own (`BDS_VENV`).
+PYTHON = Path(os.environ.get('BDS_VENV', RUNTIME / 'venv')) / 'Scripts' / 'python.exe'
 # IPv4 game port of this runtime; IPv6 uses the next port. Slots use their own
 # ports so they never collide with each other or with unastar on 19132.
 PORT = int(os.environ.get('BDS_PORT', '19132'))
