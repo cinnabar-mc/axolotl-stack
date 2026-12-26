@@ -80,7 +80,7 @@ properties stay vanilla, and the log names those the pack changed. Clients show 
 seconds, and a player who leaves keeps at most as much. That includes `health`, `movement` and
 `collision_box`.
 
-Scripts are not planned: see [plugins](plugins.md).
+Scripts do not run: see [future work](#future-work-deferred). Server code goes into [plugins](plugins.md).
 
 The log says which components of a new item clients are not told about, and which they are told of but the server
 does nothing with: `camera`, `piercing_weapon`, and `projectile` without `throwable`. An item with `minecraft:damage`
@@ -123,3 +123,28 @@ pack made smaller stay as large as they were until something is taken from them.
 
 Blocks stay too: they are solid, look like the game's unknown block, and leave their item when they are broken. A block
 whose pack gained a state since has the default value of it.
+
+## Future work (deferred)
+
+Vanilla parity with 1.26.70 comes first; what third-party packs still lack waits until then. The tracked state is in
+`platform.addons` and `platform.resource_packs` of [`systems.toml`](../parity/systems.toml).
+
+- **Script API** (`@minecraft/server`, `@minecraft/server-ui`): a pack's `script` module is ignored with a warning and the
+  rest of the pack is used. Scripted add-ons need it.
+- **World generation:** `biomes/`, `features/`, `feature_rules/` and `structures/` of a pack are not read, and the log does
+  not say so. Only the ten folders in `addons::FOLDERS` are, plus `functions` and `dialogue`.
+- **The rest of `player.json`:** seven components count today. `movement`, `collision_box`, component groups, events and
+  properties stay vanilla. `health` and `loot` are written on `feat/packs-rest`.
+- **Blocks:** `support`, `connection_rule`, `instrument_sound`, `liquid_detection`, `precipitation_interactions`,
+  `chest_obstruction`, `sticky` of `movable` and `item_specific_speeds` of `destructible_by_mining` have no effect, and
+  blocks of packs do not work with `block_network_ids = "sequential"`. All of it is written on `feat/packs-rest`.
+- **Items:** `camera`, `piercing_weapon`, a `projectile` that is only ammunition, the draw time of `throwable`, and states
+  or tags in `use_on` of `block_placer` have no effect. `feat/packs-rest` has the last three.
+- **Encrypted resource packs:** an encrypted archive is left out, and no `content_key` is read for a pack, so Marketplace
+  packs cannot be offered.
+- **Checks against BDS 1.26.71:** 19 `provisional` clauses of `platform.addons` (which pack counts, legacy numbers of
+  blocks, items of a removed pack, where a thrown item starts, and others) and 5 of `platform.resource_packs` are our
+  reading until recorded. The scenes are in [K1](../research/verification-backlog.md#k1-packs-and-serverproperties).
+
+`feat/packs-rest` is not merged. It still leaves out `charge_on_draw` of `shooter`, `snowlogging`, and a reach of
+`piercing_weapon` beyond 6 blocks.
