@@ -1276,6 +1276,16 @@ pub(super) fn resync_inventory(world: &World, entity: Entity) {
     }
 }
 
+/// Correct a client that selected another slot than the server has.
+pub(super) fn resync_selected(world: &World, player: Entity) {
+    if let (Some(held), Some(session)) = (
+        world.get::<HeldSlot>(player),
+        world.get::<PlayerSession>(player),
+    ) {
+        let _ = session.send(McpePacket::from(pick::select(held.0)));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

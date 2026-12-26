@@ -153,6 +153,25 @@ impl Arena {
             .push((player, BlockAction::AuthInputActions(vec![start])));
     }
 
+    /// [`Self::send_hit`] by an input, which has its turn after the clicks before it.
+    fn route_hit(&mut self, pos: IVec3) {
+        let player = self.0.player;
+        let eyes = self.world().get::<Position>(player).unwrap().0;
+        let mut input = jolyne::valentine::PlayerAuthInputPacket::default();
+        (input.position.x, input.position.y, input.position.z) =
+            (eyes.x as f32, eyes.y as f32, eyes.z as f32);
+        input.player_block_actions = Some(vec![PlayerBlockActionData {
+            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            position: BlockPos {
+                x: pos.x,
+                y: pos.y,
+                z: pos.z,
+            },
+            facing: 1,
+        }]);
+        self.0.route(input.into());
+    }
+
     /// Break the block at `pos` as an approved break does.
     fn break_block(&mut self, pos: IVec3) {
         let entity = self.0.player;
@@ -1129,7 +1148,7 @@ fn a_flood_of_clicks_on_a_frame_is_one_update_and_few_items() {
     assert_eq!(diamonds(&mut arena), 1);
     for _ in 0..20 {
         arena.send_click(AT, 4);
-        arena.send_hit(AT);
+        arena.route_hit(AT);
     }
     arena.0.tick();
     assert_eq!(diamonds(&mut arena), 1 + MOVES_PER_TICK / 2);

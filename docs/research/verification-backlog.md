@@ -130,6 +130,7 @@ Two kinds of rows need **no session**:
   chorus, big dripleaf, vines, spore blossoms, mushrooms) on: a full block, a top and a bottom slab, stairs, glass, leaves, mud, soul sand, honey, a
   hopper, a fence, scaffolding, farmland, sand and grass, in light 0, 12 and 13. Rails beside no rail, one, two at a corner, one a block up.
   A cactus beside a block. Scaffolding on scaffolding, looking down, level and up, six and seven out. Two spike tips meeting, also sneaking.
+  A use of snowballs and a placement of cobblestone whose packet names a slot that is empty, one that holds another item, and one that holds the item in another count, each with something throwable and placeable in hand and without.
   Spawn eggs on a top, a side and in water; an egg on a grown mob of its kind. Boats, minecarts, armor stands and paintings on floor, wall, water and rail.
   Structure and command blocks as a survival player, a creative one and a creative operator.
 - **Record:** the job's own: the block afterwards, the held stack, every packet both ways; for eggs and vehicles the `AddActor`.
