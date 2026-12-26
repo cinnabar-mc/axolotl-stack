@@ -11,6 +11,7 @@ mod persistent;
 
 use self::pending_ticks::PendingTicks;
 use crate::registry::BlockRegistry;
+use crate::registry::block::Unshaped;
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{NativeBiome, QuartBiomes};
 use crate::world::inhabitants::Inhabitant;
@@ -477,6 +478,11 @@ pub struct Chunk {
     /// Who the generator made with its structures, until they are in the world
     /// (`world::inhabitants`). Never saved.
     inhabitants: Vec<Inhabitant>,
+    /// Which of its blocks are from a game that did not save how they meet their
+    /// neighbours, until that is worked out (`server::game::upgraded`). Saved beside it.
+    unshaped: Unshaped,
+    /// It is worked out but for the blocks at the border, whose neighbours were not there.
+    only_border: bool,
     /// See [`Self::set_populated`]. Never saved.
     populated: bool,
     /// What its blocks wait for, on the way from storage or to it
@@ -725,6 +731,8 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            unshaped: Unshaped::default(),
+            only_border: false,
             populated: false,
             pending: PendingTicks::default(),
         }
@@ -799,6 +807,8 @@ impl Chunk {
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
+            unshaped: Unshaped::default(),
+            only_border: false,
             populated: false,
             pending: PendingTicks::default(),
         }
@@ -807,6 +817,116 @@ impl Chunk {
     /// These came with a structure in this chunk.
     pub fn add_inhabitants(&mut self, inhabitants: &[Inhabitant]) {
         self.inhabitants.extend_from_slice(inhabitants);
+    }
+
+    /// Which blocks of it do not say yet how they meet their neighbours.
+    pub(crate) fn unshaped(&self) -> Unshaped {
+        self.unshaped
+    }
+
+    /// Where those blocks are.
+    pub(crate) fn unshaped_cells(&self) -> Vec<glam::IVec3> {
+        let blocks = BlockRegistry::vanilla();
+        let wanted = |state| {
+            let entry = blocks.get_by_runtime_id(state);
+            entry.is_some_and(|entry| self.unshaped.includes(entry))
+        };
+        let mut cells = Vec::new();
+        self.for_each_block(wanted, |cell, _| cells.push(cell));
+        if self.only_border {
+            let at_border = |at: i32| matches!(at & 15, 0 | 15);
+            cells.retain(|cell| at_border(cell.x) || at_border(cell.z));
+        }
+        cells
+    }
+
+    /// They say it now, all or all but those at the border.
+    pub(crate) fn note_shaped(&mut self, all: bool) {
+        self.only_border = !all;
+        if all {
+            self.unshaped = Unshaped::default();
+        }
+    }
+
+    /// What is saved beside the chunk of all this; `None` for nothing.
+    pub(crate) fn unshaped_mark(&self) -> Option<u8> {
+        let Unshaped { arms, walls } = self.unshaped;
+        let bit = |is: bool, bit: u8| u8::from(is) << bit;
+        let mark = bit(arms, 0) | bit(walls, 1) | bit(self.only_border, 2);
+        self.unshaped.any().then_some(mark)
+    }
+
+    /// The chunk was saved with `mark`.
+    pub(crate) fn read_unshaped_mark(&mut self, mark: u8) {
+        let bit = |bit: u8| mark >> bit & 1 != 0;
+        self.unshaped.add(Unshaped {
+            arms: bit(0),
+            walls: bit(1),
+        });
+        self.only_border = bit(2);
+    }
+
+    /// Puts a block in the place of one that is the same but for its state or name: the
+    /// water it stands in and its actor stay. ([`Self::set_block`] takes both away.)
+    pub(crate) fn rename_block(&mut self, x: u8, y: i16, z: u8, state: u32) -> Option<u32> {
+        let water = self.get_block_layer(x, y, z, 1);
+        let at = [
+            self.x * 16 + i32::from(x),
+            i32::from(y),
+            self.z * 16 + i32::from(z),
+        ];
+        let mut actors = self.block_entities.iter();
+        let actor = actors.find(|actor| actor.position() == at).cloned();
+        let old = self.set_block_layers(x, y, z, state, (water != *blocks::AIR).then_some(water));
+        if let Some(actor) = actor {
+            self.set_block_entity(actor);
+        }
+        old
+    }
+
+    /// Gives the heads of an older game their names. Until 1.21.40 every head was a
+    /// `skull`, of the kind its block actor says; its name of today is that of a skeleton's
+    /// skull, and BDS looks at the actor too. (The actor of a head of today says no kind.)
+    pub(crate) fn name_old_skulls(&mut self) {
+        const SKULL: &str = "minecraft:skeleton_skull";
+        const FACING: &str = "facing_direction";
+        let blocks = BlockRegistry::vanilla();
+        let Some(skull) = blocks.get_by_name(SKULL) else {
+            return;
+        };
+        let mut skulls = Vec::new();
+        let states = skull.min_state_id..=skull.max_state_id;
+        self.for_each_block(
+            |state| states.contains(&state),
+            |at, state| skulls.push((at, state)),
+        );
+        for (at, state) in skulls {
+            let mut actors = self.block_entities.iter();
+            let actor = actors.find(|actor| actor.position() == at.to_array());
+            let Some(Ok(fields)) = actor.and_then(BlockEntity::bedrock_compound) else {
+                continue;
+            };
+            let Some(zuri_nbt::NBTTag::Byte(kind)) = fields.0.get("SkullType") else {
+                continue;
+            };
+            // By the same numbers as the data values of the item.
+            let kind = i32::from(kind.0);
+            let (name, _) = unastar_data::block_upgrade::item("minecraft:skull", kind);
+            let Some(head) = blocks
+                .get_by_name(&name)
+                .filter(|head| head.string_id != SKULL)
+            else {
+                continue;
+            };
+            let facing = skull.state_value(state, FACING);
+            let named = facing
+                .and_then(|facing| head.with_state_value(head.default_state_id, FACING, facing));
+            let Some(named) = named else {
+                continue;
+            };
+            let (x, z) = ((at.x & 15) as u8, (at.z & 15) as u8);
+            self.rename_block(x, at.y as i16, z, named);
+        }
     }
 
     /// The animals and inhabitants this generated chunk would get have been in the world
@@ -1950,32 +2070,51 @@ impl Chunk {
         }
 
         let version = data[0];
-        if version != SUBCHUNK_VERSION && version != 8 {
-            // Accept version 8 as well (similar format)
-            return Err(format!("Unsupported subchunk version: {}", version));
-        }
-
-        let mut offset = if version == 8 { 2 } else { 3 };
+        // 9 has its Y index beside the number of storages, 1 has one storage without a
+        // number. Before 1.2.13 blocks were numbers.
+        let mut offset = match version {
+            SUBCHUNK_VERSION => 3,
+            8 => 2,
+            1 => 1,
+            0 | 2..=7 => {
+                self.sub_chunks[array_idx] = SubChunk::with_storage(
+                    PalettedStorage::decode_numbers(&data[1..], &mut self.unshaped)?,
+                    None,
+                    BlockStateSpace::Bedrock,
+                );
+                self.light_log.restart();
+                self.refresh_subchunk_heightmap(y_index);
+                return Ok(());
+            }
+            _ => return Err(format!("Unsupported subchunk version: {}", version)),
+        };
         if data.len() < offset {
             return Err("Subchunk data too short".to_string());
         }
-        let storage_count = data[1];
+        let storage_count = if version == 1 { 1 } else { data[1] };
         if storage_count > 2 {
             return Err(format!(
                 "Unsupported subchunk storage count: {storage_count}"
             ));
         }
+        // Runtime numbers in a saved storage came with version 8: a section of a later
+        // version whose number is damaged is not taken for one of version 1.
+        if version == 1 && data.get(offset).is_some_and(|header| header & 1 != 0) {
+            return Err("block storage: numbers in a section of version 1".to_string());
+        }
         let storage = if storage_count == 0 {
             PalettedStorage::single_block(*blocks::AIR)
         } else {
-            let (storage, consumed) = PalettedStorage::decode_block_storage(&data[offset..])
-                .map_err(|error| format!("block storage: {error}"))?;
+            let (storage, consumed) =
+                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped)
+                    .map_err(|error| format!("block storage: {error}"))?;
             offset += consumed;
             storage
         };
         let secondary = if storage_count == 2 {
-            let (storage, _) = PalettedStorage::decode_block_storage(&data[offset..])
-                .map_err(|error| format!("liquid storage: {error}"))?;
+            let (storage, _) =
+                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped)
+                    .map_err(|error| format!("liquid storage: {error}"))?;
             Some(SecondaryStorage::decoded(storage)?)
         } else {
             None
@@ -2613,10 +2752,45 @@ impl PalettedStorage {
     /// it wrote the persistent form; such a storage is rewritten in form 0 the
     /// next time its column is saved. Either way every palette entry is a
     /// canonical block state.
+    #[cfg(test)]
     fn decode_block_storage(data: &[u8]) -> Result<(Self, usize), String> {
+        Self::decode_saved_blocks(data, &mut Unshaped::default())
+    }
+
+    /// The blocks of a section saved before 1.2.13: 4,096 numbers, then as many data
+    /// values of 4 bits, the lower first, both with `y` fastest and `x` slowest. The light
+    /// that follows is not read.
+    fn decode_numbers(data: &[u8], unshaped: &mut Unshaped) -> Result<Self, String> {
+        let (Some(numbers), Some(values)) = (
+            data.get(..BLOCKS_PER_SUBCHUNK),
+            data.get(BLOCKS_PER_SUBCHUNK..BLOCKS_PER_SUBCHUNK * 3 / 2),
+        ) else {
+            return Err("truncated block numbers".to_owned());
+        };
+        let registry = BlockRegistry::vanilla();
+        let mut known = std::collections::HashMap::<(u8, u8), u32>::new();
+        let mut dense = [0u32; BLOCKS_PER_SUBCHUNK];
+        for (cell, &number) in numbers.iter().enumerate() {
+            let value = values[cell / 2] >> (4 * (cell % 2)) & 15;
+            let state = match known.entry((number, value)) {
+                std::collections::hash_map::Entry::Occupied(state) => *state.get(),
+                std::collections::hash_map::Entry::Vacant(free) => {
+                    let block = unastar_data::block_upgrade::numbered(number, value);
+                    unshaped.add(Unshaped::of_all(block.states.keys()));
+                    let state = registry.state_of_today(&block);
+                    *free.insert(state.ok_or_else(|| format!("{block:?} is not known"))?)
+                }
+            };
+            let (x, z, y) = (cell >> 8, cell >> 4 & 15, cell & 15);
+            dense[y << 8 | z << 4 | x] = state;
+        }
+        Ok(Self::from_dense_yzx(&dense))
+    }
+
+    fn decode_saved_blocks(data: &[u8], unshaped: &mut Unshaped) -> Result<(Self, usize), String> {
         match data.first() {
             None => Err("missing storage header".to_owned()),
-            Some(header) if header & 1 == 0 => Self::decode_persistent(data),
+            Some(header) if header & 1 == 0 => Self::decode_persistent(data, unshaped),
             Some(_) => {
                 let (storage, used) = Self::decode_runtime(data)?;
                 let registry = BlockRegistry::vanilla();
@@ -2674,7 +2848,7 @@ impl PalettedStorage {
     /// Decode a persistent-form storage, as BDS saves it: the palette length
     /// as i32 LE (absent when `bits` is 0, where the palette is one entry),
     /// then one NBT block state per entry; returns (storage, bytes used).
-    fn decode_persistent(data: &[u8]) -> Result<(Self, usize), String> {
+    fn decode_persistent(data: &[u8], unshaped: &mut Unshaped) -> Result<(Self, usize), String> {
         let (size, indices, mut offset) = Self::decode_words(data)?;
         let len = if size == PaletteSize::Bits0 {
             1
@@ -2684,7 +2858,7 @@ impl PalettedStorage {
         let mut palette = Vec::with_capacity(len.min(BLOCKS_PER_SUBCHUNK));
         for entry in 0..len {
             palette.push(
-                persistent::read_palette_entry(data, &mut offset)
+                persistent::read_palette_entry(data, &mut offset, unshaped)
                     .map_err(|error| format!("palette entry {entry}: {error}"))?,
             );
         }
@@ -3922,7 +4096,7 @@ mod persistent_form_tests {
         assert_eq!(entry, expected);
         let mut offset = 0;
         assert_eq!(
-            persistent::read_palette_entry(&entry, &mut offset),
+            persistent::read_palette_entry(&entry, &mut offset, &mut Unshaped::default()),
             Ok(lever)
         );
         assert_eq!(offset, entry.len());

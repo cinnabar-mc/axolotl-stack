@@ -217,6 +217,7 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "Scheduled",
     "ScheduledBlocks",
     "Searches",
+    "WaitingShapes",
     "Spawners",
     "StructureBlocks",
     "TreesLeft",

@@ -90,7 +90,8 @@ impl GoalContext<'_> {
             return;
         };
         self.nav.stop(self.movement);
-        self.look.look_at(target.eye, goal.y_max_head_rotation);
+        self.look
+            .aim_at(target.eye, goal.y_max_head_rotation, goal.x_max_rotation);
         if !self.sees(&target) {
             self.set_target(None);
             return;

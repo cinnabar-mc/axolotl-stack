@@ -821,6 +821,35 @@ fn dispensed_items_act_on_the_block_in_front() {
     });
 }
 
+/// Each bucket with a mob in it is emptied into the block in front: its mob, and its
+/// water, which only the sulfur cube's has not.
+#[test]
+fn a_dispenser_empties_every_bucket_with_a_mob() {
+    for (bucket, mob) in [
+        ("salmon", "salmon"),
+        ("tropical_fish", "tropicalfish"),
+        ("pufferfish", "pufferfish"),
+        ("tadpole", "tadpole"),
+        ("axolotl", "axolotl"),
+        ("sulfur_cube", "sulfur_cube"),
+    ] {
+        with_world(GameMode::Survival, move |h| {
+            let full = format!("minecraft:{bucket}_bucket");
+            loaded(h, "minecraft:dispenser", &[(&full, 1)]);
+            fire(h);
+            assert_eq!(count(h, AT, &full), 0, "{bucket}");
+            assert_eq!(count(h, AT, "minecraft:bucket"), 1, "{bucket}");
+            let mobs = spawned(h);
+            let let_out = mobs
+                .iter()
+                .filter(|(kind, _)| *kind == format!("minecraft:{mob}"));
+            assert_eq!(let_out.count(), 1, "{bucket}: {mobs:?}");
+            let water = h.block_name(FRONT) == "minecraft:water";
+            assert_eq!(water, bucket != "sulfur_cube", "{bucket}");
+        });
+    }
+}
+
 /// Glowstone charges an anchor up to its fourth charge and is kept then; a carved
 /// pumpkin finishes a golem, and pops out where there is none to finish.
 #[test]
