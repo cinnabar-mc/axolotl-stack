@@ -89,6 +89,11 @@ path = "examples/06_sans_io.rs"
 required-features = ["full"]
 
 [[example]]
+name = "nethernet_endpoint_server"
+path = "examples/nethernet_endpoint_server.rs"
+required-features = ["server", "endpoint"]
+
+[[example]]
 name = "nethernet_server"
 path = "examples/nethernet_server.rs"
 required-features = ["server", "discovery"]

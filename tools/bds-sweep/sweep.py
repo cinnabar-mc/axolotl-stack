@@ -2113,7 +2113,7 @@ def main() -> int:
     status = 'timeout'
     # Earlier runs of a resumed sweep wrote to the same log.
     log_start = (out / 'bds.log').stat().st_size if (out / 'bds.log').exists() else 0
-    client_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', PLAYER]
+    client_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', PLAYER]
     if (args.client_capture or args.kind in ('placements', 'item-blocks')
             or job['arena'].get('scenarios', {}).get('tick_marks')):
         # The client records both directions: BDS's answer to every click,
@@ -2125,9 +2125,9 @@ def main() -> int:
             client_command += ['--also', other]
     watcher_command = None
     if job.get('watcher'):
-        watcher_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', job['watcher'],
+        watcher_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', job['watcher'],
                            '--capture-dir', str(out / 'watcher-capture')]
-    observer_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', OBSERVER_NAME,
+    observer_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', OBSERVER_NAME,
                         '--capture-dir', str(out / 'observer')]
     observer = None
     observer_logins = 0

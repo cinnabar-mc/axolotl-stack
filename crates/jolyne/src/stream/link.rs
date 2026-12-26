@@ -33,7 +33,7 @@ impl<T: Transport> BedrockTransport<T> {
     pub fn new(transport: T, options: ConnectionOptions) -> Self {
         Self::from_parts(
             transport,
-            Connection::new(T::FRAMING, options),
+            Connection::new(T::FRAMING, T::SECURITY, options),
             Seat::Uncounted,
         )
     }

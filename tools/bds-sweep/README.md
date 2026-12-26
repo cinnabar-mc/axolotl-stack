@@ -145,6 +145,12 @@ the editable `endstone-bds-sweep` install is shared.
 | 3 | `C:/Users/jvigu/orca/bds-slots/slot3` | 19170 |
 | 4 | `C:/Users/jvigu/orca/bds-slots/slot4` | 19180 |
 
+A slot of another version also needs `BDS_VERSION` (`1.26.71`; the default is 1.26.51). It names the capture folders
+and chooses the transport: RakNet for 1.26.51, as in every recording of it, NetherNet from 1.26.70 on. `BDS_TRANSPORT`
+overrides that for 1.26.51, which has both. `server/version.txt` has to agree (`26.71`; Endstone writes it, for plain BDS write it
+yourself). Over NetherNet BDS opens UDP ports on the machine's own addresses
+([measured](../../docs/research/nethernet-bds-1.26.71.md)): run it only while recording.
+
 Set both variables before running `capture.py` or `sweep.py`; the harness passes
 `127.0.0.1:<BDS_PORT>` to `bds-extractor` and `bds-sweep-client`. The IPv6 port
 is `BDS_PORT + 1`. Keep slot ports off 19132, where unastar listens. Agents

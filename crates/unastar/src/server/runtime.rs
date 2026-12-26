@@ -251,6 +251,11 @@ impl UnastarServer {
         let listener_config =
             listener_config(&self.config.server, resource_packs, resource_pack_timeout);
         let doors = listeners::bind(&self.config.server, listener_config).await?;
+        self.run_at(doors).await
+    }
+
+    /// Runs the server for whoever comes in by `doors`.
+    async fn run_at(&mut self, doors: listeners::Doors) -> Result<(), Box<dyn std::error::Error>> {
         info!("Listening on {}", doors.address);
 
         // Where dead players respawn: the world spawn the level data holds,
