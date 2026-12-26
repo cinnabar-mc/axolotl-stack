@@ -7,6 +7,7 @@ pub mod clock;
 pub mod ecs;
 pub mod generator;
 pub mod inhabitants;
+#[cfg(feature = "java-data")]
 pub(crate) mod java_states;
 pub mod known_structures;
 pub mod level_data;
@@ -21,10 +22,12 @@ pub mod weather;
 
 pub use chunk::{Chunk, HeightMapType, request_mode};
 pub use ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkState};
+#[cfg(feature = "java-data")]
 pub use generator::JavaGenerator;
 
 use crate::dimension::{Dimension, NETHER_SCALE};
 use serde::{Deserialize, Serialize};
+#[cfg(feature = "java-data")]
 use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
 
 /// Chunk coordinate key.
@@ -191,7 +194,13 @@ impl WorldGenerator {
             } => std::sync::Arc::new(generator::VoidGenerator {
                 platform_radius_chunks,
             }),
+            #[cfg(feature = "java-data")]
             Self::Java { seed } => std::sync::Arc::new(generator::JavaGenerator::new(seed)),
+            #[cfg(not(feature = "java-data"))]
+            Self::Java { .. } => panic!(
+                "{}",
+                crate::config::java_build_requirement("world.generator")
+            ),
             Self::Bedrock { seed, version } => {
                 #[cfg(feature = "bedrock-worldgen")]
                 {
@@ -208,16 +217,14 @@ impl WorldGenerator {
         }
     }
 
-    /// The generator of the Nether and the End of a world whose Overworld has
-    /// this one, unless the config names another.
-    ///
-    /// A flat world of BDS 1.26.51 has the Nether of a default world with its
-    /// seed (`docs/research/dimensions-bds-1.26.51.md`, Q17); a flat world here
-    /// has no seed, so it gets that of seed 0. The Bedrock-style ones are BDS's own;
-    /// a world from before them keeps the Java-style ones ([`made_by`]).
+    /// A new flat world uses Java seed 0 for secondary dimensions when available.
+    /// Saved worlds keep their recorded generators.
     pub fn of_the_others(self) -> Self {
         match self {
-            Self::SuperFlat | Self::RaisedFlat => Self::Java { seed: 0 },
+            Self::SuperFlat | Self::RaisedFlat if cfg!(feature = "java-data") => {
+                Self::Java { seed: 0 }
+            }
+            Self::SuperFlat | Self::RaisedFlat => Self::RaisedFlat,
             Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => self,
         }
     }
@@ -226,23 +233,24 @@ impl WorldGenerator {
     /// Overworld. Without the structure templates, which come from the Java
     /// server jar, their terrain has no structures. A flat one lies on the
     /// lowest blocks of these two, at 0.
-    pub fn build_in(&self, dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
+    pub fn build_in(&self, _dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
         #[cfg(feature = "bedrock-worldgen")]
         if let Self::Bedrock { seed, .. } = *self {
-            return generator::bedrock::for_dimension(seed, dimension.into());
+            return generator::bedrock::for_dimension(seed, _dimension.into());
         }
         if *self == Self::SuperFlat {
             return Self::RaisedFlat.build();
         }
-        let Self::Java { seed } = *self else {
-            return self.build();
-        };
-        let options = generator::JavaGenerationOptions {
-            dimension: dimension.into(),
-            generate_structures: TEMPLATES_EMBEDDED,
-            ..Default::default()
-        };
-        std::sync::Arc::new(generator::JavaGenerator::with_options(seed, options))
+        #[cfg(feature = "java-data")]
+        if let Self::Java { seed } = *self {
+            let options = generator::JavaGenerationOptions {
+                dimension: _dimension.into(),
+                generate_structures: TEMPLATES_EMBEDDED,
+                ..Default::default()
+            };
+            return std::sync::Arc::new(generator::JavaGenerator::with_options(seed, options));
+        }
+        self.build()
     }
 
     /// Whether generation is expensive enough to run on the generation pool instead of
@@ -283,7 +291,7 @@ impl WorldGenerator {
 }
 
 pub(crate) const BEDROCK_BUILD_REQUIREMENT: &str = "the Bedrock-style generator needs vanilla packs from a local BDS 1.26.51 install: \
-     build with --features bedrock-worldgen and UNASTAR_BDS_DIR=<server directory>";
+     build with --features bedrock-worldgen, UNASTAR_JAVA_DATA_DIR=<data directory> and UNASTAR_BDS_DIR=<server directory>";
 
 /// Storage provider for world persistence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -349,9 +357,7 @@ impl Default for WorldConfig {
         Self {
             dimension: 0,
             bounds: WorldBounds::Infinite,
-            generator: WorldGenerator::Java {
-                seed: default_seed(),
-            },
+            generator: WorldGenerator::SuperFlat,
             storage_provider: StorageProvider::LevelDb,
             blazedb_cache_chunks: 4096,
             generation_threads: 0,

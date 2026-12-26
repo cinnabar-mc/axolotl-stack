@@ -66,7 +66,7 @@ pub trait Generator: Send + Sync + 'static {
     }
 
     /// Block-class flags (`unastar_noise::block_class`) indexed by native state id, used for
-    /// the region's heightmaps.
+    /// the region's heightmaps. Non-decorating generators can return an empty slice.
     fn block_classes(&self) -> &'static [u8];
 
     /// Bedrock biome id for a generator-native biome.
@@ -238,8 +238,13 @@ impl ChunkPipeline {
     /// request boundary with pending ProtoChunk actors promoted from the block
     /// now at their position. Completes no new feature origins.
     pub fn native_full_snapshot(&self, pos: ChunkPos) -> Option<Chunk> {
-        let mut chunk = self.native_snapshot(pos)?;
-        chunk.promote_java_pending_actors();
+        let chunk = self.native_snapshot(pos)?;
+        #[cfg(feature = "java-data")]
+        let chunk = {
+            let mut chunk = chunk;
+            chunk.promote_java_pending_actors();
+            chunk
+        };
         Some(chunk)
     }
 
@@ -287,7 +292,7 @@ impl ChunkPipeline {
             } = generator.generate_proto(pos);
             chunk.set_block_bounds(generator.world_bounds());
             biomes.set_block_bounds(generator.world_bounds());
-            let java = chunk.state_space() == crate::world::chunk::BlockStateSpace::Java;
+            let java = chunk.state_space().is_java();
             chunk.set_biomes_from_quarts(&biomes, |biome| {
                 if java {
                     u32::from(biome)
@@ -308,7 +313,7 @@ impl ChunkPipeline {
             // `pos` seen from `origin` is at (-dx, -dz).
             writes.apply_merged(-dx, -dz, &mut chunk, &proto.chunk, classes);
         }
-        let java = chunk.state_space() == crate::world::chunk::BlockStateSpace::Java;
+        let java = chunk.state_space().is_java();
         chunk.set_biomes_from_quarts(&proto.biomes, |biome| {
             if java {
                 u32::from(biome)
@@ -398,6 +403,7 @@ mod tests {
 
     /// Every chunk a start of Java's reaches into knows it, with its box. Most of
     /// its structures need the templates.
+    #[cfg(feature = "java-data")]
     #[test]
     fn a_chunk_knows_the_structures_that_reach_into_it() {
         use crate::world::generator::JavaGenerator;

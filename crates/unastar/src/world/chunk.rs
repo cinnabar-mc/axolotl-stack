@@ -357,13 +357,20 @@ pub enum HeightMapType {
 pub enum BlockStateSpace {
     #[default]
     Bedrock,
+    #[cfg(feature = "java-data")]
     Java,
 }
 
 impl BlockStateSpace {
+    /// Only source-native chunks need conversion before storage.
+    pub(crate) fn is_java(self) -> bool {
+        self != Self::Bedrock
+    }
+
     pub fn air(self) -> u32 {
         match self {
             Self::Bedrock => *blocks::AIR,
+            #[cfg(feature = "java-data")]
             Self::Java => u32::from(unastar_noise::features::java_blocks::states::AIR.0),
         }
     }
@@ -371,6 +378,7 @@ impl BlockStateSpace {
     fn default_biome(self) -> u32 {
         match self {
             Self::Bedrock => DEFAULT_BIOME_ID,
+            #[cfg(feature = "java-data")]
             Self::Java => u32::from(unastar_noise::java_biomes::JavaBiome::Plains as u16),
         }
     }
@@ -379,6 +387,7 @@ impl BlockStateSpace {
     pub fn is_air(self, state: u32) -> bool {
         match self {
             Self::Bedrock => state == *blocks::AIR,
+            #[cfg(feature = "java-data")]
             Self::Java => {
                 unastar_noise::java_blocks::JAVA_STATE_CLASSES[state as usize]
                     & unastar_noise::block_class::AIR
@@ -391,6 +400,7 @@ impl BlockStateSpace {
     pub fn to_bedrock(self, state: u32) -> u32 {
         match self {
             Self::Bedrock => state,
+            #[cfg(feature = "java-data")]
             Self::Java => unastar_noise::java_blocks::JAVA_TO_BEDROCK[state as usize],
         }
     }
@@ -398,6 +408,7 @@ impl BlockStateSpace {
     pub(crate) fn same_block(self, old: u32, new: u32) -> bool {
         match self {
             Self::Bedrock => same_bedrock_block(old, new),
+            #[cfg(feature = "java-data")]
             Self::Java => {
                 use unastar_noise::features::JavaState;
                 JavaState(u16::try_from(old).expect("Java state id overflow")).block()
@@ -1130,9 +1141,16 @@ impl Chunk {
     /// remain exact before this boundary. Never invert this conversion.
     pub fn convert_to_bedrock(&mut self) -> std::io::Result<()> {
         self.revision.touch();
-        if self.state_space == BlockStateSpace::Bedrock {
-            return Ok(());
+        #[cfg(feature = "java-data")]
+        if self.state_space.is_java() {
+            return self.convert_java_chunk();
         }
+        Ok(())
+    }
+
+    /// Validate actors before projecting either palette into Bedrock states.
+    #[cfg(feature = "java-data")]
+    fn convert_java_chunk(&mut self) -> std::io::Result<()> {
         self.light_log.restart();
         // Validate/adapt every actor before mutating any source-world state.
         // An unrepresentable actor must not leave mixed Java/Bedrock identities.
@@ -1341,7 +1359,7 @@ impl Chunk {
     /// Source-edition biome at a block. Native Java y clamps to build bounds;
     /// Bedrock reads retain `None` outside the legal storage range.
     pub fn biome_at(&self, x: u8, y: i16, z: u8) -> Option<u32> {
-        let y = if self.state_space == BlockStateSpace::Java {
+        let y = if self.state_space.is_java() {
             i32::from(y).clamp(self.bounds.start, self.bounds.end - 1)
         } else {
             if !self.bounds.contains(&i32::from(y)) {
@@ -1795,7 +1813,7 @@ impl Chunk {
     /// ProtoChunk retains pending actor NBT even when its block write is outside
     /// build height. This source-native path never relaxes Bedrock/storage input.
     pub(crate) fn set_native_block_entity(&mut self, entity: BlockEntity) -> bool {
-        assert_eq!(self.state_space, BlockStateSpace::Java);
+        assert!(self.state_space.is_java());
         let [x, _, z] = entity.position();
         if x >> 4 != self.x || z >> 4 != self.z {
             return false;
@@ -1820,9 +1838,10 @@ impl Chunk {
 
     /// FULL-status promotion of native pending actors. Markers outside build
     /// height are dropped; the rest instantiate from the current block state.
+    #[cfg(feature = "java-data")]
     pub(crate) fn promote_java_pending_actors(&mut self) {
         self.revision.touch();
-        assert_eq!(self.state_space, BlockStateSpace::Java);
+        assert!(self.state_space.is_java());
         let mut actors = std::mem::take(&mut self.block_entities);
         actors.retain_mut(|actor| {
             if !actor.is_java_pending() {
@@ -2352,6 +2371,7 @@ impl SubChunk {
         }
     }
 
+    #[cfg(feature = "java-data")]
     fn project_native_secondary(&mut self) {
         let water = &unastar_noise::java_blocks::JAVA_SECONDARY_WATER;
         if !self.storage.palette.iter().any(|&id| water[id as usize]) {
@@ -3759,6 +3779,7 @@ mod tests {
 }
 
 #[cfg(test)]
+#[cfg(feature = "java-data")]
 mod native_state_tests {
     use super::*;
     use unastar_noise::features::java_blocks::states;
@@ -3827,8 +3848,10 @@ mod native_state_tests {
 #[cfg(test)]
 mod layered_state_tests {
     use super::*;
+    #[cfg(feature = "java-data")]
     use unastar_noise::features::JavaBlock;
 
+    #[cfg(feature = "java-data")]
     #[test]
     fn java_waterlogging_and_aquatic_fluid_survive_the_single_projection_boundary() {
         let bars = JavaBlock::by_name("minecraft:iron_bars")
@@ -3970,6 +3993,7 @@ mod layered_state_tests {
         assert_eq!(chunk.highest_subchunk(), 0);
     }
 
+    #[cfg(feature = "java-data")]
     #[test]
     fn unrepresentable_native_actor_bounds_leave_the_entire_source_chunk_unchanged() {
         let bars = JavaBlock::by_name("minecraft:iron_bars")

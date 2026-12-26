@@ -246,10 +246,27 @@ async fn a_build_without_the_worlds_generator_says_what_it_needs() {
             assert_eq!(world.record().await.is_some(), recorded);
         }
     }
-    // The Java-style Nether and End of a flat world only lack their structures.
+    // The implicit secondary dimensions of a new flat world must be available.
     let flat = Saved::new();
     flat.settle(DEFAULT, asking(FLAT)).await.unwrap();
     assert_eq!(flat.start(asking(FLAT)).await[0], FLAT);
+}
+
+/// Never replace an existing Java side dimension with new flat terrain.
+#[cfg(not(feature = "java-data"))]
+#[tokio::test]
+async fn a_saved_java_nether_requires_terrain_data() {
+    let world = Saved::new();
+    let mut original = asking(FLAT);
+    original.nether = Some(OtherDimensionConfig {
+        generator: Some(JAVA),
+        ..Default::default()
+    });
+    world.settle(FULL, original).await.unwrap();
+    let saved = world.record().await;
+    let error = world.settle(DEFAULT, asking(FLAT)).await.unwrap_err();
+    assert!(error.to_string().contains("UNASTAR_JAVA_DATA_DIR"));
+    assert_eq!(world.record().await, saved);
 }
 
 /// A build without the Bedrock-style generators leaves the choice in a world of BDS

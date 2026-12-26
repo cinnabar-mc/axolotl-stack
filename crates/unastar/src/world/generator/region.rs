@@ -234,7 +234,7 @@ impl DecorationWrites {
             applied = write.after_blocks;
             match &write.entity {
                 Some(entity) => {
-                    if self.state_space == BlockStateSpace::Java {
+                    if self.state_space.is_java() {
                         chunk.set_native_block_entity(entity.clone());
                     } else {
                         chunk.set_block_entity(entity.clone());
@@ -404,7 +404,7 @@ impl<'a> DecorationRegion<'a> {
     /// metadata can exist outside build height; do not erase it on inspection.
     pub fn block_entity(&self, x: i32, y: i32, z: i32) -> Option<&BlockEntity> {
         let (slot, _, _) = self.locate(x, z)?;
-        if !self.bounds.contains(&y) && self.state_space() != BlockStateSpace::Java {
+        if !self.bounds.contains(&y) && !self.state_space().is_java() {
             return None;
         }
         self.actors(slot)
@@ -415,7 +415,7 @@ impl<'a> DecorationRegion<'a> {
     /// Native WorldGenRegion can install pending NBT after a height-rejected block
     /// write. Ordinary region/storage insertion remains build-height checked.
     pub fn set_native_block_entity(&mut self, entity: BlockEntity) -> bool {
-        assert_eq!(self.state_space(), BlockStateSpace::Java);
+        assert!(self.state_space().is_java());
         self.insert_block_entity(entity, true)
     }
 
@@ -561,7 +561,7 @@ impl<'a> DecorationRegion<'a> {
         let protos = match &mut self.protos {
             RegionProtos::Mutable(protos) => {
                 let chunk = &mut protos[slot].0.chunk;
-                if space == BlockStateSpace::Java {
+                if space.is_java() {
                     chunk.set_block(x, y, z, block);
                 } else {
                     chunk.set_block_layers(x, y, z, block, secondary);
@@ -622,7 +622,7 @@ impl<'a> DecorationRegion<'a> {
     }
 
     fn column_top(&self, slot: usize, kind: HeightmapKind, lx: u8, lz: u8, from_y: i32) -> i16 {
-        let frozen = self.state_space() == BlockStateSpace::Java
+        let frozen = self.state_space().is_java()
             && matches!(
                 kind,
                 HeightmapKind::WorldSurfaceWg | HeightmapKind::OceanFloorWg
@@ -723,7 +723,7 @@ impl WorldGenRegion for DecorationRegion<'_> {
         }
         let space = self.state_space();
         let secondary_state = secondary.unwrap_or_else(|| space.air());
-        if space == BlockStateSpace::Java {
+        if space.is_java() {
             assert!(
                 secondary.is_none(),
                 "Java waterlogging must remain in its canonical primary state"
@@ -746,7 +746,7 @@ impl WorldGenRegion for DecorationRegion<'_> {
         for kind in HeightmapKind::ALL {
             // Persisted CARVERS selects the four final maps. The WG maps remain
             // frozen at carver completion throughout native FEATURES writes.
-            if self.state_space() == BlockStateSpace::Java
+            if self.state_space().is_java()
                 && matches!(
                     kind,
                     HeightmapKind::WorldSurfaceWg | HeightmapKind::OceanFloorWg
@@ -815,6 +815,7 @@ mod tests {
     static CLASSES: LazyLock<Vec<u8>> = LazyLock::new(|| {
         let mut classes = vec![block_class::BLOCKS_MOTION; 65536];
         classes[*blocks::AIR as usize] = block_class::AIR;
+        classes[*blocks::WATER as usize] = block_class::FLUID | block_class::WATER;
         classes
     });
 
@@ -902,6 +903,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "java-data")]
     #[test]
     fn native_dimension_consumers_observe_storage_not_noise_bounds() {
         use crate::world::generator::JavaDimension;
@@ -1043,12 +1045,7 @@ mod tests {
         let protos = SLOT_OFFSETS
             .map(|(dx, dz)| ProtoChunk::empty(ChunkPos::new(origin.x + dx, origin.z + dz), 1));
         let refs = std::array::from_fn(|slot| &protos[slot]);
-        let mut region = DecorationRegion::new(
-            7,
-            origin,
-            refs,
-            &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
-        );
+        let mut region = DecorationRegion::new(7, origin, refs, &CLASSES);
         assert_eq!(region.heightmap(HeightmapKind::WorldSurface, -1, -1), MIN_Y);
         assert_eq!(
             region.heightmap(HeightmapKind::MotionBlocking, -1, -1),

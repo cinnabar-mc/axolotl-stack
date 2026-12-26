@@ -30,7 +30,6 @@
 //! The record counts before the config. Why: decision 0154.
 
 use tracing::{info, warn};
-use unastar_noise::structures::template_data::TEMPLATES_EMBEDDED;
 
 use super::chunk::blocks;
 use super::level_data::LevelDataError;
@@ -83,7 +82,7 @@ struct Build {
 }
 
 const THIS_BUILD: Build = Build {
-    java_templates: TEMPLATES_EMBEDDED,
+    java_templates: cfg!(feature = "java-worldgen"),
     bedrock: cfg!(feature = "bedrock-worldgen"),
 };
 
@@ -348,21 +347,27 @@ async fn settle_in(
     Ok(())
 }
 
-/// Fails for a generator `build` does not have. A Java-style Nether or End without
-/// templates only lacks its structures, as it always did.
+/// Check saved generators before writing records or generating chunks.
 fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError> {
-    let of = fields(world).iter();
-    let mut of = of.map(|&(_, dimension)| of_config(world, dimension));
-    let error = if !build.bedrock && of.any(|of| matches!(of, WorldGenerator::Bedrock { .. })) {
-        super::BEDROCK_BUILD_REQUIREMENT.to_owned()
-    } else if !build.java_templates && matches!(world.generator, WorldGenerator::Java { .. }) {
-        java_build_requirement("the world's own")
-    } else {
-        return Ok(());
-    };
-    Err(LevelDataError::Invalid(format!(
-        "the world was made with a generator this build does not have: {error}"
-    )))
+    for &(_, dimension) in fields(world) {
+        let requirement = match of_config(world, dimension) {
+            WorldGenerator::Bedrock { .. } if !build.bedrock => {
+                super::BEDROCK_BUILD_REQUIREMENT.to_owned()
+            }
+            // Legacy secondary dimensions can run without structures, but need terrain data.
+            WorldGenerator::Java { .. }
+                if !build.java_templates
+                    && (dimension == Dimension::Overworld || !cfg!(feature = "java-data")) =>
+            {
+                java_build_requirement("the world's own")
+            }
+            _ => continue,
+        };
+        return Err(LevelDataError::Invalid(format!(
+            "the world was made with a generator this build does not have: {requirement}"
+        )));
+    }
+    Ok(())
 }
 
 #[cfg(test)]

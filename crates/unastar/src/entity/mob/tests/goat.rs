@@ -21,10 +21,12 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::ram::TickRange;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{AttackCooldown, RamAttackGoal, RandomStrollGoal};
+#[cfg(feature = "java-data")]
 use crate::entity::mob::constants::HORN_BREAKING_BLOCKS;
 use crate::entity::mob::life::genetics::Genes;
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::*;
+#[cfg(feature = "java-data")]
 use crate::registry::BlockRegistry;
 
 const GOAT: &str = "minecraft:goat";
@@ -224,6 +226,7 @@ fn a_ram_into_a_hard_block_costs_a_horn() {
 
 /// The blocks that cost a horn are those of Java Edition's tag, and each is
 /// a block here.
+#[cfg(feature = "java-data")]
 #[test]
 fn horns_break_on_the_blocks_of_the_java_tag() {
     #[derive(serde::Deserialize)]
@@ -231,17 +234,19 @@ fn horns_break_on_the_blocks_of_the_java_tag() {
         values: Vec<String>,
     }
     let tag = |json: &str| serde_json::from_str::<Tag>(json).unwrap().values;
-    let mut blocks = tag(include_str!(
-        "../../../../../unastar_noise/java_data/tags/block/snaps_goat_horn.json"
-    ));
+    let mut blocks = tag(include_str!(concat!(
+        env!("UNASTAR_JAVA_DATA_DIR"),
+        "/java_data/tags/block/snaps_goat_horn.json"
+    )));
     let logs = blocks
         .iter()
         .position(|name| name == "#minecraft:overworld_natural_logs")
         .expect("the tag names the logs");
     blocks.remove(logs);
-    blocks.extend(tag(include_str!(
-        "../../../../../unastar_noise/java_data/tags/block/overworld_natural_logs.json"
-    )));
+    blocks.extend(tag(include_str!(concat!(
+        env!("UNASTAR_JAVA_DATA_DIR"),
+        "/java_data/tags/block/overworld_natural_logs.json"
+    ))));
     blocks.sort();
     let mut ours = HORN_BREAKING_BLOCKS;
     ours.sort();
