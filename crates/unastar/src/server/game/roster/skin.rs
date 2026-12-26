@@ -55,7 +55,7 @@ fn image(data: &str, width: u32, height: u32) -> SkinImage {
     SkinImage {
         width,
         height,
-        image_bytes: base64(data),
+        image_bytes: base64(data).into(),
     }
 }
 
@@ -160,7 +160,6 @@ fn from_login(client: &ClientData) -> SerializedSkinRef {
     let geometry_version = base64_text(&client.skin_geometry_version);
     SerializedSkinRef {
         id: client.skin_id.as_str().into(),
-        play_fab_id: "".into(),
         resource_patch: String::from_utf8(base64(&client.skin_resource_patch))
             .unwrap_or_default()
             .into(),

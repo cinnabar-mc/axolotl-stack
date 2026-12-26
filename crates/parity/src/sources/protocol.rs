@@ -1,5 +1,5 @@
-//! Protocol rows: every packet in the pinned protocolgen 1.26.51 manifest
-//! (`crates/valentine_gen/protocolgen/generated/1.26.51/manifest.json`), the
+//! Protocol rows: every packet in the pinned protocolgen 1.26.70 manifest
+//! (`crates/valentine_gen/protocolgen/generated/1.26.70/manifest.json`), the
 //! same input `valentine_gen` generates the codec from.
 //!
 //! The family is the manifest direction. The manifest marks client-to-server
@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 use crate::catalog::Row;
 
-pub const MANIFEST: &str = "crates/valentine_gen/protocolgen/generated/1.26.51/manifest.json";
+pub const MANIFEST: &str = "crates/valentine_gen/protocolgen/generated/1.26.70/manifest.json";
 
 #[derive(Deserialize)]
 struct Manifest {
@@ -39,8 +39,8 @@ pub fn rows(root: &Path) -> anyhow::Result<Vec<Row>> {
     let manifest: Manifest =
         serde_json::from_slice(&bytes).with_context(|| format!("decoding {}", path.display()))?;
     anyhow::ensure!(
-        manifest.target.protocol_version == 2193,
-        "{MANIFEST} is protocol {}, the catalog targets 2193",
+        manifest.target.protocol_version == 2259,
+        "{MANIFEST} is protocol {}, the catalog targets 2259",
         manifest.target.protocol_version
     );
     Ok(manifest

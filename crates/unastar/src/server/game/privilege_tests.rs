@@ -11,13 +11,12 @@ use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, BlockPos, CommandBlockUpdatePacketPayloadBlockCommandData,
-    CommandBlockUpdatePacketTarget, CommandOriginDatajson, EnumsCommandPermissionLevel,
-    EnumsGameType, EnumsNpcRequestPacketPayloadRequestType, EnumsPlayerActionType,
-    EnumsPlayerPermissionLevel, EnumsRequestAbilityPacketPayloadType, EnumsStructureBlockType,
-    EnumsTextPacketType, GameRule, GameRuleRuleValue, GameRulesChangedPacketData,
-    SerializedAbilitiesData, StructureEditorData, TextPacketBody,
-    TextPacketPayloadAuthorAndMessage, TextPacketPayloadAuthorAndMessageMessageType,
-    TextPacketPayloadMessageOnly,
+    CommandBlockUpdatePacketTarget, CommandOriginData, EnumsCommandPermissionLevel, EnumsGameType,
+    EnumsNpcRequestPacketPayloadRequestType, EnumsPlayerActionType, EnumsPlayerPermissionLevel,
+    EnumsRequestAbilityPacketPayloadType, EnumsStructureBlockType, EnumsTextPacketType, GameRule,
+    GameRuleRuleValue, GameRulesChangedPacketData, SerializedAbilitiesData, StructureEditorData,
+    TextPacketBody, TextPacketPayloadAuthorAndMessage,
+    TextPacketPayloadAuthorAndMessageMessageType, TextPacketPayloadMessageOnly,
 };
 use jolyne::valentine::{
     BorrowedMcpePacket, CommandBlockUpdatePacket, CommandRequestPacket, GameRulesChangedPacket,
@@ -341,12 +340,15 @@ fn packets_that_claim_rights_change_nothing() {
                 ..Default::default()
             }
             .into(),
-            npc_request(EnumsNpcRequestPacketPayloadRequestType::Setactions),
-            npc_request(EnumsNpcRequestPacketPayloadRequestType::Executeaction),
+            npc_request(EnumsNpcRequestPacketPayloadRequestType::SetActions),
+            npc_request(EnumsNpcRequestPacketPayloadRequestType::ExecuteAction),
             StructureBlockUpdatePacket {
                 block_position: structure_block.clone(),
                 structure_data: StructureEditorData {
-                    structure_name: "mystructure:lend".into(),
+                    structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                        unredacted: "mystructure:lend".into(),
+                        redacted: None,
+                    },
                     structure_block_type: EnumsStructureBlockType::Save,
                     ..Default::default()
                 },
@@ -364,7 +366,7 @@ fn packets_that_claim_rights_change_nothing() {
                 data: SerializedAbilitiesData {
                     target_player_raw_id: MALLORY_SESSION as i64,
                     player_permissions: EnumsPlayerPermissionLevel::Operator,
-                    command_permissions: EnumsCommandPermissionLevel::Gamedirectors,
+                    command_permissions: EnumsCommandPermissionLevel::GameDirectors,
                     ..Default::default()
                 },
             }
@@ -436,7 +438,7 @@ fn a_command_request_runs_with_its_senders_rights() {
                         &mut server,
                         CommandRequestPacket {
                             command: line.into(),
-                            origin: CommandOriginDatajson {
+                            origin: CommandOriginData {
                                 type_: origin.into(),
                                 player_id,
                                 ..Default::default()

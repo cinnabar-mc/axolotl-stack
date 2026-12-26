@@ -52,7 +52,7 @@ pub fn run_setworldspawn(ctx: &mut CommandContext<'_>, args: SetWorldSpawnArgs) 
     {
         state.set_world_spawn(Some(block));
     }
-    ctx.broadcast(spawn_packet(EnumsSpawnPositionType::Worldspawn, block));
+    ctx.broadcast(spawn_packet(EnumsSpawnPositionType::WorldSpawn, block));
     success!("commands.setworldspawn.success", block.x, block.y, block.z)
 }
 
@@ -71,7 +71,7 @@ pub fn run_spawnpoint(ctx: &mut CommandContext<'_>, args: SpawnPointArgs) -> Com
         });
         ctx.send(
             player,
-            spawn_packet(EnumsSpawnPositionType::Playerrespawn, block),
+            spawn_packet(EnumsSpawnPositionType::PlayerRespawn, block),
         );
     }
     let [x, y, z] = [block.x, block.y, block.z].map(|c| c.to_string());
@@ -168,7 +168,7 @@ mod tests {
             assert_eq!(packets.len(), 1);
             assert_eq!(
                 packets[0],
-                spawn_packet(EnumsSpawnPositionType::Worldspawn, IVec3::new(5, 70, 5))
+                spawn_packet(EnumsSpawnPositionType::WorldSpawn, IVec3::new(5, 70, 5))
             );
             assert_eq!(packets[0].spawn_block_pos.x, i32::MIN);
         }
@@ -199,7 +199,7 @@ mod tests {
         assert_eq!(
             packets,
             [spawn_packet(
-                EnumsSpawnPositionType::Playerrespawn,
+                EnumsSpawnPositionType::PlayerRespawn,
                 IVec3::new(10, 80, 10)
             )]
         );

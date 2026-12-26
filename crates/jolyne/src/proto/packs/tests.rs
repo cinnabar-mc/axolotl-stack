@@ -189,7 +189,7 @@ fn chunk_pacing_holds_replies_on_a_timer() {
     server
         .on_packet(
             &response(ResourcePackClientResponsePacketResponse::Downloading(
-                ResourcePackClientResponseDownloadingjson {
+                ResourcePackClientResponsePacketPayloadDownloading {
                     response_type: "downloading".into(),
                     downloading_packs: vec![format!("{}_1.2.3", Uuid::from_u128(7)).into()],
                 },
@@ -234,7 +234,7 @@ fn server_rejects_out_of_order_unknown_and_refused() {
     let mut server = ServerPackExchange::start(packs, &mut server_conn, now).unwrap();
     let downloading = |name: String| {
         response(ResourcePackClientResponsePacketResponse::Downloading(
-            ResourcePackClientResponseDownloadingjson {
+            ResourcePackClientResponsePacketPayloadDownloading {
                 response_type: "downloading".into(),
                 downloading_packs: vec![name.into()],
             },
@@ -433,7 +433,7 @@ fn a_slow_link_never_holds_more_than_the_bound() {
         let mut server = ServerPackExchange::start(packs, &mut server_conn, now).unwrap();
         let name = format!("{}_1.2.3", Uuid::from_u128(7));
         let wanted = ResourcePackClientResponsePacketResponse::Downloading(
-            ResourcePackClientResponseDownloadingjson {
+            ResourcePackClientResponsePacketPayloadDownloading {
                 response_type: "downloading".into(),
                 downloading_packs: vec![name.clone().into()],
             },

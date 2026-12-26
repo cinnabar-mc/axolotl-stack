@@ -603,7 +603,10 @@ fn each_packet_edits_its_own_block() {
     let packet = StructureBlockUpdatePacket {
         block_position: block_pos(HERE),
         structure_data: StructureEditorData {
-            structure_name: "trap".into(),
+            structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                unredacted: "trap".into(),
+                redacted: None,
+            },
             ..Default::default()
         },
         trigger: true,

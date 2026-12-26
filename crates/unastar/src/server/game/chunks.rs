@@ -230,7 +230,7 @@ fn take_wanted(
     loaders: &mut Query<&mut ChunkLoader>,
 ) -> Vec<Wanted> {
     use EnumsSubChunkPacketPayloadSubChunkRequestResult::{
-        Indexoutofbounds, Levelchunkdoesntexist, Wrongdimension,
+        IndexOutOfBounds, LevelChunkDoesntExist, WrongDimension,
     };
     let elsewhere = req.dimension_type.value != here.dimension;
     let offsets = std::mem::take(&mut req.sub_chunk_position_offset_list);
@@ -246,11 +246,11 @@ fn take_wanted(
         read += 1;
         let pos = absolute(&req.center_pos, &offset);
         let refusal = if elsewhere {
-            Some(Wrongdimension)
+            Some(WrongDimension)
         } else if loader.is_some_and(|loader| !loader.in_view((pos[0], pos[2]))) {
-            Some(Levelchunkdoesntexist)
+            Some(LevelChunkDoesntExist)
         } else if !here.heights.contains(&pos[1]) {
-            Some(Indexoutofbounds)
+            Some(IndexOutOfBounds)
         } else {
             None
         };
@@ -617,10 +617,10 @@ impl ColumnLookup {
             // entry; outside it, the answer is the out-of-range one.
             Self::Ready(encoded) => encoded
                 .subchunk_entry(one.pos[1], offset.clone())
-                .unwrap_or_else(|| empty_entry(offset, Result::Indexoutofbounds)),
+                .unwrap_or_else(|| empty_entry(offset, Result::IndexOutOfBounds)),
             Self::Loading => {
                 trace!(chunk = ?one.column(), "SubChunkRequest for loading chunk");
-                empty_entry(offset, Result::Levelchunkdoesntexist)
+                empty_entry(offset, Result::LevelChunkDoesntExist)
             }
             // Not in memory: an empty column.
             Self::Absent => empty_entry(offset, Result::Successallair),
@@ -637,10 +637,10 @@ fn empty_entry(
         sub_chunk_request_result: result,
         serialized_sub_chunk: None,
         height_map_data: SubChunkPacketPayloadHeightmapData {
-            height_map_type: EnumsSubChunkPacketPayloadHeightMapDataType::Alltoolow,
+            height_map_type: EnumsSubChunkPacketPayloadHeightMapDataType::AllTooLow,
             subchunk_height_map: None,
             render_height_map_type:
-                SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoolow,
+                SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooLow,
             subchunk_render_height_map: None,
         },
         blob_id: None,
@@ -972,7 +972,7 @@ mod tests {
         assert!(
             refused
                 .iter()
-                .all(|(_, result)| *result == RequestResult::Levelchunkdoesntexist)
+                .all(|(_, result)| *result == RequestResult::LevelChunkDoesntExist)
         );
         let waiting = client.waiting();
         assert_eq!(waiting.len(), in_view.len(), "each waits once");
@@ -1111,9 +1111,9 @@ mod tests {
         assert!(client.waiting().is_empty());
         for ([x, y, z], result) in answers {
             let expected = if ChunkLoader::is_in_view_range(x, z, 4) {
-                RequestResult::Indexoutofbounds
+                RequestResult::IndexOutOfBounds
             } else {
-                RequestResult::Levelchunkdoesntexist
+                RequestResult::LevelChunkDoesntExist
             };
             assert_eq!(result, expected, "({x}, {y}, {z})");
         }
@@ -1134,7 +1134,7 @@ mod tests {
             assert!(
                 answers
                     .iter()
-                    .all(|(_, result)| *result == RequestResult::Wrongdimension),
+                    .all(|(_, result)| *result == RequestResult::WrongDimension),
                 "{dimension}"
             );
             assert!(client.waiting().is_empty(), "{dimension}");
@@ -1163,7 +1163,7 @@ mod tests {
             assert!(
                 answers
                     .iter()
-                    .all(|(_, result)| *result == RequestResult::Levelchunkdoesntexist),
+                    .all(|(_, result)| *result == RequestResult::LevelChunkDoesntExist),
                 "{center:?}"
             );
             assert!(client.waiting().is_empty(), "{center:?}");

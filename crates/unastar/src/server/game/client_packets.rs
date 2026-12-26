@@ -173,7 +173,7 @@ pub fn throw_out(world: &mut World, player: Entity) {
     kick_player(
         world,
         player,
-        EnumsConnectionDisconnectFailReason::Kickedforexploit,
+        EnumsConnectionDisconnectFailReason::KickedForExploit,
         DisconnectPacketMessages::default(),
     );
 }
@@ -343,8 +343,8 @@ pub fn ddui_close_violation(reason: &str) -> PacketViolationWarningPacket {
         DDUI_CLOSE_REASONS.len() - 3,
     );
     crate::network::violation::packet_violation(
-        EnumsPacketViolationType::Packetmalformed,
-        EnumsPacketViolationSeverity::Terminatingconnection,
+        EnumsPacketViolationType::PacketMalformed,
+        EnumsPacketViolationSeverity::TerminatingConnection,
         McpePacketName::ServerboundDataDrivenScreenClosedPacket as i32,
         Some(&detail),
     )

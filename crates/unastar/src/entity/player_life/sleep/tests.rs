@@ -301,7 +301,7 @@ impl Bedroom {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                 Box::new(ItemUseInventoryTransaction {
                     action_type: EnumsItemUseInventoryTransactionActionType::Place,
-                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                     position: BlockPos {
                         x: pos.x,
                         y: pos.y,
@@ -333,7 +333,7 @@ impl Bedroom {
             player_runtime_id: ActorRuntimeId {
                 actor_runtime_id: SESSION,
             },
-            action: EnumsPlayerActionType::Stopsleeping,
+            action: EnumsPlayerActionType::StopSleeping,
             face: -1,
             ..Default::default()
         });
@@ -466,7 +466,7 @@ fn answer(packets: &[McpePacketData], slept: bool) -> Answer {
     for packet in packets {
         match packet {
             McpePacketData::SetSpawnPositionPacket(spawn)
-                if spawn.spawn_position_type == EnumsSpawnPositionType::Playerrespawn =>
+                if spawn.spawn_position_type == EnumsSpawnPositionType::PlayerRespawn =>
             {
                 let pos = |at: &BlockPos| [at.x, at.y, at.z];
                 answer.spawn = Some(Spawn {

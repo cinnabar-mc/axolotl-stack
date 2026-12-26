@@ -167,7 +167,7 @@ async fn streamed_spawn_completes_on_the_play_receive_path() {
         assert_eq!(play.chunk_radius(), Some(16));
         play.send_packet(
             PlayStatusPacket {
-                status: PlayStatusPacketStatus::Playerspawn,
+                status: PlayStatusPacketStatus::PlayerSpawn,
             }
             .into(),
         )
@@ -308,7 +308,7 @@ async fn a_failed_write_tells_the_reason_that_waits() {
         let connection = || Connection::new(Framing::RakNet, ConnectionOptions::default());
         if refused {
             let mut theirs = connection();
-            let told = theirs.queue_disconnect(Reason::Notauthenticated, "no", driver::now());
+            let told = theirs.queue_disconnect(Reason::NotAuthenticated, "no", driver::now());
             told.unwrap();
             driver::close(&mut peer, &mut theirs).await.unwrap();
         }
@@ -321,7 +321,7 @@ async fn a_failed_write_tells_the_reason_that_waits() {
         let error = driver::flush_out_by(&mut here, &mut ours, deadline, phase).await;
         match error.unwrap_err() {
             JolyneError::Disconnected(told) if refused => {
-                assert_eq!(told.reason, Reason::Notauthenticated);
+                assert_eq!(told.reason, Reason::NotAuthenticated);
             }
             JolyneError::Transport(_) if !refused => {}
             other => panic!("refused {refused}: {other}"),

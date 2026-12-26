@@ -418,6 +418,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
+ "bedrock-recordings",
  "bytes",
  "clap",
  "client-diff",
@@ -455,7 +456,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "bedrock-protocol-1-26-51"
+name = "bedrock-protocol-contract-1-26-70"
 version = "0.1.0"
 dependencies = [
  "bytes",
@@ -465,11 +466,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "bedrock-recordings"
+version = "0.1.0"
+
+[[package]]
 name = "bench-compare"
 version = "0.1.0"
 dependencies = [
  "anyhow",
  "async-trait",
+ "bedrock-recordings",
  "bytes",
  "clap",
  "criterion",
@@ -5384,6 +5390,7 @@ name = "unastar-data"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "bedrock-recordings",
  "bytes",
  "flate2",
  "prettyplease",
@@ -5474,7 +5481,7 @@ dependencies = [
 
 [[package]]
 name = "unastar_api"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "anyhow",
  "wit-bindgen 0.53.0",
@@ -5631,7 +5638,8 @@ name = "valentine"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "bedrock-protocol-1-26-51",
+ "bedrock-protocol-contract-1-26-70",
+ "bedrock-recordings",
  "bitflags 2.10.0",
  "bytes",
  "criterion",
@@ -5643,12 +5651,12 @@ dependencies = [
  "tokio-raknet",
  "tracing-subscriber",
  "uuid",
- "valentine_bedrock_1_26_51",
+ "valentine_bedrock_1_26_70",
  "valentine_bedrock_core",
 ]
 
 [[package]]
-name = "valentine_bedrock_1_26_51"
+name = "valentine_bedrock_1_26_70"
 version = "0.1.0"
 dependencies = [
  "bitflags 2.10.0",

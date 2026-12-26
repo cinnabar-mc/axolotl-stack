@@ -85,7 +85,10 @@ fn a_source_out_of_sight_is_not_a_loss_of_power() {
             let packet = StructureBlockUpdatePacket {
                 block_position: block_pos(POWERED),
                 structure_data: StructureEditorData {
-                    structure_name: "gold".into(),
+                    structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                        unredacted: "gold".into(),
+                        redacted: None,
+                    },
                     structure_block_type: EnumsStructureBlockType::Load,
                     structure_settings: StructureSettings {
                         structure_size: block_pos(IVec3::ONE),

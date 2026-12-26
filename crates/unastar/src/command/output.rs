@@ -5,7 +5,7 @@
 //! the vanilla `en_US.lang` instead.
 
 use jolyne::valentine::types::{
-    CommandOriginDatajson, CommandOutputMessagejson, CommandOutputjson, EnumsTextPacketType,
+    CommandOriginData, CommandOutput as WireOutput, CommandOutputMessage, EnumsTextPacketType,
     TextPacketBody, TextPacketPayloadMessageOnly,
 };
 use jolyne::valentine::{CommandOutputPacket, TextPacket};
@@ -131,19 +131,20 @@ impl CommandOutput {
     }
 
     /// The packet sent back to the requesting player; the origin echoes the request's.
-    pub fn to_packet(&self, origin: CommandOriginDatajson) -> CommandOutputPacket {
+    pub fn to_packet(&self, origin: CommandOriginData) -> CommandOutputPacket {
         CommandOutputPacket {
             origin_data: origin,
-            output: CommandOutputjson {
+            output: WireOutput {
                 output_type: "alloutput".into(),
                 success_count: self.success_count,
                 output_messages: self
                     .messages
                     .iter()
-                    .map(|m| CommandOutputMessagejson {
+                    .map(|m| CommandOutputMessage {
                         message_id: m.key.as_str().into(),
                         successful: m.success,
                         parameters: m.params.iter().map(|p| p.as_str().into()).collect(),
+                        raw_message: None,
                     })
                     .collect(),
                 data_set: None,
@@ -187,7 +188,7 @@ pub fn admin_text(source: &str, key: &str, params: &[String]) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
-            message_type: EnumsTextPacketType::Textobject,
+            message_type: EnumsTextPacketType::TextObject,
             message: format!("{rawtext}\n").into(),
         }),
         senders_xuid: "".into(),
@@ -217,7 +218,7 @@ pub fn translation_text(key: &str, params: &[String]) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
-            message_type: EnumsTextPacketType::Textobject,
+            message_type: EnumsTextPacketType::TextObject,
             message: format!("{rawtext}\n").into(),
         }),
         senders_xuid: "".into(),

@@ -680,7 +680,7 @@ mod tests {
         use crate::command::exec::test_support::Harness;
         use crate::server::game::commands::{PendingCommands, run_player_commands};
         use crate::world::search::{finish, tests::with_java_chunks};
-        use jolyne::valentine::types::CommandOriginDatajson;
+        use jolyne::valentine::types::CommandOriginData;
         use jolyne::valentine::{CommandRequestPacket, McpePacketData};
         with_java_chunks(|chunks| {
             let mut h = Harness::new();
@@ -689,7 +689,7 @@ mod tests {
             let ask = |h: &mut Harness, id: &str, line: &str| {
                 let request = CommandRequestPacket {
                     command: line.into(),
-                    origin: CommandOriginDatajson {
+                    origin: CommandOriginData {
                         request_id: id.into(),
                         ..Default::default()
                     },

@@ -5,7 +5,7 @@ use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use serde::{Deserialize, Serialize};
 use std::{fs, path::Path};
-use valentine::bedrock::version::v1_26_51::{McpePacketArgs, McpePacketData};
+use valentine::bedrock::version::v1_26_70::{McpePacketArgs, McpePacketData};
 
 #[derive(Clone, Debug, Deserialize, Serialize)]
 pub struct Record {
@@ -128,7 +128,7 @@ fn write_varint(mut value: u32, output: &mut Vec<u8>) {
 fn decode(
     data: &[u8],
 ) -> Option<(
-    valentine::bedrock::version::v1_26_51::GameHeader,
+    valentine::bedrock::version::v1_26_70::GameHeader,
     McpePacketData,
 )> {
     let mut framed = Vec::with_capacity(data.len() + 5);
@@ -137,7 +137,7 @@ fn decode(
     McpePacketData::decode_inner_bytes(&mut framed.into(), McpePacketArgs).ok()
 }
 fn encode(
-    header: &valentine::bedrock::version::v1_26_51::GameHeader,
+    header: &valentine::bedrock::version::v1_26_70::GameHeader,
     data: &McpePacketData,
 ) -> Result<Vec<u8>> {
     let mut framed = Vec::new();
@@ -251,8 +251,8 @@ fn close(a: f32, b: &mut f32, tolerance: f32) {
     }
 }
 fn vec3(
-    a: &valentine::bedrock::version::v1_26_51::Vec3,
-    b: &mut valentine::bedrock::version::v1_26_51::Vec3,
+    a: &valentine::bedrock::version::v1_26_70::Vec3,
+    b: &mut valentine::bedrock::version::v1_26_70::Vec3,
     t: f32,
 ) {
     close(a.x, &mut b.x, t);
@@ -260,8 +260,8 @@ fn vec3(
     close(a.z, &mut b.z, t);
 }
 fn vec2(
-    a: &valentine::bedrock::version::v1_26_51::Vec2,
-    b: &mut valentine::bedrock::version::v1_26_51::Vec2,
+    a: &valentine::bedrock::version::v1_26_70::Vec2,
+    b: &mut valentine::bedrock::version::v1_26_70::Vec2,
     t: f32,
 ) {
     close(a.x, &mut b.x, t);

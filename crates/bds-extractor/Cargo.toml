@@ -11,7 +11,7 @@ path = "src/main.rs"
 [dependencies]
 # Workspace crates
 jolyne = { workspace = true, features = ["client", "raknet"] }
-valentine = { workspace = true, default-features = false, features = ["bedrock_1_26_51"] }
+valentine = { workspace = true, default-features = false, features = ["bedrock_1_26_70"] }
 
 # Async runtime
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
@@ -40,3 +40,6 @@ hex.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 zuri_nbt.workspace = true
+
+[dev-dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }

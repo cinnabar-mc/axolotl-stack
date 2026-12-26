@@ -17,7 +17,7 @@ behaviour is **BDS 1.26.51, protocol 2193**. Product overview: [README.md](READM
    [docs/quirks/bds.md](docs/quirks/bds.md) (Java worldgen: [docs/quirks/java.md](docs/quirks/java.md)).
    Built-in facts BDS doesn't ship as data are measured from BDS, not taken from wikis.
    See [docs/decisions/](docs/decisions/).
-4. **Generated code is not edited by hand.** `crates/valentine/bedrock_versions/v1_26_51` and
+4. **Generated code is not edited by hand.** `crates/valentine/bedrock_versions/v1_26_70` and
    `crates/valentine/src/bedrock` come from `valentine_gen`; change the generator and regenerate
    (`regen-protocol` skill). CI regenerates and fails on any diff.
 5. **Fail fast.** Don't hide protocol or data quirks in fallback logic or guessed wire types.
@@ -49,7 +49,7 @@ openspec validate --all --strict                          # when openspec/ chang
 
 | Path | What |
 |---|---|
-| `crates/valentine` (+ `bedrock_core`, `bedrock_versions/v1_26_51`) | Protocol surface, codec runtime, generated packets. Import via `valentine::bedrock::version::v1_26_51`. |
+| `crates/valentine` (+ `bedrock_core`, `bedrock_versions/v1_26_70`) | Protocol surface, codec runtime, generated packets. Import via `valentine::bedrock::version::v1_26_70`. |
 | `crates/valentine_gen` | Protocol generator. **Read [its AGENTS.md](crates/valentine_gen/AGENTS.md) before editing.** |
 | `crates/jolyne` | Protocol engine: login, encryption, compression, batching, state machine. |
 | `crates/tokio-raknet`, `crates/tokio-nethernet` | Async RakNet and NetherNet (WebRTC) transports. |

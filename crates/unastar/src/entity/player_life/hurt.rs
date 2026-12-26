@@ -369,10 +369,10 @@ pub(crate) fn hit_particles(
     [
         (
             enchanted,
-            EnumsAnimatePacketPayloadAction::Magiccriticalhit,
+            EnumsAnimatePacketPayloadAction::MagicCriticalHit,
             15.0,
         ),
-        (critical, EnumsAnimatePacketPayloadAction::Criticalhit, 55.0),
+        (critical, EnumsAnimatePacketPayloadAction::CriticalHit, 55.0),
     ]
     .into_iter()
     .filter(|(shown, ..)| *shown)

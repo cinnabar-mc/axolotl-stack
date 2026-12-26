@@ -123,7 +123,7 @@ impl Marker {
 
 fn on_block(pos: IVec3) -> MapItemTrackedActorUniqueId {
     MapItemTrackedActorUniqueId {
-        type_: EnumsMapItemTrackedActorType::Blockentity,
+        type_: EnumsMapItemTrackedActorType::BlockEntity,
         entity_id: None,
         block_position: Some(block_pos(pos)),
     }

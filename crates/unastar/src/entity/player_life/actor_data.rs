@@ -972,7 +972,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_payload(
         ids::HITBOX,
         DataItemEntryPayload::DataItemCompoundTagPayload(DataItemCompoundTagPayload {
-            type_: EnumsDataItemType::Compoundtag,
+            type_: EnumsDataItemType::CompoundTag,
             value: Nbt(bytes::Bytes::from_static(b"\n\0\0")),
         }),
     );

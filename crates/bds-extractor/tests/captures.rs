@@ -1,11 +1,12 @@
 //! The committed BDS 1.26.51 capture fixtures (`captures/1.26.51`) are the
 //! packets the manifests (or, for probe runs, their file names) describe, and
-//! Valentine decodes and re-encodes each of them byte for byte.
+//! Valentine decodes and re-encodes each of them byte for byte, in the layout protocol
+//! 2259 gives the same packet (`bedrock-recordings`).
 
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use valentine::bedrock::version::v1_26_51::{McpePacketArgs, McpePacketData};
+use valentine::bedrock::version::v1_26_70::{McpePacketArgs, McpePacketData};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.51")
@@ -82,8 +83,14 @@ fn committed_fixtures_match_manifests_and_round_trip() {
             }
         };
 
+        // What the same packet is in the version Valentine speaks.
+        let current = match bedrock_recordings::upgrade(&bytes) {
+            Ok(current) => framed(&current),
+            Err(bedrock_recordings::UpgradeError::Unsupported(_)) => continue,
+            Err(error) => panic!("{relative}: {error}"),
+        };
         let (header, data) =
-            McpePacketData::decode_inner_bytes(&mut framed(&bytes), McpePacketArgs)
+            McpePacketData::decode_inner_bytes(&mut current.clone(), McpePacketArgs)
                 .unwrap_or_else(|error| panic!("{relative}: {error:?}"));
         let debug = format!("{data:?}");
         let name = debug.split('(').next().unwrap();
@@ -93,7 +100,7 @@ fn committed_fixtures_match_manifests_and_round_trip() {
             .unwrap();
         assert_eq!(
             &encoded[..],
-            &framed(&bytes)[..],
+            &current[..],
             "{relative} re-encodes differently"
         );
     }

@@ -119,7 +119,7 @@ fn an_input_with_a_number_that_is_none_advances_nothing() {
     h.set_block(block, *blocks::STONE);
     h.put(HOME + DVec3::Y * 6.0);
     let mut start = h.next_input(0.0);
-    start.player_block_actions = Some(vec![hit(EnumsPlayerActionType::Startdestroyblock)]);
+    start.player_block_actions = Some(vec![hit(EnumsPlayerActionType::StartDestroyBlock)]);
     h.route(start);
     h.tick();
     let mut fell = 0.0;
@@ -137,7 +137,7 @@ fn an_input_with_a_number_that_is_none_advances_nothing() {
         for none in NONE {
             let mut input = h.next_input(90.0);
             input.client_tick = PlayerInputTick { inputtick: 77 };
-            input.player_block_actions = Some(vec![hit(EnumsPlayerActionType::Abortdestroyblock)]);
+            input.player_block_actions = Some(vec![hit(EnumsPlayerActionType::AbortDestroyBlock)]);
             put(&mut input, none);
             h.route(input);
             h.tick();

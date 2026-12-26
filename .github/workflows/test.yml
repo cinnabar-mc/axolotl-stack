@@ -46,7 +46,7 @@ jobs:
           cargo run -p valentine_gen -- --latest
           cargo fmt --all
           git diff --exit-code -- \
-            crates/valentine/bedrock_versions/v1_26_51 \
+            crates/valentine/bedrock_versions/v1_26_70 \
             crates/valentine/src/bedrock \
             crates/valentine/Cargo.toml
 
