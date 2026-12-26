@@ -9429,10 +9429,10 @@
     {
      "path": "mobs/hands.json",
      "rows": 610,
-     "sha256": "fce439ac56bae7e0127c84ff7be097748eae56d6059b47bb9316a91236a13614"
+     "sha256": "71a9e6d79923db12f1de8389874d5696495808106833302023aac3cfcc53837e"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 12704d9b3ef02adf3132afcf9ccf583ef766661c",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 02c2dea19704386a97de32ad658b74a2faee77ca",
    "method": "reach: whether a click or a blow counted, by the distance from the eye to the box, or (its place) to the feet; conversions: [kind, name, command tags, worn helmet and sword] before and after a mob turns into another; leftovers: what lies there 30 ticks after one that carries a thing died, both sessions; kept: the ticks until a mob 60 to 134 blocks from the only player was gone, or stays (2,400 ticks); pounces: how high foxes rose at chickens and what hurt them; withers: where one came after the last skull, from the corner of the foot of the T, and what is then in the cell of that skull; fed: the health of a mob before and after two or three meals ten ticks apart, and what is left of eight; collars: whether a blue dye coloured the collar of the pet of the player and of another one; taming: bones fed to wild wolves",
    "source": "bds_sweep",
    "sweeps": [
@@ -9674,6 +9674,72 @@
     {
      "dir": "nan2",
      "items": 4
+    }
+   ]
+  },
+  "mob_despawn_rates": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/despawn_rates.json",
+     "rows": 71,
+     "sha256": "abcc5154108d80ae2e987f0d19f72bb879e5a82b488928ea964152ff1012f117"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 506c379723967e20c79e11e83587de356e30fd02",
+   "method": "every kind with `minecraft:despawn`, 18 a session in glass pens 56 to 100 blocks from a still creative player at simulation distance 12: the tick each was gone, null for one still there after 2,600",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "gone_rates-20261225T222220Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T222511Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T222813Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T223059Z",
+     "items": 71
+    },
+    {
+     "dir": "gone_rates-20261225T223513Z",
+     "items": 71
+    }
+   ]
+  },
+  "mob_spoils": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/spoils.json",
+     "rows": 87,
+     "sha256": "2e3b323259c14c5c11c3fdb4eb1531867fbe3cbc7bc2adb8fc38007007439730"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 506c379723967e20c79e11e83587de356e30fd02",
+   "method": "every mob with health that /summon makes, killed by a player's blow: how many of each item lay there after how many of the kills, and what each of 24 more kills paid once every orb was taken",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "drops_kinds-20261225T223807Z",
+     "items": 87
+    },
+    {
+     "dir": "drops_kinds-20261225T224251Z",
+     "items": 87
+    },
+    {
+     "dir": "spoils_orbs-20261225T220444Z",
+     "items": 87
+    },
+    {
+     "dir": "spoils_orbs-20261225T221307Z",
+     "items": 87
     }
    ]
   }

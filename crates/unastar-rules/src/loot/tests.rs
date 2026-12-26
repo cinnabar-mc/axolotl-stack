@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 #[derive(Default)]
 struct Context<'a> {
     fire: Option<bool>,
+    looting: u8,
     furnace: Option<&'a dyn FurnaceSmelt>,
 }
 
@@ -24,7 +25,7 @@ impl LootContext for Context<'_> {
         false
     }
     fn looting(&self) -> u8 {
-        0
+        self.looting
     }
     fn on_fire(&self) -> Option<bool> {
         self.fire
@@ -156,6 +157,7 @@ fn burning_actor_uses_borrowed_recipe_identity_and_aux_without_replacing_count()
     let context = Context {
         fire: Some(true),
         furnace: Some(&furnace),
+        ..Context::default()
     };
     assert_eq!(
         evaluate(&smelting_table(), &context).unwrap(),
@@ -172,7 +174,7 @@ fn burning_actor_uses_borrowed_recipe_identity_and_aux_without_replacing_count()
             &smelting_table(),
             &Context {
                 fire: Some(false),
-                furnace: None
+                furnace: None..Context::default()
             }
         )
         .unwrap(),
@@ -199,7 +201,7 @@ fn no_this_actor_is_not_an_actor_whose_fire_state_is_false() {
             &table,
             &Context {
                 fire: Some(false),
-                furnace: None
+                furnace: None..Context::default()
             }
         )
         .unwrap()[0]
@@ -215,7 +217,7 @@ fn missing_furnace_context_is_distinct_from_a_recipe_miss() {
             &smelting_table(),
             &Context {
                 fire: Some(true),
-                furnace: None
+                furnace: None..Context::default()
             }
         ),
         Err(LootError::MissingContext("furnace_smelt"))
@@ -226,7 +228,7 @@ fn missing_furnace_context_is_distinct_from_a_recipe_miss() {
             &smelting_table(),
             &Context {
                 fire: Some(true),
-                furnace: Some(&furnace)
+                furnace: Some(&furnace)..Context::default()
             }
         )
         .unwrap(),
@@ -252,7 +254,7 @@ fn additional_entity_predicates_are_not_silently_discarded() {
             &table,
             &Context {
                 fire: Some(false),
-                furnace: None
+                furnace: None..Context::default()
             }
         ),
         Err(LootError::Unsupported("entity_properties".into()))
@@ -744,6 +746,24 @@ fn an_unknown_enchantment_rejects_the_table_naming_it() {
     assert!(error.message.contains("unknown enchantment"), "{error}");
 }
 
+/// The limit of `looting_enchant` caps what lies there once the tool has
+/// Looting, and nothing without it (BDS 1.26.51's parched and its tipped
+/// arrows).
+#[test]
+fn a_looting_limit_caps_only_with_looting() {
+    let table = table(json!([
+        {"function": "set_count", "count": 2},
+        {"function": "looting_enchant", "count": {"min": 0, "max": 1}, "limit": 1}
+    ]));
+    for (looting, count) in [(0, 2), (3, 1)] {
+        let context = Context {
+            looting,
+            ..Context::default()
+        };
+        assert_eq!(evaluate(&table, &context).unwrap()[0].count, count);
+    }
+}
+
 /// Luck adds an entry's quality to its weight, once per level, down to never.
 #[test]
 fn luck_weighs_entries_by_their_quality() {
@@ -814,6 +834,7 @@ fn a_map_names_its_destination_and_unknown_functions_are_listed() {
         &Context {
             fire: None,
             furnace: None,
+            ..Context::default()
         },
     )
     .unwrap();

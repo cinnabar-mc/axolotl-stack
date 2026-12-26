@@ -31,7 +31,7 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::boss::wither;
 use crate::entity::mob::combat::send_actor_event;
-use crate::entity::mob::components::{ExperienceRewardConfig, LootConfig};
+use crate::entity::mob::components::{AgeableConfig, ExperienceRewardConfig, LootConfig};
 use crate::entity::mob::events::{held_item, is_family};
 use crate::entity::mob::life::pets::last_hit_by_pet;
 use crate::entity::mob::state::{Dead, LastHurt, LastPlayerHit, StruckBy};
@@ -223,7 +223,17 @@ fn damager_type(world: &World, mob: Entity) -> Option<ActorType> {
 /// Roll the mob's `minecraft:loot` table and drop the result at its feet.
 /// A killing player's held item supplies looting; `on_fire` is the mob's fire
 /// state (cooked drops through `furnace_smelt`).
+///
+/// The young of a kind that grows up leave nothing: BDS 1.26.51's squids, whose
+/// table is no group's, left no ink in one kill of twenty, as many as are born
+/// young (`measured/mobs/spoils.json`). A zombie's young does.
 fn drop_loot(world: &mut World, mob: Entity) {
+    let young = world
+        .get::<ActorFlags>(mob)
+        .is_some_and(|flags| flags.get(actor_flags::BABY).unwrap_or(false));
+    if young && world.get::<AgeableConfig>(mob).is_some() {
+        return;
+    }
     let Some(name) = world.get::<LootConfig>(mob).map(|loot| loot.table.clone()) else {
         return;
     };
