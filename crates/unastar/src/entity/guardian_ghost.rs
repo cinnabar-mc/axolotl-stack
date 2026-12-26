@@ -78,8 +78,7 @@ fn metadata() -> EntityMetadata {
     let mut metadata = EntityMetadata::living_base();
     metadata.set_byte(ids::NAMETAG_ALWAYS_SHOW, -1);
     metadata.set_float(ids::AMBIENT_SOUND_INTERVAL, 8.0);
-    metadata.set_long(ids::RESERVED_0, words.words()[0] as i64);
-    metadata.set_long(ids::RESERVED_092, words.words()[1] as i64);
+    metadata.set_flags(words.words());
     metadata.set_float(ids::RESERVED_053, BODY.width as f32);
     metadata.set_float(ids::RESERVED_054, BODY.height as f32);
     metadata.mark_clean();

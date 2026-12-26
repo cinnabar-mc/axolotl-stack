@@ -21,6 +21,7 @@ fn read(relative: &str) -> Vec<u8> {
 
 fn payload(relative: &str) -> Vec<u8> {
     let bytes = read(relative);
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let header = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
     bytes[header..].to_vec()
 }

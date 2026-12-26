@@ -130,13 +130,13 @@ fn a_compass_used_on_a_lodestone_points_to_it_until_it_is_gone() {
     assert_eq!(told_now.len(), 1);
     assert_eq!((told_now[0].0, told_now[0].1), (Action::Destroy, handle));
     ask(&mut h, handle);
-    assert_eq!(told(&mut h)[0].0, Action::Notfound);
+    assert_eq!(told(&mut h)[0].0, Action::NotFound);
 
     // A lodestone in the same place is another one, until the compass is
     // used on it.
     h.set(LODESTONE, "minecraft:lodestone");
     ask(&mut h, handle);
-    assert_eq!(told(&mut h)[0].0, Action::Notfound);
+    assert_eq!(told(&mut h)[0].0, Action::NotFound);
     click(&mut h, LODESTONE);
     let relinked = tracked(&slot(&mut h, 0));
     assert_ne!(relinked, handle);
@@ -175,7 +175,7 @@ fn a_loaded_chunk_brings_its_lodestones_back() {
     world.insert_resource(Lodestones::default());
     h.drain();
     ask(&mut h, handle);
-    assert_eq!(told(&mut h)[0].0, Action::Notfound);
+    assert_eq!(told(&mut h)[0].0, Action::NotFound);
     h.world().entity_mut(chunk).insert(column);
     h.world().flush();
     let told_now = told(&mut h);
@@ -255,14 +255,14 @@ fn only_a_player_with_its_compass_is_told_where_a_lodestone_is() {
         ask(h, handle);
         told(h).pop().expect("an answer").0
     };
-    assert_eq!(asked(&mut h), Action::Notfound);
+    assert_eq!(asked(&mut h), Action::NotFound);
 
     // In a chest: only while it is open.
     let chest = IVec3::new(3, -60, 1);
     h.set(chest, "minecraft:chest");
     let set = containers::command_set_container_slot(h.world(), chest, 4, compass.clone());
     assert!(set);
-    assert_eq!(asked(&mut h), Action::Notfound);
+    assert_eq!(asked(&mut h), Action::NotFound);
     assert!(containers::open(h.world(), player, chest));
     assert_eq!(asked(&mut h), Action::Update);
     // It asked with the compass before it, so it stays told.

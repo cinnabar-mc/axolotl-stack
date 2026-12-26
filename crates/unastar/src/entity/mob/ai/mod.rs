@@ -1711,7 +1711,6 @@ pub(crate) fn wire_actor_id(world: &World, actor: Entity) -> i64 {
 /// Set one actor flag and mirror the flag words into the metadata the
 /// viewers receive.
 pub(crate) fn set_flag(mob: &mut EntityWorldMut<'_>, flag: u32, on: bool) {
-    use jolyne::valentine::actor_data_i_ds as ids;
     let Some(mut flags) = mob.get_mut::<ActorFlags>() else {
         return;
     };
@@ -1720,8 +1719,7 @@ pub(crate) fn set_flag(mob: &mut EntityWorldMut<'_>, flag: u32, on: bool) {
     }
     let words = *flags.snapshot().words();
     if let Some(mut metadata) = mob.get_mut::<EntityMetadata>() {
-        metadata.set_long(ids::RESERVED_0, words[0] as i64);
-        metadata.set_long(ids::RESERVED_092, words[1] as i64);
+        metadata.set_flags(&words);
     }
 }
 

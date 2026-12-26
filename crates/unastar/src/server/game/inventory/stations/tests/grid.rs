@@ -36,8 +36,8 @@ use crate::server::game::inventory::test_support::{CRAFTING, recipe_id};
 
 const REPAIR: &str = "00000000-0000-0000-0000-000000000001";
 const FIREWORKS: &str = "00000000-0000-0000-0000-000000000002";
-const MAIN: Name = Name::Combinedhotbarandinventorycontainer;
-const GRID: Name = Name::Craftinginputcontainer;
+const MAIN: Name = Name::CombinedHotbarAndInventoryContainer;
+const GRID: Name = Name::CraftingInputContainer;
 
 fn from_book(net_id: u32, crafts: u8, ingredients: Vec<Ingredient>) -> Action {
     Action::CraftRecipeAutoActionData(ItemStackRequestCerealCraftRecipeAutoActionData {
@@ -148,20 +148,20 @@ fn a_recipe_book_craft_is_refused_like_on_bds() {
     let hotbar = bench.carry(0, stack("minecraft:oak_log", 8));
     let inner = bench.carry(9, stack("minecraft:oak_log", 8));
     let closed = request(hotbar, log(), MAIN, 0);
-    bench.refuse(Status::Invalidcraftrequest, &[], closed);
+    bench.refuse(Status::InvalidCraftRequest, &[], closed);
     bench.screen = ScreenKind::Inventory;
     for (status, request) in [
         (
-            Status::Failedtomatchexpectedallowedanywhereconsumeditem,
+            Status::FailedToMatchExpectedAllowedAnywhereConsumedItem,
             request(hotbar, tag, MAIN, 0),
         ),
         (
-            Status::Consumeditemnotallowed,
-            request(hotbar, log(), Name::Hotbarcontainer, 0),
+            Status::ConsumedItemNotAllowed,
+            request(hotbar, log(), Name::HotbarContainer, 0),
         ),
         (
-            Status::Cannotremoveitem,
-            request(inner, log(), Name::Inventorycontainer, 9),
+            Status::CannotRemoveItem,
+            request(inner, log(), Name::InventoryContainer, 9),
         ),
     ] {
         bench.refuse(status, &[], request);
@@ -181,26 +181,26 @@ fn a_recipe_book_craft_takes_exactly_its_ingredients() {
     let stone = bench.carry(8, stack("minecraft:stone", 9));
     let out = |id| take_output(id, 8, 0);
     let start = || from_book(torch, 2, Vec::new());
-    let unmatched = Status::Failedtomatchexpectedallowedanywhereconsumeditem;
+    let unmatched = Status::FailedToMatchExpectedAllowedAnywhereConsumedItem;
 
     // Too little of one, of the other, and of both.
-    bench.refuse(Status::Failedtovalidatesrcslot, &[], |id| {
+    bench.refuse(Status::FailedToValidateSrcSlot, &[], |id| {
         vec![start(), consume(MAIN, 3, coal, 2), out(id)]
     });
-    bench.refuse(Status::Expectedanywhereitemnotfullyconsumed, &[], |_| {
+    bench.refuse(Status::ExpectedAnywhereItemNotFullyConsumed, &[], |_| {
         vec![start(), consume(MAIN, 3, coal, 2), consume(MAIN, 4, few, 1)]
     });
-    bench.refuse(Status::Expectedanywhereitemnotfullyconsumed, &[], |_| {
+    bench.refuse(Status::ExpectedAnywhereItemNotFullyConsumed, &[], |_| {
         vec![start()]
     });
     // Too much, another item, more than the stack has, none, a stale ID.
     for (status, wrong) in [
         (unmatched, consume(MAIN, 3, coal, 3)),
         (unmatched, consume(MAIN, 8, stone, 2)),
-        (Status::Consumedtoomuchfromslot, consume(MAIN, 4, few, 2)),
-        (Status::Consumedtoomuchfromslot, consume(MAIN, 3, coal, 0)),
+        (Status::ConsumedTooMuchFromSlot, consume(MAIN, 4, few, 2)),
+        (Status::ConsumedTooMuchFromSlot, consume(MAIN, 3, coal, 0)),
         (
-            Status::Mismatchslotexpectedconsumeditemnetidvariant,
+            Status::MismatchSlotExpectedConsumedItemNetIdVariant,
             consume(MAIN, 3, coal + 1000, 2),
         ),
     ] {
@@ -217,11 +217,11 @@ fn a_recipe_book_craft_takes_exactly_its_ingredients() {
     };
     bench.refuse(Status::Error, &[], |_| paid());
     // No craft at all, and a recipe of the furnace.
-    bench.refuse(Status::Invalidnumcrafts, &[], |_| {
+    bench.refuse(Status::InvalidNumCrafts, &[], |_| {
         vec![from_book(torch, 0, Vec::new())]
     });
     let smelt = recipe_id("minecraft:furnace_iron_ore");
-    bench.refuse(Status::Invalidrequestcraftactiontype, &[], |_| {
+    bench.refuse(Status::InvalidRequestCraftActionType, &[], |_| {
         vec![from_book(smelt, 1, Vec::new())]
     });
 
@@ -235,7 +235,7 @@ fn a_recipe_book_craft_takes_exactly_its_ingredients() {
     assert_eq!([held(0), held(3), held(4), held(20)], [8, 3, 0, 8]);
     // The same request again finds one stick gone.
     bench.refuse(
-        Status::Mismatchslotexpectedconsumeditemnetidvariant,
+        Status::MismatchSlotExpectedConsumedItemNetIdVariant,
         &[],
         request,
     );
@@ -282,7 +282,7 @@ fn dyeing_keeps_what_the_item_carries() {
 fn the_recipe_book_keeps_to_the_open_grid() {
     let cake = recipe_id("minecraft:cake");
     let mut bench = Bench::grid(ScreenKind::Inventory);
-    bench.refuse(Status::Mismatchedcraftingsize, &[], |_| {
+    bench.refuse(Status::MismatchedCraftingSize, &[], |_| {
         vec![from_book(cake, 1, Vec::new())]
     });
 }
@@ -293,7 +293,7 @@ fn the_recipe_book_keeps_to_the_open_grid() {
 fn place(id: i32, count: u8, to: u8) -> Action {
     Action::PlaceActionData(ItemStackRequestCerealPlaceActionData {
         amount: count,
-        source: slot(Name::Createdoutputcontainer, 50, id),
+        source: slot(Name::CreatedOutputContainer, 50, id),
         destination: slot(MAIN, to, 0),
         ..Default::default()
     })
@@ -311,7 +311,7 @@ fn a_recipe_book_craft_goes_onto_found_items() {
             consume(MAIN, 3, log, 1),
             take(
                 4,
-                slot(Name::Createdoutputcontainer, 50, id),
+                slot(Name::CreatedOutputContainer, 50, id),
                 slot(MAIN, 8, found),
             ),
         ]
@@ -367,18 +367,18 @@ fn a_cake_gives_its_buckets_back() {
         });
         bench.refuse(Status::Error, &[], |_| then(Vec::new()));
         // A result twice, one there is not, and one on top of another.
-        bench.refuse(Status::Invalidcraftresultindex, &[], |id| {
+        bench.refuse(Status::InvalidCraftResultIndex, &[], |id| {
             then(vec![create(0), place(id, 1, 30), create(0)])
         });
-        bench.refuse(Status::Invalidcraftresultindex, &[], |_| {
+        bench.refuse(Status::InvalidCraftResultIndex, &[], |_| {
             then(vec![create(2)])
         });
-        bench.refuse(Status::Failedtosetcreateditemoutputslot, &[], |_| {
+        bench.refuse(Status::FailedToSetCreatedItemOutputSlot, &[], |_| {
             then(vec![create(0), create(1)])
         });
         // Results before anything is paid.
         if container == MAIN {
-            bench.refuse(Status::Invalidcraftresultindex, &[], |_| {
+            bench.refuse(Status::InvalidCraftResultIndex, &[], |_| {
                 vec![from_book(cake, 1, Vec::new()), create(0)]
             });
         }
@@ -424,12 +424,12 @@ fn a_full_inventory_loses_nothing() {
     let onto = |id, stone| {
         take(
             1,
-            slot(Name::Createdoutputcontainer, 50, id),
+            slot(Name::CreatedOutputContainer, 50, id),
             slot(MAIN, 0, stone),
         )
     };
     let stone = stones[0];
-    bench.refuse(Status::Cannotplaceitem, &[], |id| {
+    bench.refuse(Status::CannotPlaceItem, &[], |id| {
         let mut actions = start();
         actions.push(onto(id, stone));
         actions
@@ -437,7 +437,7 @@ fn a_full_inventory_loses_nothing() {
     let throw = |id, amount| {
         Action::DropActionData(ItemStackRequestCerealDropActionData {
             amount,
-            source: slot(Name::Createdoutputcontainer, 50, id),
+            source: slot(Name::CreatedOutputContainer, 50, id),
             ..Default::default()
         })
     };
@@ -461,7 +461,7 @@ fn a_full_inventory_loses_nothing() {
 fn a_grid_repair_takes_two_of_a_kind_and_keeps_no_enchantment() {
     let repair = multi_recipe(REPAIR);
     let mut bench = Bench::grid(ScreenKind::Inventory);
-    let mismatch = Status::Mismatchedrecipeforinputgriditems;
+    let mismatch = Status::MismatchedRecipeForInputGridItems;
     let request = |a: i32, b: i32, crafts: u8| {
         move |id| {
             vec![
@@ -577,7 +577,7 @@ fn fireworks_take_shapes_effects_fades_and_more_gunpowder() {
         ["gunpowder", "red_dye", "blue_dye"].map(|n| one(&format!("minecraft:{n}")));
     let [dust, diamond, feather] =
         ["glowstone_dust", "diamond", "feather"].map(|n| one(&format!("minecraft:{n}")));
-    let mismatch = Err(Status::Mismatchedrecipeforinputgriditems);
+    let mismatch = Err(Status::MismatchedRecipeForInputGridItems);
     let star_of = |stack: &ItemStack| Star::of(&item_tag(stack).unwrap()).unwrap();
 
     let cells = [&red, &powder, &blue, &dust, &feather, &diamond].map(Clone::clone);
@@ -779,7 +779,7 @@ fn dyeing_two_at_once_never_mixes_their_contents() {
             if alike {
                 bench.succeed(&[], both);
             } else {
-                bench.refuse(Status::Mismatchslotexpectedconsumeditem, &[], both);
+                bench.refuse(Status::MismatchSlotExpectedConsumedItem, &[], both);
                 for (to, from, id) in [(0, 9, a), (1, 10, b)] {
                     bench.succeed(&[], |request| {
                         vec![
@@ -811,7 +811,7 @@ fn dyeing_two_at_once_never_mixes_their_contents() {
             let a = bench.carry(9, first);
             let b = bench.carry(10, second);
             let dye = bench.carry(11, stack("minecraft:red_dye", 2));
-            let wrong = Status::Failedtomatchexpectedallowedanywhereconsumeditem;
+            let wrong = Status::FailedToMatchExpectedAllowedAnywhereConsumedItem;
             bench.refuse(wrong, &[], |id| {
                 vec![
                     from_book(recipe, 2, Vec::new()),
@@ -828,7 +828,7 @@ fn dyeing_two_at_once_never_mixes_their_contents() {
         let a = bench.put(28, full.clone());
         let b = bench.put(29, empty.clone());
         let dye = bench.put(30, stack("minecraft:red_dye", 2));
-        bench.refuse(Status::Mismatchedrecipeforinputgriditems, &[], |id| {
+        bench.refuse(Status::MismatchedRecipeForInputGridItems, &[], |id| {
             vec![
                 craft(recipe, 1),
                 consume(GRID, 28, a, 1),
@@ -852,7 +852,7 @@ fn a_furnace_recipe_is_not_crafted_by_hand() {
             28
         };
         let ore = bench.put(cell, stack("minecraft:iron_ore", 1));
-        bench.refuse(Status::Invalidrequestcraftactiontype, &[], |id| {
+        bench.refuse(Status::InvalidRequestCraftActionType, &[], |id| {
             vec![
                 craft(smelt, 1),
                 consume(GRID, cell, ore, 1),
@@ -1012,7 +1012,7 @@ fn honest(
         // Only the first result of a cake is one that does not stack.
         let piece = if recipe.single && index == 0 { 1 } else { left };
         while left > 0 {
-            let created = slot(Name::Createdoutputcontainer, 50, view.request);
+            let created = slot(Name::CreatedOutputContainer, 50, view.request);
             actions.push(if rng.gen_bool(0.1) {
                 Action::DropActionData(ItemStackRequestCerealDropActionData {
                     amount: piece,

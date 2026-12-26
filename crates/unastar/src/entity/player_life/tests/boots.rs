@@ -171,8 +171,8 @@ fn frost_walker_needs_the_ground() {
     let player = h.player;
     let mut body = h.world().get::<PlayerMotion>(player).unwrap().body;
     let mut input = h.predict(&mut body, &Controls::default(), 0);
-    assert!(!input.input_data.contains(&Verticalcollision));
-    input.input_data.push(Verticalcollision);
+    assert!(!input.input_data.contains(&VerticalCollision));
+    input.input_data.push(VerticalCollision);
     h.route(input);
     h.tick();
     let feet = h.feet().y;

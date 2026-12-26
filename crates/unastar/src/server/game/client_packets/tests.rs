@@ -51,7 +51,7 @@ const AMBIENT: [&str; 21] = [
 /// The runs whose guest sent the relay script (two trials).
 const RELAY_RUNS: [&str; 2] = ["relay", "relay-first"];
 
-fn read(relative: &str) -> Vec<u8> {
+pub(crate) fn read(relative: &str) -> Vec<u8> {
     let path = format!("{PROTOCOL}/{relative}");
     std::fs::read(&path).unwrap_or_else(|error| panic!("{path}: {error}"))
 }
@@ -59,6 +59,7 @@ fn read(relative: &str) -> Vec<u8> {
 /// A fixture's payload, without its varuint packet ID header.
 pub(crate) fn payload(relative: &str) -> Vec<u8> {
     let bytes = read(relative);
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let header = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
     bytes[header..].to_vec()
 }
@@ -762,17 +763,17 @@ fn unknown_screen_close_reasons_end_the_connection_like_bds() {
 
 /// Client packets BDS answers with nothing, in both relay runs: the
 /// interactions, the party and pack packets, a known screen close reason,
-/// the data store and the destination cookie. unastar routes them to no
+/// and the destination cookie (the data store too, whose packet of 1.26.51 protocol 2259
+/// has no form for). unastar routes them to no
 /// answer either.
 #[test]
 fn packets_bds_ignores_get_no_answer() {
     use jolyne::valentine::McpePacketArgs;
-    const IGNORED: [&str; 7] = [
+    const IGNORED: [&str; 6] = [
         "InteractPacket",
         "PartyChangedPacket",
         "ResourcePacksReadyForValidationPacket",
         "ServerboundDataDrivenScreenClosedPacket",
-        "ServerboundDataStorePacket",
         "PartyDestinationCookieResponsePacket",
         "BookEditPacket",
     ];
@@ -790,6 +791,8 @@ fn packets_bds_ignores_get_no_answer() {
                     continue;
                 }
                 let bytes = read(&file);
+                // Recorded in protocol 2193.
+                let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
                 let mut framed = Vec::with_capacity(bytes.len() + 5);
                 valentine::bedrock::codec::VarUInt(bytes.len() as u32)
                     .encode(&mut framed)
@@ -805,8 +808,8 @@ fn packets_bds_ignores_get_no_answer() {
             }
         }
     }
-    // Interact x6, book edits x7 and the rest x6 per run (party changed twice).
-    assert!(checked >= 12, "{checked}");
+    // Interact x6, book edits x7 and the rest x5 per run (party changed twice).
+    assert!(checked >= 10, "{checked}");
 }
 
 /// What ended the sessions of BDS 1.26.51's clients at once ends ours, with the same
@@ -894,8 +897,8 @@ fn reports_nobody_asked_for_get_no_answer() {
     };
     let simple = |type_| SimpleEventPacket { type_ };
     let packets = [
-        McpePacket::from(loading(Screen::Startloadingscreen)),
-        loading(Screen::Endloadingscreen).into(),
+        McpePacket::from(loading(Screen::StartLoadingScreen)),
+        loading(Screen::EndLoadingScreen).into(),
         ServerSettingsRequestPacket {}.into(),
         ModalFormResponsePacket {
             form_id: 1,
@@ -914,8 +917,8 @@ fn reports_nobody_asked_for_get_no_answer() {
             filter_profanity_change: Some(true),
         }
         .into(),
-        simple(SimpleEvent::Enablecommands).into(),
-        simple(SimpleEvent::Unlockworldtemplatesettings).into(),
+        simple(SimpleEvent::EnableCommands).into(),
+        simple(SimpleEvent::UnlockWorldTemplateSettings).into(),
         simple(SimpleEvent::Unknown(u16::MAX)).into(),
         SubClientLoginPacket::default().into(),
         AutomationClientConnectPacket::default().into(),
