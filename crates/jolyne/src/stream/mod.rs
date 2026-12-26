@@ -185,6 +185,12 @@ impl<S: PhaseOf<R>, R: Role, T: Transport> BedrockStream<S, R, T> {
         self.parts_ref().transport.latency()
     }
 
+    /// The key the peer proved it holds before it said anything here, if the transport
+    /// proves one ([`Transport::proven_peer_key`]).
+    pub fn proven_peer_key(&self) -> Option<p384::PublicKey> {
+        self.parts_ref().transport.proven_peer_key()
+    }
+
     /// Reports the bytes the transport has queued towards the peer, when it
     /// tracks them (see [`transport::SendQueueProbe`]).
     pub fn send_queue_probe(&self) -> Option<transport::SendQueueProbe> {

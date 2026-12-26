@@ -339,6 +339,7 @@ fn free_loopback_port() -> SocketAddr {
 
 fn write_config(dir: &Path, args: &Args, addr: SocketAddr) {
     let mut config = unastar::UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = args.players as u32 + 1;

@@ -729,6 +729,10 @@ impl Connection {
     }
 }
 
+/// Characters kept of what a peer says as it leaves. The packet may carry megabytes, and
+/// this goes into logs; the packet itself has all of it.
+const TOLD_CHARS: usize = 256;
+
 /// Builds the typed error for an inbound `Disconnect` packet.
 pub(crate) fn disconnect_error(packet: RawPacket) -> JolyneError {
     let (reason, message) = match packet.clone().decode() {
@@ -738,7 +742,7 @@ pub(crate) fn disconnect_error(packet: RawPacket) -> JolyneError {
         }) => {
             let message = match disconnect.messages {
                 DisconnectPacketMessagesUnion::DisconnectPacketMessages(messages) => {
-                    Some(messages.message.to_string())
+                    Some(messages.message.chars().take(TOLD_CHARS).collect())
                 }
                 DisconnectPacketMessagesUnion::Empty1 => None,
             };
@@ -761,6 +765,31 @@ mod tests {
     use parking_lot::Mutex;
     use std::sync::Arc;
     use std::time::Duration;
+
+    /// A peer cannot fill a log, or write lines of its own into it.
+    #[test]
+    fn what_a_peer_says_as_it_leaves_is_cut_and_escaped() {
+        let (mut here, mut there) = pair(ConnectionOptions::default());
+        let text = format!("bye\n\u{1b}[31mERROR {}", "\u{e9}".repeat(100_000));
+        let reason = EnumsConnectionDisconnectFailReason::Kicked;
+        there
+            .queue_disconnect(reason, &text, Instant::now())
+            .unwrap();
+        let sent = there.poll_transmit().unwrap();
+        here.handle_datagram(Datagram::Contiguous(sent.payload))
+            .unwrap();
+        let error = here.next_packet().unwrap_err();
+        for shown in [error.to_string(), format!("{error:?}")] {
+            assert!(shown.contains("bye\\n\\u{1b}[31mERROR"), "{shown}");
+            assert!(!shown.contains(['\n', '\u{1b}']), "{shown}");
+            assert!(shown.chars().count() < 700, "{}", shown.len());
+        }
+        let JolyneError::Disconnected(told) = error else {
+            panic!("a disconnect");
+        };
+        assert!(text.starts_with(told.message.as_deref().unwrap()));
+        assert!(told.packet.body().len() > 100_000, "all of it for a proxy");
+    }
 
     fn status() -> McpePacket {
         McpePacket::from(PlayStatusPacket {

@@ -114,6 +114,52 @@ fn what_unastar_toml_sets_wins() {
     assert!(report(&toml, "max-players=3").overruled.is_empty());
 }
 
+/// `server-ip` and `server-port` make one address, in any order. Empty, `server-ip` is
+/// every address, as on BDS; without it the server stays this machine's.
+#[test]
+fn the_address_and_the_port_come_together() {
+    let taken = |properties: &str| load(VOID, properties).unwrap().server;
+    for (properties, address) in [
+        ("server-ip=192.0.2.1\nserver-port=19140", "192.0.2.1:19140"),
+        ("server-port=19140\nserver-ip=192.0.2.1", "192.0.2.1:19140"),
+        ("server-ip=", "0.0.0.0:19132"),
+        ("server-port=19140\nserver-ip=", "0.0.0.0:19140"),
+        ("server-ip=2001:db8::1", "[2001:db8::1]:19132"),
+        ("server-ip=[2001:db8::1]", "[2001:db8::1]:19132"),
+        ("server-port=19140", "127.0.0.1:19140"),
+    ] {
+        assert_eq!(taken(properties).bind_address, address, "{properties}");
+    }
+    let ours = "[server]\nbind_address = '192.0.2.1:19140'\n";
+    assert!(report(ours, "server-ip=192.0.2.1").overruled.is_empty());
+    let other = report(ours, "server-ip=\nserver-port=19140").overruled;
+    assert_eq!(other, [("server-ip".to_owned(), "bind_address".to_owned())]);
+}
+
+/// Where players come in besides that: BDS's words, and no others.
+#[test]
+fn udp_ports_and_the_public_address() {
+    let taken = |properties: &str| load(VOID, properties).unwrap().server;
+    let server = taken("server-udp-ports=21200-21300:19400-19500\nserver-public-ip=[2001:db8::1]");
+    let ports = server.udp_ports().unwrap().unwrap();
+    assert_eq!(
+        (ports.public, ports.local, ports.count),
+        (21200, 19400, 101)
+    );
+    let public = server.public_address().unwrap();
+    assert_eq!(public, Some("2001:db8::1".parse().unwrap()));
+    let server = taken("server-udp-ports=\nserver-public-ip=");
+    assert_eq!(server.udp_ports(), Ok(None));
+    assert_eq!(server.public_address(), Ok(None));
+    for wrong in [
+        "udp_ports = '19400-19500:1'",
+        "public_address = 'example.org'",
+    ] {
+        let toml = format!("{VOID}[server]\n{wrong}\n");
+        assert!(load(&toml, "").is_err(), "{wrong}");
+    }
+}
+
 /// `server-port` is a port: it opens the server to no other machine, and says
 /// nothing about an address the owner wrote.
 #[test]
@@ -242,7 +288,7 @@ fn seeds_are_numbers_text_or_drawn() {
 
 #[test]
 fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
-    // Every key there is; those the file of BDS 1.26.51 sets have its values.
+    // Every key there is; those the files of BDS 1.26.51 and 1.26.71 set have their values.
     let shipped: String = KEYS
         .iter()
         .map(|(key, meaning)| {
@@ -253,6 +299,7 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
                 ("max-players", _) => "10",
                 ("server-port", _) => "19132",
                 ("server-portv6", _) => "19133",
+                ("server-ip" | "server-udp-ports" | "server-public-ip", _) => "",
                 ("transport", _) => "nethernet",
                 ("view-distance", _) => "32",
                 ("tick-distance", _) => "4",
@@ -294,9 +341,8 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
     let report = report(VOID, &shipped);
     assert_eq!(report.unknown, Vec::<String>::new());
     let named = |key: &str| report.without_effect.iter().any(|name| name == key);
-    // BDS ships it with NetherNet, and so it is here with that file.
     assert_eq!(config.server.transport, ServerTransport::NetherNet);
-    assert!(!named("transport") && named("server-ip"));
+    assert!(!named("transport") && !named("server-ip") && !named("server-udp-ports"));
     assert!(!named("server-portv6") && !named("enable-lan-visibility"));
     assert!(named("client-side-chunk-generation-enabled"));
     assert!(!named("force-gamemode") && !named("chat-restriction"));
@@ -336,6 +382,11 @@ fn a_value_a_key_cannot_have_stops_the_start() {
         "difficulty=0",
         "max-players=0",
         "server-port=65536",
+        "server-ip=example.org",
+        "server-ip=192.0.2.1:19132",
+        "server-udp-ports=203.0.113.10:19132:32000",
+        "server-udp-ports=19140-19132",
+        "server-public-ip=192.0.2.1:19132",
         "view-distance=4",
         "tick-distance=13",
         "player-idle-timeout=-1",
