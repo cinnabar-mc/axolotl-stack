@@ -885,3 +885,33 @@ fn nautiluses_drop_their_loot() {
         assert!(dropped > 0, "{reference} never dropped its {item}");
     }
 }
+
+/// Netherite armour holds a nautilus and a horse against a blow a little, as a piece
+/// does who wears it; no other armour does.
+#[test]
+fn netherite_armour_resists_a_blow() {
+    use crate::entity::mob::attributes::worn_knockback_resistance;
+    let mut a = sea(13, GameMode::Creative);
+    for (mount, kind) in [
+        (TAME[0], "nautilus"),
+        (TAME[1], "nautilus"),
+        ("minecraft:horse<minecraft:spawn_tame_adult>", "horse"),
+    ] {
+        let mut resists = |material: Option<&str>| {
+            let mob = calm(&mut a, mount, DEEP);
+            let world = a.world();
+            if let Some(material) = material {
+                let armour = format!("minecraft:{material}_{kind}_armor");
+                let armour = world_stack(world, &armour, 1).expect(material);
+                assert!(equip(world, mob, BODY_SLOT, armour), "{mount}: {material}");
+            }
+            let resistance = worn_knockback_resistance(world, mob).value();
+            world.despawn(mob);
+            resistance
+        };
+        let own = resists(None);
+        assert_eq!(resists(Some("diamond")), own, "{mount}");
+        let more = resists(Some("netherite")) - own;
+        assert!((more - 0.1).abs() < 1.0e-6, "{mount}: {more}");
+    }
+}
