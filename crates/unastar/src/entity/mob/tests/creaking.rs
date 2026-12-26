@@ -538,8 +538,12 @@ fn looks_are_felt_as_on_bds() {
         let (mut a, creaking) = hunting(60);
         turn(&mut a, yaw, pitch);
         let to = START + DVec3::Z * far;
-        a.world().get_mut::<Position>(creaking).unwrap().0 = to;
-        a.ticks(6);
+        // BDS's was held in its place.
+        for _ in 0..6 {
+            let mut held = a.world().entity_mut(creaking);
+            held.insert((Position(to), Velocity(DVec3::ZERO)));
+            a.ticks(1);
+        }
         let ours = match mood(&mut a, creaking).as_str() {
             "hostile_observed" => "o",
             "hostile_unobserved" => "u",
@@ -658,8 +662,9 @@ fn resin_comes_to_one_log_as_on_bds() {
         above += usize::from(logs[0].y > HEART.y);
         for x in -2..=2 {
             for z in -2..=2 {
-                for y in -1..=1 {
-                    if (x, z) != (0, 0) {
+                // On the top of the trunk, too.
+                for y in -1..=2 {
+                    if (x, z) != (0, 0) || y == 2 {
                         a.set_block(HEART + IVec3::new(x, y, z), "minecraft:air");
                     }
                 }

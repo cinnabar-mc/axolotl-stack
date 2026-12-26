@@ -111,6 +111,7 @@ spawners share.
 
 ## Not measured, or not copied
 
+- About once in thirty shots ours walks a step first and jumps 24 ticks after the shot, not 15.
 - A rocket from a crossbow: it was still on its way when its scene ended. Hooks bounce on BDS and not here.
 - Obstacles in the breeze's sight line (`line_of_sight_obstruction_height_ignore`), its cooldown after a hurt, `ranged_fov`.
 - The push on a flying player, and what else than standing ends the spared fall.

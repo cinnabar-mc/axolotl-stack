@@ -431,6 +431,8 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
             && let Some(heart) = world.resource_mut::<CreakingHearts>().hearts.get_mut(&pos)
         {
             heart.creaking = Some(creaking);
+            // However soon this one goes, the heart has to miss it first.
+            heart.missed = false;
         }
     }
 }

@@ -89,11 +89,12 @@ fn a_burst_throws_its_thrower_up_and_hurts_nobody() {
     );
     assert!(sent.iter().any(|packet| matches!(packet,
         McpePacketData::LevelEventPacket(e)
-            if e.event_id == 3614 && vec3(&e.position).distance(FEET) < 0.1)));
+            if e.event_id == 3614 && vec3(&e.position).distance(FEET + DVec3::Y * 0.25) < 0.01)));
     assert!(
         sounds(&sent)
             .iter()
-            .any(|(name, at, _)| name == "wind_charge.burst" && at.distance(FEET) < 0.1)
+            .any(|(name, at, _)| name == "wind_charge.burst"
+                && at.distance(FEET + DVec3::Y * 0.25) < 0.01)
     );
     let motion = sent
         .iter()
