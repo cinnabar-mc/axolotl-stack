@@ -565,7 +565,10 @@ async fn run_listener_muxer(
 mod tests {
     use super::*;
 
-    /// One port for each family, whatever the system makes of `[::]`.
+    /// One port for each family, whatever the system makes of `[::]`. Not on Windows, where
+    /// `[::]` never takes IPv4 peers by itself, and a test on all addresses would have the
+    /// firewall ask whoever sits there.
+    #[cfg(not(windows))]
     #[tokio::test]
     async fn an_ipv6_listener_leaves_the_ipv4_port_alone() {
         if std::net::UdpSocket::bind("[::1]:0").is_err() {

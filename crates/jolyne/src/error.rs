@@ -386,7 +386,7 @@ pub enum ProtocolError {
 pub struct PeerDisconnect {
     /// The disconnect reason the peer reported.
     pub reason: EnumsConnectionDisconnectFailReason,
-    /// The message, if the packet carried one.
+    /// The message, if the packet carried one: its first 256 characters.
     pub message: Option<String>,
     /// The original packet, so proxies can forward it verbatim.
     pub packet: crate::proto::raw::RawPacket,
@@ -471,7 +471,7 @@ pub enum JolyneError {
     ConnectionClosed,
 
     /// The peer sent a `Disconnect` packet.
-    #[error("peer disconnected ({:?}): {}", .0.reason, .0.message.as_deref().unwrap_or(""))]
+    #[error("peer disconnected ({:?}): {}", .0.reason, .0.message.as_deref().unwrap_or("").escape_debug())]
     Disconnected(Box<PeerDisconnect>),
 
     /// The server answered the login with a failure `PlayStatus`.

@@ -40,7 +40,7 @@ use tokio::sync::{RwLock, mpsc};
 use tracing::{debug, trace, warn};
 
 use crate::peers::{MAX_OFFERS_PER_ADDRESS, Peers};
-use crate::signaling::{OfferSource, Signal, Signaling, SignalingChannel};
+use crate::signaling::{OfferSource, Signal, SignalType, Signaling, SignalingChannel, holder};
 use on_link::OnLink;
 
 /// Upstream `discovery/listener.go:ListenConfig.Listen` (`DefaultPort`).
@@ -448,9 +448,55 @@ impl DiscoveryListener {
         true
     }
 
+    /// Whether a guarded server hears the signal of `sender_id` from `addr`: only one that
+    /// `offers` gets a place, and the place is that address's. A full table takes one from
+    /// the address that has the most, so that nobody can keep others out.
+    fn may_signal(
+        addrs: &mut HashMap<u64, AddressEntry>,
+        sender_id: u64,
+        addr: SocketAddr,
+        offers: bool,
+        now: Instant,
+    ) -> bool {
+        if let Some(entry) = addrs.get_mut(&sender_id) {
+            let same = holder(entry.addr.ip()) == holder(addr.ip());
+            if same {
+                *entry = AddressEntry {
+                    addr,
+                    last_seen: now,
+                };
+            }
+            return same;
+        }
+        if !offers {
+            return false;
+        }
+        if addrs.len() >= MAX_DISCOVERY_PEERS {
+            let mut held: HashMap<IpAddr, usize> = HashMap::new();
+            for entry in addrs.values() {
+                *held.entry(holder(entry.addr.ip())).or_default() += 1;
+            }
+            let least_needed = addrs.iter().max_by_key(|(_, entry)| {
+                let held = held[&holder(entry.addr.ip())];
+                (held, std::cmp::Reverse(entry.last_seen))
+            });
+            if let Some(id) = least_needed.map(|(id, _)| *id) {
+                addrs.remove(&id);
+            }
+        }
+        addrs.insert(
+            sender_id,
+            AddressEntry {
+                addr,
+                last_seen: now,
+            },
+        );
+        true
+    }
+
     async fn handle_packet(&self, data: &[u8], addr: SocketAddr) -> anyhow::Result<()> {
         if let Some(guard) = &self.guard
-            && !guard.on_link.contains(addr.ip())
+            && !guard.on_link.contains(addr)
         {
             return Ok(());
         }
@@ -501,6 +547,20 @@ impl DiscoveryListener {
                             last_seen: now,
                         },
                     );
+                }
+            }
+            packet::Packet::Message(msg) if self.guard.is_some() => {
+                if msg.recipient_id != self.config.network_id
+                    || msg.data == "Ping"
+                    || msg.data.is_empty()
+                {
+                    return Ok(());
+                }
+                let signal = Signal::parse_owned(msg.data, sender_id.to_string())?;
+                let offers = signal.typ == SignalType::Offer;
+                let mut addrs = self.addresses.write().await;
+                if Self::may_signal(&mut addrs, sender_id, addr, offers, now) {
+                    let _ = self.signal_tx.try_send(signal);
                 }
             }
             packet::Packet::Message(msg) => {
@@ -666,6 +726,65 @@ mod tests {
         assert!(signals.try_recv().is_ok());
         assert!(signals.try_recv().is_err());
         assert_eq!(listener.addresses.read().await.len(), 2);
+    }
+
+    /// Only an offer to this server gets its sender a place, and nobody else can use it.
+    #[tokio::test]
+    async fn a_guarded_server_keeps_only_who_offers_to_it() {
+        let mut listener = listener().await;
+        listener.guard = Some(Guard::new(&LanGuard::default()));
+        let mut signals = listener.take_signal_receiver().await.unwrap();
+        let from = "127.0.0.1:12345".parse().unwrap();
+        for message in [
+            packet::encode_message(7, 99, "CONNECTREQUEST 1 v=0"),
+            packet::encode_message(7, 42, "Ping"),
+            packet::encode_message(7, 42, "CANDIDATEADD 1 candidate:x"),
+            packet::encode_message(7, 42, "CONNECTERROR 1 14"),
+        ] {
+            listener.handle_packet(&message, from).await.unwrap();
+        }
+        let nonsense = packet::encode_message(7, 42, "CONNECTREQUEST nonsense");
+        assert!(listener.handle_packet(&nonsense, from).await.is_err());
+        assert!(listener.addresses.read().await.is_empty());
+        assert!(signals.try_recv().is_err());
+
+        let offer = packet::encode_message(7, 42, "CONNECTREQUEST 1 v=0");
+        listener.handle_packet(&offer, from).await.unwrap();
+        let end = packet::encode_message(7, 42, "CONNECTERROR 1 14");
+        let other = "127.0.0.2:12345".parse().unwrap();
+        listener.handle_packet(&end, other).await.unwrap();
+        assert_eq!(signals.try_recv().unwrap().typ, SignalType::Offer);
+        assert!(signals.try_recv().is_err(), "not in another's name");
+        listener.handle_packet(&end, from).await.unwrap();
+        assert_eq!(signals.try_recv().unwrap().typ, SignalType::Error);
+    }
+
+    /// A full table has room for a newcomer, at the cost of whoever has the most.
+    #[test]
+    fn a_full_table_turns_away_who_holds_the_most() {
+        let now = Instant::now();
+        let from = |host: u8| SocketAddr::from(([192, 0, 2, host], 7551));
+        let mut addrs = HashMap::new();
+        let offer = |addrs: &mut HashMap<_, _>, id: u64, host: u8| {
+            let at = now + Duration::from_millis(id);
+            assert!(DiscoveryListener::may_signal(
+                addrs,
+                id,
+                from(host),
+                true,
+                at
+            ));
+        };
+        offer(&mut addrs, 1, 1);
+        for id in 2..=MAX_DISCOVERY_PEERS as u64 {
+            offer(&mut addrs, id, 2);
+        }
+        offer(&mut addrs, 5000, 3);
+        offer(&mut addrs, 5001, 2);
+        assert_eq!(addrs.len(), MAX_DISCOVERY_PEERS);
+        for (id, there) in [(1, true), (2, false), (3, false), (4, true), (5000, true)] {
+            assert_eq!(addrs.contains_key(&id), there, "{id}");
+        }
     }
 
     /// 200 requests in a moment get 120 answers.
