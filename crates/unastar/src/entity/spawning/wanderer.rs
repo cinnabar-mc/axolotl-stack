@@ -19,7 +19,9 @@
 //!
 //! Provisional: that the bell is within 48 blocks of the player (36 was seen); how often
 //! an announced one looks for a player; and that it waits while one that came before is
-//! loaded without a name tag, as BDS's did for as long as it was watched.
+//! loaded without a name tag: BDS was not watched long enough to tell, and one look of its
+//! (the thirteenth, a bell 36 blocks away) ended with four llamas and a record that one
+//! visit does not leave, so a second trader may have come at once.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

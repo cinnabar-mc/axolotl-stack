@@ -436,6 +436,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an empty bottle fills from the dragon's breath nearest to the player, within 2 blocks of their box, and takes half a block off its radius (Java Edition): `minecraft:area_effect_cloud`
 - an enchanted item adds its enchanting level to the price, and a treasure book costs double: `minecraft:villager_v2/economy_trade_table`
 - an event fires when its turn comes, not again while it lasts; a mob looks at its schedule once in 10 ticks: `minecraft:fox/scheduler`
+- an explorer map is made when somebody first opens the screen; every buyer gets a copy of it, saved with the villager: `minecraft:villager_v2/economy_trade_table`
 - an explosion gives it the fuse of a TNT block it lights, 0.5 to 2 seconds (BDS: 15 and 17 ticks in two runs): `minecraft:tnt_minecart/explode`
 - an explosion's hit sets it off as any other does (its definition makes no difference; in Java Edition it only breaks): `minecraft:ender_crystal/on_hurt`
 - an iron golem offers a poppy only to somebody who may take it: `minecraft:copper_golem/behavior.take_flower`
@@ -484,7 +485,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - effects do nothing to it: `minecraft:armor_stand`
 - entity_count 10 counts the leashed one: `minecraft:llama/behavior.follow_caravan`, `minecraft:trader_llama/behavior.follow_caravan`
 - every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `minecraft:wither/boss`
-- every buyer of an explorer map gets a copy of the one the offer was drawn with, saved with the villager: `minecraft:villager_v2/economy_trade_table`
 - every look starts the cooldown, also one that fires nothing: `minecraft:armadillo/entity_sensor`
 - every use is free again at once; how BDS restocks is not captured: `minecraft:villager_v2/trade_resupply`
 - everything it does with its shell is Java Edition's: it needs a whole side to hold on to and an open cell in front, turns to another side when it loses one, else teleports: `minecraft:shulker`
@@ -2378,7 +2378,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an Overworld chunk from before 1.18 has nothing below y 0; BDS adds nothing there in a flat world either, what it does in a natural one is not measured: `world.persistence`
 - an adventure player breaks and uses items only on the blocks its item names, and uses doors, containers and beds like anyone (Minecraft Wiki): `player.game_modes`
 - an animated load goes from the bottom up, evenly over its time; what holds something and the actors come with its last step, and one that is not done ends with the server: `world.structure_blocks`
-- an announced trader comes to a claimed bell within 48 blocks of a player (36 was seen on BDS), looks for one every 20 ticks, and waits while an earlier one without a name is loaded: `mobs.patrols_and_phantoms`
+- an announced trader comes to a claimed bell within 48 blocks of a player (36 was seen on BDS) and looks for one every 20 ticks: `mobs.patrols_and_phantoms`
 - an anvil lands as silently as sand (what BDS plays is not measured): `world.falling_blocks`
 - an anvil wears at 5 of 33 uses, the count in the captures: `crafting.anvil`
 - an area effect cloud is saved with the tags minecraft.wiki lists for it, and what is left of its radius and whether it spares its thrower under tags of ours (Radius, AffectOwner); whom it has just affected is forgotten: `world.persistence`
@@ -2457,6 +2457,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - in the Nether a map shows the ceiling: `player.maps`
 - is_brightness reads block light too: `world.lighting`
 - it takes stacks out of the grid too, and crafts only what is advertised for the crafting table: `crafting.recipe_book`
+- it waits while an earlier one without a name is loaded: BDS was not watched long enough to tell, and look 13 of trader_visits.json (a bell 36 blocks away) ended with four llamas, no day, none coming and the next look at 24438, which one visit does not leave; two more such looks brought none within half a minute, where ours brings one: `mobs.patrols_and_phantoms`
 - items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
 - lava and campfires hurt a player that sends no inputs too: that fire does not is measured: `player.damage_sources`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
@@ -2518,6 +2519,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the Nether's ambient light (0.1), and that monsters which need the dark take any block light there and none in the End (Java Edition): `world.lighting`
 - the arena (112 blocks) stays loaded while somebody is in the End, and a dragon farther out is put back when the last one leaves: ours: `mobs.end_fight`
 - the bar is red and hangs on the viewer's own id, and reaches as far down as up (BDS was not asked below the village): `mobs.raids`
+- the bed and job site of a villager that is not loaded are nobody else's: `mobs.villages`
 - the chest recipe, taken with /recipe, returns when a tenth slot fills again or any item arrives while ten are full: `crafting.recipe_book`
 - the client names a map recipe with CraftRecipe or CraftRecipeOptional, and the inventory is sent after it: `crafting.stonecutter_loom_cartography`
 - the client's allowaimassist flag is what /aimassist set asks for: `interface.camera`
@@ -2588,6 +2590,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which blocks take the biome colour of grass, leaves and water; a log shows its planks from above and its bark lying down: `player.maps`
 - which crystals count for a side of the exit portal: a box around the middle of each side (Java Edition): `mobs.end_fight`
 - which event has which frequency (Minecraft Wiki): `mobs.game_events`
+- which places a village knows is not saved: after a restart, or once everybody in it was unloaded, it knows those its villagers see again; whether BDS keeps them is not measured: `mobs.villages`
 - which slot of the enchantment masks belongs to shears, flint and steel, shields, heads and carved pumpkins, compasses, the warped fungus on a stick and the brush (public references; the masks are BDS's, no book was put on one of them there): `crafting.anvil`
 - which way the placement traits turn a block: `platform.addons`
 - while it rains monsters and adjust_for_weather entries judge the light under a sky darkened by 10 (26.30 game build, not re-checked on 1.26.51): `mobs.natural_spawning`

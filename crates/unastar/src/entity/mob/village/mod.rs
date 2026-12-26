@@ -9,7 +9,8 @@
 //! ticks ([`look_around`]):
 //! 1. a claim whose block is gone, or that another mob holds, is dropped. One
 //!    in an unloaded chunk is kept;
-//! 2. without a bed it claims the nearest free one;
+//! 2. without a bed it claims the nearest free one. The places of a villager that is not
+//!    loaded are not free ([`saved::is_kept`]);
 //! 3. with a bed, an adult that is no nitwit claims the nearest free job
 //!    site. Until someone traded with it any will do, and it takes up that
 //!    site's profession; later only one of its own profession;
@@ -198,6 +199,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     let settled = config.profession.as_deref().filter(|_| !novice);
     let before = world.get::<Claims>(mob).copied().unwrap_or_default();
     let watched = is_watched(world, feet);
+    saved::adopt(world);
     let mut claims = before;
     let mut site = None;
     let read = world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
@@ -205,6 +207,9 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         let holds = |points: &PointsOfInterest, place: IVec3, fits: &dyn Fn(Poi) -> bool| {
             points.holder(place).is_none_or(|holder| holder == mob)
                 && poi::at(world, points, place).is_none_or(|point| point.is_some_and(fits))
+        };
+        let is_free = |points: &PointsOfInterest, place: IVec3| {
+            points.holder(place).is_none() && !saved::is_kept(world, place)
         };
         claims.bed = claims
             .bed
@@ -220,7 +225,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         let own = home(world, claims, feet);
         if claims.bed.is_none() {
             match search(world, &mut points, feet, own, |points, place, kind| {
-                kind == Poi::Bed && points.holder(place).is_none()
+                kind == Poi::Bed && is_free(points, place)
             }) {
                 Search::Found(place, _) => claims.bed = Some(place),
                 Search::Nothing => {}
@@ -233,7 +238,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         if works && claims.job.is_none() && watched {
             match search(world, &mut points, feet, own, |points, place, kind| {
                 matches!(kind, Poi::Job(gives) if settled.is_none_or(|own| own == gives))
-                    && points.holder(place).is_none()
+                    && is_free(points, place)
             }) {
                 Search::Found(place, Poi::Job(gives)) => {
                     claims.job = Some(place);

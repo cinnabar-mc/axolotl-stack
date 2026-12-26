@@ -86,7 +86,7 @@ impl Claims {
     }
 
     /// The places nobody else may hold.
-    fn owned(self) -> impl Iterator<Item = IVec3> {
+    pub(super) fn owned(self) -> impl Iterator<Item = IVec3> {
         [self.bed, self.job].into_iter().flatten()
     }
 

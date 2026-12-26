@@ -39,7 +39,7 @@ use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::actions::MobActionQueue;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, stock};
+use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, make_maps, stock};
 use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::xp_orb::XpOrb;
@@ -899,7 +899,11 @@ fn a_cartographer_sells_maps_to_what_the_world_has() {
         h.world().insert_resource(chunks);
         let mob = villager(&mut h, CARTOGRAPHER);
         assert!(stock(h.world(), mob));
+        assert_eq!(h.world().resource::<Maps>().count(), 0, "nobody looked yet");
+        make_maps(h.world(), mob);
         let sold = maps_of(&mut h, mob);
+        make_maps(h.world(), mob);
+        assert_eq!(maps_of(&mut h, mob), sold, "made once");
         assert!(!sold.is_empty(), "the fifth tier has the mansion's");
         // The maps are there from the next tick on, and blank until seen.
         h.world().resource_mut::<Maps>().arrive(1);

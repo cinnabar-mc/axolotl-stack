@@ -128,6 +128,7 @@ pub(crate) fn open(world: &mut World, player: Entity, mob: Entity) -> bool {
     if !trade::stock(world, mob) {
         return true;
     }
+    trade::make_maps(world, mob);
     let prices = trade::prices_for(world, mob, player);
     if prices.is_empty() {
         return true;

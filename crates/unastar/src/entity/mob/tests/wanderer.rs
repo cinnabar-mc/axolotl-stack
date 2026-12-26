@@ -361,9 +361,9 @@ fn visits_at(a: &mut Arena, now: u64, visits: TraderVisits) -> TraderVisits {
     *a.world().resource::<TraderVisits>()
 }
 
-/// Each of the 171 looks of BDS 1.26.51: what is announced, what waits for a village with
-/// villagers and a bell, what arrives beside the bell, and what each leaves in the
-/// record. How often one is announced fits 25 percent for each day, 75 at most.
+/// The 171 looks of BDS 1.26.51: what is announced, what waits for a village with
+/// villagers and a bell, what arrives beside the bell, and the record each leaves, which
+/// is compared field by field but for three looks that are named. How often one is announced fits 25 percent for each day, 75 at most.
 #[test]
 fn a_trader_is_announced_and_arrives_as_on_bds() {
     fn usual() -> u64 {
@@ -404,10 +404,13 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
     assert_eq!(recording.looks.len(), 171);
     // By days: looks nobody was there for, and how many announced one.
     let mut seen = std::collections::BTreeMap::<u32, [u32; 2]>::new();
-    for look in &recording.looks {
-        let mut a = plain(6, GameMode::Survival, DAY);
-        a.world().resource_mut::<GameRules>().do_mob_spawning = true;
-        a.move_player(GROUND);
+    // The looks whose record, or all of which, is not compared.
+    let (mut other_record, mut skipped) = (Vec::new(), Vec::new());
+    let mut nobody = plain(6, GameMode::Survival, DAY);
+    nobody.world().resource_mut::<GameRules>().do_mob_spawning = true;
+    let player = nobody.player;
+    nobody.world().despawn(player);
+    for (index, look) in recording.looks.iter().enumerate() {
         let before = TraderVisits {
             next: look.ahead,
             days: look.days,
@@ -420,38 +423,83 @@ fn a_trader_is_announced_and_arrives_as_on_bds() {
             coming: look.after.coming != 0,
             last: look.after.last,
         };
-        if look.coming == 0 && look.online == 0 {
-            let row = seen.entry(look.days).or_default();
-            row[0] += 1;
-            row[1] += u32::from(theirs.coming);
-            // One of the two things ours can leave behind.
-            let announced = TraderVisits {
-                next: 24_000 + look.ahead,
-                days: if theirs.coming { 0 } else { look.days + 1 },
-                coming: theirs.coming,
-                last: None,
+        // The look of the day, until chance has it as it went there.
+        let day = |a: &mut Arena, from: TraderVisits, coming: bool| {
+            let mut tries = (0..400).map(|_| visits_at(a, look.ahead, from));
+            tries.find(|visits| visits.coming == coming)
+        };
+        if look.online == 0 {
+            let ours = if before.coming {
+                Some(visits_at(&mut nobody, look.ahead, before))
+            } else {
+                let row = seen.entry(look.days).or_default();
+                row[0] += 1;
+                row[1] += u32::from(theirs.coming);
+                day(&mut nobody, before, theirs.coming)
             };
-            assert_eq!(announced, theirs);
-        } else if look.coming != 0 && look.traders.is_empty() && look.near != "far bell" {
-            // Nothing happens to it, though the time of a look goes by.
-            assert_eq!(theirs, before, "{}", look.near);
-            for now in [20, 160, 400, 25_200] {
-                assert_eq!(visits_at(&mut a, now, before), before);
+            assert_eq!(ours, Some(theirs), "{index}");
+            continue;
+        }
+        let mut a = plain(6, GameMode::Survival, DAY);
+        a.world().resource_mut::<GameRules>().do_mob_spawning = true;
+        a.move_player(GROUND);
+        if look.traders.is_empty() {
+            match look.near.as_str() {
+                // A trader came to one of three such bells within half a minute: ours
+                // comes to each.
+                "far bell" => skipped.push(index),
+                "village" => {
+                    bell(&mut a, 6);
+                    assert_eq!(day(&mut a, before, false), Some(theirs), "{index}");
+                }
+                // Nothing happens to it, though the time of a look goes by.
+                near => {
+                    assert_eq!(theirs, before, "{index} {near}");
+                    for now in [20, 160, 400, 25_200] {
+                        assert_eq!(visits_at(&mut a, now, before), before);
+                    }
+                }
             }
             assert!(traders(&mut a).is_empty());
-        } else if look.coming != 0 && !look.traders.is_empty() {
-            let east = if look.near == "village" { 6 } else { 36 };
-            let bell = bell(&mut a, east);
-            let ours = visits_at(&mut a, 20, before);
-            assert!(ours.last.is_some() && theirs.last.is_some());
-            assert!(!ours.coming && ours.days == before.days && ours.next == before.next);
-            let [feet] = traders(&mut a)[..] else {
-                panic!("one trader");
-            };
-            let away = feet - bell.as_dvec3() - DVec3::new(0.5, 0.0, 0.5);
-            assert!((0.9..=4.1).contains(&away.length()), "{away}");
+            continue;
+        }
+        let bell = bell(&mut a, if look.near == "village" { 6 } else { 36 });
+        let arrives = |a: &mut Arena, now: u64, visits: TraderVisits| {
+            assert!(visits.coming && traders(a).is_empty(), "{index}");
+            let after = visits_at(a, now, visits);
+            let feet = traders(a);
+            assert_eq!(feet.len(), 1, "{index}");
+            let away = feet[0] - bell.as_dvec3() - DVec3::new(0.5, 0.0, 0.5);
+            assert!((0.9..=4.1).contains(&away.length()), "{index}: {away}");
+            after
+        };
+        let ours = if before.coming {
+            let after = arrives(&mut a, 20, before);
+            if theirs.next == before.next {
+                Some(after)
+            } else {
+                // It was saved after the look of the day.
+                day(&mut a, after, theirs.coming)
+            }
+        } else {
+            let announced = day(&mut a, before, true).expect("one is announced");
+            Some(arrives(&mut a, look.ahead + 20, announced))
+        };
+        let ours = ours.expect("a look can end so");
+        assert!(ours.last.is_some() && theirs.last.is_some(), "{index}");
+        // Every world has its own ids.
+        let ours = TraderVisits {
+            last: theirs.last,
+            ..ours
+        };
+        if ours != theirs {
+            other_record.push(index);
         }
     }
+    // One was saved with no day, none coming and the next look at 24,438, with four
+    // llamas: more than one visit, that ours does not have (`wanderer`, provisional).
+    assert_eq!(other_record, [12]);
+    assert_eq!(skipped, [11, 13]);
     assert_eq!(seen[&0][1], 0, "never in the first day");
     assert!(seen.keys().eq([0, 1, 2, 3, 4, 100].iter()));
     let mut a = plain(7, GameMode::Creative, DAY);

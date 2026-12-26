@@ -10,7 +10,7 @@
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
 //! | `portals` | `data.PortalRecords`, one per lit nether portal in the order they were lit: `DimId`, `Span` (its width), `TpX`/`TpY`/`TpZ` (its lowest cell on the west or north side), `Xa` or `Za` 1 for its axis |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
-//! | `schedulerWT` | the wandering trader: `daysSinceLastWTSpawn` (Int), `isSpawningWT` (Byte), `nextWTSpawnCheckTick` (Long) |
+//! | `schedulerWT` | the wandering trader: `daysSinceLastWTSpawn` (Int), `isSpawningWT` (Byte), `nextWTSpawnCheckTick` (Long) and, once one came, `existingWT` (Long), its unique id |
 //! | `VILLAGE_<dimension>_<id>_<part>` | a village, in four parts (`entity::mob::village::saved`) |
 //! | `TheEnd` | `data`: `DragonFight` ([`StoredEnd`]) and `LimboEntities` |
 //!
