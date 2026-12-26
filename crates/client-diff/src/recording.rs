@@ -3,8 +3,8 @@
 //!
 //! [`RecordingTransport`] wraps any jolyne transport and hands every frame, in
 //! both directions and with the transport's framing, to a [`Recorder`]. The recorder follows the session the
-//! way the peer does (compression after `NetworkSettings`, AES-256-CTR after
-//! `ServerToClientHandshake`, derived from the client identity key), splits
+//! way the peer does (compression after `NetworkSettings`, over RakNet AES-256-CTR
+//! after `ServerToClientHandshake`, derived from the client identity key), splits
 //! batches and writes one [`crate::Record`] JSONL line per packet: the
 //! decrypted, decompressed, unbatched packet including its varuint header,
 //! without the batch-entry length.
@@ -216,7 +216,9 @@ impl Recorder {
             if direction == 1 {
                 match id {
                     143 => self.compression = true,
-                    3 => {
+                    // Over NetherNet the handshake is exchanged and nothing is
+                    // encrypted: DTLS is.
+                    3 if framing == Framing::RakNet => {
                         if let (_, McpePacketData::ServerToClientHandshakePacket(handshake)) =
                             McpePacketData::decode_inner_bytes(&mut packet.clone(), McpePacketArgs)?
                         {
@@ -535,9 +537,19 @@ mod tests {
         let batch = [&[0xfe, 1][..], &packet].concat();
         let expected = vec![hex::encode(&packet)];
         assert_eq!(received::<false>(batch.clone(), false).unwrap(), expected);
-        assert_eq!(received::<false>(encrypt(&batch), true).unwrap(), expected);
         // PlayStatus: five bytes, no marker before the length.
         let status = vec![5, 2, 0, 0, 0, 0];
         assert_eq!(received::<false>(status, false).unwrap(), ["0200000000"]);
+    }
+
+    #[test]
+    fn a_nethernet_session_stays_plain_after_the_handshake() {
+        // ServerToClientHandshake (its token is not even read) and, in the
+        // same batch, PlayStatus.
+        let batch = vec![2, 3, 0, 5, 2, 0, 0, 0, 0];
+        let expected = ["0300", "0200000000"];
+        assert_eq!(received::<false>(batch.clone(), false).unwrap(), expected);
+        let raknet = [&[0xfe][..], &batch].concat();
+        assert!(received::<true>(raknet, false).is_err());
     }
 }
