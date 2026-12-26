@@ -45,6 +45,7 @@ fn a_client_travels_and_joins_again_where_it_left() {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let players = directory.path().join("players");
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.max_chunk_radius = 2;
@@ -177,7 +178,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
     say(
         client,
         PlayerActionPacket {
-            action: EnumsPlayerActionType::Changedimensionack,
+            action: EnumsPlayerActionType::ChangeDimensionAck,
             ..Default::default()
         },
     )
@@ -189,7 +190,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
     until(client, |packet| {
         match packet {
             McpePacketData::PlayerActionPacket(action) => {
-                done |= action.action == EnumsPlayerActionType::Changedimensionack;
+                done |= action.action == EnumsPlayerActionType::ChangeDimensionAck;
             }
             McpePacketData::LevelChunkPacket(chunk) => {
                 assert_eq!(chunk.dimension_id.value, dimension);

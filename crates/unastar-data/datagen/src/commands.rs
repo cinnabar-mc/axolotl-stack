@@ -16,7 +16,7 @@ use unastar_data::commands::{
     CommandsArtifact, EnumConstraint, ParamKind, SYMBOL_CHAINED, SYMBOL_ENUM, SYMBOL_POSTFIX,
     SYMBOL_SOFT_ENUM, SYMBOL_VALID,
 };
-use valentine::bedrock::version::v1_26_51::{
+use valentine::bedrock::version::v1_26_70::{
     AvailableCommandsPacket, McpePacketArgs, McpePacketData,
 };
 
@@ -293,7 +293,7 @@ const GAME_RULES_FIXTURE: &str = "member/join/00037-GameRulesChangedPacket.bin";
 /// `output/game_rules.json` from the committed join `GameRulesChanged` fixture.
 pub fn write_game_rules(output_dir: &Path) -> miette::Result<()> {
     use unastar_data::game_rules::{GameRuleDefault, GameRuleValue, GameRulesArtifact};
-    use valentine::bedrock::version::v1_26_51::GameRuleRuleValue;
+    use valentine::bedrock::version::v1_26_70::GameRuleRuleValue;
 
     let root =
         PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../bds-extractor/captures/1.26.51");

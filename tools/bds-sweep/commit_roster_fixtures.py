@@ -19,8 +19,10 @@ import shutil
 import sys
 from pathlib import Path
 
+import bds_runtime
+
 REPO = Path(__file__).resolve().parents[2]
-DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / '1.26.51' / 'roster'
+DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION / 'roster'
 # What a roster change sends: player list, sleeping-player counts, adventure
 # settings, plus the join's spawn/health/weather packets.
 PACKETS = {

@@ -270,18 +270,18 @@ impl GridCraftError {
     fn status(self) -> Status {
         match self {
             Self::Validation(ValidationError::UnknownRecipe(_)) => {
-                Status::Failedtofindrecipebynetid
+                Status::FailedToFindRecipeByNetId
             }
             Self::Validation(ValidationError::UnsupportedRecipe(_)) => {
-                Status::Invalidrequestcraftactiontype
+                Status::InvalidRequestCraftActionType
             }
-            Self::Validation(ValidationError::ZeroCrafts) => Status::Invalidnumcrafts,
+            Self::Validation(ValidationError::ZeroCrafts) => Status::InvalidNumCrafts,
             Self::Validation(ValidationError::RequiresThreeByThree) => {
-                Status::Mismatchedcraftingsize
+                Status::MismatchedCraftingSize
             }
             Self::Validation(
                 ValidationError::GridMismatch | ValidationError::InsufficientInput { .. },
-            ) => Status::Mismatchedrecipeforinputgriditems,
+            ) => Status::MismatchedRecipeForInputGridItems,
             // Native statuses for a station recipe of several results and
             // for totals above u8 have not been measured. Fail the whole
             // request, never truncate.
@@ -459,9 +459,9 @@ impl Request<'_, '_> {
     }
 
     fn source(&mut self, info: &ItemStackRequestCerealSlotInfoData) -> Result<Slot, Status> {
-        let slot = self.resolve(info).ok_or(Status::Failedtovalidatesrcslot)?;
+        let slot = self.resolve(info).ok_or(Status::FailedToValidateSrcSlot)?;
         if self.stack(&slot).is_empty() || !self.net_id_matches(info.net_id_variant, &slot) {
-            return Err(Status::Failedtovalidatesrcslot);
+            return Err(Status::FailedToValidateSrcSlot);
         }
         self.settle(&slot)?;
         self.touch(info, slot.key);
@@ -469,9 +469,9 @@ impl Request<'_, '_> {
     }
 
     fn destination(&mut self, info: &ItemStackRequestCerealSlotInfoData) -> Result<Slot, Status> {
-        let slot = self.resolve(info).ok_or(Status::Failedtovalidatedstslot)?;
+        let slot = self.resolve(info).ok_or(Status::FailedToValidateDstSlot)?;
         if !self.net_id_matches(info.net_id_variant, &slot) {
-            return Err(Status::Failedtovalidatedstslot);
+            return Err(Status::FailedToValidateDstSlot);
         }
         self.settle(&slot)?;
         self.touch(info, slot.key);
@@ -485,22 +485,22 @@ impl Request<'_, '_> {
         source: &ItemStackRequestCerealSlotInfoData,
         destination: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
-        if destination.fullcontainername.container_name == Name::Createdoutputcontainer {
-            return Err(Status::Dstcontainerequaltocreatedoutputcontainer);
+        if destination.fullcontainername.container_name == Name::CreatedOutputContainer {
+            return Err(Status::DstContainerEqualToCreatedOutputContainer);
         }
         if let (Some(a), Some(b)) = (self.resolve(source), self.resolve(destination))
             && a.key.is_some()
             && a.key == b.key
         {
-            return Err(Status::Dstcontainerandslotequaltosrccontainerandslot);
+            return Err(Status::DstContainerAndSlotEqualToSrcContainerAndSlot);
         }
         let src = self.source(source)?;
         if self.bound(&src) {
-            return Err(Status::Cannotremoveitem);
+            return Err(Status::CannotRemoveItem);
         }
         let from = self.stack(&src).clone();
         if amount == 0 || (self.crafted && amount > from.count) {
-            return Err(Status::Invalidadjustedamount);
+            return Err(Status::InvalidAdjustedAmount);
         }
         // Items picked up meanwhile may have left less room than the client saw. What
         // it asked for and did not get of a craft is no waste it chose: refused, and
@@ -514,22 +514,22 @@ impl Request<'_, '_> {
 
         let (moved, placed) = if !to.is_empty() {
             if !to.comparable(&from) {
-                return Err(Status::Cannotplaceitem);
+                return Err(Status::CannotPlaceItem);
             }
             let room = self.set_count(&dst, &from).saturating_sub(to.count);
             let moved = amount.min(room);
             if moved == 0 || whole.is_some_and(|whole| moved < whole) {
-                return Err(Status::Cannotplaceitem);
+                return Err(Status::CannotPlaceItem);
             }
             let count = to.count + moved;
             (moved, to.with_count(count))
         } else {
             if dst.key.is_none() || !self.accepts(&dst, &from) {
-                return Err(Status::Cannotplaceitem);
+                return Err(Status::CannotPlaceItem);
             }
             let moved = amount.min(self.set_count(&dst, &from));
             if moved == 0 || whole.is_some_and(|whole| moved < whole) {
-                return Err(Status::Cannotplaceitem);
+                return Err(Status::CannotPlaceItem);
             }
             if moved == from.count {
                 self.put(src.key.expect("source has storage"), ItemStack::empty());
@@ -558,25 +558,25 @@ impl Request<'_, '_> {
         let src = self.source(source)?;
         let dst = self.destination(destination)?;
         let (Some(src_key), Some(dst_key)) = (src.key, dst.key) else {
-            return Err(Status::Cannotswapitem);
+            return Err(Status::CannotSwapItem);
         };
         if src_key == dst_key {
-            return Err(Status::Dstcontainerandslotequaltosrccontainerandslot);
+            return Err(Status::DstContainerAndSlotEqualToSrcContainerAndSlot);
         }
         if self.bound(&src) || self.bound(&dst) {
-            return Err(Status::Cannotswapitem);
+            return Err(Status::CannotSwapItem);
         }
         let a = self.stack(&src).clone();
         let b = self.stack(&dst).clone();
         // BDS 1.26.51 swaps two stacks, never a stack and nothing.
         if b.is_empty() {
-            return Err(Status::Failedtovalidatedstslot);
+            return Err(Status::FailedToValidateDstSlot);
         }
         let fits = |stack: &ItemStack, slot: &Slot| {
             self.accepts(slot, stack) && stack.count <= self.set_count(slot, stack)
         };
         if !fits(&a, &dst) || !fits(&b, &src) || !self.bundles_take_swap(&src, &dst) {
-            return Err(Status::Cannotswapitem);
+            return Err(Status::CannotSwapItem);
         }
         self.put(src_key, b);
         self.put(dst_key, a);
@@ -589,15 +589,15 @@ impl Request<'_, '_> {
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
         if !self.ctx.can_drop {
-            return Err(Status::Cannotdropitem);
+            return Err(Status::CannotDropItem);
         }
-        let src = self.source(source).map_err(|_| Status::Cannotdropitem)?;
+        let src = self.source(source).map_err(|_| Status::CannotDropItem)?;
         if self.bound(&src) {
-            return Err(Status::Cannotdropitem);
+            return Err(Status::CannotDropItem);
         }
         let from = self.stack(&src).clone();
         if amount == 0 {
-            return Err(Status::Invalidadjustedamount);
+            return Err(Status::InvalidAdjustedAmount);
         }
         let amount = amount.min(from.count);
         let remaining = from.count - amount;
@@ -620,12 +620,12 @@ impl Request<'_, '_> {
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
         if !self.ctx.creative || !self.ctx.screen.allows_destroy() {
-            return Err(Status::Cannotdestroyitem);
+            return Err(Status::CannotDestroyItem);
         }
         let src = self.source(source)?;
         let from = self.stack(&src).clone();
         if amount == 0 {
-            return Err(Status::Invalidadjustedamount);
+            return Err(Status::InvalidAdjustedAmount);
         }
         let remaining = from.count - amount.min(from.count);
         self.put(
@@ -640,7 +640,7 @@ impl Request<'_, '_> {
             return Err(Status::Error);
         }
         let stack =
-            (self.ctx.creative_item)(creative_net_id).ok_or(Status::Failedtocraftcreative)?;
+            (self.ctx.creative_item)(creative_net_id).ok_or(Status::FailedToCraftCreative)?;
         let count = stack.max_stack_size();
         self.staging.set(
             (Store::Ui, CREATED_OUTPUT_SLOT),
@@ -669,7 +669,7 @@ impl Request<'_, '_> {
         executor.check_crafting_table(net_id).map_err(refused)?;
         let large = executor.requires_3x3(net_id).map_err(refused)?;
         if large && self.ctx.screen != ScreenKind::Workbench {
-            return Err(Status::Mismatchedcraftingsize);
+            return Err(Status::MismatchedCraftingSize);
         }
         let grid = if self.ctx.screen == ScreenKind::Workbench {
             CraftingGrid::Workbench(std::array::from_fn(|index| {
@@ -721,9 +721,9 @@ impl Request<'_, '_> {
         }
         let slot = self
             .resolve(source)
-            .ok_or(Status::Consumeditemoutofallowedslotrange)?;
+            .ok_or(Status::ConsumedItemOutOfAllowedSlotRange)?;
         let Some((Store::Ui, index)) = slot.key else {
-            return Err(Status::Consumeditemoutofallowedslotrange);
+            return Err(Status::ConsumedItemOutOfAllowedSlotRange);
         };
         let expected_index = self
             .consumption
@@ -735,26 +735,26 @@ impl Request<'_, '_> {
             })
             .ok_or(match self.station_use {
                 // BDS 1.26.51 to a creative player who names lapis.
-                Some(StationUse::Enchant { .. }) => Status::Failedtomatchexpectedslotconsumeditem,
-                _ => Status::Consumeditemnotallowed,
+                Some(StationUse::Enchant { .. }) => Status::FailedToMatchExpectedSlotConsumedItem,
+                _ => Status::ConsumedItemNotAllowed,
             })?;
         let expected = self.consumption[expected_index]
             .as_ref()
             .expect("matched expected input");
         if expected.remaining == 0 {
-            return Err(Status::Itemalreadyconsumedfromslot);
+            return Err(Status::ItemAlreadyConsumedFromSlot);
         }
         if amount == 0 || amount > expected.remaining {
-            return Err(Status::Consumedtoomuchfromslot);
+            return Err(Status::ConsumedTooMuchFromSlot);
         }
         let from = self.stack(&slot);
         if !from.same_kind(&expected.stack) || from.count < amount {
-            return Err(Status::Mismatchslotexpectedconsumeditem);
+            return Err(Status::MismatchSlotExpectedConsumedItem);
         }
         if from.net_id != expected.stack.net_id
             || !self.net_id_matches(source.net_id_variant, &slot)
         {
-            return Err(Status::Mismatchslotexpectedconsumeditemnetidvariant);
+            return Err(Status::MismatchSlotExpectedConsumedItemNetIdVariant);
         }
         let remaining = from.count - amount;
         let from = from.clone().with_count(remaining);
@@ -776,10 +776,10 @@ impl Request<'_, '_> {
             .any(|expected| expected.remaining != 0)
             || self.owes()
         {
-            return Err(Status::Expecteditemslotnotfullyconsumed);
+            return Err(Status::ExpectedItemSlotNotFullyConsumed);
         }
         if !self.book_is_paid() {
-            return Err(Status::Expectedanywhereitemnotfullyconsumed);
+            return Err(Status::ExpectedAnywhereItemNotFullyConsumed);
         }
         if self.crafted && !self.from_creative && !self.may_waste() && self.results_left() {
             return Err(Status::Error);
@@ -810,7 +810,7 @@ impl Request<'_, '_> {
             Action::SwapActionData(swap) if !self.crafted => {
                 self.swap(&swap.source, &swap.destination)
             }
-            Action::SwapActionData(_) => Err(Status::Actionrequestnotallowed),
+            Action::SwapActionData(_) => Err(Status::ActionRequestNotAllowed),
             Action::DropActionData(drop) => self.drop_item(drop.amount, &drop.source),
             // A beacon's payment is destroyed, not consumed.
             Action::DestroyActionData(destroy)
@@ -829,7 +829,7 @@ impl Request<'_, '_> {
             | Action::CraftNonImplementedActionData(_)
                 if self.crafted =>
             {
-                Err(Status::Actionrequestnotallowed)
+                Err(Status::ActionRequestNotAllowed)
             }
             Action::CraftCreativeActionData(craft) => {
                 self.crafted = true;
@@ -848,7 +848,7 @@ impl Request<'_, '_> {
                 let times = u32::from(craft.numberofrequestedcrafts);
                 if times > 1 {
                     // BDS 1.26.51 sells several at once from the slots only.
-                    Err(Status::Consumedtoomuchfromslot)
+                    Err(Status::ConsumedTooMuchFromSlot)
                 } else {
                     self.craft_trade(craft.recipe_net_id.raw_id, times)
                 }
@@ -862,7 +862,7 @@ impl Request<'_, '_> {
             | Action::CraftResultsActionData(_)
                 if !self.crafted =>
             {
-                Err(Status::Actionrequestnotallowed)
+                Err(Status::ActionRequestNotAllowed)
             }
             Action::ConsumeActionData(consume) => self.consume(consume.amount, &consume.source),
             Action::CreateActionData(create) => self.create(create.results_index),
@@ -906,7 +906,7 @@ impl Request<'_, '_> {
             | Action::CraftLoomActionData(_)
             | Action::BeaconPaymentActionData(_)
             | Action::CraftNonImplementedActionData(_) => {
-                Err(Status::Invalidrequestcraftactiontype)
+                Err(Status::InvalidRequestCraftActionType)
             }
             _ => Err(Status::Error),
         }
@@ -985,7 +985,7 @@ pub fn process(
     let containers: Vec<ItemStackResponseContainerInfo> = req
         .touched
         .iter()
-        .filter(|t| t.name.container_name != Name::Createdoutputcontainer)
+        .filter(|t| t.name.container_name != Name::CreatedOutputContainer)
         .map(|t| ItemStackResponseContainerInfo {
             full_container_name: t.name.clone(),
             slots: t

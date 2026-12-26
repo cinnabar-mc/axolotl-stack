@@ -109,8 +109,8 @@ pub fn field_violation(packet: &BorrowedMcpePacket) -> Option<PacketViolationWar
     }?;
     let id = packet.data.packet_id();
     Some(super::violation::packet_violation(
-        EnumsPacketViolationType::Packetmalformed,
-        EnumsPacketViolationSeverity::Terminatingconnection,
+        EnumsPacketViolationType::PacketMalformed,
+        EnumsPacketViolationSeverity::TerminatingConnection,
         id as i32,
         Some(&message),
     ))

@@ -12,27 +12,42 @@
 #   If a player has never joined before (or has no UUID), it falls back.
 
 [server]
-# What players connect over (BDS `transport`): "raknet" (UDP at the addresses below) or
-# "nethernet" (WebRTC: HTTP at the TCP port of `bind_address`, then UDP at a port of its
-# own for each player). docs/guides/server-properties.md says what differs.
-transport = "raknet"
+# What players connect over: "nethernet" (HTTP at the TCP port of `bind_address`, then
+# WebRTC at the UDP ports below) or "raknet" (UDP at the addresses below), which Minecraft
+# no longer speaks since 1.26.70 and tools of ours still do.
+transport = "nethernet"
 
-# Address to bind the Bedrock listener to.
-# Loopback by default so local runs never open a public port (and never trigger a
-# firewall prompt). Use "0.0.0.0:19132" to accept players from other machines.
+# Where the server listens (BDS `server-ip` and `server-port`).
+# Only this machine by default. Use "0.0.0.0:19132" to accept players from other machines,
+# and let them through your router at this port, both TCP and UDP.
+# With "nethernet" a local server opens its players' UDP port on this machine's own network
+# addresses even so, because Minecraft never uses 127.0.0.1 there. It takes nothing from
+# other machines, but a firewall may ask about it the first time. Joining from this machine
+# works whatever you answer; say no if nobody else is to play.
 bind_address = "127.0.0.1:19132"
 
-# Where IPv6 players are taken as well (BDS `server-portv6`). Use "[::]:19133" for
-# players from other machines, "" for none. When it cannot be opened (no IPv6 on this
-# machine, or the port is taken) the log says so and the server goes on without it.
+# Where IPv6 players are taken as well. Use "[::]:19133" for players from other machines,
+# "" for none. When it cannot be opened (no IPv6 on this machine, or the port is taken) the
+# log says so and the server goes on without it.
 # With "nethernet" its port is not used: "0.0.0.0" above then takes IPv6 players too,
 # unless this is "".
 bind_address_v6 = "[::1]:19133"
 
-# Let clients on the local network find the server (BDS `enable-lan-visibility`): they
-# ask at the default ports 19132 and 19133, so it listens there too when its own are
-# others. Nothing is opened for an address only this machine reaches, as the two above.
-# With "nethernet" they ask at UDP port 7551 instead.
+# The UDP ports the players share with "nethernet" (BDS `server-udp-ports`): "19140", or a
+# range they are spread over, "19400-19500". Behind a router that shows other ports, those
+# come first: "29140:19140". "" is the port of `bind_address`.
+udp_ports = ""
+
+# The address players from outside reach this machine at, if a router or a cloud provider
+# passes them on (BDS `server-public-ip`). "" for the machine's own addresses.
+public_address = ""
+
+# Let clients on the local network find the server (BDS `enable-lan-visibility`): with
+# "nethernet" they ask at UDP port 7551. While `online_mode` is on they find it there, but
+# have to add it by its address to join, and are told so: only then do they prove who they
+# are. With "raknet" they ask at the default ports 19132 and 19133, so it listens there too
+# when its own are others. Nothing is opened for an address only this machine reaches.
+# Off, the server list shows no name and no player count either.
 lan_visibility = true
 
 # Shown in the server list (RakNet pong and LAN discovery).

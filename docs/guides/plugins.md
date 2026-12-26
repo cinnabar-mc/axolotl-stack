@@ -3,7 +3,7 @@
 > The plugin host **contract** (what the host guarantees) is [openspec/specs/plugin-host/spec.md](../../openspec/specs/plugin-host/spec.md). This guide is the how-to: building, installing and verifying a plugin.
 
 Unastar loads WebAssembly components with Wasmtime. Plugins implement the
-[`unastar:plugin@0.3.0` WIT world](../../crates/unastar-api/wit/world.wit); Rust compiler
+[`unastar:plugin@0.4.0` WIT world](../../crates/unastar-api/wit/world.wit); Rust compiler
 layout and native dynamic-library ABIs do not cross the host boundary.
 
 ## API and Registration
@@ -48,10 +48,12 @@ Install each plugin in its own directory beneath the server working directory's
 `crates/example-plugin/plugin.toml` and
 `target/wasm32-wasip2/debug/example_plugin.wasm`. Its manifest subscriptions select
 which exported callbacks receive server events. The current WIT package version
-is `0.3.0`. The manifest's `api_version` is checked at load with Cargo's caret
+is `0.4.0`. The manifest's `api_version` is checked at load with Cargo's caret
 rule: while the major version is 0 the minor must match, and a plugin needing a
 newer patch than the server provides is rejected. An incompatible or malformed
-`api_version` skips that plugin with an error.
+`api_version` skips that plugin with an error that names both versions. `0.4.0`
+took `add-volume` and `remove-volume` away and made the data of screens named
+variables, as Bedrock 1.26.70 did: a plugin for `0.3` has to be built again.
 `plugin.toml` and its `[limits]` table reject unknown keys, so a misspelt key
 fails that plugin's load instead of being silently ignored.
 
@@ -87,7 +89,7 @@ the chat still open, so show it again on `busy`, as the example plugin's `!warp`
 
 These calls change what one client shows and nothing in the world. Each goes out when the callback returns, in the order asked, and is forgotten when
 the player leaves. A wrong value (a number that is not finite, a text too long, an id the server never gave) returns an error and sends nothing.
-So does what is too much: a plugin shows a player 128 things in a tick, forms among them, and a player has 64 data stores and 256 volumes.
+So does what is too much: a plugin shows a player 128 things in a tick, forms among them, and a player has 1024 variables of screen data.
 
 A player has two places. `get-feet` is where it stands, `get-eyes` where it looks from, 1.62 above; `get-position`, `teleport`, `get-spawn` and
 `on-player-move` mean the eyes. An actor of `get-near-actors` has its feet.
@@ -97,7 +99,6 @@ A player has two places. `get-feet` is where it stands, `get-eyes` where it look
 | `send-toast` | A title and a line at the top of the screen |
 | `update-data`, `show-screen`, `close-screen`, `reload-screens` | Data-driven screens of a resource pack. Send the data first; the host counts the changes |
 | `draw-shape`, `change-shape`, `remove-shapes` | Lines, boxes, texts and other shapes in the dimension the player is in, also attached to an actor |
-| `add-volume`, `remove-volume` | A box with a fog of its own |
 | `play-sound`, `change-sound` | A sound that can be faded, paused, sought or stopped by its id |
 | `shift-texture`, `override-graphics` | Texture shifts and Vibrant Visuals settings |
 | `get-near-actors`, `override-property`, `clear-property-overrides` | Another value of an actor's synced property, for this player |

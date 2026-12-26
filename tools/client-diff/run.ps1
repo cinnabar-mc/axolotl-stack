@@ -125,7 +125,9 @@ function Invoke-Capture([string]$Backend, [string]$Client, [string]$Scenario) {
             # Isolated cwd keeps generated world/player data away from the repo.
             $cwd = Join-Path $captureDir 'unastar'
             New-Item -ItemType Directory $cwd | Out-Null
-            Copy-Item (Join-Path $Repo 'unastar.toml') (Join-Path $cwd 'unastar.toml')
+            # The client here speaks RakNet.
+            (Get-Content -Raw (Join-Path $Repo 'unastar.toml')).Replace('transport = "nethernet"', 'transport = "raknet"') |
+                Set-Content -NoNewline (Join-Path $cwd 'unastar.toml')
             if (!$env:VCPKG_ROOT -and (Test-Path 'C:/Users/jvigu/vcpkg')) { $env:VCPKG_ROOT = 'C:/Users/jvigu/vcpkg' }
             if ($UnastarCommand) {
                 $job = Start-Managed 'pwsh' @('-NoProfile', '-Command', $UnastarCommand) $cwd (Join-Path $Output $name)

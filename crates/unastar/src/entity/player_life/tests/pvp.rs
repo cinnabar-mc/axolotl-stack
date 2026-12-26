@@ -603,7 +603,7 @@ pub(super) fn input(
             y: -0.0784,
             z: 0.0,
         },
-        input_data: [EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision]
+        input_data: [EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision]
             .into_iter()
             .chain(flags.iter().copied())
             .collect(),

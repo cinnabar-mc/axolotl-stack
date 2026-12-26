@@ -196,8 +196,8 @@ impl UnlockIndex {
     fn add(&mut self, recipe: &Unlockable, items: &ItemRegistry) -> Result<(), CompileError> {
         let number = self.numbers[recipe.name];
         match recipe.requirement.unlocking_context {
-            UnlockContext::Playerhasmanyitems => self.many_items.push(number),
-            UnlockContext::Playerinwater => self.in_water.push(number),
+            UnlockContext::PlayerHasManyItems => self.many_items.push(number),
+            UnlockContext::PlayerInWater => self.in_water.push(number),
             _ => {}
         }
         for ingredient in recipe.requirement.unlocking_ingredients.iter().flatten() {
