@@ -163,6 +163,14 @@ fn count(world: &mut World, id: VillageId, now: u64) {
                 && poi::has_headroom(world, place)
         })
     });
+    let gone: Vec<IVec3> = {
+        let points = world.resource::<PointsOfInterest>();
+        let village = world.resource::<Villages>().get(id).into_iter();
+        village
+            .flat_map(|village| village.known())
+            .filter(|&place| poi::at(world, points, place) == Some(None))
+            .collect()
+    };
     let wants_golem = beds.is_some_and(|beds| wants_golem(world, id, beds, now));
     let wants_cat = beds.is_some() && wants_cat(world, id);
     let wait = if beds.is_some() {
@@ -171,6 +179,7 @@ fn count(world: &mut World, id: VillageId, now: u64) {
         COUNT_AGAIN_TICKS
     };
     if let Some(village) = world.resource_mut::<Villages>().get_mut(id) {
+        village.forget(&gone);
         village.census = Census {
             beds: beds.or(village.census.beds),
             wants_golem,

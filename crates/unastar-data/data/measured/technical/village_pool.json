@@ -1,0 +1,14 @@
+{
+ "villages": {
+  "pool, the other 20 blocks away": [{"founder": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [111, 4]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": null, "profession from tick": [0, 14]}}, {"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [147, 2]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [147, 4]}}],
+  "pool, the other 30 blocks away": [{"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [141, 2]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [141, 4]}}, {"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [177, 4]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [177, 2]}}],
+  "pool, the other 36 blocks away": [{"founder": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [111, 2]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 4], "profession from tick": [111, 3]}}, {"founder": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [147, 4]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 6], "profession from tick": [147, 2]}}],
+  "pool, the other 60 blocks away": [{"founder": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 2], "profession from tick": [171, 4]}, "other": {"beds": [1, 2], "bells": [-3, 0], "work": [-3, 4], "profession from tick": [171, 3]}}, {"founder": {"beds": [1, 2], "bells": [-3, 0], "work": null, "profession from tick": [0, 14]}, "other": {"beds": [1, 4], "bells": [-3, 0], "work": [-3, 4], "profession from tick": [117, 3]}}]
+ },
+ "known": {
+  "inside the bounds, nobody saw it": [{"members at": [[0, 1], [47, 0]], "beds: villager at, head at": [[[47, 0], [1, 2]]]}, {"members at": [[0, 0], [47, 0]], "beds: villager at, head at": [[[0, 0], [1, 2]]]}],
+  "inside, one that saw it was killed": [{"members at": [[0, 0], [47, 0]], "beds: villager at, head at": [[[0, 0], [27, 0]], [[47, 0], [1, 2]]]}, {"members at": [[0, 0], [47, 0]], "beds: villager at, head at": [[[0, 0], [27, 3]], [[47, 0], [1, 2]]]}],
+  "inside, one that saw it went away": [{"members at": [[0, 0], [0, -4], [47, 0]], "beds: villager at, head at": [[[0, -4], [27, 0]], [[0, 0], [27, 3]], [[47, 0], [1, 2]]]}, {"members at": [[0, 0], [0, -4], [47, 0]], "beds: villager at, head at": [[[0, -4], [27, 3]], [[0, 0], [27, 0]], [[47, 0], [1, 2]]]}],
+  "outside the bounds, nobody saw it": [{"members at": [[65, 0], [0, 0]], "beds: villager at, head at": [[[65, 0], [1, 2]]]}, {"members at": [[65, 0], [0, 0]], "beds: villager at, head at": [[[65, 0], [1, 2]]]}]
+ }
+}

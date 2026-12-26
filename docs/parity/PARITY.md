@@ -760,6 +760,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - nothing makes it jump: it flies without gravity: `minecraft:vex/jump.static`
 - nothing pulls it down while it is ridden so: `minecraft:nautilus/free_camera_controlled`, `minecraft:zombie_nautilus/free_camera_controlled`
 - of several note blocks it keeps to the first it hears until 30 seconds pass without a note (Minecraft Wiki): `minecraft:allay/behavior.stay_near_noteblock`
+- of the free places it may have the nearest is taken, whether or not there is a way to it; BDS deals out those its village knows in no order we can see: `minecraft:villager_v2/dweller`
 - of two or more players near it only the nearest is tested: a closer one looking away keeps a farther one's stare from provoking it (the sweeps had one client): `minecraft:enderman/looked_at`
 - of two or more players near it only the nearest one is looked for, as the published find_players_only says: a closer one looking away lets it move: `minecraft:creaking/looked_at`
 - on ice above one block an input BDS now and then goes 0.06 to 0.09 less far, which no rule explains: ours goes the whole way: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
@@ -788,6 +789,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - one that sits in a boat or minecart brings them at the feet of the vehicle (question D24): `minecraft:wandering_trader/spawn_entity`
 - one that was grown dies as the four recorded ones, which were killed right after they were summoned: 198 ticks, its two looks in turn, a last burst of power 7; its killer is told at the start, a sculk catalyst takes its experience at the end, and one that is saved dying goes on with Dead and DeathTime, as BDS's dragon: `minecraft:wither`
 - one with a harness, and one that came of a dried ghast, never despawns: `minecraft:happy_ghast/despawn`
+- one without a bed belongs to a village at most 64 blocks outside whose bounds it stands, as far as a bed joins (32 was seen): `minecraft:villager_v2/dweller`
 - only a Java-style Overworld has strongholds to point to; elsewhere it rises over its thrower: `minecraft:eye_of_ender_signal`
 - only a player sets it off: a mob rider stays on: `minecraft:donkey/behavior.run_around_like_crazy`, `minecraft:horse/behavior.run_around_like_crazy`, `minecraft:mule/behavior.run_around_like_crazy`, `minecraft:zombie_horse/behavior.run_around_like_crazy`
 - only a player's own break counts; whether BDS counts explosions, pistons and commands is not measured: `minecraft:piglin/block_sensor`, `minecraft:bee/block_sensor`
@@ -956,7 +958,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the name of its ambient sound is looked at every 80 ticks of its life, so a baby's comes 4 s after its birth, as measured on the drowned under water: `minecraft:cat/ambient_sound_interval`, `minecraft:wolf/ambient_sound_interval`
 - the native spawn check of its class is taken to be the animals' (a grass block or raw brightness 12): `minecraft:armadillo/spawn_rules`
 - the native spawn check of the parrot is taken to be the animals': `minecraft:parrot/spawn_rules`
-- the nearest free place is taken, whether or not there is a way to it: `minecraft:villager_v2/dweller`
 - the offers are drawn when somebody first asks for them; until then it counts as one that has goods: `minecraft:wandering_trader/economy_trade_table`
 - the old name minecraft:pig_zombie stands for minecraft:zombie_pigman: `minecraft:pig/transformation`
 - the pack names sand beside water, but frog spawn does not stay on sand (the measured soils), so sand is passed over; whether BDS lays there is not measured: `minecraft:frog/behavior.lay_egg`
@@ -2633,7 +2634,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a save hold that keeps 4096 chunks waiting to be written ends by itself, and is warned about every 5 minutes: both ours: `world.persistence`
 - a spawnRadius over 16 counts as 16 (a safety limit of ours): `world.game_rules`
 - a tick of a save encodes at most 256 actors, and the age of items and orbs on the ground is saved by every tenth save, at an unload and at a stop: ours: `world.persistence`
-- a village is at most 257 blocks wide and remembers 32 players: limits of ours: `mobs.villages`
+- a village is at most 257 blocks wide, remembers 32 players and knows 512 places: limits of ours: `mobs.villages`
 - after a crash what is built and who is there decides which of record and chunks is right: ours; decision 0132 lists the windows that stay: `mobs.end_fight`
 - an entity 32 blocks wide and high, its largest scale counted; 16 blocks for behavior.avoid_block: `platform.addons`
 - at most 128 fires tick in one server tick (our safety limit): `world.fire`

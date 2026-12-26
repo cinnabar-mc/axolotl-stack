@@ -19,6 +19,7 @@ use super::pets::{decode, encode, flag, wait};
 use super::raiders::{GROUND, data, hit, target, tough_player};
 use super::villager::{
     UNSKILLED, VILLAGER, WORK, claims, family, fire, look, put, put_bed, village, villager,
+    wide_village,
 };
 use crate::dimension::Dimension;
 use crate::ecs::resources::TickCounter;
@@ -865,6 +866,126 @@ fn a_working_village_makes_one_golem() {
     let member = a.world().get::<Member>(golem).unwrap();
     assert_eq!(member.role, Role::Defender);
     assert_eq!(count_of(&mut a, GOLEM), 1);
+}
+
+/// A village deals out the places its villagers ever had in reach, as BDS 1.26.51's: a bed,
+/// work and the bell to one that stands up to 60 blocks away, a bed whose finder died or
+/// went off too, but none that nobody saw, inside its bounds or not. One without a bed
+/// belongs to the village all the same.
+#[test]
+fn a_village_deals_out_the_places_it_knows_as_on_bds() {
+    #[derive(serde::Deserialize)]
+    struct Recording {
+        villages: std::collections::BTreeMap<String, Vec<std::collections::BTreeMap<String, One>>>,
+        known: std::collections::BTreeMap<String, Vec<Known>>,
+    }
+    #[derive(serde::Deserialize)]
+    struct One {
+        beds: Option<[i32; 2]>,
+        bells: Option<[i32; 2]>,
+        work: Option<[i32; 2]>,
+        #[serde(rename = "profession from tick")]
+        profession: [i64; 2],
+    }
+    #[derive(serde::Deserialize)]
+    struct Known {
+        #[serde(rename = "members at")]
+        members: Vec<[i32; 2]>,
+        #[serde(rename = "beds: villager at, head at")]
+        beds: Vec<[[i32; 2]; 2]>,
+    }
+    const NITWIT: i64 = 14;
+    let recording: Recording = serde_json::from_str(include_str!(
+        "../../../../../unastar-data/data/measured/technical/village_pool.json"
+    ))
+    .unwrap();
+    assert_eq!((recording.villages.len(), recording.known.len()), (4, 4));
+    // The founder, so far west that everybody has ground to stand on.
+    let base = IVec3::new(-30, 64, 0);
+    let at = |x: i32, z: i32| (base + IVec3::new(x, 0, z)).as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+
+    for (scene, sessions) in recording.villages {
+        let away = scene
+            .split(' ')
+            .find_map(|word| word.parse::<i32>().ok())
+            .unwrap();
+        let mut a = wide_village(48, WORK, 3);
+        for z in [2, 4, 6] {
+            put_bed(&mut a, base + IVec3::new(1, 0, z));
+            let table = base + IVec3::new(-3, 0, z);
+            put(&mut a, table, "minecraft:fletching_table");
+        }
+        put(&mut a, base - IVec3::X * 3, "minecraft:bell");
+        let other = villager(&mut a, UNSKILLED, at(away, 0));
+        look(&mut a, other);
+        assert_eq!(claims(&mut a, other), Claims::default(), "{scene}: alone");
+        let founder = villager(&mut a, UNSKILLED, at(0, 0));
+        look(&mut a, founder);
+        look(&mut a, other);
+        let id = village_of(&mut a, founder);
+        assert!(id.is_some() && village_of(&mut a, other) == id, "{scene}");
+        let [own, far] = [founder, other].map(|mob| claims(&mut a, mob));
+        assert!(own.bed != far.bed && own.job != far.job, "{scene}");
+        for ours in [own, far] {
+            assert!(
+                ours.bed.is_some() && ours.job.is_some(),
+                "{scene}: {ours:?}"
+            );
+            assert_eq!(ours.bell, Some(base - IVec3::X * 3), "{scene}");
+        }
+        for theirs in sessions.iter().flat_map(|session| session.values()) {
+            assert!(theirs.beds.is_some() && theirs.bells.is_some(), "{scene}");
+            assert_eq!(theirs.work.is_none(), theirs.profession[1] == NITWIT);
+        }
+    }
+
+    for (scene, sessions) in recording.known {
+        let seen = scene.contains("one that saw it");
+        let far = if scene.starts_with("outside") { 45 } else { 27 };
+        let mut a = wide_village(49, WORK, 3);
+        put_bed(&mut a, base + IVec3::new(1, 0, 2));
+        let mut hidden = vec![base + IVec3::X * far];
+        if seen {
+            hidden.push(base + IVec3::new(far, 0, 3));
+        }
+        for bed in &hidden {
+            put_bed(&mut a, *bed);
+        }
+        let founder = villager(&mut a, UNSKILLED, at(0, 0));
+        look(&mut a, founder);
+        let mut people = vec![founder];
+        if seen {
+            let finder = villager(&mut a, UNSKILLED, at(far + 1, 1));
+            look(&mut a, finder);
+            assert!(claims(&mut a, finder).bed.is_some(), "{scene}");
+            if scene.ends_with("killed") {
+                a.world().despawn(finder);
+                a.ticks(1);
+            } else {
+                a.world().get_mut::<Position>(finder).unwrap().0 = at(0, -4);
+                people.push(finder);
+            }
+        }
+        let other = villager(&mut a, UNSKILLED, at(far + 20, 0));
+        people.push(other);
+        for &mob in &people {
+            look(&mut a, mob);
+        }
+        let id = village_of(&mut a, founder);
+        let members = people.iter().filter(|&&mob| village_of(&mut a, mob) == id);
+        let members = members.count();
+        let beds: Vec<IVec3> = people
+            .iter()
+            .filter_map(|&mob| claims(&mut a, mob).bed)
+            .collect();
+        for theirs in &sessions {
+            assert_eq!(members, theirs.members.len(), "{scene}");
+            assert_eq!(beds.len(), theirs.beds.len(), "{scene}: {beds:?}");
+            let taken = theirs.beds.iter().filter(|[_, head]| head[0] == far);
+            let ours = beds.iter().filter(|bed| hidden.contains(bed)).count();
+            assert_eq!(ours, taken.count(), "{scene}");
+        }
+    }
 }
 
 /// Golems and cats come to the villages they come to on BDS 1.26.51, each taken away at

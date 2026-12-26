@@ -10,7 +10,7 @@ use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use zuri_nbt::{NBTTag, tag};
 
-use super::facets::{Arena, SURFACE, arena, block, floor};
+use super::facets::{Arena, SURFACE, arena, arena_of, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{decode, encode, flag, wait};
 use super::raiders::{GROUND, data, health, hit, still, tough_player, without};
@@ -72,6 +72,12 @@ pub(super) fn quiet(mut a: Arena, time: i64) -> Arena {
 pub(super) fn village(seed: u64, time: i64) -> Arena {
     let a = floor(seed, Difficulty::Normal, GameMode::Creative);
     quiet(a, time)
+}
+
+/// [`village`] over chunks `-chunks..=chunks` on x and z.
+pub(super) fn wide_village(seed: u64, time: i64, chunks: i32) -> Arena {
+    let (difficulty, mode) = (Difficulty::Normal, GameMode::Creative);
+    quiet(arena_of(seed, difficulty, mode, chunks, |_| None), time)
 }
 
 pub(super) fn fire(a: &mut Arena, mob: Entity, event: &str) {

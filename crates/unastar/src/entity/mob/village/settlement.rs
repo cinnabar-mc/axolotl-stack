@@ -31,7 +31,7 @@
 //! [`MAX_SPAN`] and [`MAX_AWAY`] are ours: they bound what one census reads
 //! and what is remembered, whatever players build.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_ecs::lifecycle::HookContext;
@@ -57,6 +57,8 @@ const TOO_CLOSE: IVec3 = IVec3::new(33, 52, 33);
 const MAX_SPAN: i32 = 256;
 /// No block lies farther out.
 const FARTHEST: i32 = 40_000_000;
+/// The most places a village knows. Its villagers still find those in their own reach.
+const MOST_SEEN: usize = 512;
 /// The most unloaded golems and cats remembered.
 const MAX_AWAY: usize = 1024;
 
@@ -264,6 +266,8 @@ pub struct Village {
     /// How many of them are beds.
     beds: usize,
     bounds: Bounds,
+    /// The beds, job sites and bells its villagers ever looked at, claimed or not.
+    seen: HashSet<IVec3>,
     villagers: Vec<Entity>,
     defenders: Vec<Entity>,
     cats: Vec<Entity>,
@@ -292,6 +296,30 @@ impl Village {
     /// The beds, job sites and bells its villagers claim.
     pub fn places(&self) -> &[IVec3] {
         &self.places
+    }
+
+    /// The beds, job sites and bells its villagers know of; some may be gone.
+    pub(super) fn known(&self) -> impl Iterator<Item = IVec3> {
+        self.seen.iter().copied()
+    }
+
+    /// One of its villagers saw `places`.
+    pub(super) fn learn(&mut self, places: impl IntoIterator<Item = IVec3>) {
+        for place in places {
+            if self.seen.len() >= MOST_SEEN {
+                return;
+            }
+            if self.bounds.gap(place).cmple(JOIN).all() {
+                self.seen.insert(place);
+            }
+        }
+    }
+
+    /// There is nothing at `places` any more.
+    pub(super) fn forget(&mut self, places: &[IVec3]) {
+        for place in places {
+            self.seen.remove(place);
+        }
     }
 
     pub fn defenders(&self) -> &[Entity] {
@@ -383,6 +411,18 @@ impl Villages {
     /// overlap.
     pub fn at(&self, block: IVec3) -> Option<VillageId> {
         nearest(self.bounds(), block)
+    }
+
+    /// The village a villager without a bed that stands at `block` belongs to: the one it
+    /// is in, else of those at most as far off as a bed may be to join the one with the
+    /// nearest middle.
+    pub(super) fn around(&self, block: IVec3) -> Option<VillageId> {
+        self.at(block).or_else(|| {
+            self.bounds()
+                .filter(|(_, bounds)| bounds.gap(block).cmple(JOIN).all())
+                .min_by_key(|(id, bounds)| (bounds.centre().distance_squared(block), *id))
+                .map(|(id, _)| id)
+        })
     }
 
     /// Whether `block` is in a village or at most `margin` blocks outside one.
@@ -478,6 +518,7 @@ impl Villages {
             places: Vec::new(),
             beds: 0,
             bounds,
+            seen: HashSet::new(),
             villagers: Vec::new(),
             defenders: Vec::new(),
             cats: Vec::new(),

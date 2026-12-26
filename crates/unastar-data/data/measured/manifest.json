@@ -9343,6 +9343,37 @@
     }
    ]
   },
+  "technical_village_pool": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_pool.json",
+     "rows": 4,
+     "sha256": "d5362f424b2c7e13f4029be39a13c5b9ccb4f975048167c0a7c3da84ff3737e4"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 652cf075609fd137855bc6ca80c94d20546486a1",
+   "method": "a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). `known` (`village_known.js`): a founder at 0, 0 beside a bed (head at 1, 2), a free bed at 45 or 27 and another villager held 20 blocks further east, out of its own reach of that bed; where one saw it, it stood at 24 beside two free beds (27, 0 and 27, 3), was killed or moved to the founder at tick 400, and the far one came at 600; members and beds by the record after 1,800 ticks. One entry a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "villages_pool0-20261226T002656Z",
+     "items": 4
+    },
+    {
+     "dir": "villages_pool0-20261226T002807Z",
+     "items": 4
+    },
+    {
+     "dir": "village_known-20261226T003515Z",
+     "items": 4
+    },
+    {
+     "dir": "village_known-20261226T003657Z",
+     "items": 4
+    }
+   ]
+  },
   "technical_village_reach": {
    "bds_version": "1.26.51",
    "files": [
