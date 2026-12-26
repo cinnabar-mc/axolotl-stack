@@ -176,7 +176,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 - `minecraft:creaking`: it does not crumble when it is stuck in a player
 - `minecraft:elder_guardian`: monuments generate without their elders: structures place no mobs here
-- `minecraft:shulker`: its box stays one block while its shell is open; none is placed in end cities yet; a piston that pushes it up into a block puts it into that block on BDS, here it stays
+- `minecraft:shulker`: its box stays one block while its shell is open; none is placed in end cities yet
 
 **object**
 
@@ -570,7 +570,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it hears 16 blocks from the middle of its box (Minecraft Wiki): `minecraft:allay/vibration_listener`
 - it hears 16 blocks from the middle of its box, everything but wing beats, sensors and shriekers included (Java Edition): `minecraft:warden/vibration_listener`
 - it hears note blocks only (Minecraft Wiki): `minecraft:allay/vibration_listener`
-- it hits its own shooter once it has left it: `minecraft:shulker_bullet/projectile`
 - it hits its target alone: `minecraft:husk/behavior.use_kinetic_weapon`, `minecraft:piglin/behavior.use_kinetic_weapon`, `minecraft:zombie/behavior.use_kinetic_weapon`, `minecraft:zombie_pigman/behavior.use_kinetic_weapon`, `minecraft:zombie_villager_v2/behavior.use_kinetic_weapon`
 - it hits only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:bogged/behavior.melee_box_attack`, `minecraft:cave_spider/behavior.melee_box_attack`, `minecraft:creaking/behavior.melee_box_attack`, `minecraft:drowned/behavior.melee_box_attack`, `minecraft:endermite/behavior.melee_box_attack`, `minecraft:husk/behavior.melee_box_attack`, `minecraft:parched/behavior.melee_box_attack`, `minecraft:piglin/behavior.melee_box_attack`, `minecraft:piglin_brute/behavior.melee_box_attack`, `minecraft:pillager/behavior.melee_box_attack`, `minecraft:skeleton/behavior.melee_box_attack`, `minecraft:stray/behavior.melee_box_attack` and 8 more
 - it holds back hunting hoglins and spreading anger, not attacking players: `minecraft:piglin/attack_cooldown`
@@ -816,7 +815,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - scale_with_damage: times the root of the damage: `minecraft:player/apply_knockback_rules`
 - search_area is half the box: `minecraft:copper_golem/behavior.take_flower`
 - search_range_xz is the width of the volume, half on each side; search_range_y counts up and down: `minecraft:sniffer/behavior.random_search_and_dig`
-- shulkers more than 6 and up to 8 blocks over and under it count for the chance of a copy: `minecraft:shulker`
+- shulkers up to 8 blocks under it count for the chance of a copy, as those over it: `minecraft:shulker`
 - sideways keys count half, the backward key a quarter, and in the air a tenth of the speed counts (Java Edition): `minecraft:donkey/behavior.player_ride_tamed`, `minecraft:horse/behavior.player_ride_tamed`, `minecraft:mule/behavior.player_ride_tamed`, `minecraft:skeleton_horse/behavior.player_ride_tamed`, `minecraft:zombie_horse/behavior.player_ride_tamed`
 - sight stops at the first block of a wall, not at the 1.5 of its collision box, as measured on a fence: `minecraft:zombie/behavior.melee_box_attack`
 - sitting cats breed only where they sit, once their boxes are within 0.4 blocks: `minecraft:cat/breedable`
