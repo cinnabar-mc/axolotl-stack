@@ -482,10 +482,20 @@ def village_pool() -> None:
                     jobs = [[tick, value] for tick, what, value in scene['rows'] if what == f'profession {index}' and value]
                     row[who]['profession from tick'] = jobs[0] if jobs else None
                 table.setdefault(name, []).append(row)
-    text = '{\n' + lines('villages', table) + '\n}\n'
+    known: dict[str, list] = {}
+    for path in sorted(folder.glob('village_known-2*Z.json'))[-2:]:
+        sources.append(path)
+        run = json.loads(path.read_text(encoding='utf-8'))
+        world = {name.split(' taken')[0]: value for _, name, value in run['world']['rows']}
+        for name, (x, z) in zip([one for one in run if one != 'world'], [(48, 68), (-102, 68), (48, -52), (-102, -52)]):
+            here = lambda place: place != 'gone' and -20 < place[0] - x < 75 and abs(place[2] - z) < 30  # noqa: E731, B023
+            rel = lambda place: [int(place[0] - x // 1), int(place[2] - z // 1)]  # noqa: E731, B023
+            known.setdefault(name, []).append({'members at': [rel(place) for place in world['members at'] if here(place)], 'beds: villager at, head at': [[rel(who), rel(bed)] for who, bed in world['beds'] if here(bed)]})
+    text = '{\n' + lines('villages', table) + ',\n' + lines('known', known) + '\n}\n'
     commit('technical_village_pool', 'technical/village_pool.json', text, len(table), sources,
            'a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, '
-           'as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). One entry a session')
+           'as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). `known` (`village_known.js`): a founder at 0, 0 beside a bed (head at 1, 2), a free bed at 45 or 27 and another villager held 20 blocks further east, out of its own reach of that bed; '
+           'where one saw it, it stood at 24 beside two free beds (27, 0 and 27, 3), was killed or moved to the founder at tick 400, and the far one came at 600; members and beds by the record after 1,800 ticks. One entry a session')
     print(text)
 
 

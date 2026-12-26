@@ -385,6 +385,10 @@ founder's side in every case (8 of 8 a bed and the bell, 7 of 8 work; the eighth
 - **Both got their work in the same tick**, in all six cells where both can work, 111 to 177 ticks after they came.
 - Not the nearest place: the founder had the table furthest from it three times while the nearest was free or went to the other. Of the three beds the two that were set first were taken every time, now this way round, now that.
 
+- **Known is what a villager once stood near** (within the reach above), not what lies inside the bounds: a free bed 27 blocks from the founder, inside the bounds, and one 45 blocks away, both out of everybody's reach, were taken by nobody, although one of the two villagers had no bed (two sessions each).
+- **It stays known** when the villager that saw it is killed or moved away. A new one came 200 ticks later; in the end the founder had one of the two beds 27 blocks from it, which only the other had seen, and the new one the bed beside the founder (4 of 4).
+- **A villager belongs to a village without having a bed**: where the village knew one bed for two, both were in its record. The far one had the only bed in three of four, the founder that stands beside it none.
+
 **A villager has all its offers as soon as it has its work**, those of every tier, 7 to 10 of them, and before anybody clicks at it (read from the saved records of a village BDS made, `village_world.py native`: 6 of 6 with work that nobody had clicked).
 
 **One evening, night and morning** [`night`, a villager with 14 of 20 health and a bed 6 blocks away, the clock from 11600 on]:
