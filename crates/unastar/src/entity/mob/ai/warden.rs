@@ -48,7 +48,7 @@ use crate::entity::mob::state::Dead;
 
 /// Ticks from a new target to the first boom, and from a blow to the next.
 const FIRST_BOOM_TICKS: u64 = 200;
-const MELEE_PAUSE_TICKS: u64 = 40;
+const MELEE_PAUSE_TICKS: u64 = 100;
 /// Degrees it turns its head a tick.
 const HEAD_TURN: f32 = 30.0;
 /// The boom shows at every block of its way and at this many beyond, each a
@@ -82,11 +82,10 @@ pub struct WardenState {
 pub enum WardenWork {
     /// It roars at somebody, which makes it angrier.
     Roared(Entity),
-    /// It smelled somebody, `near` or not, and was not disturbed (`whole`).
+    /// It smelled somebody, `near` or not.
     Smelled {
         actor: Entity,
         near: bool,
-        whole: bool,
     },
     /// It looked where the noise was.
     Looked,
@@ -437,7 +436,6 @@ impl GoalContext<'_> {
             self.effects.warden.push(WardenWork::Smelled {
                 actor: smelled.entity,
                 near: goal.is_near(self.body.feet, smelled.pos),
-                whole: self.warden_clock() > goal.ticks,
             });
         }
     }
@@ -457,11 +455,11 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: WardenWork) {
                 suspicion::provoke(world, mob, enemy, boost, false);
             }
         }
-        WardenWork::Smelled { actor, near, whole } => {
+        WardenWork::Smelled { actor, near } => {
             if let Some((annoyingness, _)) = amounts.filter(|_| near) {
                 suspicion::provoke(world, mob, actor, annoyingness, true);
             }
-            if whole && let Some(smelled) = Candidate::of(world, actor) {
+            if let Some(smelled) = Candidate::of(world, actor) {
                 suspicion::disturb(world, mob, smelled.feet());
             }
         }

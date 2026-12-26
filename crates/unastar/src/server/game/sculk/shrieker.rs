@@ -44,7 +44,7 @@ const SHRIEK_EVENT: i32 = 2035;
 
 /// The warning at which the warden comes.
 const WARDEN_COMES: u8 = 4;
-/// Players this near share a warning.
+/// Players less than this far from the block's corner share a warning.
 const WARNED_RANGE: f64 = 16.0;
 /// Ticks after a warning in which nobody is warned again, and after which a
 /// point of it is forgotten.
@@ -147,7 +147,8 @@ pub(super) fn call(world: &mut World, pos: IVec3, block: &Block, player: Entity)
 }
 
 /// The living players within `range` blocks of `at`, spectators aside.
-fn players_near(world: &mut World, at: DVec3, range: f64) -> Vec<Entity> {
+fn players_near(world: &mut World, pos: IVec3, range: f64) -> Vec<Entity> {
+    let at = pos.as_dvec3();
     let mut players = world.query_filtered::<(Entity, &Position, Option<&GameMode>), (
         With<Player>,
         Without<player_life::Dead>,
@@ -173,7 +174,7 @@ fn warn(world: &mut World, pos: IVec3, player: Entity) -> Option<u8> {
     if warden {
         return None;
     }
-    let mut warned = players_near(world, at, WARNED_RANGE);
+    let mut warned = players_near(world, pos, WARNED_RANGE);
     if !warned.contains(&player) {
         warned.push(player);
     }
@@ -242,7 +243,7 @@ fn answer(world: &mut World, pos: IVec3, warning: u8) {
     let Some(darkness) = EffectType::from_name("darkness") else {
         return;
     };
-    for player in players_near(world, vibration::centre(pos), DARK_RANGE) {
+    for player in players_near(world, pos, DARK_RANGE) {
         let dark = world
             .get::<Effects>(player)
             .and_then(|effects| effects.get(darkness))

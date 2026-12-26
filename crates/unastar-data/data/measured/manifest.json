@@ -7794,11 +7794,11 @@
    "files": [
     {
      "path": "mobs/shrieker.json",
-     "rows": 30,
-     "sha256": "d529a37474ef6f76b95f07b9f6985fe7fbc55ddf4094cf90a39870afd5673e06"
+     "rows": 72,
+     "sha256": "b813964e0b718ac9e632b29798a64ff421ff001590ccf51e251c62cdaaeec0ea"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, warden_probe.py) at c04034d37720030380449570a5ac13c20b720fcf",
+   "harness": "tools/bds-sweep (technical.py, warden_probe.py) at 0da73c16eab52902ac79abd8dd9f065c6a553724",
    "method": "a sculk shrieker a survival player steps on (technical/scenarios/shrieker.py): each set by round, once for every time it was played; ticks count from the first of the actor. Sets named `anger` had a warden whose heart tells its anger, `quiet` one that neither strolls nor sniffs. `anger`: [tick, level] whenever it rose; `boom`: the places of event 2039; places count from the middle of the actor's first block; `hurts` are told a tick late.",
    "source": "bds_sweep",
    "sweeps": [
@@ -7807,8 +7807,24 @@
      "items": 8
     },
     {
+     "dir": "shrieker-fade-20261226T214240Z",
+     "items": 8
+    },
+    {
      "dir": "shrieker-near-20261226T213152Z",
      "items": 22
+    },
+    {
+     "dir": "shrieker-places-20261226T215452Z",
+     "items": 18
+    },
+    {
+     "dir": "shrieker-share-20261226T215626Z",
+     "items": 8
+    },
+    {
+     "dir": "shrieker-share-20261226T215806Z",
+     "items": 8
     }
    ]
   },
@@ -7939,11 +7955,11 @@
    "files": [
     {
      "path": "mobs/warden.json",
-     "rows": 158,
-     "sha256": "2d8e9d709a97b1d39402959965a53b98fb6743f282a2ee7aab54da90d28db476"
+     "rows": 166,
+     "sha256": "ceb815da20341ac6def2236e870629232284f670b55342593580bd36f4e31955"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, warden_probe.py) at c04034d37720030380449570a5ac13c20b720fcf",
+   "harness": "tools/bds-sweep (technical.py, warden_probe.py) at 0da73c16eab52902ac79abd8dd9f065c6a553724",
    "method": "a warden in front of a survival player on a flat floor, a round a scene (technical/scenarios/warden.py names them): each set by round, once for every time it was played; ticks count from the first of the actor. Sets named `anger` had a warden whose heart tells its anger, `quiet` one that neither strolls nor sniffs. `anger`: [tick, level] whenever it rose; `boom`: the places of event 2039; places count from the middle of the actor's first block; `hurts` are told a tick late.",
    "source": "bds_sweep",
    "sweeps": [
@@ -7966,6 +7982,10 @@
     {
      "dir": "warden-life-anger-20261226T214056Z",
      "items": 7
+    },
+    {
+     "dir": "warden-more-anger-20261226T215405Z",
+     "items": 8
     },
     {
      "dir": "warden-noise-anger-quiet-20261226T212144Z",

@@ -33,7 +33,7 @@ def extras() -> dict:
                for name, more in (('a floor 6 up', {'shelf': 6}), ('a floor 7 up', {'shelf': 7}), ('a floor 5 down', {'high': 5}), ('a floor 6 down', {'high': 6}),
                                   ('a floor 7 down', {'high': 7}), ('a floor 8 down', {'high': 8}))]
     elif kind == 'share':
-        own = [rows for visit in (10, 15.8, 16.2, 24) for rows in ([one(f'calls, another {visit} off', 700, [[10, 14]])], [one(f'was {visit} off', 700, [[300, 304]], visit=visit)])]
+        own = [rows for visit in (12, 14, 15, 15.4) for rows in ([one(f'calls, another {visit} off', 700, [[10, 14]])], [one(f'was {visit} off', 700, [[300, 304]], visit=visit)])]
     else:
         raise SystemExit(f'no set {kind}')
     players = [name for name, rows in zip(PLAYERS, own) if rows]

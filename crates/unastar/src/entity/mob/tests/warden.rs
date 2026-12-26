@@ -982,3 +982,145 @@ fn a_shrieker_goes_on_calling_wardens() {
     assert_near("the first", found[0], 690, 5);
     assert_near("the next", found[1] - found[0], 200, 5);
 }
+
+/// `suspect_tracking`: held fast, a warden still goes to the noise when it is
+/// let go, half a minute later as on BDS, and right up to it.
+#[test]
+fn it_remembers_a_place_until_it_has_been_there() {
+    let rounds = measured("warden", "edges-anger");
+    let name = "place at 20, free 600, balls [[20, 7, 0, 'nobody']]";
+    let last = rows(&rounds[name][0], "path").iter();
+    let farthest = last.map(|row| num(&row[1])).fold(0.0, f64::max);
+    assert!(farthest > 6.0, "BDS went there: {farthest}");
+    let mut a = deep_dark(777, GameMode::Creative, 20.0);
+    let warden = a.adult(WARDEN, GROUND);
+    a.world().entity_mut(warden).remove::<RandomStrollGoal>();
+    hold_still(&mut a, warden);
+    a.ticks(20);
+    at_block(
+        a.world(),
+        IVec3::new(7, 64, 0),
+        GameEvent::BlockChange,
+        None,
+    );
+    a.ticks(580);
+    assert!(a.feet(warden).distance(GROUND) < 0.1, "it cannot walk");
+    let slowness = EffectType::from_name("slowness").unwrap();
+    crate::entity::effects::take(a.world(), warden, slowness);
+    wait(&mut a, 120, "it gets there", |a| {
+        a.feet(warden).x > 0.5 + 6.3
+    });
+}
+
+/// A boom waits for a while after a blow: in a pen with the player it only
+/// strikes; the player out of reach, the charge starts as long after the last
+/// blow as on BDS.
+#[test]
+fn a_boom_waits_after_a_blow_as_long_as_on_bds() {
+    let rounds = measured("warden", "more-anger");
+    for name in ["torn at 2", "tornlater at 2"] {
+        let bds = &rounds[name][0];
+        let charge = flagged(bds, "SONIC_BOOM", true)[0];
+        let blow = rows(bds, "sounds")
+            .iter()
+            .filter(|row| row[1] == "attack" && tick_of(row) < charge)
+            .map(tick_of)
+            .next_back()
+            .expect("a blow");
+        let mut a = deep_dark(778, GameMode::Survival, 1.3);
+        let player = a.player;
+        let warden = a.adult(WARDEN, GROUND);
+        let told = follow(&mut a, warden, 330, |a, tick| {
+            if tick == 10 {
+                combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
+            } else if tick == 225 {
+                hold_still(a, warden);
+                a.move_player(GROUND + DVec3::X * 10.0);
+            }
+        });
+        let ours = told.flagged(actor_flags::SONIC_BOOM, true)[0];
+        let last = told.hits.iter().map(|hit| hit.0).filter(|hit| *hit < ours);
+        let last = last.max().expect("a blow");
+        assert_eq!(ours - last, charge - blow, "{name}");
+    }
+}
+
+/// How near a player is to the warden fades by one in ten minutes, and players
+/// about share it: the growl of the next call tells.
+#[test]
+fn warnings_fade_and_are_shared_as_on_bds() {
+    let growl = |round: &Value| {
+        let sounds = rows(round, "sounds").iter();
+        let growls = sounds.filter(|row| row[1].as_str().unwrap().starts_with("nearby_"));
+        growls.last().expect("a growl")[1]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    };
+    let call = |a: &mut Arena| {
+        assert!(step_on_it(a, 4), "it shrieks");
+        a.move_player(GROUND + DVec3::X * 3.0);
+        let mut last = None;
+        for _ in 0..100 {
+            a.ticks(1);
+            for packet in a.packets() {
+                if let McpePacketData::LevelSoundEventPacket(sound) = packet {
+                    let name = sound.sound_event.to_string();
+                    last = Some(name)
+                        .filter(|name| name.starts_with("nearby_"))
+                        .or(last);
+                }
+            }
+        }
+        last.expect("a growl")
+    };
+    for (name, runs) in measured("shrieker", "fade") {
+        let warnings = named(&name, "").unwrap() as u32;
+        let wait = named(&name, "again ").unwrap() as u64;
+        let mut a = grown_shrieker(785);
+        for warning in 1..=warnings {
+            call(&mut a);
+            if warning < warnings {
+                a.ticks(150);
+            }
+        }
+        // Nothing happens meanwhile: the clock goes on.
+        a.world().resource_mut::<crate::ecs::TickCounter>().current += wait - 104;
+        assert_eq!(call(&mut a), growl(&runs[0]), "{name}");
+    }
+    for (name, runs) in measured("shrieker", "share") {
+        let Some(away) = name.strip_prefix("was ").and_then(|name| named(name, "")) else {
+            continue;
+        };
+        for bds in runs.as_array().unwrap() {
+            let mut a = grown_shrieker(786);
+            // Another player calls while ours stands there.
+            let above = DVec3::Y * (0.5 + crate::entity::PLAYER_EYE_HEIGHT);
+            let input = PlayerInput {
+                on_ground: true,
+                ..PlayerInput::default()
+            };
+            let other = a
+                .world()
+                .spawn((
+                    Player,
+                    Position(GROUND + above),
+                    GameMode::Survival,
+                    Health::default(),
+                    input,
+                    PlayerState::default(),
+                ))
+                .id();
+            a.move_player(GROUND + DVec3::Z * away);
+            for tick in 0..4 {
+                let side = DVec3::X * if tick % 2 == 0 { -0.2 } else { 0.2 };
+                a.world().get_mut::<Position>(other).unwrap().0 = GROUND + side + above;
+                a.ticks(1);
+            }
+            a.world().despawn(other);
+            a.move_player(GROUND + DVec3::X * 3.0);
+            a.ticks(290);
+            assert_eq!(call(&mut a), growl(bds), "{name}");
+        }
+    }
+}
