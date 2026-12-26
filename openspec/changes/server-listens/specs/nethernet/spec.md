@@ -127,16 +127,3 @@ When the signaling knows the address an offer came from (`Signaling::offer_sourc
 - **THEN** it still connects, because its own checks show where it is
 
 Evidence: crates/tokio-nethernet/src/listener.rs (`is_of_source`, `MAX_SOURCE_CANDIDATES`, tests `only_candidates_at_the_source_are_checked`, `a_known_peer_has_few_candidates`, `an_offer_sends_nothing_to_others`, `a_peer_at_other_addresses_still_connects`)
-
-### Requirement: Learned addresses are few and checked briefly
-A session SHALL learn at most 4 addresses of its peer beside those it was described with, and only from checks with the session's password; datagrams from further ones MUST be dropped. The listening side MUST send at most 61 checks of its own accord to an address from each local one, and otherwise only answer checks that come from there.
-
-#### Scenario: Many addresses
-- **WHEN** checks with the session's password come from 40 addresses, after 100 with a wrong one from others
-- **THEN** only the first 4 of the 40 are sent anything, at most 63 datagrams each within 16 s
-
-#### Scenario: A dialer that starts late
-- **WHEN** the dialer's first check comes 8 s after the listener began, when the listener's own are used up
-- **THEN** both still choose a pair
-
-Evidence: crates/tokio-nethernet/src/transport/ice.rs (`MAX_LEARNED`, `LISTENER_CHECKS`, tests `a_session_sends_to_few_learned_addresses_and_not_for_long`, `a_dialer_that_starts_late_still_connects`)
