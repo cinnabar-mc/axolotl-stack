@@ -404,4 +404,5 @@ pub(crate) fn check_due(world: &mut World, pos: IVec3, entry: &BlockEntry, state
         || trial_spawner::check(world, pos, entry, state)
         || super::redstone::check_due(world, pos, entry, state)
         || super::nature::check(world, pos, entry, state)
+        || super::bubbles::check(world, pos, entry)
 }

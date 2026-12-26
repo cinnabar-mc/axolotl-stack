@@ -29,11 +29,14 @@
 //! read that state; block updates write only what [`connected_state`]
 //! returns, so the stored halves stay as BDS stores them.
 
+use std::sync::LazyLock;
+
 use glam::{DVec3, IVec3};
 use unastar_data::shapes::{self, ShapeBox, ShapeRef};
+use unastar_rules::movement::{BlockKind, head_boxes};
 
 use super::BlockRegistry;
-use super::block::{BlockEntry, StateValue};
+use super::block::{BlockEntry, BlockId, StateValue};
 
 /// Axis-aligned bounding box in world (or block-local) coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -186,6 +189,36 @@ fn collision_shape(runtime_id: u32) -> &'static [ShapeBox] {
         }
         None => panic!("block state {runtime_id} is outside the vanilla shape table"),
     }
+}
+
+/// The plate and the rod of a piston's head that is out, if `state` is one. The table has
+/// no box for it, but what BDS 1.26.51 lifts stands on it until it goes back
+/// (`data/measured/pistons/pistons_riding.json`, `up_head`), as a player does. Only what
+/// moves meets it here: what a head is to a block that is placed or held, or to a mob that
+/// looks for its way, was not measured.
+pub(crate) fn piston_head(state: u32) -> Option<&'static [Aabb; 2]> {
+    /// The states of a head: a block's id is that of its first one.
+    const STATES: u32 = 6;
+    static HEADS: LazyLock<[[Aabb; 2]; STATES as usize]> = LazyLock::new(|| {
+        std::array::from_fn(|facing| {
+            let state = BlockId::PISTON_ARM_COLLISION.0 + facing as u32;
+            let BlockKind::PistonHead { towards } = unastar_data::motion::block(state).kind else {
+                unreachable!("{state} is the head of a piston");
+            };
+            let [plate, rod] = head_boxes([0; 3], towards);
+            [plate, rod].map(|part| {
+                let corner = |at: [f32; 3]| DVec3::from_array(at.map(f64::from));
+                Aabb::new(corner(part.min), corner(part.max))
+            })
+        })
+    });
+    let heads = [
+        BlockId::PISTON_ARM_COLLISION,
+        BlockId::STICKY_PISTON_ARM_COLLISION,
+    ];
+    let mut facings = heads.iter().map(|head| state.wrapping_sub(head.0));
+    let facing = facings.find(|facing| *facing < STATES)?;
+    Some(&HEADS[facing as usize])
 }
 
 /// Append the block-local collision boxes of state `runtime_id`.
@@ -891,6 +924,45 @@ mod tests {
     /// A table value: `f32` data widened to `f64`.
     fn f(v: f32) -> f64 {
         f64::from(v)
+    }
+
+    /// Its front face is where a push ends, whichever way it looks. The block's own shape
+    /// stays empty.
+    #[test]
+    fn a_piston_head_is_a_plate_and_a_rod() {
+        for name in ["piston_arm_collision", "sticky_piston_arm_collision"] {
+            let name = format!("minecraft:{name}");
+            let entry = BlockRegistry::vanilla().get_by_name(&name).unwrap();
+            for (facing, way) in [
+                (0, DVec3::NEG_Y),
+                (1, DVec3::Y),
+                (2, DVec3::Z),
+                (3, DVec3::NEG_Z),
+                (4, DVec3::X),
+                (5, DVec3::NEG_X),
+            ] {
+                let first = entry.default_state_id;
+                let state = entry
+                    .with_state_value(first, "facing_direction", StateValue::Int(facing))
+                    .unwrap();
+                let [plate, rod] = piston_head(state).unwrap();
+                let middle = |part: &Aabb| (part.min + part.max) / 2.0;
+                let ahead = DVec3::splat(0.5) + way * 0.375;
+                assert_eq!(middle(plate), ahead, "{name} {facing}");
+                assert_eq!(plate.max - plate.min, DVec3::ONE - way.abs() * 0.75);
+                let behind = DVec3::splat(0.5) - way * 0.125;
+                assert_eq!(middle(rod), behind, "{name} {facing}");
+                assert_eq!(block_collision_aabbs(state).count(), 0);
+            }
+        }
+        for name in [
+            "minecraft:piston",
+            "minecraft:sticky_piston",
+            "minecraft:stone",
+        ] {
+            let entry = BlockRegistry::vanilla().get_by_name(name).unwrap();
+            assert!(piston_head(entry.default_state_id).is_none(), "{name}");
+        }
     }
 
     #[test]

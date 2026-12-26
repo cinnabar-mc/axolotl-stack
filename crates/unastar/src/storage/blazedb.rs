@@ -21,8 +21,10 @@ use tracing::{debug, error, info, warn};
 use super::cache::ShardedCache;
 use super::morton;
 use super::provider::{ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider};
+use crate::item::nbt::without_storage_keys;
 use crate::world::block_entity::BlockEntity;
-use crate::world::{Chunk, ChunkPos, known_structures};
+use crate::world::chunk::pending_ticks::{self, PendingTicks};
+use crate::world::{Chunk, ChunkPos, WorldBounds, known_structures};
 
 /// Magic bytes at start of each chunk entry.
 const MAGIC: &[u8; 4] = b"BLAZ";
@@ -39,13 +41,15 @@ const INDEX_ENTRY_LEN: usize = 20;
 /// write.
 const MAX_UNFINISHED_ENTRY: u64 = 64 << 20;
 
+/// Version 6 appends the two records of waiting ticks (`world::chunk::pending_ticks`),
+/// each behind its length, 0 when nothing waits.
 /// Version 5 appends the length and the record of the structures that reach into
 /// the chunk (`world::known_structures`), length 0 when they are not known.
 /// Version 4 appends the chunk's actors: count, then per actor its unique ID,
 /// NBT length and fixed-LE actor NBT.
 /// Version 3 appends length-prefixed concatenated fixed-LE block-entity NBT.
 /// Version 2 stores Data3D biomes; version 1's network biomes are skipped.
-const FORMAT_VERSION: u8 = 5;
+const FORMAT_VERSION: u8 = 6;
 
 /// First format version carrying block entities.
 const BLOCK_ENTITIES_VERSION: u8 = 3;
@@ -53,6 +57,8 @@ const BLOCK_ENTITIES_VERSION: u8 = 3;
 const ACTORS_VERSION: u8 = 4;
 /// First format version carrying structures.
 const STRUCTURES_VERSION: u8 = 5;
+/// First format version carrying waiting ticks.
+const PENDING_TICKS_VERSION: u8 = 6;
 
 /// First format version whose biome field is a Data3D value.
 const DATA3D_BIOMES_VERSION: u8 = 2;
@@ -650,6 +656,13 @@ impl BlazeDBProvider {
         out.extend_from_slice(&(structures.len() as u32).to_le_bytes());
         out.extend_from_slice(&structures);
 
+        let waits = col.chunk.pending_ticks();
+        for ticks in [&waits.queued, &waits.random] {
+            let record = pending_ticks::encode(ticks).unwrap_or_default();
+            out.extend_from_slice(&(record.len() as u32).to_le_bytes());
+            out.extend_from_slice(&record);
+        }
+
         Ok(out)
     }
 
@@ -737,7 +750,8 @@ impl BlazeDBProvider {
                     "Invalid block-entity length".into(),
                 ));
             }
-            let mut input = &data[cursor..cursor + len];
+            let entities = without_storage_keys(&data[cursor..cursor + len]);
+            let mut input = &entities[..];
             while !input.is_empty() {
                 let entity = BlockEntity::read_disk_nbt(&mut input)
                     .map_err(|e| StorageError::Deserialization(format!("block entity: {e}")))?;
@@ -781,6 +795,27 @@ impl BlazeDBProvider {
             if let Some(known) = known_structures::decode(ChunkPos::new(x, z), record) {
                 column.chunk.set_known_structures(known);
             }
+        }
+        if version >= PENDING_TICKS_VERSION {
+            let truncated = || StorageError::Deserialization("Truncated waiting ticks".into());
+            let mut waits = [Vec::new(), Vec::new()];
+            for waits in &mut waits {
+                let len = data.get(cursor..cursor + 4).ok_or_else(truncated)?;
+                let len = u32::from_le_bytes(len.try_into().unwrap()) as usize;
+                cursor += 4;
+                let end = cursor.checked_add(len).ok_or_else(truncated)?;
+                let record = data.get(cursor..end).ok_or_else(truncated)?;
+                cursor = end;
+                if !record.is_empty() {
+                    *waits = pending_ticks::decode(record, (x, z)).map_err(|error| {
+                        StorageError::Deserialization(format!("waiting ticks: {error}"))
+                    })?;
+                }
+            }
+            let [queued, random] = waits;
+            column
+                .chunk
+                .set_pending_ticks(PendingTicks { queued, random });
         }
         if cursor != data.len() {
             return Err(StorageError::Deserialization("Trailing chunk data".into()));
@@ -913,6 +948,22 @@ impl WorldProvider for BlazeDBProvider {
         Ok(Some(col))
     }
 
+    async fn some_columns(
+        &self,
+        dim: i32,
+        bounds: WorldBounds,
+        most: usize,
+    ) -> StorageResult<Vec<ChunkPos>> {
+        let index = self.index.read();
+        let places = index.keys().map(|&code| morton::decode(code));
+        Ok(places
+            .filter(|&(.., of)| of == dim)
+            .map(|(x, z, _)| ChunkPos::new(x, z))
+            .filter(|&pos| bounds.contains(pos))
+            .take(most)
+            .collect())
+    }
+
     async fn save_column(&self, pos: ChunkPos, dim: i32, col: &ChunkColumn) -> StorageResult<()> {
         let morton = morton::encode(pos.x, pos.z, dim);
         if let Some(state) = col.chunk.unknown_block_state() {
@@ -1002,6 +1053,8 @@ impl Drop for BlazeDBProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::chunk::pending_ticks::PendingTick;
+    use glam::IVec3;
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn temp_db_dir(test_name: &str) -> PathBuf {
@@ -1026,8 +1079,8 @@ mod tests {
     }
 
     /// Bytes after the subchunk records of an entry without block entities,
-    /// actors or structures: a length, a count and a length of zero.
-    const EMPTY_TAIL_LEN: usize = 12;
+    /// actors, structures or waits: a length, a count and three lengths of zero.
+    const EMPTY_TAIL_LEN: usize = 20;
 
     fn test_column(pos: ChunkPos) -> ChunkColumn {
         let mut chunk = Chunk::new(pos.x, pos.z);
@@ -1272,7 +1325,7 @@ mod tests {
         let mut column = test_column(pos);
         let load = |column: &ChunkColumn| {
             let data = BlazeDBProvider::serialize_chunk(column).expect("serialize");
-            BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).expect("version 5")
+            BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).expect("version 6")
         };
         assert_eq!(load(&column).chunk.known_structures(), None);
         for known in [Vec::new(), known_structures::tests::reaching(pos)] {
@@ -1280,9 +1333,32 @@ mod tests {
             assert_eq!(load(&column).chunk.known_structures(), Some(&known[..]));
         }
         let data = BlazeDBProvider::serialize_chunk(&test_column(pos)).expect("serialize");
-        let older = &data[..data.len() - 4];
+        let older = &data[..data.len() - 12];
         let loaded = BlazeDBProvider::deserialize_chunk(4, -1, ACTORS_VERSION, older).unwrap();
         assert_eq!(loaded.chunk.known_structures(), None);
+    }
+
+    /// What waits is kept; an entry of version 5 has nothing.
+    #[test]
+    fn waiting_ticks_round_trip_inside_the_chunk_entry() {
+        let mut column = test_column(ChunkPos::new(4, -1));
+        let tick = |y, ticks| PendingTick {
+            pos: IVec3::new(65, y, -3),
+            state: 42,
+            ticks,
+        };
+        let waits = PendingTicks {
+            queued: vec![tick(3, 1), tick(4, 20)],
+            random: vec![tick(5, 7)],
+        };
+        column.chunk.set_pending_ticks(waits.clone());
+        let data = BlazeDBProvider::serialize_chunk(&column).expect("serialize");
+        let loaded = BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).unwrap();
+        assert_eq!(loaded.chunk.pending_ticks(), &waits);
+        let data = BlazeDBProvider::serialize_chunk(&test_column(ChunkPos::new(4, -1))).unwrap();
+        let older = &data[..data.len() - 8];
+        let loaded = BlazeDBProvider::deserialize_chunk(4, -1, STRUCTURES_VERSION, older).unwrap();
+        assert!(loaded.chunk.pending_ticks().is_empty());
     }
 
     #[test]

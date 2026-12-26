@@ -108,7 +108,10 @@ pub use flight::tick_projectiles;
 pub(crate) use flight::{segment_entry, set_invisible as set_actor_invisible};
 #[cfg(test)]
 pub(crate) use hit::spawn_count;
-pub use launch::{LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by};
+pub use launch::{
+    LaunchError, LaunchSpec, apply_throws, heading, launch, launch_with, thrown_by,
+    thrown_by_pack_item,
+};
 pub(crate) use launch::{derive_projectile, gaussian, launch_dispensed, view_direction};
 pub use pickup::pick_up_stuck_projectiles;
 
@@ -208,6 +211,15 @@ pub struct ProjectileItem(pub crate::item::ItemStack);
 /// The data value of the potion a thrown potion carries.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProjectilePotion(pub i16);
+
+/// The most blocks per tick a projectile flies, whatever threw it, and the bound of
+/// what a definition says of its flight: a flight looks at every block of the box
+/// around its way. Vanilla's fastest starts with 4.
+pub const MAX_POWER: f64 = 32.0;
+/// The most of a definition's uncertainty, whose vanilla values end at 16.
+const MAX_UNCERTAINTY: f32 = 100.0;
+/// The furthest a projectile starts from its place, on each axis.
+const MAX_OFFSET: f64 = 16.0;
 
 /// Players that used a throwable item this tick (queued by the inventory
 /// system, thrown by [`apply_throws`]).

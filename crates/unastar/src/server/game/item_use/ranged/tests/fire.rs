@@ -134,8 +134,8 @@ fn fire_aspect_lights_blocks_but_sets_no_fire() {
     );
 }
 
-/// The highest level worn counts: level IV beside level I burns for two fifths
-/// of the time. A cow in nothing burns all of it.
+/// The levels worn add up: level IV beside level I burns for a quarter of the time
+/// (BDS 1.26.51: 40 ticks of 160). A cow in nothing burns all of it.
 #[test]
 fn fire_protection_shortens_burning() {
     let mut r = range(&[]);
@@ -150,7 +150,7 @@ fn fire_protection_shortens_burning() {
     let now = r.world().resource::<TickCounter>().current;
     ignite_player(r.world(), player, now, 200);
     let until = r.world().get::<Burning>(player).unwrap().until_tick;
-    assert_eq!(until - now, 80);
+    assert_eq!(until - now, 50);
 
     let cow = r.cow(DVec3::new(4.5, 64.0, 9.5));
     fire::ignite(r.world(), cow, 200);

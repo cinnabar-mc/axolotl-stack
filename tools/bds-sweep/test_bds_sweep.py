@@ -34,6 +34,7 @@ import knockback_fixture  # noqa: E402
 import light  # noqa: E402
 import mob_fixture  # noqa: E402
 import sleeping_fixture  # noqa: E402
+import leveldb_append  # noqa: E402
 import leveldb_read  # noqa: E402
 import native  # noqa: E402
 import pick_table  # noqa: E402
@@ -680,7 +681,7 @@ class PlayerScript(unittest.TestCase):
 
     def test_every_committed_player_script_parses(self):
         scripts = sorted((Path(player_script.__file__).parent / 'scripts').glob('packs-*.txt'))
-        self.assertEqual(len(scripts), 7)
+        self.assertGreaterEqual(len(scripts), 8)
         for script in scripts:
             text = script.read_text(encoding='utf-8')
             _, steps = player_script.parse(text)
@@ -956,6 +957,18 @@ class LevelDbLog(unittest.TestCase):
             log = Path(tmp) / '000003.log'
             log.write_bytes(batch(1, [(b'a', b'old'), (b'b', b'gone')]) + batch(3, [(b'a', b'new'), (b'b', None)]))
             self.assertEqual(leveldb_read.read_db(tmp), {b'a': b'new'})
+
+    def test_an_appended_log_is_newer_than_all_there_is(self):
+        # The check value of CRC-32C for `123456789`, masked as LevelDB stores it.
+        crc = 0xE3069283
+        self.assertEqual(leveldb_append._checksum(b'123456789'), ((crc >> 15 | crc << 17) + 0xA282EAD8) & 0xFFFFFFFF)
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / 'MANIFEST-000004').write_bytes(b'')
+            long = bytes(70_000)  # over two blocks of the log
+            leveldb_append.write(tmp, {b'a': b'old', b'b': b'gone', b'c': long})
+            added = leveldb_append.write(tmp, {b'a': b'new', b'b': None})
+            self.assertEqual(added.name, '000006.log')
+            self.assertEqual(leveldb_read.read_db(tmp), {b'a': b'new', b'c': long})
 
 
 class SubchunkRoundTrip(unittest.TestCase):

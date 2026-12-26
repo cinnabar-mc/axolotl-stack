@@ -8,7 +8,9 @@
 //! little-endian NBT with `u16` string lengths and `i32` list lengths; an
 //! empty list has element type `End` (0), as BDS writes it.
 
+use std::borrow::Cow;
 use std::io::{self, Read, Write};
+use std::ops::Range;
 
 use zuri_nbt::encoding::LittleEndian;
 use zuri_nbt::err::{NBTError, ReadError, WriteError};
@@ -73,6 +75,160 @@ impl Writer for DiskNbt {
         self.write_i16(out, len.cast_signed())?;
         out.write_all(value.as_bytes())?;
         Ok(())
+    }
+}
+
+/// The tag of a saved actor that has the eight bytes BDS stores it under
+/// (`storage::keys::actor_key`): alone in a compound, which is in [`COMPONENTS`]. They
+/// stand there as a string and are no text: the reader refuses about every second one.
+/// In the worlds of BDS 1.26.51 looked at no other string was no text.
+const STORAGE_KEY: &[u8] = b"StorageKey";
+/// The compound of a saved actor that the one of [`STORAGE_KEY`] is in, mostly alone.
+pub(crate) const COMPONENTS: &str = "internalComponents";
+/// How deep [`without_storage_keys`] follows compounds and lists.
+const DEEPEST: usize = 512;
+
+/// `data`, one or more records of the world after one another, without the storage
+/// keys of the actors in it and the compounds that have nothing else, wherever they
+/// are: actors are also kept in hives, buckets and structures. This server stores every actor under a key it works
+/// out and has no use for them. All other bytes stay as they are. Data that is no
+/// NBT comes back whole, for the reader to say what is wrong with it.
+pub(crate) fn without_storage_keys(data: &[u8]) -> Cow<'_, [u8]> {
+    let has_one = data
+        .windows(STORAGE_KEY.len())
+        .any(|bytes| bytes == STORAGE_KEY);
+    if !has_one {
+        return Cow::Borrowed(data);
+    }
+    let mut walk = Walk {
+        data,
+        at: 0,
+        cuts: Vec::new(),
+    };
+    while walk.at < data.len() {
+        if walk.root().is_none() {
+            return Cow::Borrowed(data);
+        }
+    }
+    let mut kept = Vec::with_capacity(data.len());
+    let mut from = 0;
+    for cut in walk.cuts {
+        kept.extend_from_slice(&data[from..cut.start]);
+        from = cut.end;
+    }
+    kept.extend_from_slice(&data[from..]);
+    Cow::Owned(kept)
+}
+
+/// A walk over NBT that only finds where things are. `None` where it ends early or
+/// is none.
+struct Walk<'a> {
+    data: &'a [u8],
+    at: usize,
+    /// The storage keys or what has only them, with their type and name, in order.
+    cuts: Vec<Range<usize>>,
+}
+
+impl<'a> Walk<'a> {
+    fn take(&mut self, len: usize) -> Option<&'a [u8]> {
+        let bytes = self.data.get(self.at..self.at.checked_add(len)?)?;
+        self.at += len;
+        Some(bytes)
+    }
+
+    fn string(&mut self) -> Option<&'a [u8]> {
+        let len = u16::from_le_bytes(self.take(2)?.try_into().ok()?);
+        self.take(usize::from(len))
+    }
+
+    fn length(&mut self) -> Option<usize> {
+        usize::try_from(i32::from_le_bytes(self.take(4)?.try_into().ok()?)).ok()
+    }
+
+    fn root(&mut self) -> Option<()> {
+        let kind = *self.take(1)?.first()?;
+        self.string()?;
+        self.payload(kind, 0)
+    }
+
+    fn payload(&mut self, kind: u8, depth: usize) -> Option<()> {
+        if depth > DEEPEST {
+            return None;
+        }
+        let fixed = |kind| {
+            Some(match kind {
+                1 => 1,
+                2 => 2,
+                3 | 5 => 4,
+                4 | 6 => 8,
+                _ => return None,
+            })
+        };
+        match kind {
+            1..=6 => self.take(fixed(kind)?).map(drop),
+            7 | 11 | 12 => {
+                let each = [1, 4, 8][usize::from(kind.saturating_sub(10))];
+                let len = self.length()?.checked_mul(each)?;
+                self.take(len).map(drop)
+            }
+            8 => self.string().map(drop),
+            9 => {
+                let kind = *self.take(1)?.first()?;
+                let len = self.length()?;
+                if let Some(each) = fixed(kind) {
+                    return self.take(len.checked_mul(each)?).map(drop);
+                }
+                // Each of the others takes a byte at least, so a length that lies
+                // ends with the data.
+                for _ in 0..len {
+                    self.payload(kind, depth + 1)?;
+                }
+                Some(())
+            }
+            10 => self.compound(depth).map(drop),
+            _ => None,
+        }
+    }
+
+    /// Whether the compound has a storage key and nothing else.
+    fn compound(&mut self, depth: usize) -> Option<bool> {
+        let (mut has_key, mut has_other) = (false, false);
+        loop {
+            let start = self.at;
+            let kind = *self.take(1)?.first()?;
+            if kind == 0 {
+                return Some(has_key && !has_other);
+            }
+            let name = self.string()?;
+            let found = self.cuts.len();
+            let is_key = kind == 8 && name == STORAGE_KEY;
+            let left_out = match kind {
+                8 => self.string()?.len() == 8 && is_key,
+                10 if depth < DEEPEST => self.compound(depth + 1)?,
+                _ => {
+                    self.payload(kind, depth + 1)?;
+                    false
+                }
+            };
+            if left_out {
+                self.cuts.truncate(found);
+                self.cuts.push(start..self.at);
+            }
+            has_key |= left_out && is_key;
+            has_other |= !(left_out && is_key);
+        }
+    }
+}
+
+/// The unique ID the actor record `nbt` says it is of.
+pub(crate) fn unique_id_of(nbt: &[u8]) -> Option<i64> {
+    let nbt = without_storage_keys(nbt);
+    match NBTTag::read(&mut &nbt[..], DiskNbt) {
+        Ok(NBTTag::Compound(record)) => match record.0.get("UniqueID") {
+            Some(NBTTag::Long(id)) => Some(id.0),
+            _ => None,
+        },
+        _ => None,
     }
 }
 
@@ -272,6 +428,92 @@ mod tests {
             })
             .collect();
         assert!(names.windows(2).all(|pair| pair[0] < pair[1]), "{names:?}");
+    }
+
+    /// A record as BDS writes one, of the actor with the counter `counter`, with
+    /// another actor in it as a hive has its bees.
+    fn record_of_bds(counter: u32, housed: Option<Vec<u8>>) -> Vec<u8> {
+        let mut out = vec![10, 0, 0, 10, 18, 0];
+        out.extend(COMPONENTS.as_bytes());
+        // BDS's name for it is another: it is found by what is in it.
+        out.extend([10, 4, 0]);
+        out.extend(b"Kept");
+        out.extend([8, 10, 0]);
+        out.extend(STORAGE_KEY);
+        out.extend([8, 0, 0, 0, 0, 2]);
+        out.extend(counter.to_be_bytes());
+        // The ends of the component and of what it is in.
+        out.extend([0, 0]);
+        if let Some(housed) = housed {
+            out.extend([9, 9, 0]);
+            out.extend(b"Occupants");
+            out.extend([10, 1, 0, 0, 0]);
+            // Without the type and the name of its root.
+            out.extend(&housed[3..]);
+        }
+        out.extend([4, 8, 0]);
+        out.extend(b"UniqueID");
+        out.extend((-8_589_934_592 + i64::from(counter)).to_le_bytes());
+        out.push(0);
+        out
+    }
+
+    #[test]
+    fn actors_are_read_whatever_key_bds_stored_them_under() {
+        for counter in [1, 127, 128, 200, 255, 256, 4_999, 70_000, u32::MAX] {
+            let plain = record_of_bds(counter, None);
+            let id = -8_589_934_592 + i64::from(counter);
+            assert_eq!(unique_id_of(&plain), Some(id), "{counter}");
+            let hive = record_of_bds(1, Some(plain.clone()));
+            let both = [hive.clone(), plain].concat();
+            let read = without_storage_keys(&both);
+            let mut input = &read[..];
+            for _ in 0..2 {
+                NBTTag::read(&mut input, DiskNbt).unwrap();
+            }
+            assert!(input.is_empty(), "{counter}");
+            assert_eq!(read.len(), both.len() - 3 * (3 + 4 + 13 + 10 + 1));
+        }
+        assert!(NBTTag::read(&mut &record_of_bds(128, None)[..], DiskNbt).is_err());
+    }
+
+    /// Whatever is not a storage key comes back as it was, also what is no NBT.
+    #[test]
+    fn only_storage_keys_are_left_out() {
+        let record = record_of_bds(128, None);
+        for cut in 0..record.len() {
+            let broken = &record[..cut];
+            assert_eq!(&*without_storage_keys(broken), broken, "cut at {cut}");
+        }
+        let mut other = Vec::new();
+        let name = String::from_utf8(STORAGE_KEY.to_vec()).unwrap();
+        let text = NBTTag::String(tag::String(name));
+        let long = NBTTag::String(tag::String("nine long".into()));
+        let named = compound(vec![("CustomName", text), ("StorageKey", long)]);
+        write_sorted(&mut other, &named).unwrap();
+        assert_eq!(&*without_storage_keys(&other), other);
+        // Beside something else only the key goes, and what it was in stays.
+        let key = || NBTTag::String(tag::String("8 bytes!".into()));
+        let inner = compound(vec![("StorageKey", key()), ("Other", key())]);
+        let mut both = Vec::new();
+        write_sorted(
+            &mut both,
+            &compound(vec![("Kept", NBTTag::Compound(inner))]),
+        )
+        .unwrap();
+        let mut left = Vec::new();
+        let inner = compound(vec![("Other", key())]);
+        write_sorted(
+            &mut left,
+            &compound(vec![("Kept", NBTTag::Compound(inner))]),
+        )
+        .unwrap();
+        assert_eq!(&*without_storage_keys(&both), left);
+        // Lists in lists, far deeper than any record.
+        let mut deep = vec![9, 0, 0];
+        deep.extend([9, 1, 0, 0, 0].repeat(100_000));
+        deep.extend(STORAGE_KEY);
+        assert_eq!(&*without_storage_keys(&deep), deep);
     }
 
     /// An empty list is typed `End`, as in the BDS book fixtures, and still

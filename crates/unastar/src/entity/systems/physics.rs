@@ -31,7 +31,7 @@ use crate::entity::riding::Riding;
 use crate::entity::vehicle::Vehicle;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, LiquidState};
-use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state};
+use crate::registry::collision::{Aabb, block_collision_aabbs, collision_state, piston_head};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
@@ -149,19 +149,32 @@ impl LayeredBlocks for World {
 /// Append the world-space collision boxes of every block overlapping `area`.
 /// Unloaded chunks contribute full cubes. Fences, walls, panes and bars use
 /// the connections their neighbours give them, and a door half is part of the
-/// whole door ([`crate::registry::collision::collision_state`]).
+/// whole door ([`crate::registry::collision::collision_state`]). The heads of pistons are
+/// not among them: they stop only what moves ([`collect_obstacles`]).
 pub fn collect_block_boxes(blocks: &impl BlockSource, area: Aabb, out: &mut Vec<Aabb>) {
-    any_block_box(blocks, area, |aabb| {
+    any_block_box(blocks, area, false, |aabb| {
         out.push(aabb);
         false
     });
 }
 
-/// Visit intersecting native geometry without a per-query local-box buffer.
+/// What stops a body that moves in `area`: the boxes of the blocks, and the heads of
+/// pistons that are out ([`piston_head`]). The simulation of players adds the heads itself,
+/// in the same shape (`unastar_rules::movement::beside_blocks`).
+fn collect_obstacles(blocks: &impl BlockSource, area: Aabb, out: &mut Vec<Aabb>) {
+    any_block_box(blocks, area, true, |aabb| {
+        out.push(aabb);
+        false
+    });
+}
+
+/// Visit intersecting native geometry, with `heads` also that of piston heads, without a
+/// per-query local-box buffer.
 /// Returning true from `accept` stops immediately.
 fn any_block_box(
     blocks: &impl BlockSource,
     area: Aabb,
+    heads: bool,
     mut accept: impl FnMut(Aabb) -> bool,
 ) -> bool {
     let min = area.min.floor().as_ivec3();
@@ -181,7 +194,13 @@ fn any_block_box(
                         }
                     }
                     Some(runtime_id) => {
-                        if registry.get_by_runtime_id(runtime_id).is_some() {
+                        if heads && let Some(parts) = piston_head(runtime_id) {
+                            for aabb in parts.iter().map(|part| part.offset(origin)) {
+                                if aabb.intersects(&area) && accept(aabb) {
+                                    return true;
+                                }
+                            }
+                        } else if registry.get_by_runtime_id(runtime_id).is_some() {
                             let state =
                                 collision_state(registry, pos, runtime_id, |p| blocks.block_at(p));
                             for aabb in block_collision_aabbs(state).map(|b| b.offset(origin)) {
@@ -200,7 +219,7 @@ fn any_block_box(
 
 /// Whether any block collision box intersects `area`.
 pub fn collides_with_blocks(blocks: &impl BlockSource, area: Aabb) -> bool {
-    any_block_box(blocks, area, |_| true)
+    any_block_box(blocks, area, false, |_| true)
 }
 
 /// Outcome of one collision-resolved move.
@@ -272,7 +291,7 @@ fn move_aabb_with(
     let swept = aabb
         .expand_towards(delta)
         .expand_towards(DVec3::new(0.0, step_height, 0.0));
-    collect_block_boxes(blocks, swept, &mut boxes);
+    collect_obstacles(blocks, swept, &mut boxes);
     carry(swept, &mut boxes);
 
     let (mut moved_box, mut moved) = clip_sequence(&boxes, aabb, delta);
@@ -615,6 +634,8 @@ fn apply_living_drag(
             _ => drag,
         }
     } else {
+        // More than the 1e-5 a body spawned in mid-air starts with.
+        let fell = velocity.y < -1.0e-4;
         velocity.y = match effects.levitation {
             Some(speed) => velocity.y + (speed - velocity.y) * LEVITATION_ACCELERATION,
             None if effects.slow_falling && body.gravity > 0.0 && velocity.y <= 0.0 => {
@@ -624,8 +645,9 @@ fn apply_living_drag(
         } * body.motion.through_air(body.vertical_drag);
         if let Some(flap) = body.wing_flap_drag
             && velocity.y < 0.0
+            && (fell || !flap.once_falling)
         {
-            velocity.y *= 1.0 - flap;
+            velocity.y *= 1.0 - flap.drag;
         }
         let air = body.motion.through_air(body.horizontal_drag);
         if on_ground {

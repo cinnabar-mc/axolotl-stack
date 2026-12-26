@@ -191,8 +191,8 @@ fn hold(world: &mut World, mob: Entity, holder: Entity, rules: LeashRules, needs
     ));
 }
 
-/// Take `mob` off its lead. The lead drops, unless `player` took it off in
-/// creative mode.
+/// Take `mob` off its lead. The lead drops, also when `player` took it off in
+/// creative mode (BDS 1.26.51).
 pub fn release(world: &mut World, mob: Entity, player: Option<Entity>) {
     if world.get::<Leashed>(mob).is_none() {
         return;
@@ -200,10 +200,7 @@ pub fn release(world: &mut World, mob: Entity, player: Option<Entity>) {
     world.entity_mut(mob).remove::<Leashed>();
     mark_exchanged(world, mob);
     show(world, mob, -1, false);
-    let creative =
-        player.is_some_and(|player| world.get::<GameMode>(player) == Some(&GameMode::Creative));
-    if !creative
-        && let Some(feet) = world.get::<Position>(mob).map(|position| position.0)
+    if let Some(feet) = world.get::<Position>(mob).map(|position| position.0)
         && let Some(lead) = crate::server::game::world_stack(world, LEAD, 1)
     {
         crate::entity::spawn_item_drop(world, feet + DVec3::Y * DROP_HEIGHT, lead, None);

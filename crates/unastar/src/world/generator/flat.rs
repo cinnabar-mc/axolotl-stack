@@ -3,18 +3,31 @@
 use super::pipeline::{Generator, SpawnPoint};
 use super::proto::{NativeBiome, ProtoChunk};
 use super::region::DecorationRegion;
-use crate::world::chunk::{Chunk, DEFAULT_BIOME_ID, blocks};
+use crate::world::chunk::{Chunk, DEFAULT_BIOME_ID, MIN_Y, blocks};
 use crate::world::{ChunkPos, WorldBounds};
 
-/// Classic superflat: bedrock at y=0, dirt at y=1-2, grass at y=3, plains everywhere.
-#[derive(Debug, Default, Clone, Copy)]
-pub struct FlatGenerator;
+/// The flat world of BDS 1.26.51: one layer of bedrock, two of dirt and one of
+/// grass, plains everywhere, nothing built.
+#[derive(Debug, Clone, Copy)]
+pub struct FlatGenerator {
+    /// The height of the bedrock.
+    bottom: i32,
+}
 
 impl FlatGenerator {
+    /// How many blocks its layers are high.
+    const LAYERS: i32 = 4;
+    /// Where BDS puts it: bedrock at y -64, and one stands at -60.
+    pub const BDS: Self = Self { bottom: MIN_Y };
+    /// Where it was before unastar did as BDS: bedrock at y 0, and one stands
+    /// at 4. Worlds made then go on so, and the Nether and the End, which have
+    /// no blocks below 0, have it there.
+    pub const RAISED: Self = Self { bottom: 0 };
+
     /// The first air above the grass, in every column.
-    pub const SURFACE_Y: i32 = 4;
-    /// The one biome of the world.
-    pub const BIOME: u32 = DEFAULT_BIOME_ID;
+    pub const fn surface_y(&self) -> i32 {
+        self.bottom + Self::LAYERS
+    }
 }
 
 impl Generator for FlatGenerator {
@@ -25,10 +38,10 @@ impl Generator for FlatGenerator {
     fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
         let mut proto = ProtoChunk::empty(pos, DEFAULT_BIOME_ID as NativeBiome);
         let chunk = &mut proto.chunk;
-        // Lower layers last so they overwrite the grass fill.
-        chunk.fill_floor(4, *blocks::GRASS_BLOCK);
-        chunk.fill_floor(3, *blocks::DIRT);
-        chunk.fill_floor(1, *blocks::BEDROCK);
+        let y = self.bottom;
+        chunk.fill_layers(y..y + 1, *blocks::BEDROCK);
+        chunk.fill_layers(y + 1..y + 3, *blocks::DIRT);
+        chunk.fill_layers(y + 3..y + Self::LAYERS, *blocks::GRASS_BLOCK);
         proto
     }
 
@@ -53,7 +66,7 @@ impl Generator for FlatGenerator {
     ) -> SpawnPoint {
         SpawnPoint {
             x: 0,
-            y: Self::SURFACE_Y,
+            y: self.surface_y(),
             z: 0,
         }
     }
@@ -74,6 +87,11 @@ pub struct VoidGenerator {
 impl VoidGenerator {
     /// The first air above the platform.
     pub const SURFACE_Y: i32 = 16;
+
+    /// [`Self::SURFACE_Y`], in every column.
+    pub const fn surface_y(&self) -> i32 {
+        Self::SURFACE_Y
+    }
 }
 
 impl Generator for VoidGenerator {
@@ -119,5 +137,37 @@ impl Generator for VoidGenerator {
 
     fn finder(&self) -> Option<&dyn super::Finder> {
         Some(self)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::command::exec::probe::captured_player;
+    use crate::world::WorldGenerator;
+
+    /// `/locate structure village` finds none on BDS.
+    #[test]
+    fn a_flat_world_has_no_structures() {
+        let answer = captured_player("/locate structure village");
+        assert_eq!(
+            answer[0].key,
+            "commands.locate.structure.fail.nostructurefound"
+        );
+        assert!(!FlatGenerator::BDS.decorates());
+        let finder = FlatGenerator::BDS.finder().expect("a finder");
+        assert!(!finder.makes("village"));
+    }
+
+    /// The Nether and the End have no blocks below 0: there the floor is at 0.
+    #[test]
+    fn a_flat_nether_begins_at_its_own_bottom() {
+        use crate::dimension::Dimension;
+        for dimension in [Dimension::Nether, Dimension::TheEnd] {
+            let generator = WorldGenerator::SuperFlat.build_in(dimension);
+            let chunk = generator.generate_proto(ChunkPos::new(0, 0)).chunk;
+            assert_eq!(chunk.get_block(0, 0, 0), *blocks::BEDROCK);
+            assert_eq!(chunk.get_block(0, 3, 0), *blocks::GRASS_BLOCK);
+        }
     }
 }

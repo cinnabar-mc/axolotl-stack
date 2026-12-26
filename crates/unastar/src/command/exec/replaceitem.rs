@@ -313,14 +313,20 @@ fn replace_entity(
         let name = ctx.name(target);
         let placed = ctx.at(target, |world, target| {
             if world.get::<Player>(target).is_some() {
-                replace_player(world, target, slot, id, mode, &item)
+                replace_player(world, target, slot, id, mode, &item).map(Some)
             } else if world.get::<MobKind>(target).is_some() {
+                if slot == EntitySlot::Chest2 && carries_when_tame(world, target) {
+                    return failure!("commands.replaceitem.badSlotNumber", id, 0, -1);
+                }
                 Ok(replace_mob(world, target, slot, id, mode, &item))
             } else {
-                Ok(false)
+                Ok(Some(false))
             }
         });
-        let placed = placed.transpose()?.unwrap_or(false);
+        let Some(placed) = placed.transpose()?.unwrap_or(Some(false)) else {
+            output.add_failure("commands.generic.exception", vec![]);
+            continue;
+        };
         let params = vec![slot_name.to_owned(), id.to_string()];
         if placed {
             let mut params = params;
@@ -456,6 +462,14 @@ pub(crate) fn play_equip_sound(
     }
 }
 
+/// Whether `mob` is tamed and has an inventory of its own (a horse, a donkey, a llama).
+fn carries_when_tame(world: &World, mob: Entity) -> bool {
+    crate::entity::mob::life::pets::is_tamed(world, mob)
+        && world
+            .get::<crate::entity::mob::gear::inventory::MobInventory>(mob)
+            .is_some()
+}
+
 /// Returns `false` for a slot mobs do not have or `keep` over an item.
 fn replace_mob(
     world: &mut World,
@@ -464,7 +478,7 @@ fn replace_mob(
     id: i32,
     mode: ReplaceMode,
     item: &Item,
-) -> bool {
+) -> Option<bool> {
     let gear = match slot {
         EntitySlot::Mainhand => GearSlot::Mainhand,
         EntitySlot::Offhand => GearSlot::Offhand,
@@ -479,45 +493,25 @@ fn replace_mob(
     }
     let mut equipment = world.get_mut::<MobEquipment>(mob).expect("inserted above");
     if mode == ReplaceMode::Keep && !equipment.get(gear).is_empty() {
-        return false;
+        return Some(false);
     }
     let changed = equipment.get(gear) != &item.stack;
     equipment.set(gear, item.stack.clone(), false);
     if changed && gear != GearSlot::Mainhand {
         play_equip_sound(world, mob, gear, &item.stack);
     }
-    true
+    Some(true)
 }
 
-/// Put a chest on `mob`, as a player does by hand: what its definition can take one on
-/// has the event for it. The chest it has stays, with what is in it. Provisional.
-fn put_chest_on(world: &mut World, mob: Entity, id: i32, item: &Item) -> bool {
-    use crate::entity::definition::flags::ActorFlags;
-    use crate::entity::mob::components::SelfEvent;
-    const TAKES_CHEST: &str = "minecraft:on_chest";
-    let takes = world
-        .get::<MobKind>(mob)
-        .is_some_and(|kind| kind.0.events.event(TAKES_CHEST).is_some());
-    let chested = world.get::<ActorFlags>(mob).is_some_and(|flags| {
-        flags
-            .get(jolyne::valentine::actor_flags::CHESTED)
-            .unwrap_or(false)
-    });
-    let chest = item.stack.item_id() == "minecraft:chest";
-    if id != 0 || !takes || chested || !chest {
-        return false;
-    }
-    let event = SelfEvent(TAKES_CHEST.into());
-    crate::entity::mob::interaction::fire_self_event(world, mob, &event, None);
-    // Now, not at the end of the tick: the next command of this tick finds the chest.
-    crate::entity::definition::apply_pending_definitions(world);
-    true
-}
-
-/// A slot of what `mob` carries (`minecraft:inventory`): its saddle, its armour,
-/// one of its equipment slots by number, or a slot of its chest. Provisional, by
-/// the slots' published names: an equipment slot takes one of what it accepts,
-/// a chest slot anything; the rest is refused.
+/// A slot of what `mob` carries (`minecraft:inventory`): its saddle, its armour or a slot of
+/// its chest. As BDS 1.26.51 answers (`tamed-slots`, `open-rows-last`):
+///
+/// - an item the slot does not take leaves it as it is and is a success all the same;
+/// - so is anything for a chest the mob does not carry (whether BDS keeps it is not known);
+/// - `slot.chest` puts no chest on: it is a container without slots.
+///
+/// `None` for the rest and for a slot `mob` has not, which BDS answers with an exception: a
+/// wild horse or donkey has none, and nothing has a `slot.equippable`.
 fn replace_carried(
     world: &mut World,
     mob: Entity,
@@ -525,46 +519,38 @@ fn replace_carried(
     id: i32,
     mode: ReplaceMode,
     item: &Item,
-) -> bool {
+) -> Option<bool> {
     use crate::entity::mob::components::EquippableConfig;
     use crate::entity::mob::gear::inventory::MobInventory;
     use crate::entity::mob::mounts::{screen::MountSlots, storage};
-    if slot == EntitySlot::Chest2 {
-        return put_chest_on(world, mob, id, item);
-    }
     let equipment = world.get::<EquippableConfig>(mob);
     let numbered = |number: i32| Some(equipment?.numbered(number)?.slot);
     let place = match slot {
         EntitySlot::Saddle => numbered(0),
         EntitySlot::Armor | EntitySlot::Body => numbered(storage::BODY_SLOT as i32),
-        EntitySlot::Equippable => numbered(id),
         // The chest comes after the equipment.
         EntitySlot::Inventory => usize::try_from(id)
             .ok()
             .and_then(|id| id.checked_add(equipment.map_or(0, |config| config.0.len()))),
         _ => None,
     };
-    let Some((place, current)) = place.and_then(|place| {
-        let current = world.get::<MobInventory>(mob)?.slots().get(place)?;
-        Some((place, current.clone()))
-    }) else {
-        return false;
-    };
+    let place = place?;
+    let current = world.get::<MobInventory>(mob)?.slots().get(place)?;
     if mode == ReplaceMode::Keep && !current.is_empty() {
-        return false;
+        return Some(false);
     }
     let slots = MountSlots::of(world, mob);
     let mut stack = item.stack.clone();
     if !stack.is_empty() {
         if !slots.accepts(place, &stack) {
-            return false;
+            return Some(true);
         }
         stack.count = stack.count.min(slots.set_count(place, &stack));
     }
     storage::change(world, mob, None, |inventory| {
         inventory.set(place, stack);
     });
-    true
+    Some(true)
 }
 
 #[cfg(test)]

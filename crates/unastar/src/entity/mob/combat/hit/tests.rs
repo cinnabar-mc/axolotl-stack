@@ -300,12 +300,12 @@ fn spectators_and_players_out_of_reach_cannot_hit() {
     assert_eq!(h.health(cow), 10.0);
     *h.world().get_mut::<GameMode>(player).unwrap() = GameMode::Creative;
     let world = h.world();
-    world.get_mut::<Position>(player).unwrap().0 = DVec3::new(0.5, 65.62, 8.5);
+    world.get_mut::<Position>(player).unwrap().0 = DVec3::new(-4.5, 65.62, 8.5);
     player_attack(world, player, cow, &Default::default());
     assert_eq!(
         h.health(cow),
         10.0,
-        "7.6 blocks from the box is out of reach"
+        "13 blocks from its feet is out of reach"
     );
     h.attack(cow);
     assert_eq!(h.health(cow), 9.0, "creative players deal melee damage");

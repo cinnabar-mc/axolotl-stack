@@ -52,7 +52,7 @@ mod inventory;
 pub mod item_use;
 mod items;
 pub(crate) mod join;
-mod join_data;
+pub(crate) mod join_data;
 pub mod jukebox;
 pub(crate) mod liquids;
 pub(crate) mod locator;
@@ -120,7 +120,6 @@ pub(crate) use items::{PICKUP_REACH, item_descriptor, player_box};
 pub(crate) use items::{saved_stack, send_slot, world_stack};
 pub(crate) use join::{resend_inventory_contents, send_inventory_contents};
 use jolyne::WorldTemplate;
-use jolyne::valentine::EnumsGameType;
 use jolyne::valentine::types::{BlockPos, Vec3};
 pub(crate) use loot::{LootContext, LootLevel, biome_tags_at};
 pub(crate) use movement::InputPace;
@@ -496,22 +495,30 @@ impl GameServer {
         }
 
         let mut world_template = WorldTemplate::default();
+        // The first position of a player and the block of the world spawn: on the
+        // ground of a flat world, else on the platform of a void one.
+        let (eyes, block) = match config.world.generator.flat_surface() {
+            Some(y) => (y as f32 + crate::entity::PLAYER_EYE_HEIGHT as f32, y),
+            None => (17.0, 17),
+        };
         world_template.start_game_template.position = Vec3 {
             x: 0.5,
-            y: 17.0,
+            y: eyes,
             z: 0.5,
         };
         world_template
             .start_game_template
             .settings
-            .default_spawn_block_position = BlockPos { x: 0, y: 17, z: 0 };
+            .default_spawn_block_position = BlockPos {
+            x: 0,
+            y: block,
+            z: 0,
+        };
         world_template
             .start_game_template
             .settings
             .spawn_settings
             .dimension = config.world.dimension;
-        world_template.start_game_template.game_type = EnumsGameType::Survival;
-        world_template.start_game_template.settings.game_type = EnumsGameType::Survival;
         world_template
             .start_game_template
             .enable_item_stack_net_manager = true;
@@ -519,6 +526,17 @@ impl GameServer {
             .start_game_template
             .movement_settings
             .server_authoritative_block_breaking = true;
+        // As BDS: a client told so sends no sound of its own, and one that does is thrown
+        // out (`client_packets::throw_out`).
+        world_template
+            .start_game_template
+            .network_permissions
+            .server_auth_sound_enabled = true;
+        join::as_bds(&mut world_template.start_game_template);
+        world_template
+            .start_game_template
+            .settings
+            .server_chunk_tick_range = config.simulation_distance;
         content.advertise(&mut world_template);
         world_template
             .start_game_template
@@ -740,6 +758,11 @@ impl GameServer {
         ecs.world_mut()
             .init_resource::<crate::entity::mob::village::settlement::Villages>();
         register_chunk_systems(ecs.schedule_mut());
+        // What players stand on beside blocks, once for all inputs of the tick.
+        ecs.world_mut()
+            .init_resource::<crate::entity::solid::Solids>();
+        ecs.schedule_mut()
+            .add_systems(crate::entity::solid::collect.before(PacketApplySet));
         ecs.schedule_mut().add_systems(
             (exchange::repeat_old_view, exchange::repeat_view)
                 .in_set(crate::ecs::ChunkSet)
@@ -1377,7 +1400,11 @@ impl GameServer {
         // Withers grow, break out of blocks and take up their armour after this
         // tick's hurts.
         ecs.schedule_mut().add_systems(
-            crate::entity::mob::boss::wither::tick_withers
+            (
+                crate::entity::mob::boss::wither::tick_withers,
+                crate::entity::mob::boss::wither::fade_withers,
+            )
+                .chain()
                 .in_set(EntityLogicSet)
                 .after(crate::entity::mob::combat::death::tick_dying)
                 .before(tick_block_breaking),
@@ -3398,6 +3425,36 @@ mod tests {
             !later.contains(&McpePacketName::PlayStatusPacket),
             "PlayerSpawn is sent once"
         );
+    }
+
+    /// Without a configured place a player starts on the grass of a flat world, at
+    /// the height BDS has it, or where an old world of ours has it: from y 17, where
+    /// all once started, the fall to y -60 would kill.
+    #[test]
+    fn players_start_on_the_ground_of_a_flat_world() {
+        use crate::world::{WorldConfig, WorldGenerator};
+        for (generator, ground) in [
+            (WorldGenerator::SuperFlat, -60),
+            (WorldGenerator::RaisedFlat, 4),
+        ] {
+            let mut server = GameServer::with_config(ServerConfig {
+                world: WorldConfig {
+                    generator,
+                    ..WorldConfig::default()
+                },
+                ..ServerConfig::default()
+            });
+            let world = server.ecs.world_mut();
+            let start = &world
+                .resource::<types::ServerWorldTemplate>()
+                .0
+                .start_game_template;
+            let feet = f64::from(start.position.y) - crate::entity::PLAYER_EYE_HEIGHT;
+            assert!((feet - f64::from(ground)).abs() < 1e-4, "{feet}");
+            assert_eq!(start.settings.default_spawn_block_position.y, ground);
+            let respawn = world.resource::<crate::entity::player_life::respawn::WorldSpawn>();
+            assert_eq!(respawn.0.y.floor() as i32, ground + 1);
+        }
     }
 
     /// The view streams within the player's send window: the first tick sends
