@@ -30,6 +30,7 @@ use unastar_data::actor_components::ActorComponent;
 use zuri_nbt::{NBTTag, tag};
 
 use super::{Cost, MAX_OFFERS, Offer, Trades, requirements, show_level};
+use crate::block_entity::ANY_DATA;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::{
     DefinitionState, GroupChange, apply_pending_definition, queue_group_change,
@@ -54,8 +55,6 @@ const CURED: [&str; 2] = ["LowTierCuredDiscount", "HighTierCuredDiscount"];
 const VARIANT: &str = "Variant";
 /// Appearance ids a villager's record holds beside its component groups.
 const LOOKS: [(&str, u32); 2] = [("MarkVariant", ids::MARK_VARIANT), ("SkinID", ids::SKIN_ID)];
-/// The data value of an item that may have any.
-const ANY_DATA: i16 = i16::MAX;
 
 type Fields = HashMap<String, NBTTag>;
 
