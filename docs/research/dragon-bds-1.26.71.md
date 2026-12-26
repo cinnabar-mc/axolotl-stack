@@ -56,7 +56,7 @@ In a flat Overworld the lowest point is about 15, not 73. Why is not known.
 - Wings 5, bite 10; not the 3 of its definition. Each throws the player 0.4 away from the dragon's own place and 0.4 up,
   as any blow. Wings: up to 6 blocks ahead and behind and at least 9 aside; bite: up to 8 ahead.
 - Of 1,495 block types inside its body 45 stay: what nothing breaks, obsidian and crying obsidian, end stone, iron bars, **all
-  eight copper bars**, respawn anchor, reinforced deepslate, light blocks, fire. No drops. `mobGriefing` off: it breaks nothing.
+  eight copper bars**, respawn anchor, reinforced deepslate, light blocks, fire. Invisible bedrock goes. No drops. `mobGriefing` off: it breaks nothing.
 
 ## End crystals
 

@@ -531,7 +531,7 @@ fn a_lost_crystal_provokes_no_dragon() {
     a.move_player(CENTRE + DVec3::X * 70.0);
     let player = a.player;
     let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
-    let crystal = a.adult("minecraft:ender_crystal", CENTRE + DVec3::Z * 40.0);
+    let crystal = crystal_at(&mut a, CENTRE + DVec3::Z * 40.0);
     assert!(until(&mut a, |a| phase(a, dragon) == Phase::Circling));
     let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
     crate::entity::end_crystal::burst(a.world(), crystal, &blow);
@@ -627,6 +627,17 @@ fn a_dragons_wings_strike_players_as_on_bds() {
     }
 }
 
+fn crystal_at(a: &mut Arena, feet: DVec3) -> Entity {
+    spawn_mob(
+        a.world(),
+        "minecraft:ender_crystal",
+        feet,
+        0.0,
+        SpawnCause::Spawned,
+    )
+    .unwrap()
+}
+
 /// What a crystal beside, over and inside a dragon takes of it.
 #[test]
 fn a_crystals_blast_takes_of_a_dragon_what_it_takes_on_bds() {
@@ -639,10 +650,7 @@ fn a_crystals_blast_takes_of_a_dragon_what_it_takes_on_bds() {
     for row in rows {
         let at = |index: usize| row[index].as_f64().unwrap();
         let dragon = a.adult(DRAGON, feet);
-        let crystal = a.adult(
-            "minecraft:ender_crystal",
-            feet + DVec3::new(at(0), at(1), at(2)),
-        );
+        let crystal = crystal_at(&mut a, feet + DVec3::new(at(0), at(1), at(2)));
         let world = a.world();
         let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
         crate::entity::end_crystal::burst(world, crystal, &blow);

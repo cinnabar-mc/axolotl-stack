@@ -39,10 +39,13 @@ const BITE_DAMAGE: f32 = 10.0;
 
 /// Blocks a dragon cannot break, beside those nothing can (BDS 1.26.71, every block
 /// type; a moving block could not be asked for: Java Edition's list has it).
-const IMMUNE: [&str; 21] = [
+const IMMUNE: [&str; 24] = [
+    "minecraft:allow",
     "minecraft:bedrock",
+    "minecraft:border_block",
     "minecraft:copper_bars",
     "minecraft:crying_obsidian",
+    "minecraft:deny",
     "minecraft:end_gateway",
     "minecraft:end_portal",
     "minecraft:end_portal_frame",
@@ -61,6 +64,12 @@ const IMMUNE: [&str; 21] = [
     "minecraft:waxed_oxidized_copper_bars",
     "minecraft:waxed_weathered_copper_bars",
     "minecraft:weathered_copper_bars",
+];
+
+/// Blocks a dragon breaks although nothing else can.
+const FRAIL: [&str; 2] = [
+    "minecraft:client_request_placeholder_block",
+    "minecraft:invisible_bedrock",
 ];
 
 /// What is in the way of a dragon.
@@ -83,7 +92,7 @@ fn obstacle_in(registry: &BlockRegistry, state: u32) -> Obstacle {
         || name.starts_with("minecraft:light_block");
     if passes {
         Obstacle::None
-    } else if block.hardness < 0.0 || IMMUNE.contains(&name) {
+    } else if (block.hardness < 0.0 && !FRAIL.contains(&name)) || IMMUNE.contains(&name) {
         Obstacle::Stops
     } else {
         Obstacle::Breaks
@@ -207,16 +216,21 @@ mod tests {
         let (left, broken) = (names("left"), names("broken"));
         assert!(left.len() == 45 && broken.len() > 1300);
         let registry = BlockRegistry::vanilla();
-        let differs = |name: &String, stays: bool| {
-            let state = registry.default_state_id_by_name(name);
-            state.is_none_or(|state| {
-                matches!(obstacle_in(registry, state), Obstacle::Breaks) == stays
-            })
+        // Blocks the registry does not have yet cannot be asked for.
+        let known = |names: &[String]| -> Vec<(String, u32)> {
+            let states = names
+                .iter()
+                .filter_map(|name| Some((name.clone(), registry.default_state_id_by_name(name)?)));
+            states.collect()
         };
-        let wrong: Vec<&String> = left
-            .iter()
-            .filter(|name| differs(name, true))
-            .chain(broken.iter().filter(|name| differs(name, false)))
+        let (left, broken) = (known(&left), known(&broken));
+        assert!(left.len() == 45 && broken.len() > 1250, "{}", broken.len());
+        let breaks = |state: u32| matches!(obstacle_in(registry, state), Obstacle::Breaks);
+        let wrong: Vec<String> = left
+            .into_iter()
+            .filter(|(_, state)| breaks(*state))
+            .chain(broken.into_iter().filter(|(_, state)| !breaks(*state)))
+            .map(|(name, _)| name)
             .collect();
         assert!(wrong.is_empty(), "{wrong:?}");
     }
