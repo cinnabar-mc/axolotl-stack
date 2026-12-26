@@ -670,8 +670,9 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Set up:** the `pistons` scenarios. A piston facing east, one facing north, one facing up and one facing down, each with one free cell in front of its head and a stone block behind that cell.
 - **Do:** in the free cell a cow (no AI, `/summon`), a chicken, a player and a dropped item, one at a time and a cow with an item; power the piston, wait 20 ticks, take the power away. Again with the stone one block farther, with a
   slab and a fence in place of the stone, with a slime block on the head, and with a plain block that the piston pushes into the cell. The downward one also over a mob that stands on the ground.
+  And one whose head is taken away in the tick it comes out (`technical/scenarios/piston_heads.js`), saved and loaded before its power goes.
 - **Record:** position and motion of the actor and the item each tick, damage, `on_ground`, and where each ends when the head goes back.
-- **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`.
+- **Settles:** the provisional text and the unmeasured directions of `systems:world.pistons`; what a piston without a head is after a restart.
 - **Client:** none needed.
 
 ### K1. Packs and `server.properties`

@@ -36,6 +36,8 @@
 pub(crate) mod daylight;
 #[cfg(test)]
 mod fliers_tests;
+#[cfg(test)]
+mod heads_tests;
 mod holds;
 pub(crate) mod kinds;
 mod live;
@@ -1322,9 +1324,9 @@ impl Redstone {
                         world.prime_tnt(pos);
                     }
                 }
-                Consumer::Piston { facing, .. } => {
+                Consumer::Piston { facing, sticky } => {
                     self.pistons
-                        .powered(&*world, table, pos, facing, powered, now);
+                        .powered(&*world, table, pos, (facing, sticky), powered, now);
                 }
             }
         }

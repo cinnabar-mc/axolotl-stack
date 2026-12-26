@@ -26,7 +26,7 @@ use crate::world::rules::{GameRules, WorldTime};
 
 const CELL: IVec3 = IVec3::new(3, -60, 1);
 
-fn server() -> Replay {
+pub(super) fn server() -> Replay {
     let mut h = Replay::new();
     h.world()
         .resource_mut::<GameRules>()
@@ -76,7 +76,7 @@ fn lamp_turns(h: &mut Replay, pos: IVec3, lit: bool, most: usize) -> bool {
     false
 }
 
-fn broken_by_player(h: &mut Replay, pos: IVec3) {
+pub(super) fn broken_by_player(h: &mut Replay, pos: IVec3) {
     let block_id = h.world().block_at(pos).unwrap();
     let broken = ServerEvent::BlockBreak {
         entity: h.player,

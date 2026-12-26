@@ -290,15 +290,21 @@ pub(super) struct Turn {
 
 impl Redstone {
     /// A tick begins.
-    pub(crate) fn begin(&mut self, world: &(impl Circuit + ?Sized)) {
+    pub(crate) fn begin(&mut self, world: &mut (impl Circuit + ?Sized)) {
         let Some(table) = self.table.clone() else {
             return;
         };
         self.now += 1;
         let now = self.now;
         let changed = std::mem::take(&mut self.changed);
-        self.look_at(world, &table, &changed);
-        self.discover(world, &table);
+        self.look_at(&*world, &table, &changed);
+        self.discover(&*world, &table);
+        for (pos, when, _) in &changed {
+            if let Some(old) = self.pending.get(pos).copied() {
+                let written = self.pistons.part_gone(world, &table, (*pos, *when), old);
+                self.pistons_wrote(&*world, &table, written);
+            }
+        }
         // What changes from here on is looked at in the next tick.
         self.pending.clear();
         self.pistons.begin(now);
@@ -381,6 +387,20 @@ impl Redstone {
         let written = self
             .pistons
             .start(registry, world, &table, (pos, extends), self.now);
+        self.pistons_wrote(world, &table, written);
+    }
+
+    /// The piston at `pos` is gone ([`super::pistons::Pistons::base_gone`]).
+    pub(super) fn base_gone(
+        &mut self,
+        registry: &BlockRegistry,
+        world: &mut (impl Circuit + ?Sized),
+        pos: IVec3,
+    ) {
+        let Some(table) = self.table.clone() else {
+            return;
+        };
+        let written = self.pistons.base_gone(registry, world, &table, pos);
         self.pistons_wrote(world, &table, written);
     }
 

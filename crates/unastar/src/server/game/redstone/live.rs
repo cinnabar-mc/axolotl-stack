@@ -8,7 +8,7 @@ use glam::{IVec3, Vec3};
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::tag;
 
-use super::kinds::{Kind, Table};
+use super::kinds::{Consumer, Kind, Table};
 use super::piston_actors::ActorPush;
 use super::pistons::Unfinished;
 use super::plates::{Plates, Presser};
@@ -375,9 +375,30 @@ pub(crate) fn note_change(world: &mut World, pos: IVec3, old: u32, new: u32) {
     if has_circuit(world) {
         let mut redstone = world.resource_mut::<Redstone>();
         redstone.outside_change(pos, old, late);
+        let Some(table) = &redstone.table else {
+            return;
+        };
+        if old == table.blocks.moving_block {
+            // BDS 1.26.51 loses the block a sticky piston is pulling there
+            // (`technical/piston_heads.json`). Ours falls.
+            if let Some((state, actor)) = redstone.pistons.take_moving(pos) {
+                crate::server::game::blocks::drop_in_motion(world, pos, state, actor);
+            }
+        } else if matches!(table.get(old).kind, Kind::Consumer(Consumer::Piston { .. })) {
+            with_circuit(world, |redstone, registry, live| {
+                redstone.base_gone(registry, live, pos);
+            });
+        }
     } else if let Some(mut deferred) = world.get_resource_mut::<Deferred>() {
         deferred.changes.push((pos, old, late));
     }
+}
+
+/// What belongs to the part `state` of a piston that a player broke at `pos`
+/// ([`super::pistons::other_part`]).
+pub(crate) fn rest_of_piston(world: &World, pos: IVec3, state: u32) -> Option<(IVec3, u32, bool)> {
+    let table = &world.get_resource::<super::CircuitTable>()?.0;
+    super::pistons::other_part(world, table, pos, state)
 }
 
 /// A player placed `state` at `pos`: a door set beside power stays shut until the

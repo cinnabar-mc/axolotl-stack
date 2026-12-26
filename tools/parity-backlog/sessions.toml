@@ -95,7 +95,7 @@ gaps = ["how long each disc plays"]
 id = "M16"
 title = "Pistons against a mob or an item with a block behind it"
 work = 1
-ask = ["^systems:world\\.pistons"]
+ask = ["^systems:world\\.pistons", "out without its head"]
 gaps = ["^systems:world\\.pistons"]
 
 [[session]]

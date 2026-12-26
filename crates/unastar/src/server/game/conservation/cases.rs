@@ -273,38 +273,74 @@ fn a_chest_that_goes_in_the_tick_of_a_request_gives_its_items_once() {
     }
 }
 
+/// A piston that lifts a chest with gold, in the first tick of the move; the chest.
+fn with_chest_in_motion(room: &mut Room) -> u32 {
+    for command in [
+        r#"/setblock 4 64 4 piston ["facing_direction"=1]"#,
+        "/setblock 4 65 4 chest",
+        "/replaceitem block 4 65 4 slot.container 0 gold_ingot 12",
+        "/setblock 5 64 4 redstone_block",
+    ] {
+        let output = execute(room.world(), CommandSource::server(), command);
+        assert!(output.is_success(), "{command}");
+    }
+    // `/setblock` turns it as BDS does, not as its first state.
+    let chest = room.block(AT + IVec3::Y);
+    let moving = state("minecraft:moving_block");
+    for _ in 0..10 {
+        if room.block(AT + IVec3::Y * 2) == moving {
+            break;
+        }
+        room.tick();
+    }
+    assert_eq!(
+        room.block(AT + IVec3::Y * 2),
+        moving,
+        "the piston lifts the chest"
+    );
+    assert_eq!(room.total("gold"), GOLD);
+    chest
+}
+
 /// While a piston moves a chest, its contents are only in the actor of the block
 /// in motion. A blast took that block, and all of them with it.
 #[test]
 fn a_chest_in_motion_outlasts_a_blast() {
     in_room(1, 9, |room| {
-        for command in [
-            r#"/setblock 4 64 4 piston ["facing_direction"=1]"#,
-            "/setblock 4 65 4 chest",
-            "/replaceitem block 4 65 4 slot.container 0 gold_ingot 12",
-            "/setblock 5 64 4 redstone_block",
-        ] {
-            let output = execute(room.world(), CommandSource::server(), command);
-            assert!(output.is_success(), "{command}");
-        }
-        // `/setblock` turns it as BDS does, not as its first state.
-        let chest = room.block(AT + IVec3::Y);
-        let moving = state("minecraft:moving_block");
-        let above = AT + IVec3::Y * 2;
-        for _ in 0..10 {
-            if room.block(above) == moving {
-                break;
-            }
-            room.tick();
-        }
-        assert_eq!(room.block(above), moving, "the piston lifts the chest");
-        assert_eq!(room.total("gold"), GOLD);
+        let chest = with_chest_in_motion(room);
         room.blow_it_up();
         for _ in 0..5 {
             room.tick();
         }
-        assert_eq!(room.block(above), chest);
+        assert_eq!(room.block(AT + IVec3::Y * 2), chest);
         assert_eq!(room.total("gold"), GOLD);
+    });
+}
+
+/// Another block in its place lets it fall with its gold; without its piston it is set
+/// down at once.
+#[test]
+fn a_chest_in_motion_is_not_lost_with_its_place_or_its_piston() {
+    in_room(1, 9, |room| {
+        with_chest_in_motion(room);
+        let glass = "/setblock 4 66 4 glass";
+        assert!(execute(room.world(), CommandSource::server(), glass).is_success());
+        assert_eq!(room.total("gold"), GOLD);
+        for _ in 0..5 {
+            room.tick();
+            assert_eq!(room.total("gold"), GOLD);
+        }
+        assert_eq!(room.block(AT + IVec3::Y * 2), state("minecraft:glass"));
+    });
+    in_room(1, 9, |room| {
+        let chest = with_chest_in_motion(room);
+        let air = "/setblock 4 64 4 air";
+        assert!(execute(room.world(), CommandSource::server(), air).is_success());
+        for _ in 0..5 {
+            assert_eq!(room.block(AT + IVec3::Y * 2), chest);
+            assert_eq!(room.total("gold"), GOLD);
+            room.tick();
+        }
     });
 }
 

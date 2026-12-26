@@ -1161,6 +1161,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     });
 
     let pos = IVec3::new(x, y, z);
+    super::redstone::note_change(world, pos, original_block_id, left);
     together::note(world, chunk_entity, pos, 0, BlockBroadcastEvent::FLAGS);
     // The water is the block now: without this viewers keep it in the liquid
     // layer too, and see it there once the block's water is gone.
@@ -1244,6 +1245,7 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     }
     held.spill(world, IVec3::new(x, y, z));
     break_other_half(world, IVec3::new(x, y, z), original_block_id);
+    break_rest_of_piston(world, breaking_player, pos, original_block_id);
     let sheared = held_item(world, breaking_player)
         .is_some_and(|stack| stack.item_id() == "minecraft:shears");
     super::redstone::string_cut(world, IVec3::new(x, y, z), original_block_id, sheared);
@@ -1253,6 +1255,23 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
     // Neighbours react after the break itself (the other half of a door, a
     // torch that stood on the block).
     super::block_update::world_changed(world, IVec3::new(x, y, z), false);
+}
+
+/// Head and base of a piston go together by a player's hand, and leave one piston in
+/// survival (BDS 1.26.51, `measured/technical/piston_heads.json`). Whoever else breaks
+/// the head leaves the base to the circuit, which breaks it a tick later.
+fn break_rest_of_piston(world: &mut World, player: Entity, pos: IVec3, broken: u32) {
+    let Some((at, state, is_base)) = super::redstone::rest_of_piston(world, pos, broken) else {
+        return;
+    };
+    write_block(world, at, *blocks::AIR, false);
+    let creative = world
+        .get::<crate::entity::components::GameMode>(player)
+        .is_some_and(|mode| mode.instant_break());
+    if is_base && !creative {
+        super::block_drops::drop_block_items_as(world, at, state, None, None);
+    }
+    super::block_update::world_changed(world, at, false);
 }
 
 /// What a break shows its viewers right away: the destroy particles (whose
@@ -2179,6 +2198,27 @@ pub(crate) fn layer_at(world: &World, pos: IVec3) -> Option<u32> {
 /// contents.
 pub(crate) fn pop_block(world: &mut World, pos: IVec3, state: u32) {
     break_loose(world, pos, state, super::block_drops::popped_drops);
+}
+
+/// Something was just stored at `pos`, where a piston was moving the block `state` with
+/// `actor`: that block falls as an item, with what it held. For a moment it stands there,
+/// so that it leaves what any block of its kind does.
+pub(crate) fn drop_in_motion(
+    world: &mut World,
+    pos: IVec3,
+    state: u32,
+    actor: Option<zuri_nbt::tag::Compound>,
+) {
+    let Some(now) = block_at(world, (pos.x, pos.y, pos.z)) else {
+        return;
+    };
+    write_circuit_block(world, pos, state);
+    if let Some(actor) = actor {
+        super::block_actors::write(world, pos, actor);
+        super::containers::reload(world, pos);
+    }
+    pop_block(world, pos, state);
+    write_circuit_block(world, pos, now);
 }
 
 /// [`pop_block`] for a block that water breaks

@@ -19,6 +19,10 @@
 //!   (obsidian, an extended piston, a moving block, ...) stops the push.
 //! - Which blocks move, break or hold is measured per block
 //!   (`unastar_data::pistons`).
+//! - A piston that lost its head breaks a tick later and drops itself, one that lost its
+//!   base loses its head without a drop ([`Pistons::part_gone`]). A head that goes in the
+//!   tick it comes out leaves the piston extended without one: it works on until anything
+//!   is set in the head's place (`technical/piston_heads.json`).
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
@@ -30,6 +34,7 @@ use super::Circuit;
 use super::kinds::{Consumer, FACES, Facts, Glue, Kind, Table, piston_facing_value};
 use super::piston_actors::{ActorPush, Motion, Touch};
 use super::turns::ByChunk;
+use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
@@ -57,6 +62,8 @@ struct Arm {
     extended: bool,
     /// The tick its last move ends; it reads its power again after it.
     busy_until: u64,
+    /// Extended, but the head went in the tick it came out.
+    headless: bool,
 }
 
 /// A block in motion, landing at its destination.
@@ -414,6 +421,68 @@ pub(crate) fn structure(
     resolver.resolve(if extend { piston + f } else { piston + f * 2 })
 }
 
+/// The head of a piston that faces `facing`.
+fn head_of(
+    world: &(impl BlockSource + ?Sized),
+    table: &Table,
+    facing: Face,
+    sticky: bool,
+) -> Option<u32> {
+    let block = if sticky {
+        table.blocks.sticky_piston_arm
+    } else {
+        table.blocks.piston_arm
+    };
+    let facing = StateValue::Int(piston_facing_value(facing));
+    state_with(world.registry(), block, "facing_direction", facing)
+}
+
+/// The piston at `pos`: where it faces and whether it is sticky.
+fn piston_at(
+    world: &(impl BlockSource + ?Sized),
+    table: &Table,
+    pos: IVec3,
+) -> Option<(Face, bool)> {
+    match table.get(world.block_at(pos)?).kind {
+        Kind::Consumer(Consumer::Piston { facing, sticky }) => Some((facing, sticky)),
+        _ => None,
+    }
+}
+
+/// The base of the piston whose head `state` is or was at `pos`.
+fn base_of(
+    world: &(impl BlockSource + ?Sized),
+    table: &Table,
+    pos: IVec3,
+    state: u32,
+) -> Option<IVec3> {
+    if !table.get(state).head {
+        return None;
+    }
+    FACES.into_iter().find_map(|face| {
+        let base = pos - face.offset();
+        let (facing, sticky) = piston_at(world, table, base)?;
+        (facing == face && head_of(world, table, facing, sticky) == Some(state)).then_some(base)
+    })
+}
+
+/// What belongs to the part `state` of a piston that was at `pos`: the base of a head,
+/// the head of a base that is out. Where, what, and whether it is the base.
+pub(crate) fn other_part(
+    world: &(impl BlockSource + ?Sized),
+    table: &Table,
+    pos: IVec3,
+    state: u32,
+) -> Option<(IVec3, u32, bool)> {
+    if let Kind::Consumer(Consumer::Piston { facing, sticky }) = table.get(state).kind {
+        let at = pos + facing.offset();
+        let head = head_of(world, table, facing, sticky)?;
+        return (world.block_at(at) == Some(head)).then_some((at, head, false));
+    }
+    let base = base_of(world, table, pos, state)?;
+    Some((base, world.block_at(base)?, true))
+}
+
 /// The default state of block `block` (a registry id) with `property` set.
 fn state_with(
     registry: &BlockRegistry,
@@ -513,17 +582,91 @@ impl Pistons {
         world: &(impl Circuit + ?Sized),
         table: &Table,
         pos: IVec3,
-        facing: Face,
+        (facing, sticky): (Face, bool),
     ) -> Arm {
         *self.arms.entry(pos).or_insert_with(|| {
-            let extended = world
-                .block_at(pos + facing.offset())
-                .is_some_and(|front| table.get(front).head);
+            let front = world.block_at(pos + facing.offset());
             Arm {
-                extended,
+                extended: front.is_some() && front == head_of(world, table, facing, sticky),
                 busy_until: 0,
+                headless: false,
             }
         })
+    }
+
+    /// The block at `pos`, which was `old`, changed at the tick `when` outside the
+    /// circuit: what a piston does that lost its head or its base by it. Returns the
+    /// positions written.
+    ///
+    /// Ours: a piston out without its head is taken for one that is in once its chunk was
+    /// away; what BDS makes of it is not measured.
+    pub(crate) fn part_gone(
+        &mut self,
+        world: &mut (impl Circuit + ?Sized),
+        table: &Table,
+        (pos, when): (IVec3, u64),
+        old: u32,
+    ) -> Vec<IVec3> {
+        let mut written = Vec::new();
+        let air = table.blocks.air;
+        let Some(now) = world.block_at(pos).filter(|now| *now != old) else {
+            return written;
+        };
+        if matches!(table.get(old).kind, Kind::Consumer(Consumer::Piston { .. })) {
+            self.arms.remove(&pos);
+            if let Some((head, ..)) = other_part(world, table, pos, old) {
+                world.write(head, air);
+                written.push(head);
+            }
+        }
+        let lost = base_of(world, table, pos, old);
+        if let Some(base) = lost
+            && now == air
+            && let Some(arm) = self.arms.get_mut(&base)
+            && arm.extended
+            && arm.busy_until == when + MOVE_TICKS
+        {
+            arm.headless = true;
+            return written;
+        }
+        let lost = lost.filter(|base| self.arms.get(base).is_none_or(|arm| arm.extended));
+        let filled = || {
+            FACES.into_iter().find_map(|face| {
+                let base = pos - face.offset();
+                let headless = self.arms.get(&base)?.headless;
+                let (facing, _) = piston_at(world, table, base)?;
+                (headless && facing == face && now != air).then_some(base)
+            })
+        };
+        if let Some(base) = lost.or_else(filled) {
+            self.arms.remove(&base);
+            world.break_block(base);
+            written.push(base);
+        }
+        written
+    }
+
+    /// The piston at `pos` is gone: what it was moving is set down at once where it was
+    /// going. Returns the positions written.
+    pub(crate) fn base_gone(
+        &mut self,
+        registry: &BlockRegistry,
+        world: &mut (impl Circuit + ?Sized),
+        table: &Table,
+        pos: IVec3,
+    ) -> Vec<IVec3> {
+        let landed = self.set_down(registry, world, table, pos);
+        self.motions
+            .retain(|motion| !motion.blocks.iter().any(|(at, _)| landed.contains(at)));
+        landed
+    }
+
+    /// Something else took the place of the block in motion at `pos`: what it was, with
+    /// its block actor.
+    pub(crate) fn take_moving(&mut self, pos: IVec3) -> Option<(u32, Option<tag::Compound>)> {
+        let moving = self.moving.remove(&pos)?;
+        let actor = moving.actor.map(|actor| moved_actor(actor, pos));
+        Some((moving.state, actor))
     }
 
     /// The update read the piston at `pos` as `powered`: a piston that is
@@ -534,11 +677,11 @@ impl Pistons {
         world: &(impl Circuit + ?Sized),
         table: &Table,
         pos: IVec3,
-        facing: Face,
+        piston: (Face, bool),
         powered: bool,
         now: u64,
     ) {
-        let arm = self.arm(world, table, pos, facing);
+        let arm = self.arm(world, table, pos, piston);
         if now <= arm.busy_until || arm.extended == powered {
             return;
         }
@@ -800,17 +943,7 @@ impl Pistons {
             head: Some(pos + dir),
             blocks: touched(&structure.moved, &touches, dir),
         });
-        let arm_block = if sticky {
-            table.blocks.sticky_piston_arm
-        } else {
-            table.blocks.piston_arm
-        };
-        if let Some(arm) = state_with(
-            registry,
-            arm_block,
-            "facing_direction",
-            StateValue::Int(piston_facing_value(facing)),
-        ) {
+        if let Some(arm) = head_of(world, table, facing, sticky) {
             world.write(pos + dir, arm);
             written.push(pos + dir);
         }
@@ -823,6 +956,7 @@ impl Pistons {
             Arm {
                 extended: true,
                 busy_until: now + MOVE_TICKS,
+                headless: false,
             },
         );
         self.ends
@@ -846,16 +980,18 @@ impl Pistons {
         let dir = facing.offset();
         let head = pos + dir;
         let air = table.blocks.air;
+        let own = head_of(world, table, facing, sticky);
+        let there = world.block_at(head);
+        // Something came into the head's place, in this very tick or by another piston:
+        // [`Self::part_gone`] was not asked. A piston never draws back over it.
+        if there.is_some_and(|there| there != air) && there != own {
+            self.arms.remove(&pos);
+            world.break_block(pos);
+            written.push(pos);
+            return;
+        }
         let mut attached = Vec::new();
-        // Who broke the head may have put something in its place since. It is not run over:
-        // what a push breaks breaks here too, and leaves its item, and the rest stops the
-        // pull. Ours: nothing of the kind is recorded.
-        let taken = world.block_at(head).map(|state| table.get(state));
-        let taken = taken
-            .filter(|facts| !facts.head)
-            .map(|facts| facts.movement);
-        let taken = taken.filter(|_| world.block_at(head) != Some(air));
-        let pulled = if sticky && taken.is_none_or(|movement| movement == Movement::Breaks) {
+        let pulled = if sticky {
             let front = pos + dir * 2;
             world
                 .block_at(front)
@@ -864,25 +1000,14 @@ impl Pistons {
         } else {
             None
         };
-        let mut broken = Vec::new();
         if let Some(pulled) = &pulled {
             attached.clone_from(&pulled.moved);
-            if taken.is_some() && !pulled.moved.is_empty() {
-                broken.push(head);
-            }
         }
         world.put_actor(
             pos,
-            arm_actor(pos, sticky, ArmState::Retracting, 1.0, &attached, &broken),
+            arm_actor(pos, sticky, ArmState::Retracting, 1.0, &attached, &[]),
         );
-        for broken in broken {
-            world.break_block(broken);
-            written.push(broken);
-        }
-        if world
-            .block_at(head)
-            .is_some_and(|state| table.get(state).head)
-        {
+        if there.is_some() && there == own {
             world.write(head, air);
             written.push(head);
         }
@@ -916,6 +1041,7 @@ impl Pistons {
             Arm {
                 extended: false,
                 busy_until: now + MOVE_TICKS,
+                headless: false,
             },
         );
         self.ends
@@ -990,8 +1116,8 @@ impl Pistons {
         chunk: Option<Column>,
     ) -> Vec<IVec3> {
         let mut written = Vec::new();
-        let moving_block = table.blocks.moving_block;
         for (piston, extended) in self.ending.take(chunk) {
+            let headless = self.arms.get(&piston).is_some_and(|arm| arm.headless);
             // BDS's order: the piston's actor, the landed blocks, their
             // actors.
             if let Some(state) = world.block_at(piston)
@@ -999,7 +1125,7 @@ impl Pistons {
                 // A saved move may tell of a head that is not there.
                 && world
                     .block_at(piston + facing.offset())
-                    .is_some_and(|front| table.get(front).head == extended)
+                    .is_some_and(|front| headless || table.get(front).head == extended)
             {
                 let (arm, progress) = if extended {
                     (ArmState::Extended, 1.0)
@@ -1008,41 +1134,55 @@ impl Pistons {
                 };
                 world.put_actor(piston, arm_actor(piston, sticky, arm, progress, &[], &[]));
             }
-            let mut landing: Vec<(usize, IVec3)> = self
-                .moving
-                .iter()
-                .filter(|(_, moving)| moving.piston == piston)
-                .map(|(dest, moving)| (moving.order, *dest))
-                .collect();
-            landing.sort_unstable_by_key(|(order, _)| *order);
-            let mut actors = Vec::new();
-            for (_, dest) in landing {
-                let Some(moving) = self.moving.remove(&dest) else {
-                    continue;
-                };
-                if world.block_at(dest) != Some(moving_block) {
-                    continue;
-                }
-                let mut state = moving.state;
-                // An observer lands powered and pulses (BDS 1.26.51).
-                if matches!(table.get(state).kind, Kind::Observer { .. }) {
-                    state = registry
-                        .get_by_runtime_id(state)
-                        .and_then(|entry| {
-                            entry.with_state_value(state, "powered_bit", StateValue::Byte(1))
-                        })
-                        .unwrap_or(state);
-                }
-                world.take_actor(dest);
-                world.land(dest, state);
-                written.push(dest);
-                if let Some(actor) = moving.actor {
-                    actors.push((dest, moved_actor(actor, dest)));
-                }
+            written.extend(self.set_down(registry, world, table, piston));
+        }
+        written
+    }
+
+    /// Set the blocks down that `piston` is moving, where they were going, in the order
+    /// the move took them in; returns the positions written.
+    fn set_down(
+        &mut self,
+        registry: &BlockRegistry,
+        world: &mut (impl Circuit + ?Sized),
+        table: &Table,
+        piston: IVec3,
+    ) -> Vec<IVec3> {
+        let mut written = Vec::new();
+        let mut landing: Vec<(usize, IVec3)> = self
+            .moving
+            .iter()
+            .filter(|(_, moving)| moving.piston == piston)
+            .map(|(dest, moving)| (moving.order, *dest))
+            .collect();
+        landing.sort_unstable_by_key(|(order, _)| *order);
+        let mut actors = Vec::new();
+        for (_, dest) in landing {
+            let Some(moving) = self.moving.remove(&dest) else {
+                continue;
+            };
+            if world.block_at(dest) != Some(table.blocks.moving_block) {
+                continue;
             }
-            for (at, actor) in actors {
-                world.put_actor(at, actor);
+            let mut state = moving.state;
+            // An observer lands powered and pulses (BDS 1.26.51).
+            if matches!(table.get(state).kind, Kind::Observer { .. }) {
+                state = registry
+                    .get_by_runtime_id(state)
+                    .and_then(|entry| {
+                        entry.with_state_value(state, "powered_bit", StateValue::Byte(1))
+                    })
+                    .unwrap_or(state);
             }
+            world.take_actor(dest);
+            world.land(dest, state);
+            written.push(dest);
+            if let Some(actor) = moving.actor {
+                actors.push((dest, moved_actor(actor, dest)));
+            }
+        }
+        for (at, actor) in actors {
+            world.put_actor(at, actor);
         }
         written
     }
