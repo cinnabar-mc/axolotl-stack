@@ -145,6 +145,19 @@ Dialers and listeners SHALL require a valid `a=identity` assertion from the peer
 
 Evidence: crates/tokio-nethernet/src/identity.rs (`verify_sdp`, `verify_sdp_optional`, `TokenVerifier`, tests `default_client_policy_rejects_expired_token_and_missing_identity`, `client_temporal_claims_use_go_sixty_second_leeway`, `fingerprint_tampering_is_rejected`, `wrong_token_key_and_unsigned_token_are_rejected`, `conflicting_fingerprints_and_duplicate_identity_are_rejected`, `optional_identity_only_allows_genuinely_absent_native_attribute`, `custom_server_verifier_can_reject_self_signed_token`, `externally_authenticated_client_binds_its_own_key`, `signed_server_sdp_round_trip_ignores_expired_token`), crates/tokio-nethernet/src/listener.rs (`rejected_client_identity_replies_identity_not_allowed`), crates/tokio-nethernet/PARITY.md (rows S6, S9, I1)
 
+### Requirement: Learned addresses are few and checked briefly
+A session SHALL learn at most 4 addresses of its peer beside those it was described with, and only from checks with the session's password; datagrams from further ones MUST be dropped. The listening side MUST send at most 61 checks of its own accord to an address from each local one, and otherwise only answer checks that come from there.
+
+#### Scenario: Many addresses
+- **WHEN** checks with the session's password come from 40 addresses, after 100 with a wrong one from others
+- **THEN** only the first 4 of the 40 are sent anything, at most 63 datagrams each within 16 s
+
+#### Scenario: A dialer that starts late
+- **WHEN** the dialer's first check comes 8 s after the listener began, when the listener's own are used up
+- **THEN** both still choose a pair
+
+Evidence: crates/tokio-nethernet/src/transport/ice.rs (`MAX_LEARNED`, `LISTENER_CHECKS`, tests `a_session_sends_to_few_learned_addresses_and_not_for_long`, `a_dialer_that_starts_late_still_connects`)
+
 ### Requirement: Session description and DTLS binding
 Local SDP SHALL use go-nethernet's line order with `a=max-message-size:262144`, `sctp-port:5000` and the offerer as `actpass`. A remote description without `a=max-message-size` MUST mean 65536 and a present value MUST be a decimal above 1. The DTLS certificate MUST match the signaled fingerprint (sha-256, sha-384 or sha-512); a mismatch MUST fail the handshake rather than wait for the deadline.
 

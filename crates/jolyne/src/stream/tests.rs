@@ -43,6 +43,7 @@ fn pipe(capacity: usize) -> (Memory, Memory) {
 impl Transport for Memory {
     type Error = Closed;
     const FRAMING: Framing = Framing::RakNet;
+    const SECURITY: crate::proto::conn::Security = crate::proto::conn::Security::Game;
 
     fn poll_send_ready(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Result<(), Closed>> {
         self.tx.poll_reserve(cx).map_err(|_| Closed)
@@ -269,6 +270,7 @@ struct PeerGone(bool);
 impl Transport for FailsOnce {
     type Error = PeerGone;
     const FRAMING: Framing = Framing::RakNet;
+    const SECURITY: crate::proto::conn::Security = crate::proto::conn::Security::Game;
 
     fn poll_send_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), PeerGone>> {
         Poll::Ready(Ok(()))
@@ -305,7 +307,13 @@ async fn a_failed_write_tells_the_reason_that_waits() {
     use crate::valentine::EnumsConnectionDisconnectFailReason as Reason;
     for refused in [true, false] {
         let (mut here, mut peer) = pipe(4);
-        let connection = || Connection::new(Framing::RakNet, ConnectionOptions::default());
+        let connection = || {
+            Connection::new(
+                Framing::RakNet,
+                crate::proto::conn::Security::Game,
+                ConnectionOptions::default(),
+            )
+        };
         if refused {
             let mut theirs = connection();
             let told = theirs.queue_disconnect(Reason::NotAuthenticated, "no", driver::now());
@@ -433,8 +441,11 @@ async fn failed_step_keeps_the_connection_and_sends_a_reason() {
         JolyneError::Protocol(ProtocolError::Timeout(_))
     ));
     let message = client_io.rx.recv().await.expect("disconnect sent");
-    let mut client =
-        crate::proto::conn::Connection::new(Framing::RakNet, ClientConfig::default().connection);
+    let mut client = crate::proto::conn::Connection::new(
+        Framing::RakNet,
+        crate::proto::conn::Security::Game,
+        ClientConfig::default().connection,
+    );
     client
         .handle_datagram(Datagram::Contiguous(message.payload))
         .unwrap();
@@ -513,8 +524,11 @@ async fn advancing_is_bounded_by_the_step_deadline() {
 
     // A raw client: settings, then a compressed Login; it never reads.
     let now = std::time::Instant::now();
-    let mut client =
-        crate::proto::conn::Connection::new(Framing::RakNet, ClientConfig::default().connection);
+    let mut client = crate::proto::conn::Connection::new(
+        Framing::RakNet,
+        crate::proto::conn::Security::Game,
+        ClientConfig::default().connection,
+    );
     let send = |client: &mut crate::proto::conn::Connection| {
         let mut out = Vec::new();
         while let Some(transmit) = client.poll_transmit() {

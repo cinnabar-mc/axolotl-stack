@@ -5,8 +5,10 @@ mod config;
 pub(crate) mod ice;
 pub(crate) mod sdp;
 pub(crate) mod session;
+mod shared;
 
 pub use config::{IpFilter, TransportConfig};
+pub use shared::{SharedPorts, UdpPorts};
 
 use std::future::poll_fn;
 use std::io;
@@ -20,10 +22,11 @@ use bytes::BytesMut;
 use parking_lot::Mutex;
 use tokio::io::ReadBuf;
 use tokio::net::UdpSocket;
-use tokio::sync::Notify;
+use tokio::sync::{Notify, mpsc};
 
 use crate::error::{NetherNetError, panic_message};
 use session::Session;
+use shared::{Inbound, Lease};
 
 /// Socket buffers sized for a 1 MiB in-flight window without drops on the
 /// default (64 KiB on Windows) buffers; RTO-driven recovery costs >= 1 s.
@@ -36,17 +39,28 @@ const RECV_BUFFER: usize = 64 * 1024;
 /// One NetherNet connection shared by its stream, negotiation and driver.
 pub(crate) struct Connection {
     session: Mutex<Session>,
-    sockets: Vec<UdpSocket>,
+    sockets: Vec<Arc<UdpSocket>>,
+    /// Its part in each of `sockets`, when it shares them with others. It does not read them
+    /// itself then.
+    leases: Vec<Lease>,
+    /// The address it goes on at, as its leases know it.
+    chosen: Mutex<Option<(SocketAddr, SocketAddr)>>,
     /// Shared mDNS socket, bound on the first query (`None` if binding failed).
     mdns: std::sync::OnceLock<Option<UdpSocket>>,
     driver: Notify,
 }
 
 impl Connection {
-    pub(crate) fn new(session: Session, sockets: Vec<UdpSocket>) -> Arc<Self> {
+    pub(crate) fn new(
+        session: Session,
+        sockets: Vec<Arc<UdpSocket>>,
+        leases: Vec<Lease>,
+    ) -> Arc<Self> {
         Arc::new(Self {
             session: Mutex::new(session),
             sockets,
+            leases,
+            chosen: Mutex::default(),
             mdns: std::sync::OnceLock::new(),
             driver: Notify::new(),
         })
@@ -79,11 +93,30 @@ impl Connection {
             session.driver_needs_wake()
         })
         .unwrap_or(true);
+        self.tell_chosen(&session);
         let blocked = self.send_transmits(&mut session);
         if blocked || wake || session.is_finished() {
             self.driver.notify_one();
         }
         result
+    }
+
+    /// Lets a shared socket know at which address the session goes on.
+    fn tell_chosen(&self, session: &Session) {
+        if self.leases.is_empty() {
+            return;
+        }
+        let pair = session.chosen_pair();
+        let mut chosen = self.chosen.lock();
+        if pair != *chosen {
+            *chosen = pair;
+            let lease = |local| self.leases.iter().find(|lease| lease.local() == local);
+            if let Some((local, remote)) = pair
+                && let Some(lease) = lease(local)
+            {
+                lease.choose(remote);
+            }
+        }
     }
 
     /// Send queued datagrams in order; returns whether the socket blocked.
@@ -100,7 +133,10 @@ impl Connection {
                 };
                 socket
             } else {
-                &self.sockets[transmit.socket]
+                if let Some(lease) = self.leases.get(transmit.socket) {
+                    lease.expect(transmit.to);
+                }
+                &*self.sockets[transmit.socket]
             };
             match socket.try_send_to(&transmit.data, transmit.to) {
                 Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
@@ -132,7 +168,7 @@ impl Connection {
         if index == ice::MDNS_SOCKET {
             self.mdns.get().and_then(Option::as_ref)
         } else {
-            self.sockets.get(index)
+            self.sockets.get(index).map(|socket| &**socket)
         }
     }
 }
@@ -170,10 +206,8 @@ fn guarded<R>(
     })
 }
 
-/// Bind one UDP socket per local address allowed by `config`.
-pub(crate) fn bind_sockets(
-    config: &TransportConfig,
-) -> Result<(Vec<UdpSocket>, Vec<SocketAddr>), NetherNetError> {
+/// The local addresses allowed by `config`.
+fn local_addresses(config: &TransportConfig) -> Result<Vec<IpAddr>, NetherNetError> {
     let candidates: Vec<IpAddr> = match &config.addresses {
         Some(addresses) => addresses.clone(),
         None => rtc_shared::ifaces::ifaces()
@@ -188,15 +222,25 @@ pub(crate) fn bind_sockets(
         .collect();
     addresses.sort();
     addresses.dedup();
+    Ok(addresses)
+}
+
+/// Bind one UDP socket per local address allowed by `config`.
+pub(crate) fn bind_sockets(
+    config: &TransportConfig,
+) -> Result<(Vec<Arc<UdpSocket>>, Vec<SocketAddr>), NetherNetError> {
+    let addresses = local_addresses(config)?;
     let mut sockets = Vec::with_capacity(addresses.len());
     let mut bound = Vec::with_capacity(addresses.len());
     for ip in addresses {
         // An address may vanish or be unusable (e.g. a disconnected adapter).
-        let Ok(socket) = bind(ip) else { continue };
+        let Ok(socket) = bind(SocketAddr::new(ip, 0)) else {
+            continue;
+        };
         let Ok(addr) = socket.local_addr() else {
             continue;
         };
-        sockets.push(socket);
+        sockets.push(Arc::new(socket));
         bound.push(addr);
     }
     if sockets.is_empty() {
@@ -207,19 +251,19 @@ pub(crate) fn bind_sockets(
     Ok((sockets, bound))
 }
 
-fn bind(ip: IpAddr) -> io::Result<UdpSocket> {
+fn bind(address: SocketAddr) -> io::Result<UdpSocket> {
     use socket2::{Domain, Protocol, Socket, Type};
     let socket = Socket::new(
-        Domain::for_address(SocketAddr::new(ip, 0)),
+        Domain::for_address(address),
         Type::DGRAM,
         Some(Protocol::UDP),
     )?;
-    if ip.is_ipv6() {
+    if address.is_ipv6() {
         socket.set_only_v6(true)?;
     }
     let _ = socket.set_recv_buffer_size(SOCKET_BUFFER);
     let _ = socket.set_send_buffer_size(SOCKET_BUFFER);
-    socket.bind(&SocketAddr::new(ip, 0).into())?;
+    socket.bind(&address.into())?;
     socket.set_nonblocking(true)?;
     UdpSocket::from_std(socket.into())
 }
@@ -238,7 +282,14 @@ async fn recv_any(connection: &Connection, buf: &mut [u8]) -> (usize, usize, Soc
             .get()
             .and_then(Option::as_ref)
             .map(|socket| (ice::MDNS_SOCKET, socket));
-        for (index, socket) in connection.sockets.iter().enumerate().chain(mdns) {
+        // Shared sockets are read by their own tasks.
+        let own = if connection.leases.is_empty() {
+            &connection.sockets[..]
+        } else {
+            &[]
+        };
+        let own = own.iter().map(|socket| &**socket).enumerate();
+        for (index, socket) in own.chain(mdns) {
             for _ in 0..MAX_RECV_ERRORS {
                 let mut read = ReadBuf::new(buf);
                 match socket.poll_recv_from(cx, &mut read) {
@@ -262,7 +313,7 @@ async fn recv_any(connection: &Connection, buf: &mut [u8]) -> (usize, usize, Soc
 
 /// The per-connection driver: socket input, timers and blocked output. Exits
 /// once the session is closed.
-pub(crate) async fn drive(connection: Arc<Connection>) {
+async fn drive(connection: Arc<Connection>, mut inbox: Option<mpsc::Receiver<Inbound>>) {
     let mut buf = vec![0u8; RECV_BUFFER];
     let sleep = tokio::time::sleep(std::time::Duration::from_secs(3600));
     let mut last_due = None;
@@ -315,6 +366,22 @@ pub(crate) async fn drive(connection: Arc<Connection>) {
                     session.after_input(now);
                 });
             }
+            Some(inbound) = next_inbound(&mut inbox) => {
+                let _ = connection.with("receive", |session, now| {
+                    let mut next = Some(inbound);
+                    for _ in 0..RECV_BATCH {
+                        let Some(Inbound { socket, from, data }) = next.take() else {
+                            break;
+                        };
+                        session.handle_datagram(now, socket, from, data);
+                        next = inbox.as_mut().and_then(|inbox| inbox.try_recv().ok());
+                    }
+                    if let Some(Inbound { socket, from, data }) = next {
+                        session.handle_datagram(now, socket, from, data);
+                    }
+                    session.after_input(now);
+                });
+            }
             () = &mut sleep, if deadline.is_some() => {
                 let _ = connection.with("timer", |session, now| session.handle_timeout(now));
             }
@@ -323,6 +390,14 @@ pub(crate) async fn drive(connection: Arc<Connection>) {
                 let _ = connection.with("flush", |_, _| ());
             }
         }
+    }
+}
+
+/// The next datagram of a shared socket for a connection that has any.
+async fn next_inbound(inbox: &mut Option<mpsc::Receiver<Inbound>>) -> Option<Inbound> {
+    match inbox {
+        Some(inbox) => inbox.recv().await,
+        None => std::future::pending().await,
     }
 }
 
@@ -360,12 +435,24 @@ impl Pending {
         transport: &TransportConfig,
         stream: &crate::stream::NetherNetStreamConfig,
     ) -> Result<Self, NetherNetError> {
-        let (sockets, hosts) = bind_sockets(transport)?;
+        let (sockets, hosts, shared, public) = match &transport.shared {
+            None => {
+                let (sockets, hosts) = bind_sockets(transport)?;
+                (sockets, hosts, Vec::new(), Vec::new())
+            }
+            Some(ports) => {
+                let (shared, public) = ports.open()?;
+                let sockets = shared.iter().map(|shared| shared.socket.clone());
+                let hosts = shared.iter().map(|shared| shared.local());
+                (sockets.collect(), hosts.collect(), shared, public)
+            }
+        };
         let session = Session::new(
             Instant::now(),
             session::SessionParams {
                 role,
                 hosts,
+                public,
                 relay_only: transport.relay_only,
                 resolve_mdns: transport.resolve_mdns,
                 certificate: local.certificate.clone(),
@@ -376,8 +463,16 @@ impl Pending {
                 inbound_capacity: stream.incoming_channel_capacity,
             },
         )?;
-        let connection = Connection::new(session, sockets);
-        let driver = tokio::spawn(drive(connection.clone()));
+        let (leases, inbox) = match &transport.shared {
+            None => (Vec::new(), None),
+            Some(ports) => {
+                let (name, _) = session.local_credentials();
+                let (leases, inbox) = ports.register(&shared, &name);
+                (leases, Some(inbox))
+            }
+        };
+        let connection = Connection::new(session, sockets, leases);
+        let driver = tokio::spawn(drive(connection.clone(), inbox));
         Ok(Self {
             connection,
             driver: Some(driver),
