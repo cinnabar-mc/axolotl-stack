@@ -1,7 +1,7 @@
 """Play a recorded scene on another BDS version and say, block by block or item by item, whether it answers alike.
 
     BDS_RUNTIME=... BDS_PORT=... BDS_VERSION=1.26.71 BDS_VENV=... python tools/bds-sweep/replay.py SCENE [--from DIR ...]
-    python tools/bds-sweep/replay.py script:NAME ... --old-runtime DIR --old-tools DIR
+    python tools/bds-sweep/replay.py script:NAME dimension:NAME ... --old-runtime DIR --old-tools DIR
     python tools/bds-sweep/replay.py --list
 
 A scene is a sweep (`sweep.py`) whose 1.26.51 table is in `crates/unastar-data/data/measured/`. The new run is made
@@ -11,7 +11,8 @@ finished sweep directories instead of playing.
 A `script:NAME` is a tick script (`scripts/NAME.txt`, `script.py`). Few of those have a table that a new run could be held
 against, so 1.26.51 plays them again: `--old-runtime` is a slot of it (port `--old-port`), `--old-tools` holds a
 `bds-sweep-client.exe` and `bds-extractor.exe` of protocol 2193. One server runs at a time: old, new, old, and new once more
-when something differs, because what spawns by luck differs too (`replay_wire.py`). Their subject is the script.
+when something differs, because what spawns by luck differs too (`replay_wire.py`). Their subject is the script. A `dimension:NAME` is a scene of
+`dimensions.py` (`DIMENSIONS`), played the same way; there the console's answers and the saved blocks count as well.
 
 What comes out goes to `crates/bds-extractor/captures/<version>/replayed.jsonl`, up to three lines a scene, one for each
 result, in place of the lines the scene had:
@@ -181,6 +182,52 @@ def lines_of(name: str, judged: dict[str, dict[str, str]]) -> list[dict]:
             for result, subjects in judged.items() if subjects]
 
 
+# Scenes of `dimensions.py` that need nothing but themselves. `regions` is the Overworld, which has changed and is measured
+# anew; `gateway` and `respawn` go on from the world of `end`.
+DIMENSIONS = ('travel', 'answers', 'terrain', 'frames', 'travellers', 'pillars', 'links', 'kept', 'builds', 'forced', 'places', 'waits',
+              'bubbles', 'stasis', 'pearl-chunk', 'pearl', 'rules', 'water', 'elsewhere', 'spawning', 'end', 'dragon', 'perch', 'bottles',
+              'crystals', 'crystal-loss', 'dragon-far', 'egg', 'breeze', 'fight-record', 'shulker', 'compass', 'lights', 'buckets',
+              'piglins', 'filters', 'caps', 'fortress', 'locate', 'beds', 'deaths', 'idle')
+
+
+def play_dimension(name: str, args: argparse.Namespace) -> list[dict]:
+    """The line of one scene of `dimensions.py`."""
+    root = bds_runtime.SWEEPS / f'replay-{name}-{time.strftime("%Y%m%dT%H%M%S")}'
+    old_side = {**os.environ, 'BDS_VERSION': OLD, 'BDS_RUNTIME': str(args.old_runtime), 'BDS_PORT': str(args.old_port)}
+    script = Path(__file__).with_name('dimensions.py')
+    text = script.read_text(encoding='utf-8')
+
+    def once(label: str, environment: dict[str, str], tools: Path):
+        out = root / label
+        subprocess.run([sys.executable, str(script), name, '--out', str(out)], env={**environment, 'BDS_SWEEP_BIN': str(tools)},
+                       check=True, stdout=subprocess.DEVNULL)
+        said = replay_wire.console(out / 'bds.log')
+        for packets in sorted(out.glob('*/packets.jsonl')):
+            said += replay_wire.answers(replay_wire.decode(tools / 'bds-extractor.exe', packets), text)
+            shutil.rmtree(packets.parent)
+        return said, out / 'world'
+
+    def judge_all():
+        result, why, steady = replay_wire.compare([said for said, _ in old], [said for said, _ in new])
+        if all(world.exists() for _, world in [*old, *new]):
+            blocks = replay_wire.worlds([world for _, world in old], [world for _, world in new])
+            if blocks:
+                return DIFFERS, [*blocks, *(why if result == DIFFERS else [])], steady
+        return result, why, steady
+
+    tools = args.client.resolve().parent
+    old = [once('old-1', old_side, args.old_tools)]
+    new = [once('new-1', dict(os.environ), tools)]
+    old.append(once('old-2', old_side, args.old_tools))
+    result, why, steady = judge_all()
+    if result != SAME:
+        new.append(once('new-2', dict(os.environ), tools))
+        result, why, steady = judge_all()
+    shutil.rmtree(root)
+    return [{'scene': f'dimension:{name}', 'old': OLD, 'new': bds_runtime.VERSION, 'result': result, 'count': steady,
+             'subjects': [name] if result == SAME else {name: '; '.join(why)}}]
+
+
 def play_script(name: str, args: argparse.Namespace) -> list[dict]:
     """The line of one tick script."""
     script = Path(__file__).parent / 'scripts' / f'{name}.txt'
@@ -256,10 +303,13 @@ def main() -> int:
     if bds_runtime.VERSION == OLD:
         parser.error(f'BDS_VERSION names the version to compare with {OLD}')
     for name in args.scene:
-        if name.startswith('script:'):
+        kind, _, part = name.partition(':')
+        if kind in ('script', 'dimension'):
             if not (args.old_runtime and args.old_tools):
                 parser.error('a script needs --old-runtime and --old-tools')
-            lines = play_script(name.removeprefix('script:'), args)
+            if kind == 'dimension' and part not in DIMENSIONS:
+                parser.error(f'no dimension scene {part}')
+            lines = (play_script if kind == 'script' else play_dimension)(part, args)
             record(name, lines)
             report(lines)
         elif name in SCENES:

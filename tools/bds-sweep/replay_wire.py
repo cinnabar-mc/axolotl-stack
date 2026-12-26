@@ -15,7 +15,11 @@ import collections
 import json
 import re
 import subprocess
+import sys
 from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import saved_world  # noqa: E402
 
 # Not an answer to the script: the world around it, the join, the client's own input.
 NOISE = {f'{name}Packet' for name in (
@@ -27,10 +31,10 @@ NOISE = {f'{name}Packet' for name in (
     'GameRulesChanged LegacyTelemetryEvent').split()}
 RUN = {'net_id_variant', 'net_id', 'raw_id', 'tick', 'inputtick', 'server_auth_tick', 'time', 'uuid', 'request_id', 'device_id',
        'actor_unique_id', 'entity_unique_id', 'actor_runtime_id', 'target_actor_id', 'sync_message_entity_unique_id',
-       'position', 'rotation', 'velocity', 'pos', 'fire_at_position', 'player_id'}
+       'position', 'rotation', 'velocity', 'pos', 'fire_at_position', 'player_id', 'target_player_raw_id'}
 # Fields only one protocol has, and actor data every actor has different (the heartbeat's sound, flags 128 and up,
 # two new ones) in 1.26.71.
-EVERYWHERE = {'play_fab_id', 'passenger_block_data', 'hand', 'raw_message', 'swing_source'}
+EVERYWHERE = {'play_fab_id', 'passenger_block_data', 'hand', 'raw_message', 'swing_source', 'queue'}
 ACTOR_DATA = {126, 139, 141, 142}
 FARM = {f'minecraft:{name}' for name in (
     'armadillo bat bee camel chicken cow donkey fox frog goat horse llama mooshroom ocelot parrot pig rabbit sheep turtle wolf').split()}
@@ -84,6 +88,44 @@ def answers(decoded: Path, script: str) -> collections.Counter:
                 continue
             said[f'{name} {json.dumps(normal(packet, items), sort_keys=True)}'] += 1
     return said
+
+
+# Console lines about the server itself, not answers.
+STARTUP = re.compile(r'Version|Session ID|Build ID|Branch|Commit ID|Configuration|server\.properties|Level Name|Profiler|Game mode|'
+                     r'Difficulty|Content logging|Opening level|Accepting clients|IPv[46]|Pack Stack|signaling|Server started|TELEMETRY|'
+                     r'[Tt]elemetry|=====|Server stop|Stopping server|CDN config|Player (dis)?connected|Player Spawned|Starting Server|'
+                     r'port|how_to\.html|without NetherNet|bds-sweep:mark|Running AutoCompaction|###|CREATING')
+
+
+def console(log: Path) -> collections.Counter:
+    """What the console answered, without the time of day."""
+    said: collections.Counter = collections.Counter()
+    for line in log.read_text(encoding='utf-8', errors='replace').splitlines():
+        match = re.match(r'\[[^\]]* (INFO|WARN|ERROR)\] (.*\S)', line)
+        if match and not STARTUP.search(match[2]):
+            said[f'console {json.dumps({"text": match[2]})}'] += 1
+    return said
+
+
+def worlds(old: list[Path], new: list[Path]) -> list[str]:
+    """Blocks that every old world has alike and every new one otherwise, counted by what became of them."""
+    before, after = [saved_world.SavedWorld(path) for path in old], [saved_world.SavedWorld(path) for path in new]
+    changed: collections.Counter = collections.Counter()
+    for dimension in (0, 1, 2):
+        columns = set.intersection(*(set(world.chunks(dimension)) for world in [*before, *after]))
+        bottom = saved_world.FLOOR[dimension] >> 4
+        for cx, cz in columns:
+            for cy in range(bottom, bottom + (saved_world.HEIGHT[dimension] >> 4)):
+                parts = [world.layers(dimension, cx, cz, cy) for world in [*before, *after]]
+                if all(part == parts[0] for part in parts):
+                    continue
+                for index in range(4096):
+                    blocks = [part[0][0][part[0][1][index]] if part else saved_world.AIR for part in parts]
+                    was, now = blocks[:len(before)], blocks[len(before):]
+                    if all(block == was[0] for block in was) and was[0] not in now:
+                        name, then = was[0][0], now[0][0]
+                        changed[(dimension, name, f'{then} with other states' if name == then else then)] += 1
+    return [f'world, dimension {dimension}: {was} -> {now} ({times})' for (dimension, was, now), times in changed.most_common(15)]
 
 
 def leaves(value, path: str = ''):
