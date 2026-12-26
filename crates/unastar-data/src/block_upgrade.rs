@@ -1,11 +1,11 @@
-//! What the blocks and items of an older world are in BDS 1.26.51.
+//! What the blocks and items of an older world are in 1.26.70.
 //!
 //! A world keeps every chunk as the version that last saved it did, with the names and
 //! states of that time. Source: `output/block_upgrades.json`, written by
 //! `tools/extract_block_upgrades.py` from pmmp's BedrockBlockUpgradeSchema and
 //! BedrockItemUpgradeSchema (CC0-1.0): one step for each change of names between 1.9 and
-//! 1.26.50. The tool takes every state of every palette from 1.9 on through the steps and
-//! stops at one that does not end in the palette of 1.26.51.
+//! 1.26.70. The tool takes every state of every palette from 1.9 on through the steps and
+//! stops at one that does not end in the palette of 1.26.70.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::LazyLock;
@@ -14,7 +14,8 @@ use serde::Deserialize;
 
 use crate::legacy_names::{LegacyStates, LegacyValue};
 
-/// The version of the block states of BDS 1.26.51 (1.21.60.33: it did not change since).
+/// The version of the block states of 1.26.70: 1.21.60.33, which did not change since,
+/// not even when 1.26.60 and 1.26.70 gave five blocks more states.
 pub const CURRENT_VERSION: i32 = 18_168_865;
 
 /// A block as a world of some version names it.

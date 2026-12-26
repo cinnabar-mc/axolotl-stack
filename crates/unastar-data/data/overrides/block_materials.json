@@ -1,0 +1,8 @@
+{
+  "source": "Blocks that are new in 1.26.70 and have no behaviour-pack document. No table says their material (the native one lost the field in 1.26.60), so each is given that of the older block it is closest to: brittle ice has frosted ice's friction, light, map colour and age states in the native table, an icicle pointed dripstone's states, an ice crystal an amethyst cluster's. Unmeasured: replace a row when BDS was asked.",
+  "like": {
+    "minecraft:brittle_ice": "minecraft:frosted_ice",
+    "minecraft:ice_crystal": "minecraft:amethyst_cluster",
+    "minecraft:icicle": "minecraft:pointed_dripstone"
+  }
+}

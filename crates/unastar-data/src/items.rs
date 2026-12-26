@@ -8,8 +8,8 @@
 //! embedded and decoded at startup). IDs, stack sizes and gameplay
 //! properties come from the native item table with protocolgen's
 //! reviewed corrections; packet registry metadata and component NBT come
-//! from protocolgen's items.nbt, which matches BDS 1.26.51's
-//! ItemRegistryPacket.
+//! from protocolgen's items.nbt. `useAnimation` is that of 1.26.51: later
+//! tables have none (`use_animation_source` in `items.kdl`).
 use std::collections::HashMap;
 use std::sync::LazyLock;
 /// The unnamed empty network NBT compound BDS sends for items without
@@ -91,7 +91,9 @@ impl ItemData {
 fn empty_component_nbt() -> Vec<u8> {
     EMPTY_COMPONENT_NBT.to_vec()
 }
-fn base64_bytes<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<Vec<u8>, D::Error> {
+fn base64_bytes<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Vec<u8>, D::Error> {
     use base64::Engine as _;
     let encoded = <String as serde::Deserialize>::deserialize(deserializer)?;
     base64::engine::general_purpose::STANDARD
@@ -133,15 +135,9 @@ pub fn vanilla() -> &'static [ItemData] {
 }
 /// Look up a vanilla item by namespaced identifier.
 pub fn get(identifier: &str) -> Option<&'static ItemData> {
-    VANILLA
-        .by_identifier
-        .get(identifier)
-        .map(|&index| &VANILLA.rows[index])
+    VANILLA.by_identifier.get(identifier).map(|&index| &VANILLA.rows[index])
 }
 /// Look up a vanilla item by signed protocol network ID.
 pub fn by_network_id(network_id: i32) -> Option<&'static ItemData> {
-    VANILLA
-        .by_network_id
-        .get(&network_id)
-        .map(|&index| &VANILLA.rows[index])
+    VANILLA.by_network_id.get(&network_id).map(|&index| &VANILLA.rows[index])
 }

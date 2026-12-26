@@ -3,10 +3,10 @@
     python crates/unastar-data/tools/extract_block_upgrades.py <BedrockBlockUpgradeSchema> <BedrockItemUpgradeSchema> [<BedrockBlockPaletteArchive>]
 
 The arguments are checkouts of the repositories of that name of https://github.com/pmmp, all
-three CC0-1.0. Only the steps up to 1.26.50 are taken, whose palette is that of BDS 1.26.51.
+three CC0-1.0. Only the steps up to 1.26.70 are taken.
 
-With the third one every block state of every archived palette (1.9 to 1.26.50) is taken through
-the steps as `src/block_upgrade.rs` takes it, and has to end as a state of the 1.26.50 palette;
+With the third one every block state of every archived palette (1.9 to 1.26.70) is taken through
+the steps as `src/block_upgrade.rs` takes it, and has to end as a state of the 1.26.70 palette;
 one state of each old name goes to `tests/fixtures/old_block_states.json` for the Rust test.
 """
 
@@ -18,9 +18,11 @@ import subprocess
 import sys
 
 CRATE = pathlib.Path(__file__).resolve().parents[1]
-LAST_BLOCK_STEP, LAST_ITEM_STEP = 351, 281
-TODAY = "1.26.50.nbt"
+LAST_BLOCK_STEP, LAST_ITEM_STEP = 371, 301
+TODAY = "1.26.70.nbt"
 CURRENT_VERSION = 18168865
+# Only 1.26.60 had it, and no step says what became of it: such a block is kept as unknown.
+GONE = {"minecraft:disc_press"}
 
 
 class Nbt:
@@ -262,10 +264,10 @@ def check(archive, table, data):
         (row["name"], row["states"], data["version"]) for rows in data["blocks"].values() for row in rows.values()
     ]
     for file in sorted(archive.glob("*.nbt")):
-        # Of a later game.
-        if file.name not in ("1.26.60.nbt", "1.26.70.nbt"):
-            old += palette(file)
+        old += palette(file)
     for name, states, version in old:
+        if name in GONE:
+            continue
         after = upgrade(table, name, states, version)
         assert key(*after) in today, (name, states, version, after)
         seen += 1

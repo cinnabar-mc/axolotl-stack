@@ -8,7 +8,7 @@ use bevy_ecs::prelude::*;
 use rand::Rng;
 use thiserror::Error;
 use unastar_data::actor_components::body::{
-    self, ActorDefinitionTrigger, FilterSubject, TimerTime,
+    self, ActorDefinitionTrigger, FilterSubject,
 };
 use unastar_rules::filter::Filter;
 
@@ -255,13 +255,9 @@ fn compile_timer(b: body::Timer) -> Result<Arc<TimerConfig>, SensorError> {
     }
     let ticks = |seconds: f32| (seconds * TICKS_PER_SECOND) as i32;
     let span = if b.random_time_choices.is_empty() {
-        let (min, max) = match b.time {
-            TimerTime::Seconds(seconds) => (seconds, seconds),
-            TimerTime::Range([min, max]) => (min, max),
-        };
         TimerSpan::Range {
-            min: ticks(min),
-            max: ticks(max),
+            min: ticks(b.time.min),
+            max: ticks(b.time.max),
         }
     } else {
         if b.random_time_choices

@@ -101,7 +101,7 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
             world,
             target,
             effect.effect,
-            crate::entity::components::ActiveEffect::new(0, effect.duration_ticks),
+            crate::entity::components::ActiveEffect::new(effect.amplifier, effect.duration_ticks),
         );
     }
 }
