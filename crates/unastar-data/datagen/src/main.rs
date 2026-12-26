@@ -230,6 +230,7 @@ fn main() -> miette::Result<()> {
     )?;
     shapes::write_shapes(&protocolgen_data_path, &native_path, &output_path)?;
     pmmp::write_items_kdl(&native_path, &output_path)?;
+    commands::write_game_rules(&output_path)?;
     creative::write_creative_kdl(&measured_path, &output_path)?;
     if let Some(bds_extraction_path) = bds_extraction_path.as_ref() {
         bds::write_bds_artifacts(bds_extraction_path, &output_path)?;

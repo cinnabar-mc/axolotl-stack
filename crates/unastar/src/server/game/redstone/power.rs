@@ -334,9 +334,7 @@ fn both_ends(connected: [bool; 4]) -> [bool; 4] {
 /// `up` where it climbs, `side` at its other connections and at the far end of a line
 /// with one, `none` elsewhere. Dust that connects to nothing has four `side`.
 ///
-/// As BDS 1.26.71 saves it (`docs/research/changes-bds-1.26.71.md`): a player's dust and
-/// one a neighbour of which changed. A lone dust `/setblock` sets has four `none` there
-/// until something beside it changes, which ours has not.
+/// As BDS 1.26.71 saves it (`block_update::arms`).
 pub(crate) fn arms(view: &impl View, pos: IVec3) -> [&'static str; 4] {
     let beside = SIDES.map(|side| pos + side.offset());
     let near = beside

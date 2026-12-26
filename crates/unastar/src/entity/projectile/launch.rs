@@ -22,7 +22,7 @@ use crate::entity::mob::constants::{
     THROWN_EGG_ITEMS,
 };
 use crate::entity::mob::events::held_item;
-use crate::entity::mob::net::sound::play_level_sound;
+use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
 use crate::entity::mob::persistence::Exchanged;
 use crate::entity::mob::{MobSpawnError, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::move_aabb;
@@ -599,17 +599,26 @@ fn launch_named(
         super::enchanted::show_fire(world, projectile, true);
     }
     if spec.throw_sound {
-        hear_throw(world, thrower, eye, look.yaw);
+        let at = throw_sound_at(eye, look.yaw);
+        queue_synced_sound(world, Some(projectile), at, THROW_SOUND, -1);
     }
     // Its first viewers see it as launched, not as `spawn_mob` placed it.
     crate::entity::mob::net::network::record_spawn_state(world, projectile, Some(false));
     Ok(projectile)
 }
 
-/// The sound of `thrower`, with its eyes at `eye` and turned to `yaw`, throwing.
-pub(super) fn hear_throw(world: &World, thrower: Entity, eye: DVec3, yaw: f32) {
+/// Where a throw by an actor with its eyes at `eye`, turned to `yaw`, sounds. The sound is
+/// the projectile's own and comes after its `disappeared` (BDS 1.26.71,
+/// `docs/research/changes-bds-1.26.71.md`; until 1.26.51 it was the thrower's, before it).
+fn throw_sound_at(eye: DVec3, yaw: f32) -> DVec3 {
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let ahead = DVec3::new(-sin, 0.0, cos) * THROW_SOUND_AHEAD;
-    let at = eye - DVec3::Y * THROW_SOUND_EYE_DROP + ahead;
+    eye - DVec3::Y * THROW_SOUND_EYE_DROP + ahead
+}
+
+/// The sound of `thrower` throwing an eye of ender, as on 1.26.51: it was not among what was
+/// thrown on 1.26.71.
+pub(super) fn hear_throw(world: &World, thrower: Entity, eye: DVec3, yaw: f32) {
+    let at = throw_sound_at(eye, yaw);
     play_level_sound(world, Some(thrower), at, THROW_SOUND, -1);
 }

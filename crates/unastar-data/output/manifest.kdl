@@ -31,7 +31,7 @@ manifest schema_version="1" generated_at="unknown" {
     source "first_canonical_state_policy" kind="unmeasured_default_state_selection" path="crates/unastar-data/datagen/src/blocks.rs" confidence="weak" version="first-canonical-state-v1" hash="703f55900e9bde59c7656833bb6131edde11429f90729dcce7e9bf9966127b98"
     source "bds_actor_identifiers_1_26_71" kind="measured_available_actor_identifiers" path="crates/unastar-data/output/actor_identifiers.json" confidence="high" version="BDS-1.26.71;protocol-2259;capture-28b6b10ca" hash="7da51c242514652990365dc0d0a065b768e5cdd0733d488d91fc2a380d79711b"
     source "bds_available_commands_1_26_51" kind="measured_available_commands" path="crates/unastar-data/output/available_commands.json" confidence="high" version="BDS-1.26.51;protocol-2193;capture-681827fe" hash="45a28adae70b4af169f93829e06651d292e7631ba786750099fd9c52c3a4b149"
-    source "bds_game_rules_1_26_51" kind="measured_join_game_rules" path="crates/unastar-data/output/game_rules.json" confidence="high" version="BDS-1.26.51;protocol-2193;capture-681827fe" hash="a9b194f04571f3e2d990ec1d6d788320e99c8e973e6c805270cc9cdd5cd1d3b9"
+    source "bds_game_rules_1_26_71" kind="measured_join_game_rules" path="crates/unastar-data/output/game_rules.json" confidence="high" version="BDS-1.26.71;protocol-2259;capture-28b6b10ca" hash="acce66aeff4aaf31b1e14c9d8b8825e549ff851399b57b8c0f21a26b2e5d9019"
     source "bds_help_usage_1_26_51" kind="measured_help_listing" path="crates/unastar-data/output/help_usage.json" confidence="high" version="BDS-1.26.51;protocol-2193;capture-20261029T162355Z" hash="06969a2cc4cfb9314728dfa03bf793ffab04dcadb3b1d0fba5c2cad4102a3fe1"
     source "bds_actor_wire_operator_1_26_51" kind="measured_actor_wire_capture_manifest" path="crates/bds-extractor/captures/1.26.51/operator/manifest.json" confidence="high" version="BDS-1.26.51;protocol-2193" hash="2b7347e788f3b0314bc8a0e2ba95336111d7253dfbf54b78e9bdac02b7cb840b"
     source "bds_actor_wire_member_1_26_51" kind="measured_actor_wire_capture_manifest" path="crates/bds-extractor/captures/1.26.51/member/manifest.json" confidence="high" version="BDS-1.26.51;protocol-2193" hash="07fa24c94b3783ad23eef9d17b0640fa7965ad68367ed6b3f19c6526be5702d4"
@@ -41,7 +41,7 @@ manifest schema_version="1" generated_at="unknown" {
     artifact "pack-manifest.json" path="pack-manifest.json" hash="34be23960b69b0785c160d30846e085a746ab61b16dec4e72bc9932e36a7560b"
     artifact "actor_identifiers.json" path="actor_identifiers.json" hash="7da51c242514652990365dc0d0a065b768e5cdd0733d488d91fc2a380d79711b"
     artifact "available_commands.json" path="available_commands.json" hash="45a28adae70b4af169f93829e06651d292e7631ba786750099fd9c52c3a4b149"
-    artifact "game_rules.json" path="game_rules.json" hash="a9b194f04571f3e2d990ec1d6d788320e99c8e973e6c805270cc9cdd5cd1d3b9"
+    artifact "game_rules.json" path="game_rules.json" hash="acce66aeff4aaf31b1e14c9d8b8825e549ff851399b57b8c0f21a26b2e5d9019"
     artifact "help_usage.json" path="help_usage.json" hash="06969a2cc4cfb9314728dfa03bf793ffab04dcadb3b1d0fba5c2cad4102a3fe1"
     artifact "shapes" path="shapes.json" hash="ad41d8e60270b4a8e7e73fedb6f6394ecb64f5b096983b125e68b957ac21f496"
 }

@@ -790,18 +790,9 @@ unlocking off; `recipesUnlock` changes nothing, and no craft is refused for a
 locked recipe, as on BDS. The rules and their BDS evidence are in the module's
 documentation.
 
-The full 1.26.51 capture acceptance test exercises a real `GameServer` player
-spawn and encodes/decodes the actual outbound advertisement. It compares every
-field after unordered-row matching, arbitrary recipe-id/UUID value normalization,
-and conversion of captured block hashes to negotiated canonical ordinals. UUID
-equivalence classes and nonzero unique recipe ids are checked before
-normalization. The capture stays in the untracked extractor cache, pinned by
-SHA-256; without the environment variable this external-oracle test skips.
-
-```powershell
-$env:UNASTAR_CRAFTING_DATA_CAPTURE = 'C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z/member/join/00054-CraftingDataPacket.bin'
-cargo test -p unastar --test crafting_data_parity -- --nocapture
-```
+`tests/crafting_data_parity.rs` spawns a player in a real `GameServer` and compares every field of the
+advertisement it is sent with the recorded join of BDS 1.26.71, whatever the order of the rows and the
+values of recipe ids and UUIDs. UUID equivalence classes and nonzero unique recipe ids are checked first.
 
 This packet-content gate does not claim whole join-sequence or crafting-execution
 parity.
