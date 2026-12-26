@@ -2,20 +2,24 @@
 //! do with the dedicated server.
 //!
 //! ```text
-//! cargo run -p jolyne --example nethernet_endpoint_server --features endpoint -- [ADDR=127.0.0.1:19132] [loopback|here|all]
+//! cargo run -p jolyne --example nethernet_endpoint_server --features endpoint,discovery -- [ADDR=127.0.0.1:19132] [loopback|here|all] [LAN_PORT]
 //! ```
 //!
 //! All players share one UDP port, with the number of the TCP port, as on the dedicated
 //! server: on 127.0.0.1 (`loopback`), on the machine's addresses for this machine alone
-//! (`here`) or for everybody (`all`, the default).
+//! (`here`) or for everybody (`all`, the default). With `LAN_PORT`, 7551 for Minecraft, the
+//! server is in the list of local games as well, and a second listener takes those players.
 
 use std::sync::Arc;
 
 use jolyne::status::StaticStatus;
 use jolyne::{BedrockListener, BedrockListenerConfig, WorldTemplate};
 use p384::SecretKey;
+use tokio_nethernet::discovery::{DiscoveryListenerConfig, LanGuard};
 use tokio_nethernet::endpoint::HandlerConfig;
-use tokio_nethernet::{NetherNetListenerConfig, SharedPorts, TransportConfig, UdpPorts};
+use tokio_nethernet::{
+    NetherNetListener, NetherNetListenerConfig, SharedPorts, TransportConfig, UdpPorts,
+};
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
@@ -38,25 +42,41 @@ async fn main() -> anyhow::Result<()> {
         shared: Some(ports),
         ..policy
     };
+    let nethernet = NetherNetListenerConfig {
+        transport,
+        ..NetherNetListenerConfig::default()
+    };
+    let config = BedrockListenerConfig {
+        // DTLS encrypts.
+        encryption_enabled: false,
+        online_mode: false,
+        status: Some(Arc::new(StaticStatus::new("Jolyne NetherNet", "World"))),
+        ..BedrockListenerConfig::default()
+    };
     let handler = HandlerConfig::default().serve_at(addr).await?;
     info!(address = ?handler.local_addr(), "listening");
-    let mut listener = BedrockListener::nethernet()
-        .endpoint(
-            handler,
-            NetherNetListenerConfig {
-                transport,
-                ..NetherNetListenerConfig::default()
-            },
-        )
-        .config(BedrockListenerConfig {
-            // DTLS encrypts.
-            encryption_enabled: false,
-            online_mode: false,
-            status: Some(Arc::new(StaticStatus::new("Jolyne NetherNet", "World"))),
-            ..BedrockListenerConfig::default()
-        })
+    let listener = BedrockListener::nethernet()
+        .endpoint(handler, nethernet.clone())
+        .config(config.clone())
         .bind()
         .await?;
+    if let Some(port) = std::env::args().nth(3) {
+        let discovery = DiscoveryListenerConfig {
+            guard: Some(LanGuard::default()),
+            ..DiscoveryListenerConfig::default()
+        };
+        let lan = BedrockListener::nethernet()
+            .lan_with(format!("[::]:{port}"), discovery, nethernet)
+            .config(config)
+            .bind()
+            .await?;
+        info!(address = ?lan.lan_addr(), "in the list of local games");
+        tokio::spawn(serve(lan));
+    }
+    serve(listener).await
+}
+
+async fn serve(mut listener: BedrockListener<NetherNetListener>) -> anyhow::Result<()> {
     let world = Arc::new(WorldTemplate::default());
     let server_key = SecretKey::random(&mut rand::thread_rng());
     loop {
