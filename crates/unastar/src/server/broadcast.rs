@@ -125,6 +125,7 @@ pub(crate) fn build_add_player_packet(
         actor_links: vec![],
         device_id: "".into(),
         build_platform: EnumsBuildPlatform::Unknown,
+        passenger_block_data: None,
     }
 }
 

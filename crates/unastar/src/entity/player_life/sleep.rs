@@ -835,6 +835,7 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
                 },
                 data: 0.0,
                 swing_source: None,
+                hand: jolyne::valentine::types::EnumsHandSlot::Mainhand,
             },
         );
     }

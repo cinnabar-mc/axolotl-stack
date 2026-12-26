@@ -384,6 +384,7 @@ pub(crate) fn hit_particles(
             },
             data,
             swing_source: None,
+            hand: jolyne::valentine::types::EnumsHandSlot::Mainhand,
         })
     })
 }

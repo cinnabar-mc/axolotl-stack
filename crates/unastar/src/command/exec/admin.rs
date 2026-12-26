@@ -620,6 +620,7 @@ pub fn run_transfer(ctx: &mut CommandContext<'_>, args: TransferArgs) -> Command
         server_port: port,
         reload_world: false,
         gatherings_configuration: None,
+        server_transfer_settings: None,
     };
     let _ = session.send(transfer.into());
     success!("commands.transferserver.successful")
