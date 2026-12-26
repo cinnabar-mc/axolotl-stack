@@ -101,8 +101,8 @@ fn pay(h: &mut Harness, request: i32, [primary, secondary]: [i32; 2], destroys: 
     let mut actions = vec![
         Action::TakeActionData(ItemStackRequestCerealTakeActionData {
             amount: 1,
-            source: at(Name::Combinedhotbarandinventorycontainer, PURSE, paid),
-            destination: at(Name::Beaconpaymentcontainer, PAYMENT, 0),
+            source: at(Name::CombinedHotbarAndInventoryContainer, PURSE, paid),
+            destination: at(Name::BeaconPaymentContainer, PAYMENT, 0),
             ..Default::default()
         }),
         Action::BeaconPaymentActionData(ItemStackRequestCerealBeaconPaymentActionData {
@@ -115,7 +115,7 @@ fn pay(h: &mut Harness, request: i32, [primary, secondary]: [i32; 2], destroys: 
         actions.push(Action::DestroyActionData(
             ItemStackRequestCerealDestroyActionData {
                 amount: destroys,
-                source: at(Name::Beaconpaymentcontainer, PAYMENT, request),
+                source: at(Name::BeaconPaymentContainer, PAYMENT, request),
                 ..Default::default()
             },
         ));
@@ -308,17 +308,17 @@ fn a_beacon_gives_nothing_that_is_not_its_own_or_not_paid() {
     let mut h = beside_a_beacon(1);
     click(&mut h, BEACON);
     for (request, powers, destroys, status) in [
-        (-1, [STRENGTH, 0], 1, Status::Primaryeffectunavailable),
+        (-1, [STRENGTH, 0], 1, Status::PrimaryEffectUnavailable),
         (
             -3,
             [SPEED, REGENERATION],
             1,
-            Status::Secondaryeffectunavailable,
+            Status::SecondaryEffectUnavailable,
         ),
-        (-5, [0, 0], 1, Status::Unknownprimaryeffect),
-        (-7, [i32::MIN, 0], 1, Status::Unknownprimaryeffect),
-        (-9, [SPEED, 0], 0, Status::Expecteditemslotnotfullyconsumed),
-        (-11, [SPEED, 0], 2, Status::Consumedtoomuchfromslot),
+        (-5, [0, 0], 1, Status::UnknownPrimaryEffect),
+        (-7, [i32::MIN, 0], 1, Status::UnknownPrimaryEffect),
+        (-9, [SPEED, 0], 0, Status::ExpectedItemSlotNotFullyConsumed),
+        (-11, [SPEED, 0], 2, Status::ConsumedTooMuchFromSlot),
     ] {
         assert_eq!(pay(&mut h, request, powers, destroys), status, "{powers:?}");
         assert_eq!(emeralds(&mut h), 1);
@@ -327,7 +327,7 @@ fn a_beacon_gives_nothing_that_is_not_its_own_or_not_paid() {
     // Without its layer there is nothing to choose from.
     h.set_block(BEACON - IVec3::Y, id("minecraft:stone"));
     let status = pay(&mut h, -13, [SPEED, 0], 1);
-    assert_eq!(status, Status::Primaryeffectunavailable);
+    assert_eq!(status, Status::PrimaryEffectUnavailable);
     assert_eq!(emeralds(&mut h), 1);
 }
 

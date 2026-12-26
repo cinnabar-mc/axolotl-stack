@@ -116,8 +116,8 @@ fn a_carried_container_opens_moves_items_and_closes_out_of_reach() {
             assert_eq!(content, Some(size), "{actor}");
 
             // Any slot takes anything, and no other slot is there.
-            let own = Name::Levelentitycontainer;
-            let main = Name::Hotbarcontainer;
+            let own = Name::LevelEntityContainer;
+            let main = Name::HotbarContainer;
             assert_eq!(h.take(12, (main, 1, sticks), (own, 3, 0)), Status::Success);
             assert_eq!(carried(h, carrier, "minecraft:stick"), 12);
             let stones = container_slots(h.world(), carrier).unwrap();
@@ -180,8 +180,8 @@ fn two_players_cannot_both_take_an_item() {
         let diamond = container_slots(h.world(), carrier).unwrap();
         let diamond = diamond.item(0).unwrap().net_id;
         for player in players {
-            let from = (Name::Levelentitycontainer, 0, diamond);
-            let request = take_request(-1, 1, from, (Name::Hotbarcontainer, 0, 0));
+            let from = (Name::LevelEntityContainer, 0, diamond);
+            let request = take_request(-1, 1, from, (Name::HotbarContainer, 0, 0));
             h.world()
                 .resource_mut::<InventoryPacketQueue>()
                 .0

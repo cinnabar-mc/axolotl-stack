@@ -96,6 +96,8 @@ fn decode(hex: &str) -> McpePacketData {
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect();
+    // Recorded in protocol 2193.
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let mut framed = Vec::with_capacity(bytes.len() + 5);
     let mut length = bytes.len() as u32;
     while length >= 0x80 {
@@ -223,7 +225,7 @@ fn joining_sends_breathing_one_tick_after_the_spawn_status() {
         .iter()
         .position(|packet| {
             matches!(packet, McpePacketData::PlayStatusPacket(status)
-                if status.status == PlayStatusPacketStatus::Playerspawn)
+                if status.status == PlayStatusPacketStatus::PlayerSpawn)
         })
         .expect("spawn status");
     let breathing = packets

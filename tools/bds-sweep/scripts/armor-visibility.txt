@@ -1,0 +1,40 @@
+# Hiding worn armour (1.26.70): the player's request (packet 364, one bool) and the game rule invisibleArmor,
+# seen by the player, by somebody who is there, and by somebody who comes later.
+/gamerule domobspawning false
+/replaceitem entity @s slot.armor.head 0 diamond_helmet
+/replaceitem entity @s slot.armor.chest 0 iron_chestplate
+!join Watcher
+!wait 3000
+# The rule is off, as in a new world.
+/say hide while the rule is off
+!packet ec0201
+!wait 1000
+/say show
+!packet ec0200
+!wait 1000
+/say rule on
+/gamerule invisiblearmor true
+!wait 1000
+/say hide while the rule is on
+!packet ec0201
+!wait 1000
+/say hide again
+!packet ec0201
+!wait 1000
+/say equip while hidden
+/replaceitem entity @s slot.armor.legs 0 golden_leggings
+!wait 1000
+/say somebody comes while it is hidden
+!leave Watcher
+!wait 500
+!join Late
+!wait 3000
+/say rule off while hidden
+/gamerule invisiblearmor false
+!wait 1000
+/say rule on again
+/gamerule invisiblearmor true
+!wait 1000
+/say show
+!packet ec0200
+!wait 1000

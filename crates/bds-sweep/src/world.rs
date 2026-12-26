@@ -472,10 +472,10 @@ impl World {
                         .context("successful SubChunk entry without data")?,
                 )
                 .with_context(|| format!("sub-chunk {key:?}"))?,
-                SubChunkResult::Successallair => SubChunk::air(),
+                SubChunkResult::SuccessAllAir => SubChunk::air(),
                 _ if self.refusals_expected => continue,
                 // Asked for before the player left the Overworld.
-                SubChunkResult::Wrongdimension => continue,
+                SubChunkResult::WrongDimension => continue,
                 other => bail!("SubChunk {key:?} answered {other:?}"),
             };
             self.sub_chunks.insert(key, sub);

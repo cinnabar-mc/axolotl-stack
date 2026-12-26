@@ -1126,5 +1126,20 @@
     ]
    }
   }
+ ],
+ "measured": [
+  {
+   "table": "ActorDataIDs",
+   "value": 139,
+   "replaces": "RESERVED_139",
+   "name": "FLAGS_FROM_128",
+   "evidence": "BDS 1.26.71 (docs/research/changes-bds-1.26.71.md)"
+  },
+  {
+   "table": "ActorFlags",
+   "value": 132,
+   "name": "ARMOR_HIDDEN",
+   "evidence": "BDS 1.26.71 (docs/research/changes-bds-1.26.71.md)"
+  }
  ]
 }

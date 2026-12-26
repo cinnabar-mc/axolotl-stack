@@ -618,7 +618,7 @@ fn a_rendering_setting_is_overridden_and_reset() {
         vec_3_value: None,
         biome_identifier: "".into(),
         player_identifier: None,
-        identifierfor_parameter: GraphicsParameter::Orbitaloffsetdegrees,
+        identifierfor_parameter: GraphicsParameter::OrbitalOffsetDegrees,
         reset_parameter: false,
     };
     let red = wire::Vec3 {

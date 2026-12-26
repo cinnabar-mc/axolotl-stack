@@ -1631,7 +1631,7 @@ mod tests {
             (
                 "on-client-message",
                 "(param \"player\" (borrow $player)) (param \"message\" $client-message)",
-                "i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32",
+                "i32 i32 i32 i32 i32 i64 i32",
                 false,
             ),
         ];
@@ -1647,16 +1647,15 @@ mod tests {
                 (export "form-answer" (type (eq $answer)))
                 (type $value-def (variant (case "number" f64) (case "truth" bool) (case "text" string)))
                 (export "data-value" (type $value (eq $value-def)))
-                (type $path-def (record (field "store" string) (field "property" string)
-                    (field "path" string) (field "value" $value)))
-                (export "data-path" (type $path (eq $path-def)))
+                (type $variable-def (record (field "name" string) (field "value" $value)))
+                (export "data-variable" (type $variable (eq $variable-def)))
                 (type $closed-def (record (field "id" u32) (field "reason" string)))
                 (export "closed-screen" (type $closed (eq $closed-def)))
                 (type $script-def (record (field "id" string) (field "message" string)))
                 (export "script-message" (type $script (eq $script-def)))
                 (type $party-def (record (field "cookie" string) (field "accepted" bool)))
                 (export "party-answer" (type $party (eq $party-def)))
-                (type $message-def (variant (case "screen-closed" $closed) (case "data-changed" $path)
+                (type $message-def (variant (case "screen-closed" $closed) (case "data-changed" $variable)
                     (case "script" $script) (case "party-answered" $party)))
                 (export "client-message" (type (eq $message-def)))))
             (alias export $types "player" (type $player))

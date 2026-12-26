@@ -263,9 +263,9 @@ fn sprinting(inputs: &[McpePacketData]) -> bool {
         .rev()
         .find_map(|input| {
             let flags = flags(input);
-            if flags.contains(&Flag::Stopsprinting) {
+            if flags.contains(&Flag::StopSprinting) {
                 Some(false)
-            } else if flags.contains(&Flag::Startsprinting) {
+            } else if flags.contains(&Flag::StartSprinting) {
                 Some(true)
             } else {
                 None
@@ -517,7 +517,7 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
                 McpePacketData::TextPacket(Default::default()),
                 McpePacketData::ItemStackRequestPacket(Default::default()),
                 animate(AnimateAction::Swing),
-                interact(InteractAction::Openinventory),
+                interact(InteractAction::OpenInventory),
             ],
         ),
         (
@@ -531,22 +531,22 @@ fn what_a_player_does_waits_and_the_rest_does_not() {
                 on_actor(OnActorAction::Interact),
                 item_use(UseAction::Use),
                 item_use(UseAction::Place),
-                item_use(UseAction::Useasattack),
+                item_use(UseAction::UseAsAttack),
                 transaction(Transaction::ItemReleaseInventoryTransaction(
                     Default::default(),
                 )),
                 McpePacketData::MobEquipmentPacket(Default::default()),
                 McpePacketData::BlockPickRequestPacket(Default::default()),
-                player_action(PlayerAction::Startsneaking),
-                player_action(PlayerAction::Startdestroyblock),
+                player_action(PlayerAction::StartSneaking),
+                player_action(PlayerAction::StartDestroyBlock),
             ],
         ),
         (
             Timing::Unmeasured,
             vec![
-                interact(InteractAction::Interactupdate),
-                animate(AnimateAction::Criticalhit),
-                player_action(PlayerAction::Startjump),
+                interact(InteractAction::InteractUpdate),
+                animate(AnimateAction::CriticalHit),
+                player_action(PlayerAction::StartJump),
                 player_action(PlayerAction::Respawn),
             ],
         ),

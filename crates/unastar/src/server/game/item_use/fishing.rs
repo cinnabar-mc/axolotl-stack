@@ -750,8 +750,7 @@ fn hang_on(world: &mut World, hook: Entity, target: Option<Entity>) {
     if let Some(mut metadata) = actor.get_mut::<EntityMetadata>() {
         metadata.set_long(ids::TARGET, id);
         if let Some(words) = words {
-            metadata.set_long(ids::RESERVED_0, words[0] as i64);
-            metadata.set_long(ids::RESERVED_092, words[1] as i64);
+            metadata.set_flags(&words);
         }
     }
 }
