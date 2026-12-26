@@ -73,6 +73,20 @@ pub struct Smelter {
 }
 
 impl ContainerKind {
+    /// Whether it only keeps things: what a piglin guards (BDS 1.26.51: a
+    /// furnace, a hopper, a dispenser or a brewing stand may be opened).
+    pub fn stores(self) -> bool {
+        matches!(
+            self,
+            Self::Chest
+                | Self::TrappedChest
+                | Self::EnderChest
+                | Self::CopperChest
+                | Self::Barrel
+                | Self::ShulkerBox
+        )
+    }
+
     pub fn from_block(identifier: &str) -> Option<Self> {
         Some(match identifier {
             "minecraft:chest" => Self::Chest,

@@ -6,6 +6,7 @@ import { shared } from './shared.js';
 export const options = { settle: 100, areas: [], rules: ['dofiretick false', 'mobgriefing true'] };
 export const scenarios = {};
 const LENGTH = 200;
+const START = 300;
 const grown = (c, baby) => {
   for (let i = 0; i < 200; i++) {
     const one = c.dimension.spawnEntity('minecraft:piglin', c.at([0.5, 0, 0.5]), baby ? { spawnEvent: 'minecraft:entity_born' } : undefined);
@@ -21,15 +22,18 @@ const held = (c, item, slot) => {
     return false;
   }
 };
-const cell = (name, item, act, baby = false) => {
+const cell = (name, item, act, baby = false, early = undefined) => {
   const n = Object.keys(scenarios).length;
   scenarios[name] = {
     dimension: 'nether',
     unloaded: true,
     origin: [8 + 6 * (n % 16), 100, 8 + 6 * Math.floor(n / 16)],
-    ticks: LENGTH * shared.rounds + 10,
-    build: (c) => c.fill([-2, -1, -2], [2, 4, 2], 'glass').fill([-1, 0, -1], [1, 3, 1], 'air'),
-    each(c, t) {
+    ticks: START + LENGTH * shared.rounds + 10,
+    each(c, tick) {
+      // The area in the Nether loads in its own time.
+      const t = tick - START;
+      if (t === -20) c.fill([-2, -1, -2], [2, 4, 2], 'glass').fill([-1, 0, -1], [1, 3, 1], 'air');
+      if (t < 0) return;
       const k = t % LENGTH;
       if (k === 2) {
         c.entities([[-1, 0, -1], [1, 3, 1]]).forEach((e) => e.remove());
@@ -38,6 +42,7 @@ const cell = (name, item, act, baby = false) => {
         c.began = undefined;
       }
       if (!c.one?.isValid) return;
+      early?.(c, c.one, k);
       if (k === 12) c.gold = c.dimension.spawnItem(new ItemStack(`minecraft:${item}`, 1), c.at([0.5, 0.5, 0.5]));
       if (k > 12) {
         if (!c.began && !c.gold.isValid) {
@@ -60,3 +65,15 @@ for (let i = 0; i < shared.traders; i++) cell(`gold ingot, ${i}`, 'gold_ingot');
 for (const item of ['gold_block', 'gold_nugget', 'raw_gold', 'golden_apple', 'golden_carrot', 'golden_helmet', 'golden_sword', 'clock', 'gilded_blackstone', 'iron_ingot', 'porkchop', 'bell']) cell(item, item);
 cell('gold ingot, a young one', 'gold_ingot', undefined, true);
 cell('gold ingot, hurt while it looks', 'gold_ingot', (c, e) => e.applyDamage(1));
+// Hurt by somebody, which is another matter than hurt by nobody: a cow outside its cell.
+const struck = (c, e) => {
+  const cow = c.dimension.spawnEntity('minecraft:cow', c.at([0.5, 5, 0.5]));
+  c.note('struck', e.applyDamage(1, { cause: 'entityAttack', damagingEntity: cow }));
+  cow.remove();
+};
+for (const again of [0, 1, 2]) {
+  cell(`gold ingot, struck as it takes it, ${again}`, 'gold_ingot', struck);
+  cell(`gold ingot, struck 60 ticks into it, ${again}`, 'gold_ingot', undefined, false, (c, e, k) => k === 73 && struck(c, e));
+  cell(`gold ingot, struck before, ${again}`, 'gold_ingot', undefined, false, (c, e, k) => k === 8 && struck(c, e));
+  cell(`gold ingot, hurt by nobody before, ${again}`, 'gold_ingot', undefined, false, (c, e, k) => k === 8 && e.applyDamage(1));
+}

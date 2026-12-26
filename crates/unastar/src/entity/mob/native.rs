@@ -136,9 +136,6 @@ pub struct NativeTraits {
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
-    /// An adult's melee hit throws its target up and away on top of the
-    /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
-    pub throws_target: bool,
     /// The guardian classes: see [`GuardianClass`].
     pub guardian: Option<GuardianClass>,
     /// The allay class: see `mob::life::allay`.
@@ -364,7 +361,6 @@ impl NativeTraits {
             }),
             _ => None,
         };
-        let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let allay = matches!(actor_type, ActorType::Allay);
         let imitates = matches!(actor_type, ActorType::Parrot);
         let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
@@ -473,7 +469,6 @@ impl NativeTraits {
                 safe_fall_bonus,
                 fall_damage_share,
                 witch,
-                throws_target,
                 guardian,
                 allay,
                 dance,
@@ -537,7 +532,6 @@ impl NativeTraits {
                 safe_fall_bonus,
                 fall_damage_share,
                 witch,
-                throws_target,
                 guardian,
                 allay,
                 dance,

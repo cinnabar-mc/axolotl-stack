@@ -192,8 +192,30 @@ Tests: `crates/unastar/src/entity/mob/tests/measured_records.rs`.
   and brutes from 54. Evokers and vindicators outside a raid stay. What a player touched stays (M4).
 - **Kills** (the review's second look: `run drops_kinds | spoils --label spoils_orbs --repeat 2`, `spoils.json`): of 87 kinds, 480 kills each, 84 leave what ours leave. Young squids leave no ink, and a looting limit caps nothing without
   Looting, so a parched leaves up to four arrows (both mended). Every kind pays as ours does, once the player is given time for all the orbs.
-- **A hurt mob is not idle:** of 16 creepers 56 to 100 blocks off 15 went within 2,600 ticks; of 32 that were hurt every five seconds, half of them under full resistance, none (`HURT=1 run gone`). So squids and
+- **A hurt mob is not idle:** of 32 creepers 56 to 100 blocks off 29 went within 2,600 ticks; of 64 that were hurt every five seconds, half of them under full resistance, none (`HURT=1 run gone`). So squids and
   tadpoles that suffocate on land stay (ours went; mended).
 - **Biomes:** 1,455 groups on floors of the biome's own block, by biome, block and time in `mobs/biomes.json`.
 - **The cap:** left alone, the monsters on a platform at midnight settle at 8 around one player, 9 when a group came last; ours is 8.
 - **Not asked:** spawning in water by its depth, phantoms, patrols, traders and structures' own mobs (the last three are with M13).
+
+## M8. Monsters with a plan
+
+`run crossbows | barter | captains | clutches --repeat 2`, `TRADERS=4 ROUNDS=5 run barter --label barter_struck --repeat 2`, `TIMES=6 run witches --repeat 2`, `run hoglins --label hoglins_apart --repeat 4` and
+`ONLY=touch | gold TIMES=2 run gilded --label gilded_touch | gilded_gold --repeat 2`, then `census_tables.py crossbows | barter | captains | clutches | witches | shuns | gilded`. Tests:
+`entity/mob/tests/measured_plans.rs`, `nether.rs`, `illagers.rs`, `slime.rs`.
+
+- **Crossbows:** a pillager and a piglin shoot every 46 ticks, 5 fewer a level of Quick Charge, never a tick off in 490 shots (ours every 49; mended). Multishot gives a mob no second arrow (ours shot three; mended). They
+  shoot from 8 blocks and not from 9.
+- **Barter:** 520 ingots each paid 162 ticks after they were taken, with the pack's goods in the pack's shares. A piglin that somebody strikes as it looks keeps the ingot and gives nothing (60 of 60), one struck before
+  leaves it (30 of 30); hurt by nobody, it trades on. A young one keeps it. It holds gold it looks at in the off hand; nuggets and pork it only pockets.
+- **What they shun:** hoglins warped fungus, portals and respawn anchors, piglins soul fire, torches, lanterns and campfires, brutes nothing. An empty flower pot frightens nobody.
+- **Blows:** a hoglin's and a zoglin's throw like any other mob's: 360 of them lifted a villager exactly as high as 316 of husks (ours threw as in Java Edition; mended).
+- **Piglins and players:** a fresh one attacks a player without gold at once, whatever its attack cooldown. One piece of golden armour is enough; gold in either hand is not. The screens of chests of every kind, barrels and
+  shulker boxes turn it on the player, those of furnaces, hoppers, dispensers, brewing stands, beacons and stations do not (ours counted every container block; mended).
+- **Guarded blocks:** gold and chests that go near a piglin turn it on the nearest player, whoever takes them: moved by a piston (12 of 12), by `/setblock` (12), blown up (8 of 8), broken by hand (more than half; ours counted
+  hands only; mended but for pistons).
+- **Captains** wear the banner on the chest and always leave it, and nothing else when nobody killed them; followers and raiders wear none.
+- **Turtle eggs** are gone 59 ticks after a zombie came to them, all that are left at once; on its way it may tread on single ones.
+- **Slimes** float up in water and in lava, magma cubes in water only: in lava they stand on the floor and hop (our slimes sank; mended).
+- **Witches** throw every 61 ticks from up to 9 blocks, drink for 33, and leave no potion when they die as they drink (11 of 11).
+- **Not asked:** doors, how a group of piglins and hoglins is counted, ravagers (measured with the raids), and what belongs to M13.

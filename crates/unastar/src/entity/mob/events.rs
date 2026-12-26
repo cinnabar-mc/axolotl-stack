@@ -649,12 +649,13 @@ impl FilterContext for MobFacts<'_> {
                     .get_resource::<crate::world::ecs::ChunkManager>()
                     .is_some_and(|chunks| chunks.dimension() == NETHER_DIMENSION),
             ),
-            // A container block's window: the player's own inventory and the
-            // stations do not count. Provisional: which screens BDS counts.
+            // Chests, barrels and shulker boxes only (measured on BDS 1.26.51).
             BuiltinTest::HasContainerOpen => Fact::Bool(
                 self.world
                     .get::<ContainerWindows>(entity)
-                    .is_some_and(|windows| matches!(windows.screen(), ScreenKind::Block(_))),
+                    .is_some_and(|windows| {
+                        matches!(windows.screen(), ScreenKind::Block(screen) if screen.kind.stores())
+                    }),
             ),
             BuiltinTest::IsDaytime => Fact::Bool(crate::world::clock::is_daytime(self.world)),
             // The rule is named by the domain (`domobspawning`), in any case.

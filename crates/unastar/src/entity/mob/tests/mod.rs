@@ -86,6 +86,7 @@ mod loose;
 mod measured_census;
 mod measured_despawns;
 mod measured_hands;
+mod measured_plans;
 mod measured_records;
 mod measured_spoils;
 mod mob_facets;

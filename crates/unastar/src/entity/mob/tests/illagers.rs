@@ -237,8 +237,11 @@ fn a_pillager_loads_its_crossbow_before_every_shot() {
     }
     assert!(shots.len() >= 4, "{started:?} {loaded:?} {shots:?}");
     for (shot, ready) in shots.iter().zip(&loaded) {
-        // An interval of one second, a tick to reload and one to begin.
-        assert_eq!(shot - ready, 23, "{loaded:?} {shots:?}");
+        assert_eq!(shot - ready, 20, "{loaded:?} {shots:?}");
+    }
+    for pair in shots.windows(2) {
+        // `measured/mobs/crossbows.json`.
+        assert_eq!(pair[1] - pair[0], 46, "{shots:?}");
     }
     for (ready, begun) in loaded.iter().zip(&started) {
         assert_eq!(ready - begun, CROSSBOW_LOAD_TICKS);
@@ -345,7 +348,7 @@ fn a_calm_patrolling_pillager_fights_again_when_hurt() {
 /// enchantments as a player's does. Quick Charge III loads in 10 ticks with
 /// its own sounds; Multishot shoots three arrows, Piercing on each.
 #[test]
-fn a_pillagers_crossbow_enchantments_act_as_a_players() {
+fn a_pillagers_crossbow_loads_faster_but_shoots_one_arrow() {
     let mut a = floor(349, Difficulty::Normal, GameMode::Survival);
     tough_player(&mut a);
     a.move_player(GROUND + DVec3::X * 6.0);
@@ -376,7 +379,7 @@ fn a_pillagers_crossbow_enchantments_act_as_a_players() {
     assert_eq!(loaded.unwrap() - begun.unwrap(), 10);
     assert!(shot.is_some(), "it never shot");
     let shots = arrows(&mut a);
-    assert_eq!(shots.len(), 3);
+    assert_eq!(shots.len(), 1, "a mob's Multishot adds no arrow");
     for arrow in shots {
         let enchants = a.world().get::<ArrowEnchants>(arrow).unwrap();
         assert_eq!(enchants.piercing, 2);

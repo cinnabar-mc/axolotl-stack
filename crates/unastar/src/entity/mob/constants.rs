@@ -264,15 +264,6 @@ pub const STRENGTH_DAMAGE_ADD: f32 = 1.0;
 pub const WEAKNESS_DAMAGE_SCALE: f32 = 0.8;
 pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 
-/// The throw of the native classes that have one
-/// (`NativeTraits::throws_target`): blocks per tick away from the attacker,
-/// uniform between these, on top of the knockback; provisional: Java Edition
-/// hoglins, `0.2 + U × 0.5` …
-pub const THROW_AWAY_MIN: f64 = 0.2;
-pub const THROW_AWAY_MAX: f64 = 0.7;
-/// … and up, uniform below this; provisional: Java Edition, `U × 0.5`.
-pub const THROW_UP_MAX: f64 = 0.5;
-
 // --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
 
 /// A mob with `minecraft:group_size` counts its group every this many
@@ -974,6 +965,10 @@ pub const RANGED_WEAPONS: [&str; 1] = ["minecraft:bow"];
 /// the first shot one tick later still after the target is taken
 /// (measured: `sweep.py ranged`, every difficulty).
 pub const RANGED_RELOAD_EXTRA_TICKS: i32 = 1;
+/// How much sooner than its reload a mob shoots the crossbow it has just loaded: BDS 1.26.51
+/// pillagers shoot every 46 ticks, 5 fewer a level of Quick Charge (measured: `crossbows`), of
+/// which a player's loading takes 25. Which part of the rest is before the loading is not known.
+pub const LOADED_CROSSBOW_FEWER_TICKS: i32 = 2;
 /// The projectile starts this far from the shooter's feet, horizontally,
 /// toward the target's feet (measured: the BDS 1.26.51 off-axis, diagonal
 /// and raised shots land on it to 1e-6) …
