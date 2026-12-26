@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use glam::IVec3;
+use unastar_data::added::OwnedValue;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::item::nbt::DiskNbt;
@@ -197,17 +198,41 @@ fn stored_state(blocks: &BlockRegistry, runtime_id: u32) -> StoredBlockState {
     let entry = blocks
         .get_by_runtime_id(runtime_id)
         .expect("structures hold canonical block states");
+    if let Some(saved) = unastar_data::added::of(runtime_id).and_then(|added| added.saved.as_ref())
+    {
+        let states = saved.states.iter().map(|(name, value)| {
+            let value = match value {
+                OwnedValue::Byte(value) => Tag::Byte(*value as i8),
+                OwnedValue::Int(value) => Tag::Int(*value),
+                OwnedValue::Str(value) => Tag::String(value.clone()),
+            };
+            (name.clone(), value)
+        });
+        return StoredBlockState {
+            name: saved.name.clone(),
+            states: states.collect(),
+            data: saved.data,
+            version: saved.version.unwrap_or(0),
+        };
+    }
     StoredBlockState {
         name: entry.string_id.clone(),
         states: state_compound(entry, runtime_id),
+        data: None,
         version: BLOCK_STATE_VERSION,
     }
 }
 
 /// The canonical state a palette entry names: its block and exactly its
-/// states. Names from older versions are not upgraded. A block of a pack is
-/// found, or stays what it was, as in a chunk.
+/// states, under the names of today. One nobody knows stays what it was, as in a
+/// chunk.
 fn runtime_state(blocks: &BlockRegistry, state: &StoredBlockState) -> Result<u32, String> {
+    if let Some(data) = state.data {
+        let block = blocks.saved_block_with_data(&state.name, data, None);
+        return block
+            .map(|(state, _)| state)
+            .map_err(|error| error.to_string());
+    }
     let values = state.states.iter().map(|(name, value)| match value {
         Tag::Byte(byte) => Ok((name.as_str(), SavedStateValue::Byte(*byte as u8))),
         Tag::Int(int) => Ok((name.as_str(), SavedStateValue::Int(*int))),
@@ -216,6 +241,6 @@ fn runtime_state(blocks: &BlockRegistry, state: &StoredBlockState) -> Result<u32
     });
     let values = values.collect::<Result<Vec<_>, String>>()?;
     blocks
-        .saved_state(&state.name, &values)
+        .saved_state(&state.name, &values, Some(state.version))
         .map_err(|error| error.to_string())
 }

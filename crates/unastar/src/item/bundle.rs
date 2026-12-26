@@ -234,6 +234,7 @@ pub(super) fn wire_user_data(stack: &ItemStack) -> Option<Bytes> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::item::enchant::{durability_damage, with_durability_damage};
     use crate::item::test_support::{VANILLA, stack};
 
     fn blocks() -> &'static BlockRegistry {
@@ -246,14 +247,15 @@ mod tests {
 
     #[test]
     fn contents_come_back_and_an_emptied_bundle_is_a_new_one() {
-        let sword = stack("minecraft:diamond_sword", 1).with_damage(7);
+        let sword = with_durability_damage(&stack("minecraft:diamond_sword", 1), 7);
         let held = [stack("minecraft:stone", 12), ItemStack::empty(), sword];
         let bundle = holding(&held);
         let read = contents(&bundle, &VANILLA, blocks()).unwrap();
         assert_eq!(read.len(), SLOTS);
         assert_eq!(read[0].count, 12);
         assert!(read[1].is_empty());
-        assert_eq!((read[2].item_id(), read[2].damage), (held[2].item_id(), 7));
+        let worn = (read[2].item_id(), durability_damage(&read[2]));
+        assert_eq!(worn, (held[2].item_id(), 7));
         let emptied = with_contents(&bundle, &[]).unwrap();
         assert_eq!(emptied, stack("minecraft:bundle", 1));
     }
@@ -344,7 +346,12 @@ mod tests {
         let name = |name: &str| NBTTag::String(tag::String(name.into()));
         assert!(changed(&|_| {}).is_some());
         // One nobody registers is kept, and can be taken out.
-        let gone = set("Name", name("addon:gone")).unwrap();
+        let gone = changed(&|entry| {
+            entry.0.insert("Name".into(), name("addon:gone"));
+            // It would say that it is stone.
+            entry.0.remove("Block").expect("stone is saved with it");
+        });
+        let gone = gone.unwrap();
         assert_eq!((gone[0].item_id(), gone[0].count), ("addon:gone", 3));
         assert!(set("Count", NBTTag::Byte(tag::Byte(200))).is_none());
         assert!(set("Slot", NBTTag::Byte(tag::Byte(64))).is_none());
