@@ -19,8 +19,8 @@
 //! unskilled again and its offers are forgotten; one that has traded keeps its
 //! profession and looks for another site of it.
 //!
-//! What it does not find in its own reach it gets from its village, however far off: a
-//! village knows every place one of its villagers ever had in reach, also when that one
+//! What it does not find in its own reach it gets from its village, at most 64 blocks
+//! outside whose bounds it stands: a village knows every place one of its villagers ever had in reach, also when that one
 //! is gone.
 //!
 //! The reach of a search, which is one block shorter to the east, the south and up, and

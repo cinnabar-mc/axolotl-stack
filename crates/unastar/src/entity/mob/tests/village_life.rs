@@ -854,7 +854,7 @@ fn a_working_village_makes_one_golem() {
 }
 
 /// A village deals out the places its villagers ever had in reach, as BDS 1.26.51's: a bed,
-/// work and the bell to one that stands up to 60 blocks away, a bed whose finder died or
+/// work and the bell to one that stands up to 64 blocks outside it, a bed whose finder died or
 /// went off too, but none that nobody saw, inside its bounds or not. One without a bed
 /// belongs to the village all the same.
 #[test]
@@ -870,7 +870,7 @@ fn a_village_deals_out_the_places_it_knows_as_on_bds() {
         bells: Option<[i32; 2]>,
         work: Option<[i32; 2]>,
         #[serde(rename = "profession from tick")]
-        profession: [i64; 2],
+        profession: Option<[i64; 2]>,
     }
     #[derive(serde::Deserialize)]
     struct Known {
@@ -884,7 +884,7 @@ fn a_village_deals_out_the_places_it_knows_as_on_bds() {
         "../../../../../unastar-data/data/measured/technical/village_pool.json"
     ))
     .unwrap();
-    assert_eq!((recording.villages.len(), recording.known.len()), (4, 4));
+    assert_eq!((recording.villages.len(), recording.known.len()), (6, 4));
     // The founder, so far west that everybody has ground to stand on.
     let base = IVec3::new(-30, 64, 0);
     let at = |x: i32, z: i32| (base + IVec3::new(x, 0, z)).as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
@@ -894,7 +894,7 @@ fn a_village_deals_out_the_places_it_knows_as_on_bds() {
             .split(' ')
             .find_map(|word| word.parse::<i32>().ok())
             .unwrap();
-        let mut a = wide_village(48, WORK, 3);
+        let mut a = wide_village(48, WORK, 4);
         for z in [2, 4, 6] {
             put_bed(&mut a, base + IVec3::new(1, 0, z));
             let table = base + IVec3::new(-3, 0, z);
@@ -908,19 +908,28 @@ fn a_village_deals_out_the_places_it_knows_as_on_bds() {
         look(&mut a, founder);
         look(&mut a, other);
         let id = village_of(&mut a, founder);
-        assert!(id.is_some() && village_of(&mut a, other) == id, "{scene}");
+        // At 98 blocks it stands 65 outside the bounds, at 96 it is 63.
+        let belongs = sessions[0]["other"].beds.is_some();
+        assert!(id.is_some(), "{scene}");
+        assert_eq!(village_of(&mut a, other), id.filter(|_| belongs), "{scene}");
         let [own, far] = [founder, other].map(|mob| claims(&mut a, mob));
         assert!(own.bed != far.bed && own.job != far.job, "{scene}");
-        for ours in [own, far] {
+        if !belongs {
+            assert_eq!(far, Claims::default(), "{scene}");
+        }
+        for ours in [Some(own), belongs.then_some(far)].into_iter().flatten() {
             assert!(
                 ours.bed.is_some() && ours.job.is_some(),
                 "{scene}: {ours:?}"
             );
             assert_eq!(ours.bell, Some(base - IVec3::X * 3), "{scene}");
         }
-        for theirs in sessions.iter().flat_map(|session| session.values()) {
-            assert!(theirs.beds.is_some() && theirs.bells.is_some(), "{scene}");
-            assert_eq!(theirs.work.is_none(), theirs.profession[1] == NITWIT);
+        for (who, theirs) in sessions.iter().flatten() {
+            let has = who == "founder" || belongs;
+            assert_eq!(theirs.beds.is_some(), has, "{scene}: {who}");
+            assert_eq!(theirs.bells.is_some(), has, "{scene}: {who}");
+            let nitwit = theirs.profession.is_some_and(|of| of[1] == NITWIT);
+            assert_eq!(theirs.work.is_some(), has && !nitwit, "{scene}: {who}");
         }
     }
 

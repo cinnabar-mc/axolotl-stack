@@ -9348,29 +9348,37 @@
    "files": [
     {
      "path": "technical/village_pool.json",
-     "rows": 4,
-     "sha256": "d5362f424b2c7e13f4029be39a13c5b9ccb4f975048167c0a7c3da84ff3737e4"
+     "rows": 6,
+     "sha256": "6c3a517ca8a32f0177104234d2c514e04a501ff007a833f3f2306a69334dc84b"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 652cf075609fd137855bc6ca80c94d20546486a1",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at af17444e13a3540ebce655af22686dbe7822262f",
    "method": "a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). `known` (`village_known.js`): a founder at 0, 0 beside a bed (head at 1, 2), a free bed at 45 or 27 and another villager held 20 blocks further east, out of its own reach of that bed; where one saw it, it stood at 24 beside two free beds (27, 0 and 27, 3), was killed or moved to the founder at tick 400, and the far one came at 600; members and beds by the record after 1,800 ticks. One entry a session",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "villages_pool0-20261226T002656Z",
-     "items": 4
+     "items": 6
     },
     {
      "dir": "villages_pool0-20261226T002807Z",
-     "items": 4
+     "items": 6
+    },
+    {
+     "dir": "villages_pool1-20261226T003838Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool1-20261226T003949Z",
+     "items": 6
     },
     {
      "dir": "village_known-20261226T003515Z",
-     "items": 4
+     "items": 6
     },
     {
      "dir": "village_known-20261226T003657Z",
-     "items": 4
+     "items": 6
     }
    ]
   },
