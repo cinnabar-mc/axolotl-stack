@@ -3,7 +3,7 @@
 //!
 //! BDS 1.26.51 (`testdata/bds-shulker-box.jsonl`, `bds-setblock-shulker-actor.jsonl`)
 //! keeps the contents in the item's user data as `Items`, each entry the item
-//! as a container saves it plus its `Slot` and, for a block item, its `Block`.
+//! as a container saves it plus its `Slot`.
 //! The lid's sounds come after its block event. No box goes into a box
 //! (`CannotPlaceItem`), by hand, hopper, dropper or command.
 //!
@@ -22,7 +22,6 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use zuri_nbt::{NBTTag, tag};
 
-use super::super::block_actors::block_tag;
 use super::super::block_update::support::Face;
 use super::super::blocks::set_block;
 use super::super::falling::is_free;
@@ -35,7 +34,6 @@ use crate::block_entity::{BlockContainer, is_shulker_box, item_to_nbt};
 use crate::entity::systems::{BlockSource, collides_with_blocks};
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, try_with_item_tag};
-use crate::registry::BlockRegistry;
 use crate::registry::collision::Aabb;
 use crate::world::chunk::blocks::AIR;
 
@@ -100,17 +98,11 @@ pub(in crate::server::game) fn washed(world: &World, stack: &ItemStack) -> Optio
 }
 
 /// The `Items` entry of `stack` in `slot`.
-fn entry(blocks: &BlockRegistry, slot: usize, stack: &ItemStack) -> tag::Compound {
+fn entry(slot: usize, stack: &ItemStack) -> tag::Compound {
     let mut entry = item_to_nbt(stack);
     entry
         .0
         .insert("Slot".into(), NBTTag::Byte(tag::Byte(slot as u8)));
-    let block = u32::try_from(stack.runtime_id).ok().filter(|id| *id != 0);
-    if let Some((block, state)) =
-        block.and_then(|state| Some((blocks.get_by_runtime_id(state)?, state)))
-    {
-        entry.0.insert("Block".into(), block_tag(block, state));
-    }
     entry
 }
 
@@ -129,7 +121,7 @@ pub(super) fn pack(world: &World, container: &BlockContainer, state: u32) -> Bro
     let mut spilled = Vec::new();
     let mut bytes = Vec::new();
     for (slot, stack) in held() {
-        let entry = entry(blocks, slot, stack);
+        let entry = entry(slot, stack);
         let before = bytes.len();
         let written = crate::item::nbt::write_sorted(&mut bytes, &entry);
         if written.is_ok() && bytes.len() <= MAX_ITEM_BYTES {

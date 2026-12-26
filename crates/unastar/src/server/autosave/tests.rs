@@ -3,7 +3,7 @@
 
 mod leave;
 mod loose;
-
+mod old_worlds;
 mod restarts;
 
 use std::collections::{BTreeMap, BTreeSet};

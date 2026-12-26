@@ -197,55 +197,56 @@ fn listed_actors(
     Ok(listed)
 }
 
-/// The actors the chunk at `pos` lists, `None` without a list.
+/// The actors of the chunk at `pos`: those it lists, and those an older game put into one
+/// record. `None` without either.
 fn actors_at(
     get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
     other_keys: &OtherKeys,
     pos: ChunkPos,
     dim: i32,
 ) -> StorageResult<Option<Vec<StoredActor>>> {
-    let Some(digest) = get(keys::entity_ids_key(pos, dim))? else {
-        return Ok(None);
-    };
-    if digest.len() % 8 != 0 {
-        return Err(StorageError::Deserialization(format!(
-            "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
-            pos.x,
-            pos.z,
-            digest.len()
-        )));
-    }
-    let listed = listed_actors(get, pos, &digest)?;
-    let mut other_keys = other_keys.lock();
-    for (unique_id, key) in listed.elsewhere {
-        let keys = other_keys.entry(unique_id).or_default();
-        if !keys.contains(&key) {
-            keys.push(key);
+    let mut found = None;
+    if let Some(digest) = get(keys::entity_ids_key(pos, dim))? {
+        if digest.len() % 8 != 0 {
+            return Err(StorageError::Deserialization(format!(
+                "chunk ({}, {}) actor digest is {} bytes, not a list of 8-byte keys",
+                pos.x,
+                pos.z,
+                digest.len()
+            )));
         }
+        let listed = listed_actors(&get, pos, &digest)?;
+        let mut other_keys = other_keys.lock();
+        for (unique_id, key) in listed.elsewhere {
+            let keys = other_keys.entry(unique_id).or_default();
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        found = Some(listed.actors);
     }
-    Ok(Some(listed.actors))
-}
-
-/// Adds the actors an old chunk has in a record of its own to those it lists.
-fn add_old_actors(
-    actors: &mut Vec<StoredActor>,
-    get: impl Fn(Vec<u8>) -> StorageResult<Option<Vec<u8>>>,
-    pos: ChunkPos,
-    dim: i32,
-) -> StorageResult<()> {
     let Some(data) = get(keys::chunk_key(pos, dim, &[keys::KEY_OLD_ACTORS]))? else {
-        return Ok(());
+        return Ok(found);
     };
     let old = old_actors(&data).map_err(|e| {
         StorageError::Deserialization(format!("chunk ({}, {}) actors: {e}", pos.x, pos.z))
     })?;
-    for actor in old {
+    let mut actors = found.unwrap_or_default();
+    for mut actor in old {
+        let id = actor.unique_id;
         // One in both was saved again since.
-        if actors.iter().all(|a| a.unique_id != actor.unique_id) {
-            actors.push(actor);
+        if actors.iter().any(|actor| actor.unique_id == id) {
+            continue;
         }
+        // It was saved with another chunk since, and the server stopped before this one
+        // was: what it is now is there.
+        let since = get(keys::entity_data_key(keys::actor_key(id)))?;
+        if let Some(nbt) = since.filter(|nbt| unique_id_of(nbt) == Some(id)) {
+            actor.nbt = nbt;
+        }
+        actors.push(actor);
     }
-    Ok(())
+    Ok(Some(actors))
 }
 
 /// The block entities stored for the chunk at `pos`.
@@ -520,6 +521,10 @@ impl WorldProvider for LevelDBWorldProvider {
                         chunk.set_known_structures(known);
                     }
 
+                    chunk.name_old_skulls();
+                    if let Some([mark]) = get(keys::unshaped_key(pos, dim))?.as_deref() {
+                        chunk.read_unshaped_mark(*mark);
+                    }
                     let mut waits = [Vec::new(), Vec::new()];
                     for (key, waits) in keys::pending_ticks_keys(pos, dim).iter().zip(&mut waits) {
                         if let Some(data) =
@@ -535,8 +540,6 @@ impl WorldProvider for LevelDBWorldProvider {
                     // Actors live under `actorprefix<key>` records listed by the
                     // chunk's `digp` digest of concatenated 8-byte keys.
                     column.actors = actors_at(get, &other_keys, pos, dim)?.unwrap_or_default();
-                    add_old_actors(&mut column.actors, get, pos, dim)?;
-
                     Ok(Some(column))
                 }
                 Ok(false) => Ok(None),
@@ -553,13 +556,8 @@ impl WorldProvider for LevelDBWorldProvider {
         let read = move |db: &DB| {
             let options = ReadOptions::new();
             let get = |key: Vec<u8>| db.get(&key, &options).map_err(StorageError::Database);
-            let listed = actors_at(get, &other_keys, pos, dim)?;
-            let has_list = listed.is_some();
-            let mut actors = listed.unwrap_or_default();
-            add_old_actors(&mut actors, get, pos, dim)?;
-            let actors = (has_list || !actors.is_empty()).then_some(actors);
             Ok(Groundless {
-                actors,
+                actors: actors_at(get, &other_keys, pos, dim)?,
                 block_entities: block_entities_at(get, pos, dim)?,
             })
         };
@@ -655,6 +653,7 @@ impl WorldProvider for LevelDBWorldProvider {
             .collect();
 
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
+        let unshaped = col.chunk.unshaped_mark();
         let waits = col.chunk.pending_ticks();
         let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
         let waits_keys = keys::pending_ticks_keys(pos, dim);
@@ -683,6 +682,13 @@ impl WorldProvider for LevelDBWorldProvider {
 
             if let Some(known) = known {
                 put_structures(db, &mut batch, pos, dim, &known)?;
+            }
+
+            let unshaped_key = keys::unshaped_key(pos, dim);
+            if let Some(mark) = unshaped {
+                batch.put(&unshaped_key, &[mark]);
+            } else if db.get(&unshaped_key)?.is_some() {
+                batch.delete(&unshaped_key);
             }
 
             // Version
@@ -1141,23 +1147,121 @@ mod tests {
         Ok(())
     }
 
-    /// Without its ground such a chunk keeps the actors it has in a record of its own.
+    /// The actors of an old chunk without its ground are read as those of one with it: the
+    /// save after the ground is made takes their record away.
     #[tokio::test]
-    async fn the_actors_of_an_old_chunk_without_its_ground_are_kept() -> StorageResult<()> {
+    async fn old_actors_without_ground_are_read_too() -> StorageResult<()> {
         let directory = tempfile::tempdir().unwrap();
         let provider = LevelDBWorldProvider::open(directory.path())?;
         let pos = ChunkPos::new(-7, 30);
         let actors = put_old_chunk(&provider, pos);
         let mut batch = WriteBatch::new();
         batch.delete(&keys::chunk_key(pos, 0, &[keys::KEY_OLD_VERSION]));
-        provider.database().write(&batch)?;
+        batch.delete(&keys::subchunk_key(pos, 0, 0));
+        provider.db.write(&batch)?;
         assert!(provider.load_column(pos, 0).await?.is_none());
-        let kept = provider.load_groundless(pos, 0).await?.actors.expect("two");
-        assert_eq!(
-            kept.iter().map(|a| a.unique_id).collect::<Vec<_>>(),
-            [11, -12]
+        let mut made = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        crate::storage::people(&mut made, &provider, 0).await?;
+        assert!(made.chunk.is_populated());
+        let read = |column: &ChunkColumn| -> Vec<Vec<u8>> {
+            column
+                .actors
+                .iter()
+                .map(|actor| actor.nbt.clone())
+                .collect()
+        };
+        assert_eq!(read(&made), actors);
+        provider.save_column(pos, 0, &made).await?;
+        assert_eq!(read(&provider.load_column(pos, 0).await?.unwrap()), actors);
+        Ok(())
+    }
+
+    /// An actor of an old chunk that was saved with another chunk before the server stopped
+    /// is what it was then, in whichever of the two it is found.
+    #[tokio::test]
+    async fn an_old_actor_saved_elsewhere_is_what_it_became() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let (old, entered) = (ChunkPos::new(-7, 30), ChunkPos::new(-6, 30));
+        let [_, second] = put_old_chunk(&provider, old);
+        let named: NBTTag = zuri_nbt::tag::Compound::builder()
+            .with_string("identifier", "minecraft:cow")
+            .with_string("CustomName", "Bella")
+            .with_long("UniqueID", 11i64)
+            .build()
+            .into();
+        let mut nbt = Vec::new();
+        named.write(&mut nbt, DiskNbt).unwrap();
+        let bella = StoredActor { unique_id: 11, nbt };
+        let column = column_of(entered, std::slice::from_ref(&bella));
+        provider.save_column(entered, 0, &column).await?;
+
+        let loaded = provider.load_column(old, 0).await?.unwrap();
+        assert_eq!(loaded.actors.len(), 2);
+        assert_eq!(loaded.actors[0], bella);
+        assert_eq!(loaded.actors[1].nbt, second);
+        Ok(())
+    }
+
+    /// A block nobody knows, in both layers: `minecraft:unknown` while the world runs,
+    /// and what it was in the world. Once it is replaced it is gone.
+    #[tokio::test]
+    async fn unknown_blocks_are_saved_as_they_were() -> StorageResult<()> {
+        use crate::registry::BlockRegistry;
+        use crate::world::chunk::blocks;
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(3, 3);
+        let mut chunk = Chunk::new(pos.x, pos.z);
+        chunk.set_block_layers(1, 2, 3, *blocks::STONE, Some(*blocks::WATER));
+        chunk.set_block(4, 5, 6, *blocks::DIRT);
+        provider
+            .save_column(pos, 0, &ChunkColumn::new(chunk))
+            .await?;
+        // Of a newer game: names of ours, made into others of the same length.
+        let key = keys::subchunk_key(pos, 0, 0);
+        let mut record = provider.db.get(&key)?.unwrap();
+        let mut rename = |from: &[u8], to: &[u8]| {
+            let found = record.windows(from.len()).position(|part| part == from);
+            let at = found.expect("the name is in the record");
+            record[at..at + to.len()].copy_from_slice(to);
+        };
+        rename(b"minecraft:stone", b"minecraft:zzone");
+        rename(b"minecraft:water", b"minecraft:zzter");
+        put(&provider, &key, &record);
+
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        let name = |state: u32| {
+            let entry = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+            entry.string_id.to_string()
+        };
+        let (block, layer) = (
+            column.chunk.get_block(1, 2, 3),
+            column.chunk.get_block_layer(1, 2, 3, 1),
         );
-        assert_eq!(kept[1].nbt, actors[1]);
+        assert_eq!(name(block), "minecraft:unknown");
+        assert_eq!(name(layer), "minecraft:unknown");
+        assert_ne!(block, layer, "each keeps its own name");
+        assert_eq!(column.chunk.get_block(4, 5, 6), *blocks::DIRT);
+
+        // Another block changes, and the chunk is saved.
+        column.chunk.set_block(4, 5, 6, *blocks::GRASS_BLOCK);
+        provider.save_column(pos, 0, &column).await?;
+        let saved = provider.db.get(&key)?.unwrap();
+        let has = |saved: &[u8], name: &[u8]| saved.windows(name.len()).any(|part| part == name);
+        assert!(has(&saved, b"minecraft:zzone") && has(&saved, b"minecraft:zzter"));
+        assert!(!has(&saved, b"minecraft:unknown"));
+        let mut column = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(column.chunk.get_block(1, 2, 3), block);
+        assert_eq!(column.chunk.get_block_layer(1, 2, 3, 1), layer);
+
+        column
+            .chunk
+            .set_block_layers(1, 2, 3, *blocks::DIRT, Some(*blocks::AIR));
+        provider.save_column(pos, 0, &column).await?;
+        let column = provider.load_column(pos, 0).await?.unwrap();
+        assert_eq!(column.chunk.get_block(1, 2, 3), *blocks::DIRT);
+        assert_eq!(column.chunk.get_block_layer(1, 2, 3, 1), *blocks::AIR);
         Ok(())
     }
 
@@ -1179,10 +1283,10 @@ mod tests {
             &keys::chunk_key(short, 0, &[keys::KEY_2D_DATA]),
             &[0; 700],
         );
-        // Blocks by number, as before 1.2.13.
+        // Blocks by number that end too early.
         let numbers = ChunkPos::new(3, 1);
         put_old_chunk(&provider, numbers);
-        put(&provider, &keys::subchunk_key(numbers, 0, 0), &[0; 6145]);
+        put(&provider, &keys::subchunk_key(numbers, 0, 0), &[0; 6144]);
         let actor = ChunkPos::new(4, 1);
         put_old_chunk(&provider, actor);
         put(
@@ -1458,22 +1562,24 @@ mod tests {
             .save_column(pos, 0, &ChunkColumn::new(chunk))
             .await
             .expect("save column");
-        // Subchunk version 1 is not a layout the loader accepts.
+        // There is no version 10, and what follows the 1 is not laid out as in version 1.
         let original = provider
             .db
             .get(&keys::subchunk_key(pos, 0, 0))
             .unwrap()
             .expect("stone subchunk stored");
-        let mut unsupported = original.clone();
-        unsupported[0] = 1;
-        put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
+        for version in [1, 10] {
+            let mut unsupported = original.clone();
+            unsupported[0] = version;
+            put(&provider, &keys::subchunk_key(pos, 0, 0), &unsupported);
 
-        let loaded = provider.load_column(pos, 0).await;
-        assert!(
-            matches!(loaded, Err(StorageError::Deserialization(_))),
-            "undecodable subchunk must fail the load, got {:?}",
-            loaded.map(|column| column.is_some())
-        );
+            let loaded = provider.load_column(pos, 0).await;
+            assert!(
+                matches!(loaded, Err(StorageError::Deserialization(_))),
+                "undecodable subchunk must fail the load, got {:?}",
+                loaded.map(|column| column.is_some())
+            );
+        }
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
     }

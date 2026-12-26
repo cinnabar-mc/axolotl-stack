@@ -584,6 +584,9 @@ pub const BLOCK_STATE_VERSION: i32 = 18_168_865;
 pub struct StoredBlockState {
     pub name: String,
     pub states: Compound,
+    /// Of a block from before 1.13 that nobody knows: its data value, saved as `val` beside
+    /// empty states.
+    pub data: Option<i16>,
     pub version: i32,
 }
 
@@ -644,10 +647,16 @@ impl StoredStructure {
         only(default, &["block_palette", "block_position_data"])?;
         let mut states = Vec::new();
         for entry in compounds(default.list("block_palette")?, "block_palette")? {
-            only(entry, &["name", "states", "version"])?;
+            only(entry, &["name", "states", "val", "version"])?;
+            let data = match entry.get("val") {
+                None => None,
+                Some(Tag::Short(data)) => Some(*data),
+                Some(_) => return Err(invalid("val is not a Short")),
+            };
             states.push(StoredBlockState {
                 name: entry.string("name")?.to_owned(),
                 states: entry.compound("states")?.clone(),
+                data,
                 version: entry.int("version")?,
             });
         }
@@ -692,11 +701,13 @@ impl StoredStructure {
             .palette
             .iter()
             .map(|state| {
-                Tag::Compound(fields(vec![
+                let mut entry = vec![
                     ("name", Tag::String(state.name.clone())),
                     ("states", Tag::Compound(state.states.clone())),
                     ("version", Tag::Int(state.version)),
-                ]))
+                ];
+                entry.extend(state.data.map(|data| ("val", Tag::Short(data))));
+                Tag::Compound(fields(entry))
             })
             .collect();
         let default = fields(vec![
