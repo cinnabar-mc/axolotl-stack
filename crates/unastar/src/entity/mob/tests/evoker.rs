@@ -643,9 +643,14 @@ fn an_evoker_turns_sheep_as_often_as_on_bds() {
             put(&mut a, sheep, its);
             a.ticks(1);
             if color_of(a.world(), sheep) == Some(14) {
-                turned.push(tick);
-                a.world().despawn(sheep);
-                sheep = blue_sheep(&mut a, CORNER + its);
+                if turned.last().is_none_or(|last| tick - last > 25) {
+                    turned.push(tick);
+                }
+                // The next one comes when the cast is over: without a target that ends.
+                if turned.last() == Some(&(tick - 25)) {
+                    a.world().despawn(sheep);
+                    sheep = blue_sheep(&mut a, CORNER + its);
+                }
             }
         }
         let case = format!("{far} away, griefing {griefing}, wall {wall}: {turned:?}");

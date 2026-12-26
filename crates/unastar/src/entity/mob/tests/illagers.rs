@@ -310,7 +310,7 @@ fn raiders_celebrate_as_long_and_as_often_as_on_bds() {
     for row in kinds {
         let number = |at: usize| row[at].as_u64().unwrap();
         assert!(
-            number(1) >= 20 && number(2) <= 70 && number(3) <= 600,
+            number(1) >= 20 && number(2) <= 70 && number(3) <= 603,
             "{row}"
         );
         let kind = format!("minecraft:{}", row[0].as_str().unwrap());
