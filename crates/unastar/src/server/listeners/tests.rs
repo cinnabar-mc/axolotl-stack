@@ -163,8 +163,8 @@ async fn nethernet_shows_the_server_at_its_http_port() {
     let _player = doors.slots.try_acquire().unwrap();
     door.refresh_status().await.unwrap();
     let client = tokio_nethernet::endpoint::Client::new();
-    let status = client.status(&format!("http://{}", doors.address));
-    let status = status.await.unwrap();
+    let url = format!("http://{}", doors.address);
+    let status = client.status(&url).await.unwrap();
     assert_eq!(status.server_name, "Doors");
     assert_eq!(status.level_name, "Unastar");
     assert_eq!((status.player_count, status.max_player_count), (1, 2));
@@ -183,8 +183,8 @@ async fn nethernet_shows_the_server_at_its_http_port() {
     let doors = bind_nethernet(&hidden, on_loopback(false), &key, config());
     let doors = doors.await.unwrap();
     doors.nethernet[0].refresh_status().await.unwrap();
-    let status = client.status(&format!("http://{}", doors.address));
-    assert!(status.await.is_err(), "an empty answer");
+    let url = format!("http://{}", doors.address);
+    assert!(client.status(&url).await.is_err(), "an empty answer");
 }
 
 /// The players' UDP port has to open, as the HTTP port has to: nobody could play.

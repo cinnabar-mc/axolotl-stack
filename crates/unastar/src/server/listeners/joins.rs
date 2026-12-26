@@ -12,7 +12,7 @@ use tokio_nethernet::identity::Identity;
 use tokio_nethernet::{NetherNetDialer, NetherNetDialerConfig, TransportConfig};
 
 use super::*;
-use crate::config::{ServerConfigFile, ServerTransport, SpawnLocation, SpawnRule};
+use crate::config::{ServerTransport, SpawnLocation, SpawnRule};
 use crate::server::listeners::tests::{has_v6, on_loopback};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
