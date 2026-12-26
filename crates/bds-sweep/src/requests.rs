@@ -40,44 +40,44 @@ const MAX_ACTIONS: usize = 256;
 
 /// The names orders use for containers.
 const CONTAINERS: [(&str, Name); 38] = [
-    ("hotbar", Name::Hotbarcontainer),
-    ("inventory", Name::Inventorycontainer),
-    ("combined", Name::Combinedhotbarandinventorycontainer),
-    ("cursor", Name::Cursorcontainer),
-    ("armor", Name::Armorcontainer),
-    ("offhand", Name::Offhandcontainer),
-    ("level", Name::Levelentitycontainer),
-    ("barrel", Name::Barrelcontainer),
-    ("shulker", Name::Shulkerboxcontainer),
-    ("crafter", Name::Crafterlevelentitycontainer),
-    ("horse", Name::Horseequipcontainer),
-    ("dynamic", Name::Dynamiccontainer),
-    ("grid", Name::Craftinginputcontainer),
-    ("created", Name::Createdoutputcontainer),
+    ("hotbar", Name::HotbarContainer),
+    ("inventory", Name::InventoryContainer),
+    ("combined", Name::CombinedHotbarAndInventoryContainer),
+    ("cursor", Name::CursorContainer),
+    ("armor", Name::ArmorContainer),
+    ("offhand", Name::OffhandContainer),
+    ("level", Name::LevelEntityContainer),
+    ("barrel", Name::BarrelContainer),
+    ("shulker", Name::ShulkerBoxContainer),
+    ("crafter", Name::CrafterLevelEntityContainer),
+    ("horse", Name::HorseEquipContainer),
+    ("dynamic", Name::DynamicContainer),
+    ("grid", Name::CraftingInputContainer),
+    ("created", Name::CreatedOutputContainer),
     ("trade1", Name::Trade2Ingredient1Container),
     ("trade2", Name::Trade2Ingredient2Container),
-    ("anvil", Name::Anvilinputcontainer),
-    ("anvil-material", Name::Anvilmaterialcontainer),
-    ("smithing", Name::Smithingtableinputcontainer),
-    ("smithing-material", Name::Smithingtablematerialcontainer),
-    ("smithing-template", Name::Smithingtabletemplatecontainer),
-    ("grindstone", Name::Grindstoneinputcontainer),
-    ("grindstone-more", Name::Grindstoneadditionalcontainer),
-    ("enchanting", Name::Enchantinginputcontainer),
-    ("lapis", Name::Enchantingmaterialcontainer),
-    ("loom", Name::Loominputcontainer),
-    ("loom-dye", Name::Loomdyecontainer),
-    ("loom-pattern", Name::Loommaterialcontainer),
-    ("cartography", Name::Cartographyinputcontainer),
-    ("cartography-more", Name::Cartographyadditionalcontainer),
-    ("stonecutter", Name::Stonecutterinputcontainer),
-    ("furnace", Name::Furnaceingredientcontainer),
-    ("furnace-fuel", Name::Furnacefuelcontainer),
-    ("furnace-result", Name::Furnaceresultcontainer),
-    ("brewing", Name::Brewingstandinputcontainer),
-    ("brewing-result", Name::Brewingstandresultcontainer),
-    ("brewing-fuel", Name::Brewingstandfuelcontainer),
-    ("beacon", Name::Beaconpaymentcontainer),
+    ("anvil", Name::AnvilInputContainer),
+    ("anvil-material", Name::AnvilMaterialContainer),
+    ("smithing", Name::SmithingTableInputContainer),
+    ("smithing-material", Name::SmithingTableMaterialContainer),
+    ("smithing-template", Name::SmithingTableTemplateContainer),
+    ("grindstone", Name::GrindstoneInputContainer),
+    ("grindstone-more", Name::GrindstoneAdditionalContainer),
+    ("enchanting", Name::EnchantingInputContainer),
+    ("lapis", Name::EnchantingMaterialContainer),
+    ("loom", Name::LoomInputContainer),
+    ("loom-dye", Name::LoomDyeContainer),
+    ("loom-pattern", Name::LoomMaterialContainer),
+    ("cartography", Name::CartographyInputContainer),
+    ("cartography-more", Name::CartographyAdditionalContainer),
+    ("stonecutter", Name::StonecutterInputContainer),
+    ("furnace", Name::FurnaceIngredientContainer),
+    ("furnace-fuel", Name::FurnaceFuelContainer),
+    ("furnace-result", Name::FurnaceResultContainer),
+    ("brewing", Name::BrewingStandInputContainer),
+    ("brewing-result", Name::BrewingStandResultContainer),
+    ("brewing-fuel", Name::BrewingStandFuelContainer),
+    ("beacon", Name::BeaconPaymentContainer),
 ];
 
 /// Where a stack lies, however a packet calls its container.
@@ -105,27 +105,27 @@ const WINDOW_UI: u32 = 124;
 
 fn place(container: &FullContainerName, slot: u8) -> Place {
     match container.container_name {
-        Name::Hotbarcontainer
-        | Name::Inventorycontainer
-        | Name::Combinedhotbarandinventorycontainer => Place::Main(slot),
-        Name::Armorcontainer => Place::Armor(slot),
-        Name::Offhandcontainer => Place::Offhand,
-        Name::Cursorcontainer => Place::Ui(0),
-        Name::Createdoutputcontainer => Place::Ui(CREATED),
-        Name::Dynamiccontainer => Place::Dynamic(container.dynamic_id.unwrap_or(0), slot),
-        Name::Levelentitycontainer
-        | Name::Barrelcontainer
-        | Name::Shulkerboxcontainer
-        | Name::Crafterlevelentitycontainer
-        | Name::Horseequipcontainer
-        | Name::Furnaceingredientcontainer
-        | Name::Furnacefuelcontainer
-        | Name::Furnaceresultcontainer
-        | Name::Blastfurnaceingredientcontainer
-        | Name::Smokeringredientcontainer
-        | Name::Brewingstandinputcontainer
-        | Name::Brewingstandresultcontainer
-        | Name::Brewingstandfuelcontainer => Place::Open(slot),
+        Name::HotbarContainer
+        | Name::InventoryContainer
+        | Name::CombinedHotbarAndInventoryContainer => Place::Main(slot),
+        Name::ArmorContainer => Place::Armor(slot),
+        Name::OffhandContainer => Place::Offhand,
+        Name::CursorContainer => Place::Ui(0),
+        Name::CreatedOutputContainer => Place::Ui(CREATED),
+        Name::DynamicContainer => Place::Dynamic(container.dynamic_id.unwrap_or(0), slot),
+        Name::LevelEntityContainer
+        | Name::BarrelContainer
+        | Name::ShulkerBoxContainer
+        | Name::CrafterLevelEntityContainer
+        | Name::HorseEquipContainer
+        | Name::FurnaceIngredientContainer
+        | Name::FurnaceFuelContainer
+        | Name::FurnaceResultContainer
+        | Name::BlastFurnaceIngredientContainer
+        | Name::SmokerIngredientContainer
+        | Name::BrewingStandInputContainer
+        | Name::BrewingStandResultContainer
+        | Name::BrewingStandFuelContainer => Place::Open(slot),
         _ => Place::Ui(slot),
     }
 }
@@ -154,7 +154,7 @@ impl Stacks {
             WINDOW_OFFHAND => Place::Offhand,
             WINDOW_ARMOR => Place::Armor(slot),
             WINDOW_UI => Place::Ui(slot),
-            _ if name.container_name == Name::Dynamiccontainer => place(name, slot),
+            _ if name.container_name == Name::DynamicContainer => place(name, slot),
             _ => Place::Open(slot),
         }
     }
@@ -385,14 +385,14 @@ impl Ids<'_> {
                 results_index: next()?.parse()?,
             }),
             "craft" => Action::CraftRecipeActionData(ItemStackRequestCerealCraftRecipeActionData {
-                actiontype: Kind::Craftrecipe,
+                actiontype: Kind::CraftRecipe,
                 recipe_net_id: self.stacks.recipe(next()?)?,
                 numberofrequestedcrafts: next()?.parse()?,
             }),
             // Without the ingredients the client counts on: BDS knows them.
             "auto" => {
                 Action::CraftRecipeAutoActionData(ItemStackRequestCerealCraftRecipeAutoActionData {
-                    actiontype: Kind::Craftrecipeauto,
+                    actiontype: Kind::CraftRecipeAuto,
                     recipe_net_id: self.stacks.recipe(next()?)?,
                     numberofrequestedcrafts: next()?.parse()?,
                     ingredients: Vec::new(),
@@ -400,14 +400,14 @@ impl Ids<'_> {
             }
             "optional" => Action::CraftRecipeOptionalActionData(
                 ItemStackRequestCerealCraftRecipeOptionalActionData {
-                    actiontype: Kind::Craftrecipeoptional,
+                    actiontype: Kind::CraftRecipeOptional,
                     recipe_net_id: self.stacks.recipe(next()?)?,
                     filtered_string_index: next()?.parse()?,
                 },
             ),
             "grind" => Action::CraftRepairAndDisenchantActionData(
                 ItemStackRequestCerealCraftRepairAndDisenchantActionData {
-                    actiontype: Kind::Craftrepairanddisenchant,
+                    actiontype: Kind::CraftRepairAndDisenchant,
                     recipe_net_id: self.slot(next()?)?.net_id_variant,
                     numberofrequestedcrafts: 1,
                     ..Default::default()
@@ -418,21 +418,21 @@ impl Ids<'_> {
                 next()?;
                 Action::CraftRecipeOptionalActionData(
                     ItemStackRequestCerealCraftRecipeOptionalActionData {
-                        actiontype: Kind::Craftrecipeoptional,
+                        actiontype: Kind::CraftRecipeOptional,
                         ..Default::default()
                     },
                 )
             }
             "creative" => {
                 Action::CraftCreativeActionData(ItemStackRequestCerealCraftCreativeActionData {
-                    actiontype: Kind::Craftcreative,
+                    actiontype: Kind::CraftCreative,
                     creative_item_net_id: next()?.parse()?,
                     numberofrequestedcrafts: next()?.parse()?,
                 })
             }
             "beacon" => {
                 Action::BeaconPaymentActionData(ItemStackRequestCerealBeaconPaymentActionData {
-                    actiontype: Kind::Screenbeaconpayment,
+                    actiontype: Kind::ScreenBeaconPayment,
                     primary_effect_id: next()?.parse()?,
                     secondary_effect_id: next()?.parse()?,
                 })

@@ -76,7 +76,7 @@ impl Travel {
     pub fn begin(&mut self, screen: Option<u32>, ack: McpePacket) -> Vec<McpePacket> {
         let mut packets = Vec::new();
         if self.screens && screen.is_some() {
-            packets.push(loading_screen(Screen::Startloadingscreen, screen));
+            packets.push(loading_screen(Screen::StartLoadingScreen, screen));
         }
         self.pending = Some((screen, 0));
         if self.answer == Answer::Now {
@@ -111,7 +111,7 @@ impl Travel {
         let screen = self.pending.take().and_then(|(screen, _)| screen);
         let mut packets = vec![ack];
         if self.screens && screen.is_some() {
-            packets.push(loading_screen(Screen::Endloadingscreen, screen));
+            packets.push(loading_screen(Screen::EndLoadingScreen, screen));
         }
         packets
     }
@@ -122,9 +122,9 @@ impl Travel {
 pub fn screen(start: bool, id: Option<u32>) -> McpePacket {
     loading_screen(
         if start {
-            Screen::Startloadingscreen
+            Screen::StartLoadingScreen
         } else {
-            Screen::Endloadingscreen
+            Screen::EndLoadingScreen
         },
         id,
     )
@@ -155,7 +155,7 @@ mod tests {
                 McpePacketData::ServerboundLoadingScreenPacket(screen) => format!(
                     "{}{}",
                     match screen.loading_screen_packet_type {
-                        Screen::Startloadingscreen => "S",
+                        Screen::StartLoadingScreen => "S",
                         _ => "E",
                     },
                     screen.loading_screen_id.map_or(-1, i64::from)
