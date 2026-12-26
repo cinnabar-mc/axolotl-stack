@@ -460,12 +460,14 @@ impl WorldProvider for LevelDBWorldProvider {
                             .get(&subchunk_key, &read_opts)
                             .map_err(StorageError::Database)?
                         {
-                            chunk.decode_subchunk(y_index as i32, &data).map_err(|e| {
-                                StorageError::Deserialization(format!(
-                                    "chunk ({}, {}) subchunk y={y_index}: {e}",
-                                    pos.x, pos.z
-                                ))
-                            })?;
+                            chunk
+                                .decode_saved_subchunk(y_index as i32, &data)
+                                .map_err(|e| {
+                                    StorageError::Deserialization(format!(
+                                        "chunk ({}, {}) subchunk y={y_index}: {e}",
+                                        pos.x, pos.z
+                                    ))
+                                })?;
                         }
                     }
 
@@ -1650,10 +1652,30 @@ mod tests {
             .expect("save column");
         // The records as unastar wrote them before: the runtime form the
         // network carries (no actors here), for every section.
+        // With the numbers the blocks had then.
+        let then = |state: u32| {
+            (0..22_091)
+                .find(|&n| unastar_data::block_upgrade::numbered_in_1_26_51(n) == Some(state))
+                .unwrap()
+        };
+        let mut numbered = Chunk::new(pos.x, pos.z);
+        for section in chunk.section_y_indices() {
+            let base = i16::from(section) * 16;
+            for cell in 0..4096i16 {
+                let (x, y, z) = (
+                    (cell & 15) as u8,
+                    base + (cell >> 8),
+                    (cell >> 4 & 15) as u8,
+                );
+                let block = then(chunk.get_block(x, y, z));
+                let liquid = chunk.get_block_layer(x, y, z, 1);
+                let liquid = (liquid != *blocks::AIR).then(|| then(liquid));
+                numbered.set_block_layers(x, y, z, block, liquid).unwrap();
+            }
+        }
         for y in chunk.section_y_indices() {
-            let legacy = chunk
-                .encode_subchunk(i32::from(y), BlockNetworkIds::Sequential)
-                .unwrap();
+            let legacy = numbered.encode_subchunk(i32::from(y), BlockNetworkIds::Sequential);
+            let legacy = legacy.unwrap();
             assert_eq!(legacy[3] & 1, 1, "runtime-form header");
             put(&provider, &keys::subchunk_key(pos, 0, y), &legacy);
         }

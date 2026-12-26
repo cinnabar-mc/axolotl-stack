@@ -8,6 +8,9 @@ three CC0-1.0. Only the steps up to 1.26.70 are taken.
 With the third one every block state of every archived palette (1.9 to 1.26.70) is taken through
 the steps as `src/block_upgrade.rs` takes it, and has to end as a state of the 1.26.70 palette;
 one state of each old name goes to `tests/fixtures/old_block_states.json` for the Rust test.
+
+`output/old_block_numbers.json` is written too: what the canonical numbers of 1.26.51 are today,
+for what this server saved by number then. Both palettes are protocolgen's native ones.
 """
 
 import gzip
@@ -21,6 +24,7 @@ CRATE = pathlib.Path(__file__).resolve().parents[1]
 LAST_BLOCK_STEP, LAST_ITEM_STEP = 371, 301
 TODAY = "1.26.70.nbt"
 CURRENT_VERSION = 18168865
+NATIVE = CRATE.parent / "valentine_gen/protocolgen/data/source/inputs"
 # Only 1.26.60 had it, and no step says what became of it: such a block is kept as unknown.
 GONE = {"minecraft:disc_press"}
 
@@ -252,12 +256,36 @@ def main():
     text = json.dumps(out, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
     (CRATE / "output" / "block_upgrades.json").write_text(text + "\n", "utf8", newline="\n")
     print(f"{len(out['steps'])} block steps, {len(out['items'])} item steps, {len(text)} bytes")
+    numbers_of_1_26_51(out["steps"])
     if len(sys.argv) > 3:
         check(pathlib.Path(sys.argv[3]), out["steps"], data)
 
 
+def key(name, states):
+    return name, tuple(sorted((k, str(type(v)), v) for k, v in states.items()))
+
+
+def numbers_of_1_26_51(table):
+    """Runs `[length, number today]` of numbers that stayed together, from number 0 on."""
+    native = lambda version: palette(NATIVE / version / "native" / "canonical_block_states.nbt")
+    today = {key(name, states): number for number, (name, states, _) in enumerate(native("1.26.70"))}
+    runs = []
+    for old, (name, states, version) in enumerate(native("1.26.51")):
+        # As the server reads a name: one there still is stays, or a step 1.26.51 had behind
+        # it would be taken again.
+        new = today.get(key(name, states))
+        if new is None:
+            new = today[key(*upgrade(table, name, states, version))]
+        if runs and sum(runs[-1]) == new:
+            runs[-1][0] += 1
+        else:
+            runs.append([1, new])
+    text = json.dumps(runs, separators=(",", ":"))
+    (CRATE / "output" / "old_block_numbers.json").write_text(text + "\n", "utf8", newline="\n")
+    print(f"{old + 1} numbers of 1.26.51 in {len(runs)} runs")
+
+
 def check(archive, table, data):
-    key = lambda name, states: (name, tuple(sorted((k, str(type(v)), v) for k, v in states.items())))
     today = {key(name, states) for name, states, _ in palette(archive / TODAY)}
     seen, samples = 0, {}
     old = [

@@ -174,6 +174,27 @@ pub fn upgrade(block: &mut OldBlock, version: i32) {
     }
 }
 
+/// The canonical state today of the one that had `number` in 1.26.51 (`None`: it had no
+/// such number). What this server saved until it became 1.26.70 can hold such numbers:
+/// the stacks of a player, and chunks from before 2026-11-11.
+pub fn numbered_in_1_26_51(number: u32) -> Option<u32> {
+    /// The first number of a run then, how many there are, and the first one today.
+    static RUNS: LazyLock<Vec<[u32; 3]>> = LazyLock::new(|| {
+        let runs: Vec<[u32; 2]> =
+            serde_json::from_str(include_str!("../output/old_block_numbers.json"))
+                .expect("the embedded numbers decode");
+        let mut then = 0;
+        let run = |[length, today]: [u32; 2]| {
+            then += length;
+            [then - length, length, today]
+        };
+        runs.into_iter().map(run).collect()
+    });
+    let after = RUNS.partition_point(|[then, ..]| *then <= number);
+    let [then, length, today] = RUNS[after.checked_sub(1)?];
+    (number - then < length).then(|| today + number - then)
+}
+
 /// The block of today of the 1.12 block `name` (with its namespace) and data value
 /// `data`, which older saves have too. A value it never had is 0, as BDS reads it
 /// (`tools/bds-sweep/old_chunks.py`). `None` for a block 1.12 did not have.
@@ -327,6 +348,31 @@ mod tests {
         assert_eq!(empty, [0, 166, 230]);
         assert_eq!(numbered(35, 14), old("minecraft:red_wool", &[]));
         assert_eq!(numbered(1, 15), old("minecraft:stone", &[]));
+    }
+
+    /// The numbers 1.26.51 gave stone, air, the first and the last block, and a wire of
+    /// signal 5, which has more states today.
+    #[test]
+    fn numbers_of_1_26_51_are_the_same_blocks_today() {
+        for (number, name) in [
+            (0, "minecraft:cyan_terracotta"),
+            (3317, "minecraft:stone"),
+            (7411, "minecraft:wooden_door"),
+            (17_025, "minecraft:air"),
+        ] {
+            let today = numbered_in_1_26_51(number).unwrap();
+            assert_eq!(blocks::by_runtime_id(today).unwrap().identifier, name);
+        }
+        let all: HashSet<u32> = (0..22_091).filter_map(numbered_in_1_26_51).collect();
+        assert_eq!(all.len(), 22_091);
+        assert_eq!(numbered_in_1_26_51(22_091), None);
+        let wire = blocks::get("minecraft:redstone_wire").unwrap();
+        let wires = all.iter().filter(|state| {
+            let states = wire.min_state_id..=wire.max_state_id;
+            states.contains(state)
+                && wire.state_value(**state, "redstone_east") == Some(StateValue::Str("none"))
+        });
+        assert_eq!(wires.count(), 16);
     }
 
     #[test]
