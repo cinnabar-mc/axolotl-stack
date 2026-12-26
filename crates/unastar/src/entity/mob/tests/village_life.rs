@@ -868,8 +868,8 @@ fn a_working_village_makes_one_golem() {
 }
 
 /// Golems and cats come to the villages they come to on BDS 1.26.51, each taken away at
-/// once: golems when three in four of all villagers worked, a nitwit counted, and a cat
-/// every 1,200 ticks to the tick from four beds on.
+/// once: golems to twenty beds and ten villagers when three in four of all worked, nitwits
+/// and children counted, and a cat every 1,200 ticks to the tick from four beds on.
 #[test]
 fn golems_and_cats_come_to_a_village_as_on_bds() {
     #[derive(serde::Deserialize)]
@@ -888,7 +888,7 @@ fn golems_and_cats_come_to_a_village_as_on_bds() {
         "../../../../../unastar-data/data/measured/technical/village_newcomers.json"
     ))
     .unwrap();
-    assert_eq!(recording.villages.len(), 8);
+    assert_eq!(recording.villages.len(), 12);
     for (scene, sessions) in recording.villages {
         let numbers: Vec<i32> = scene
             .split([' ', ','])
@@ -908,13 +908,17 @@ fn golems_and_cats_come_to_a_village_as_on_bds() {
             .map(|index| {
                 let row = f64::from(index / 10);
                 let feet = DVec3::new(f64::from(index % 10 * 2) - 9.5, SURFACE, -3.5 - row);
-                let mob = villager(&mut a, UNSKILLED, feet);
+                let mob = if index == 9 && scene.contains("one child") {
+                    a.spawn(VILLAGER, feet, true)
+                } else {
+                    villager(&mut a, UNSKILLED, feet)
+                };
                 look(&mut a, mob);
                 assert!(claims(&mut a, mob).bed.is_some(), "{scene}: {index}");
                 mob
             })
             .collect();
-        if working == 7 {
+        if scene.contains(" 7 at work, ") {
             // One of the three without work was a nitwit.
             let world = a.world();
             let kind = world.get::<MobKind>(mobs[9]).unwrap().0.clone();

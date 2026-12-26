@@ -17,14 +17,14 @@
 //! every cat in the village counts, tamed ones too. Every 1,200 ticks after it was
 //! founded a village that wants one gets one, placed as a golem is.
 //!
-//! That a nitwit counts among those who did not work, the beat of the cats, the
-//! distance from the middle and that three beds bring no cat and four bring one are BDS
-//! 1.26.51's (`measured/technical/village_newcomers.json`).
+//! The 20 beds and 10 villagers, that nitwits and children count among those who did not
+//! work, the beat of the cats, the distance from the middle and that three beds bring no
+//! cat and four bring one are BDS 1.26.51's (`measured/technical/village_newcomers.json`).
 //!
-//! Provisional, from the Minecraft Wiki: the 20 beds, the 10 villagers with a bed each,
-//! one golem for ten, five cats at most, and one tick in 700 (56 waits on BDS took 601 ticks
-//! on average). Ours: that a child counts as a nitwit does, how many columns are tried
-//! at once ([`COLUMNS`]), and that `doMobSpawning` stops both.
+//! Provisional, from the Minecraft Wiki: that every villager needs a bed, one golem for
+//! ten, five cats at most, and one tick in 700 (56 waits on BDS took 601 ticks on
+//! average). Ours: how many columns are tried at once ([`COLUMNS`]), and that
+//! `doMobSpawning` stops both.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

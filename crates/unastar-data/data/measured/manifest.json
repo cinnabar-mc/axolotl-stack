@@ -9309,29 +9309,37 @@
    "files": [
     {
      "path": "technical/village_newcomers.json",
-     "rows": 8,
-     "sha256": "ca912d938b599e10b0c1418953ad912539dea103d2e1199d30633900336a4232"
+     "rows": 12,
+     "sha256": "2e4d12049276978313ebe34d556d5f8280b8ed4b076130d9c804665765211731"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 49bce5d1e8275b02454018e4453708dcf9a93222",
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 164a8a7eea4239096db1cc605ac6396897f7a1b3",
    "method": "four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village's origin (the middle of its bounds is at -13, -9), one entry a session. A nitwit among them leaves one fewer at work. Cats that are left there despawn in between",
    "source": "bds_sweep",
    "sweeps": [
     {
      "dir": "village_golems-20261225T230926Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_golems-20261225T232329Z",
-     "items": 8
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T001308Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T002001Z",
+     "items": 12
     },
     {
      "dir": "village_cats-20261225T231632Z",
-     "items": 8
+     "items": 12
     },
     {
      "dir": "village_cats-20261225T233025Z",
-     "items": 8
+     "items": 12
     }
    ]
   },

@@ -2286,7 +2286,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a flaming arrow and a use of an item with Fire Aspect light TNT, campfires and candles; the use wears the item by 1 (Minecraft Wiki): `crafting.enchantments`
 - a furnace recipe named for the grid or the book is refused (BDS not asked): `crafting.crafting_grid`
 - a furnace that breaks gives the experience hoppers left in it and that of its output (Java Edition): `player.experience`
-- a golem takes 20 beds, 10 villagers with a bed each and one tick in 700 (Minecraft Wiki), a child counts as one without work, and what golems and trades do to a standing: docs/research/mob-runtime-constants.md: `mobs.villages`
 - a hanging column falls when it loses its hold; its tip deals 6 a block after the first, or its length if longer, at most 40 (Java Edition): `world.falling_blocks`
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `interface.sounds_particles`
 - a hit that absorption takes whole hurt all the same: its sound, its enchantments and the wear of weapon and armour follow, and it costs the victim food, and an arrow is used up instead of bouncing: `player.combat`
@@ -2434,6 +2433,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - every buyer of an explorer map gets a copy of the one the offer was drawn with, saved with the villager: `crafting.trading`
 - every fifth level is heard with the number of BDS (recorded for 5, 10 and 30): `interface.sounds_particles`
 - every side of a shut or open door is 0.1825 thick: measured on one of the four, where a player walks against it: `player.movement`
+- every villager of a village needs a bed for a golem, one comes for ten villagers and one tick in 700 brings it (Minecraft Wiki), and what golems and trades do to a standing: docs/research/mob-runtime-constants.md: `mobs.villages`
 - everything about lecterns (minecraft:lectern in blocks.toml): `player.books`
 - experience is half the removed enchantments' lowest enchanting costs plus a draw below that half; two captured grinds of Sharpness III paid 16 and 18: `crafting.grindstone`
 - explorer maps come from loot tables and cartographers and lead only to structures the world's generator makes; none was compared with a map of a BDS chest: `player.maps`
