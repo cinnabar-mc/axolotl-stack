@@ -3,7 +3,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{McpePacketData, actor_flags};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::ids::Enchantment;
 
@@ -14,8 +14,9 @@ use super::raiders::{
     EVOKER, GROUND, PILLAGER, VINDICATOR, data, freeze, health, held, hit, plain_weapon, still,
     target, tough_player, without,
 };
+use super::villager::fire;
 use crate::command::{CommandSource, execute};
-use crate::entity::components::{GameMode, Health, RuntimeId};
+use crate::entity::components::{GameMode, Health};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::combat;
 use crate::entity::mob::components::doors::BreakDoorConfig;
@@ -32,7 +33,7 @@ use crate::entity::projectile::{ProjectileConfig, ProjectileFlight};
 use crate::entity::systems::BlockSource;
 use crate::item::enchant::with_enchantments;
 use crate::server::game::blocks::set_block;
-use crate::server::game::item_use::ranged::{CROSSBOW_LOAD_TICKS, charged};
+use crate::server::game::item_use::ranged::charged;
 use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
 
@@ -194,77 +195,165 @@ fn arrows(a: &mut Arena) -> Vec<Entity> {
         .collect()
 }
 
-/// `behavior.charge_held_item`, `behavior.ranged_attack`, `shooter`: with a
-/// target 6 blocks away a pillager loads its crossbow for 25 ticks with the
-/// crossbow's sounds, shoots it a second later as a mob's crossbow arrow,
-/// and loads it again; the arrows hurt. (It is held in place: free, it walks
-/// up to its target between two shots, and an arrow shot from there hits in
-/// the tick it is shot.)
+/// `behavior.charge_held_item`, `behavior.ranged_attack`, `shooter`: what its viewers are
+/// told of a pillager 5 blocks from its target, from the first tick it loads its crossbow
+/// to its second shot, against BDS 1.26.71: the share that is loaded, tick by tick, the
+/// sounds, the crossbow in its hand and the flags. Shots are 46 ticks apart, and hurt.
+/// (It is held in place, as BDS's was.)
 #[test]
-fn a_pillager_loads_its_crossbow_before_every_shot() {
+fn a_pillager_loads_and_shoots_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-pillager.json")).unwrap();
+    let of = |name: &str| -> Vec<String> {
+        recording["loading"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row[0] == name)
+            .map(|row| row[1].to_string().trim_matches('"').to_owned())
+            .collect()
+    };
     let mut a = floor(343, Difficulty::Normal, GameMode::Survival);
     let player = tough_player(&mut a);
-    a.move_player(GROUND + DVec3::X * 6.0);
+    a.move_player(GROUND + DVec3::X * 5.0);
     let mob = a.adult(PILLAGER, GROUND);
     assert_eq!(held(&mut a, mob).unwrap().0, "minecraft:crossbow");
     plain_weapon(&mut a, mob);
     freeze(&mut a, mob);
     a.packets();
-    // Tick by tick: loading, loaded, and the arrows so far.
-    let (mut started, mut loaded, mut shots) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut amounts, mut uses, mut loaded, mut aims) = (vec![0], vec![], vec![], vec![]);
+    let (mut shots, mut sounds) = (Vec::new(), Vec::new());
     let mut seen = std::collections::HashSet::new();
-    let (mut was_loading, mut was_loaded) = (false, false);
+    let mut last = (false, false, false);
     for tick in 1..=300u64 {
         a.ticks(1);
-        let loading = flag(&mut a, mob, actor_flags::CHARGING);
-        let is_loaded = charged(mainhand(a.world(), mob).unwrap());
-        assert_eq!(flag(&mut a, mob, actor_flags::CHARGED), is_loaded);
-        if loading && !was_loading {
-            started.push(tick);
+        let amount = data(&mut a, mob, ids::CHARGE_AMOUNT).unwrap();
+        if amounts.last() != Some(&amount) {
+            amounts.push(amount);
         }
-        if is_loaded && !was_loaded {
-            loaded.push(tick);
+        let now = (
+            flag(&mut a, mob, actor_flags::USINGITEM),
+            flag(&mut a, mob, actor_flags::CHARGED),
+            flag(&mut a, mob, actor_flags::FACING_TARGET_TO_RANGE_ATTACK),
+        );
+        assert!(!flag(&mut a, mob, actor_flags::CHARGING));
+        assert_eq!(now.1, charged(mainhand(a.world(), mob).unwrap()));
+        for (list, now, last) in [
+            (&mut uses, now.0, last.0),
+            (&mut loaded, now.1, last.1),
+            (&mut aims, now.2, last.2),
+        ] {
+            if now != last {
+                list.push(now.to_string());
+            }
         }
+        last = now;
         for arrow in arrows(&mut a) {
             if seen.insert(arrow) {
-                assert!(was_loaded && !is_loaded, "shot unloaded at {tick}");
                 let config = a.world().get::<ProjectileConfig>(arrow).unwrap();
                 assert!((config.0.power - 1.6).abs() < 1e-6, "a mob's arrow");
                 shots.push(tick);
             }
         }
-        (was_loading, was_loaded) = (loading, is_loaded);
-    }
-    assert!(shots.len() >= 4, "{started:?} {loaded:?} {shots:?}");
-    for (shot, ready) in shots.iter().zip(&loaded) {
-        // An interval of one second, a tick to reload and one to begin.
-        assert_eq!(shot - ready, 23, "{loaded:?} {shots:?}");
-    }
-    for (ready, begun) in loaded.iter().zip(&started) {
-        assert_eq!(ready - begun, CROSSBOW_LOAD_TICKS);
-    }
-    assert!(health(&mut a, player) < 10_000.0, "no arrow hit");
-    let id = a.world().get::<RuntimeId>(mob).unwrap().0;
-    let sounds: Vec<String> = a
-        .packets()
-        .iter()
-        .filter_map(|packet| match packet {
-            McpePacketData::LevelSoundEventPacket(sound) if sound.actor_unique_id == id => {
-                Some(sound.sound_event.to_string())
+        for packet in a.packets() {
+            if let McpePacketData::LevelSoundEventPacket(sound) = packet
+                && ["crossbow", "shoot"]
+                    .iter()
+                    .any(|name| sound.sound_event.starts_with(name))
+            {
+                sounds.push(sound.sound_event.to_string());
             }
-            _ => None,
-        })
-        .filter(|sound| sound.starts_with("crossbow"))
-        .collect();
-    assert_eq!(
-        sounds[..4],
-        [
-            "crossbow.loading.start",
-            "crossbow.loading.middle",
-            "crossbow.loading.end",
-            "crossbow.shoot"
-        ]
+        }
+    }
+    let amounts: Vec<String> = amounts.iter().map(ToString::to_string).collect();
+    for (name, ours) in [
+        ("amount", amounts),
+        ("uses it", uses),
+        ("is loaded", loaded),
+        ("aims", aims),
+        ("sound", sounds),
+    ] {
+        let bds = of(name);
+        assert!(bds.len() >= 4, "{name}");
+        assert_eq!(ours[..bds.len()], bds, "{name}");
+    }
+    let mut gaps = Vec::new();
+    for row in recording["arrows"].as_array().unwrap() {
+        gaps.extend(
+            row[1]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|gap| gap.as_u64().unwrap()),
+        );
+    }
+    assert!(
+        !gaps.is_empty() && gaps.iter().all(|gap| *gap == 46),
+        "{gaps:?}"
     );
+    assert!(shots.len() >= 4, "{shots:?}");
+    assert!(
+        shots.windows(2).all(|pair| pair[1] - pair[0] == 46),
+        "{shots:?}"
+    );
+    assert!(health(&mut a, player) < 10_000.0, "no arrow hit");
+}
+
+/// `behavior.celebrate`: each kind that celebrates jumps every 20 to 70 ticks for thirty
+/// seconds, evenly drawn as the authored range says, and then stops.
+#[test]
+fn raiders_celebrate_as_long_and_as_often_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-pillager.json")).unwrap();
+    let kinds = recording["celebrating"].as_array().unwrap();
+    assert!(kinds.len() >= 5);
+    for row in kinds {
+        let number = |at: usize| row[at].as_u64().unwrap();
+        assert!(
+            number(1) >= 20 && number(2) <= 70 && number(3) <= 600,
+            "{row}"
+        );
+        let kind = format!("minecraft:{}", row[0].as_str().unwrap());
+        let mut a = floor(351, Difficulty::Normal, GameMode::Creative);
+        a.move_player(GROUND + DVec3::Z * 20.0);
+        let mobs: Vec<Entity> = (0..4)
+            .map(|n| a.adult(&kind, GROUND + DVec3::X * (4.0 * f64::from(n) - 6.0)))
+            .collect();
+        a.ticks(2);
+        for &mob in &mobs {
+            fire(&mut a, mob, "minecraft:start_celebrating");
+        }
+        let mut jumped = vec![Vec::new(); mobs.len()];
+        let mut high = vec![false; mobs.len()];
+        for tick in 0..700u64 {
+            a.ticks(1);
+            for (index, &mob) in mobs.iter().enumerate() {
+                let up = a.feet(mob).y > GROUND.y + 0.01;
+                if up && !high[index] {
+                    jumped[index].push(tick);
+                }
+                high[index] = up;
+            }
+        }
+        for jumps in jumped {
+            assert!(
+                jumps.last().is_none_or(|last| *last <= 603),
+                "{kind}: {jumps:?}"
+            );
+            for pair in jumps.windows(2) {
+                // A jump is noticed when the feet leave the ground, a tick late at most.
+                assert!(
+                    (19..=71).contains(&(pair[1] - pair[0])),
+                    "{kind}: {jumps:?}"
+                );
+            }
+            // Witches of BDS stopped sooner now and then: they have something else to do.
+            assert!(
+                jumps.len() >= 8 || kind.ends_with("witch"),
+                "{kind}: {jumps:?}"
+            );
+        }
+    }
 }
 
 /// `environment_sensor`, `attack`, `behavior.melee_box_attack`: a pillager

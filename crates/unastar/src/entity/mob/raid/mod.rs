@@ -129,12 +129,15 @@ const END_TICKS: u32 = 600;
 /// Ticks between two rings of the bell while a wave gathers: the least and the most
 /// of the 31 recorded.
 const TOLL_TICKS: RangeInclusive<u32> = 60..=100;
-/// Where a wave comes: this far from the middle of the village and up or down,
-/// on one of so many random columns, and the room it needs. Each raider has a
-/// block of its own at most so far from there.
-const WAVE_DISTANCE: Range<f64> = 52.0..72.0;
+/// Where a wave comes: from the middle of the village straight out in a random
+/// direction, this far beyond the side of its bounds and up or down, on one of so
+/// many random columns, and the room it needs. Each raider has a block of its own at
+/// most so far from there. (80 waves of BDS 1.26.51 and 1.26.71 lie 6.1 to 26.4 beyond,
+/// evenly and on all sides; the bell, which stood 4 to 30 blocks off, has no part in it:
+/// `raid/testdata/bds-1.26.71-waves.json`.)
+pub(super) const WAVE_BEYOND: Range<f64> = 6.0..26.0;
 const WAVE_HEIGHT: i32 = 16;
-const WAVE_SPREAD: i32 = 4;
+pub(super) const WAVE_SPREAD: i32 = 4;
 const COLUMNS: usize = 20;
 const ROOM: DVec3 = DVec3::new(2.0, 2.4, 2.0);
 /// A wave without a place tries again after this many ticks, so many times.
@@ -543,7 +546,7 @@ impl Raid {
                 self.phase = Phase::Gathering { left: left - 1, of };
             }
             Phase::Gathering { of, .. } => {
-                if let Some(feet) = wave_place(world, self.bounds.centre()) {
+                if let Some(feet) = wave_place(world, self.bounds) {
                     self.tries = 0;
                     self.send_wave(world, id, feet);
                 } else if self.tries < TRIES {
@@ -881,12 +884,16 @@ fn health_of(world: &World, raider: Entity) -> f32 {
 
 /// Where a wave can stand around `centre`: on the highest whole block of a
 /// random column, in the dry and with room for a ravager.
-fn wave_place(world: &mut World, centre: IVec3) -> Option<DVec3> {
+pub(super) fn wave_place(world: &mut World, bounds: Bounds) -> Option<DVec3> {
+    let centre = bounds.centre();
+    let half = (bounds.max - bounds.min).as_dvec3() / 2.0;
     (0..COLUMNS).find_map(|_| {
         let random = &mut world.resource_mut::<EntityRandom>().0;
         let way = random.gen_range(0.0..std::f64::consts::TAU);
-        let distance = random.gen_range(WAVE_DISTANCE);
-        let aside = DVec3::new(way.cos(), 0.0, way.sin()) * distance;
+        let beyond = random.gen_range(WAVE_BEYOND);
+        let way = DVec3::new(way.cos(), 0.0, way.sin());
+        let side = (half.x / way.x.abs()).min(half.z / way.z.abs());
+        let aside = way * (side + beyond);
         let top = centre + aside.round().as_ivec3() + IVec3::Y * WAVE_HEIGHT;
         standing(world, top, 2 * WAVE_HEIGHT + 1)
     })

@@ -618,7 +618,7 @@ fn apply_living_drag(
         LiquidKind::Lava => LAVA_DRAG,
     });
     let horizontal = if let Some(drag) = liquid_drag {
-        let gravity = if body.gravity > 0.0 && !swimming {
+        let gravity = if (body.gravity > 0.0 || body.blocks.sinks) && !swimming {
             LIQUID_GRAVITY
         } else {
             0.0

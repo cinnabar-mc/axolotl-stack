@@ -162,9 +162,10 @@ fn a_captain_leads_its_followers_away() {
         wait(&mut a, 2_400, "the captain walks off", |a| {
             a.feet(captain).distance(GROUND) > 14.0
         });
-        a.ticks(40);
-        let apart = a.feet(captain).distance(a.feet(follower));
-        assert!(apart < 14.0, "{apart} blocks apart");
+        // It keeps about the captain, but may walk well past it.
+        wait(&mut a, 900, "the follower is with it", |a| {
+            a.feet(captain).distance(a.feet(follower)) < 6.0
+        });
     }
 }
 
@@ -207,4 +208,189 @@ fn a_patrol_turns_on_a_player_who_comes_near() {
     assert_eq!(target(&mut a, near), Some(player));
     assert!(!shoots(&mut a, far));
     assert_eq!(target(&mut a, far), None);
+}
+
+fn recorded() -> serde_json::Value {
+    serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-pillager.json")).unwrap()
+}
+
+/// `behavior.follow_target_captain`: a follower walks 47 blocks toward where its captain
+/// stood, whatever the captain does meanwhile. The walks are those of BDS that led past
+/// none of its captains.
+#[test]
+fn a_follower_walks_as_far_as_on_bds() {
+    let recording = recorded();
+    let walks: Vec<([f64; 2], [f64; 2], u64)> =
+        serde_json::from_value(recording["walks"].clone()).unwrap();
+    // One that took longer turned on its way, more gently than the recording shows.
+    let walks: Vec<_> = walks.into_iter().filter(|walk| walk.2 <= 300).collect();
+    assert!(walks.len() >= 4);
+    for (captain_at, end, ticks) in walks {
+        let captain_at = DVec3::new(captain_at[0], 0.0, captain_at[1]);
+        let end = DVec3::new(end[0], 0.0, end[1]);
+        // From near a captain the way is too short to be told from a turn beside it.
+        if captain_at.length() < 6.0 {
+            continue;
+        }
+        let mut a = field(66, GameMode::Creative, 5, |_| None);
+        a.move_player(GROUND + DVec3::Z * 4.0);
+        let captain = summon(&mut a, PILLAGER, CAPTAIN, GROUND + captain_at, 0.0);
+        let follower = summon(&mut a, PILLAGER, FOLLOWER, GROUND, 0.0);
+        for mob in [captain, follower] {
+            a.world().entity_mut(mob).insert(Persistent);
+        }
+        without::<RandomStrollGoal>(&mut a, follower);
+        a.world().entity_mut(captain).take::<MobBrain>().unwrap();
+        wait(&mut a, 60, "it sets out", |a| {
+            a.feet(follower).distance(GROUND) > 0.5
+        });
+        // Out of its way, but not out of its reach.
+        let way = end.normalize();
+        let aside = DVec3::new(-way.z, 0.0, way.x) * 24.0;
+        a.world().get_mut::<Position>(captain).unwrap().0 = GROUND + aside;
+        let (mut far, mut at, mut when) = (0.0, DVec3::ZERO, 0);
+        for tick in 0..ticks + 60 {
+            a.ticks(1);
+            let feet = a.feet(follower) - GROUND;
+            let along = feet.dot(way);
+            if along > far {
+                (far, at, when) = (along, feet, tick);
+            }
+        }
+        let case = format!("BDS {end} in {ticks}, ours {at} in {when}");
+        assert!((far - end.length()).abs() < 3.0, "{case}");
+        assert!((at - end).with_y(0.0).length() < 5.0, "{case}");
+        assert!(when.abs_diff(ticks) < 25, "{case}");
+    }
+}
+
+/// `behavior.move_to_random_block`: all five captains of BDS set out diagonally and were
+/// still about their diagonal after 450 ticks, 24 to 37 blocks away. Ours do unless their
+/// place lies nearer than that on one axis, which happens once in eleven draws.
+#[test]
+fn captains_walk_diagonally_as_on_bds() {
+    let about = |way: [f64; 2]| {
+        let (x, z) = (way[0].abs(), way[1].abs());
+        x.min(z) > 0.8 * x.max(z) && x.max(z) > 20.0
+    };
+    let recording = recorded();
+    let captains = recording["captains"].as_array().unwrap();
+    assert!(captains.len() >= 5);
+    for captain in captains {
+        assert!(
+            about(serde_json::from_value(captain[2].clone()).unwrap()),
+            "{captain}"
+        );
+    }
+    let mut ways = Vec::new();
+    for seed in 0..10 {
+        let mut a = field(70 + seed, GameMode::Creative, 4, |_| None);
+        a.move_player(GROUND + DVec3::Z * 4.0);
+        let captain = summon(&mut a, PILLAGER, CAPTAIN, GROUND, 0.0);
+        a.world().entity_mut(captain).insert(Persistent);
+        without::<RandomStrollGoal>(&mut a, captain);
+        a.ticks(500);
+        let way = a.feet(captain) - GROUND;
+        ways.push([way.x, way.z]);
+    }
+    // Fewer than six of ten: once in 3,000 times.
+    assert!(
+        ways.iter().filter(|way| about(**way)).count() >= 6,
+        "{ways:?}"
+    );
+}
+
+/// `behavior.hold_ground`, `on_hurt_by_player`: which members of a patrol take their
+/// weapon up, and how near the villager was then, scene by scene: a target that crosses
+/// 10 blocks, one that was nearer from the start, others of the patrol 3 to 9 blocks off,
+/// and a player's blow.
+#[test]
+fn calm_members_take_up_their_weapon_when_they_do_on_bds() {
+    const COMING: [f64; 6] = [14.0, 12.0, 10.2, 9.8, 9.0, 6.0];
+    let recording = recorded();
+    let mut compared = 0;
+    for run in recording["holding"].as_array().unwrap() {
+        for (scene, members) in run.as_object().unwrap() {
+            let steps: &[f64] = match scene.as_str() {
+                "alone"
+                | "two"
+                | "two, 7.9 apart"
+                | "two, 8.1 apart"
+                | "two, 9 apart"
+                | "alone, free"
+                | "a captain alone"
+                | "a captain and a follower" => &COMING,
+                "alone, near from the start" | "two, near from the start" => &[6.0; 3],
+                "struck: by a player" => &[13.0; 3],
+                // What else strikes one: the parity row of `on_hurt` tells.
+                _ => continue,
+            };
+            let members = members.as_object().unwrap();
+            // Without its first member a scene says nothing: the client was not told of it.
+            let Some(first) = members.get("0.0") else {
+                continue;
+            };
+            let mut a = field(67, GameMode::Creative, 3, |_| None);
+            a.move_player(GROUND - DVec3::Z * 12.0);
+            let villager = super::raiders::still(
+                &mut a,
+                "minecraft:villager_v2",
+                GROUND + DVec3::X * steps[0],
+            );
+            let mobs: Vec<(Entity, DVec3, &serde_json::Value)> = members
+                .iter()
+                .map(|(aside, bds)| {
+                    let at = GROUND + DVec3::Z * aside.parse::<f64>().unwrap();
+                    let event = if scene.starts_with("a captain") && aside == "0.0" {
+                        CAPTAIN
+                    } else {
+                        FOLLOWER
+                    };
+                    let mob = summon(&mut a, PILLAGER, event, at, 0.0);
+                    fire(&mut a, mob, CALM);
+                    (mob, at, bds)
+                })
+                .collect();
+            let mut took: Vec<Option<String>> = vec![None; mobs.len()];
+            for (step, far) in steps.iter().enumerate() {
+                for tick in 0..80 {
+                    a.world().get_mut::<Position>(villager).unwrap().0 = GROUND + DVec3::X * *far;
+                    for (mob, at, _) in &mobs {
+                        a.world().get_mut::<Position>(*mob).unwrap().0 = *at;
+                    }
+                    let struck = scene.starts_with("struck") && step == 1 && tick == 40;
+                    if struck {
+                        let player = a.player;
+                        let blow = super::raiders::hit(
+                            1.0,
+                            unastar_data::actor_components::body::ActorDamageCause::EntityAttack,
+                            Some(player),
+                        );
+                        let blow = combat::Hit {
+                            by_player: true,
+                            ..blow
+                        };
+                        combat::hurt_mob(a.world(), mobs[0].0, blow);
+                    }
+                    a.ticks(1);
+                    for (index, (mob, ..)) in mobs.iter().enumerate() {
+                        if took[index].is_none()
+                            && a.world().get::<RangedAttackGoal>(*mob).is_some()
+                        {
+                            took[index] = Some(if scene.starts_with("struck") {
+                                "struck".to_owned()
+                            } else {
+                                far.to_string()
+                            });
+                        }
+                    }
+                }
+            }
+            for ((_, at, bds), ours) in mobs.iter().zip(&took) {
+                assert_eq!(ours.as_deref(), bds.as_str(), "{scene}, the one at {at}");
+            }
+            compared += usize::from(!first.is_null());
+        }
+    }
+    assert!(compared >= 6, "{compared}");
 }

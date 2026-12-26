@@ -9,7 +9,7 @@ use glam::DVec3;
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use serde::Deserialize;
 
-use super::facets::{Arena, floor};
+use super::facets::{Arena, arena, block, floor};
 use super::hostile::{assert_add_actor_matches, native};
 use crate::entity::components::{GameMode, Health, Position, Rotation, Velocity};
 use crate::entity::definition::apply_pending_definitions;
@@ -841,4 +841,64 @@ fn a_vex_flies_out_of_a_closed_glass_box() {
         }
     }
     panic!("the vex stayed in the box at {}", a.feet(vex));
+}
+
+/// A vex that flies nowhere: in water its upward speed goes as every recorded one's did,
+/// 0.8 of it less 0.02 a tick, and 0.04 more in most ticks (`behavior.float`); in the
+/// air, among ladders and in webs nothing moves it.
+#[test]
+fn a_vex_sinks_and_floats_in_water_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-vex-water.json")).unwrap();
+    let speeds = &recording["upward speeds"];
+    let follows = |speeds: &[f64], what: &str| -> (usize, usize) {
+        let mut lifts = 0;
+        for pair in speeds.windows(2) {
+            let sunk = pair[0] * 0.8 - 0.02;
+            let lift = pair[1] - sunk;
+            let lifted = (lift - 0.04).abs() < 2e-4;
+            assert!(lifted || lift.abs() < 2e-4, "{what}: {pair:?}");
+            lifts += usize::from(lifted);
+        }
+        (lifts, speeds.len().saturating_sub(1))
+    };
+    let mut bds = (0, 0);
+    for run in speeds["in water"].as_array().unwrap() {
+        let run: Vec<f64> = serde_json::from_value(run.clone()).unwrap();
+        let (lifts, ticks) = follows(&run, "BDS");
+        bds = (bds.0 + lifts, bds.1 + ticks);
+    }
+    assert!(bds.1 >= 20 && bds.0 * 2 > bds.1, "{bds:?}");
+    for (what, name) in [
+        ("in webs", "minecraft:web"),
+        ("on ladders", "minecraft:ladder"),
+    ] {
+        for run in speeds[what].as_array().unwrap() {
+            let run: Vec<f64> = serde_json::from_value(run.clone()).unwrap();
+            assert!(run.iter().all(|speed| *speed == 0.0), "{what}");
+        }
+        let state = block(name);
+        let mut a = arena(11, Difficulty::Normal, GameMode::Creative, move |pos| {
+            (pos.y >= 64 && pos.y < 72).then(|| state)
+        });
+        a.move_player(DVec3::new(0.5, 80.0, 30.5));
+        let start = DVec3::new(0.5, 66.0, 0.5);
+        let vex = vex_at(&mut a, start);
+        a.world().get_mut::<MovementConfig>(vex).unwrap().value = 0.0;
+        derive_entity(a.world(), vex);
+        a.ticks(20);
+        assert_eq!(a.feet(vex), start, "{what}");
+    }
+    let mut a = super::drowned::pool(12, GameMode::Creative, false);
+    a.move_player(DVec3::new(-4.5, 64.0, 12.5));
+    let vex = vex_at(&mut a, DVec3::new(11.5, 65.0, 0.5));
+    a.world().get_mut::<MovementConfig>(vex).unwrap().value = 0.0;
+    derive_entity(a.world(), vex);
+    let mut ours = Vec::new();
+    for _ in 0..40 {
+        a.ticks(1);
+        ours.push(a.world().get::<Velocity>(vex).unwrap().0.y);
+    }
+    let (lifts, ticks) = follows(&ours, "ours");
+    assert!(lifts * 2 > ticks && lifts < ticks, "{lifts} of {ticks}");
 }

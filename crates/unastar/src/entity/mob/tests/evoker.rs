@@ -1,18 +1,25 @@
 //! The evoker: its fangs near and far, their bite, its vexes and the sheep
-//! it recolours. Timings and counts are the vanilla definition's.
+//! it recolours, against `mob/ai/testdata/bds-1.26.71-evoker.json` (BDS 1.26.71,
+//! `docs/research/illagers-bds-1.26.71.md`).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::DataItemEntryPayload;
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
+use serde_json::Value;
 
 use super::facets::{Arena, SURFACE, arena, block, floor};
 use super::hostile::native;
 use super::raiders::{EVOKER, GROUND, VINDICATOR, data, health, still, tough_player, without};
-use crate::entity::components::{GameMode, Position, Rotation, RuntimeId};
+use crate::entity::components::{
+    ActiveEffect, EffectType, GameMode, Health, Position, Rotation, RuntimeId, Velocity,
+};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::evocation_fang::{EvocationFang, FANG_BITE_TICK, add_actor_packet, spawn_fang};
+use crate::entity::effects::give;
+use crate::entity::evocation_fang::{
+    EvocationFang, FANG_BITE_TICK, FANG_LIFE, add_actor_packet, spawn_fang,
+};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::spell::SummonedBy;
 use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
@@ -23,8 +30,48 @@ use crate::entity::{evocation_fang, guardian_ghost};
 use crate::world::rules::{Difficulty, GameRules};
 
 const VEX: &str = "minecraft:vex";
-/// Ticks a fang stays (1.1 s).
-const FANG_LIFE: u64 = 22;
+/// Ticks a fang is said to stay (1.1 s).
+const TOLD_LIFE: u64 = 22;
+
+fn recorded() -> Value {
+    serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-evoker.json")).unwrap()
+}
+
+fn rows<'a>(recording: &'a Value, what: &str) -> &'a [Value] {
+    recording[what].as_array().unwrap()
+}
+
+fn place(value: &Value) -> DVec3 {
+    let at = |axis: usize| value[axis].as_f64().unwrap();
+    DVec3::new(at(0), at(1), at(2))
+}
+
+/// An evoker of the vanilla definition that stays at `at`, blocks from the middle of the
+/// arena's floor, and does nothing but cast.
+fn caster(a: &mut Arena, at: DVec3) -> Entity {
+    let mob = a.adult(EVOKER, CORNER + at);
+    without::<AvoidMobTypeGoal>(a, mob);
+    without::<RandomStrollGoal>(a, mob);
+    mob
+}
+
+/// The corner the recorded places count from.
+const CORNER: DVec3 = DVec3::new(0.0, SURFACE, 0.0);
+
+fn put(a: &mut Arena, mob: Entity, at: DVec3) {
+    a.world().get_mut::<Position>(mob).unwrap().0 = CORNER + at;
+    a.world().get_mut::<Velocity>(mob).unwrap().0 = DVec3::ZERO;
+}
+
+fn vexes(a: &mut Arena) -> Vec<Entity> {
+    let world = a.world();
+    world
+        .query::<(Entity, &MobKind)>()
+        .iter(world)
+        .filter(|(_, kind)| &*kind.0.identifier == VEX)
+        .map(|(vex, _)| vex)
+        .collect()
+}
 
 /// Every fang now standing: its feet and the tick it rose on.
 fn fangs(a: &mut Arena) -> Vec<(Entity, DVec3, u64)> {
@@ -84,88 +131,215 @@ fn cast(a: &mut Arena, mob: Entity, ticks: u64) -> Vec<(u64, DVec3)> {
     risen
 }
 
-/// `behavior.summon_entity`: at a target within 3 blocks, five fangs 1.5
-/// blocks around the evoker a second into the cast and eight more 2.5 blocks
-/// around it three ticks later.
+/// `behavior.summon_entity`: every fang of the recorded casts, in its tick and at its
+/// place: the rings around the evoker at a villager within 3 blocks, the line farther
+/// away, aside, up and down, and over ground of every height behind the villager. Where
+/// a place falls on the edge of a block BDS rounds it one way or the other; ours is one
+/// of the casts recorded for the scene.
 #[test]
-fn a_near_target_gets_two_rings_of_fangs() {
-    let (mut a, mob) = duel(360, 2.0, |index| index < 2);
-    let centre = a.feet(mob);
-    let risen = cast(&mut a, mob, 40);
-    let ring = |tick: u64, radius: f64| {
-        let ring: Vec<DVec3> = risen
+fn fangs_rise_where_and_when_they_do_on_bds() {
+    let recording = recorded();
+    let casts = rows(&recording, "casts");
+    let mut scenes: Vec<&str> = casts.iter().map(|c| c["scene"].as_str().unwrap()).collect();
+    scenes.dedup();
+    scenes.sort_unstable();
+    scenes.dedup();
+    assert!(scenes.len() >= 20, "{scenes:?}");
+    for scene in scenes {
+        let of_scene: Vec<&Value> = casts.iter().filter(|c| c["scene"] == scene).collect();
+        let heights: Vec<(i32, f64)> = of_scene[0]["ground"]
+            .as_array()
+            .unwrap()
             .iter()
-            .filter(|(since, _)| *since == tick)
-            .map(|(_, at)| *at)
+            .map(|row| (row[0].as_i64().unwrap() as i32, row[1].as_f64().unwrap()))
             .collect();
-        for at in &ring {
-            assert!(((*at - centre).length() - radius).abs() < 1e-6, "{at}");
+        let (air, stone) = (block("minecraft:air"), block("minecraft:stone"));
+        let slab = block("minecraft:smooth_stone_slab");
+        let mut a = arena(362, Difficulty::Normal, GameMode::Creative, move |pos| {
+            let (_, height) = *heights.iter().find(|(x, _)| *x == pos.x)?;
+            if !(-1..=1).contains(&pos.z) {
+                return None;
+            }
+            let y = pos.y - SURFACE as i32;
+            match y {
+                0 if height == 0.5 => Some(slab),
+                0.. if f64::from(y) < height => Some(stone),
+                ..0 if f64::from(y) >= height => Some(air),
+                _ => None,
+            }
+        });
+        a.move_player(DVec3::new(0.5, SURFACE, 40.5));
+        let (own, its) = (
+            place(&of_scene[0]["evoker"]),
+            place(&of_scene[0]["villager"]),
+        );
+        let villager = still(&mut a, "minecraft:villager_v2", CORNER + its);
+        let mob = caster(&mut a, own);
+        let mut goal = a.world().get::<SummonEntityGoal>(mob).unwrap().clone();
+        goal.spells = goal.spells[..2].into();
+        a.world().entity_mut(mob).insert(goal);
+        let mut began = None;
+        let mut seen = std::collections::HashSet::new();
+        let mut risen: Vec<(u64, [i64; 3])> = Vec::new();
+        for tick in 0..120u64 {
+            put(&mut a, mob, own);
+            put(&mut a, villager, its);
+            a.ticks(1);
+            for (fang, at, _) in fangs(&mut a) {
+                if seen.insert(fang) {
+                    let first = *began.get_or_insert(tick);
+                    risen.push((tick - first, thousandths(at - CORNER)));
+                }
+            }
         }
-        ring.len()
-    };
-    assert_eq!((ring(20, 1.5), ring(23, 2.5)), (5, 8), "{risen:?}");
-    assert_eq!(risen.len(), 13);
+        risen.sort_unstable();
+        // The recorded hall was narrower than the line that goes aside.
+        let aside = scene == "villager aside, far";
+        let bds: Vec<Vec<(u64, [i64; 3])>> = of_scene
+            .iter()
+            .map(|cast| {
+                let mut fangs: Vec<_> = cast["fangs"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .map(|row| {
+                        let at = DVec3::new(
+                            row[1].as_f64().unwrap(),
+                            row[2].as_f64().unwrap(),
+                            row[3].as_f64().unwrap(),
+                        );
+                        (row[0].as_u64().unwrap(), thousandths(at))
+                    })
+                    .collect();
+                fangs.sort_unstable();
+                fangs
+            })
+            .collect();
+        let same = bds
+            .iter()
+            .any(|cast| *cast == risen || aside && risen.starts_with(cast));
+        assert!(same, "{scene}: {risen:?}\nBDS: {bds:?}");
+    }
 }
 
-/// Farther targets get a line of sixteen fangs, one a tick, 1.25 blocks
-/// apart toward them; the evoker holds its pose for two seconds, shows its
-/// colour, and casts again five seconds after it began.
+fn thousandths(at: DVec3) -> [i64; 3] {
+    (at * 1000.0).round().to_array().map(|n| n as i64)
+}
+
+/// `cast_duration`, `cooldown_time`: from the first fang or vex of a cast to that of the
+/// next one, for each pair of spells. The gaps BDS had fewer than ten times are casts
+/// that something else cut short.
 #[test]
-fn a_far_target_gets_a_line_of_fangs() {
-    let (mut a, mob) = duel(361, 8.0, |index| index < 2);
+fn an_evoker_rests_between_its_spells_as_on_bds() {
+    let recording = recorded();
+    let often = |row: &&Value| row[2].as_u64().unwrap() >= 10;
+    let bds: std::collections::BTreeSet<(String, u64)> = rows(&recording, "gaps")
+        .iter()
+        .filter(often)
+        .map(|row| {
+            let ticks = row[1].as_str().unwrap().parse().unwrap();
+            (row[0].as_str().unwrap().to_owned(), ticks)
+        })
+        .collect();
+    assert_eq!(bds.len(), 4);
+    let mut a = floor(361, Difficulty::Normal, GameMode::Creative);
+    let its = DVec3::new(9.5, 0.0, 0.5);
+    let villager = still(&mut a, "minecraft:villager_v2", CORNER + its);
+    let own = DVec3::new(0.5, 0.0, 0.5);
+    let mob = caster(&mut a, own);
+    let mut last: Option<(&str, u64)> = None;
+    let mut ours = std::collections::BTreeSet::new();
+    for tick in 0..12_000u64 {
+        put(&mut a, mob, own);
+        put(&mut a, villager, its);
+        a.world().get_mut::<Health>(villager).unwrap().current = 20.0;
+        a.ticks(1);
+        let summoned = vexes(&mut a);
+        let came = if summoned.is_empty() {
+            let first = fangs(&mut a).len() == 1;
+            (first && last.is_none_or(|(_, before)| tick - before > 16)).then_some("fangs")
+        } else {
+            for vex in summoned {
+                a.world().despawn(vex);
+            }
+            Some("vexes")
+        };
+        if let Some(came) = came {
+            if let Some((before, since)) = last {
+                ours.insert((format!("{before} to {came}"), tick - since));
+            }
+            last = Some((came, tick));
+        }
+    }
+    assert_eq!(ours, bds);
+}
+
+/// Each step's height range moves with the villager, its direction does not (BDS: one
+/// that was lifted or moved aside after the fourth fang).
+#[test]
+fn a_line_keeps_its_way_when_the_target_steps_aside() {
+    let (mut a, mob) = duel(364, 8.0, |index| index < 2);
     let from = a.feet(mob);
-    let risen = cast(&mut a, mob, 40);
-    assert_eq!(risen.len(), 16, "{risen:?}");
-    for (index, (since, at)) in risen.iter().enumerate() {
-        assert_eq!(*since, 20 + index as u64);
-        let along = 1.25 * (index + 1) as f64;
-        assert!((*at - (from - DVec3::X * along)).length() < 1e-6, "{at}");
-    }
-    assert!(!casting(&mut a, mob), "two seconds of casting");
-    let again = (41..=120u64).find(|_| {
+    let mut risen = cast(&mut a, mob, 24);
+    a.move_player(GROUND + DVec3::Z * 6.0);
+    for _ in 0..14 {
         a.ticks(1);
-        casting(&mut a, mob)
-    });
-    assert_eq!(again, Some(100));
-    let colour = data(&mut a, mob, ids::DATA_SPELL_CASTING_COLOR);
-    assert_eq!(colour, Some(i64::from(0xFF66_4D59_u32 as i32)));
+        risen.extend(fangs(&mut a).into_iter().map(|(_, at, tick)| (tick, at)));
+    }
+    assert!(risen.iter().all(|(_, at)| at.z == 0.0), "{risen:?}");
+    assert!(risen.iter().any(|(_, at)| at.x < from.x - 17.0));
 }
 
-/// Fangs rise on the ground they find: down a one-block step and up on a
-/// slab, and nowhere over a pit.
+/// What a line bites beside it, above it and whom it spares, and for how much: each
+/// recorded victim in the jaws of one fang.
 #[test]
-fn fangs_follow_the_ground() {
-    let (air, slab) = (block("minecraft:air"), block("minecraft:smooth_stone_slab"));
-    let mut a = arena(
-        362,
-        Difficulty::Normal,
-        GameMode::Survival,
-        move |pos| match (pos.x, pos.y) {
-            (4..=5, 60..=63) => Some(air),
-            (2, 64) => Some(slab),
-            _ => None,
-        },
-    );
-    tough_player(&mut a);
-    a.move_player(GROUND);
-    let mob = a.adult(EVOKER, GROUND + DVec3::X * 8.0);
-    without::<AvoidMobTypeGoal>(&mut a, mob);
-    without::<RandomStrollGoal>(&mut a, mob);
-    let line = (0..200).any(|_| {
-        a.ticks(1);
-        fangs(&mut a).len() >= 10
-    });
-    assert!(line);
-    for (_, at, _) in fangs(&mut a) {
-        assert!(!(4.0..6.0).contains(&at.x), "a fang over the pit at {at}");
-        let ground = if (2.0..3.0).contains(&at.x) { 0.5 } else { 0.0 };
-        assert_eq!(at.y, SURFACE + ground, "{at}");
+fn a_fang_bites_whom_it_bites_on_bds() {
+    let recording = recorded();
+    let victims = rows(&recording, "victims");
+    assert!(victims.len() > 40);
+    for row in victims {
+        let (label, kind) = (row[0].as_str().unwrap(), row[1].as_str().unwrap());
+        let mut a = floor(363, Difficulty::Normal, GameMode::Creative);
+        let evoker = still(&mut a, EVOKER, GROUND + DVec3::X * 12.0);
+        let at = place(&row[2]);
+        let victim = still(&mut a, &format!("minecraft:{kind}"), CORNER + at);
+        if label.ends_with("resistance") {
+            give(
+                a.world(),
+                victim,
+                EffectType::RESISTANCE,
+                ActiveEffect::new(1, 1_000),
+            );
+        }
+        let full = health(&mut a, victim);
+        spawn_fang(a.world(), Some(evoker), CORNER, 0.0, TOLD_LIFE);
+        for tick in 0..FANG_LIFE {
+            put(&mut a, victim, at);
+            a.ticks(1);
+            if tick < FANG_BITE_TICK {
+                assert_eq!(health(&mut a, victim), full, "{label}: too early");
+            }
+        }
+        let lost = f64::from(full - health(&mut a, victim));
+        let bds = row[3].as_f64().unwrap();
+        assert!((lost - bds).abs() < 1e-3, "{label}: {lost}, BDS {bds}");
     }
 }
 
-/// The fang: 6 magic damage once, 8 ticks after it rose, to a player and a
-/// cow in its jaws, none to its evoker, a vindicator or its evoker's vex;
-/// gone after 22 ticks, and its viewers are told both.
+/// A fang of nobody's (`/summon`) bites an illager too: twice fifteen of fifteen.
+#[test]
+fn a_fang_of_nobody_bites_illagers() {
+    let mut a = floor(370, Difficulty::Normal, GameMode::Creative);
+    let vindicator = still(&mut a, VINDICATOR, GROUND);
+    let full = health(&mut a, vindicator);
+    evocation_fang::summon(a.world(), GROUND, 0.0);
+    a.ticks(5);
+    assert_eq!(full - health(&mut a, vindicator), 6.0);
+}
+
+/// The fang: 6 magic damage once, 2 ticks after it rose, to a player, a cow and its
+/// evoker's vex in its jaws, none to its evoker or a vindicator; gone after 10 ticks,
+/// and its viewers are told that it comes, bites and goes.
 #[test]
 fn a_fang_bites_once_and_leaves() {
     let mut a = floor(363, Difficulty::Normal, GameMode::Survival);
@@ -175,12 +349,11 @@ fn a_fang_bites_once_and_leaves() {
     let vindicator = still(&mut a, VINDICATOR, GROUND + DVec3::Z * 0.4);
     let vex = still(&mut a, VEX, GROUND);
     let cow = still(&mut a, "minecraft:cow", GROUND);
-    let world = a.world();
-    world.entity_mut(vex).insert(SummonedBy(evoker));
+    a.world().entity_mut(vex).insert(SummonedBy(evoker));
     let everyone = [player, cow, evoker, vindicator, vex];
     let before = everyone.map(|actor| health(&mut a, actor));
     a.packets();
-    let fang = spawn_fang(a.world(), Some(evoker), GROUND, 0.0, FANG_LIFE);
+    let fang = spawn_fang(a.world(), Some(evoker), GROUND, 0.0, TOLD_LIFE);
     let id = a.world().get::<RuntimeId>(fang).unwrap().0;
     let mut hurt_at = None;
     let mut gone_at = None;
@@ -204,7 +377,7 @@ fn a_fang_bites_once_and_leaves() {
         .zip(before)
         .map(|(&actor, before)| before - health(&mut a, actor))
         .collect();
-    assert_eq!(lost, [6.0, 6.0, 0.0, 0.0, 0.0]);
+    assert_eq!(lost, [6.0, 6.0, 0.0, 0.0, 6.0]);
     let packets = a.packets();
     let added = packets.iter().any(|packet| {
         matches!(packet, McpePacketData::AddActorPacket(add)
@@ -316,15 +489,6 @@ fn a_summoned_ghost_looks_and_rises_as_on_bds() {
 /// around it.
 #[test]
 fn an_evoker_summons_three_vexes_of_its_own() {
-    fn vexes(a: &mut Arena) -> Vec<Entity> {
-        let world = a.world();
-        world
-            .query::<(Entity, &MobKind)>()
-            .iter(world)
-            .filter(|(_, kind)| &*kind.0.identifier == VEX)
-            .map(|(vex, _)| vex)
-            .collect()
-    }
     let (mut a, mob) = duel(365, 8.0, |index| index == 2);
     cast(&mut a, mob, 99);
     assert!(vexes(&mut a).is_empty());
@@ -338,16 +502,76 @@ fn an_evoker_summons_three_vexes_of_its_own() {
         assert!(world.get::<Timer>(vex).is_some() || world.get::<DamageOverTime>(vex).is_some());
         assert_eq!(data(&mut a, vex, ids::OWNER), Some(id));
     }
+}
 
-    let (mut a, mob) = duel(366, 8.0, |index| index == 2);
-    for _ in 0..8 {
-        let feet = a.feet(mob) + DVec3::Y * 3.0;
-        still(&mut a, VEX, feet);
+/// `summon_cap`: with so many vexes around it an evoker summons three more or casts
+/// something else. BDS counts once for all three: six and three are nine.
+#[test]
+fn an_evoker_summons_no_vexes_past_its_cap() {
+    for row in rows(&recorded(), "vexes among") {
+        let (there, far) = (row[0].as_u64().unwrap(), row[1].as_f64().unwrap());
+        let came: Vec<u64> = serde_json::from_value(row[2].clone()).unwrap();
+        // Whether seven keep it from summoning cannot be told from six casts.
+        if there == 7 {
+            continue;
+        }
+        let (mut a, mob) = duel(366, 8.0, |index| index == 2);
+        for _ in 0..there {
+            let feet = a.feet(mob) + DVec3::Z * far;
+            still(&mut a, VEX, feet);
+        }
+        let mut most = there as usize;
+        for _ in 0..160 {
+            a.ticks(1);
+            most = most.max(vexes(&mut a).len());
+        }
+        let ours = (most > there as usize).then(|| most as u64 - there);
+        assert_eq!(ours, came.first().copied(), "{there} vexes {far} away");
     }
-    for _ in 0..200 {
+}
+
+/// Vexes stand on the ground as fangs do: one up on a block, one down in a pit.
+#[test]
+fn vexes_come_where_they_do_on_bds() {
+    let (air, stone) = (block("minecraft:air"), block("minecraft:stone"));
+    let mut a = arena(
+        371,
+        Difficulty::Normal,
+        GameMode::Creative,
+        move |pos| match (pos.x, pos.y, pos.z) {
+            (1, 64, -1..=1) => Some(stone),
+            (-1..=0, 63, 1..=2) => Some(air),
+            _ => None,
+        },
+    );
+    a.move_player(DVec3::new(0.5, SURFACE, 40.5));
+    let (own, its) = (DVec3::new(0.5, 0.0, 0.5), DVec3::new(18.5, 0.0, 0.5));
+    let villager = still(&mut a, "minecraft:villager_v2", CORNER + its);
+    let mob = caster(&mut a, own);
+    let mut goal = a.world().get::<SummonEntityGoal>(mob).unwrap().clone();
+    goal.spells = goal.spells[2..].into();
+    a.world().entity_mut(mob).insert(goal);
+    let came = (0..160).find_map(|_| {
+        put(&mut a, mob, own);
+        put(&mut a, villager, its);
         a.ticks(1);
-        assert!(!casting(&mut a, mob), "a ninth vex");
-    }
+        let vexes = vexes(&mut a);
+        (!vexes.is_empty()).then_some(vexes)
+    });
+    let mut places: Vec<[i64; 3]> = came
+        .unwrap()
+        .into_iter()
+        .map(|vex| thousandths(a.feet(vex) - CORNER))
+        .collect();
+    places.sort_unstable();
+    let recording = recorded();
+    let bds = rows(&recording, "vexes on uneven ground")
+        .iter()
+        .map(|cast| {
+            let cast = cast.as_array().unwrap().iter();
+            cast.map(|at| thousandths(place(at))).collect::<Vec<_>>()
+        });
+    assert!(bds.into_iter().any(|cast| cast == places), "{places:?}");
 }
 
 /// `behavior.send_event`: with no one to fight, an evoker turns the blue
@@ -378,28 +602,138 @@ fn an_evoker_turns_a_blue_sheep_red() {
     assert_eq!(color_of(a.world(), sheep[1]), Some(GREEN));
 }
 
-/// With `mobGriefing` off an evoker leaves the blue sheep blue, and turning
-/// it off stops a spell already begun.
+/// A sheep that is dyed blue again turns red every 160 ticks, whether `mobGriefing` is on
+/// or off, also behind a wall and 15.9 blocks away, and not 16.1 away.
 #[test]
-fn an_evoker_leaves_sheep_alone_without_mob_griefing() {
-    for off_from_the_start in [true, false] {
-        let mut a = floor(369, Difficulty::Normal, GameMode::Creative);
-        let mob = a.adult(EVOKER, GROUND);
-        let sheep = still(&mut a, "minecraft:sheep", GROUND + DVec3::X * 3.0);
-        set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
-        if !off_from_the_start {
-            let began = (0..60).any(|_| {
-                a.ticks(1);
-                casting(&mut a, mob)
-            });
-            assert!(began);
-        }
-        a.world().resource_mut::<GameRules>().mob_griefing = false;
-        for _ in 0..200 {
+fn an_evoker_turns_sheep_as_often_as_on_bds() {
+    let recording = recorded();
+    for scene in rows(&recording, "sheep") {
+        let ticks: Vec<u64> = serde_json::from_value(scene["ticks"].clone()).unwrap();
+        assert!(ticks.windows(2).all(|pair| pair[1] - pair[0] == 160));
+    }
+    assert_eq!(rows(&recording, "sheep")[0]["griefing"][0][1], false);
+    let stone = block("minecraft:stone");
+    for (far, griefing, wall) in [
+        (5.0, true, false),
+        (5.0, false, false),
+        (5.0, true, true),
+        (15.9, true, false),
+        (16.1, true, false),
+    ] {
+        let mut a = arena(369, Difficulty::Normal, GameMode::Creative, move |pos| {
+            (wall && pos.x == 3 && (64..70).contains(&pos.y)).then_some(stone)
+        });
+        a.move_player(DVec3::new(0.5, SURFACE, 40.5));
+        let (own, its) = (DVec3::new(0.5, 0.0, 0.5), DVec3::new(0.5 + far, 0.0, 0.5));
+        a.world().resource_mut::<GameRules>().mob_griefing = griefing;
+        let mob = caster(&mut a, own);
+        let sheep = still(&mut a, "minecraft:sheep", CORNER + its);
+        let mut turned = Vec::new();
+        for tick in 0..500u64 {
+            if color_of(a.world(), sheep) != Some(11) {
+                set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
+            }
+            put(&mut a, mob, own);
+            put(&mut a, sheep, its);
             a.ticks(1);
-            assert!(!casting(&mut a, mob), "{off_from_the_start}");
+            if color_of(a.world(), sheep) == Some(14) {
+                turned.push(tick);
+            }
         }
-        assert_eq!(color_of(a.world(), sheep), Some(11));
+        let case = format!("{far} away, griefing {griefing}, wall {wall}: {turned:?}");
+        if far > 16.0 {
+            assert!(turned.is_empty(), "{case}");
+        } else {
+            assert_eq!(turned.len(), 3, "{case}");
+            assert!(
+                turned.windows(2).all(|pair| pair[1] - pair[0] == 160),
+                "{case}"
+            );
+        }
+    }
+}
+
+/// Of three blue sheep it takes any: BDS each of them within eight spells, the nearest
+/// twice, not first.
+#[test]
+fn an_evoker_takes_any_sheep_in_reach() {
+    let picks: Vec<usize> =
+        serde_json::from_value(recorded()["which of three sheep"].clone()).unwrap();
+    assert!((0..3).all(|sheep| picks.contains(&sheep)) && picks[0] != 0);
+    let mut a = floor(372, Difficulty::Normal, GameMode::Creative);
+    let own = DVec3::new(0.5, 0.0, 0.5);
+    let mob = caster(&mut a, own);
+    let flock =
+        [3.0, 6.0, 9.0].map(|far| still(&mut a, "minecraft:sheep", GROUND + DVec3::X * far));
+    let mut taken = [0; 3];
+    for _ in 0..160 * 24 {
+        for (index, sheep) in flock.into_iter().enumerate() {
+            if color_of(a.world(), sheep) == Some(14) {
+                taken[index] += 1;
+            }
+            set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
+        }
+        put(&mut a, mob, own);
+        a.ticks(1);
+    }
+    assert!(taken.iter().sum::<i32>() >= 23, "{taken:?}");
+    // One of three misses 24 even draws once in 17,000 times.
+    assert!(taken.iter().all(|&n| n > 0), "{taken:?}");
+}
+
+/// What a client is told of an evoker that has a sheep to turn and a villager to fight:
+/// the spell at the sheep is dropped for the first fangs, and each cast shows its colour
+/// and sounds as BDS's did, a step's own sound at the start and when it comes.
+#[test]
+fn an_evokers_casts_look_and_sound_as_on_bds() {
+    let recording = recorded();
+    let told = rows(&recording, "told of an evoker with a sheep and a villager");
+    let after = |colour: i64| -> Vec<&str> {
+        let casts = told.iter().position(|row| row[1] == colour).unwrap();
+        let sounds = told[casts + 1..].iter();
+        sounds
+            .take_while(|row| row[0] == "sound")
+            .map(|row| row[1].as_str().unwrap())
+            .collect()
+    };
+    const FANGS: i64 = -10_072_743;
+    const VEXES: i64 = -5_000_244;
+    const SHEEP: i64 = -5_013_453;
+    let mut a = floor(373, Difficulty::Normal, GameMode::Creative);
+    let own = DVec3::new(0.5, 0.0, 0.5);
+    let sheep = still(&mut a, "minecraft:sheep", GROUND + DVec3::X * 5.0);
+    let villager = still(&mut a, "minecraft:villager_v2", GROUND + DVec3::X * 9.0);
+    let mob = caster(&mut a, own);
+    let id = a.world().get::<RuntimeId>(mob).unwrap().0;
+    let mut heard: std::collections::HashMap<i64, Vec<String>> = Default::default();
+    a.packets();
+    for _ in 0..3_000 {
+        set_color(&mut a.world().entity_mut(sheep), ActorColor(11));
+        a.world().get_mut::<Health>(villager).unwrap().current = 20.0;
+        put(&mut a, mob, own);
+        let was = casting(&mut a, mob);
+        a.ticks(1);
+        let sounds: Vec<String> = a
+            .packets()
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::LevelSoundEventPacket(sound) if sound.actor_unique_id == id => {
+                    Some(sound.sound_event.to_string())
+                }
+                _ => None,
+            })
+            .filter(|sound| sound.starts_with("cast") || sound.starts_with("prepare"))
+            .collect();
+        for vex in vexes(&mut a) {
+            a.world().despawn(vex);
+        }
+        if !was && casting(&mut a, mob) {
+            let colour = data(&mut a, mob, ids::DATA_SPELL_CASTING_COLOR).unwrap();
+            heard.entry(colour).or_insert(sounds);
+        }
+    }
+    for colour in [FANGS, VEXES, SHEEP] {
+        assert_eq!(heard[&colour], after(colour), "{colour}");
     }
 }
 

@@ -1,23 +1,30 @@
 //! `minecraft:behavior.summon_entity` and `minecraft:behavior.send_event`:
 //! the evoker's spells.
 //!
-//! A goal picks among its spells that are off cooldown, have the target in
-//! range and pass their filter, by `weight`; one that would summon past its
-//! `summon_cap` is left out. The caster then stands and faces the target,
-//! plays the start sound and holds its casting pose (`CASTING`, with the
-//! spell's colour in `DATA_SPELL_CASTING_COLOR`) for `cast_duration`. Each
-//! step begins `base_delay` after the one before, plays its sound and
-//! summons its actors `delay_per_summon` apart: a circle around the caster,
-//! or a line from it toward the target, `size` long.
+//! A goal picks among its spells that have the target in range and pass their
+//! filter, by `weight`; one whose `summon_cap` is reached is left out. The caster
+//! then stands and faces the target, plays the start sound and that of the first
+//! step, and holds its casting pose (`CASTING`, with the spell's colour in
+//! `DATA_SPELL_CASTING_COLOR`) for `cast_duration`. Each step begins `base_delay`
+//! after the one before, plays its sound and summons its actors `delay_per_summon`
+//! apart: a circle around the caster, or a line from it toward the target, `size`
+//! long.
 //!
-//! The numbers are the vanilla pack's; no evoker was swept. Provisional, as
-//! Java Edition's evoker casts the same spells: a cooldown runs from the
-//! start of the cast; a line places its actors at equal steps, the last one
-//! `size` away; fangs stand on the highest ground between one block above
-//! the higher and one below the lower of caster and target, and none rises
-//! where there is none. A cast whose target is gone before its first step
-//! ends without effect. The `mobGriefing` rule stops `behavior.send_event`
-//! (the vanilla definition has no such filter).
+//! Measured on BDS 1.26.71 (`mob/ai/testdata/bds-1.26.71-evoker.json`,
+//! `docs/research/illagers-bds-1.26.71.md`):
+//!
+//! - After a cast none of the goal's spells comes until the `cooldown_time` of the
+//!   last one has passed, counted from when it ended or was broken off.
+//! - A line's actors stand at equal steps, the last one `size` away; a circle begins
+//!   on the target's side. The way is settled as the step begins. Each stands at the
+//!   corner of the block it falls in, looking south.
+//! - Fangs and vexes stand on the ground there ([`summon_ground`]), sought from one
+//!   above the higher to one below the lower of caster and target, as they stand in
+//!   that tick.
+//! - `behavior.send_event` takes any of the targets within its range, through walls
+//!   too, and `mobGriefing` does not stop it.
+//!
+//! A cast whose target is gone before its first step ends without effect.
 
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::TAU;
@@ -35,7 +42,6 @@ use zuri_nbt::NBTTag;
 use super::goals::GoalContext;
 use super::targeting::Candidate;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{PhysicsBody, Position};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::evocation_fang::spawn_fang;
@@ -49,7 +55,6 @@ use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::systems::physics::collect_block_boxes;
 use crate::registry::collision::Aabb;
-use crate::world::rules::GameRules;
 
 /// A mob summoned by a spell and the mob that cast it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -63,6 +68,8 @@ pub struct Summoner(pub i64);
 
 /// Of ours: how BDS saves whose vex it is is not known.
 const SUMMONER: &str = "UnastarSummoner";
+/// The most targets a spell without a fight chooses from.
+const MOST_TARGETS: usize = 32;
 /// Ticks between two looks for the summoners that are not here.
 const FIND_TICKS: u64 = 20;
 
@@ -142,6 +149,8 @@ struct Cast {
     ticks: u32,
     /// Where the current step's shape is and the way it points.
     aim: Option<Aim>,
+    /// The feet of the lower and the higher of caster and target, as they stand.
+    feet_y: (f64, f64),
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -149,15 +158,13 @@ struct Aim {
     centre: DVec3,
     /// Radians from +x toward +z.
     angle: f64,
-    /// The feet of the lower and the higher of caster and target.
-    feet_y: (f64, f64),
 }
 
 /// Runtime state of one spell goal.
 #[derive(Debug, Default)]
 pub struct SpellState {
-    /// The tick each spell may be cast again.
-    ready: Vec<u64>,
+    /// The tick any of its spells may be cast again.
+    ready: u64,
     staged: Option<(usize, Entity)>,
     cast: Option<Cast>,
 }
@@ -171,14 +178,13 @@ pub enum SpellWork {
     Fang {
         at: DVec3,
         feet_y: (f64, f64),
-        yaw: f32,
         life_ticks: u64,
     },
     Mob {
         actor: ActorType,
         at: DVec3,
+        feet_y: (f64, f64),
         event: Option<Arc<str>>,
-        cap: Option<(usize, f64)>,
     },
     Event {
         target: Entity,
@@ -187,24 +193,31 @@ pub enum SpellWork {
 }
 
 impl SpellState {
-    fn cooled_down(&self, spell: usize, tick: u64) -> bool {
-        self.ready.get(spell).is_none_or(|ready| tick >= *ready)
+    fn cooled_down(&self, tick: u64) -> bool {
+        tick >= self.ready
     }
 
     /// Begin the staged spell.
-    fn begin(&mut self, tick: u64, cooldown: impl Fn(usize) -> u64) -> Option<usize> {
+    fn begin(&mut self) -> Option<usize> {
         let (spell, target) = self.staged.take()?;
-        if self.ready.len() <= spell {
-            self.ready.resize(spell + 1, 0);
-        }
-        self.ready[spell] = tick + cooldown(spell);
         self.cast = Some(Cast {
             spell,
             target,
             ticks: 0,
             aim: None,
+            feet_y: (0.0, 0.0),
         });
         Some(spell)
+    }
+
+    /// The cast is over or broken off: the next one comes `cooldown` ticks later.
+    /// Whether there was one.
+    fn end(&mut self, tick: u64, cooldown: impl Fn(usize) -> u64) -> bool {
+        let Some(cast) = self.cast.take() else {
+            return false;
+        };
+        self.ready = tick + cooldown(cast.spell);
+        true
     }
 }
 
@@ -221,19 +234,22 @@ fn weighted(weights: &[(usize, f32)], roll: f32) -> Option<usize> {
     None
 }
 
-/// Where the `index`-th of `step`'s actors appears.
-fn placed(step: &SummonStep, aim: &Aim, index: u32) -> (DVec3, f64) {
+/// Where the `index`-th of `step`'s actors appears: at the corner of the block
+/// its place lies in, not in the middle.
+fn placed(step: &SummonStep, aim: &Aim, index: u32) -> DVec3 {
     let count = f64::from(step.count.max(1));
-    match step.shape {
+    let place = match step.shape {
         SummonShape::Circle => {
             let angle = aim.angle + TAU * f64::from(index) / count;
-            (aim.centre + ray(angle) * step.size, angle)
+            aim.centre + ray(angle) * step.size
         }
         SummonShape::Line => {
             let along = step.size * f64::from(index + 1) / count;
-            (aim.centre + ray(aim.angle) * along, aim.angle)
+            aim.centre + ray(aim.angle) * along
         }
-    }
+    };
+    // A place on the edge of a block belongs to that block, whatever the rounding.
+    (place + DVec3::splat(1.0e-6)).floor().with_y(place.y)
 }
 
 fn ray(angle: f64) -> DVec3 {
@@ -287,8 +303,8 @@ impl GoalContext<'_> {
             .spells
             .iter()
             .enumerate()
-            .filter(|(index, spell)| {
-                self.states.summon.cooled_down(*index, self.tick)
+            .filter(|(_, spell)| {
+                self.states.summon.cooled_down(self.tick)
                     && self.castable(&spell.base, &target)
                     && spell.steps.iter().all(|step| self.under_cap(step))
             })
@@ -303,17 +319,20 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<SummonEntityGoal>() else {
             return;
         };
-        let cooldown = |spell: usize| goal.spells[spell].base.cooldown_ticks;
-        if let Some(spell) = self.states.summon.begin(self.tick, cooldown) {
-            self.begin_cast(&goal.spells[spell].base);
+        if let Some(spell) = self.states.summon.begin() {
+            let spell = &goal.spells[spell];
+            let sound = spell.steps.first().and_then(|step| step.sound);
+            self.begin_cast(&spell.base, sound);
         }
     }
 
-    fn begin_cast(&mut self, base: &SpellBase) {
+    /// The first step is heard as the cast begins, and again when it comes.
+    fn begin_cast(&mut self, base: &SpellBase, first: Option<&'static str>) {
         self.nav.stop(self.movement);
         let work = &mut self.effects.spells;
         work.extend(base.colour.map(|colour| SpellWork::Pose(Some(colour))));
         work.extend(base.start_sound.map(SpellWork::Sound));
+        work.extend(first.map(SpellWork::Sound));
     }
 
     pub(super) fn summon_can_continue(&self) -> bool {
@@ -326,14 +345,13 @@ impl GoalContext<'_> {
         let Some(spell) = goal.spells.get(cast.spell) else {
             return false;
         };
-        let last = spell
+        // A step of its last tick still comes: a cast that summons vexes takes 101.
+        let steps = spell
             .steps
             .iter()
-            .map(|step| step.at_tick + step.ticks_apart * step.count.saturating_sub(1))
-            .max()
-            .unwrap_or(0)
-            .max(spell.base.cast_ticks);
-        cast.ticks <= last
+            .map(|step| step.at_tick + step.ticks_apart * step.count.saturating_sub(1) + 1);
+        let length = steps.max().unwrap_or(0).max(spell.base.cast_ticks);
+        cast.ticks < length
             && (cast.aim.is_some() || Candidate::of(self.world, cast.target).is_some())
     }
 
@@ -349,6 +367,8 @@ impl GoalContext<'_> {
         let target = Candidate::of(self.world, cast.target);
         if let Some(target) = &target {
             self.look.look_at(target.eye, SPELL_HEAD_TURN);
+            let (own, its) = (self.body.feet.y, target.feet().y);
+            cast.feet_y = (own.min(its), own.max(its));
         }
         for step in spell.steps.iter() {
             let Some(since) = cast.ticks.checked_sub(step.at_tick) else {
@@ -361,26 +381,27 @@ impl GoalContext<'_> {
             let Some(aim) = &cast.aim else {
                 continue;
             };
-            for index in due(since, step) {
-                let (at, angle) = placed(step, aim, index);
+            let due = due(since, step);
+            // The whole step comes or none of it, however many that makes.
+            if due.start == 0 && !due.is_empty() && !self.under_cap(step) {
+                break;
+            }
+            for index in due {
+                let at = placed(step, aim, index);
                 self.effects.spells.push(match &step.summons {
                     Summoned::Fangs { life_ticks } => SpellWork::Fang {
                         at,
-                        feet_y: aim.feet_y,
-                        yaw: (angle.to_degrees() - 90.0) as f32,
+                        feet_y: cast.feet_y,
                         life_ticks: *life_ticks,
                     },
                     Summoned::Mob(actor) => SpellWork::Mob {
                         actor: *actor,
                         at,
+                        feet_y: cast.feet_y,
                         event: step.event.clone(),
-                        cap: step.cap,
                     },
                 });
             }
-        }
-        if cast.ticks == spell.base.cast_ticks && spell.base.colour.is_some() {
-            self.effects.spells.push(SpellWork::Pose(None));
         }
         cast.ticks += 1;
         self.states.summon.cast = Some(cast);
@@ -397,51 +418,43 @@ impl GoalContext<'_> {
                 SummonTarget::Target => target,
             },
             angle: toward.z.atan2(toward.x),
-            feet_y: (feet.y.min(target.y), feet.y.max(target.y)),
         })
     }
 
     pub(super) fn summon_stop(&mut self) {
-        if self.states.summon.cast.take().is_some() {
+        let goal = self.config::<SummonEntityGoal>();
+        let cooldown = |spell: usize| goal.map_or(0, |goal| goal.spells[spell].base.cooldown_ticks);
+        if self.states.summon.end(self.tick, cooldown) {
             self.effects.spells.push(SpellWork::Pose(None));
         }
     }
 
     // ----- behavior.send_event -----
 
-    /// Whether mobs may change others (`mobGriefing`).
-    fn griefing(&self) -> bool {
-        self.world
-            .get_resource::<GameRules>()
-            .is_none_or(|rules| rules.mob_griefing)
-    }
-
     pub(super) fn send_event_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<SendEventGoal>() else {
             return false;
         };
-        if !self.griefing() {
+        if !self.states.send_event.cooled_down(self.tick) {
             return false;
         }
+        // Any of those in reach, not the nearest, and walls do not matter.
         let mut found: Vec<(usize, Entity, f32)> = Vec::new();
         for (index, spell) in goal.spells.iter().enumerate() {
-            if !self.states.send_event.cooled_down(index, self.tick) {
-                continue;
-            }
             let reach = DVec3::splat(spell.base.max_range);
-            let feet = self.body.feet;
-            let nearest = self
+            let near: Vec<Entity> = self
                 .nearby
                 .mobs_in(self.aabb().inflate(reach))
                 .filter(|mob| mob.entity != self.entity && !mob.dead)
                 .filter_map(|mob| Candidate::of(self.world, mob.entity))
                 .filter(|mob| self.castable(&spell.base, mob))
-                .min_by(|a, b| {
-                    a.pos
-                        .distance_squared(feet)
-                        .total_cmp(&b.pos.distance_squared(feet))
-                });
-            found.extend(nearest.map(|mob| (index, mob.entity, spell.base.weight)));
+                .map(|mob| mob.entity)
+                .take(MOST_TARGETS)
+                .collect();
+            if !near.is_empty() {
+                let target = near[self.rng.gen_range(0..near.len())];
+                found.push((index, target, spell.base.weight));
+            }
         }
         let weights: Vec<(usize, f32)> = found
             .iter()
@@ -457,9 +470,10 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<SendEventGoal>() else {
             return;
         };
-        let cooldown = |spell: usize| goal.spells[spell].base.cooldown_ticks;
-        if let Some(spell) = self.states.send_event.begin(self.tick, cooldown) {
-            self.begin_cast(&goal.spells[spell].base);
+        if let Some(spell) = self.states.send_event.begin() {
+            let spell = &goal.spells[spell];
+            let sound = spell.steps.first().and_then(|step| step.sound);
+            self.begin_cast(&spell.base, sound);
         }
     }
 
@@ -473,9 +487,8 @@ impl GoalContext<'_> {
         let Some(spell) = goal.spells.get(cast.spell) else {
             return false;
         };
-        let last = spell.steps.iter().map(|step| step.at_tick).max();
-        cast.ticks <= last.unwrap_or(0).max(spell.base.cast_ticks)
-            && self.griefing()
+        let steps = spell.steps.iter().map(|step| step.at_tick + 1).max();
+        cast.ticks < steps.unwrap_or(0).max(spell.base.cast_ticks)
             && Candidate::of(self.world, cast.target).is_some()
     }
 
@@ -504,7 +517,9 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn send_event_stop(&mut self) {
-        if self.states.send_event.cast.take().is_some() {
+        let goal = self.config::<SendEventGoal>();
+        let cooldown = |spell: usize| goal.map_or(0, |goal| goal.spells[spell].base.cooldown_ticks);
+        if self.states.send_event.end(self.tick, cooldown) {
             self.effects.spells.push(SpellWork::Pose(None));
         }
     }
@@ -547,35 +562,40 @@ pub(super) fn finish(world: &mut World, caster: Entity, work: SpellWork) {
         SpellWork::Fang {
             at,
             feet_y,
-            yaw,
             life_ticks,
         } => {
-            if let Some(ground) = fang_ground(world, at, feet_y) {
-                spawn_fang(world, Some(caster), ground, yaw, life_ticks);
+            if let Some(ground) = summon_ground(world, at, feet_y) {
+                spawn_fang(world, Some(caster), ground, 0.0, life_ticks);
             }
         }
         SpellWork::Mob {
             actor,
             at,
+            feet_y,
             event,
-            cap,
-        } => summon(world, caster, actor, at, event.as_deref(), cap),
+        } => {
+            if let Some(ground) = summon_ground(world, at, feet_y) {
+                summon(world, caster, actor, ground, event.as_deref());
+            }
+        }
         SpellWork::Event { target, event } => send(world, target, &event, caster),
     }
 }
 
-/// Where fangs rise at `at`: in the highest block space whose floor is a
-/// full block top, from one block above the higher feet down to one below
-/// the lower, on top of what stands in it.
-fn fang_ground(world: &World, at: DVec3, (low, high): (f64, f64)) -> Option<DVec3> {
+/// Where what a spell summons at the block corner `at` stands: in the highest block
+/// space with ground under it, from one block above the higher feet down to one below
+/// the lower, on top of what stands in it. Nowhere if that fills it (BDS 1.26.71: a
+/// column two higher than both gets no fang, one with a fence on it gets one).
+fn summon_ground(world: &World, at: DVec3, (low, high): (f64, f64)) -> Option<DVec3> {
     let mut boxes = Vec::new();
-    let edge = DVec3::splat(1.0e-4);
-    // The highest collision top of the block at `y` under the point.
+    // The highest collision top in the middle of the block at `y`.
     let mut top = |y: i32| {
         boxes.clear();
+        let middle = at + DVec3::new(0.5, 0.0, 0.5);
+        let edge = DVec3::splat(1.0e-4);
         let cell = Aabb::new(
-            at.with_y(f64::from(y)) + edge * DVec3::new(-1.0, 1.0, -1.0),
-            at.with_y(f64::from(y + 1)) + edge * DVec3::new(1.0, -1.0, 1.0),
+            middle.with_y(f64::from(y)) + edge * DVec3::new(-1.0, 1.0, -1.0),
+            middle.with_y(f64::from(y + 1)) + edge * DVec3::new(1.0, -1.0, 1.0),
         );
         collect_block_boxes(world, cell, &mut boxes);
         boxes.iter().map(|b| b.max.y).reduce(f64::max)
@@ -584,37 +604,15 @@ fn fang_ground(world: &World, at: DVec3, (low, high): (f64, f64)) -> Option<DVec
     (lowest..=highest).rev().find_map(|y| {
         let floor = f64::from(y);
         top(y - 1).filter(|ground| *ground >= floor)?;
-        Some(at.with_y(top(y).map_or(floor, |raised| raised.max(floor))))
+        let raised = top(y).map_or(floor, |raised| raised.max(floor));
+        (raised - floor < 1.0).then(|| at.with_y(raised))
     })
 }
 
-/// Summon one mob for `caster`, unless `cap` of them are around it already.
-fn summon(
-    world: &mut World,
-    caster: Entity,
-    actor: ActorType,
-    at: DVec3,
-    event: Option<&str>,
-    cap: Option<(usize, f64)>,
-) {
+/// Summon one mob for `caster`.
+fn summon(world: &mut World, caster: Entity, actor: ActorType, at: DVec3, event: Option<&str>) {
     if world.get::<Dead>(caster).is_some() {
         return;
-    }
-    let Some(feet) = world.get::<Position>(caster).map(|p| p.0) else {
-        return;
-    };
-    if let Some((cap, radius)) = cap {
-        let near = world
-            .query_filtered::<(&Position, &MobKind), (With<PhysicsBody>, Without<Dead>)>()
-            .iter(world)
-            .filter(|(position, kind)| {
-                kind.0.actor_type == Some(actor) && position.0.distance(feet) <= radius
-            })
-            .take(cap)
-            .count();
-        if near >= cap {
-            return;
-        }
     }
     let yaw = world
         .get::<crate::entity::components::Rotation>(caster)

@@ -1,18 +1,20 @@
 //! What a pillager patrol does until it fights (`entity::spawning::delayed`
 //! sends them; the goals are compiled in `mob::components::patrol`).
 //!
-//! - The captain walks to a random place far away, in legs of [`GO_HOME_LEG`]
-//!   blocks, and then to the next (`behavior.move_to_random_block`). A place it
-//!   finds no way to is given up.
-//! - Its followers stay with the nearest captain they see within
-//!   `within_radius` (`behavior.follow_target_captain`).
+//! - The captain walks to a random place far away, diagonally as long as it lies
+//!   off on both axes, and then to the next (`behavior.move_to_random_block`). A
+//!   place it finds no way to is given up.
+//! - Its followers keep about the nearest captain within `within_radius`
+//!   (`behavior.follow_target_captain`): one farther than `follow_distance` walks
+//!   [`FOLLOW_WALK`] blocks toward where the captain stands, past it, and turns to it
+//!   again as it leaves that distance or at the end of its walk.
 //! - A member with a target stands and faces it (`behavior.hold_ground`) until
 //!   it is within `min_radius`; then the member and those of its kind around it
 //!   turn on it (`within_radius_event`). A member that can shoot already does so:
 //!   that goal comes first.
 //!
-//! Provisional: how the place is drawn, the legs, and how often a follower looks
-//! for its captain and for a way.
+//! The walks are those of BDS 1.26.71 (`docs/research/illagers-bds-1.26.71.md`).
+//! Provisional: how the captain's place is drawn.
 
 use std::sync::Arc;
 
@@ -24,7 +26,7 @@ use rand::Rng;
 use super::goals::{Goal, GoalContext};
 use super::provoke;
 use super::targeting::Candidate;
-use crate::entity::components::Position;
+use crate::entity::components::{PhysicsBody, Position};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::MobKind;
@@ -32,15 +34,20 @@ use crate::entity::mob::components::SelfEvent;
 use crate::entity::mob::components::patrol::{FollowCaptainGoal, HoldGroundGoal, RandomBlockGoal};
 use crate::entity::mob::components::raider::{CelebrateGoal, MoveToVillageGoal};
 use crate::entity::mob::components::ravager::KnockbackRoarGoal;
-use crate::entity::mob::constants::{GO_HOME_LEG, RAID_HEAD_TURN};
+use crate::entity::mob::constants::RAID_HEAD_TURN;
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::state::{AttackTarget, Dead};
+use crate::registry::collision::Aabb;
 
-/// Ticks between two looks for a captain, between two ways to it, and until a
-/// captain without a way tries another place.
+/// Ticks between two looks for a captain, and until a member without a way tries
+/// again.
 const LOOK_TICKS: u64 = 20;
-const REPATH_TICKS: u64 = 10;
 const NO_WAY_TICKS: u64 = 20;
+/// How far a follower walks at a time: the five whole walks recorded are 45 to 47
+/// blocks long.
+const FOLLOW_WALK: f64 = 47.0;
+/// A walk is over this near its end.
+const ARRIVED: f64 = 1.0;
 /// The most of its kind a member that holds its ground alerts.
 const MOST_ALERTED: usize = 32;
 
@@ -48,10 +55,14 @@ const MOST_ALERTED: usize = 32;
 #[derive(Debug, Default)]
 pub struct PatrolState {
     captain: Option<Entity>,
-    /// The next tick it looks for a captain or for a way to it.
+    /// The next tick it looks for a captain or for a way.
     next: u64,
-    /// The target that came near already.
-    met: Option<Entity>,
+    /// Where its walk toward the captain ends, and whether it came near the
+    /// captain on it.
+    walk: Option<DVec3>,
+    near: bool,
+    /// The target came near: the goal is over.
+    met: bool,
     /// Where the captain is going, and the next tick it may look for a way.
     place: Option<DVec3>,
     walk_at: u64,
@@ -128,11 +139,14 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FollowCaptainGoal>() else {
             return false;
         };
-        if self.has_target() || self.tick < self.states.patrol.next {
+        if self.has_target() {
             return false;
         }
-        self.states.patrol.next = self.tick + LOOK_TICKS;
         if self.captain_feet(goal).is_none() {
+            if self.tick < self.states.patrol.next {
+                return false;
+            }
+            self.states.patrol.next = self.tick + LOOK_TICKS;
             let (world, feet) = (self.world, self.body.feet);
             let reach = self.aabb().inflate(DVec3::splat(goal.within_radius));
             let captain = self
@@ -146,11 +160,13 @@ impl GoalContext<'_> {
                 .map(|mob| mob.entity);
             self.states.patrol.captain = captain;
         }
-        self.captain_feet(goal).is_some()
+        self.captain_feet(goal)
+            .is_some_and(|captain| captain.distance(self.body.feet) > goal.follow_distance)
     }
 
     pub(super) fn captain_can_continue(&self) -> bool {
         !self.has_target()
+            && self.states.patrol.walk.is_some()
             && self
                 .config::<FollowCaptainGoal>()
                 .is_some_and(|goal| self.captain_feet(goal).is_some())
@@ -158,8 +174,24 @@ impl GoalContext<'_> {
 
     pub(super) fn captain_start(&mut self) {
         self.states.patrol.next = self.tick;
+        self.turn_to_captain();
     }
 
+    /// The next walk goes toward where the captain stands now, however near it is.
+    fn turn_to_captain(&mut self) {
+        let captain = self
+            .config::<FollowCaptainGoal>()
+            .and_then(|goal| self.captain_feet(goal));
+        let feet = self.body.feet;
+        self.states.patrol.near = false;
+        self.states.patrol.walk = captain
+            .and_then(|captain| (captain - feet).with_y(0.0).try_normalize())
+            .map(|way| feet + way * FOLLOW_WALK);
+        self.nav.stop(self.movement);
+    }
+
+    /// It walks on past the captain, and turns when it leaves it again or is at the
+    /// end of its walk.
     pub(super) fn captain_tick(&mut self) {
         let Some(goal) = self.config::<FollowCaptainGoal>() else {
             return;
@@ -167,46 +199,66 @@ impl GoalContext<'_> {
         let Some(captain) = self.captain_feet(goal) else {
             return;
         };
-        let way = captain - self.body.feet;
-        if way.length() <= goal.follow_distance {
-            self.nav.stop(self.movement);
-        } else if self.tick >= self.states.patrol.next {
-            self.states.patrol.next = self.tick + REPATH_TICKS;
-            let leg = self.body.feet + way.clamp_length_max(GO_HOME_LEG);
-            self.repath_toward(leg, goal.speed_multiplier);
+        let feet = self.body.feet;
+        let away = captain.distance(feet) > goal.follow_distance;
+        let ended = self
+            .states
+            .patrol
+            .walk
+            .is_none_or(|end| (end - feet).with_y(0.0).length() <= ARRIVED);
+        if away && (self.states.patrol.near || ended) {
+            self.turn_to_captain();
+        } else if ended {
+            self.states.patrol.walk = None;
+            return;
+        }
+        self.states.patrol.near |= !away;
+        if self.nav.is_done() && self.tick >= self.states.patrol.next && self.may_search() {
+            let way = self.states.patrol.walk.map(|end| end.with_y(feet.y));
+            if way.is_some_and(|end| self.leg_toward(end)) {
+                self.follow_staged(goal.speed_multiplier);
+            } else {
+                self.states.patrol.next = self.tick + NO_WAY_TICKS;
+            }
         }
     }
 
     // ----- behavior.hold_ground -----
 
+    /// Its target, and whether that is farther than `min_radius`.
+    fn held_off(&self, goal: &HoldGroundGoal) -> Option<(Candidate, bool)> {
+        let target = self.config::<AttackTarget>()?;
+        let target = Candidate::of(self.world, target.0)?;
+        let far = target.feet().distance(self.body.feet) > goal.min_radius;
+        Some((target, far))
+    }
+
+    /// A target that is near from the start is none to hold the ground against.
     pub(super) fn hold_can_start(&mut self) -> bool {
-        let target = self.config::<AttackTarget>().map(|target| target.0);
-        if target.is_none() {
-            self.states.patrol.met = None;
-        }
-        self.config::<HoldGroundGoal>().is_some()
-            && target.is_some()
-            && target != self.states.patrol.met
+        self.config::<HoldGroundGoal>()
+            .and_then(|goal| self.held_off(goal))
+            .is_some_and(|(_, far)| far)
     }
 
     pub(super) fn hold_can_continue(&mut self) -> bool {
-        self.hold_can_start()
+        self.config::<HoldGroundGoal>()
+            .is_some_and(|goal| self.held_off(goal).is_some())
+            && !std::mem::take(&mut self.states.patrol.met)
     }
 
     pub(super) fn hold_tick(&mut self) {
         self.nav.stop(self.movement);
-        let (Some(goal), Some(target)) = (
-            self.config::<HoldGroundGoal>(),
-            self.config::<AttackTarget>()
-                .and_then(|target| Candidate::of(self.world, target.0)),
-        ) else {
+        let Some(goal) = self.config::<HoldGroundGoal>() else {
+            return;
+        };
+        let Some((target, far)) = self.held_off(goal) else {
             return;
         };
         self.look.look_at(target.eye, RAID_HEAD_TURN);
-        if target.feet().distance(self.body.feet) > goal.min_radius {
+        if far {
             return;
         }
-        self.states.patrol.met = Some(target.entity);
+        self.states.patrol.met = true;
         self.effects.events.extend(goal.event.clone());
         self.effects.alarm = goal.broadcast.map(|range| Alarm {
             target: target.entity,
@@ -236,8 +288,16 @@ impl GoalContext<'_> {
             self.states.patrol.place = Some(feet + away);
         }
         // The land may lie higher or lower there: each leg starts from here.
-        let place = self.states.patrol.place;
-        let found = place.is_some_and(|place| self.leg_toward(place.with_y(feet.y)));
+        // It walks as far as the place lies on both axes, then along the longer one.
+        let place = self.states.patrol.place.map(|place| {
+            let way = place - feet;
+            let both = way.x.abs().min(way.z.abs());
+            if both < 1.0 {
+                return place.with_y(feet.y);
+            }
+            feet + DVec3::new(way.x.signum(), 0.0, way.z.signum()) * both
+        });
+        let found = place.is_some_and(|place| self.leg_toward(place));
         if !found {
             self.states.patrol.place = None;
             self.states.patrol.walk_at = self.tick + NO_WAY_TICKS;
@@ -257,8 +317,8 @@ impl GoalContext<'_> {
     }
 }
 
-/// `mob`'s target came near: the others of its kind in `alarm`'s range that have
-/// no target take it, and its event is fired on them.
+/// `mob`'s target came near: its event is fired on the others of its kind within
+/// `alarm`'s range of its box, and those without a target take it.
 pub(super) fn alert(world: &mut World, mob: Entity, alarm: &Alarm) {
     let (Some(kind), Some(feet)) = (
         world.get::<MobKind>(mob).map(|kind| Arc::clone(&kind.0)),
@@ -266,21 +326,27 @@ pub(super) fn alert(world: &mut World, mob: Entity, alarm: &Alarm) {
     ) else {
         return;
     };
-    let mut mobs = world
-        .query_filtered::<(Entity, &MobKind, &Position), (Without<Dead>, Without<AttackTarget>)>();
+    // BDS 1.26.71: one 8.1 blocks off heard, one 9 off did not.
+    let Some(own) = world.get::<PhysicsBody>(mob) else {
+        return;
+    };
+    let reach = Aabb::from_feet(feet, own.width, own.height).inflate(DVec3::splat(alarm.range));
+    let mut mobs =
+        world.query_filtered::<(Entity, &MobKind, &Position, &PhysicsBody), Without<Dead>>();
     let others: Vec<Entity> = mobs
         .iter(world)
-        .filter(|(other, other_kind, position)| {
+        .filter(|(other, other_kind, position, body)| {
             *other != mob
                 && *other != alarm.target
                 && other_kind.0.is_same_kind(&kind)
-                && position.0.distance(feet) <= alarm.range
+                && reach.intersects(&Aabb::from_feet(position.0, body.width, body.height))
         })
         .map(|(other, ..)| other)
         .take(MOST_ALERTED)
         .collect();
     for other in others {
-        if !provoke(world, other, alarm.target) {
+        // Those that have a target keep it.
+        if world.get::<AttackTarget>(other).is_none() && !provoke(world, other, alarm.target) {
             continue;
         }
         if let Some(event) = &alarm.event {

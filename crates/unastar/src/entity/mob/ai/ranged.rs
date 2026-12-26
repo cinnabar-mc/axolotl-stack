@@ -24,7 +24,7 @@
 use super::goals::GoalContext;
 use super::targeting::Candidate;
 use crate::entity::mob::components::{
-    ChargedAttack, FloatNavigation, RangedAttackGoal, ShooterConfig,
+    ChargeHeldItemGoal, ChargedAttack, FloatNavigation, RangedAttackGoal, ShooterConfig,
 };
 use crate::entity::mob::constants::RANGED_RELOAD_EXTRA_TICKS;
 use crate::entity::mob::life::shulker::Shell;
@@ -159,9 +159,12 @@ impl GoalContext<'_> {
             return;
         }
         let reload = Self::ranged_reload(goal, distance);
+        let loads = self.config::<ChargeHeldItemGoal>().is_some();
         let ranged = &mut self.states.ranged;
         let Some(cooldown) = ranged.cooldown else {
-            ranged.cooldown = Some(reload + 1);
+            // Who loads a crossbow shoots two ticks sooner than a bow's first shot comes
+            // (BDS 1.26.71: 21 ticks after it is loaded, 46 from shot to shot).
+            ranged.cooldown = Some(if loads { reload - 1 } else { reload + 1 });
             return;
         };
         let cooldown = cooldown - 1;

@@ -16,7 +16,7 @@ use uuid::Uuid;
 use valentine::bedrock::codec::BedrockCodec;
 
 use super::drowned::summon;
-use super::facets::{Arena, SURFACE};
+use super::facets::{Arena, SURFACE, arena_of};
 use super::pets::wait;
 use super::rabbit::field;
 use super::raiders::{GROUND, hit, still, tough_player, without};
@@ -39,7 +39,7 @@ use crate::entity::mob::raid::{
 };
 use crate::entity::mob::state::Persistent;
 use crate::entity::mob::village::alarm::Alarmed;
-use crate::entity::mob::village::settlement::{Member, VillageId, Villages};
+use crate::entity::mob::village::settlement::{Bounds, Member, VillageId, Villages};
 use crate::entity::mob::*;
 use crate::entity::projectile::firework::Rocket;
 use crate::entity::riding::Riding;
@@ -910,4 +910,73 @@ fn raiders_go_through_the_village() {
             a.feet(raider).distance(BED.as_dvec3()) < 5.0
         });
     }
+}
+
+/// How far beyond the side of bounds of `half` the place `at` lies, both from the middle.
+fn beyond([x, z]: [f64; 2], half: [f64; 2]) -> f64 {
+    let far = x.hypot(z);
+    far - (half[0] * far / x.abs()).min(half[1] * far / z.abs())
+}
+
+/// Where waves stand: ours against those of eight raids in villages whose bells
+/// stood 4 to 30 blocks from the first bed, the middle of the bounds. BDS saves the
+/// very place of its last wave; of the others the middle of the raiders is known,
+/// a block or two off.
+#[test]
+fn waves_stand_where_they_do_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../raid/testdata/bds-1.26.71-waves.json")).unwrap();
+    let half: [f64; 2] = serde_json::from_value(recording["half of the bounds"].clone()).unwrap();
+    let pair =
+        |value: &serde_json::Value| -> [f64; 2] { serde_json::from_value(value.clone()).unwrap() };
+    let saved = recording["saved"].as_array().unwrap();
+    assert!(saved.len() >= 4);
+    for raid in saved {
+        assert_eq!(pair(&raid["half"]), half);
+        assert!(
+            raid::WAVE_BEYOND.contains(&beyond(pair(&raid["spawn"]), half)),
+            "{raid}"
+        );
+    }
+    let waves = recording["waves"].as_array().unwrap();
+    let mut bds: Vec<f64> = Vec::new();
+    for wave in waves {
+        let at = pair(&wave["at"]);
+        bds.push(beyond(at, half));
+        for raider in wave["raiders"].as_array().unwrap() {
+            let spread = f64::from(2 * raid::WAVE_SPREAD) / 2.0 + 0.5;
+            for (axis, middle) in at.into_iter().enumerate() {
+                let aside = raider[axis + 1].as_f64().unwrap() - middle;
+                assert!(aside.abs() <= spread, "{raider}");
+            }
+        }
+    }
+    assert!(bds.len() >= 20);
+    let side = f64::from(raid::WAVE_SPREAD) / 2.0;
+    assert!(bds.iter().all(|far| {
+        (raid::WAVE_BEYOND.start - side..=raid::WAVE_BEYOND.end + side).contains(far)
+    }));
+
+    let mut a = arena_of(97, Difficulty::Normal, GameMode::Creative, 5, |_| None);
+    let bounds = Bounds {
+        min: IVec3::new(-32, 52, -32),
+        max: IVec3::new(32, 76, 32),
+    };
+    let mut ours: Vec<f64> = Vec::new();
+    for _ in 0..1000 {
+        let feet = raid::wave_place(a.world(), bounds).unwrap();
+        ours.push(beyond([feet.x - 0.5, feet.z - 0.5], half));
+    }
+    // The largest gap between the two distributions (Kolmogorov and Smirnov): beyond
+    // 1.95 / sqrt(n) once in a thousand times for one rule. The old ring, 52 to 72
+    // blocks from the middle, is 0.6 off.
+    let share = |all: &[f64], far: f64| {
+        all.iter().filter(|other| **other <= far).count() as f64 / all.len() as f64
+    };
+    let gap = bds
+        .iter()
+        .map(|&far| (share(&ours, far) - share(&bds, far)).abs())
+        .fold(0.0, f64::max);
+    let count = (bds.len() * ours.len()) as f64 / (bds.len() + ours.len()) as f64;
+    assert!(gap < 1.95 / count.sqrt(), "{gap} for {} waves", bds.len());
 }

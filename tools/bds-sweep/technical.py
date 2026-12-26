@@ -110,7 +110,7 @@ def command_cart(line: str) -> list:
 
 
 def extras(plan: Path) -> dict:
-    """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
+    """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`, `files` (texts by their path in the pack),
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, each
     (kind, line) and more of `command_block`, and of a command block minecart), `actors` (structures of one actor each, by kind), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
@@ -139,6 +139,10 @@ def install(world: Path, plan: Path, more: dict) -> None:
         file = pack / 'functions' / 'tech' / f'{name}.mcfunction'
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    for name, text in more.get('files', {}).items():
+        file = pack / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding='utf-8')
     if more.get('tick'):
         (pack / 'functions' / 'tick.json').write_text(
             json.dumps({'values': [f'tech/{name}' for name in more['tick']]}), encoding='utf-8')

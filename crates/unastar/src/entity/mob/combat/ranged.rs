@@ -90,6 +90,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
         target: Some(target),
         power: config.power,
         from: None,
+        thrown: config.magic,
     };
     let mut launched = None;
     for &yaw in yaws {
@@ -123,6 +124,14 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
     }
 }
 
+/// A witch's potion starts this far before its feet and this high above them, at the
+/// shooter's `power` and without spread; its arc is reckoned from a little higher
+/// (BDS 1.26.71: every one of 45 throws over 2.3 to 8.7 blocks at a player and an iron
+/// golem, `mob/ai/testdata/bds-1.26.71-witch.json`).
+const THROW_FORWARD: f64 = 1.15;
+const THROW_HEIGHT: f64 = 1.415;
+const THROW_AIM_ABOVE: f64 = 0.046;
+
 /// Where a shot starts and what it aims at.
 struct Muzzle {
     /// The shooter's feet and height.
@@ -136,6 +145,8 @@ struct Muzzle {
     power: Option<f64>,
     /// Where the shot starts, instead of where the projectile's anchor says.
     from: Option<DVec3>,
+    /// A witch's throw starts elsewhere than a shot ([`THROW_FORWARD`]).
+    thrown: bool,
 }
 
 /// `shooter` launches `projectile` from `from` at `at` (a goal that aims by
@@ -170,6 +181,7 @@ pub fn shoot_from(
         target: None,
         power: None,
         from: Some(from),
+        thrown: false,
     };
     if launch_shot(world, shooter, &shot, &muzzle, 0.0, None).is_none() {
         return;
@@ -208,6 +220,7 @@ fn launch_shot(
         target,
         power,
         from,
+        thrown,
     } = muzzle;
     let projectile = match create(world, &shot.projectile, feet, shooter) {
         Ok(projectile) => projectile,
@@ -229,22 +242,30 @@ fn launch_shot(
     // The projectile starts toward the target's feet: the same horizontal
     // line as its box centre.
     let forward = if toward.length_squared() > 0.0 {
-        toward.normalize() * RANGED_SHOT_FORWARD
+        toward.normalize()
+            * if thrown {
+                THROW_FORWARD
+            } else {
+                RANGED_SHOT_FORWARD
+            }
     } else {
         DVec3::ZERO
     };
     let anchor = match rules.anchor {
-        // `origin` is what a projectile that names no anchor has, the witch's
-        // splash potion. BDS 1.26.51's flew 2 to 10 ticks: from the feet it
-        // would break on the floor at once.
         Anchor::Origin | Anchor::EyeHeight => RANGED_SHOT_EYE_RATIO,
         Anchor::Middle => RANGED_SHOT_MIDDLE_RATIO,
     };
     let power = power.unwrap_or(rules.power);
-    let start =
-        from.unwrap_or_else(|| feet + forward + DVec3::Y * (height * anchor + rules.offset.y));
+    let up = if thrown {
+        THROW_HEIGHT
+    } else {
+        height * anchor + rules.offset.y
+    };
+    let start = from.unwrap_or_else(|| feet + forward + DVec3::Y * up);
     // A shot with a start of its own leaves from there, not from the feet.
-    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
+    let above = if thrown { THROW_AIM_ABOVE } else { 0.0 };
+    let aimed_from = start + DVec3::Y * above;
+    let straight = aim_direction(from.unwrap_or(feet), aimed_from, aim, power, rules.gravity);
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let mut direction = DVec3::new(
         straight.x * cos - straight.z * sin,

@@ -425,3 +425,70 @@ fn a_ravager_takes_its_rider_to_its_target() {
         assert_eq!(riders_of(a.world(), mob).len(), 1);
     }
 }
+
+/// Every recorded roar at a player: what it hurts and how it throws in survival,
+/// adventure, creative and spectator mode, how far away, and behind a wall.
+#[test]
+fn a_roar_throws_players_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-ravager.json")).unwrap();
+    let roars = recording["roars"].as_array().unwrap();
+    assert_eq!(roars.len(), 11);
+    for roar in roars {
+        let mode = match roar[0].as_str().unwrap() {
+            "survival" => GameMode::Survival,
+            "adventure" => GameMode::Adventure,
+            "creative" => GameMode::Creative,
+            "spectator" => GameMode::Spectator,
+            other => panic!("{other}"),
+        };
+        let number = |at: usize| roar[at].as_f64().unwrap();
+        let mut a = floor(409, Difficulty::Normal, mode);
+        let player = tough_player(&mut a);
+        a.move_player(GROUND + DVec3::X * number(1));
+        if roar[2] == true {
+            for y in 64..68 {
+                a.set_block(IVec3::new(2, y, 0), "minecraft:stone");
+            }
+        }
+        a.world()
+            .entity_mut(player)
+            .insert((PlayerInput::default(), mode));
+        let mob = still(&mut a, RAVAGER, GROUND);
+        fire(&mut a, mob, "minecraft:start_roar");
+        let full = health(&mut a, player);
+        combat::roar::roar(a.world(), mob);
+        let lost = f64::from(full - health(&mut a, player));
+        let push = a.world().get::<PlayerInput>(player).unwrap().velocity;
+        assert_eq!(lost, number(3), "{roar}");
+        assert!((push.x - number(4)).abs() < 1e-2, "{roar}: {push}");
+        assert!((push.y - number(5)).abs() < 1e-2, "{roar}: {push}");
+    }
+}
+
+/// `reach_multiplier`: a villager 3 blocks away is in reach of its horns, one 3.05 away
+/// is not.
+#[test]
+fn a_ravagers_horns_reach_as_far_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-ravager.json")).unwrap();
+    for row in recording["horns"].as_array().unwrap() {
+        let far = row[0].as_f64().unwrap();
+        let mut a = floor(410, Difficulty::Normal, GameMode::Creative);
+        let mob = ravager(&mut a);
+        let villager = still(&mut a, "minecraft:villager_v2", GROUND + DVec3::X * far);
+        let full = health(&mut a, villager);
+        let mut hit = false;
+        for _ in 0..120 {
+            for (actor, x) in [(mob, 0.0), (villager, far)] {
+                a.world().get_mut::<Position>(actor).unwrap().0 = GROUND + DVec3::X * x;
+            }
+            a.ticks(1);
+            hit |= a.world().get_entity(villager).is_err() || health(&mut a, villager) < full;
+            if hit {
+                break;
+            }
+        }
+        assert_eq!(hit, row[1] == true, "{far} blocks away");
+    }
+}
