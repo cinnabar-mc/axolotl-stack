@@ -1,4 +1,5 @@
 use std::collections::HashMap;
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use tokio::sync::mpsc;
@@ -6,7 +7,10 @@ use tokio::time::{Duration, timeout};
 use tracing::{debug, trace, warn};
 
 use crate::error::catch_dependency_panic;
-use crate::signaling::{IceServer, Signal, SignalErrorCode, SignalType, Signaling};
+use crate::signaling::{
+    IceServer, OfferSource, Signal, SignalErrorCode, SignalType, Signaling, holder,
+    parse_ice_candidate,
+};
 use crate::stream::{NetherNetStream, NetherNetStreamConfig};
 use crate::transport::session::Role;
 use crate::transport::{Connection, LocalIdentity, Pending, TransportConfig, sdp};
@@ -100,6 +104,8 @@ struct ListenerActor {
 struct ConnectionHandle {
     connection: Arc<Connection>,
     candidate_budget: crate::dialer::CandidateBudget,
+    /// The address that made the offer, if the signaling knows it.
+    source: Option<IpAddr>,
     cancelled: tokio_util::sync::CancellationToken,
     /// Set once the stream was handed to `accept()`.
     accepted: Arc<AtomicBool>,
@@ -292,10 +298,19 @@ impl ListenerActor {
                     debug!(conn_id, "Ignoring duplicate CONNECTREQUEST");
                     return Ok(());
                 }
-                self.handle_connect_request(signal)?;
+                let source = match self.signaling.offer_source(&signal).await {
+                    OfferSource::Unknown => None,
+                    OfferSource::Address(address) => Some(address),
+                    OfferSource::Gone => return Ok(()),
+                };
+                self.handle_connect_request(signal, source)?;
             }
             SignalType::Candidate => {
                 if let Some(handle) = self.connections.get(&key) {
+                    if !is_of_source(&signal.data, handle.source) {
+                        debug!(conn_id, "Ignoring a candidate at another address");
+                        return Ok(());
+                    }
                     if let Err(error) = crate::dialer::add_candidate(
                         &handle.connection,
                         &signal.data,
@@ -373,7 +388,11 @@ impl ListenerActor {
     /// (identity verification, credentials, candidate gathering, sending the
     /// answer) runs in the offer's own task, so one slow offer never delays
     /// signals for other peers.
-    fn handle_connect_request(&mut self, signal: Signal) -> anyhow::Result<()> {
+    fn handle_connect_request(
+        &mut self,
+        signal: Signal,
+        source: Option<IpAddr>,
+    ) -> anyhow::Result<()> {
         let conn_id = signal.connection_id;
         let network_id = signal.network_id.clone();
         self.config.stream_config.validate()?;
@@ -410,9 +429,15 @@ impl ListenerActor {
             );
             return Ok(());
         }
-        let remote = sdp::parse(&signal.data)?;
-        let candidate_budget = crate::dialer::CandidateBudget::default();
+        let mut remote = sdp::parse(&signal.data)?;
+        let mut candidate_budget = crate::dialer::CandidateBudget::default();
         candidate_budget.reserve_sdp(&signal.data)?;
+        if source.is_some() {
+            candidate_budget = crate::dialer::CandidateBudget::new(MAX_SOURCE_CANDIDATES);
+            remote.candidates.retain(|line| is_of_source(line, source));
+            remote.candidates.truncate(MAX_SOURCE_CANDIDATES);
+            candidate_budget.reserve(remote.candidates.len())?;
+        }
         let allow_missing = self.config.allow_identityless_client
             || (!self.signaling.requires_identity() && self.config.verify_client_token.is_none());
         // listener.go:ListenConfig.Listen defaults to one P-384 key per listener
@@ -455,6 +480,7 @@ impl ListenerActor {
             Arc::new(ConnectionHandle {
                 connection: connection.clone(),
                 candidate_budget,
+                source,
                 cancelled: cancelled.clone(),
                 accepted: accepted.clone(),
             }),
@@ -499,6 +525,23 @@ const TERMINAL_SIGNAL_TIMEOUT: Duration = Duration::from_secs(2);
 /// Rejection replies (limit and SDP-size) that may be in flight at once.
 /// Local resource policy, not a wire constant.
 const MAX_PENDING_REJECTIONS: usize = 16;
+
+/// Candidates that are checked of a peer whose address is known; all are at that address.
+/// Local resource policy, not a wire constant.
+const MAX_SOURCE_CANDIDATES: usize = 4;
+
+/// Whether the candidate `line` is at the address its offer came from. An offer is a text
+/// anybody can write: checking every address in it would send packets to whomever it
+/// names. A peer that is reachable elsewhere sends checks from there, and its address is
+/// learned from those.
+fn is_of_source(line: &str, source: Option<IpAddr>) -> bool {
+    let Some(source) = source else {
+        return true;
+    };
+    let address = parse_ice_candidate(line).ok();
+    let address = address.and_then(|candidate| candidate.address.parse::<IpAddr>().ok());
+    address.is_some_and(|address| holder(address) == holder(source))
+}
 
 fn rejection_budget() -> Arc<tokio::sync::Semaphore> {
     Arc::new(tokio::sync::Semaphore::new(MAX_PENDING_REJECTIONS))
@@ -724,6 +767,7 @@ mod tests {
             Arc::new(ConnectionHandle {
                 connection: replacement.clone(),
                 candidate_budget: crate::dialer::CandidateBudget::default(),
+                source: None,
                 cancelled: tokio_util::sync::CancellationToken::new(),
                 accepted: Arc::default(),
             }),
@@ -771,12 +815,15 @@ mod tests {
             },
         );
         actor
-            .handle_connect_request(Signal {
-                typ: SignalType::Offer,
-                connection_id: 42,
-                network_id: "remote".into(),
-                data: offer_sdp(),
-            })
+            .handle_connect_request(
+                Signal {
+                    typ: SignalType::Offer,
+                    connection_id: 42,
+                    network_id: "remote".into(),
+                    data: offer_sdp(),
+                },
+                None,
+            )
             .unwrap();
         assert_eq!(replies.recv().await.unwrap().typ, SignalType::Answer);
         actor
@@ -1011,6 +1058,7 @@ mod tests {
         Arc::new(ConnectionHandle {
             connection: idle_connection(),
             candidate_budget: crate::dialer::CandidateBudget::default(),
+            source: None,
             cancelled: tokio_util::sync::CancellationToken::new(),
             accepted: Arc::new(AtomicBool::new(accepted)),
         })
@@ -1147,5 +1195,88 @@ mod tests {
             let dialed = dialed.unwrap_or_else(|error| panic!("dial {attempt} failed: {error}"));
             held.push((dialed, accepted.unwrap()));
         }
+    }
+
+    /// Signaling whose offers come from an address that is in none of their candidates.
+    struct Elsewhere(crate::test_support::Local, OfferSource);
+    #[async_trait::async_trait]
+    impl Signaling for Elsewhere {
+        async fn signal(&self, signal: Signal) -> anyhow::Result<()> {
+            self.0.signal(signal).await
+        }
+        fn network_id(&self) -> String {
+            self.0.network_id()
+        }
+        fn disable_trickle_ice(&self) -> bool {
+            true
+        }
+        fn requires_identity(&self) -> bool {
+            false
+        }
+        async fn offer_source(&self, _: &Signal) -> OfferSource {
+            self.1
+        }
+    }
+    #[async_trait::async_trait]
+    impl crate::signaling::SignalingChannel for Elsewhere {
+        async fn take_signal_receiver(&self) -> Option<mpsc::Receiver<Signal>> {
+            self.0.take_signal_receiver().await
+        }
+    }
+
+    #[test]
+    fn only_candidates_at_the_source_are_checked() {
+        let at = |address: &str| format!("candidate:1 1 udp 1 {address} 9 typ host");
+        let source = |text: &str| Some(text.parse().unwrap());
+        assert!(is_of_source(&at("203.0.113.9"), None));
+        assert!(is_of_source(&at("192.0.2.1"), source("192.0.2.1")));
+        assert!(is_of_source(&at("192.0.2.1"), source("::ffff:192.0.2.1")));
+        assert!(is_of_source(&at("2001:db8::1"), source("2001:db8::2")));
+        assert!(!is_of_source(&at("192.0.2.2"), source("192.0.2.1")));
+        assert!(!is_of_source(&at("2001:db8:0:1::1"), source("2001:db8::1")));
+        assert!(!is_of_source(&at("somebody.local"), source("192.0.2.1")));
+        assert!(!is_of_source("candidate:nonsense", source("192.0.2.1")));
+    }
+
+    /// 100 candidates at the source are cut to four, and four are all it ever gets.
+    #[tokio::test]
+    async fn a_known_peer_has_few_candidates() {
+        let (outbound, _replies) = mpsc::channel(4);
+        let mut actor = actor(Arc::new(RecordingSignaling(outbound)), loopback_config());
+        let many = "a=candidate:7 1 udp 1 192.0.2.1 9 typ host\r\n".repeat(100);
+        let offer = Signal {
+            data: format!("{}{many}", offer_sdp()),
+            ..offer(1)
+        };
+        let key = (offer.network_id.clone(), 1);
+        let source = Some("192.0.2.1".parse().unwrap());
+        actor.handle_connect_request(offer, source).unwrap();
+        let budget = &actor.connections[&key].candidate_budget;
+        assert!(matches!(
+            budget.reserve(1),
+            Err(crate::NetherNetError::TooManyIceCandidates {
+                limit: MAX_SOURCE_CANDIDATES
+            })
+        ));
+    }
+
+    /// None of its candidates is checked, and it connects by its own checks.
+    #[tokio::test]
+    async fn a_peer_at_other_addresses_still_connects() {
+        let (server, client) = crate::test_support::signaling_pair(false);
+        let elsewhere = OfferSource::Address("192.0.2.1".parse().unwrap());
+        let mut listener =
+            NetherNetListener::bind_with_signaling(Elsewhere(server, elsewhere), loopback_config());
+        let dialer = crate::NetherNetDialer::connect_with_signaling(
+            client,
+            crate::NetherNetDialerConfig {
+                transport: TransportConfig::loopback_v4(),
+                allow_identityless_server: true,
+                ..Default::default()
+            },
+        );
+        let (dialed, accepted) = tokio::join!(dialer.dial("1".into()), listener.accept());
+        dialed.unwrap();
+        accepted.unwrap();
     }
 }

@@ -306,24 +306,34 @@ pub(crate) async fn ice_servers(
 /// Inline SDP and trickled candidates share this budget; it is not a wire constant.
 const MAX_REMOTE_CANDIDATES: usize = 128;
 
-#[derive(Default)]
-pub(crate) struct CandidateBudget(std::sync::atomic::AtomicUsize);
+pub(crate) struct CandidateBudget {
+    used: std::sync::atomic::AtomicUsize,
+    limit: usize,
+}
+
+impl Default for CandidateBudget {
+    fn default() -> Self {
+        Self::new(MAX_REMOTE_CANDIDATES)
+    }
+}
 
 impl CandidateBudget {
-    fn reserve(&self, count: usize) -> Result<(), NetherNetError> {
-        self.0
+    pub(crate) fn new(limit: usize) -> Self {
+        Self {
+            used: std::sync::atomic::AtomicUsize::new(0),
+            limit,
+        }
+    }
+
+    pub(crate) fn reserve(&self, count: usize) -> Result<(), NetherNetError> {
+        self.used
             .fetch_update(
                 std::sync::atomic::Ordering::Relaxed,
                 std::sync::atomic::Ordering::Relaxed,
-                |used| {
-                    used.checked_add(count)
-                        .filter(|&total| total <= MAX_REMOTE_CANDIDATES)
-                },
+                |used| used.checked_add(count).filter(|&total| total <= self.limit),
             )
             .map(|_| ())
-            .map_err(|_| NetherNetError::TooManyIceCandidates {
-                limit: MAX_REMOTE_CANDIDATES,
-            })
+            .map_err(|_| NetherNetError::TooManyIceCandidates { limit: self.limit })
     }
 
     pub(crate) fn reserve_sdp(&self, sdp: &str) -> Result<(), NetherNetError> {

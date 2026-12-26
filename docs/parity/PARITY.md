@@ -2218,7 +2218,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **platform**
 
 - `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, sticky and item_specific_speeds (the log says so)
-- `platform.server_config`: server.properties is read, but the server listens only with RakNet on one address: transport=nethernet, server-portv6 and enable-lan-visibility (a second pair of sockets on the default ports) have no effect
+- `platform.server_config`: server-ip and server-udp-ports have no effect: the address is unastar.toml's to say, and a NetherNet player's UDP port is any free one
 
 **player**
 
@@ -2337,6 +2337,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player whose respawn point is a respawn anchor's leaves the End for the world spawn, keeps the point and pays nothing: `world.dimensions`
 - a player without the ability to use doors and switches uses no lead and no knot, and lets go of the mobs it leads when it loses that ability; hitting a knot takes the ability to attack mobs: `mobs.leads`
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), as public BDS 1.26.51 captures send it for a horse and a donkey: `mobs.riding`
+- a port that is taken, other than server-port, is a warning and the server goes on without it: `platform.server_config`
 - a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount until it stops predicting it, when one update says everything: `mobs.riding`
 - a projectile without a vanilla class carries no attributes: `platform.addons`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
@@ -2490,6 +2491,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - only a new village keeps that distance: villages that grow, or lose places and shrink, may come nearer and overlap: `mobs.villages`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
 - pixels go out as RGBA bytes: `player.maps`
+- players may join at the default ports a server with other ports also listens on: `platform.server_config`
 - power raises the damage by 25 % x (level + 1) before it is rounded up; punch pushes as knockback does (Minecraft Wiki): `crafting.enchantments`
 - quick charge takes 5 ticks a level and plays its own three sounds at the shares of the measured loading (Minecraft Wiki): `crafting.enchantments`
 - rain and thunder darken the sky for every daylight check as they do for beds, the only ones measured: `world.lighting`
@@ -2604,6 +2606,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with its nodes at block edges a body 1.2 to 1.7 blocks wide finds no way between fence posts with one column between them, nor one exactly 1 block wide through a corridor of that width, though both fit; whether they pass on BDS is not measured: `mobs.pathfinding`
 - with players and ticking areas at once all chunks share one random order: `world.chunk_ticking`
 - with tntExplodes off TNT blocks stay and a lit TNT still explodes; with respawnBlocksExplode off an anchor and a bed do nothing: `world.explosions`
+- with transport=nethernet a client from the local network whose offer has no identity proves its sign-in in the game's encryption: `platform.server_config`
 - without a sky it is never day: `world.lighting`
 - without allow-cheats an operator, a command block and a function are refused every command BDS does not mark as no cheat, with commands.generic.disabled; the console is not: `platform.server_config`
 - wool stops a vibration only on all six lines drawn to the listener (Java Edition): `mobs.game_events`
@@ -2664,5 +2667,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - the content log is always our log; the keys of scripts, their debugger, diagnostics and error reports have nothing to act on, because plugins are WebAssembly here: `platform.server_config`
 - the strict and threshold settings of the authority are the protection levels of unastar.toml (docs/guides/protection.md): `platform.server_config`
 - ticks due in one game tick run in the order scheduled: BDS repeats an order at one place and has another for the same scene elsewhere, so receding spreads and sources made between two sources can differ: `world.liquids`
+- transport is raknet until unastar.toml or server.properties says nethernet, which the file BDS ships does; no real client has joined over it yet: `platform.server_config`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
 

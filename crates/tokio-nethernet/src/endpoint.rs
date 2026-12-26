@@ -2,8 +2,9 @@
 //! Offers and complete SDP answers use one HTTP round trip; trickle ICE is disabled.
 //! Optional credential providers are called per negotiation, as in upstream.
 
+use crate::peers::{MAX_OFFERS_PER_ADDRESS, PeerConnection, Peers};
 use crate::signaling::{
-    Credentials, Signal, SignalErrorCode, SignalType, Signaling, SignalingChannel,
+    Credentials, OfferSource, Signal, SignalErrorCode, SignalType, Signaling, SignalingChannel,
 };
 use async_trait::async_trait;
 use bytes::Bytes;
@@ -16,7 +17,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
     convert::Infallible,
-    net::SocketAddr,
+    net::{IpAddr, SocketAddr},
     path::Path,
     sync::{
         Arc,
@@ -25,7 +26,7 @@ use std::{
     time::Duration,
 };
 use tokio::{
-    net::{TcpListener, ToSocketAddrs},
+    net::{TcpListener, TcpStream, ToSocketAddrs},
     sync::mpsc,
     task::{JoinHandle, JoinSet},
 };
@@ -47,6 +48,9 @@ const MAX_SUBSCRIBERS: usize = 64;
 const MAX_PENDING: usize = 1024;
 const MAX_HTTP_CONNECTIONS: usize = 1024;
 const MAX_NETWORK_ID_BYTES: usize = 256;
+/// Waits after `accept` failed for want of something; doubles each time.
+const ACCEPT_INITIAL_BACKOFF: Duration = Duration::from_millis(10);
+const ACCEPT_MAX_BACKOFF: Duration = Duration::from_secs(1);
 
 /// Supplies current credentials for each ICE negotiation, without a refresh timer.
 /// Source: endpoint/client.go:ClientConfig.Credentials and handler.go:HandlerConfig.Credentials.
@@ -346,6 +350,9 @@ pub struct HandlerConfig {
     pub credentials: Option<Arc<dyn CredentialProvider>>,
     pub network_id: String,
     pub disable_pong_data: bool,
+    /// Offers one address (an IPv6 /64) may make in 30 s to a handler that serves by
+    /// itself; more are answered 429. Local resource policy.
+    pub max_offers_per_address: usize,
 }
 
 impl Default for HandlerConfig {
@@ -355,6 +362,7 @@ impl Default for HandlerConfig {
             credentials: None,
             network_id: String::new(),
             disable_pong_data: false,
+            max_offers_per_address: MAX_OFFERS_PER_ADDRESS,
         }
     }
 }
@@ -381,6 +389,15 @@ impl HandlerConfig {
 
     pub async fn serve(self, address: impl ToSocketAddrs) -> anyhow::Result<Arc<Handler>> {
         let listener = TcpListener::bind(address).await?;
+        let handler = self.build();
+        handler.start_server(listener, None)?;
+        Ok(handler)
+    }
+
+    /// [`serve`](Self::serve) at one address; `[::]` takes IPv4 peers as well, on every
+    /// system.
+    pub async fn serve_at(self, address: SocketAddr) -> anyhow::Result<Arc<Handler>> {
+        let listener = crate::dual_stack::tcp(address)?;
         let handler = self.build();
         handler.start_server(listener, None)?;
         Ok(handler)
@@ -414,10 +431,60 @@ impl HandlerConfig {
 
 type ConnectionKey = (String, u64);
 
+/// A client that waits for the answer to its offer.
+struct Waiting {
+    answer: mpsc::Sender<Signal>,
+    /// Its address, when this handler serves by itself.
+    source: Option<IpAddr>,
+}
+
+/// Where connections come from; a listening socket outside tests.
+#[async_trait]
+trait Accepting: Send + 'static {
+    async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)>;
+}
+
+#[async_trait]
+impl Accepting for TcpListener {
+    async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)> {
+        TcpListener::accept(self).await
+    }
+}
+
+/// The next connection. A failure is one connection that ended before it was taken, or a
+/// shortage (no file descriptors) that passes: the socket still listens, so this goes on.
+async fn next_connection(listener: &mut impl Accepting) -> (TcpStream, SocketAddr) {
+    use std::io::ErrorKind;
+    let mut backoff = ACCEPT_INITIAL_BACKOFF;
+    loop {
+        match listener.accept().await {
+            Ok(connection) => return connection,
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    ErrorKind::ConnectionAborted
+                        | ErrorKind::ConnectionReset
+                        | ErrorKind::ConnectionRefused
+                        | ErrorKind::Interrupted
+                ) =>
+            {
+                tracing::debug!(%error, "A connection ended before it was accepted");
+                tokio::task::yield_now().await;
+            }
+            Err(error) => {
+                let retry_ms = backoff.as_millis() as u64;
+                tracing::warn!(%error, retry_ms, "The HTTP endpoint cannot accept");
+                tokio::time::sleep(backoff).await;
+                backoff = (backoff * 2).min(ACCEPT_MAX_BACKOFF);
+            }
+        }
+    }
+}
+
 /// HTTP signaling handler with one listener and bounded pending negotiations.
 pub struct Handler {
     config: HandlerConfig,
-    pending: Mutex<HashMap<ConnectionKey, mpsc::Sender<Signal>>>,
+    pending: Mutex<HashMap<ConnectionKey, Waiting>>,
     offers: RwLock<mpsc::Sender<Signal>>,
     receiver: Mutex<Option<mpsc::Receiver<Signal>>>,
     registered: AtomicBool,
@@ -479,26 +546,29 @@ impl Handler {
         tls: Option<TlsAcceptor>,
     ) -> anyhow::Result<()> {
         *self.address.write() = Some(listener.local_addr()?);
+        self.serve_incoming(listener, tls);
+        Ok(())
+    }
+
+    fn serve_incoming(self: &Arc<Self>, mut listener: impl Accepting, tls: Option<TlsAcceptor>) {
         let weak = Arc::downgrade(self);
+        let peers = Peers::new(self.config.max_offers_per_address);
         let task = tokio::spawn(async move {
             let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
-                    result = listener.accept() => {
-                        let Ok((stream, _)) = result else {
-                            if let Some(handler) = weak.upgrade() { handler.shutdown.send_replace(true); }
-                            break;
-                        };
+                    (stream, address) = next_connection(&mut listener) => {
                         if connections.len() >= MAX_HTTP_CONNECTIONS { continue; }
+                        let Some(peer) = peers.connect(address.ip()) else { continue };
                         let handler = weak.clone();
                         let tls = tls.clone();
                         connections.spawn(async move {
                             if let Some(tls) = tls {
                                 if let Ok(Ok(stream)) = tokio::time::timeout(READ_TIMEOUT, tls.accept(stream)).await {
-                                    serve_connection(stream, handler).await;
+                                    serve_connection(stream, handler, &peer).await;
                                 }
                             } else {
-                                serve_connection(stream, handler).await;
+                                serve_connection(stream, handler, &peer).await;
                             }
                         });
                     }
@@ -507,12 +577,23 @@ impl Handler {
             }
         });
         *self.server.lock() = Some(task);
-        Ok(())
     }
 
     /// Source: endpoint/handler.go:Handler.ServeHTTP / handlePing / handleOffer.
     /// This can also be mounted in an application's HTTP/TLS server.
     pub async fn handle_request<B>(&self, request: Request<B>) -> Response<Full<Bytes>>
+    where
+        B: Body<Data = Bytes> + Unpin,
+        B::Error: std::fmt::Display,
+    {
+        self.handle_from(request, None).await
+    }
+
+    async fn handle_from<B>(
+        &self,
+        request: Request<B>,
+        source: Option<IpAddr>,
+    ) -> Response<Full<Bytes>>
     where
         B: Body<Data = Bytes> + Unpin,
         B::Error: std::fmt::Display,
@@ -567,7 +648,7 @@ impl Handler {
         let Ok(offer) = String::from_utf8(body) else {
             return text_response(StatusCode::BAD_REQUEST, "Missing SDP offer in request body");
         };
-        match self.negotiate(network_id, offer).await {
+        match self.negotiate(network_id, offer, source).await {
             Ok(signal) if signal.typ == SignalType::Answer => response(
                 StatusCode::OK,
                 Some("application/sdp"),
@@ -595,7 +676,12 @@ impl Handler {
         }
     }
 
-    async fn negotiate(&self, network_id: String, offer: String) -> Result<Signal, NegotiateError> {
+    async fn negotiate(
+        &self,
+        network_id: String,
+        offer: String,
+        source: Option<IpAddr>,
+    ) -> Result<Signal, NegotiateError> {
         if !self.registered.load(Ordering::Acquire) {
             return Err(NegotiateError::Unavailable);
         }
@@ -613,7 +699,11 @@ impl Handler {
             while pending.contains_key(&key) {
                 key.1 = rand::random();
             }
-            pending.insert(key.clone(), sender);
+            let waiting = Waiting {
+                answer: sender,
+                source,
+            };
+            pending.insert(key.clone(), waiting);
             key
         };
         let mut guard = PendingNegotiation {
@@ -644,15 +734,19 @@ impl Handler {
     }
 }
 
-async fn serve_connection<T>(stream: T, handler: std::sync::Weak<Handler>)
+async fn serve_connection<T>(stream: T, handler: std::sync::Weak<Handler>, peer: &PeerConnection)
 where
     T: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
 {
+    let source = peer.address;
     let service = hyper::service::service_fn(move |request: Request<Incoming>| {
         let handler = handler.upgrade();
         async move {
             Ok::<_, Infallible>(match handler {
-                Some(handler) => handler.handle_request(request).await,
+                Some(_) if request.method() == Method::POST && !peer.may_offer() => {
+                    text_response(StatusCode::TOO_MANY_REQUESTS, "Too many offers")
+                }
+                Some(handler) => handler.handle_from(request, Some(source)).await,
                 None => text_response(StatusCode::SERVICE_UNAVAILABLE, "Service unavailable"),
             })
         }
@@ -762,10 +856,11 @@ impl Signaling for Handler {
         );
         let key = (signal.network_id.clone(), signal.connection_id);
         let pending = self.pending.lock();
-        let sender = pending
+        let waiting = pending
             .get(&key)
             .ok_or_else(|| anyhow::anyhow!("unexpected connection ID: {}/{}", key.0, key.1))?;
-        sender
+        waiting
+            .answer
             .try_send(signal)
             .map_err(|_| anyhow::anyhow!("channel buffer is full or negotiation closed"))
     }
@@ -774,6 +869,16 @@ impl Signaling for Handler {
         match &self.config.credentials {
             Some(provider) => provider.credentials().await.map(Some),
             None => Ok(Some(Credentials::default())),
+        }
+    }
+
+    async fn offer_source(&self, offer: &Signal) -> OfferSource {
+        let key = (offer.network_id.clone(), offer.connection_id);
+        match self.pending.lock().get(&key) {
+            Some(waiting) => waiting
+                .source
+                .map_or(OfferSource::Unknown, OfferSource::Address),
+            None => OfferSource::Gone,
         }
     }
 
@@ -1055,6 +1160,83 @@ mod tests {
             "v=0\r\ns=-\r\n"
         );
         assert!(handler.pending.lock().is_empty());
+    }
+
+    /// Fails as a system without file descriptors does, then as one whose client left.
+    struct Failing(TcpListener, Vec<std::io::ErrorKind>);
+
+    #[async_trait]
+    impl Accepting for Failing {
+        async fn accept(&mut self) -> std::io::Result<(TcpStream, SocketAddr)> {
+            match self.1.pop() {
+                Some(kind) => Err(kind.into()),
+                None => TcpListener::accept(&self.0).await,
+            }
+        }
+    }
+
+    #[tokio::test]
+    async fn failed_accepts_do_not_end_the_server() {
+        use std::io::ErrorKind;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/v1/join", listener.local_addr().unwrap());
+        let handler = Handler::new();
+        let failures = vec![
+            ErrorKind::ConnectionReset,
+            ErrorKind::Other,
+            ErrorKind::ConnectionAborted,
+            ErrorKind::Other,
+        ];
+        handler.serve_incoming(Failing(listener, failures), None);
+        let answer = reqwest::Client::new().get(&url).send().await.unwrap();
+        assert_eq!(answer.status(), 200);
+        assert!(!handler.is_closed());
+        handler.close();
+        assert!(handler.is_closed());
+    }
+
+    /// The listener is told the address the TCP connection has, whatever the offer says.
+    #[tokio::test]
+    async fn an_offer_comes_from_the_address_of_its_connection() {
+        let handler = HandlerConfig::default()
+            .serve_at("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let mut signals = handler.take_signal_receiver().await.unwrap();
+        let url = format!("http://{}/v1/join/1", handler.local_addr().unwrap());
+        let post = reqwest::Client::new().post(url).body("offer").send();
+        let client = tokio::spawn(post);
+        let offer = signals.recv().await.unwrap();
+        assert_eq!(
+            handler.offer_source(&offer).await,
+            OfferSource::Address("127.0.0.1".parse().unwrap())
+        );
+        client.abort();
+        // Its connection is gone, and with it whoever waited.
+        assert_eq!(signals.recv().await.unwrap().typ, SignalType::Error);
+        assert_eq!(handler.offer_source(&offer).await, OfferSource::Gone);
+    }
+
+    /// The offers of one address are counted whatever connection they come over, before
+    /// the listener hears of them; asking for the status stays free.
+    #[tokio::test]
+    async fn one_address_has_a_number_of_offers() {
+        let config = HandlerConfig {
+            max_offers_per_address: 2,
+            ..HandlerConfig::default()
+        };
+        let handler = config
+            .serve_at("127.0.0.1:0".parse().unwrap())
+            .await
+            .unwrap();
+        let url = format!("http://{}/v1/join", handler.local_addr().unwrap());
+        let client = reqwest::Client::new();
+        let offer = || client.post(format!("{url}/1")).body("offer").send();
+        // Nobody listens for offers here: that is what the first two are told.
+        assert_eq!(offer().await.unwrap().status(), 500);
+        assert_eq!(offer().await.unwrap().status(), 500);
+        assert_eq!(offer().await.unwrap().status(), 429);
+        assert_eq!(client.get(&url).send().await.unwrap().status(), 200);
     }
 
     /// go-nethernet endpoint/client_test.go:TestHandlerRejectsOversizedSDPOffer.

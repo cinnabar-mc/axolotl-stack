@@ -1,7 +1,7 @@
 //! Player-count accounting shared by a listener and its connections.
 //!
-//! A listener owns one [`PlayerSlots`] sized by `max_players` (0 =
-//! unlimited). Each connection carries a [`Seat`]: `Uncounted` without a
+//! A listener has one [`PlayerSlots`] sized by `max_players` (0 =
+//! unlimited), its own or one it shares with other listeners. Each connection carries a [`Seat`]: `Uncounted` without a
 //! listener, `Pool` once accepted, and `Held` from the moment `authenticate`
 //! receives `Login` (before verification, so a full server answers cheaply)
 //! until the connection, whatever typestate or [`super::Failed`] holds it,
@@ -13,17 +13,17 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 #[cfg(feature = "server")]
-use tokio::sync::Notify;
+use tokio::sync::watch;
 
 #[cfg(feature = "server")]
 struct Inner {
     count: AtomicUsize,
     max: AtomicUsize,
-    changed: Notify,
+    changed: watch::Sender<()>,
 }
 
-/// The listener's player counter (gophertunnel `ListenerGroup`). Clones share
-/// the count and the limit.
+/// The player counter of a listener, or of several that make one server
+/// (gophertunnel `ListenerGroup`). Clones share the count and the limit.
 #[cfg(feature = "server")]
 #[derive(Clone)]
 pub struct PlayerSlots {
@@ -38,7 +38,7 @@ impl PlayerSlots {
             inner: Arc::new(Inner {
                 count: AtomicUsize::new(0),
                 max: AtomicUsize::new(max),
-                changed: Notify::new(),
+                changed: watch::Sender::new(()),
             }),
         }
     }
@@ -57,7 +57,7 @@ impl PlayerSlots {
     /// already counted stay. The listener advertises it at once.
     pub fn set_max(&self, max: usize) {
         self.inner.max.store(max, Ordering::Release);
-        self.inner.changed.notify_one();
+        self.inner.changed.send_replace(());
     }
 
     /// Takes a slot, or `None` when the server is full.
@@ -69,17 +69,16 @@ impl PlayerSlots {
                 (max == 0 || count < max).then_some(count + 1)
             })
             .ok()?;
-        self.inner.changed.notify_one();
+        self.inner.changed.send_replace(());
         Some(PlayerSlot {
             inner: self.inner.clone(),
         })
     }
 
-    /// Resolves after a player joined or left or the limit changed since the
-    /// last call (a change is remembered while nobody waits). Meant for one
-    /// consumer.
-    pub async fn changed(&self) {
-        self.inner.changed.notified().await;
+    /// Notices every player that joins or leaves and every new limit from now on,
+    /// also while nobody waits. Each listener that shares the slots has its own.
+    pub(crate) fn changes(&self) -> watch::Receiver<()> {
+        self.inner.changed.subscribe()
     }
 }
 
@@ -93,7 +92,7 @@ pub struct PlayerSlot {
 impl Drop for PlayerSlot {
     fn drop(&mut self) {
         self.inner.count.fetch_sub(1, Ordering::AcqRel);
-        self.inner.changed.notify_one();
+        self.inner.changed.send_replace(());
     }
 }
 
@@ -135,6 +134,13 @@ mod tests {
         assert_eq!((slots.count(), slots.max()), (2, 1));
         drop(second);
         assert!(slots.try_acquire().is_none());
+        // Everybody who shares them hears of it.
+        let mut listeners = [slots.changes(), slots.clone().changes()];
+        slots.set_max(3);
+        for listener in &mut listeners {
+            assert!(listener.has_changed().unwrap());
+            listener.mark_unchanged();
+        }
         let unlimited = PlayerSlots::new(0);
         let held: Vec<_> = (0..100).filter_map(|_| unlimited.try_acquire()).collect();
         assert_eq!(held.len(), 100);

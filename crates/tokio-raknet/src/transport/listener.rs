@@ -40,6 +40,11 @@ pub struct RaknetListenerConfig {
     /// `min(max_mtu, 1400)`.
     pub max_mtu: u16,
 
+    /// Whether a listener on an IPv6 address takes IPv6 peers alone. Off, that is the
+    /// system's to say: `[::]` takes IPv4 peers too on most Unix systems, and then keeps
+    /// another listener from the same IPv4 port.
+    pub only_v6: bool,
+
     /// Optional socket receive buffer size.
     pub socket_recv_buffer_size: Option<usize>,
 
@@ -94,11 +99,11 @@ pub struct RaknetListenerConfig {
     /// Prevents OOM attacks from malicious peers sending excessive ACK/NACK packets.
     pub max_incoming_ack_queue: usize,
 
-    /// Maximum pings per second per IP address for rate limiting.
+    /// Maximum pings per second per IPv4 address or IPv6 /64 for rate limiting.
     /// Set to 0 to disable rate limiting.
     pub ping_rate_limit_per_ip: u32,
 
-    /// Maximum number of source IPs tracked by the ping/handshake rate limiter.
+    /// Maximum number of source IPs (IPv6: /64s) tracked by the ping/handshake rate limiter.
     pub ping_rate_limit_max_entries: usize,
 
     /// Transmission policy of accepted sessions. Defaults to
@@ -118,6 +123,7 @@ impl Default for RaknetListenerConfig {
             max_connections: 1024,
             max_pending_connections: 256, // Reduced from 1024 to prevent handshake flooding
             max_mtu: constants::MAXIMUM_MTU_SIZE,
+            only_v6: false,
             socket_recv_buffer_size: Some(super::DEFAULT_SOCKET_RECV_BUFFER),
             socket_send_buffer_size: None,
             // Upstream `conn.go:Conn.startTicking`: base inactivity timeout5s.
@@ -241,7 +247,15 @@ impl RaknetListener {
         config: RaknetListenerConfig,
     ) -> std::io::Result<Self> {
         config.validate().map_err(std::io::Error::from)?;
-        let socket = std::net::UdpSocket::bind(addr)?;
+        let socket = if config.only_v6 && addr.is_ipv6() {
+            use socket2::{Domain, Protocol, Socket, Type};
+            let socket = Socket::new(Domain::IPV6, Type::DGRAM, Some(Protocol::UDP))?;
+            socket.set_only_v6(true)?;
+            socket.bind(&addr.into())?;
+            std::net::UdpSocket::from(socket)
+        } else {
+            std::net::UdpSocket::bind(addr)?
+        };
         socket.set_nonblocking(true)?;
         super::apply_socket_buffers(
             &socket,
@@ -550,6 +564,29 @@ async fn run_listener_muxer(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// One port for each family, whatever the system makes of `[::]`.
+    #[tokio::test]
+    async fn an_ipv6_listener_leaves_the_ipv4_port_alone() {
+        if std::net::UdpSocket::bind("[::1]:0").is_err() {
+            return;
+        }
+        // Another program may have the IPv4 port of one, not of all.
+        for _ in 0..20 {
+            let config = RaknetListenerConfig {
+                only_v6: true,
+                ..RaknetListenerConfig::default()
+            };
+            let v6 = RaknetListener::bind_with_config("[::]:0".parse().unwrap(), config)
+                .await
+                .unwrap();
+            let v4 = (std::net::Ipv4Addr::UNSPECIFIED, v6.local_addr().port());
+            if RaknetListener::bind(v4.into()).await.is_ok() {
+                return;
+            }
+        }
+        panic!("the IPv6 listener has the IPv4 port too");
+    }
 
     fn idle_session(peer: SocketAddr) -> SessionState {
         let (to_app, _rx) = mpsc::channel(1);

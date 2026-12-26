@@ -349,6 +349,12 @@ work = 1
 ask = ["^systems:(platform\\.(addons|resource_packs)|interface\\.camera) \\|", "^commands:aimassist \\|", "^protocol:(ClientCameraAimAssist|CameraAimAssist|CameraInstruction|CameraAimAssistActorPriority)Packet \\|", "^systems:platform\\.server_config \\| .*(level-seed|player-idle-timeout|key that is there twice|allow-cheats|chat-restriction|allow-player-joining)"]
 
 [[session]]
+id = "K2"
+title = "Where BDS listens"
+work = 1
+ask = ["^systems:platform\\.server_config \\| .*(default ports|port that is taken|local network)"]
+
+[[session]]
 id = "P1"
 title = "Two players: skins, hands, abilities, settings screens, chat"
 work = 3

@@ -40,6 +40,7 @@ use jolyne::valentine::types::SubChunkPacketPayloadSubChunkPacketData;
 use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs, McpePacketName, StartGamePacket};
 use jolyne::{BedrockStream, JolyneError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
+use tokio_nethernet::NetherNetStreamConfig;
 use tokio_raknet::transport::RaknetListenerConfig;
 use valentine::bedrock::borrowed::BorrowedStr;
 use valentine::bedrock::codec::BedrockString;
@@ -64,7 +65,7 @@ const MIB: usize = 1024 * 1024;
 /// earlier one, and messages its network task has not read. The largest message RakNet
 /// reassembles is about 732 KiB.
 pub const RAKNET_SESSION_BYTES: usize = 2 * MIB;
-/// The same for all sessions together.
+/// The same for all sessions together, on every address the server listens at.
 pub const RAKNET_TOTAL_BYTES: usize = 128 * MIB;
 
 /// Largest decompressed batch, before the login is answered and after it. The largest one
@@ -154,12 +155,29 @@ pub fn connection_options() -> ConnectionOptions {
     }
 }
 
-/// The RakNet listener's options.
-pub fn raknet_config() -> RaknetListenerConfig {
+/// The options of each of the server's RakNet `listeners`, which share
+/// [`RAKNET_TOTAL_BYTES`].
+pub fn raknet_config(listeners: usize) -> RaknetListenerConfig {
     RaknetListenerConfig {
         max_inbound_bytes: RAKNET_SESSION_BYTES,
-        max_total_inbound_bytes: RAKNET_TOTAL_BYTES,
+        max_total_inbound_bytes: (RAKNET_TOTAL_BYTES / listeners.max(1)).max(RAKNET_SESSION_BYTES),
         ..RaknetListenerConfig::default()
+    }
+}
+
+/// The most a NetherNet message may be: what RakNet's largest is, rounded up.
+const NETHERNET_MESSAGE_BYTES: usize = 768 * 1024;
+/// NetherNet messages that wait for the network task. The rest waits in the connection's
+/// receive window of 1 MiB, and with the client when that is full.
+const NETHERNET_MESSAGES: usize = 2;
+
+/// The options of a NetherNet connection. One holds up to 3.25 MiB of received bytes: a
+/// message in parts, two that wait and the window.
+pub fn nethernet_config() -> NetherNetStreamConfig {
+    NetherNetStreamConfig {
+        max_reassembly_size: NETHERNET_MESSAGE_BYTES,
+        incoming_channel_capacity: NETHERNET_MESSAGES,
+        ..NetherNetStreamConfig::default()
     }
 }
 

@@ -12,10 +12,28 @@
 #   If a player has never joined before (or has no UUID), it falls back.
 
 [server]
+# What players connect over (BDS `transport`): "raknet" (UDP at the addresses below) or
+# "nethernet" (WebRTC: HTTP at the TCP port of `bind_address`, then UDP at a port of its
+# own for each player). docs/guides/server-properties.md says what differs.
+transport = "raknet"
+
 # Address to bind the Bedrock listener to.
 # Loopback by default so local runs never open a public port (and never trigger a
 # firewall prompt). Use "0.0.0.0:19132" to accept players from other machines.
 bind_address = "127.0.0.1:19132"
+
+# Where IPv6 players are taken as well (BDS `server-portv6`). Use "[::]:19133" for
+# players from other machines, "" for none. When it cannot be opened (no IPv6 on this
+# machine, or the port is taken) the log says so and the server goes on without it.
+# With "nethernet" its port is not used: "0.0.0.0" above then takes IPv6 players too,
+# unless this is "".
+bind_address_v6 = "[::1]:19133"
+
+# Let clients on the local network find the server (BDS `enable-lan-visibility`): they
+# ask at the default ports 19132 and 19133, so it listens there too when its own are
+# others. Nothing is opened for an address only this machine reaches, as the two above.
+# With "nethernet" they ask at UDP port 7551 instead.
+lan_visibility = true
 
 # Shown in the server list (RakNet pong and LAN discovery).
 motd = "Unastar Server"

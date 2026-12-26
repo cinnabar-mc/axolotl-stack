@@ -4,10 +4,9 @@
 
 use glam::DVec3;
 use jolyne::auth::ValidatedIdentity;
-use jolyne::stream::raknet_types::{ServerHandshakeStream, ServerPlayStream};
-use jolyne::stream::{Failed, RakNetTransport};
+use jolyne::stream::{Failed, Handshake, Play, Server, Transport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
-use jolyne::{JolyneError, WorldTemplate};
+use jolyne::{BedrockStream, JolyneError, WorldTemplate};
 use p384::SecretKey;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
@@ -33,7 +32,15 @@ pub enum JoinError {
     /// left ([`OnlineRoster::lease`](crate::server::game::roster::OnlineRoster::lease)).
     #[error("the account is in use by another session")]
     AccountInUse,
+    /// The server wants signed-in players, and nothing proved that the client holds the
+    /// key of its login.
+    #[error("the login's account was not proven")]
+    UnprovenAccount,
 }
+
+/// Disconnect message for a login nobody proved, in online mode (the client's
+/// `disconnectionScreen.notAuthenticated` text).
+pub const NOT_AUTHENTICATED_MESSAGE: &str = "You need to authenticate to Microsoft services.";
 
 /// Disconnect message for a join with an account that is in use (the client's
 /// `disconnectionScreen.loggedinOtherLocation` text).
@@ -58,8 +65,8 @@ pub struct JoinWorld<'a> {
 }
 
 /// A join that reached the client's chunk radius request.
-pub struct AcceptedJoin {
-    pub play: ServerPlayStream,
+pub struct AcceptedJoin<T: Transport> {
+    pub play: BedrockStream<Play, Server, T>,
     pub identity: ValidatedIdentity,
     pub dimension: Dimension,
     pub position: Vec3,
@@ -94,19 +101,19 @@ pub struct AcceptedJoin {
 /// A failed step sends the client a reasoned disconnect before returning. A
 /// stored player record that can't be loaded refuses the join (see
 /// [`load_player_data`]), and so does an account another session has.
-pub async fn accept_join_sequence(
+pub async fn accept_join_sequence<T: Transport>(
     world: JoinWorld<'_>,
     server_key: &SecretKey,
     config: &UnastarConfig,
     player_data_store: &PlayerDataStore,
     player_provider: Option<&dyn PlayerProvider>,
     session_id: u64,
-    handshake_stream: ServerHandshakeStream,
-) -> Result<AcceptedJoin, JoinError> {
+    handshake_stream: BedrockStream<Handshake, Server, T>,
+) -> Result<AcceptedJoin<T>, JoinError> {
     /// Tells the client why a join step failed, then surfaces the error.
-    async fn reasoned<T>(
-        step: impl Future<Output = Result<T, Failed<RakNetTransport>>>,
-    ) -> Result<T, JolyneError> {
+    async fn reasoned<N, T: Transport>(
+        step: impl Future<Output = Result<N, Failed<T>>>,
+    ) -> Result<N, JolyneError> {
         match step.await {
             Ok(next) => Ok(next),
             Err(failed) => Err(failed.disconnect().await),
@@ -123,6 +130,17 @@ pub async fn accept_join_sequence(
     // proved it holds the login's key.
     let packs = reasoned(secure.finish_handshake(server_key)).await?;
     let identity = packs.login().identity.clone();
+    // Whatever it came over: a login whose key nobody proved may be a copy of
+    // somebody's, and would play with what that player has.
+    if config.server.online_mode && !identity.is_authenticated() {
+        let _ = packs
+            .disconnect(
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::Notauthenticated,
+                NOT_AUTHENTICATED_MESSAGE,
+            )
+            .await;
+        return Err(JoinError::UnprovenAccount);
+    }
 
     // 4. Resource packs (from the listener config)
     let start_game_state = reasoned(packs.negotiate_packs()).await?;

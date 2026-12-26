@@ -28,6 +28,9 @@ read too, at every start, so an existing server folder works. The rules
 | `disable-player-interaction` | `server.disable_player_interaction` | told to clients; as on BDS, only they keep to it |
 | `disable-custom-skins`, `disable-persona` | `server.disable_custom_skins`, `server.disable_persona` | told to clients |
 | `server-port` | the port of `server.bind_address` | the address stays ours: `127.0.0.1`, only this machine. BDS listens on every address; for that set `bind_address = "0.0.0.0:19132"` in `unastar.toml` |
+| `server-portv6` | the port of `server.bind_address_v6` | the address stays ours: `[::1]`. No effect with `transport=nethernet`, as on BDS |
+| `enable-lan-visibility` | `server.lan_visibility` | see [below](#which-ports-are-open) |
+| `transport` | `server.transport` | our default is `raknet`; **the file BDS ships has `nethernet`**: a server folder of BDS brings that along |
 | `view-distance` | `server.max_chunk_radius` | from 5 |
 | `tick-distance` | `server.tick_distance` | 4 to 12; our default is 6, BDS's is 4 |
 | `player-idle-timeout` | `server.player_idle_timeout` | minutes; our default is 0 (never), BDS's file has 30 |
@@ -41,15 +44,43 @@ read too, at every start, so an existing server folder works. The rules
 | `block-network-ids-are-hashes` | `server.block_network_ids` | |
 | `disable-client-vibrant-visuals` | `server.disable_client_vibrant_visuals` | |
 
-These have one value the server always acts by; another one is named in the log: `transport=raknet`,
+These have one value the server always acts by; another one is named in the log:
 `content-log-file-enabled=false`, `content-log-console-output-enabled=true` (what is wrong with a pack is always
 in the log), the three `server-authoritative-*-strict=false`,
 `client-side-chunk-generation-enabled=false` (clients would draw the terrain of BDS around ours),
 `allow-*-script-debugging=false`, `script-debugger-auto-attach=disabled`, `diagnostics-capture-auto-start=false`
 and `convert-world-to-editor-project=false`.
 
-The rest has no effect: `server-portv6`, `server-ip`, `server-udp-ports`, `enable-lan-visibility`,
+The rest has no effect: `server-ip`, `server-udp-ports`,
 `content-log-level`, `player-position-acceptance-threshold`, `player-movement-action-direction-threshold`,
 `server-authoritative-block-breaking-pick-range-scalar`,
 `server-build-radius-ratio`, and the settings of scripts, their debugger and watchdog, the profiler, diagnostics
 and error reports. Plugins are WebAssembly here ([plugins](plugins.md)).
+
+## Which ports are open
+
+| `transport` | Ports | With `enable-lan-visibility`, unless only this machine reaches the address |
+| --- | --- | --- |
+| `raknet` | UDP: `bind_address`, and `bind_address_v6` for IPv6 | UDP 19132 (IPv4) and 19133 (IPv6), if the server's own ports are others |
+| `nethernet` | TCP: `bind_address`. Then UDP at a free port for each player, on the same address | UDP 7551 |
+
+`bind_address` has to open, or the server does not start. Each other port that cannot be opened (no IPv6 on the
+machine, or another server has it) is a warning in the log, and the server runs
+without it. It is one server at every port: one player limit, one player list, one ban and allow list, the same
+login. Players may join at the ports for the local network too.
+
+**Two servers on one machine:** a server whose own port is 19140 now also takes 19132, if other machines reach its
+address. A second server whose own port is 19132 then does not start, or, if it started first, the first one runs
+without the default port. Turn that off on every server but one: `lan_visibility = false` in `unastar.toml`, or
+`enable-lan-visibility=false`. BDS has the same conflict.
+
+`nethernet` is **not for the open internet** yet, and the log says so: no real client has been tried with it. At UDP
+port 7551 only addresses on the machine's own networks are heard (with a `bind_address` of one interface, on that
+one's), because the sender of a datagram can be forged. If the server that owns the first port loses it for good, it
+saves and stops.
+
+With `nethernet`, `bind_address = "0.0.0.0:…"` takes IPv6 players as well, on one socket as on BDS, unless
+`bind_address_v6` is `""`. A firewall has to let the players' UDP through at any port: `server-udp-ports` has no
+effect here. A sign-in is proven by the signature of the client's offer, or, for clients on the local network that
+sent none, by the game's encryption. One address (an IPv6 /64) may have 16 HTTP connections, make 16 offers in
+30 seconds at each of the two ports, and ask 120 times in 30 seconds at UDP port 7551.

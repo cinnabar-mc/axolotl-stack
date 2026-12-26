@@ -2,7 +2,7 @@
 //! and what is said about the rest.
 
 use super::*;
-use crate::config::{CompressionAlgorithm, DEFAULT_CONFIG_TOML, UnastarConfig};
+use crate::config::{CompressionAlgorithm, DEFAULT_CONFIG_TOML, ServerTransport, UnastarConfig};
 use crate::registry::block::BlockNetworkIds;
 use crate::server::house_rules::{ChatRestriction, HouseRules};
 use crate::world::WorldGenerator;
@@ -127,6 +127,15 @@ fn the_port_does_not_change_the_address() {
     assert_eq!(taken(ours), "192.0.2.1:19140");
     assert!(report(ours, "server-port=19140").overruled.is_empty());
     assert_eq!(report(ours, "server-port=1").overruled[0].1, "bind_address");
+    // The same for IPv6, whose address has colons of its own.
+    let config = load(VOID, "server-portv6=19141\nenable-lan-visibility=false").unwrap();
+    assert_eq!(config.server.bind_address_v6, "[::1]:19141");
+    assert_eq!(config.server.bind_address, "127.0.0.1:19132");
+    assert!(!config.server.lan_visibility);
+    let ours = "[server]\nbind_address_v6 = '[2001:db8::1]:19141'\n";
+    assert!(report(ours, "server-portv6=19141").overruled.is_empty());
+    let none = report("[server]\nbind_address_v6 = ''\n", "server-portv6=19141");
+    assert_eq!(none.overruled[0].1, "bind_address_v6");
 }
 
 /// Who gets in is never decided in silence.
@@ -243,6 +252,7 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
                 ("difficulty", _) => "easy",
                 ("max-players", _) => "10",
                 ("server-port", _) => "19132",
+                ("server-portv6", _) => "19133",
                 ("transport", _) => "nethernet",
                 ("view-distance", _) => "32",
                 ("tick-distance", _) => "4",
@@ -284,7 +294,10 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
     let report = report(VOID, &shipped);
     assert_eq!(report.unknown, Vec::<String>::new());
     let named = |key: &str| report.without_effect.iter().any(|name| name == key);
-    assert!(named("transport") && named("server-portv6"));
+    // BDS ships it with NetherNet, and so it is here with that file.
+    assert_eq!(config.server.transport, ServerTransport::NetherNet);
+    assert!(!named("transport") && named("server-ip"));
+    assert!(!named("server-portv6") && !named("enable-lan-visibility"));
     assert!(named("client-side-chunk-generation-enabled"));
     assert!(!named("force-gamemode") && !named("chat-restriction"));
 }

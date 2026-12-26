@@ -69,6 +69,7 @@ A closed row is not `verified` yet: the recording has to be committed and a test
 | | [X2, X5, X7](#sessions-that-settle-contraptions-and-glitches) portals, stops, the End's doors | 4 | 0 | 25 | 2 to 3 | mostly |
 | 35 | [M16](#m16-pistons-with-a-block-in-the-way) pistons with a block in the way | 1 | 0 | 1 | 1 | yes |
 | 36 | [K1](#k1-packs-and-serverproperties) packs and `server.properties` | 0 | 0 | 13 | 1 | yes, scripts and packs are there |
+| 37 | [K2](#k2-where-bds-listens) where BDS listens | 0 | 0 | 4 | 1 | the ports by hand; NetherNet needs a real client |
 
 Sessions 1 to 10 close 4,651 rows now and 5,927 with the open branches: about nine in ten of the rows that wait for BDS alone. They are mostly breadth,
 "does what we do for one hold for all", and cheap. Sessions 11 to 29 hold most of the texts: guessed numbers and rules, few rows
@@ -695,6 +696,21 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 - **Settles:** the provisional texts of `systems:platform.addons`, `platform.resource_packs`, `interface.camera`, `commands:aimassist` and the camera packets, and those of `platform.server_config`.
 - **Not in the scenes:** the same pack in two folders, files whose name starts with a dot, and a key that is in `server.properties` twice. They are cheap by hand.
 - **Client:** can do it: every order is one it has, but for the cameras of `packs-cameras`, which it does not report. Those need a real client.
+
+### K2. Where BDS listens
+
+- **Set up:** two BDS folders on one machine with IPv6. No packs, no world of note.
+- **Do:**
+  1. `transport=raknet`, `server-port=19140`, `server-portv6=19141`, `enable-lan-visibility=true`. Ping all of 19140, 19141, 19132 and 19133: the two ports and the GUID in each pong. Then join at 19132 and at 19133: is the player let in, or is
+     the port only for finding the server? The same with a full server and with a player who is banned or not on the allow list.
+  2. The same with `enable-lan-visibility=false`: 19132 and 19133 must be silent.
+  3. Start a second BDS (`server-port=19150`) beside the first, both with `enable-lan-visibility=true`; then one whose own `server-port` is taken. What the log says, and whether each goes on.
+  4. The same start on a machine with IPv6 turned off.
+  5. `transport=nethernet`: the open ports (TCP and UDP) with and without `enable-lan-visibility`, `GET /v1/join`, and whether `online-mode=true` takes an offer from the local network that has no identity.
+  6. A real client against our server with `transport = "nethernet"`, by address and from the list of the local network, with `online_mode` on and off: there the login is proven in the game's encryption, which no client has been seen to do over NetherNet.
+- **Record:** the pongs as bytes, `bds.log`, the list of open ports.
+- **Settles:** the provisional texts of `systems:platform.server_config` about listeners.
+- **Client:** any for 1 to 4; 6 needs the game.
 
 ### N1. Packets nobody has triggered
 

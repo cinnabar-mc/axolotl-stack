@@ -34,10 +34,14 @@
 //! See the `client` and `listener` examples for real HTTP endpoint connections.
 
 pub mod dialer;
+#[cfg(any(feature = "discovery", feature = "endpoint"))]
+mod dual_stack;
 pub mod error;
 pub mod framing;
 pub mod identity;
 pub mod listener;
+#[cfg(any(feature = "discovery", feature = "endpoint"))]
+mod peers;
 pub mod signal_monitor;
 pub mod signaling;
 pub mod stream;
@@ -64,8 +68,8 @@ pub use signal_monitor::{
     AnomalyType, MonitorStats, SignalAnomaly, SignalMonitor, SignalMonitorConfig,
 };
 pub use signaling::{
-    ConnectionType, Credentials, IceCandidateInfo, IceServer, Signal, SignalErrorCode, SignalType,
-    Signaling, SignalingChannel, format_ice_candidate, parse_ice_candidate,
+    ConnectionType, Credentials, IceCandidateInfo, IceServer, OfferSource, Signal, SignalErrorCode,
+    SignalType, Signaling, SignalingChannel, format_ice_candidate, parse_ice_candidate,
 };
 pub use stream::{Message, NetherNetStream, NetherNetStreamConfig};
 

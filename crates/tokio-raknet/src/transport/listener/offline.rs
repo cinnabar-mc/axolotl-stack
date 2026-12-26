@@ -4,7 +4,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::rate_limiter::PingRateLimiter;
+use super::rate_limiter::{PingRateLimiter, holder};
 
 use bytes::{BufMut, Bytes, BytesMut};
 use tokio::net::UdpSocket;
@@ -241,7 +241,8 @@ fn vanilla_request2(
 }
 
 /// Upstream has no per-IP/global admission caps. Retain the configured
-/// bounded pending budget, also applying it per IP across all sessions.
+/// bounded pending budget, also applying it per IPv4 address or IPv6 /64 across all
+/// sessions.
 fn exceeds_pending_budget(
     config: &RaknetListenerConfig,
     peer: SocketAddr,
@@ -251,7 +252,7 @@ fn exceeds_pending_budget(
     pending.len() >= config.max_pending_connections
         || sessions
             .keys()
-            .filter(|addr| addr.ip() == peer.ip())
+            .filter(|addr| holder(addr.ip()) == holder(peer.ip()))
             .count()
             >= config.max_pending_connections
 }

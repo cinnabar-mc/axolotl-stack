@@ -1,0 +1,140 @@
+//! Which addresses are on the networks this machine is on.
+
+use std::net::IpAddr;
+use std::time::{Duration, Instant};
+
+use parking_lot::RwLock;
+use tracing::warn;
+
+/// How long the networks of the machine are believed.
+const REFRESH: Duration = Duration::from_secs(10);
+
+/// The networks of every interface, or of the one that has an address.
+pub(super) struct OnLink {
+    interface: Option<IpAddr>,
+    networks: RwLock<Vec<Network>>,
+    read_at: RwLock<Instant>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Network {
+    address: IpAddr,
+    prefix: u8,
+}
+
+impl Network {
+    fn contains(self, address: IpAddr) -> bool {
+        // A prefix of nothing says nothing about who is near.
+        let same = |ours: u128, theirs: u128, bits: u8| {
+            let host = bits.saturating_sub(self.prefix);
+            self.prefix > 0 && ours >> host == theirs >> host
+        };
+        match (self.address, address) {
+            (IpAddr::V4(ours), IpAddr::V4(theirs)) => {
+                same(ours.to_bits().into(), theirs.to_bits().into(), 32)
+            }
+            (IpAddr::V6(ours), IpAddr::V6(theirs)) => same(ours.to_bits(), theirs.to_bits(), 128),
+            _ => false,
+        }
+    }
+}
+
+impl OnLink {
+    pub(super) fn new(interface: Option<IpAddr>) -> Self {
+        let found = Self {
+            interface,
+            networks: RwLock::default(),
+            read_at: RwLock::new(Instant::now()),
+        };
+        found.read();
+        found
+    }
+
+    /// Reads the networks again if that is some time ago: interfaces come and go.
+    pub(super) fn refresh(&self) {
+        if self.read_at.read().elapsed() >= REFRESH {
+            *self.read_at.write() = Instant::now();
+            self.read();
+        }
+    }
+
+    fn read(&self) {
+        match if_addrs::get_if_addrs() {
+            Ok(interfaces) => {
+                let networks = interfaces
+                    .into_iter()
+                    .map(|interface| match interface.addr {
+                        if_addrs::IfAddr::V4(v4) => (v4.ip.into(), v4.prefixlen),
+                        if_addrs::IfAddr::V6(v6) => (v6.ip.into(), v6.prefixlen),
+                    });
+                *self.networks.write() = chosen(networks, self.interface);
+            }
+            Err(error) => warn!(%error, "The networks of this machine cannot be read"),
+        }
+    }
+
+    pub(super) fn contains(&self, address: IpAddr) -> bool {
+        let address = address.to_canonical();
+        self.networks
+            .read()
+            .iter()
+            .any(|network| network.contains(address))
+    }
+}
+
+/// The networks at `interface`, or all of them.
+fn chosen(
+    networks: impl IntoIterator<Item = (IpAddr, u8)>,
+    interface: Option<IpAddr>,
+) -> Vec<Network> {
+    networks
+        .into_iter()
+        .filter(|(address, _)| interface.is_none_or(|interface| interface == *address))
+        .map(|(address, prefix)| Network { address, prefix })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_neighbours_are_on_link() {
+        let at = |text: &str| -> IpAddr { text.parse().unwrap() };
+        let interfaces = [
+            (at("192.168.1.20"), 24),
+            (at("10.4.0.7"), 16),
+            (at("2001:db8::7"), 64),
+            (at("fe80::7"), 64),
+            (at("172.16.0.9"), 32),
+            (at("198.51.100.1"), 0),
+        ];
+        let near = |interface: Option<&str>, address: &str| {
+            let on_link = OnLink {
+                interface: None,
+                networks: RwLock::new(chosen(interfaces, interface.map(at))),
+                read_at: RwLock::new(Instant::now()),
+            };
+            on_link.contains(at(address))
+        };
+        for neighbour in [
+            "192.168.1.255",
+            "::ffff:192.168.1.3",
+            "10.4.255.1",
+            "2001:db8::1:2",
+            "fe80::1",
+            "172.16.0.9",
+        ] {
+            assert!(near(None, neighbour), "{neighbour}");
+        }
+        for stranger in ["192.168.2.1", "8.8.8.8", "2001:db8:0:1::1", "172.16.0.8"] {
+            assert!(!near(None, stranger), "{stranger}");
+        }
+        assert!(near(Some("10.4.0.7"), "10.4.1.1"));
+        assert!(!near(Some("10.4.0.7"), "192.168.1.3"));
+        assert!(
+            !near(Some("203.0.113.1"), "192.168.1.3"),
+            "no such interface"
+        );
+    }
+}

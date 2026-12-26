@@ -189,6 +189,17 @@ impl NetherNetStream {
         self.connection.close();
     }
 
+    /// A send failed for good. What came before the end can still be read, a peer's last
+    /// word say why it left; the stream is done once that is read or dropped.
+    fn send_failed(&mut self) {
+        let unread = self
+            .connection
+            .with("send", |session, _| session.has_unread());
+        if !unread.unwrap_or(false) {
+            self.terminate();
+        }
+    }
+
     /// Map a contained failure to the stream's terminal error.
     fn finish<T>(
         &mut self,
@@ -239,7 +250,13 @@ impl Sink<Message> for NetherNetStream {
         let polled = self
             .connection
             .with("send", |session, _| session.poll_send_ready(cx));
-        self.finish(polled)
+        match polled {
+            Ok(Poll::Ready(Err(error))) | Err(error) => {
+                self.send_failed();
+                Poll::Ready(Err(error))
+            }
+            Ok(poll) => poll,
+        }
     }
 
     fn start_send(mut self: Pin<&mut Self>, item: Message) -> Result<(), Self::Error> {
@@ -254,7 +271,7 @@ impl Sink<Message> for NetherNetStream {
             // Size violations reject this message only; transport failures end the stream.
             Ok((Err(error), finished)) => {
                 if finished {
-                    self.terminate();
+                    self.send_failed();
                 }
                 Err(error)
             }
@@ -430,6 +447,28 @@ mod tests {
         })
         .await
         .expect("loopback exchange timed out");
+    }
+
+    /// The peer said why it leaves, and this side finds out by a send that fails.
+    #[tokio::test]
+    async fn a_failed_send_leaves_what_came_before_it() {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let (mut a, mut b, _listener) = connected_pair(NetherNetStreamConfig::default()).await;
+            a.send(Message::reliable(Bytes::from_static(b"because")))
+                .await
+                .unwrap();
+            a.close().await.unwrap();
+            let late = || Message::reliable(Bytes::from_static(b"late"));
+            while b.send(late()).await.is_ok() {
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            assert_eq!(b.next().await.unwrap().unwrap().buffer, "because");
+            assert!(b.send(late()).await.is_err());
+            assert!(!matches!(b.next().await, Some(Ok(_))), "nothing else came");
+            assert!(b.next().await.is_none());
+        })
+        .await
+        .unwrap();
     }
 
     #[tokio::test]

@@ -185,6 +185,13 @@ impl UnastarConfig {
         if self.spawn_rules.is_empty() {
             return Err("config requires at least one `[[spawn_rules]]` rule".into());
         }
+        let v6 = &self.server.bind_address_v6;
+        if !v6.is_empty() && v6.parse::<std::net::SocketAddrV6>().is_err() {
+            return Err(format!(
+                "`server.bind_address_v6` must be an IPv6 address with a port, like \
+                 \"[::]:19133\", or empty; it is `{v6}`"
+            ));
+        }
         if self.server.max_chunk_radius < 1 {
             return Err("`server.max_chunk_radius` must be >= 1".into());
         }
@@ -342,10 +349,29 @@ impl From<CompressionAlgorithm> for jolyne::proto::batch::BatchCompression {
     }
 }
 
+/// What players connect over (BDS `transport`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ServerTransport {
+    /// UDP at the server's ports.
+    #[default]
+    RakNet,
+    /// WebRTC: HTTP at the server's TCP port, then UDP at a port of its own for each
+    /// player.
+    NetherNet,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfigFile {
+    pub transport: ServerTransport,
     pub bind_address: String,
+    /// Where IPv6 players are taken, besides `bind_address` (BDS `server-portv6`); empty
+    /// for nowhere.
+    pub bind_address_v6: String,
+    /// Whether clients that look for servers on the local network find this one (BDS
+    /// `enable-lan-visibility`): it then listens on the default ports as well.
+    pub lan_visibility: bool,
     pub motd: String,
     pub max_players: u32,
     /// No longer used: players receive the view distance they request, up
@@ -426,7 +452,10 @@ pub struct ServerConfigFile {
 impl Default for ServerConfigFile {
     fn default() -> Self {
         Self {
+            transport: ServerTransport::default(),
             bind_address: "127.0.0.1:19132".into(),
+            bind_address_v6: "[::1]:19133".into(),
+            lan_visibility: true,
             motd: "Unastar Server".into(),
             max_players: 20,
             default_chunk_radius: None,

@@ -1,5 +1,6 @@
 use async_trait::async_trait;
 use std::fmt;
+use std::net::{IpAddr, Ipv6Addr};
 use thiserror::Error;
 
 /// Signal kinds and their wire names.
@@ -662,6 +663,26 @@ pub struct IceCandidateInfo<'a> {
     pub ufrag: Option<&'a str>,
 }
 
+/// Where an offer came from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OfferSource {
+    /// The signaling does not know, or a service that both sides trust carried it.
+    Unknown,
+    /// This address sent it.
+    Address(IpAddr),
+    /// Nobody waits for its answer any more.
+    Gone,
+}
+
+/// Who is behind `address`: an IPv6 customer has a whole /64, and a socket for both
+/// families shows IPv4 peers as IPv6 ones.
+pub(crate) fn holder(address: IpAddr) -> IpAddr {
+    match address.to_canonical() {
+        IpAddr::V6(v6) => Ipv6Addr::from_bits(v6.to_bits() & !u128::from(u64::MAX)).into(),
+        v4 => v4,
+    }
+}
+
 /// Interface for sending and receiving Signals over a network.
 ///
 /// Implementations should be async-first and avoid blocking.
@@ -686,6 +707,12 @@ pub trait Signaling: Send + Sync {
     /// The retained legacy franchise service predates this upstream requirement.
     fn requires_identity(&self) -> bool {
         true
+    }
+
+    /// Where `offer` came from. A listener sends connectivity checks to an address it is
+    /// told alone, not to every one the offer names.
+    async fn offer_source(&self, _offer: &Signal) -> OfferSource {
+        OfferSource::Unknown
     }
 
     /// Completes on a fatal signaling shutdown; unbound clients remain open.
@@ -719,6 +746,10 @@ impl<T: Signaling + ?Sized> Signaling for std::sync::Arc<T> {
 
     fn requires_identity(&self) -> bool {
         (**self).requires_identity()
+    }
+
+    async fn offer_source(&self, offer: &Signal) -> OfferSource {
+        (**self).offer_source(offer).await
     }
 
     async fn closed(&self) {

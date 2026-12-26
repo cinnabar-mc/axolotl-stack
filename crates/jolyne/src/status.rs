@@ -30,7 +30,7 @@ impl StatusGameMode {
         }
     }
 
-    #[cfg(feature = "discovery")]
+    #[cfg(any(feature = "discovery", feature = "endpoint"))]
     fn id(self) -> i32 {
         match self {
             Self::Survival => 0,
@@ -66,8 +66,10 @@ impl ServerStatus {
     }
 
     /// The RakNet unconnected-pong payload, in gophertunnel's field order.
-    /// The field after the game mode must be `1` or clients drop the pong.
-    pub fn raknet_pong(&self, server_guid: u64, port: u16) -> String {
+    /// The field after the game mode must be `1` or clients drop the pong. `port` is
+    /// where the server takes IPv4 players, `port_v6` where it takes IPv6 ones: BDS
+    /// 1.26.51 names both.
+    pub fn raknet_pong(&self, server_guid: u64, port: u16, port_v6: u16) -> String {
         format!(
             "MCPE;{};{};{};{};{};{};{};{};1;{};{};0;0;",
             self.server_name.replace(';', ""),
@@ -79,8 +81,23 @@ impl ServerStatus {
             self.sub_name.replace(';', ""),
             self.game_mode.name(),
             port,
-            port,
+            port_v6,
         )
+    }
+
+    /// What the NetherNet endpoint answers to `GET /v1/join`.
+    #[cfg(feature = "endpoint")]
+    pub fn endpoint_status(&self) -> tokio_nethernet::endpoint::Status {
+        let number = |count: usize| i64::try_from(count).unwrap_or(i64::MAX);
+        tokio_nethernet::endpoint::Status {
+            server_name: self.server_name.clone(),
+            protocol: PROTOCOL_VERSION.into(),
+            version: GAME_VERSION.to_string(),
+            level_name: self.sub_name.clone(),
+            player_count: number(self.player_count),
+            max_player_count: number(self.advertised_max()),
+            game_type: self.game_mode.id().into(),
+        }
     }
 
     /// NetherNet LAN discovery data.
@@ -150,9 +167,9 @@ mod tests {
     fn pong_matches_gophertunnel_layout_and_unlimited_max() {
         let status = StaticStatus::new("A;B", "Jolyne").status(3, 0);
         assert_eq!(
-            status.raknet_pong(42, 19132),
+            status.raknet_pong(42, 19132, 19133),
             format!(
-                "MCPE;AB;{PROTOCOL_VERSION};{GAME_VERSION};3;4;42;Jolyne;Survival;1;19132;19132;0;0;"
+                "MCPE;AB;{PROTOCOL_VERSION};{GAME_VERSION};3;4;42;Jolyne;Survival;1;19132;19133;0;0;"
             )
         );
     }

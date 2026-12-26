@@ -34,8 +34,13 @@ pub trait RawListener: Unpin + Send {
     /// The bound socket address; `None` for transports without one (NetherNet).
     fn local_addr(&self) -> Option<SocketAddr>;
 
-    /// Publishes `status` wherever this listener answers pings.
-    fn publish_status(&self, _status: &ServerStatus) -> Result<(), JolyneError> {
+    /// Publishes `status` wherever this listener answers pings. `ports` are where the
+    /// server takes IPv4 and IPv6 players, when that is not only here.
+    fn publish_status(
+        &self,
+        _status: &ServerStatus,
+        _ports: Option<(u16, u16)>,
+    ) -> Result<(), JolyneError> {
         Ok(())
     }
 }
@@ -45,10 +50,14 @@ pub struct BedrockListener<L: RawListener> {
     inner: L,
     config: Arc<BedrockListenerConfig>,
     slots: PlayerSlots,
+    changes: tokio::sync::watch::Receiver<()>,
+    ports: Option<(u16, u16)>,
     status: Arc<dyn StatusProvider>,
     next_refresh: tokio::time::Instant,
     #[cfg(feature = "discovery")]
     lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>,
+    #[cfg(feature = "endpoint")]
+    endpoint: Option<Arc<tokio_nethernet::endpoint::Handler>>,
 }
 
 impl<L: RawListener> BedrockListener<L> {
@@ -58,15 +67,33 @@ impl<L: RawListener> BedrockListener<L> {
             .status
             .clone()
             .unwrap_or_else(|| Arc::new(StaticStatus::new("Jolyne Server", "Jolyne")));
+        let slots = PlayerSlots::new(config.max_players);
         Self {
             inner,
-            slots: PlayerSlots::new(config.max_players),
+            changes: slots.changes(),
+            slots,
+            ports: None,
             config: Arc::new(config),
             status,
             next_refresh: tokio::time::Instant::now(),
             #[cfg(feature = "discovery")]
             lan: None,
+            #[cfg(feature = "endpoint")]
+            endpoint: None,
         }
+    }
+
+    /// Counts its players in `slots`, with those of every other listener that has them:
+    /// one server on several addresses has one limit and shows one number.
+    pub fn share_player_slots(&mut self, slots: PlayerSlots) {
+        self.changes = slots.changes();
+        self.slots = slots;
+    }
+
+    /// Tells who pings that the server takes IPv4 players at port `v4` and IPv6 players at
+    /// `v6`, whatever port this listener has.
+    pub fn advertise_ports(&mut self, v4: u16, v6: u16) {
+        self.ports = Some((v4, v6));
     }
 
     /// The status the listener currently advertises.
@@ -77,10 +104,16 @@ impl<L: RawListener> BedrockListener<L> {
     /// Recomputes and publishes the status now.
     pub async fn refresh_status(&self) -> Result<(), JolyneError> {
         let status = self.status();
-        self.inner.publish_status(&status)?;
+        self.inner.publish_status(&status, self.ports)?;
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
             lan.set_server_data(status.lan_server_data()).await;
+        }
+        #[cfg(feature = "endpoint")]
+        if let Some(endpoint) = &self.endpoint {
+            endpoint
+                .set_status(status.endpoint_status())
+                .map_err(|error| JolyneError::Transport(error.into()))?;
         }
         Ok(())
     }
@@ -111,7 +144,6 @@ impl<L: RawListener> BedrockListener<L> {
             .status_refresh
             .max(std::time::Duration::from_millis(100));
         loop {
-            let slots = self.slots.clone();
             tokio::select! {
                 transport = poll_fn(|cx| Pin::new(&mut self.inner).poll_accept(cx)) => {
                     let transport = transport.ok_or(JolyneError::ConnectionClosed)?;
@@ -122,7 +154,7 @@ impl<L: RawListener> BedrockListener<L> {
                     ));
                 }
                 _ = tokio::time::sleep_until(self.next_refresh) => {}
-                _ = slots.changed() => {}
+                _ = self.changes.changed() => {}
             }
             self.next_refresh = tokio::time::Instant::now() + refresh;
             if let Err(error) = self.refresh_status().await {
@@ -134,6 +166,12 @@ impl<L: RawListener> BedrockListener<L> {
     /// The bound socket address; `None` for NetherNet listeners.
     pub fn local_addr(&self) -> Option<SocketAddr> {
         self.inner.local_addr()
+    }
+
+    /// Where a NetherNet listener answers discovery on the local network.
+    #[cfg(feature = "discovery")]
+    pub fn lan_addr(&self) -> Option<SocketAddr> {
+        self.lan.as_ref()?.local_addr().ok()
     }
 
     /// The wrapped raw listener.
@@ -255,6 +293,8 @@ enum NetherNetSignaling {
     #[cfg(feature = "discovery")]
     Lan {
         addr: String,
+        discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
+        config: tokio_nethernet::NetherNetListenerConfig,
     },
     #[cfg(feature = "endpoint")]
     Endpoint {
@@ -275,12 +315,29 @@ impl NetherNetBuilder {
     /// the status provider's server data. Identityless LAN clients are
     /// allowed; Bedrock login still authenticates them.
     #[cfg(feature = "discovery")]
-    pub fn lan(mut self, addr: impl Into<String>) -> Self {
-        self.signaling = NetherNetSignaling::Lan { addr: addr.into() };
+    pub fn lan(self, addr: impl Into<String>) -> Self {
+        self.lan_with(addr, Default::default(), Default::default())
+    }
+
+    /// [`lan`](Self::lan), listening to whom `discovery` says, with the limits and
+    /// addresses of `config`.
+    #[cfg(feature = "discovery")]
+    pub fn lan_with(
+        mut self,
+        addr: impl Into<String>,
+        discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
+        config: tokio_nethernet::NetherNetListenerConfig,
+    ) -> Self {
+        self.signaling = NetherNetSignaling::Lan {
+            addr: addr.into(),
+            discovery,
+            config,
+        };
         self
     }
 
-    /// HTTP `/v1/join` signaling.
+    /// HTTP `/v1/join` signaling. `handler` answers `GET /v1/join` with the status
+    /// provider's.
     #[cfg(feature = "endpoint")]
     pub fn endpoint(
         mut self,
@@ -337,6 +394,8 @@ impl NetherNetBuilder {
     ) -> Result<BedrockListener<tokio_nethernet::NetherNetListener>, JolyneError> {
         #[cfg(feature = "discovery")]
         let lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>;
+        #[cfg(feature = "endpoint")]
+        let mut endpoint = None;
         let inner = match self.signaling {
             NetherNetSignaling::None => {
                 return Err(JolyneError::Io(std::io::Error::new(
@@ -345,10 +404,14 @@ impl NetherNetBuilder {
                 )));
             }
             #[cfg(feature = "discovery")]
-            NetherNetSignaling::Lan { addr } => {
-                use tokio_nethernet::discovery::{DiscoveryListener, DiscoveryListenerConfig};
+            NetherNetSignaling::Lan {
+                addr,
+                discovery,
+                config,
+            } => {
+                use tokio_nethernet::discovery::DiscoveryListener;
                 use tokio_nethernet::{NetherNetListener, NetherNetListenerConfig};
-                let discovery = DiscoveryListener::bind(&addr, DiscoveryListenerConfig::default())
+                let discovery = DiscoveryListener::bind(&addr, discovery)
                     .await
                     .map_err(JolyneError::Io)?;
                 lan = Some(discovery.clone());
@@ -356,7 +419,7 @@ impl NetherNetBuilder {
                     discovery,
                     NetherNetListenerConfig {
                         allow_identityless_client: true,
-                        ..Default::default()
+                        ..config
                     },
                 )
             }
@@ -373,6 +436,7 @@ impl NetherNetBuilder {
                 if let Some(monitor) = self.signal_monitor_config {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
+                endpoint = Some(handler.clone());
                 NetherNetListener::bind_with_signaling(handler, config)
             }
             #[cfg(feature = "xbox-signaling")]
@@ -403,6 +467,10 @@ impl NetherNetBuilder {
         {
             listener.lan = lan;
         }
+        #[cfg(feature = "endpoint")]
+        {
+            listener.endpoint = endpoint;
+        }
         listener.refresh_status().await?;
         Ok(listener)
     }
@@ -429,10 +497,15 @@ mod raknet_impl {
             Some(RaknetListener::local_addr(self))
         }
 
-        fn publish_status(&self, status: &ServerStatus) -> Result<(), JolyneError> {
+        fn publish_status(
+            &self,
+            status: &ServerStatus,
+            ports: Option<(u16, u16)>,
+        ) -> Result<(), JolyneError> {
+            let own = RaknetListener::local_addr(self).port();
+            let (v4, v6) = ports.unwrap_or((own, own));
             // The pong string's GUID must match the RakNet pong header.
-            let port = RaknetListener::local_addr(self).port();
-            self.set_advertisement(status.raknet_pong(self.guid(), port).into_bytes())
+            self.set_advertisement(status.raknet_pong(self.guid(), v4, v6).into_bytes())
                 .map_err(JolyneError::transport)
         }
     }

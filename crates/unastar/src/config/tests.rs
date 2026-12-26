@@ -664,3 +664,31 @@ fn the_nether_and_the_end_have_tables_of_their_own() {
     let bedrock = load("[world.nether]\ngenerator = { kind = 'bedrock', seed = 1 }");
     assert_eq!(bedrock.is_ok(), cfg!(feature = "bedrock-worldgen"));
 }
+
+/// The second address is an IPv6 one with a port, or none.
+#[test]
+fn the_ipv6_address_is_one() {
+    let file = ConfigFile::new();
+    for (address, valid) in [
+        ("[::]:19133", true),
+        ("[::1]:0", true),
+        ("", true),
+        ("0.0.0.0:19133", false),
+        ("::1", false),
+        ("[::]", false),
+        ("localhost:19133", false),
+    ] {
+        let server = format!("[server]\nbind_address_v6 = '{address}'\n");
+        std::fs::write(&file.0, format!("{VOID_WORLD}{server}")).unwrap();
+        match UnastarConfig::load_or_create(&file.0) {
+            Ok(config) => {
+                assert!(valid, "accepted {address}");
+                assert_eq!(config.server.bind_address_v6, address);
+            }
+            Err(ConfigError::Validation(message)) => {
+                assert!(!valid && message.contains("bind_address_v6"), "{message}");
+            }
+            Err(other) => panic!("unexpected error for {address}: {other}"),
+        }
+    }
+}

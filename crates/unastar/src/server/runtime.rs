@@ -3,15 +3,16 @@
 //! Provides the `UnastarServer` struct that ties together configuration,
 //! networking, and the game server tick loop.
 
+use jolyne::listener::RawListener;
 use jolyne::proto::packs::ResourcePack;
 use jolyne::status::StaticStatus;
-use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode};
+use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode, JolyneError};
 use p384::SecretKey;
 use rand::thread_rng;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
-use tokio_raknet::RaknetListener;
 use tracing::{error, info, trace, warn};
 
 use crate::config::{PlayerDataStore, UnastarConfig};
@@ -19,6 +20,7 @@ use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
@@ -246,39 +248,10 @@ impl UnastarServer {
 
         let (resource_packs, resource_pack_timeout) =
             crate::server::packs::listener_packs(self.packs.clone(), &self.config.server);
-        // Build listener config from server settings
-        let listener_config = BedrockListenerConfig {
-            online_mode: self.config.server.online_mode,
-            allow_legacy_auth: self.config.server.allow_legacy_auth,
-            encryption_enabled: self.config.server.encryption_enabled,
-            compression: jolyne::config::CompressionConfig {
-                algorithm: self.config.server.compression_algorithm.into(),
-                level: self.config.server.compression_level,
-                threshold: self.config.server.compression_threshold,
-            },
-            resource_packs: Arc::new(resource_packs),
-            resource_pack_timeout,
-            // Advertise the configured MOTD, live player count and limit
-            // (protocol and game version come from jolyne's pinned surface).
-            max_players: self.config.server.max_players as usize,
-            status: Some(Arc::new(StaticStatus::new(
-                self.config.server.motd.clone(),
-                "Unastar",
-            ))),
-            connection: inbound::connection_options(),
-            ..Default::default()
-        };
-
-        // Bind listener
-        let listener = BedrockListener::raknet()
-            .addr(&self.config.server.bind_address)
-            .config(listener_config)
-            .raknet_config(inbound::raknet_config())
-            .bind()
-            .await?;
-
-        let local_addr = listener.local_addr();
-        info!("Listening on {:?}", local_addr);
+        let listener_config =
+            listener_config(&self.config.server, resource_packs, resource_pack_timeout);
+        let doors = listeners::bind(&self.config.server, listener_config).await?;
+        info!("Listening on {}", doors.address);
 
         // Where dead players respawn: the world spawn the level data holds,
         // else the configured or generated one (no player's previous
@@ -347,7 +320,7 @@ impl UnastarServer {
             .world_mut()
             .insert_resource(crate::command::exec::PlayerLimit::new(
                 connection_gate.clone(),
-                listener.player_slots(),
+                doors.slots.clone(),
             ));
 
         // Before any player can join and before the server is reported ready: a
@@ -355,45 +328,17 @@ impl UnastarServer {
         // until the shutdown ends (see `StopSignals`).
         let mut stop_signals = StopSignals::listen()?;
 
-        // Spawn accept loop
-        spawn_accept_loop(
-            listener,
-            AcceptLoopState {
-                template: self
-                    .server
-                    .ecs
-                    .world()
-                    .get_resource::<crate::server::game::types::ServerWorldTemplate>()
-                    .unwrap()
-                    .0
-                    .clone(),
-                world_state: self
-                    .server
-                    .ecs
-                    .world()
-                    .resource::<crate::world::rules::StartGameWorldState>()
-                    .clone(),
-                roster: self
-                    .server
-                    .ecs
-                    .world()
-                    .resource::<crate::server::game::roster::OnlineRoster>()
-                    .clone(),
-                key: self.server_key.clone(),
-                config: self.config.clone(),
-                player_data_store: self.player_data_store.clone(),
-                player_provider: self
-                    .server
-                    .ecs
-                    .world()
-                    .get_resource::<crate::server::game::types::PlayerProviderResource>()
-                    .map(|resource| resource.0.clone()),
-                event_tx,
-                tick_tx: tick_tx.clone(),
-                connection_gate,
-                inbound_budget: InboundBudget::default(),
-            },
-        );
+        // Everybody comes into the same server, whatever door they take.
+        let state = Arc::new(AcceptLoopState::new(
+            &self.server,
+            self.config.clone(),
+            self.server_key.clone(),
+            self.player_data_store.clone(),
+            event_tx,
+            tick_tx.clone(),
+            connection_gate,
+        ));
+        let mut first_door = spawn_accept_loops(doors, state);
 
         // Main tick loop
         let mut interval = tokio::time::interval(TICK_DURATION);
@@ -522,6 +467,11 @@ impl UnastarServer {
                         info!("Stop requested by command, saving data...");
                         return self.shutdown().await;
                     }
+                }
+                _ = &mut first_door => {
+                    error!("The server's own port is closed: nobody can join any more, stopping");
+                    self.shutdown().await?;
+                    return Err("the server's own port closed".into());
                 }
                 signal = stop_signals.recv() => {
                     info!(signal, "Shutdown signal received, saving data...");
@@ -748,6 +698,7 @@ fn spawn_or_reject(
     None
 }
 
+/// What the accept loops of all listeners share.
 struct AcceptLoopState {
     template: Arc<jolyne::WorldTemplate>,
     world_state: crate::world::rules::StartGameWorldState,
@@ -760,68 +711,127 @@ struct AcceptLoopState {
     tick_tx: broadcast::Sender<()>,
     connection_gate: Arc<Semaphore>,
     inbound_budget: InboundBudget,
+    /// How many connections had a turn; the number of one is its session's.
+    sessions: AtomicU64,
 }
 
-/// Spawn the accept loop as a background task.
-fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: AcceptLoopState) {
-    tokio::spawn(async move {
-        let mut next_session_id: u64 = 1;
-        let AcceptLoopState {
-            template,
-            world_state,
-            roster,
+impl AcceptLoopState {
+    fn new(
+        server: &GameServer,
+        config: Arc<UnastarConfig>,
+        key: SecretKey,
+        player_data_store: Arc<PlayerDataStore>,
+        event_tx: mpsc::Sender<NetworkEvent>,
+        tick_tx: broadcast::Sender<()>,
+        connection_gate: Arc<Semaphore>,
+    ) -> Self {
+        use crate::server::game::roster::OnlineRoster;
+        use crate::server::game::types::{PlayerProviderResource, ServerWorldTemplate};
+        let world = server.ecs.world();
+        Self {
+            template: world.resource::<ServerWorldTemplate>().0.clone(),
+            world_state: world
+                .resource::<crate::world::rules::StartGameWorldState>()
+                .clone(),
+            roster: world.resource::<OnlineRoster>().clone(),
             key,
             config,
             player_data_store,
-            player_provider,
+            player_provider: world
+                .get_resource::<PlayerProviderResource>()
+                .map(|resource| resource.0.clone()),
             event_tx,
             tick_tx,
             connection_gate,
-            inbound_budget,
-        } = state;
+            inbound_budget: InboundBudget::default(),
+            sessions: AtomicU64::new(0),
+        }
+    }
+}
 
+/// What every listener asks of a client and offers it.
+fn listener_config(
+    server: &crate::config::ServerConfigFile,
+    resource_packs: jolyne::proto::packs::ServerPacks,
+    resource_pack_timeout: Duration,
+) -> BedrockListenerConfig {
+    BedrockListenerConfig {
+        online_mode: server.online_mode,
+        allow_legacy_auth: server.allow_legacy_auth,
+        encryption_enabled: server.encryption_enabled,
+        compression: jolyne::config::CompressionConfig {
+            algorithm: server.compression_algorithm.into(),
+            level: server.compression_level,
+            threshold: server.compression_threshold,
+        },
+        resource_packs: Arc::new(resource_packs),
+        resource_pack_timeout,
+        // Advertise the configured MOTD, live player count and limit
+        // (protocol and game version come from jolyne's pinned surface).
+        max_players: server.max_players as usize,
+        status: Some(Arc::new(StaticStatus::new(server.motd.clone(), "Unastar"))),
+        connection: inbound::connection_options(),
+        ..Default::default()
+    }
+}
+
+/// Spawn the accept loop of each open door. What is returned ends with the first one's.
+fn spawn_accept_loops(
+    doors: listeners::Doors,
+    state: Arc<AcceptLoopState>,
+) -> tokio::task::JoinHandle<()> {
+    let raknet = doors.raknet.into_iter();
+    let nethernet = doors.nethernet.into_iter();
+    let raknet = raknet.map(|listener| spawn_accept_loop(listener, state.clone()));
+    let mut loops: Vec<_> = raknet.collect();
+    loops.extend(nethernet.map(|listener| spawn_accept_loop(listener, state.clone())));
+    loops.swap_remove(0)
+}
+
+/// Spawn the accept loop of one listener as a background task.
+fn spawn_accept_loop<L>(
+    mut listener: BedrockListener<L>,
+    state: Arc<AcceptLoopState>,
+) -> tokio::task::JoinHandle<()>
+where
+    L: RawListener + Sync + 'static,
+    L::Transport: Send + 'static,
+{
+    tokio::spawn(async move {
         loop {
             match listener.accept().await {
                 Ok(handshake_stream) => {
                     let addr = handshake_stream.peer_addr();
                     info!(%addr, "Connection accepted");
 
-                    let permit = match connection_gate.clone().try_acquire_owned() {
+                    let permit = match state.connection_gate.clone().try_acquire_owned() {
                         Ok(permit) => permit,
                         Err(_) => {
                             warn!(
                                 %addr,
-                                max_players = config.server.max_players,
+                                max_players = state.config.server.max_players,
                                 "Rejecting connection because server is at capacity"
                             );
                             continue;
                         }
                     };
 
-                    let template = template.clone();
-                    let world_state = world_state.clone();
-                    let roster = roster.clone();
-                    let key = key.clone();
-                    let config = config.clone();
-                    let player_data_store = player_data_store.clone();
-                    let player_provider = player_provider.clone();
-                    let event_tx = event_tx.clone();
-                    let tick_rx = tick_tx.subscribe();
-                    let budget = inbound_budget.session();
-                    let session_id = next_session_id;
-                    next_session_id += 1;
+                    let state = state.clone();
+                    let tick_rx = state.tick_tx.subscribe();
+                    let budget = state.inbound_budget.session();
+                    let session_id = 1 + state.sessions.fetch_add(1, Ordering::Relaxed);
 
                     tokio::spawn(async move {
                         match accept_join_sequence(
                             crate::server::connect::JoinWorld {
-                                template: &template,
-                                state: &world_state,
-                                roster: &roster,
+                                template: &state.template,
+                                state: &state.world_state,
+                                roster: &state.roster,
                             },
-                            &key,
-                            &config,
-                            &player_data_store,
-                            player_provider.as_deref(),
+                            &state.key,
+                            &state.config,
+                            &state.player_data_store,
+                            state.player_provider.as_deref(),
                             session_id,
                             handshake_stream,
                         )
@@ -864,7 +874,8 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 let (inbound_tx, inbound_rx) = session_inbound();
 
                                 // Send joined event
-                                if event_tx
+                                if state
+                                    .event_tx
                                     .send(NetworkEvent::Joined {
                                         session_id,
                                         display_name: display_name.clone(),
@@ -892,6 +903,8 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                                 reservation.keep();
                                 lease.keep();
 
+                                let event_tx = state.event_tx.clone();
+                                drop(state);
                                 run_network_loop(
                                     play_stream,
                                     session_id,
@@ -910,13 +923,21 @@ fn spawn_accept_loop(mut listener: BedrockListener<RaknetListener>, state: Accep
                         }
                     });
                 }
+                Err(JolyneError::ConnectionClosed) => {
+                    error!("A listener has shut down");
+                    return;
+                }
                 Err(e) => {
                     error!("Accept failed: {:?}", e);
                 }
             }
         }
-    });
+    })
 }
+
+#[cfg(test)]
+#[path = "listeners/joins.rs"]
+mod joins;
 
 #[cfg(test)]
 mod tests {
