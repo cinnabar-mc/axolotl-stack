@@ -201,8 +201,6 @@ class Bds:
         if version != EXPECTED_VERSION:
             raise RuntimeError(f'shared runtime is BDS {version}, expected {EXPECTED_VERSION}')
         require_free(self.port)
-        if TRANSPORT == 'nethernet' and tcp_port_listening(self.port):
-            raise RuntimeError(f'TCP port {self.port} is bound by another process')
         wait_for_memory()
         yield_to_others()
         restore_properties()
