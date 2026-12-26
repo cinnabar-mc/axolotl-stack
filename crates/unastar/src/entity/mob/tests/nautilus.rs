@@ -133,7 +133,7 @@ fn drive(a: &mut Arena, (left, ahead): (f32, f32), jump: bool, ticks: u64) {
         if jump {
             packet
                 .input_data
-                .push(EnumsPlayerAuthInputPacketPayloadInputData::Jumpdown);
+                .push(EnumsPlayerAuthInputPacketPayloadInputData::JumpDown);
         }
         // Where the client says it is does not matter.
         packet.position.x = 4_000.0;

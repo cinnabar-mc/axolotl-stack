@@ -237,7 +237,7 @@ pub fn apply_movement(
                     latest.tick = pk.client_tick.inputtick as i64;
                     if pk
                         .input_data
-                        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::Stopflying)
+                        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::StopFlying)
                     {
                         state.flying = false;
                     }
@@ -363,11 +363,11 @@ fn item_requests(
     use jolyne::valentine::types::EnumsItemUseInventoryTransactionActionType as ItemUse;
     let swing = pk
         .input_data
-        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::Missedswing)
+        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing)
         .then_some(UseRequest::MissedSwing);
     let jab = pk
         .input_data
-        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::Performiteminteraction)
+        .contains(&EnumsPlayerAuthInputPacketPayloadInputData::PerformItemInteraction)
         .then_some(pk.item_use_transaction.as_ref())
         .flatten()
         .filter(|packed| packed.item_use_transaction.action_type == ItemUse::Useasattack)
@@ -476,7 +476,7 @@ fn process_auth_input(
     input.move_x = pk.move_vector.x;
     input.move_z = pk.move_vector.y;
     input.jumping = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Jumping)
-        || input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Startjumping);
+        || input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::StartJumping);
     let jumped = input.jumping && !was_jumping;
     input.sneaking = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sneaking);
     input.sprinting = input_data.contains(&EnumsPlayerAuthInputPacketPayloadInputData::Sprinting);
@@ -631,9 +631,9 @@ fn bring_angles_into_range(pk: &mut jolyne::valentine::PlayerAuthInputPacket) {
 pub(super) fn does_something(action: &EnumsPlayerActionType) -> bool {
     matches!(
         action,
-        EnumsPlayerActionType::Startdestroyblock
-            | EnumsPlayerActionType::Startsneaking
-            | EnumsPlayerActionType::Stopsneaking
+        EnumsPlayerActionType::StartDestroyBlock
+            | EnumsPlayerActionType::StartSneaking
+            | EnumsPlayerActionType::StopSneaking
     )
 }
 
@@ -644,7 +644,7 @@ pub(super) fn apply_player_action(
     pk: &jolyne::valentine::PlayerActionPacket,
 ) {
     match pk.action {
-        EnumsPlayerActionType::Startdestroyblock => {
+        EnumsPlayerActionType::StartDestroyBlock => {
             let at = &pk.block_position;
             let event = ServerEvent::PlayerStartBreak {
                 entity: player,
@@ -655,9 +655,9 @@ pub(super) fn apply_player_action(
                 events.0.push(event);
             }
         }
-        EnumsPlayerActionType::Startsneaking | EnumsPlayerActionType::Stopsneaking => {
+        EnumsPlayerActionType::StartSneaking | EnumsPlayerActionType::StopSneaking => {
             if let Some(mut state) = world.get_mut::<PlayerState>(player) {
-                state.sneaking = pk.action == EnumsPlayerActionType::Startsneaking;
+                state.sneaking = pk.action == EnumsPlayerActionType::StartSneaking;
             }
         }
         _ => {}
@@ -704,7 +704,7 @@ mod tests {
             player_head_rotation: head_yaw,
             // Every input carries one block action, forwarded only if the input is accepted.
             player_block_actions: Some(vec![jolyne::valentine::PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Startdestroyblock,
+                player_action_type: EnumsPlayerActionType::StartDestroyBlock,
                 ..Default::default()
             }]),
             ..Default::default()

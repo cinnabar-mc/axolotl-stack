@@ -6,7 +6,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use unastar_packs::actor::{self, ActorParser, Loaded};
 use unastar_packs::json;
-use unastar_packs::packs::PackStack;
+use unastar_packs::packs::{BASE_GAME_VERSION, PackStack};
 use unastar_rules::Diagnostics;
 use unastar_rules::filter::{
     BuiltinTest, Fact, Filter, FilterContext, FilterRegistry, FilterTest, Subject,
@@ -74,10 +74,21 @@ fn canonical_entity_member_is_not_rejected_as_an_unknown_extension() {
     assert!(actor::load_value("unknown.json", &document, parser()).is_err());
 }
 
+/// The recorded definitions. The one a patch newer than the server they were given to
+/// (1.26.51) is one a patch newer than ours: what is recorded is that BDS refuses it.
+fn probes() -> BTreeMap<String, Value> {
+    let mut inputs: BTreeMap<String, Value> =
+        serde_json::from_str(include_str!("fixtures/bds-1.26.51-fidelity-inputs.json")).unwrap();
+    let [major, minor, patch] = BASE_GAME_VERSION;
+    let newer = &mut inputs.get_mut("version_hotfix").unwrap()["format_version"];
+    assert_eq!(*newer, "1.26.52");
+    *newer = format!("{major}.{minor}.{}", patch + 1).into();
+    inputs
+}
+
 #[test]
 fn crafted_actor_acceptance_matches_the_recorded_bds_matrix() {
-    let inputs: BTreeMap<String, Value> =
-        serde_json::from_str(include_str!("fixtures/bds-1.26.51-fidelity-inputs.json")).unwrap();
+    let inputs = probes();
     let reference: Value =
         serde_json::from_str(include_str!("fixtures/bds-1.26.51-fidelity.json")).unwrap();
     let observations = reference["observations"].as_object().unwrap();
@@ -116,7 +127,7 @@ fn samples() -> actor::Resolved {
 #[test]
 fn every_vanilla_entity_loads_and_normalises_to_a_fixed_point() {
     let resolved = samples();
-    assert_eq!(resolved.definitions.len(), 128);
+    assert_eq!(resolved.definitions.len(), 130);
     assert!(resolved.skipped.is_empty(), "{:?}", resolved.skipped);
     let mut diagnostics = BTreeMap::new();
     for (id, def) in &resolved.definitions {
@@ -524,8 +535,7 @@ const SPAWN_EVENT: &str = "minecraft:entity_spawned";
 /// accepted the definition.
 #[test]
 fn crafted_actor_sensor_outcomes_match_the_recorded_bds_matrix() {
-    let inputs: BTreeMap<String, Value> =
-        serde_json::from_str(include_str!("fixtures/bds-1.26.51-fidelity-inputs.json")).unwrap();
+    let inputs = probes();
     let reference: Value =
         serde_json::from_str(include_str!("fixtures/bds-1.26.51-fidelity.json")).unwrap();
     let observations = reference["observations"].as_object().unwrap();

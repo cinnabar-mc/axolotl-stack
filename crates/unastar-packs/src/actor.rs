@@ -20,7 +20,7 @@
 //! | Events | Parsed and written in canonical form, malformed vanilla nodes tolerated | [`unastar_rules::event`] |
 //! | Properties | Typed bool/int/float/enum definitions with retained defaults/ranges. Numeric/bool expressions bind in property-default context; a bad default disables the entire property table without rejecting the actor. Runtime consumers use `Description::active_properties()` | Mojang property metadata and isolated BDS property-scope controls |
 //! | Overrides | Whole-file replacement by identifier across a pack stack, see [`resolve_stack`] | Pack layout of the BDS install |
-//! | Version ceiling | 1.26.51 accepted, 1.26.52 and 99.0.0 rejected | Crafted BDS 1.26.51 probes |
+//! | Version ceiling | The game's own version accepted, the next one and 99.0.0 rejected | Crafted BDS 1.26.51 probes (1.26.51, 1.26.52, 99.0.0) |
 //! | Unknown components | Warn/retain as inactive through 1.21.80; reject from 1.21.90. Names and patterns come from stable Mojang schemas plus its legacy form index; addon kinds register before load | Version-boundary BDS probes, pinned metadata |
 //! | Unknown entity members | Unregistered members reject in strict-schema formats; other schema-declared members (such as `upgrades`), top-level and description extras remain retained | Canonical ActorDocument schema and isolated BDS probes |
 //!
@@ -1190,14 +1190,14 @@ mod tests {
 
     #[test]
     fn rejects_future_format_and_accepts_registered_component_patterns() {
-        let accepted = entity("1.26.51", json!({"description": {"identifier": "t:x"}}));
+        let accepted = entity("1.26.70", json!({"description": {"identifier": "t:x"}}));
         let Loaded::Definition { definition, .. } =
             load_value("current.json", &accepted, &parser()).unwrap()
         else {
             panic!("current-format actor skipped")
         };
-        assert_eq!(definition.format_version, "1.26.51");
-        for version in ["1.26.52", "99.0.0"] {
+        assert_eq!(definition.format_version, "1.26.70");
+        for version in ["1.26.71", "99.0.0"] {
             let future = entity(version, json!({"description": {"identifier": "t:x"}}));
             assert!(matches!(
                 load_value("future.json", &future, &parser()),

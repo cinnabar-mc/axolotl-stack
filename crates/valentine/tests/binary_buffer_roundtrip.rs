@@ -6,12 +6,12 @@
 //! on decode and is re-encoded as `EF BF BD`; encode and decode corrupt
 //! symmetrically and `assert_eq!(value, decoded)` still passes. The assertions
 //! below therefore check the *encoded bytes*, not just the round-trip.
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 
 use bytes::{Buf, BytesMut};
 
 use valentine::bedrock::codec::BedrockCodec;
-use valentine::bedrock::protocol::v1_26_51::{
+use valentine::bedrock::protocol::v1_26_70::{
     ChunkPos, DimensionType, GameRule, GameRuleRuleValue, LevelChunkPacket,
 };
 
@@ -36,6 +36,7 @@ fn level_chunk(payload: &[u8]) -> LevelChunkPacket {
         cache_enabled: false,
         cache_metadata: Vec::new(),
         serialized_chunk_data: payload.to_vec().into(),
+        is_client_biome_update: false,
     }
 }
 
@@ -44,11 +45,13 @@ fn level_chunk_payload_survives_non_utf8_bytes() {
     let packet = level_chunk(NON_UTF8);
     let encoded = encode(&packet);
 
-    // The payload is the tail of the packet, behind a uvarint32 length. Assert
+    // The payload is the tail of the packet but for one flag, behind a uvarint32
+    // length. Assert
     // on the raw bytes first: a lossy String would have widened the five
     // invalid bytes to `EF BF BD` each and grown the length prefix from 8 to
     // 18, which a value-equality round-trip alone would not notice.
-    let tail = &encoded[encoded.len() - NON_UTF8.len() - 1..];
+    let flag = encoded.len() - 1;
+    let tail = &encoded[flag - NON_UTF8.len() - 1..flag];
     assert_eq!(
         tail,
         [&[NON_UTF8.len() as u8], NON_UTF8].concat(),
@@ -85,7 +88,9 @@ fn level_chunk_payload_survives_every_byte_value() {
 fn level_chunk_decode_shares_contiguous_payload() {
     let packet = level_chunk(NON_UTF8);
     let input = encode(&packet).freeze();
-    let payload_ptr = input.as_ptr().wrapping_add(input.len() - NON_UTF8.len());
+    let payload_ptr = input
+        .as_ptr()
+        .wrapping_add(input.len() - 1 - NON_UTF8.len());
     let mut reader = input.clone();
     let decoded = LevelChunkPacket::decode(&mut reader, ()).unwrap();
     assert_eq!(decoded.serialized_chunk_data.as_ptr(), payload_ptr);
@@ -95,7 +100,7 @@ fn level_chunk_decode_shares_contiguous_payload() {
 
 #[test]
 fn frame_encoding_preserves_adjacent_entries_across_prefix_width_changes() {
-    use valentine::bedrock::protocol::v1_26_51::{McpePacketArgs, McpePacketData};
+    use valentine::bedrock::protocol::v1_26_70::{McpePacketArgs, McpePacketData};
 
     for capacity in [0, 1, 127, 128, 16_383, 16_384, 65_536] {
         let mut output = BytesMut::with_capacity(capacity);

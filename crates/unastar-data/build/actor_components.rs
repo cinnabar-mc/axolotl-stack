@@ -95,6 +95,44 @@ const FORM_ONLY_FIELDS: [(&str, &str, &str); 8] = [
     ),
 ];
 
+/// Components whose schema Mojang published after their body was written by hand
+/// in `actor_components::{dynamic, mounts, taming}` (most in 1.26.60 and 1.26.70).
+/// The hand-written body stays: it also reads the forms older documents use, and
+/// the server is written against it. Their defaults are the
+/// published ones (compared by hand for 1.26.70).
+const HAND_WRITTEN: [&str; 30] = [
+    "AnnotationBreakDoor",
+    "Attack",
+    "BehaviorFloatTempt",
+    "BehaviorPanic",
+    "BehaviorSendEvent",
+    "BehaviorTempt",
+    "Buoyant",
+    "DashAction",
+    "EconomyTradeTable",
+    "Healable",
+    "Inventory",
+    "MovementAmphibious",
+    "MovementBasic",
+    "MovementFly",
+    "MovementGeneric",
+    "MovementGlide",
+    "MovementHover",
+    "MovementJump",
+    "MovementSkip",
+    "MovementSway",
+    "PushableByBlock",
+    "RailMovement",
+    "Rideable",
+    "Shareables",
+    "SpellEffects",
+    "Strength",
+    "Teleport",
+    "Timer",
+    "Trail",
+    "Transformation",
+];
+
 pub fn write(files: &[PathBuf], forms: &Path, registry: &BTreeSet<String>, out: &Path) {
     let mut schemas = Schemas::new();
     let selected = component_defaults::select(files, &mut schemas);
@@ -145,6 +183,10 @@ pub fn write(files: &[PathBuf], forms: &Path, registry: &BTreeSet<String>, out: 
         let Some(reference) = entry.get("$ref") else {
             continue;
         };
+        if HAND_WRITTEN.contains(&component_type_name(name).as_str()) {
+            extra.remove(name);
+            continue;
+        }
         let resolved = component_defaults::resolve(
             registry_path,
             serde_json::json!({ "$ref": reference }),

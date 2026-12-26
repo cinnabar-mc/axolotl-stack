@@ -662,8 +662,8 @@ pub fn run_sendshowstoreoffer(
         return failure!("Command had invalid UUID for the offerId parameter");
     };
     let redirect_type = match redirect {
-        Some(RedirectLocation::Character) => EnumsShowStoreOfferRedirectType::Dressingroomoffer,
-        _ => EnumsShowStoreOfferRedirectType::Marketplaceoffer,
+        Some(RedirectLocation::Character) => EnumsShowStoreOfferRedirectType::DressingRoomOffer,
+        _ => EnumsShowStoreOfferRedirectType::MarketplaceOffer,
     };
     for &player in &players {
         ctx.send(

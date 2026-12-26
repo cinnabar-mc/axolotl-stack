@@ -406,7 +406,7 @@ fn packets_that_can_never_fit_are_refused_with_a_reason() {
             assert_eq!(
                 session.disconnect().await,
                 (
-                    EnumsConnectionDisconnectFailReason::Badpacket,
+                    EnumsConnectionDisconnectFailReason::BadPacket,
                     message.to_owned()
                 )
             );

@@ -1106,7 +1106,7 @@ fn hitting_redstone_ore_lights_it_without_losing_the_break() {
     h.set(at, "minecraft:redstone_ore");
     let id = |name: &str| BlockRegistry::vanilla().default_state_id_by_name(name);
     let start = PlayerBlockActionData {
-        player_action_type: EnumsPlayerActionType::Startdestroyblock,
+        player_action_type: EnumsPlayerActionType::StartDestroyBlock,
         position: BlockPos {
             x: at.x,
             y: at.y,

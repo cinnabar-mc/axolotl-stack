@@ -13,5 +13,5 @@ pub mod context;
 pub mod error;
 pub mod protocol;
 pub mod version;
-#[cfg(feature = "bedrock_1_26_51")]
-pub use self::version::v1_26_51;
+#[cfg(feature = "bedrock_1_26_70")]
+pub use self::version::v1_26_70;

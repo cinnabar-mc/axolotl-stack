@@ -27,4 +27,4 @@ raknet = { git = "https://github.com/cinnabar-mc/raknet", rev = "7eb32a31f5715ed
 raknet-tokio = { git = "https://github.com/cinnabar-mc/raknet", rev = "7eb32a31f5715ed6cd69120ef19118aa03fcab28" }
 nethernet = { git = "https://github.com/cinnabar-mc/nethernet", rev = "fed09fc05afb3b0fe34d0e7b18702f7ea86c3290" }
 nethernet-tokio = { git = "https://github.com/cinnabar-mc/nethernet", rev = "fed09fc05afb3b0fe34d0e7b18702f7ea86c3290" }
-contract = { package = "bedrock-protocol-1-26-51", path = "../../../crates/valentine_gen/protocolgen/generated/1.26.51/rust-contract" }
+contract = { package = "bedrock-protocol-contract-1-26-51", path = "../../../crates/valentine_gen/protocolgen/generated/1.26.51/rust-contract" }

@@ -3,7 +3,7 @@ use criterion::{BatchSize, Criterion, black_box, criterion_group, criterion_main
 
 use valentine::bedrock::borrowed::RawMcpeFrame;
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized};
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 use valentine_bedrock_core::bedrock::codec::Nbt;
 
 fn sample_disconnect_packet() -> DisconnectPacket {

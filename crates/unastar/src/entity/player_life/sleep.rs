@@ -326,7 +326,7 @@ pub(crate) fn text_object(rawtext: serde_json::Value) -> TextPacket {
     TextPacket {
         localize: false,
         body: TextPacketBody::MessageOnly(TextPacketPayloadMessageOnly {
-            message_type: EnumsTextPacketType::Textobject,
+            message_type: EnumsTextPacketType::TextObject,
             message: format!("{rawtext}\n").into(),
         }),
         senders_xuid: "".into(),
@@ -563,7 +563,7 @@ fn set_spawn(world: &mut World, player: Entity, block: IVec3, head: IVec3) {
     send(
         world,
         player,
-        spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, block, Some(head)),
+        spawn_position_packet(EnumsSpawnPositionType::PlayerRespawn, block, Some(head)),
     );
     if new_bed {
         send(world, player, bed_message("respawnSet"));
@@ -829,7 +829,7 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
             world,
             player,
             AnimatePacket {
-                action: EnumsAnimatePacketPayloadAction::Wakeup,
+                action: EnumsAnimatePacketPayloadAction::WakeUp,
                 target_actor_runtime_id: ActorRuntimeId {
                     actor_runtime_id: runtime_id.0 as u64,
                 },

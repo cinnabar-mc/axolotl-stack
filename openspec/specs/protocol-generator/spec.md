@@ -1,12 +1,12 @@
 # protocol-generator Specification
 
 ## Purpose
-`crates/valentine_gen` turns Bedrock protocol schemas into the checked-in Valentine version crate (`crates/valentine/bedrock_versions/v1_26_51`) and the version wiring in `crates/valentine/src/bedrock` and `crates/valentine/Cargo.toml`. Its default input is the pinned protocolgen canonical manifest; PrismarineJS, Mojang and Endstone frontends remain selectable explicitly. Runtime codec behaviour of the emitted code is specified in `protocol-codec`; block/item/entity/biome data generation is out of scope here except where it rewrites the shared version wiring.
+`crates/valentine_gen` turns Bedrock protocol schemas into the checked-in Valentine version crate (`crates/valentine/bedrock_versions/v1_26_70`) and the version wiring in `crates/valentine/src/bedrock` and `crates/valentine/Cargo.toml`. Its default input is the pinned protocolgen canonical manifest; PrismarineJS, Mojang and Endstone frontends remain selectable explicitly. Runtime codec behaviour of the emitted code is specified in `protocol-codec`; block/item/entity/biome data generation is out of scope here except where it rewrites the shared version wiring.
 
 ## Requirements
 
 ### Requirement: Pinned protocolgen manifest is the default input
-The generator SHALL, when no `--source` is given, read the protocolgen canonical manifest at `crates/valentine_gen/protocolgen/generated/1.26.51/manifest.json` (or the file named by `--protocolgen-manifest`) and MUST reject a manifest whose `schema_version` is not 2. With the protocolgen source it MUST refuse item/block/block-state/entity/biome generation, `--all`, `--emit-wire-manifest`, and any `--versions` list that does not include the manifest's target version.
+The generator SHALL, when no `--source` is given, read the protocolgen canonical manifest at `crates/valentine_gen/protocolgen/generated/1.26.70/manifest.json` (or the file named by `--protocolgen-manifest`) and MUST reject a manifest whose `schema_version` is not 2. With the protocolgen source it MUST refuse item/block/block-state/entity/biome generation, `--all`, `--emit-wire-manifest`, and any `--versions` list that does not include the manifest's target version.
 
 #### Scenario: Unsupported manifest schema
 - **WHEN** a manifest with `schema_version` other than 2 is parsed
@@ -83,6 +83,24 @@ When the protocolgen manifest reuses a type id with a shape other than the one f
 
 Evidence: crates/valentine_gen/src/parser/protocolgen.rs (`ALLOWED_ENUM_NARROWINGS`, `check_type_id_reuse`, tests `rejects_a_type_id_reused_with_a_different_shape`, `allowlisted_enum_narrowing_is_inlined`, `preserves_distinct_named_types_with_identical_wire_shapes`)
 
+### Requirement: Actor reference symbols have one source
+The generator SHALL take the actor data IDs and actor flags from `crates/valentine_gen/reference/actor-symbols.json`, whose tables name the documentation revision and protocol version they were read from, and MUST fail when the protocolgen manifest carries symbol tables of its own.
+
+#### Scenario: Two sources
+- **WHEN** symbols are added to a manifest that already has some
+- **THEN** generation fails and names the local copy as the one to drop
+
+Evidence: crates/valentine_gen/src/parser/protocolgen.rs (test `reference_symbols_come_from_one_source`)
+
+### Requirement: Two names of one type are one type
+The generator SHALL give a type the manifest names after its schema file (`GameType.json#`) and after its declared name (`enums/GameType`) one generated name, and MUST fail when the two have different wire layouts. Of several names for one enum value it SHALL keep the first.
+
+#### Scenario: Different layouts under two names
+- **WHEN** `Color.json#` and `mce::Color` differ in a field's wire type
+- **THEN** generation fails instead of picking one
+
+Evidence: crates/valentine_gen/src/parser/protocolgen.rs (tests `schema_file_names_and_declared_names_are_one_type`, `the_first_name_of_an_enum_value_stands_for_its_aliases`)
+
 ### Requirement: Input corrections are pinned and fail-closed
 Corrections to inputs SHALL be applied in memory while lowering; pinned inputs MUST NOT be edited. Each protocolgen correction SHALL pin the packet, field, primitive code and encoding it replaces and the protocol version that proves it, and generation MUST fail if the pinned node changed or if a manifest for the verified protocol lacks the corrected field. Mojang and Endstone override operations MUST fail when they match nothing.
 
@@ -94,7 +112,7 @@ Corrections to inputs SHALL be applied in memory while lowering; pinned inputs M
 - **WHEN** a Mojang correction targets a property that does not exist
 - **THEN** applying overrides fails
 
-Evidence: crates/valentine_gen/src/parser/protocolgen_corrections.rs, crates/valentine_gen/src/parser/protocolgen.rs (tests `corrects_level_event_generic_data_to_a_compound_body`, `correction_fails_when_the_manifest_node_changes`, `correction_fails_when_its_verified_manifest_lacks_the_field`), crates/valentine_gen/src/overrides.rs (tests `rejects_unmatched_corrections`, `rejects_missing_field_in_file_scoped_property_patch`)
+Evidence: crates/valentine_gen/src/parser/protocolgen_corrections.rs, crates/valentine_gen/src/parser/protocolgen.rs (tests `a_correction_replaces_the_pinned_node`, `correction_fails_when_the_manifest_node_changes`, `correction_fails_when_its_verified_manifest_lacks_the_field`), crates/valentine_gen/src/overrides.rs (tests `rejects_unmatched_corrections`, `rejects_missing_field_in_file_scoped_property_patch`)
 
 ### Requirement: Token-based emission
 The generator SHALL build Rust output as `proc_macro2::TokenStream` values with `quote`/`syn`, parse them with `syn`, and format them with `prettyplease` before writing. Every emitted Rust module SHALL begin with the `// Generated by valentine_gen. Do not edit.` header.
@@ -127,12 +145,12 @@ When generation rewrites the Valentine surface (`src/bedrock/{mod,protocol/mod,v
 
 #### Scenario: Prismarine data refresh keeps the protocolgen crate
 - **WHEN** a Prismarine surface update for 1.21.120 runs against a surface that declares 1.26.51 (crate present, default) and 1.20.0 (crate missing)
-- **THEN** the manifest keeps `default = ["bedrock_1_26_51"]`, declares features and dependencies for 1.26.51 and 1.21.120, keeps the `custom` feature, and removes every 1.20.0 reference
+- **THEN** the manifest keeps `default = ["bedrock_1_26_70"]`, declares features and dependencies for 1.26.51 and 1.21.120, keeps the `custom` feature, and removes every 1.20.0 reference
 
 Evidence: crates/valentine_gen/src/main.rs (`read_existing_version_decls`, `write_prismarine_surface`, `update_valentine_manifest_at`, test `prismarine_surface_preserves_existing_versions_and_default`)
 
 ### Requirement: Generated output is never hand-edited
-Behaviour that must survive regeneration SHALL be changed in the parser, IR analysis, corrections or emitter, not in generated files. Regenerating from the pinned manifest followed by `cargo fmt --all` MUST reproduce the checked-in `crates/valentine/bedrock_versions/v1_26_51`, `crates/valentine/src/bedrock` and `crates/valentine/Cargo.toml` byte-for-byte.
+Behaviour that must survive regeneration SHALL be changed in the parser, IR analysis, corrections or emitter, not in generated files. Regenerating from the pinned manifest followed by `cargo fmt --all` MUST reproduce the checked-in `crates/valentine/bedrock_versions/v1_26_70`, `crates/valentine/src/bedrock` and `crates/valentine/Cargo.toml` byte-for-byte.
 
 #### Scenario: CI drift check
 - **WHEN** CI runs `cargo run -p valentine_gen -- --latest` and `cargo fmt --all`

@@ -177,7 +177,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
     say(
         client,
         PlayerActionPacket {
-            action: EnumsPlayerActionType::Changedimensionack,
+            action: EnumsPlayerActionType::ChangeDimensionAck,
             ..Default::default()
         },
     )
@@ -189,7 +189,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
     until(client, |packet| {
         match packet {
             McpePacketData::PlayerActionPacket(action) => {
-                done |= action.action == EnumsPlayerActionType::Changedimensionack;
+                done |= action.action == EnumsPlayerActionType::ChangeDimensionAck;
             }
             McpePacketData::LevelChunkPacket(chunk) => {
                 assert_eq!(chunk.dimension_id.value, dimension);

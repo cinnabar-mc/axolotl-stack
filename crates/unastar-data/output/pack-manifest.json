@@ -1,42 +1,42 @@
 {
   "actor_component_bodies": {
-    "count": 410,
-    "sha256": "b1a4a99ccc31b4993f01e3817609f0f0d05008ba88f487894f9afee029f77f8b"
+    "count": 411,
+    "sha256": "31f009ac30613956b1c6d9deaf3cce6aac9f69c12fbb2808c129ba20aadf96cd"
   },
   "actor_component_registry": {
-    "count": 410,
-    "sha256": "5fef0c2aa5f408eda6b856c479809d7c303d6616d2ac46626148b347d3526cb8"
+    "count": 411,
+    "sha256": "55cb3436f6db92bc980cb1811965e8a021e570333f72b7352c89a2af2cba8c86"
   },
   "actor_definitions": {
-    "count": 128,
-    "sha256": "1f33976096de6bd96220fdee35c4807ae17783f92a9aa53f1e1048251dfa79f6"
+    "count": 130,
+    "sha256": "97f428a00415fd95304759f3b34609a85efca4503a3006dd9445ff722b728ab6"
   },
   "actor_wire": {
     "count": 114,
-    "sha256": "314ef1916cc7d9f02a48929eaa3753e706e5cbb700f08d6586ea13a198018c9a"
+    "sha256": "d7a1e38c5acb58222a07c18f1421c39d8ebe50dde356a11b61019055d3fd57c9"
   },
   "biomes": {
-    "count": 89,
-    "sha256": "74b478a47c39d26a40df9b95df08d565d7d56be7549af318cf40717f7593d79f"
+    "count": 90,
+    "sha256": "ed8d6ac6fd2dc29849b44385176cdeeca924fc5137d439d6af656f7de8b64ad2"
   },
   "component_schema_defaults": {
-    "count": 406,
-    "sha256": "2b13c3ad2913bd8311a5e18f76146b6d9751d9cd2a4424dc36761452ddbb3143"
+    "count": 407,
+    "sha256": "1eff9623c43206d8fd13695c6aa23257e4d84c25cea744be04acfbf9605741d4"
   },
   "item_files": {
-    "count": 79,
-    "sha256": "6b588aa4c5515237fbf398b6fe554231be62ee5df47402c323e0bdb4b7d422dc"
+    "count": 82,
+    "sha256": "10f93925a20a6b760b614928094090939270ee965a0f265551649a7dadad8463"
   },
   "loot_tables": {
-    "count": 696,
-    "sha256": "a55428a99a2ef1c9cad31a6cd90b75538317a34cc136af2e505d6780f6972847"
+    "count": 725,
+    "sha256": "1caa3f3b36713761bf6eada170ab78aa352ad3c29c89783b7868ad64257ffb0b"
   },
   "recipe_files": {
-    "count": 1892,
-    "sha256": "dfbf89d08a192b12f6d3f261e6ab0c688a69cdc4b9796f591d3e07f89cfe1c71"
+    "count": 1946,
+    "sha256": "6d83bb2e58b65dbcf2e4e20abce227666588ce55ee7239d96163b8c1168716ef"
   },
   "spawn_rules": {
-    "count": 60,
-    "sha256": "83a103e9949d2d3a14989b34e9958b14522d35b144d03c961cd48e2e5cdaf195"
+    "count": 61,
+    "sha256": "01ca222b7dfe6185eb842da7c61bc5cea14888d3d5169b267974ef6a5df2e8a5"
   }
 }

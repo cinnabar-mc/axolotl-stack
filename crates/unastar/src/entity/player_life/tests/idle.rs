@@ -67,6 +67,6 @@ fn who_does_nothing_for_the_timeout_is_kicked() {
         .collect();
     assert_eq!(
         reasons,
-        [EnumsConnectionDisconnectFailReason::Kickedforidle]
+        [EnumsConnectionDisconnectFailReason::KickedForIdle]
     );
 }

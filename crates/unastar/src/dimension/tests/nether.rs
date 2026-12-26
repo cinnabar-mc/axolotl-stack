@@ -610,7 +610,7 @@ fn an_anchor_brings_a_player_back_for_a_charge() {
         arena.player.drain();
         let ready = RespawnPacket {
             position: vec3(glam::Vec3::ZERO),
-            state: EnumsPlayerRespawnState::Clientreadytospawn,
+            state: EnumsPlayerRespawnState::ClientReadyToSpawn,
             player_runtime_id: ActorRuntimeId {
                 actor_runtime_id: SESSION,
             },
@@ -625,7 +625,7 @@ fn an_anchor_brings_a_player_back_for_a_charge() {
     };
     let ready = |packet: &McpePacketData| {
         matches!(packet, McpePacketData::RespawnPacket(respawn)
-            if respawn.state == EnumsPlayerRespawnState::Readytospawn)
+            if respawn.state == EnumsPlayerRespawnState::ReadyToSpawn)
     };
 
     let packets = die(&mut arena);

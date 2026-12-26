@@ -637,10 +637,10 @@ fn empty_entry(
         sub_chunk_request_result: result,
         serialized_sub_chunk: None,
         height_map_data: SubChunkPacketPayloadHeightmapData {
-            height_map_type: EnumsSubChunkPacketPayloadHeightMapDataType::Alltoolow,
+            height_map_type: EnumsSubChunkPacketPayloadHeightMapDataType::AllTooLow,
             subchunk_height_map: None,
             render_height_map_type:
-                SubChunkPacketPayloadHeightmapDataRenderHeightMapType::Alltoolow,
+                SubChunkPacketPayloadHeightmapDataRenderHeightMapType::AllTooLow,
             subchunk_render_height_map: None,
         },
         blob_id: None,

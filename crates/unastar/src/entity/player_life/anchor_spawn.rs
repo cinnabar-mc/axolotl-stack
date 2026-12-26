@@ -102,7 +102,7 @@ pub(crate) fn set(world: &mut World, player: Entity, anchor: IVec3) {
         dimensiontype: DimensionType {
             value: spawn.dimension.wire(),
         },
-        ..spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, block, Some(anchor))
+        ..spawn_position_packet(EnumsSpawnPositionType::PlayerRespawn, block, Some(anchor))
     };
     send(world, player, packet);
     let text = serde_json::json!({
@@ -197,7 +197,7 @@ fn lose(world: &mut World, player: Entity) {
     let nowhere = IVec3::splat(i32::MIN);
     let packet = SetSpawnPositionPacket {
         dimensiontype: DimensionType { value: NOWHERE },
-        ..spawn_position_packet(EnumsSpawnPositionType::Playerrespawn, nowhere, None)
+        ..spawn_position_packet(EnumsSpawnPositionType::PlayerRespawn, nowhere, None)
     };
     send(world, player, packet);
 }

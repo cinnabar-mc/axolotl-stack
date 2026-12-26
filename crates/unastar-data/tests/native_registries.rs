@@ -1,4 +1,4 @@
-//! Consumer-visible identity checks against pinned BDS 1.26.51 measurements.
+//! Consumer-visible identity checks against pinned 1.26.70 measurements.
 
 use std::collections::BTreeMap;
 
@@ -6,20 +6,20 @@ use serde::Deserialize;
 use unastar_data::{biomes, blocks, give, items};
 
 #[test]
-fn block_lookup_uses_1_26_51_palette_ordinals() {
+fn block_lookup_uses_1_26_70_palette_ordinals() {
     let stone = blocks::get("minecraft:stone").unwrap();
-    assert_eq!(stone.default_state_id, 3317);
-    assert_eq!(blocks::by_runtime_id(3317), Some(stone));
+    assert_eq!(stone.default_state_id, 3524);
+    assert_eq!(blocks::by_runtime_id(3524), Some(stone));
     // The Bedrock identifier for the oak door is wooden_door.
     let door = blocks::get("minecraft:wooden_door").unwrap();
-    assert_eq!((door.min_state_id, door.max_state_id), (7380, 7411));
-    assert_eq!(blocks::by_runtime_id(7411), Some(door));
-    assert_ne!(blocks::by_runtime_id(7412), Some(door));
+    assert_eq!((door.min_state_id, door.max_state_id), (8109, 8140));
+    assert_eq!(blocks::by_runtime_id(8140), Some(door));
+    assert_ne!(blocks::by_runtime_id(8141), Some(door));
     assert_eq!(
         blocks::get("minecraft:air").unwrap().default_state_id,
-        17025
+        19888
     );
-    assert!(blocks::by_runtime_id(22091).is_none());
+    assert!(blocks::by_runtime_id(25047).is_none());
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn block_physics_use_native_measurements_not_prismarine_scaling() {
 
 #[test]
 fn native_items_preserve_signed_network_ids_and_typed_properties() {
-    assert_eq!(items::vanilla().len(), 2076);
+    assert_eq!(items::vanilla().len(), 2109);
     let button = items::get("minecraft:acacia_button").unwrap();
     assert_eq!(button.network_id, -140);
     assert_eq!(items::by_network_id(-140), Some(button));
@@ -110,4 +110,5 @@ fn every_item_stacks_as_bds_gives_it() {
 fn new_native_biomes_keep_their_wire_ids() {
     assert_eq!(biomes::get("minecraft:sulfur_caves").unwrap().id, 194);
     assert_eq!(biomes::get("minecraft:dappled_forest").unwrap().id, 195);
+    assert_eq!(biomes::get("minecraft:ice_caves").unwrap().id, 196);
 }

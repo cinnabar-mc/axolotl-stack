@@ -341,7 +341,7 @@ defaults! {
     attack_effect_duration -> f32 = p::ATTACK_EFFECT_DURATION;
     timer_looping -> bool = p::TIMER_LOOPING;
     timer_random_interval -> bool = p::TIMER_RANDOM_INTERVAL;
-    timer_time -> TimerTime = TimerTime::Seconds(p::TIMER_TIME);
+    timer_time -> FloatRange = FloatRange { min: p::TIMER_TIME, max: p::TIMER_TIME };
     equip_item_can_wear_armor -> bool = p::EQUIP_ITEM_CAN_WEAR_ARMOR;
     shareables_amount -> i32 = p::SHAREABLES_AMOUNT;
     shareables_flag -> bool = p::SHAREABLES_FLAG;
@@ -1467,7 +1467,8 @@ pub struct ItemControllable {
 pub struct Transformation {
     /// Component groups added to the new actor.
     pub add: Option<TransformationAdd>,
-    pub begin_transform_sound: Option<String>,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub begin_transform_sound: Vec<String>,
     pub delay: Option<TransformationDelay>,
     #[serde(default = "transformation_flag")]
     pub drop_equipment: bool,
@@ -1481,7 +1482,8 @@ pub struct Transformation {
     pub keep_owner: bool,
     #[serde(default = "transformation_flag")]
     pub preserve_equipment: bool,
-    pub transformation_sound: Option<String>,
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub transformation_sound: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -1524,22 +1526,15 @@ pub struct TransformationDelayDetail {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Attack {
-    pub damage: AttackDamage,
+    pub damage: FloatRange,
+    /// Its level less one.
+    #[serde(default)]
+    pub effect_amplifier: i32,
     /// Seconds of `effect_name` a hit applies.
     #[serde(default = "attack_effect_duration")]
     pub effect_duration: f32,
     /// The mob effect a hit applies (no effect when absent).
     pub effect_name: Option<String>,
-}
-
-/// Melee damage: a fixed amount or a uniform range (`[min, max]` or
-/// `{"range_min", "range_max"}`).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(untagged)]
-pub enum AttackDamage {
-    Value(f32),
-    Pair([f32; 2]),
-    Range(RandomRange<f32>),
 }
 
 /// `minecraft:environment_sensor`: events fired while their filters pass.
@@ -1563,16 +1558,8 @@ pub struct Timer {
     #[serde(default)]
     pub random_time_choices: Vec<TimerChoice>,
     #[serde(default = "timer_time")]
-    pub time: TimerTime,
+    pub time: FloatRange,
     pub time_down_event: ActorDefinitionTrigger,
-}
-
-/// Seconds until a [`Timer`] fires: fixed or `[min, max]`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-#[serde(untagged)]
-pub enum TimerTime {
-    Seconds(f32),
-    Range([f32; 2]),
 }
 
 /// One `random_time_choices` entry.
@@ -1888,18 +1875,64 @@ defaults! {
 
 /// `minecraft:trail`: blocks the actor leaves where it moves (the snow
 /// golem's snow). Fields and defaults: the legacy Mojang form
-/// `minecraft_trail.form.json`.
+/// `minecraft_trail.form.json`, and the schema of 1.26.70, which renamed the filter
+/// and the offset and added the rest.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trail {
     #[serde(default = "trail_block_type")]
     pub block_type: BlockDescriptor,
     /// Conditions on the actor for a block to appear.
+    #[serde(alias = "placement_filter")]
     pub spawn_filter: Option<FilterJson>,
     /// From the actor's position: x left/right, y down/up, z back/forward,
     /// at most 16 blocks.
-    #[serde(default = "trail_spawn_offset")]
+    #[serde(default = "trail_spawn_offset", alias = "offset")]
     pub spawn_offset: Vec3,
+    /// How far from the middle blocks appear, 0 to 16.
+    #[serde(default)]
+    pub extent: i32,
+    #[serde(default)]
+    pub shape: TrailShape,
+    #[serde(default)]
+    pub placement_checks: TrailChecks,
+    /// What must be there already, all of them; air at the place itself when absent.
+    pub placement_conditions: Option<Vec<TrailCondition>>,
+    /// Only when the feet come into another block or land.
+    #[serde(default)]
+    pub place_only_on_block_position_change: bool,
+}
+
+/// The pattern of a [`Trail`]'s blocks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrailShape {
+    #[default]
+    Corners,
+    Square,
+    Circle,
+}
+
+/// What is checked where a [`Trail`] would put a block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TrailChecks {
+    None,
+    /// The `placement_conditions`.
+    #[default]
+    Block,
+    /// The rules of a block that is placed.
+    Standard,
+}
+
+/// One of a [`Trail`]'s `placement_conditions`: any of these blocks.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TrailCondition {
+    #[serde(default, deserialize_with = "super::de::one_or_many")]
+    pub block_types: Vec<BlockDescriptor>,
+    #[serde(default)]
+    pub y_offset: i32,
 }
 
 defaults! {
