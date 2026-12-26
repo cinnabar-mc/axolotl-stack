@@ -323,6 +323,43 @@ impl IceLayer {
         (credentials.ufrag.clone(), credentials.pwd.clone())
     }
 
+    /// The pair ICE chose: our address and the peer's.
+    pub(crate) fn chosen_pair(&self) -> Option<(SocketAddr, SocketAddr)> {
+        self.selected
+    }
+
+    /// Tells the peer that `public` leads to the socket `host`: a router forwards it.
+    pub(crate) fn add_public_address(&mut self, host: usize, public: SocketAddr) {
+        if let Some(&host) = self.hosts.get(host)
+            && !self.relay_only
+        {
+            self.advertise(public, host);
+        }
+    }
+
+    /// Offers `mapped`, where the peer reaches the socket `host` from outside. What comes
+    /// there arrives at that socket, so the agent needs no candidate for it.
+    fn advertise(&mut self, mapped: SocketAddr, host: SocketAddr) {
+        let config = CandidateServerReflexiveConfig {
+            base_config: base_config(mapped),
+            rel_addr: host.ip().to_string(),
+            rel_port: host.port(),
+            url: None,
+        };
+        let Ok(candidate) = config.new_candidate_server_reflexive() else {
+            return;
+        };
+        let described = describe(&candidate, "srflx", Some(host));
+        let known = self
+            .local_candidates
+            .iter()
+            .any(|c| c.address == described.address && c.port == described.port);
+        if !known {
+            self.local_candidates.push(described.clone());
+            self.new_candidates.push(described);
+        }
+    }
+
     /// All local candidates gathered so far (for non-trickle descriptions).
     pub(crate) fn local_candidates(&self) -> &[LocalCandidate] {
         &self.local_candidates
@@ -496,25 +533,7 @@ impl IceLayer {
         match event {
             TurnEvent::BindingResponse(id, mapped) if server.srflx == Some(id) => {
                 server.srflx = None;
-                let config = CandidateServerReflexiveConfig {
-                    base_config: base_config(mapped),
-                    rel_addr: host.ip().to_string(),
-                    rel_port: host.port(),
-                    url: None,
-                };
-                if let Ok(candidate) = config.new_candidate_server_reflexive() {
-                    // Inbound traffic to the srflx address arrives on the host
-                    // socket, so advertising it is sufficient.
-                    let described = describe(&candidate, "srflx", Some(host));
-                    let known = self
-                        .local_candidates
-                        .iter()
-                        .any(|c| c.address == described.address && c.port == described.port);
-                    if !known {
-                        self.local_candidates.push(described.clone());
-                        self.new_candidates.push(described);
-                    }
-                }
+                self.advertise(mapped, host);
             }
             TurnEvent::BindingError(id, _) | TurnEvent::TransactionTimeout(id)
                 if server.srflx == Some(id) =>

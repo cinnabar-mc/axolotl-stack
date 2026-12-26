@@ -38,6 +38,9 @@ pub struct TransportConfig {
     /// socket is ever bound; [`TransportConfig::loopback_v4`] turns it off so
     /// loopback configurations bind nothing but `127.0.0.1`.
     pub resolve_mdns: bool,
+    /// Ports every connection shares, instead of a socket of its own for each at any free
+    /// port. The policy above is then that of the ports.
+    pub shared: Option<super::SharedPorts>,
 }
 
 impl Default for TransportConfig {
@@ -50,6 +53,7 @@ impl Default for TransportConfig {
             udp6: true,
             relay_only: false,
             resolve_mdns: true,
+            shared: None,
         }
     }
 }
@@ -64,6 +68,10 @@ impl fmt::Debug for TransportConfig {
             .field("udp6", &self.udp6)
             .field("relay_only", &self.relay_only)
             .field("resolve_mdns", &self.resolve_mdns)
+            .field(
+                "shared",
+                &self.shared.as_ref().map(|ports| ports.local_addrs()),
+            )
             .finish()
     }
 }
@@ -80,6 +88,7 @@ impl TransportConfig {
             udp6: false,
             relay_only: false,
             resolve_mdns: false,
+            shared: None,
         }
     }
 

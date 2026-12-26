@@ -35,6 +35,10 @@ pub struct NetherNetListenerConfig {
     pub max_pending_connections: usize,
     /// Local server SDP identity; absent values use the upstream-generated self identity.
     pub identity: Option<Arc<crate::identity::Identity>>,
+    /// The key of the self identity when `identity` is absent; `None` for a new one. Clients
+    /// keep the keys of servers they trust, so a server that has the same one after a restart
+    /// is not asked about again.
+    pub identity_key: Option<p384::ecdsa::SigningKey>,
     /// Optional client-token authorization; otherwise Login must authenticate and bind its cpk.
     pub verify_client_token: Option<Arc<dyn crate::identity::TokenVerifier>>,
     /// Explicit local/testing opt-out; upstream rejects identityless clients by default.
@@ -64,6 +68,7 @@ impl Default for NetherNetListenerConfig {
             max_sdp_size: DEFAULT_MAX_SDP_SIZE,
             max_pending_connections: DEFAULT_MAX_PENDING_CONNECTIONS,
             identity: None,
+            identity_key: None,
             verify_client_token: None,
             allow_identityless_client: false,
             signal_monitor: None,
@@ -445,8 +450,11 @@ impl ListenerActor {
         let server_identity = if let Some(identity) = &self.config.identity {
             Some(identity.clone())
         } else if self.signaling.requires_identity() {
+            let configured = &self.config.identity_key;
             let key = self.generated_identity_key.get_or_insert_with(|| {
-                p384::ecdsa::SigningKey::random(&mut p384::elliptic_curve::rand_core::OsRng)
+                configured.clone().unwrap_or_else(|| {
+                    p384::ecdsa::SigningKey::random(&mut p384::elliptic_curve::rand_core::OsRng)
+                })
             });
             Some(Arc::new(crate::identity::Identity::generate_server(
                 key.clone(),
