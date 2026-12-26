@@ -175,6 +175,10 @@ fn start_game_is_the_one_of_bds() {
     ours.multiplayer_correlation_id = bds.multiplayer_correlation_id.clone();
     ours.settings.default_spawn_block_position = bds.settings.default_spawn_block_position.clone();
     ours.settings.day_cycle_stop_time = bds.settings.day_cycle_stop_time;
+    // Each server's own version: ours is the protocol's, the recorded one a patch of it.
+    assert_eq!(&*ours.server_version, jolyne::valentine::GAME_VERSION);
+    assert_eq!(&*bds.server_version, "1.26.71");
+    ours.server_version = bds.server_version.clone();
     // On purpose: nobody is told the seed, and no checksum is made up.
     assert_eq!(ours.settings.seed, 0);
     assert_eq!(ours.server_block_type_registry_checksum, 0);
