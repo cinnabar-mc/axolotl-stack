@@ -13,7 +13,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
-use tracing::{error, info, trace, warn};
+use tracing::{debug, error, info, trace, warn};
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
@@ -21,6 +21,7 @@ use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
 use crate::server::listeners;
+use crate::server::newcomers::Newcomers;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
@@ -315,7 +316,7 @@ impl UnastarServer {
         // Tick signal channel - signals network tasks to flush their buffers
         let (tick_tx, _) = broadcast::channel::<()>(16);
 
-        // Gate handshaking + joined players before expensive auth/join work.
+        // A place for each player whose login is proven; the others have their own.
         let connection_gate = Arc::new(Semaphore::new(
             self.config.server.max_players.max(1) as usize
         ));
@@ -714,7 +715,10 @@ struct AcceptLoopState {
     player_provider: Option<Arc<dyn crate::storage::PlayerProvider>>,
     event_tx: mpsc::Sender<NetworkEvent>,
     tick_tx: broadcast::Sender<()>,
+    /// The places of `max_players`, for proven logins.
     connection_gate: Arc<Semaphore>,
+    /// The places of those who have not logged in yet.
+    newcomers: Arc<Newcomers>,
     inbound_budget: InboundBudget,
     /// How many connections had a turn; the number of one is its session's.
     sessions: AtomicU64,
@@ -740,6 +744,7 @@ impl AcceptLoopState {
                 .clone(),
             roster: world.resource::<OnlineRoster>().clone(),
             key,
+            newcomers: Newcomers::new(config.server.max_players),
             config,
             player_data_store,
             player_provider: world
@@ -809,16 +814,10 @@ where
                     let addr = handshake_stream.peer_addr();
                     info!(%addr, "Connection accepted");
 
-                    let permit = match state.connection_gate.clone().try_acquire_owned() {
-                        Ok(permit) => permit,
-                        Err(_) => {
-                            warn!(
-                                %addr,
-                                max_players = state.config.server.max_players,
-                                "Rejecting connection because server is at capacity"
-                            );
-                            continue;
-                        }
+                    // Not a player's place: nobody knows yet whether this is one.
+                    let Some(newcomer) = state.newcomers.admit(addr.ip()) else {
+                        debug!(%addr, "Too many connections from there have not logged in");
+                        continue;
                     };
 
                     let state = state.clone();
@@ -832,12 +831,14 @@ where
                                 template: &state.template,
                                 state: &state.world_state,
                                 roster: &state.roster,
+                                places: &state.connection_gate,
                             },
                             &state.key,
                             &state.config,
                             &state.player_data_store,
                             state.player_provider.as_deref(),
                             session_id,
+                            newcomer,
                             handshake_stream,
                         )
                         .await
@@ -852,6 +853,7 @@ where
                                 roster_entry,
                                 reservation,
                                 lease,
+                                place,
                             }) => {
                                 let display_name = identity.display_name().to_string();
 
@@ -918,7 +920,7 @@ where
                                     budget,
                                     outbound_rx,
                                     tick_rx,
-                                    Some(permit),
+                                    Some(place),
                                 )
                                 .await;
                             }

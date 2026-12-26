@@ -189,6 +189,9 @@ pub struct BedrockListenerConfig {
     /// Deadline from accept through `ClientToServerHandshake` (settings,
     /// login, authentication, encryption). Default: 30 s.
     pub login_timeout: Duration,
+    /// Deadline from accept to the first packet, `RequestNetworkSettings`, which clients send
+    /// at once; at most `login_timeout`. Default: 5 s.
+    pub first_packet_timeout: Duration,
     /// Deadline for the resource pack phase. Default: 5 min.
     pub resource_pack_timeout: Duration,
     /// Deadline from `StartGame` to `SetLocalPlayerAsInitialized`
@@ -196,8 +199,8 @@ pub struct BedrockListenerConfig {
     pub spawn_timeout: Duration,
     /// Packs offered to every player.
     pub resource_packs: Arc<ServerPacks>,
-    /// Players allowed concurrently (0 = unlimited). When full, the login is
-    /// answered with `PlayStatus(LoginFailedServerFull)`.
+    /// Players allowed concurrently (0 = unlimited), counted once their login is proven.
+    /// When full, the login is answered with `PlayStatus(LoginFailedServerFull)`.
     pub max_players: usize,
     /// Admission check run after login verification; `None` admits everyone.
     pub admission: Option<Arc<dyn AdmissionHook>>,
@@ -224,6 +227,7 @@ impl Default for BedrockListenerConfig {
             encryption_enabled: true,
             compression: CompressionConfig::default(),
             login_timeout: Duration::from_secs(30),
+            first_packet_timeout: Duration::from_secs(5),
             resource_pack_timeout: Duration::from_secs(300),
             spawn_timeout: Duration::from_secs(60),
             resource_packs: Arc::new(ServerPacks::default()),
@@ -246,6 +250,7 @@ impl std::fmt::Debug for BedrockListenerConfig {
             .field("encryption_enabled", &self.encryption_enabled)
             .field("compression", &self.compression)
             .field("login_timeout", &self.login_timeout)
+            .field("first_packet_timeout", &self.first_packet_timeout)
             .field("resource_pack_timeout", &self.resource_pack_timeout)
             .field("spawn_timeout", &self.spawn_timeout)
             .field("resource_packs", &self.resource_packs.len())

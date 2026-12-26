@@ -8,9 +8,12 @@ use jolyne::stream::{Failed, Handshake, Play, Server, Transport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
 use jolyne::{BedrockStream, JolyneError, WorldTemplate};
 use p384::SecretKey;
+use std::sync::Arc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
 use crate::dimension::Dimension;
+use crate::server::newcomers::Newcomer;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
 
 /// Why a join sequence stopped. The client has been sent a disconnect.
@@ -36,6 +39,12 @@ pub enum JoinError {
     /// key of its login.
     #[error("the login's account was not proven")]
     UnprovenAccount,
+    /// All players' places are taken.
+    #[error("the server is full")]
+    Full,
+    /// It took too long to log in while others wait ([`Newcomer`]).
+    #[error("its place went to another newcomer")]
+    Displaced,
 }
 
 /// Disconnect message for a login nobody proved, in online mode (the client's
@@ -62,6 +71,8 @@ pub struct JoinWorld<'a> {
     pub state: &'a crate::world::rules::StartGameWorldState,
     /// Who is online; the join reserves its place before StartGame.
     pub roster: &'a crate::server::game::roster::OnlineRoster,
+    /// The players' places; a proven login gets one.
+    pub places: &'a Arc<Semaphore>,
 }
 
 /// A join that reached the client's chunk radius request.
@@ -82,6 +93,8 @@ pub struct AcceptedJoin<T: Transport> {
     pub reservation: crate::server::game::roster::Reservation,
     /// The player's account; it goes the way of `reservation`.
     pub lease: crate::server::game::roster::AccountLease,
+    /// Its place among `max_players`; dropped when its connection is gone.
+    pub place: OwnedSemaphorePermit,
 }
 
 /// Performs the complete join sequence for a connecting player.
@@ -90,9 +103,9 @@ pub struct AcceptedJoin<T: Transport> {
 /// 1. Network settings negotiation
 /// 2. Authentication
 /// 3. Encryption handshake
-/// 4. Resource pack negotiation
-/// 5. The account's lease (one session at a time), the player's record and
-///    the spawn location
+/// 4. A player's place instead of the `newcomer`'s, and the account's lease (one
+///    session at a time)
+/// 5. Resource pack negotiation, the player's record and the spawn location
 /// 6. A place in the online roster, then the packets BDS sends before
 ///    `StartGame` (sleeping-player count, the player's own list entry, the
 ///    clock state) and `StartGame`, returning at the client's chunk radius
@@ -108,6 +121,7 @@ pub async fn accept_join_sequence<T: Transport>(
     player_data_store: &PlayerDataStore,
     player_provider: Option<&dyn PlayerProvider>,
     session_id: u64,
+    newcomer: Newcomer,
     handshake_stream: BedrockStream<Handshake, Server, T>,
 ) -> Result<AcceptedJoin<T>, JoinError> {
     /// Tells the client why a join step failed, then surfaces the error.
@@ -120,15 +134,19 @@ pub async fn accept_join_sequence<T: Transport>(
         }
     }
 
-    // 1. Network Settings
-    let login = reasoned(handshake_stream.accept_network_settings()).await?;
-
-    // 2. Auth
-    let secure = reasoned(login.authenticate()).await?;
-
-    // 3. Encryption/handshake: the identity is authenticated once the client
-    // proved it holds the login's key.
-    let packs = reasoned(secure.finish_handshake(server_key)).await?;
+    let login = async {
+        // 1. Network Settings
+        let login = reasoned(handshake_stream.accept_network_settings()).await?;
+        // 2. Auth
+        let secure = reasoned(login.authenticate()).await?;
+        // 3. Encryption/handshake: the identity is authenticated once the client
+        // proved it holds the login's key.
+        reasoned(secure.finish_handshake(server_key)).await
+    };
+    let packs = tokio::select! {
+        packs = login => packs?,
+        () = newcomer.displaced() => return Err(JoinError::Displaced),
+    };
     let identity = packs.login().identity.clone();
     // Whatever it came over: a login whose key nobody proved may be a copy of
     // somebody's, and would play with what that player has.
@@ -142,13 +160,21 @@ pub async fn accept_join_sequence<T: Transport>(
         return Err(JoinError::UnprovenAccount);
     }
 
-    // 4. Resource packs (from the listener config)
-    let start_game_state = reasoned(packs.negotiate_packs()).await?;
-
-    // 5. The account first: while another session has it, no record is what
+    // 4. Only now does it take a player's place, and the account before anything that lasts:
+    // one account holds one place, and while another session has it, no record is what
     // the player carries.
+    let Ok(seat) = world.places.clone().try_acquire_owned() else {
+        let _ = packs
+            .disconnect(
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::ServerFull,
+                jolyne::stream::server::SERVER_FULL_MESSAGE,
+            )
+            .await;
+        return Err(JoinError::Full);
+    };
+    drop(newcomer);
     let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
-        let _ = start_game_state
+        let _ = packs
             .disconnect(
                 jolyne::valentine::EnumsConnectionDisconnectFailReason::LoggedInOtherLocation,
                 ACCOUNT_IN_USE_MESSAGE,
@@ -156,6 +182,9 @@ pub async fn accept_join_sequence<T: Transport>(
             .await;
         return Err(JoinError::AccountInUse);
     };
+
+    // 5. Resource packs (from the listener config)
+    let start_game_state = reasoned(packs.negotiate_packs()).await?;
     // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
     let left = lease.left_behind();
@@ -356,6 +385,7 @@ pub async fn accept_join_sequence<T: Transport>(
         roster_entry,
         reservation,
         lease,
+        place: seat,
     })
 }
 

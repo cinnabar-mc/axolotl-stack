@@ -2,9 +2,8 @@
 //!
 //! A listener has one [`PlayerSlots`] sized by `max_players` (0 =
 //! unlimited), its own or one it shares with other listeners. Each connection carries a [`Seat`]: `Uncounted` without a
-//! listener, `Pool` once accepted, and `Held` from the moment `authenticate`
-//! receives `Login` (before verification, so a full server answers cheaply)
-//! until the connection, whatever typestate or [`super::Failed`] holds it,
+//! listener, `Pool` once accepted, and `Held` from the end of `finish_handshake`,
+//! when the login is proven, until the connection, whatever typestate or [`super::Failed`] holds it,
 //! is dropped. Every change wakes the listener to republish its status.
 
 #[cfg(feature = "server")]
@@ -43,7 +42,7 @@ impl PlayerSlots {
         }
     }
 
-    /// Players counted now, from `Login` until their connection drops.
+    /// Players counted now, from their proven login until their connection drops.
     pub fn count(&self) -> usize {
         self.inner.count.load(Ordering::Acquire)
     }
@@ -58,6 +57,12 @@ impl PlayerSlots {
     pub fn set_max(&self, max: usize) {
         self.inner.max.store(max, Ordering::Release);
         self.inner.changed.send_replace(());
+    }
+
+    /// Whether [`Self::try_acquire`] gives nothing now.
+    pub fn is_full(&self) -> bool {
+        let max = self.max();
+        max != 0 && self.count() >= max
     }
 
     /// Takes a slot, or `None` when the server is full.
@@ -102,8 +107,8 @@ pub(crate) enum Seat {
     /// Not counted (connections built without a listener).
     #[default]
     Uncounted,
-    /// Admission pending: a slot is taken when `Login` arrives, before the
-    /// login is verified (a full server answers before any verification work).
+    /// Admission pending: a slot is taken once the login is proven, so nobody holds one
+    /// by connecting alone. A full server answers `Login` before it verifies it.
     #[cfg(feature = "server")]
     Pool(PlayerSlots),
     /// Counted until the connection is dropped (the slot releases on drop).

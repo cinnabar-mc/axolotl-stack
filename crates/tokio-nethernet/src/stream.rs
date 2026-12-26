@@ -125,6 +125,8 @@ pub struct NetherNetStream {
     connection: Arc<Connection>,
     driver: tokio::task::JoinHandle<()>,
     remote_identity: Option<crate::identity::VerifiedIdentity>,
+    /// Where its offer came from, if the signaling knows.
+    pub(crate) offered_from: Option<std::net::IpAddr>,
     terminal: bool,
 }
 
@@ -138,6 +140,7 @@ impl NetherNetStream {
             connection,
             driver,
             remote_identity,
+            offered_from: None,
             terminal: false,
         }
     }
@@ -164,6 +167,13 @@ impl NetherNetStream {
             config.into_dialer_config(),
         );
         dialer.dial(network_id).await
+    }
+
+    /// The address the peer's offer came from: over HTTP that of its connection, on the
+    /// local network that of its datagram. `None` for other signaling, and for a stream
+    /// this side dialed.
+    pub fn offered_from(&self) -> Option<std::net::IpAddr> {
+        self.offered_from
     }
 
     /// Remote key-possession proof bound to DTLS. Client JWT authenticity must

@@ -20,11 +20,12 @@ use super::{
 use crate::auth::AuthenticatedLogin;
 use crate::auth::{ClientData, ValidatedIdentity};
 use crate::config::BedrockListenerConfig;
-use crate::error::{HandshakePhase, JolyneError, ProtocolError};
+use crate::error::{HandshakePhase, JolyneError, LoginRefusal, ProtocolError};
 use crate::proto::conn::Connection;
 use crate::proto::packs::ServerPacks;
 use crate::proto::phase::{Failure, Owner, Phase, Step};
 use crate::proto::server as core;
+use crate::valentine::EnumsConnectionDisconnectFailReason;
 use crate::world::{WorldJoinParams, WorldTemplate};
 
 impl PhaseOf<Server> for Handshake {
@@ -72,6 +73,10 @@ pub(crate) async fn verify_login(
 /// by `authenticate`. Its identity is not yet [`crate::auth::Trust::Authenticated`]:
 /// read the identity from the stream after `finish_handshake`.
 pub type AuthenticatedStream<T> = BedrockStream<SecurePending, Server, T>;
+
+/// The client's own text for `disconnectionScreen.serverFull`.
+pub const SERVER_FULL_MESSAGE: &str =
+    "Wow this server is popular! Check back later to see if space opens up.";
 
 /// A spawned player and its login, as returned by `accept_join_sequence`.
 pub type JoinedServer<T> = (BedrockStream<Play, Server, T>, AuthenticatedLogin);
@@ -208,16 +213,11 @@ impl<T: Transport> BedrockStream<Login, Server, T> {
             Ok(request) => request,
             Err(failure) => return Err(failed(failure, transport, seat)),
         };
-        let seat = match seat {
-            Seat::Pool(slots) => match slots.try_acquire() {
-                Some(slot) => Seat::Held { _slot: slot },
-                None => {
-                    let failure = request.refuse_server_full(driver::now());
-                    return Err(failed(failure, transport, Seat::Uncounted));
-                }
-            },
-            other => other,
-        };
+        // Not taken yet: whose login this is has to be proven first.
+        if matches!(&seat, Seat::Pool(slots) if slots.is_full()) {
+            let failure = request.refuse_server_full(driver::now());
+            return Err(failed(failure, transport, Seat::Uncounted));
+        }
         let config = request.config().clone();
         let deadline = tokio::time::Instant::from_std(request.deadline());
         let verified = tokio::time::timeout_at(
@@ -275,18 +275,51 @@ impl<T: Transport> BedrockStream<SecurePending, Server, T> {
         } = self.take();
         let transport_key = transport.proven_peer_key();
         let deadline = owner.deadline();
-        match owner.start_encryption(server_key, transport_key.as_ref(), driver::now()) {
-            Ok(Step::Next(ready)) => {
-                advance_to(transport, ready, seat, deadline, HandshakePhase::Encryption).await
-            }
-            // `drive` flushes the queued ServerToClientHandshake first.
-            Ok(Step::Wait(encryption)) => drive_to(transport, encryption, seat).await,
-            Err(failure) => Err(failed(failure, transport, seat)),
-        }
+        let ready: BedrockStream<ResourcePacks, Server, T> =
+            match owner.start_encryption(server_key, transport_key.as_ref(), driver::now()) {
+                Ok(Step::Next(ready)) => {
+                    advance_to(transport, ready, seat, deadline, HandshakePhase::Encryption).await?
+                }
+                // `drive` flushes the queued ServerToClientHandshake first.
+                Ok(Step::Wait(encryption)) => drive_to(transport, encryption, seat).await?,
+                Err(failure) => return Err(failed(failure, transport, seat)),
+            };
+        ready.seated()
     }
 }
 
 impl<T: Transport> BedrockStream<ResourcePacks, Server, T> {
+    /// Counts the player, whose login is proven now.
+    fn seated(self) -> Result<Self, Failed<T>> {
+        let super::Parts {
+            transport,
+            mut owner,
+            seat,
+        } = self.take();
+        let seat = match seat {
+            Seat::Pool(slots) => match slots.try_acquire() {
+                Some(slot) => Seat::Held { _slot: slot },
+                None => {
+                    let told = owner.connection().queue_disconnect(
+                        EnumsConnectionDisconnectFailReason::ServerFull,
+                        SERVER_FULL_MESSAGE,
+                        driver::now(),
+                    );
+                    let error = told
+                        .err()
+                        .unwrap_or(JolyneError::Refused(LoginRefusal::ServerFull));
+                    return Err(failed(
+                        Failure::new(error, owner),
+                        transport,
+                        Seat::Uncounted,
+                    ));
+                }
+            },
+            other => other,
+        };
+        Ok(Self::from_parts(transport, owner, seat))
+    }
+
     /// The player's login; check its identity's trust before relying on account claims.
     pub fn login(&self) -> &AuthenticatedLogin {
         self.owner().login()
