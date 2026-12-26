@@ -42,6 +42,8 @@ use crate::world::rules::Difficulty;
 const GHAST: &str = "minecraft:ghast";
 /// Skulls in a volley.
 const VOLLEY: u8 = 4;
+/// Ticks after its last push in which a wither keeps its height.
+const KEEPS_HEIGHT: u8 = 2;
 /// Looks a hurt is worth to the idle head.
 const LOOKS_PER_HURT: u32 = 3;
 /// Ticks after which a flight that something blocks is given up: a cap of ours.
@@ -78,6 +80,8 @@ pub struct WitherState {
     dashes: bool,
     /// Its dash ended in this tick.
     halts: bool,
+    /// The height it keeps for so many ticks after a flight.
+    keeps: Option<(f64, u8)>,
     idle: Idle,
     /// The tick the side head with a target may shoot again.
     side_ready: u64,
@@ -94,6 +98,7 @@ impl Default for WitherState {
             shot: 0,
             dashes: true,
             halts: false,
+            keeps: None,
             idle: Idle::default(),
             side_ready: 0,
             shown: [None; 2],
@@ -394,10 +399,12 @@ impl GoalContext<'_> {
         let now = self.tick;
         let feet = self.body.feet;
         let stage = self.states.wither.stage;
+        let kept = self.states.wither.keeps;
+        self.states.wither.keeps = kept.and_then(|(y, left)| (left > 1).then_some((y, left - 1)));
         let next = match stage {
             Stage::Shooting { .. } => stage,
-            // One that crashed first lies on the ground.
-            Stage::Flying { .. } | Stage::Resting { .. } if wither.falling => Stage::Aiming {
+            // One that crashes lies on the ground first, but a flight it ends before that.
+            Stage::Resting { .. } if wither.falling => Stage::Aiming {
                 dash: now,
                 way: None,
             },
@@ -409,6 +416,7 @@ impl GoalContext<'_> {
                 ticks,
             } => {
                 if (place - feet).with_y(0.0).length() < WITHER_ARRIVED || ticks >= LONGEST_FLIGHT {
+                    self.states.wither.keeps = Some((level, KEEPS_HEIGHT));
                     Stage::Shooting {
                         from: now + WITHER_SETTLE_TICKS,
                     }
@@ -577,8 +585,16 @@ fn hover_level(target: &Candidate, armoured: bool) -> f64 {
 impl WitherState {
     /// What moves the wither in this tick.
     pub fn course(&self, feet: DVec3, target: Option<&Candidate>, wither: &Wither) -> Course {
-        if wither.falling {
-            return Course::Crash;
+        let keep = |y| Course::Fly {
+            way: DVec3::ZERO,
+            y,
+            tick: 0,
+        };
+        if wither.falling && !matches!(self.stage, Stage::Flying { .. }) {
+            return match self.keeps {
+                Some((y, KEEPS_HEIGHT)) => keep(y),
+                _ => Course::Crash,
+            };
         }
         if wither.lies() {
             return Course::Lie;
@@ -599,7 +615,8 @@ impl WitherState {
                 level: level.unwrap_or(feet.y),
             },
             _ if self.halts => Course::Halt { level },
-            _ => Course::Hover { level },
+            // On its height, without a push.
+            _ => self.keeps.map_or(Course::Hover { level }, |(y, _)| keep(y)),
         }
     }
 }

@@ -28,9 +28,12 @@ class Fight:
         self.start = next(v for _, what, v in rows if what == 'start')
         self.health, self.skulls, self.blows, self.bursts = {}, [], [], []
         places = {}
+        self.target = {}
         for tick, what, value in rows:
             if what == 'wither' and value != 'gone':
                 places[tick] = value
+            elif what == 'player':
+                self.target[tick] = value
             elif what == 'health':
                 self.health[tick] = value
             elif what == 'skull':
@@ -60,6 +63,20 @@ class Fight:
         self.strays = blue
         return found
 
+    def still(self, tick: int) -> bool:
+        """Whether its target stood where it belongs, not thrown by an explosion."""
+        x, _, z = next(self.target[t] for t in range(tick, -1, -1) if t in self.target)
+        return math.hypot(x - 0.5, z - 0.5) < 0.05
+
+    def bobs(self, first: int, last: int) -> bool:
+        """Whether nothing but its own flight moved it up or down."""
+        for t in range(first, last + 1):
+            before, now = self.moved(t - 1, 1), self.moved(t, 1)
+            sinks = 0.588 * before - 0.047
+            if min(abs(now - sinks), abs(now - 0.3 - 0.4 * max(sinks, 0))) > 0.006:
+                return False
+        return True
+
     def half(self) -> int | None:
         return self.bursts[1] if len(self.bursts) > 1 else None
 
@@ -75,7 +92,7 @@ def flight(fight: Fight, after: int, until: int) -> dict | None:
     first = after + 40
     pushes = [fight.push(t) for t in range(first, until + 1)]
     count = next((n for n, p in enumerate(pushes) if n > 9 and math.hypot(*p) < 0.02), None)
-    if count is None or any(abs(math.hypot(*p) - THRUST * min(n + 1, 10) / 10) > 0.004 for n, p in enumerate(pushes[:count])):
+    if count is None or not fight.still(first) or not fight.bobs(first + count + 3, first + count + 11) or any(abs(math.hypot(*p) - THRUST * min(n + 1, 10) / 10) > 0.004 for n, p in enumerate(pushes[:count])):
         return None
     way = pushes[9] if count > 9 else pushes[8]
     length = math.hypot(*way)
@@ -130,13 +147,14 @@ def main() -> None:
                 fast = [t for t in range(blue + 1, first) if math.hypot(fight.moved(t, 0), fight.moved(t, 2)) > 1.7]
                 if fast:
                     dash_pauses.setdefault(gap, Counter())[f'{fast[0] - blue} {len(fast)} {first - blue}'] += 1
-                    if len(table['dashes']) < 12 and len(fast) == 9:
+                    if len(table['dashes']) < 12 and len(fast) == 9 and fight.still(fast[0] - 21) and fight.bobs(fast[0], fast[-1]):
                         table['dashes'].append({'aimed': fight.path[fast[0] - 21], 'path': fight.path[fast[0] - 2:fast[-1] + 2]})
                 else:
                     stays.setdefault(gap, Counter())[first - blue] += 1
         if half and len(table['crash']) < 4:
-            hit = next(t for t in fight.blows[::-1] if t < half)
-            table['crash'].append({'burst': half - hit, 'path': fight.path[hit - 1:half + 1]})
+            hit = next(t for t in fight.blows if fight.health.get(t, grown[-1]) <= grown[-1] / 2)
+            fall = next(t for t in range(hit, half) if fight.moved(t, 1) < -0.8)
+            table['crash'].append({'burst': half - fall, 'waits': fall - hit, 'path': fight.path[fall - 2:half + 1]})
     for name, counted in (('pauses', pauses), ('dash_pauses', dash_pauses), ('stays', stays)):
         table[name] = {str(gap): dict(sorted(found.items())) for gap, found in sorted(counted.items())}
     text = json.dumps(table)

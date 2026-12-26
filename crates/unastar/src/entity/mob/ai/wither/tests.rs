@@ -69,7 +69,13 @@ fn a_wither_flies_the_flights_of_bds() {
             if there && pushed == 0 {
                 pushed = tick - 1;
             }
-            let course = if pushed > 0 {
+            let course = if pushed > 0 && tick <= pushed + usize::from(KEEPS_HEIGHT) {
+                Course::Fly {
+                    way: DVec3::ZERO,
+                    y: level,
+                    tick: 0,
+                }
+            } else if pushed > 0 {
                 Course::Hover {
                     level: Some(1.62 + WITHER_HOVER_ABOVE),
                 }
@@ -103,7 +109,7 @@ fn a_wither_flies_to_places_of_bds() {
         .map(|place| [place.x - target.x, place.z - target.z])
         .collect();
     let places = recorded().places;
-    assert!(places.len() >= 150, "{}", places.len());
+    assert!(places.len() >= 130, "{}", places.len());
     for place in &places {
         assert!(ours.contains(place), "never at {place:?}");
     }
@@ -154,17 +160,15 @@ fn a_wither_dashes_as_on_bds() {
                 },
             );
             feet += moved;
-            // It aims to within half a block at the end of 18.
-            assert!(
-                (feet - *wanted).length() < 0.6,
-                "tick {tick}: {feet} not {wanted}"
-            );
+            // One of the twelve went 17.7 blocks, not 18.
+            let off = (feet - *wanted).with_y(0.0).length();
+            assert!(off < 0.4, "tick {tick}: {feet} not {wanted}");
         }
     }
 }
 
 /// The hurt that takes a wither to half its health brings it down: each tick a block
-/// faster, until it is on the ground.
+/// faster, until it is on the ground, once its flight is over.
 #[test]
 fn a_wither_crashes_as_on_bds() {
     for crash in recorded().crash {
@@ -182,6 +186,41 @@ fn a_wither_crashes_as_on_bds() {
         }
         assert_eq!(feet.y, 0.0);
     }
+}
+
+/// A flight goes on although the wither was hurt to half its health in it: it falls in
+/// the second tick after its last push. BDS's waited four to six ticks in the air.
+#[test]
+fn a_wither_ends_its_flight_before_it_crashes() {
+    let falling = Wither {
+        falling: true,
+        ..Wither::default()
+    };
+    let feet = DVec3::Y * 7.5;
+    let mut state = WitherState::default();
+    assert_eq!(state.course(feet, None, &falling), Course::Crash);
+    state.stage = Stage::Flying {
+        place: DVec3::X * 9.0,
+        level: 7.5,
+        ticks: 12,
+    };
+    let flies = Course::Fly {
+        way: DVec3::X,
+        y: 7.5,
+        tick: 12,
+    };
+    assert_eq!(state.course(feet, None, &falling), flies);
+    state.stage = Stage::Shooting { from: 0 };
+    state.keeps = Some((7.5, KEEPS_HEIGHT));
+    let glides = Course::Fly {
+        way: DVec3::ZERO,
+        y: 7.5,
+        tick: 0,
+    };
+    assert_eq!(state.course(feet, None, &falling), glides);
+    state.keeps = Some((7.5, 1));
+    assert_eq!(state.course(feet, None, &falling), Course::Crash);
+    assert_eq!(state.course(feet, None, &Wither::default()), glides);
 }
 
 /// The ticks from a volley's last skull until the wither may shoot again, flight after

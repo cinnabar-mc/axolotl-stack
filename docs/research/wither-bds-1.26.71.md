@@ -7,7 +7,7 @@ pace (`half` 0.83 to 0.88, one of `slams` 0.93), which changes no count.
 
 - Scenes: `tools/bds-sweep/technical/scenarios/wither_fight.js`, `wither_half.js` with the cases in `technical/wither_cases.js`.
 - Table: `crates/unastar/src/entity/mob/testdata/bds-1.26.71-wither.json`, written by `tools/bds-sweep/wither_table.py`
-  (49 withers, 176 flights, 84 dashes). Tests: `mob/tests/wither.rs`, `mob/ai/wither/tests.rs`.
+  (49 withers, 140 flights that nothing disturbed, 84 dashes). Tests: `mob/tests/wither.rs`, `mob/ai/wither/tests.rs`.
 
 Ticks count from the summon. "Feet" are the wither's position. **Hurt** means damage; health set by a script changes nothing below.
 
@@ -44,7 +44,7 @@ Three black skulls and a blue one, then it moves, then the next volley.
 - Its push is 0.1764 a tick towards that place (after a start of ten ticks in which it grows by a tenth each), with the air's drag of 0.91. Within
   0.316 of the place it stops pushing. It is often too quick to end a tick there: then it turns round and comes back, which looks like
   strafing. After it stops it glides about ten blocks on, so it ends anywhere from 1 to 27 blocks from its target.
-- While it flies its height is `floor(y) + 0.5` exactly.
+- While it flies, and for two ticks after its last push, its height is `floor(y) + 0.5` exactly.
 - It may shoot again 21 ticks after it arrived, at the next time its timer runs out. So the pause is 75 to 120 ticks at 5 a skull and 80, 100 or 120
   (23 %, 49 %, 27 % by the rule; 26 %, 47 %, 24 % recorded) at 20.
 - Under a roof five blocks up it did not move at all and shot a volley every 60 ticks. What it checks was not found out.
@@ -54,7 +54,7 @@ It climbs a tower of 20 the same way, and attacks from 60 blocks away. Without a
 
 ## At half its health
 
-1. The hurt makes it fall, one block a tick faster each tick, wherever it is. `AERIAL_ATTACK` turns 0 at once.
+1. The hurt makes it fall, one block a tick faster each tick, wherever it is; one on its way to a place gets there first (it fell 4 to 6 ticks after the hurt, others after 1 or 2). `AERIAL_ATTACK` turns 0 at once.
 2. One tick after it is down it bursts again: power 7, 3.0 over the feet. On normal and hard **three wither skeletons** come out of the
    middle of it, on easy none.
 3. It lies on the ground for 80 ticks and shoots from there.
