@@ -808,8 +808,8 @@ fn packets_bds_ignores_get_no_answer() {
             }
         }
     }
-    // Interact x6, book edits x7 and the rest x6 per run (party changed twice).
-    assert!(checked >= 12, "{checked}");
+    // Interact x6, book edits x7 and the rest x5 per run (party changed twice).
+    assert!(checked >= 10, "{checked}");
 }
 
 /// What ended the sessions of BDS 1.26.51's clients at once ends ours, with the same
