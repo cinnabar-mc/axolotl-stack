@@ -12,6 +12,7 @@ use bevy_ecs::prelude::*;
 use glam::IVec3;
 use jolyne::valentine::{BlockActorDataPacket, BlockPos, McpePacket};
 use tracing::warn;
+use unastar_data::added::OwnedValue;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::PlayerSession;
@@ -503,6 +504,29 @@ const BLOCK_VERSION: i32 = 18_168_865;
 /// version.
 pub(crate) fn block_tag(entry: &crate::registry::block::BlockEntry, state: u32) -> NBTTag {
     use crate::registry::block::StateValue;
+    if let Some(saved) = unastar_data::added::of(state).and_then(|added| added.saved.as_ref()) {
+        // One nobody knows, as the world had it.
+        let states = saved.states.iter().map(|(name, value)| {
+            let value = match value {
+                OwnedValue::Byte(value) => byte(*value),
+                OwnedValue::Int(value) => int(*value),
+                OwnedValue::Str(value) => string(value),
+            };
+            (name.clone(), value)
+        });
+        let states = match saved.data {
+            Some(data) => ("val".to_owned(), NBTTag::Short(tag::Short(data))),
+            None => (
+                "states".to_owned(),
+                NBTTag::Compound(tag::Compound(states.collect())),
+            ),
+        };
+        let mut fields = HashMap::from([("name".to_owned(), string(&saved.name)), states]);
+        if let Some(version) = saved.version {
+            fields.insert("version".to_owned(), int(version));
+        }
+        return NBTTag::Compound(tag::Compound(fields));
+    }
     let mut states = HashMap::new();
     for property in entry.data.properties {
         let value = match entry.state_value(state, property.name) {
@@ -529,6 +553,19 @@ pub(crate) fn state_of(
     let NBTTag::Compound(tag) = tag else {
         return Err("not a block state".to_owned());
     };
+    let version = match tag.0.get("version") {
+        Some(NBTTag::Int(version)) => Some(version.0),
+        _ => None,
+    };
+    if let (Some(NBTTag::String(name)), Some(NBTTag::Short(data))) =
+        (tag.0.get("name"), tag.0.get("val"))
+    {
+        // From before 1.13.
+        return registry
+            .saved_block_with_data(&name.0, data.0, version)
+            .map(|(state, _)| state)
+            .map_err(|error| error.to_string());
+    }
     let (Some(NBTTag::String(name)), Some(NBTTag::Compound(states))) =
         (tag.0.get("name"), tag.0.get("states"))
     else {
@@ -548,7 +585,7 @@ pub(crate) fn state_of(
         })
         .collect::<Result<Vec<_>, _>>()?;
     registry
-        .saved_state(&name.0, &states)
+        .saved_state(&name.0, &states, version)
         .map_err(|error| error.to_string())
 }
 

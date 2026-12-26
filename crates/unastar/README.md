@@ -396,8 +396,12 @@ Bedrock-style ones in a build that has them; one from before the record keeps th
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
 | `java` (default, `seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
-| `super_flat` | bedrock, two dirt, grass | template spawn |
+| `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
+
+A flat world from when unastar had its bedrock at y 0 goes on at that height: the world's record of its
+generators has it as version 1 of the flat one (`world/made_by.rs`). A flat Nether or End has its bedrock
+at 0, their lowest block.
 
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.
@@ -1908,19 +1912,22 @@ saved that way is rewritten in BDS's form the next time it is saved). Reading
 follows what BDS reads: the key places a
 record whatever its Y byte, bytes after the last storage are skipped, and a
 palette may list more entries than its bit width indexes. Damage that BDS would
-paper over fails the column instead: an index past its palette, or an unknown
-block name, state or NBT shape (`docs/quirks/bds.md`, "World / storage";
+paper over fails the column instead: an index past its palette or an unknown
+NBT shape (`docs/quirks/bds.md`, "World / storage";
 `tests/bds_subchunks.rs` against `tests/fixtures/bds_1_26_51_subchunks.json`,
-written by `tools/bds-sweep/subchunk_fixture.py`). Block names and states are
-not upgraded, so a sub-chunk an older Bedrock version wrote with a block or
-state renamed since fails its column too.
+written by `tools/bds-sweep/subchunk_fixture.py`). Blocks an older Bedrock version
+wrote are read under their names of today (`unastar_data::block_upgrade`), also those
+saved by data value or by number. A block nobody knows, of a newer game, is
+`minecraft:unknown` while the server runs; its own name, states and version are saved
+again as long as it stands.
 
 A world keeps each chunk as the version that last saved it did. Of those from 1.0 on this
 server reads what older versions keep elsewhere: the version under its key from before
 1.16.100, one biome a column (before 1.18) and the actors in one record (before 1.18.30).
-Saving the chunk moves all three to today's records. A chunk from before 1.0, and one
-whose blocks are saved by number (before 1.2.13), fails its column, so it is never
-generated over.
+Saving the chunk moves all three to today's records. A chunk from before 1.0 fails its
+column, so it is never generated over. As BDS does, loading an old chunk works out the arms
+of fences and panes and the corners of stairs, which were not saved before 1.26.50
+(`server::game::upgraded`), and names a head by its block actor. Loading alone writes nothing.
 
 Sub-chunk records are saved as BDS writes them when a chunk unloads, byte for
 byte: palette entries in the order edits added them, the smallest width that holds them, a
@@ -1934,9 +1941,9 @@ be served in place. Biomes go to Data3D with
 the "same as below" marker only above the last stored section: BDS stops loading a
 chunk with the marker under a stored section. Its heights are relative to y -64 and
 it has 24 sections in every dimension, where BDS uses the dimension's bottom and
-height. The column's other records differ from BDS's too: version 41 where BDS
-writes 42, and none of the per-chunk records BDS adds (`0x3f`, `0x40`, `0x41`) or
-deletes (`0x77`) on save. BDS loads unastar's columns either way.
+height. The column's version is 41 where BDS writes 42, and none of the per-chunk records
+BDS adds (`0x3f`, `0x40`, `0x41`) is written: BDS keeps every block of such a chunk,
+raises the version and adds the records itself (`tools/bds-sweep/old_chunks.py`).
 Loaded columns start clean, while generated or edited columns are saved by the
 autosave, on unload and at shutdown. A chunk whose save before unload fails stays loaded, with
 its edits and mobs. Its unload is retried with a per-chunk exponential backoff

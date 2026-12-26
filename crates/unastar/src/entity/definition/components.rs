@@ -228,7 +228,10 @@ fn apply_health(spec: &HealthSpec, entity: &mut EntityWorldMut<'_>) {
             note_range(entity, |ranges| {
                 ranges.health = Some((min as f32, max as f32));
             });
-            draw(entity, |rng| rng.gen_range(min..=max)) as f32
+            // Drawn as a real number and rounded: the two ends come half as often
+            // as the points between (`measured/mobs/draws.json`: 177 of 2,500).
+            let drawn = draw(entity, |rng| rng.gen_range(min as f32..=max as f32));
+            drawn.round()
         }
     };
     entity.insert(Health {

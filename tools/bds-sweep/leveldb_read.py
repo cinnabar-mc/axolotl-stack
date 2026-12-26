@@ -109,17 +109,24 @@ def _table_entries(path: Path):
             yield internal[:-8], tag >> 8, value if tag & 0xFF == 1 else None
 
 
+def _entries(db_dir: str | Path):
+    """(key, sequence, value or None) of everything in the directory, the old and the deleted too."""
+    for path in sorted(Path(db_dir).iterdir()):
+        if path.suffix in ('.ldb', '.sst'):
+            yield from _table_entries(path)
+        elif path.suffix == '.log':
+            yield from _log_entries(path)
+
+
+def last_sequence(db_dir: str | Path) -> int:
+    """The number of the newest write."""
+    return max((sequence for _, sequence, _ in _entries(db_dir)), default=0)
+
+
 def read_db(db_dir: str | Path) -> dict[bytes, bytes]:
     """Newest live value of every key in a LevelDB directory."""
     newest: dict[bytes, tuple[int, bytes | None]] = {}
-    for path in sorted(Path(db_dir).iterdir()):
-        if path.suffix in ('.ldb', '.sst'):
-            entries = _table_entries(path)
-        elif path.suffix == '.log':
-            entries = _log_entries(path)
-        else:
-            continue
-        for key, sequence, value in entries:
-            if key not in newest or newest[key][0] < sequence:
-                newest[key] = (sequence, value)
+    for key, sequence, value in _entries(db_dir):
+        if key not in newest or newest[key][0] < sequence:
+            newest[key] = (sequence, value)
     return {key: value for key, (_, value) in newest.items() if value is not None}

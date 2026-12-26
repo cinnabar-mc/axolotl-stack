@@ -42,7 +42,7 @@ use super::generation_worker::{ChunkGenerationWorker, ColumnSource};
 use super::manager::ChunkManager;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::maps::UnsavedMaps;
-use crate::storage::{ChunkColumn, StorageError};
+use crate::storage::{ChunkColumn, StorageError, WorldProvider};
 use crate::world::chunk::{ChunkRevision, HeightMapType};
 use crate::world::{Chunk, ChunkPos};
 
@@ -1023,7 +1023,7 @@ impl ColumnLoads {
         self.reads += 1;
         spawn_job(manager.runtime(), async move {
             let started = Instant::now();
-            let stored = match provider {
+            let stored = match &provider {
                 Some(provider) => {
                     provider
                         .load_column(ChunkPos::new(pos.0, pos.1), dimension)
@@ -1038,7 +1038,11 @@ impl ColumnLoads {
                 }
                 Ok(None) => {
                     stats.missed.record(started.elapsed());
-                    on_miss.generate(pos, build, ids, stats).await
+                    let storage = Storage {
+                        provider,
+                        dimension,
+                    };
+                    on_miss.generate(pos, &storage, build, ids, stats).await
                 }
                 Err(error) => LoadEvent::Failed(pos, error.into()),
             };
@@ -1069,8 +1073,12 @@ impl ColumnLoads {
         let slots = self.generating.clone();
         slots.fetch_add(1, Ordering::AcqRel);
         self.state.insert(pos, LoadState::Generating);
+        let storage = Storage {
+            provider: manager.provider(),
+            dimension: manager.dimension(),
+        };
         spawn_job(manager.runtime(), async move {
-            let event = pool_column(pos, receiver, &slots, build, ids, stats).await;
+            let event = pool_column(pos, receiver, &storage, &slots, build, ids, stats).await;
             let _ = tx.send(event);
         });
         true
@@ -1131,6 +1139,7 @@ impl OnMiss {
     async fn generate(
         self,
         pos: (i32, i32),
+        storage: &Storage,
         build: Range<i32>,
         ids: BlockNetworkIds,
         stats: StreamStats,
@@ -1141,8 +1150,11 @@ impl OnMiss {
                 match tokio::task::spawn_blocking(move || generate_inline(&pipeline, bounds, pos))
                     .await
                 {
-                    Ok(Ok(column)) => {
+                    Ok(Ok(mut column)) => {
                         stats.generated.record(started.elapsed());
+                        if let Err(error) = storage.people(&mut column).await {
+                            return LoadEvent::Failed(pos, error.into());
+                        }
                         ready(pos, column, false, build, ids, stats).await
                     }
                     Ok(Err(failure)) => LoadEvent::Failed(pos, failure),
@@ -1172,8 +1184,24 @@ impl OnMiss {
                         LoadFailure::Generation("the generation pool shut down".into()),
                     );
                 };
-                pool_column(pos, receiver, &slots, build, ids, stats).await
+                pool_column(pos, receiver, storage, &slots, build, ids, stats).await
             }
+        }
+    }
+}
+
+/// Where a column that storage did not have may still have records
+/// ([`crate::storage::people`]).
+struct Storage {
+    provider: Option<Arc<dyn WorldProvider>>,
+    dimension: i32,
+}
+
+impl Storage {
+    async fn people(&self, column: &mut ChunkColumn) -> Result<(), StorageError> {
+        match &self.provider {
+            Some(provider) => crate::storage::people(column, &**provider, self.dimension).await,
+            None => Ok(()),
         }
     }
 }
@@ -1182,6 +1210,7 @@ impl OnMiss {
 async fn pool_column(
     pos: (i32, i32),
     receiver: tokio::sync::oneshot::Receiver<super::generation_worker::ChunkLoadResult>,
+    storage: &Storage,
     slots: &AtomicUsize,
     build: Range<i32>,
     ids: BlockNetworkIds,
@@ -1191,8 +1220,11 @@ async fn pool_column(
     let result = receiver.await;
     slots.fetch_sub(1, Ordering::AcqRel);
     match result {
-        Ok(Ok((column, stored))) => {
+        Ok(Ok((mut column, stored))) => {
             stats.generated.record(started.elapsed());
+            if !stored && let Err(error) = storage.people(&mut column).await {
+                return LoadEvent::Failed(pos, error.into());
+            }
             ready(pos, column, stored, build, ids, stats).await
         }
         Ok(Err(error)) => LoadEvent::Failed(pos, LoadFailure::Generation(error.to_string())),

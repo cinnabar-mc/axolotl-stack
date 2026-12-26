@@ -153,7 +153,7 @@ ask = [
   "coral", "liquid layer", "^blocks:.*(lightning_rod|:fire|soul_fire|:lava|:ice|snow_layer|campfire|anvil|dripstone|sulfur_spike) \\|",
   "^blocks:.*frosted_ice \\|", "daylight that comes in from the side", "^systems:world\\.(fire|weather|falling_blocks|lighting|liquids|explosions|game_rules) \\|", "^commands:weather",
   "lightning_bolt", "SnowGolem|snow_golem/(hurt|trail)", "xp_orb/buoyant", "^entities:minecraft:tnt \\|", "cooled by height", "blocks to light air", "copper it stands on",
-  "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.difficulty",
+  "^blocks:.*(:cactus|sweet_berry_bush|wither_rose|magma) \\|", "^systems:world\\.(difficulty|day_cycle)",
 ]
 
 [[session]]
@@ -283,7 +283,8 @@ ask = ["^entities:minecraft:(bee|phantom|allay|parrot|bat)(/| \\|)", "bee_nest|b
 id = "M13"
 title = "Villages and their villagers"
 work = 3
-ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade"]
+ask = ["villager", "wandering_trader", "iron_golem", "^systems:(mobs\\.(villages|raids)|crafting\\.trading)", "gossip", "UpdateTrade",
+  "^systems:world\\.flat_world \\|"]
 
 [[session]]
 id = "M14"
@@ -317,7 +318,8 @@ ask = ["^systems:(crafting\\.enchantments|player\\.combat|player\\.damage_source
 id = "I3"
 title = "Anvils, grindstones, looms, maps and the crafting grid"
 work = 3
-ask = ["^systems:crafting\\.", "^systems:player\\.(maps|inventory)", "Map\\w*Packet", "^items:"]
+ask = ["^systems:crafting\\.", "^systems:player\\.(maps|inventory)", "Map\\w*Packet", "^items:",
+  "^blocks:minecraft:cartography_table \\|"]
 recheck = ["^items:.*/repairable$"]
 
 [[session]]
@@ -407,4 +409,4 @@ ask = ["^blocks:minecraft:(end_portal|end_portal_frame|end_gateway) \\|"]
 id = "X5"
 title = "Stops and kills"
 work = 3
-ask = ["^systems:world\\.persistence \\| how often BDS saves"]
+ask = ["^systems:world\\.persistence \\| (how often BDS saves|an Overworld chunk from before 1\\.18)"]
