@@ -196,10 +196,19 @@ fn check(seed: u64, tick: u32, now: &[&Step], facts: &Facts, before: &Snapshot, 
         let change = of(&is, kind) - of(&was, kind);
         let (loss, gain) = (of(&loss, kind), of(&gain, kind));
         if !(-loss..=gain).contains(&change) {
+            let mut moved = before.items.moved(&after.items, kind);
+            for (when, here, there) in [("gone", before, after), ("new", after, before)] {
+                let only = here
+                    .standing
+                    .iter()
+                    .filter(|it| !there.standing.contains(it));
+                let only = only.filter(|(other, _)| *other == kind);
+                moved.extend(only.map(|(_, block)| format!("{when}: {block}")));
+            }
             wrong.push(format!(
                 "{kind} changed by {change}, from {} (the rules allow -{loss} to +{gain}).\n  {}",
                 of(&was, kind),
-                before.items.moved(&after.items, kind).join("\n  "),
+                moved.join("\n  "),
             ));
         }
     }
@@ -523,7 +532,11 @@ fn old_transaction(room: &mut Room, seat: usize, slots: &str, honest: bool) {
 const STEPS: u32 = 400;
 
 fn play_seed(seed: u64, steps: u32) {
-    play(generate(&Shape::ours(seed, steps)), |_, play| {
+    let list = generate(&Shape::ours(seed, steps));
+    if let Some(file) = std::env::var_os("CONSERVATION_WRITE") {
+        std::fs::write(file, list.to_string()).unwrap();
+    }
+    play(list, |_, play| {
         println!("done of what was in the list: {:?}", play.actions);
     });
 }
@@ -561,6 +574,13 @@ fn play_find(list: &str) {
 #[test]
 fn a_piston_pushes_no_mob_through_the_floor() {
     play_find(include_str!("finds/piston_over_a_mob.steps"));
+}
+
+/// Somebody broke the head of a sticky piston and put a frame in its place, before the
+/// piston pulled its block back.
+#[test]
+fn a_piston_pulls_nothing_over_what_stands_before_it() {
+    play_find(include_str!("finds/frame_before_a_piston.steps"));
 }
 
 #[test]

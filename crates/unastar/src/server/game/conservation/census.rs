@@ -188,6 +188,8 @@ pub(super) struct Snapshot {
     pub items: Census,
     /// What the blocks themselves are worth, which an explosion may destroy.
     pub blocks: BTreeMap<Kind, i64>,
+    /// Where they stand, each with what is on its six sides.
+    pub standing: Vec<(Kind, String)>,
     pub furnaces: Vec<Furnace>,
     /// Piglins that put a gold ingot away and will pay for it.
     pub owed: i64,
@@ -292,6 +294,29 @@ impl Room {
                     out.items.add("blocks", name, 1);
                     if let Some((kind, units)) = worth(name) {
                         *out.blocks.entry(kind).or_default() += units;
+                        let beside = |[dx, dy, dz]: [i32; 3]| {
+                            let [x, z] = [x + dx, z + dz].map(u8::try_from);
+                            match (x, z) {
+                                (Ok(x @ 0..16), Ok(z @ 0..16)) => {
+                                    name_of(data.get_block(x, (y + dy) as i16, z))
+                                }
+                                _ => "outside",
+                            }
+                        };
+                        let sides = [
+                            [0, -1, 0],
+                            [0, 1, 0],
+                            [0, 0, -1],
+                            [0, 0, 1],
+                            [-1, 0, 0],
+                            [1, 0, 0],
+                        ];
+                        let sides = sides.map(beside).join(", ");
+                        let state = data.get_block(x as u8, y as i16, z as u8);
+                        out.standing.push((
+                            kind,
+                            format!("{name} ({state}) at {x} {y} {z}; below, above, north, south, west, east: {sides}"),
+                        ));
                     }
                 }
             }

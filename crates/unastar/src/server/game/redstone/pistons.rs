@@ -847,7 +847,15 @@ impl Pistons {
         let head = pos + dir;
         let air = table.blocks.air;
         let mut attached = Vec::new();
-        let pulled = if sticky {
+        // Who broke the head may have put something in its place since. It is not run over:
+        // what a push breaks breaks here too, and leaves its item, and the rest stops the
+        // pull. Ours: nothing of the kind is recorded.
+        let taken = world.block_at(head).map(|state| table.get(state));
+        let taken = taken
+            .filter(|facts| !facts.head)
+            .map(|facts| facts.movement);
+        let taken = taken.filter(|_| world.block_at(head) != Some(air));
+        let pulled = if sticky && taken.is_none_or(|movement| movement == Movement::Breaks) {
             let front = pos + dir * 2;
             world
                 .block_at(front)
@@ -856,13 +864,21 @@ impl Pistons {
         } else {
             None
         };
+        let mut broken = Vec::new();
         if let Some(pulled) = &pulled {
             attached.clone_from(&pulled.moved);
+            if taken.is_some() && !pulled.moved.is_empty() {
+                broken.push(head);
+            }
         }
         world.put_actor(
             pos,
-            arm_actor(pos, sticky, ArmState::Retracting, 1.0, &attached, &[]),
+            arm_actor(pos, sticky, ArmState::Retracting, 1.0, &attached, &broken),
         );
+        for broken in broken {
+            world.break_block(broken);
+            written.push(broken);
+        }
         if world
             .block_at(head)
             .is_some_and(|state| table.get(state).head)

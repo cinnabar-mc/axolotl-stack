@@ -1,0 +1,15 @@
+# The long run from seed 801, cut down: the head of a sticky piston is broken, a frame
+# laid in its place, and the piston pulls its barrel back over it.
+format 1
+seed 801
+players Player1 Player2 Player3
+133 server /setblock 9 64 14 sticky_piston ["facing_direction"=1] keep
+133 server /setblock 9 65 14 barrel keep
+173 Player2 run /setblock 10 64 14 redstone_block keep
+174 server /give Player1 frame 2 0
+175 Player2 run /fill 10 64 14 10 64 14 air replace redstone_block
+176 Player2 run /tp Player2 10.5 64 14.5
+176 Player2 break 9 65 14
+177 Player1 run /tp Player1 10.5 64 13.5
+177 Player1 click 9 64 14 1
+179 Player1 use
