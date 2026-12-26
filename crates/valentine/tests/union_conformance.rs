@@ -1,8 +1,8 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 
 use protocolgen_contract::wire::{Decode, Encode};
 use valentine::bedrock::codec::{BedrockCodec, BedrockSized};
-use valentine::bedrock::version::v1_26_51::{
+use valentine::bedrock::version::v1_26_70::{
     DisconnectPacket, DisconnectPacketMessages, DisconnectPacketMessagesUnion,
     EnumsConnectionDisconnectFailReason,
 };
@@ -25,7 +25,7 @@ fn disconnect_matches_contract_for_every_variant() {
     ];
     for (body, messages) in cases {
         let expected = DisconnectPacket {
-            reason: EnumsConnectionDisconnectFailReason::Loginpacketnocert,
+            reason: EnumsConnectionDisconnectFailReason::LoginPacketNoCert,
             messages,
         };
         let mut reader = body.as_slice();

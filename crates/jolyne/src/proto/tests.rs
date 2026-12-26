@@ -479,7 +479,7 @@ impl TerrainGatedStartup {
                         .insert((chunk.chunk_position.x, chunk.chunk_position.z));
                 }
                 McpePacketData::PlayStatusPacket(status) => {
-                    self.spawned |= status.status == PlayStatusPacketStatus::Playerspawn;
+                    self.spawned |= status.status == PlayStatusPacketStatus::PlayerSpawn;
                 }
                 _ => {}
             }
@@ -620,7 +620,7 @@ async fn streamed_spawn_lets_the_application_deliver_the_view_first() {
     }
     conn.queue_packet(
         &McpePacket::from(PlayStatusPacket {
-            status: PlayStatusPacketStatus::Playerspawn,
+            status: PlayStatusPacketStatus::PlayerSpawn,
         }),
         now,
     )
@@ -756,7 +756,7 @@ async fn post_encryption_packets_match_bds_bytes() {
     bds_info.extend(b"\x050.0.0"); // world template version
     bds_info.push(0); // no packs (varuint count)
     let mut stack = vec![0u8, 0]; // not required, no packs
-    stack.extend(b"\x071.26.51"); // base game version
+    stack.extend(b"\x071.26.70"); // base game version
     stack.extend([0, 0, 0, 0, 0, 0]); // no experiments, never toggled, no editor packs
     assert_eq!(
         sent[handshake + 1..handshake + 4],
@@ -900,7 +900,7 @@ async fn early_initialize_still_gets_the_spawn_answer() {
         [
             McpePacketData::ChunkRadiusUpdatedPacket(updated),
             McpePacketData::PlayStatusPacket(status),
-        ] if updated.chunk_radius == 6 && status.status == PlayStatusPacketStatus::Playerspawn
+        ] if updated.chunk_radius == 6 && status.status == PlayStatusPacketStatus::PlayerSpawn
     ));
 }
 
@@ -1002,7 +1002,7 @@ async fn resource_pack_timeouts_and_failures_have_their_own_disconnect_reasons()
     assert_eq!(timeout.disconnect_reason(), Some(R::Timeout));
 
     let refused = JolyneError::from(crate::error::PackError::Refused);
-    assert_eq!(refused.disconnect_reason(), Some(R::Resourcepackproblem));
+    assert_eq!(refused.disconnect_reason(), Some(R::ResourcePackProblem));
     assert_eq!(
         refused.disconnect_message(),
         "Resource pack negotiation failed."
@@ -1043,7 +1043,7 @@ async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
     use crate::error::PackError;
     use crate::proto::packs::MAX_PACK_ANSWER_BYTES;
     use crate::valentine::{
-        ResourcePackClientResponseDownloadingjson, ResourcePackClientResponsePacket,
+        ResourcePackClientResponsePacket, ResourcePackClientResponsePacketPayloadDownloading,
         ResourcePackClientResponsePacketResponse as Response,
     };
     let harness = Harness::new(BedrockListenerConfig {
@@ -1057,7 +1057,7 @@ async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
             .map_err(|f| f.error)
             .unwrap();
         let packet = McpePacket::from(ResourcePackClientResponsePacket {
-            response: Response::Downloading(ResourcePackClientResponseDownloadingjson {
+            response: Response::Downloading(ResourcePackClientResponsePacketPayloadDownloading {
                 downloading_packs: names.into_iter().map(Into::into).collect(),
                 ..Default::default()
             }),
@@ -1235,7 +1235,7 @@ async fn protocol_mismatch_answers_play_status_and_client_reports_refusal() {
     pump(&mut server, &mut client);
     assert!(matches!(
         error_of(client, Instant::now()),
-        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginfailedClientold)
+        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginFailedClientOld)
     ));
 }
 
@@ -1268,7 +1268,7 @@ async fn server_full_and_admission_refusals_reach_the_client_typed() {
     pump(&mut refused, &mut client);
     assert!(matches!(
         error_of(client, Instant::now()),
-        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginfailedServerfullsubclient)
+        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginFailedServerFullSubClient)
     ));
 
     let denying = Harness::new(BedrockListenerConfig {
@@ -1344,12 +1344,12 @@ fn failure_disconnects_never_send_internal_error_text() {
     for (error, reason, message) in [
         (
             JolyneError::from(AuthError::BadSignature("x5u=MHYwEAYH secret".into())),
-            EnumsConnectionDisconnectFailReason::Notauthenticated,
+            EnumsConnectionDisconnectFailReason::NotAuthenticated,
             "Authentication failed.",
         ),
         (
             ProtocolError::DecompressionFailed("preview 0a0b0c".into()).into(),
-            EnumsConnectionDisconnectFailReason::Badpacket,
+            EnumsConnectionDisconnectFailReason::BadPacket,
             "Received an invalid packet.",
         ),
     ] {
@@ -1389,7 +1389,7 @@ fn unknown_and_custom_packets_follow_the_configured_policy() {
     ));
     assert_eq!(
         JolyneError::from(ProtocolError::UnknownPacket(1000)).disconnect_reason(),
-        Some(EnumsConnectionDisconnectFailReason::Unknownpacket)
+        Some(EnumsConnectionDisconnectFailReason::UnknownPacket)
     );
 
     // Client default / proxies: passthrough, byte-identical.
@@ -1529,7 +1529,7 @@ async fn online_mode_without_encryption_is_refused_on_raknet() {
     ));
     assert_eq!(
         error.disconnect_reason(),
-        Some(EnumsConnectionDisconnectFailReason::Notauthenticated)
+        Some(EnumsConnectionDisconnectFailReason::NotAuthenticated)
     );
 }
 
@@ -1666,6 +1666,7 @@ async fn client_rejects_an_unknown_network_compression() {
             client_throttle_enabled: false,
             client_throttle_threshold: 0,
             client_throttle_scalar: 0.0,
+            sctp_recovery_profile: crate::valentine::EnumsSctpRecoveryProfile::Default,
         }),
     );
     assert!(matches!(

@@ -12,32 +12,34 @@ git submodule update --init --recursive
 ```
 
 The pinned protocolgen submodule is the default source. This command regenerates
-the checked-in stable Bedrock 26.51 protocol (protocolgen schema label
-`1.26.51`, network protocol `2193`) from its canonical manifest:
+the checked-in Bedrock 26.70 protocol (protocolgen schema label `1.26.70`,
+network protocol `2259`) from its canonical manifest:
 
 ```bash
 cargo run -p valentine_gen -- --latest
 cargo fmt --all
 ```
 
-Minecraft's player-facing version numbering uses the year prefix (`26.51`).
-Protocolgen manifests retain the `1.26.51` schema label used for generated
-module/feature names. The `1.26.50` manifest in protocolgen is Preview 25,
-protocol 2187; it is not the stable 26.50 release (protocol 2193).
+Minecraft's player-facing version numbering uses the year prefix (`26.70`).
+Protocolgen manifests retain the `1.26.70` schema label used for generated
+module/feature names.
 
 An alternate canonical manifest may be selected with
 `--protocolgen-manifest <FILE>`. Protocolgen provides protocol schemas only.
 Prismarine remains the source for block, item, entity, and biome data.
 
-The canonical input also carries non-wire actor reference symbols. Protocolgen
-extracts `ActorDataIDs` and `ActorFlags` from the pinned Mojang
-`bedrock-protocol-docs/html/enums.html`, retaining that catalog's
-1.26.40-beta.0 / protocol2168 source version separately from target2193.
-Valentine emits the values into `symbols.rs` using the existing identifier
-naming helpers, `quote`/`syn` and `prettyplease`; raw metadata IDs remain open
-integers. Reserved names are preserved, not replaced with semantic guesses.
-See [protocolgen's source and regeneration contract](protocolgen/docs/outputs.md#actor-metadata-reference-symbols).
-
+`reference/actor-symbols.json` holds the non-wire actor reference symbols:
+`ActorDataIDs` and `ActorFlags` from Mojang's
+`bedrock-protocol-docs/html/enums.html`, at the revision and with the
+1.26.40-beta.0 / protocol 2168 source version its `source` fields name. It is
+the table our former protocolgen pin (`e37c952`, branch
+`feat/mojang-actor-symbols-1.26.51`) carried in its manifest; neither
+protocolgen's `main` nor Mojang's docs of 1.26.70 have it. The 1.26.70 manifest
+gives the actor flag bitset 133 bits (131 in 1.26.51), the table names 130: the
+others are unnamed until a capture shows what they are. Valentine emits the
+values into `symbols.rs`; raw metadata IDs remain open integers, reserved names
+are preserved, not replaced with semantic guesses. A manifest that brings its
+own symbols fails generation, so that the copy is dropped then.
 
 Legacy protocol frontends are selected explicitly. Mojang generation requires a
 scratch output directory, so it cannot overwrite the checked-in version crates:
@@ -78,21 +80,12 @@ changelog before using a schema as a release target.
 
 ## Mojang version mapping and pin policy
 
-The only supported target is Bedrock 26.51 (protocolgen schema label
-`1.26.51`, network protocol 2193). The canonical manifest and its source
-fingerprints are pinned under `protocolgen/generated/1.26.51/`, from the
-`cinnabar-mc/protocolgen` submodule. Older Valentine version crates (1.26.0,
-1.26.40, 1.26.44) have been removed; regenerate from their protocolgen
-manifests if a compatibility crate is ever needed again.
-
-The pinned protocolgen commit (`e37c952`) is on the upstream branch
-`feat/mojang-actor-symbols-1.26.51`, not on its `main`. `git submodule update` fetches it by SHA,
-which works only while some upstream ref still contains it, so move the pin to a commit on
-protocolgen `main` (or a tag) once that branch merges.
-
-Do not treat `generated/1.26.50/` as the stable release: it captures Preview 25
-and protocol 2187. Stable 26.50 and 26.51 use protocol 2193; the 26.51 hotfix
-has no packet changes relative to stable 26.50.
+The only supported target is Bedrock 26.70 (protocolgen schema label
+`1.26.70`, network protocol 2259). The canonical manifest and its source
+fingerprints are pinned under `protocolgen/generated/1.26.70/`, from
+`cinnabar-mc/protocolgen` `main` (`d975f478`). Older version crates have been
+removed; packets recorded from 1.26.51 are read through
+`crates/valentine/recordings`.
 
 ## protocolgen corrections
 
@@ -112,8 +105,13 @@ with a different shape, lowering fails, unless the id is listed in
 `ALLOWED_ENUM_NARROWINGS` (`src/parser/protocolgen.rs`) and both shapes are
 enums over the same primitive. Those are uses that admit only part of one wire
 enum (for example each `TextPacket` payload arm). The first shape is registered
-under the id; the narrower use is inlined. 1.26.51 has five such ids, each
+under the id; the narrower use is inlined. 1.26.70 has five such ids, each
 listed with the reason it is safe.
+
+The 1.26.70 manifest names many types twice, after the schema file
+(`GameType.json#`) and after the declared type (`enums/GameType`).
+`canonical_type_id` gives both one name; `TYPE_ID_ALIASES` lists the pairs whose
+names differ in more than that. The shape check above holds for them too.
 
 ## Mojang corrections and conformance
 

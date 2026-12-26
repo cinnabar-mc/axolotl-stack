@@ -178,7 +178,7 @@ pub(super) fn arrive(world: &mut World, player: Entity, place: DVec3, left: DVec
         send(
             world,
             player,
-            respawn::respawn_packet_at(place, EnumsPlayerRespawnState::Searchingforspawn),
+            respawn::respawn_packet_at(place, EnumsPlayerRespawnState::SearchingForSpawn),
         );
     }
     let place = place.as_vec3();
@@ -213,7 +213,7 @@ fn acknowledgement(runtime_id: &RuntimeEntityId) -> PlayerActionPacket {
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id.0 as u64,
         },
-        action: EnumsPlayerActionType::Changedimensionack,
+        action: EnumsPlayerActionType::ChangeDimensionAck,
         block_position: origin(),
         result_pos: origin(),
         face: 0,
@@ -300,8 +300,8 @@ pub fn land(
             };
             let ready = respawn::wire(position.0);
             for (place, state) in [
-                (searching, EnumsPlayerRespawnState::Searchingforspawn),
-                (ready, EnumsPlayerRespawnState::Readytospawn),
+                (searching, EnumsPlayerRespawnState::SearchingForSpawn),
+                (ready, EnumsPlayerRespawnState::ReadyToSpawn),
             ] {
                 let _ = session.send(respawn::respawn_packet_at(place, state));
             }
@@ -400,7 +400,7 @@ pub fn acknowledged(world: &mut World, player: Entity) {
 /// asked for (its join has one).
 pub fn loading_screen(world: &mut World, player: Entity, packet: &ServerboundLoadingScreenPacket) {
     if packet.loading_screen_packet_type
-        == EnumsServerboundLoadingScreenPacketType::Endloadingscreen
+        == EnumsServerboundLoadingScreenPacketType::EndLoadingScreen
         && let Some(mut arriving) = world.get_mut::<Arriving>(player)
         && packet.loading_screen_id == arriving.screen
     {

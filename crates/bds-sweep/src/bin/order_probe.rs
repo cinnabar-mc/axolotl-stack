@@ -51,7 +51,7 @@ use jolyne::{
     stream::{Handshake, transport::Transport},
     valentine::{
         ActorRuntimeId, AnimatePacket, BlockPos,
-        CerealizerNetworkItemStackDescriptorSerializedData as Item, CommandOriginDatajson,
+        CerealizerNetworkItemStackDescriptorSerializedData as Item, CommandOriginData,
         CommandRequestPacket, ContainerClosePacket, EnumsAnimatePacketPayloadAction,
         EnumsClientPlayMode, EnumsContainerEnumName, EnumsHandSlot, EnumsInputMode,
         EnumsInteractPacketPayloadAction, EnumsItemReleaseInventoryTransactionActionType,
@@ -213,11 +213,11 @@ fn block_action(text: &str) -> Result<PlayerBlockActionData> {
     let [x, y, z, face] = floats::<4>(at)?.map(|v| v as i32);
     Ok(PlayerBlockActionData {
         player_action_type: match name {
-            "start" => EnumsPlayerActionType::Startdestroyblock,
-            "abort" => EnumsPlayerActionType::Abortdestroyblock,
-            "crack" => EnumsPlayerActionType::Crackblock,
-            "continue" => EnumsPlayerActionType::Continuedestroyblock,
-            "predict" => EnumsPlayerActionType::Predictdestroyblock,
+            "start" => EnumsPlayerActionType::StartDestroyBlock,
+            "abort" => EnumsPlayerActionType::AbortDestroyBlock,
+            "crack" => EnumsPlayerActionType::CrackBlock,
+            "continue" => EnumsPlayerActionType::ContinueDestroyBlock,
+            "predict" => EnumsPlayerActionType::PredictDestroyBlock,
             other => bail!("unknown block action {other}"),
         },
         position: BlockPos { x, y, z },
@@ -546,7 +546,7 @@ impl<T: Transport> Player<T> {
         McpePacket::from(InventoryTransactionPacket {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                 Box::new(ItemUseInventoryTransaction {
-                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                     hand: EnumsHandSlot::Mainhand,
                     from_position: self.position.clone(),
                     client_interact_prediction:
@@ -579,9 +579,9 @@ impl<T: Transport> Player<T> {
         let slot = |slot: u8| ItemStackRequestCerealSlotInfoData {
             fullcontainername: FullContainerName {
                 container_name: if slot < 9 {
-                    EnumsContainerEnumName::Hotbarcontainer
+                    EnumsContainerEnumName::HotbarContainer
                 } else {
-                    EnumsContainerEnumName::Inventorycontainer
+                    EnumsContainerEnumName::InventoryContainer
                 },
                 ..Default::default()
             },
@@ -613,7 +613,7 @@ impl<T: Transport> Player<T> {
 
     fn open_inventory(&self) -> McpePacket {
         McpePacket::from(InteractPacket {
-            action: EnumsInteractPacketPayloadAction::Openinventory,
+            action: EnumsInteractPacketPayloadAction::OpenInventory,
             target_runtime_id: ActorRuntimeId {
                 actor_runtime_id: self.runtime_id,
             },
@@ -685,11 +685,11 @@ impl<T: Transport> Player<T> {
                 self.position = packet.pos.clone();
             }
             McpePacketData::RespawnPacket(packet) => match packet.state {
-                EnumsPlayerRespawnState::Searchingforspawn => {
+                EnumsPlayerRespawnState::SearchingForSpawn => {
                     return vec![
                         McpePacket::from(RespawnPacket {
                             position: packet.position.clone(),
-                            state: EnumsPlayerRespawnState::Clientreadytospawn,
+                            state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                             player_runtime_id: ActorRuntimeId {
                                 actor_runtime_id: self.runtime_id,
                             },
@@ -697,7 +697,7 @@ impl<T: Transport> Player<T> {
                         self.action(EnumsPlayerActionType::Respawn),
                     ];
                 }
-                EnumsPlayerRespawnState::Readytospawn => {
+                EnumsPlayerRespawnState::ReadyToSpawn => {
                     self.position = packet.position.clone();
                 }
                 _ => {}
@@ -728,7 +728,7 @@ fn chat(name: &str, text: &str) -> McpePacket {
 fn command_request(command: &str) -> McpePacket {
     McpePacket::from(CommandRequestPacket {
         command: command.into(),
-        origin: CommandOriginDatajson {
+        origin: CommandOriginData {
             type_: "player".into(),
             ..Default::default()
         },

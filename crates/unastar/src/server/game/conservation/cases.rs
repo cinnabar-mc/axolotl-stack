@@ -402,7 +402,7 @@ impl Room {
 
     fn open_inventory(&mut self) {
         let open = jolyne::valentine::InteractPacket {
-            action: jolyne::valentine::EnumsInteractPacketPayloadAction::Openinventory,
+            action: jolyne::valentine::EnumsInteractPacketPayloadAction::OpenInventory,
             ..Default::default()
         };
         self.send(0, open);

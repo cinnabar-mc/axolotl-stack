@@ -358,7 +358,7 @@ impl Play {
             }
             "hit" => {
                 let hit = PlayerBlockActionData {
-                    player_action_type: EnumsPlayerActionType::Startdestroyblock,
+                    player_action_type: EnumsPlayerActionType::StartDestroyBlock,
                     position: block_pos(IVec3::from_array(numbers(rest))),
                     facing: 1,
                 };
@@ -394,7 +394,7 @@ impl Play {
             }
             "open" => {
                 let open = InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     ..Default::default()
                 };
                 room.send(seat, open);
@@ -423,7 +423,7 @@ impl Play {
             "respawn" => {
                 room.world().get::<Dead>(player)?;
                 let ready = RespawnPacket {
-                    state: EnumsPlayerRespawnState::Clientreadytospawn,
+                    state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                     ..Default::default()
                 };
                 room.send(seat, ready);
@@ -502,7 +502,7 @@ fn old_transaction(room: &mut Room, seat: usize, slots: &str, honest: bool) {
     });
     let change = |slot: usize, from: &WireItem, to: &WireItem| InventoryAction {
         source: InventorySource {
-            source_type: EnumsInventorySourceType::Containerinventory,
+            source_type: EnumsInventorySourceType::ContainerInventory,
             container_id: Some(0),
             ..Default::default()
         },

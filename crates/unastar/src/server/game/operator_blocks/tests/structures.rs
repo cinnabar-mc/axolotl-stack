@@ -147,7 +147,7 @@ fn redstone_presses_the_button() {
     let mut bench = structure_bench();
     let mut save = press(EnumsStructureBlockType::Save, "wired");
     save.trigger = false;
-    save.structure_data.redstone_save_mode = EnumsStructureRedstoneSaveMode::Savestomemory;
+    save.structure_data.redstone_save_mode = EnumsStructureRedstoneSaveMode::SavesToMemory;
     bench.send(save);
     bench.tick(6);
     assert!(structures(&mut bench).is_empty());

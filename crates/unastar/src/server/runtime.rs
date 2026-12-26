@@ -664,7 +664,7 @@ fn spawn_or_reject(
     if !admitted {
         warn!(session_id, name = %data.display_name, "Rejecting player who may not join");
         let _ = reject_tx.try_send(McpePacket::from(DisconnectPacket {
-            reason: EnumsConnectionDisconnectFailReason::Notallowed,
+            reason: EnumsConnectionDisconnectFailReason::NotAllowed,
             messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
                 DisconnectPacketMessages {
                     message: NOT_ALLOWED_MESSAGE.into(),
@@ -1073,7 +1073,7 @@ mod tests {
                 };
                 assert_eq!(
                     told.reason,
-                    jolyne::valentine::EnumsConnectionDisconnectFailReason::Notallowed
+                    jolyne::valentine::EnumsConnectionDisconnectFailReason::NotAllowed
                 );
             })
             .unwrap()

@@ -98,7 +98,7 @@ pub struct Initiator(pub ActorRef);
 
 /// Note an `Interact` NPC-open.
 pub fn queue_open(world: &mut World, player: Entity, packet: &InteractPacket) {
-    if packet.action == EnumsInteractPacketPayloadAction::Npcopen {
+    if packet.action == EnumsInteractPacketPayloadAction::NpcOpen {
         let target = packet.target_runtime_id.actor_runtime_id;
         queue(world, player, NpcInput::Open(target));
     }

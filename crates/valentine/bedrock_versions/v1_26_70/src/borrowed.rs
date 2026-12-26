@@ -75,7 +75,7 @@ pub struct ActorDataFlagComponentView {
 }
 impl crate::bedrock::codec::BedrockSized for ActorDataFlagComponentView {
     fn encoded_size(&self) -> usize {
-        0usize + crate::bedrock::codec::bitset_encoded_size(&self.actor_flag_bitset_data, 131usize)
+        0usize + crate::bedrock::codec::bitset_encoded_size(&self.actor_flag_bitset_data, 133usize)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for ActorDataFlagComponentView {
@@ -88,7 +88,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ActorDataFlagComponentVie
         let _ = &buf;
         let _ = _args;
         let actor_flag_bitset_data =
-            crate::bedrock::codec::decode_bitset::<_, 3usize>(buf, 131usize)?;
+            crate::bedrock::codec::decode_bitset::<_, 3usize>(buf, 133usize)?;
         Ok(Self {
             actor_flag_bitset_data,
         })
@@ -101,7 +101,7 @@ impl ActorDataFlagComponentView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::encode_bitset(&self.actor_flag_bitset_data, 131usize, buf)?;
+        crate::bedrock::codec::encode_bitset(&self.actor_flag_bitset_data, 133usize, buf)?;
         Ok(())
     }
 }
@@ -364,10 +364,65 @@ impl From<AdventureSettingsView> for AdventureSettings {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct AgentCapabilitiesView {
+    pub can_modify_blocks: Option<bool>,
+}
+impl crate::bedrock::codec::BedrockSized for AgentCapabilitiesView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + 1usize
+            + (&self.can_modify_blocks).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for AgentCapabilitiesView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let can_modify_blocks = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?)
+        } else {
+            None
+        };
+        Ok(Self { can_modify_blocks })
+    }
+}
+impl AgentCapabilitiesView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.can_modify_blocks).is_some().encode(buf)?;
+        if let Some(value) = &self.can_modify_blocks {
+            (value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<AgentCapabilitiesView> for AgentCapabilities {
+    fn from(value: AgentCapabilitiesView) -> Self {
+        let _ = &value;
+        Self {
+            can_modify_blocks: (value.can_modify_blocks).map(|value| value),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
 pub struct SkinImageView {
     pub width: u32,
     pub height: u32,
-    pub image_bytes: Vec<u8>,
+    pub image_bytes: bytes::Bytes,
 }
 impl crate::bedrock::codec::BedrockSized for SkinImageView {
     fn encoded_size(&self) -> usize {
@@ -377,10 +432,7 @@ impl crate::bedrock::codec::BedrockSized for SkinImageView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 ((&self.image_bytes).len()) as u32,
             ))
-            + (&self.image_bytes)
-                .iter()
-                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                .sum::<usize>()
+            + (&self.image_bytes).len()
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SkinImageView {
@@ -398,15 +450,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SkinImageView {
         let height =
             <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        let image_bytes = {
-            let len =
-                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0 as usize;
-            crate::bedrock::codec::decode_u8_vec(buf, len)?
-        };
+        let image_bytes = crate::bedrock::borrowed::take_var_u32_prefixed_bytes(buf)?;
         Ok(Self {
             width,
             height,
@@ -424,9 +468,7 @@ impl SkinImageView {
         crate::bedrock::codec::U32LE(*&self.width).encode(buf)?;
         crate::bedrock::codec::U32LE(*&self.height).encode(buf)?;
         crate::bedrock::codec::VarUInt(((&self.image_bytes).len()) as u32).encode(buf)?;
-        for item in &self.image_bytes {
-            (item).encode(buf)?;
-        }
+        buf.put_slice((&self.image_bytes).as_ref());
         Ok(())
     }
 }
@@ -436,7 +478,7 @@ impl From<SkinImageView> for SkinImage {
         Self {
             width: value.width,
             height: value.height,
-            image_bytes: (value.image_bytes).into_iter().map(|item| item).collect(),
+            image_bytes: value.image_bytes,
         }
     }
 }
@@ -1266,11 +1308,11 @@ impl From<AttributeLayerSyncPacketDataUpdateAttributeLayerSettingsDataView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct BoolAttributeDatajsonView {
+pub struct EasBoolAttributeDataView {
     pub value: bool,
     pub operation: crate::bedrock::borrowed::BorrowedStr,
 }
-impl crate::bedrock::codec::BedrockSized for BoolAttributeDatajsonView {
+impl crate::bedrock::codec::BedrockSized for EasBoolAttributeDataView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.value)
@@ -1280,7 +1322,7 @@ impl crate::bedrock::codec::BedrockSized for BoolAttributeDatajsonView {
             + (&self.operation).as_bytes().len()
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for BoolAttributeDatajsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasBoolAttributeDataView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -1294,7 +1336,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for BoolAttributeDatajsonView
         Ok(Self { value, operation })
     }
 }
-impl BoolAttributeDatajsonView {
+impl EasBoolAttributeDataView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -1307,8 +1349,8 @@ impl BoolAttributeDatajsonView {
         Ok(())
     }
 }
-impl From<BoolAttributeDatajsonView> for BoolAttributeDatajson {
-    fn from(value: BoolAttributeDatajsonView) -> Self {
+impl From<EasBoolAttributeDataView> for EasBoolAttributeData {
+    fn from(value: EasBoolAttributeDataView) -> Self {
         let _ = &value;
         Self {
             value: value.value,
@@ -1319,13 +1361,13 @@ impl From<BoolAttributeDatajsonView> for BoolAttributeDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct FloatAttributeDatajsonView {
+pub struct EasFloatAttributeDataView {
     pub value: f32,
     pub operation: crate::bedrock::borrowed::BorrowedStr,
     pub constraint_min: Option<f32>,
     pub constraint_max: Option<f32>,
 }
-impl crate::bedrock::codec::BedrockSized for FloatAttributeDatajsonView {
+impl crate::bedrock::codec::BedrockSized for EasFloatAttributeDataView {
     fn encoded_size(&self) -> usize {
         0usize
             + 4usize
@@ -1343,7 +1385,7 @@ impl crate::bedrock::codec::BedrockSized for FloatAttributeDatajsonView {
                 .map_or(0usize, |_value| 4usize)
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for FloatAttributeDatajsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasFloatAttributeDataView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -1386,7 +1428,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for FloatAttributeDatajsonVie
         })
     }
 }
-impl FloatAttributeDatajsonView {
+impl EasFloatAttributeDataView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -1407,8 +1449,8 @@ impl FloatAttributeDatajsonView {
         Ok(())
     }
 }
-impl From<FloatAttributeDatajsonView> for FloatAttributeDatajson {
-    fn from(value: FloatAttributeDatajsonView) -> Self {
+impl From<EasFloatAttributeDataView> for EasFloatAttributeData {
+    fn from(value: EasFloatAttributeDataView) -> Self {
         let _ = &value;
         Self {
             value: value.value,
@@ -1421,11 +1463,11 @@ impl From<FloatAttributeDatajsonView> for FloatAttributeDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ColorAttributeDatajsonView {
+pub struct EasColorAttributeDataView {
     pub value: [i32; 4usize],
     pub operation: crate::bedrock::borrowed::BorrowedStr,
 }
-impl crate::bedrock::codec::BedrockSized for ColorAttributeDatajsonView {
+impl crate::bedrock::codec::BedrockSized for EasColorAttributeDataView {
     fn encoded_size(&self) -> usize {
         0usize
             + (&self.value).iter().map(|item| 4usize).sum::<usize>()
@@ -1435,7 +1477,7 @@ impl crate::bedrock::codec::BedrockSized for ColorAttributeDatajsonView {
             + (&self.operation).as_bytes().len()
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ColorAttributeDatajsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasColorAttributeDataView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -1459,7 +1501,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ColorAttributeDatajsonVie
         Ok(Self { value, operation })
     }
 }
-impl ColorAttributeDatajsonView {
+impl EasColorAttributeDataView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -1474,8 +1516,8 @@ impl ColorAttributeDatajsonView {
         Ok(())
     }
 }
-impl From<ColorAttributeDatajsonView> for ColorAttributeDatajson {
-    fn from(value: ColorAttributeDatajsonView) -> Self {
+impl From<EasColorAttributeDataView> for EasColorAttributeData {
+    fn from(value: EasColorAttributeDataView) -> Self {
         let _ = &value;
         Self {
             value: (value.value).map(|item| item),
@@ -1486,12 +1528,70 @@ impl From<ColorAttributeDatajsonView> for ColorAttributeDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum EasEnvironmentAttributeDataFromAttributeView {
-    BoolAttributeData(BoolAttributeDatajsonView),
-    FloatAttributeData(FloatAttributeDatajsonView),
-    ColorAttributeData(ColorAttributeDatajsonView),
+pub struct EasStringAttributeDataView {
+    pub value: crate::bedrock::borrowed::BorrowedStr,
+    pub operation: crate::bedrock::borrowed::BorrowedStr,
 }
-impl EasEnvironmentAttributeDataFromAttributeView {
+impl crate::bedrock::codec::BedrockSized for EasStringAttributeDataView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.value).as_bytes().len()) as u32,
+            ))
+            + (&self.value).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.operation).as_bytes().len()) as u32,
+            ))
+            + (&self.operation).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasStringAttributeDataView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let value = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let operation = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self { value, operation })
+    }
+}
+impl EasStringAttributeDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.value).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.value).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.operation).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.operation).as_bytes());
+        Ok(())
+    }
+}
+impl From<EasStringAttributeDataView> for EasStringAttributeData {
+    fn from(value: EasStringAttributeDataView) -> Self {
+        let _ = &value;
+        Self {
+            value: crate::bedrock::codec::decode_utf8_lossy_bytes((value.value).into_bytes()),
+            operation: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.operation).into_bytes(),
+            ),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasConstantAttributeDataAttributeView {
+    BoolAttributeData(EasBoolAttributeDataView),
+    FloatAttributeData(EasFloatAttributeDataView),
+    ColorAttributeData(EasColorAttributeDataView),
+    StringAttributeData(EasStringAttributeDataView),
+}
+impl EasConstantAttributeDataAttributeView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         Ok(
@@ -1503,7 +1603,7 @@ impl EasEnvironmentAttributeDataFromAttributeView {
             {
                 0i64 => {
                     Self::BoolAttributeData(
-                        <BoolAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <EasBoolAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -1511,7 +1611,7 @@ impl EasEnvironmentAttributeDataFromAttributeView {
                 }
                 1i64 => {
                     Self::FloatAttributeData(
-                        <FloatAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <EasFloatAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -1519,7 +1619,15 @@ impl EasEnvironmentAttributeDataFromAttributeView {
                 }
                 2i64 => {
                     Self::ColorAttributeData(
-                        <ColorAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <EasColorAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                3i64 => {
+                    Self::StringAttributeData(
+                        <EasStringAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -1527,7 +1635,7 @@ impl EasEnvironmentAttributeDataFromAttributeView {
                 }
                 value => {
                     return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(EasEnvironmentAttributeDataFromAttribute),
+                        enum_name: stringify!(EasConstantAttributeDataAttribute),
                         value,
                     });
                 }
@@ -1548,11 +1656,15 @@ impl EasEnvironmentAttributeDataFromAttributeView {
                 crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
         }
         Ok(())
     }
 }
-impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataFromAttributeView {
+impl crate::bedrock::codec::BedrockSized for EasConstantAttributeDataAttributeView {
     fn encoded_size(&self) -> usize {
         match self {
             Self::BoolAttributeData(value) => {
@@ -1570,33 +1682,598 @@ impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataFromAttr
                     *&(2i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(3i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
         }
     }
 }
-impl From<EasEnvironmentAttributeDataFromAttributeView>
-    for EasEnvironmentAttributeDataFromAttribute
+impl From<EasConstantAttributeDataAttributeView> for EasConstantAttributeDataAttribute {
+    fn from(value: EasConstantAttributeDataAttributeView) -> Self {
+        match value {
+            EasConstantAttributeDataAttributeView::BoolAttributeData(value) => {
+                Self::BoolAttributeData((value).into())
+            }
+            EasConstantAttributeDataAttributeView::FloatAttributeData(value) => {
+                Self::FloatAttributeData((value).into())
+            }
+            EasConstantAttributeDataAttributeView::ColorAttributeData(value) => {
+                Self::ColorAttributeData((value).into())
+            }
+            EasConstantAttributeDataAttributeView::StringAttributeData(value) => {
+                Self::StringAttributeData((value).into())
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct EasConstantAttributeDataView {
+    pub attribute: EasConstantAttributeDataAttributeView,
+}
+impl crate::bedrock::codec::BedrockSized for EasConstantAttributeDataView {
+    fn encoded_size(&self) -> usize {
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.attribute)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasConstantAttributeDataView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let attribute = EasConstantAttributeDataAttributeView::decode(buf)?;
+        Ok(Self { attribute })
+    }
+}
+impl EasConstantAttributeDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.attribute).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<EasConstantAttributeDataView> for EasConstantAttributeData {
+    fn from(value: EasConstantAttributeDataView) -> Self {
+        let _ = &value;
+        Self {
+            attribute: (value.attribute).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasTransitionAttributeDataFromAttributeView {
+    BoolAttributeData(EasBoolAttributeDataView),
+    FloatAttributeData(EasFloatAttributeDataView),
+    ColorAttributeData(EasColorAttributeDataView),
+    StringAttributeData(EasStringAttributeDataView),
+}
+impl EasTransitionAttributeDataFromAttributeView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        Ok(
+            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as i64
+            {
+                0i64 => {
+                    Self::BoolAttributeData(
+                        <EasBoolAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                1i64 => {
+                    Self::FloatAttributeData(
+                        <EasFloatAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                2i64 => {
+                    Self::ColorAttributeData(
+                        <EasColorAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                3i64 => {
+                    Self::StringAttributeData(
+                        <EasStringAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                value => {
+                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                        enum_name: stringify!(EasTransitionAttributeDataFromAttribute),
+                        value,
+                    });
+                }
+            },
+        )
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            Self::BoolAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::FloatAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::ColorAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionAttributeDataFromAttributeView {
+    fn encoded_size(&self) -> usize {
+        match self {
+            Self::BoolAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(0i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::FloatAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(1i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::ColorAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(2i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(3i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+        }
+    }
+}
+impl From<EasTransitionAttributeDataFromAttributeView> for EasTransitionAttributeDataFromAttribute {
+    fn from(value: EasTransitionAttributeDataFromAttributeView) -> Self {
+        match value {
+            EasTransitionAttributeDataFromAttributeView::BoolAttributeData(value) => {
+                Self::BoolAttributeData((value).into())
+            }
+            EasTransitionAttributeDataFromAttributeView::FloatAttributeData(value) => {
+                Self::FloatAttributeData((value).into())
+            }
+            EasTransitionAttributeDataFromAttributeView::ColorAttributeData(value) => {
+                Self::ColorAttributeData((value).into())
+            }
+            EasTransitionAttributeDataFromAttributeView::StringAttributeData(value) => {
+                Self::StringAttributeData((value).into())
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasTransitionAttributeDataToAttributeView {
+    BoolAttributeData(EasBoolAttributeDataView),
+    FloatAttributeData(EasFloatAttributeDataView),
+    ColorAttributeData(EasColorAttributeDataView),
+    StringAttributeData(EasStringAttributeDataView),
+}
+impl EasTransitionAttributeDataToAttributeView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        Ok(
+            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as i64
+            {
+                0i64 => {
+                    Self::BoolAttributeData(
+                        <EasBoolAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                1i64 => {
+                    Self::FloatAttributeData(
+                        <EasFloatAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                2i64 => {
+                    Self::ColorAttributeData(
+                        <EasColorAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                3i64 => {
+                    Self::StringAttributeData(
+                        <EasStringAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                value => {
+                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                        enum_name: stringify!(EasTransitionAttributeDataToAttribute),
+                        value,
+                    });
+                }
+            },
+        )
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            Self::BoolAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::FloatAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::ColorAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionAttributeDataToAttributeView {
+    fn encoded_size(&self) -> usize {
+        match self {
+            Self::BoolAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(0i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::FloatAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(1i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::ColorAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(2i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(3i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+        }
+    }
+}
+impl From<EasTransitionAttributeDataToAttributeView> for EasTransitionAttributeDataToAttribute {
+    fn from(value: EasTransitionAttributeDataToAttributeView) -> Self {
+        match value {
+            EasTransitionAttributeDataToAttributeView::BoolAttributeData(value) => {
+                Self::BoolAttributeData((value).into())
+            }
+            EasTransitionAttributeDataToAttributeView::FloatAttributeData(value) => {
+                Self::FloatAttributeData((value).into())
+            }
+            EasTransitionAttributeDataToAttributeView::ColorAttributeData(value) => {
+                Self::ColorAttributeData((value).into())
+            }
+            EasTransitionAttributeDataToAttributeView::StringAttributeData(value) => {
+                Self::StringAttributeData((value).into())
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct EasTransitionSettingsDataView {
+    pub total_transition_ticks: u32,
+    pub current_transition_ticks: u32,
+    pub easing: EnumsEasingType,
+    pub clock_name: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionSettingsDataView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.total_transition_ticks,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.current_transition_ticks,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.easing)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.clock_name).as_bytes().len()) as u32,
+            ))
+            + (&self.clock_name).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasTransitionSettingsDataView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let total_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let current_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let easing = <EnumsEasingType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let clock_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self {
+            total_transition_ticks,
+            current_transition_ticks,
+            easing,
+            clock_name,
+        })
+    }
+}
+impl EasTransitionSettingsDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(*&self.total_transition_ticks).encode(buf)?;
+        crate::bedrock::codec::VarUInt(*&self.current_transition_ticks).encode(buf)?;
+        (&self.easing).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.clock_name).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.clock_name).as_bytes());
+        Ok(())
+    }
+}
+impl From<EasTransitionSettingsDataView> for EasTransitionSettingsData {
+    fn from(value: EasTransitionSettingsDataView) -> Self {
+        let _ = &value;
+        Self {
+            total_transition_ticks: value.total_transition_ticks,
+            current_transition_ticks: value.current_transition_ticks,
+            easing: value.easing,
+            clock_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.clock_name).into_bytes(),
+            ),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct EasTransitionAttributeDataView {
+    pub from_attribute: EasTransitionAttributeDataFromAttributeView,
+    pub to_attribute: EasTransitionAttributeDataToAttributeView,
+    pub settings: EasTransitionSettingsDataView,
+}
+impl crate::bedrock::codec::BedrockSized for EasTransitionAttributeDataView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.from_attribute)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.to_attribute)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.settings)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasTransitionAttributeDataView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let from_attribute = EasTransitionAttributeDataFromAttributeView::decode(buf)?;
+        let to_attribute = EasTransitionAttributeDataToAttributeView::decode(buf)?;
+        let settings = <EasTransitionSettingsDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            from_attribute,
+            to_attribute,
+            settings,
+        })
+    }
+}
+impl EasTransitionAttributeDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.from_attribute).encode(buf)?;
+        (&self.to_attribute).encode(buf)?;
+        (&self.settings).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<EasTransitionAttributeDataView> for EasTransitionAttributeData {
+    fn from(value: EasTransitionAttributeDataView) -> Self {
+        let _ = &value;
+        Self {
+            from_attribute: (value.from_attribute).into(),
+            to_attribute: (value.to_attribute).into(),
+            settings: (value.settings).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasNoiseTransitionAttributeDataFromAttributeView {
+    BoolAttributeData(EasBoolAttributeDataView),
+    FloatAttributeData(EasFloatAttributeDataView),
+    ColorAttributeData(EasColorAttributeDataView),
+    StringAttributeData(EasStringAttributeDataView),
+}
+impl EasNoiseTransitionAttributeDataFromAttributeView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        Ok(
+            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as i64
+            {
+                0i64 => {
+                    Self::BoolAttributeData(
+                        <EasBoolAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                1i64 => {
+                    Self::FloatAttributeData(
+                        <EasFloatAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                2i64 => {
+                    Self::ColorAttributeData(
+                        <EasColorAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                3i64 => {
+                    Self::StringAttributeData(
+                        <EasStringAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                value => {
+                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                        enum_name: stringify!(
+                            EasNoiseTransitionAttributeDataFromAttribute
+                        ),
+                        value,
+                    });
+                }
+            },
+        )
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            Self::BoolAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::FloatAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::ColorAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionAttributeDataFromAttributeView {
+    fn encoded_size(&self) -> usize {
+        match self {
+            Self::BoolAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(0i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::FloatAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(1i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::ColorAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(2i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(3i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+        }
+    }
+}
+impl From<EasNoiseTransitionAttributeDataFromAttributeView>
+    for EasNoiseTransitionAttributeDataFromAttribute
 {
-    fn from(value: EasEnvironmentAttributeDataFromAttributeView) -> Self {
+    fn from(value: EasNoiseTransitionAttributeDataFromAttributeView) -> Self {
         match value {
-            EasEnvironmentAttributeDataFromAttributeView::BoolAttributeData(value) => {
+            EasNoiseTransitionAttributeDataFromAttributeView::BoolAttributeData(value) => {
                 Self::BoolAttributeData((value).into())
             }
-            EasEnvironmentAttributeDataFromAttributeView::FloatAttributeData(value) => {
+            EasNoiseTransitionAttributeDataFromAttributeView::FloatAttributeData(value) => {
                 Self::FloatAttributeData((value).into())
             }
-            EasEnvironmentAttributeDataFromAttributeView::ColorAttributeData(value) => {
+            EasNoiseTransitionAttributeDataFromAttributeView::ColorAttributeData(value) => {
                 Self::ColorAttributeData((value).into())
+            }
+            EasNoiseTransitionAttributeDataFromAttributeView::StringAttributeData(value) => {
+                Self::StringAttributeData((value).into())
             }
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum EasEnvironmentAttributeDataAttributeView {
-    BoolAttributeData(BoolAttributeDatajsonView),
-    FloatAttributeData(FloatAttributeDatajsonView),
-    ColorAttributeData(ColorAttributeDatajsonView),
+pub enum EasNoiseTransitionAttributeDataToAttributeView {
+    BoolAttributeData(EasBoolAttributeDataView),
+    FloatAttributeData(EasFloatAttributeDataView),
+    ColorAttributeData(EasColorAttributeDataView),
+    StringAttributeData(EasStringAttributeDataView),
 }
-impl EasEnvironmentAttributeDataAttributeView {
+impl EasNoiseTransitionAttributeDataToAttributeView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         Ok(
@@ -1608,7 +2285,7 @@ impl EasEnvironmentAttributeDataAttributeView {
             {
                 0i64 => {
                     Self::BoolAttributeData(
-                        <BoolAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <EasBoolAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -1616,7 +2293,7 @@ impl EasEnvironmentAttributeDataAttributeView {
                 }
                 1i64 => {
                     Self::FloatAttributeData(
-                        <FloatAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <EasFloatAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -1624,7 +2301,15 @@ impl EasEnvironmentAttributeDataAttributeView {
                 }
                 2i64 => {
                     Self::ColorAttributeData(
-                        <ColorAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <EasColorAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                3i64 => {
+                    Self::StringAttributeData(
+                        <EasStringAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -1632,7 +2317,9 @@ impl EasEnvironmentAttributeDataAttributeView {
                 }
                 value => {
                     return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(EasEnvironmentAttributeDataAttribute),
+                        enum_name: stringify!(
+                            EasNoiseTransitionAttributeDataToAttribute
+                        ),
                         value,
                     });
                 }
@@ -1653,11 +2340,15 @@ impl EasEnvironmentAttributeDataAttributeView {
                 crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
         }
         Ok(())
     }
 }
-impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataAttributeView {
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionAttributeDataToAttributeView {
     fn encoded_size(&self) -> usize {
         match self {
             Self::BoolAttributeData(value) => {
@@ -1675,123 +2366,30 @@ impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataAttribut
                     *&(2i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
+            Self::StringAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(3i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
         }
     }
 }
-impl From<EasEnvironmentAttributeDataAttributeView> for EasEnvironmentAttributeDataAttribute {
-    fn from(value: EasEnvironmentAttributeDataAttributeView) -> Self {
+impl From<EasNoiseTransitionAttributeDataToAttributeView>
+    for EasNoiseTransitionAttributeDataToAttribute
+{
+    fn from(value: EasNoiseTransitionAttributeDataToAttributeView) -> Self {
         match value {
-            EasEnvironmentAttributeDataAttributeView::BoolAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttributeView::BoolAttributeData(value) => {
                 Self::BoolAttributeData((value).into())
             }
-            EasEnvironmentAttributeDataAttributeView::FloatAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttributeView::FloatAttributeData(value) => {
                 Self::FloatAttributeData((value).into())
             }
-            EasEnvironmentAttributeDataAttributeView::ColorAttributeData(value) => {
+            EasNoiseTransitionAttributeDataToAttributeView::ColorAttributeData(value) => {
                 Self::ColorAttributeData((value).into())
             }
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum EasEnvironmentAttributeDataToAttributeView {
-    BoolAttributeData(BoolAttributeDatajsonView),
-    FloatAttributeData(FloatAttributeDatajsonView),
-    ColorAttributeData(ColorAttributeDatajsonView),
-}
-impl EasEnvironmentAttributeDataToAttributeView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::BoolAttributeData(
-                        <BoolAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::FloatAttributeData(
-                        <FloatAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::ColorAttributeData(
-                        <ColorAttributeDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(EasEnvironmentAttributeDataToAttribute),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::BoolAttributeData(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::FloatAttributeData(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::ColorAttributeData(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataToAttributeView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::BoolAttributeData(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::FloatAttributeData(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::ColorAttributeData(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<EasEnvironmentAttributeDataToAttributeView> for EasEnvironmentAttributeDataToAttribute {
-    fn from(value: EasEnvironmentAttributeDataToAttributeView) -> Self {
-        match value {
-            EasEnvironmentAttributeDataToAttributeView::BoolAttributeData(value) => {
-                Self::BoolAttributeData((value).into())
-            }
-            EasEnvironmentAttributeDataToAttributeView::FloatAttributeData(value) => {
-                Self::FloatAttributeData((value).into())
-            }
-            EasEnvironmentAttributeDataToAttributeView::ColorAttributeData(value) => {
-                Self::ColorAttributeData((value).into())
+            EasNoiseTransitionAttributeDataToAttributeView::StringAttributeData(value) => {
+                Self::StringAttributeData((value).into())
             }
         }
     }
@@ -1852,17 +2450,293 @@ impl From<EasNoiseAlignmentView> for EasNoiseAlignment {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct EasNoiseTransitionSettingsDataView {
+    pub total_transition_ticks: u32,
+    pub current_transition_ticks: u32,
+    pub easing: EnumsEasingType,
+    pub clock_name: crate::bedrock::borrowed::BorrowedStr,
+    pub local_transition_ticks: u32,
+    pub noise_name: crate::bedrock::borrowed::BorrowedStr,
+    pub noise_alignment: EasNoiseAlignmentView,
+}
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionSettingsDataView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.total_transition_ticks,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.current_transition_ticks,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.easing)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.clock_name).as_bytes().len()) as u32,
+            ))
+            + (&self.clock_name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.local_transition_ticks,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.noise_name).as_bytes().len()) as u32,
+            ))
+            + (&self.noise_name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.noise_alignment)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasNoiseTransitionSettingsDataView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let total_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let current_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let easing = <EnumsEasingType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let clock_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let local_transition_ticks =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let noise_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let noise_alignment = <EasNoiseAlignmentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            total_transition_ticks,
+            current_transition_ticks,
+            easing,
+            clock_name,
+            local_transition_ticks,
+            noise_name,
+            noise_alignment,
+        })
+    }
+}
+impl EasNoiseTransitionSettingsDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(*&self.total_transition_ticks).encode(buf)?;
+        crate::bedrock::codec::VarUInt(*&self.current_transition_ticks).encode(buf)?;
+        (&self.easing).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.clock_name).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.clock_name).as_bytes());
+        crate::bedrock::codec::VarUInt(*&self.local_transition_ticks).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.noise_name).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.noise_name).as_bytes());
+        (&self.noise_alignment).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<EasNoiseTransitionSettingsDataView> for EasNoiseTransitionSettingsData {
+    fn from(value: EasNoiseTransitionSettingsDataView) -> Self {
+        let _ = &value;
+        Self {
+            total_transition_ticks: value.total_transition_ticks,
+            current_transition_ticks: value.current_transition_ticks,
+            easing: value.easing,
+            clock_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.clock_name).into_bytes(),
+            ),
+            local_transition_ticks: value.local_transition_ticks,
+            noise_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.noise_name).into_bytes(),
+            ),
+            noise_alignment: (value.noise_alignment).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct EasNoiseTransitionAttributeDataView {
+    pub from_attribute: EasNoiseTransitionAttributeDataFromAttributeView,
+    pub to_attribute: EasNoiseTransitionAttributeDataToAttributeView,
+    pub settings: EasNoiseTransitionSettingsDataView,
+}
+impl crate::bedrock::codec::BedrockSized for EasNoiseTransitionAttributeDataView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.from_attribute)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.to_attribute)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.settings)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for EasNoiseTransitionAttributeDataView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let from_attribute = EasNoiseTransitionAttributeDataFromAttributeView::decode(buf)?;
+        let to_attribute = EasNoiseTransitionAttributeDataToAttributeView::decode(buf)?;
+        let settings = <EasNoiseTransitionSettingsDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            from_attribute,
+            to_attribute,
+            settings,
+        })
+    }
+}
+impl EasNoiseTransitionAttributeDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.from_attribute).encode(buf)?;
+        (&self.to_attribute).encode(buf)?;
+        (&self.settings).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<EasNoiseTransitionAttributeDataView> for EasNoiseTransitionAttributeData {
+    fn from(value: EasNoiseTransitionAttributeDataView) -> Self {
+        let _ = &value;
+        Self {
+            from_attribute: (value.from_attribute).into(),
+            to_attribute: (value.to_attribute).into(),
+            settings: (value.settings).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum EasEnvironmentAttributeDataPayloadView {
+    ConstantAttributeData(Box<EasConstantAttributeDataView>),
+    TransitionAttributeData(Box<EasTransitionAttributeDataView>),
+    NoiseTransitionAttributeData(Box<EasNoiseTransitionAttributeDataView>),
+}
+impl EasEnvironmentAttributeDataPayloadView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        Ok(
+            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as i64
+            {
+                0i64 => {
+                    Self::ConstantAttributeData(
+                        Box::new(
+                            <EasConstantAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                                buf,
+                                (),
+                            )?,
+                        ),
+                    )
+                }
+                1i64 => {
+                    Self::TransitionAttributeData(
+                        Box::new(
+                            <EasTransitionAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                                buf,
+                                (),
+                            )?,
+                        ),
+                    )
+                }
+                2i64 => {
+                    Self::NoiseTransitionAttributeData(
+                        Box::new(
+                            <EasNoiseTransitionAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                                buf,
+                                (),
+                            )?,
+                        ),
+                    )
+                }
+                value => {
+                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                        enum_name: stringify!(EasEnvironmentAttributeDataPayload),
+                        value,
+                    });
+                }
+            },
+        )
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            Self::ConstantAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
+                (value.as_ref()).encode(buf)?;
+            }
+            Self::TransitionAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
+                (value.as_ref()).encode(buf)?;
+            }
+            Self::NoiseTransitionAttributeData(value) => {
+                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
+                (value.as_ref()).encode(buf)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataPayloadView {
+    fn encoded_size(&self) -> usize {
+        match self {
+            Self::ConstantAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(0i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value.as_ref()))
+            }
+            Self::TransitionAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(1i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value.as_ref()))
+            }
+            Self::NoiseTransitionAttributeData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(2i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value.as_ref()))
+            }
+        }
+    }
+}
+impl From<EasEnvironmentAttributeDataPayloadView> for EasEnvironmentAttributeDataPayload {
+    fn from(value: EasEnvironmentAttributeDataPayloadView) -> Self {
+        match value {
+            EasEnvironmentAttributeDataPayloadView::ConstantAttributeData(value) => {
+                Self::ConstantAttributeData(Box::new((*value).into()))
+            }
+            EasEnvironmentAttributeDataPayloadView::TransitionAttributeData(value) => {
+                Self::TransitionAttributeData(Box::new((*value).into()))
+            }
+            EasEnvironmentAttributeDataPayloadView::NoiseTransitionAttributeData(value) => {
+                Self::NoiseTransitionAttributeData(Box::new((*value).into()))
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
 pub struct EasEnvironmentAttributeDataView {
     pub attribute_name: crate::bedrock::borrowed::BorrowedStr,
-    pub from_attribute: Option<EasEnvironmentAttributeDataFromAttributeView>,
-    pub attribute: EasEnvironmentAttributeDataAttributeView,
-    pub to_attribute: Option<EasEnvironmentAttributeDataToAttributeView>,
-    pub current_transition_ticks: u32,
-    pub total_transition_ticks: u32,
-    pub easing: crate::bedrock::borrowed::BorrowedStr,
-    pub local_transition_ticks: u32,
-    pub noise_transition: bool,
-    pub noise_alignment: EasNoiseAlignmentView,
+    pub payload: EasEnvironmentAttributeDataPayloadView,
 }
 impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataView {
     fn encoded_size(&self) -> usize {
@@ -1871,24 +2745,7 @@ impl crate::bedrock::codec::BedrockSized for EasEnvironmentAttributeDataView {
                 ((&self.attribute_name).as_bytes().len()) as u32,
             ))
             + (&self.attribute_name).as_bytes().len()
-            + 1usize
-            + (&self.from_attribute).as_ref().map_or(0usize, |_value| {
-                crate::bedrock::codec::BedrockSized::encoded_size(_value)
-            })
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.attribute)
-            + 1usize
-            + (&self.to_attribute).as_ref().map_or(0usize, |_value| {
-                crate::bedrock::codec::BedrockSized::encoded_size(_value)
-            })
-            + 4usize
-            + 4usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.easing).as_bytes().len()) as u32,
-            ))
-            + (&self.easing).as_bytes().len()
-            + 4usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.noise_transition)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.noise_alignment)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.payload)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for EasEnvironmentAttributeDataView {
@@ -1901,43 +2758,10 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EasEnvironmentAttributeDa
         let _ = &buf;
         let _ = _args;
         let attribute_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let from_attribute = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
-            Some(EasEnvironmentAttributeDataFromAttributeView::decode(buf)?)
-        } else {
-            None
-        };
-        let attribute = EasEnvironmentAttributeDataAttributeView::decode(buf)?;
-        let to_attribute = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
-            Some(EasEnvironmentAttributeDataToAttributeView::decode(buf)?)
-        } else {
-            None
-        };
-        let current_transition_ticks =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let total_transition_ticks =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let easing = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let local_transition_ticks =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let noise_transition = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let noise_alignment = <EasNoiseAlignmentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-            buf,
-            (),
-        )?;
+        let payload = EasEnvironmentAttributeDataPayloadView::decode(buf)?;
         Ok(Self {
             attribute_name,
-            from_attribute,
-            attribute,
-            to_attribute,
-            current_transition_ticks,
-            total_transition_ticks,
-            easing,
-            local_transition_ticks,
-            noise_transition,
-            noise_alignment,
+            payload,
         })
     }
 }
@@ -1951,22 +2775,7 @@ impl EasEnvironmentAttributeDataView {
         crate::bedrock::codec::VarUInt(((&self.attribute_name).as_bytes().len()) as u32)
             .encode(buf)?;
         buf.put_slice((&self.attribute_name).as_bytes());
-        (&self.from_attribute).is_some().encode(buf)?;
-        if let Some(value) = &self.from_attribute {
-            (value).encode(buf)?;
-        }
-        (&self.attribute).encode(buf)?;
-        (&self.to_attribute).is_some().encode(buf)?;
-        if let Some(value) = &self.to_attribute {
-            (value).encode(buf)?;
-        }
-        crate::bedrock::codec::U32LE(*&self.current_transition_ticks).encode(buf)?;
-        crate::bedrock::codec::U32LE(*&self.total_transition_ticks).encode(buf)?;
-        crate::bedrock::codec::VarUInt(((&self.easing).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.easing).as_bytes());
-        crate::bedrock::codec::U32LE(*&self.local_transition_ticks).encode(buf)?;
-        (&self.noise_transition).encode(buf)?;
-        (&self.noise_alignment).encode(buf)?;
+        (&self.payload).encode(buf)?;
         Ok(())
     }
 }
@@ -1977,22 +2786,13 @@ impl From<EasEnvironmentAttributeDataView> for EasEnvironmentAttributeData {
             attribute_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.attribute_name).into_bytes(),
             ),
-            from_attribute: (value.from_attribute).map(|value| (value).into()),
-            attribute: (value.attribute).into(),
-            to_attribute: (value.to_attribute).map(|value| (value).into()),
-            current_transition_ticks: value.current_transition_ticks,
-            total_transition_ticks: value.total_transition_ticks,
-            easing: crate::bedrock::codec::decode_utf8_lossy_bytes((value.easing).into_bytes()),
-            local_transition_ticks: value.local_transition_ticks,
-            noise_transition: value.noise_transition,
-            noise_alignment: (value.noise_alignment).into(),
+            payload: (value.payload).into(),
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct EasAttributeLayerDataView {
     pub name: crate::bedrock::borrowed::BorrowedStr,
-    pub noise_name: Option<crate::bedrock::borrowed::BorrowedStr>,
     pub dimension: DimensionTypeView,
     pub settings: EasAttributeLayerSettingsView,
     pub attributes: Vec<EasEnvironmentAttributeDataView>,
@@ -2004,12 +2804,6 @@ impl crate::bedrock::codec::BedrockSized for EasAttributeLayerDataView {
                 ((&self.name).as_bytes().len()) as u32,
             ))
             + (&self.name).as_bytes().len()
-            + 1usize
-            + (&self.noise_name).as_ref().map_or(0usize, |_value| {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    ((_value).as_bytes().len()) as u32,
-                )) + (_value).as_bytes().len()
-            })
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.settings)
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -2031,11 +2825,6 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EasAttributeLayerDataView
         let _ = &buf;
         let _ = _args;
         let name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let noise_name = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
-            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
-        } else {
-            None
-        };
         let dimension =
             <DimensionTypeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                 buf,
@@ -2055,7 +2844,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EasAttributeLayerDataView
             let mut values = crate::bedrock::codec::prepare_decode_vec(
                 len,
                 bytes::Buf::remaining(&*buf),
-                Some(22usize),
+                Some(5usize),
             )?;
             for _ in 0..len {
                 let value = <EasEnvironmentAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
@@ -2068,7 +2857,6 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EasAttributeLayerDataView
         };
         Ok(Self {
             name,
-            noise_name,
             dimension,
             settings,
             attributes,
@@ -2084,11 +2872,6 @@ impl EasAttributeLayerDataView {
         let _ = buf;
         crate::bedrock::codec::VarUInt(((&self.name).as_bytes().len()) as u32).encode(buf)?;
         buf.put_slice((&self.name).as_bytes());
-        (&self.noise_name).is_some().encode(buf)?;
-        if let Some(value) = &self.noise_name {
-            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
-            buf.put_slice((value).as_bytes());
-        }
         (&self.dimension).encode(buf)?;
         (&self.settings).encode(buf)?;
         crate::bedrock::codec::VarUInt(((&self.attributes).len()) as u32).encode(buf)?;
@@ -2103,8 +2886,6 @@ impl From<EasAttributeLayerDataView> for EasAttributeLayerData {
         let _ = &value;
         Self {
             name: crate::bedrock::codec::decode_utf8_lossy_bytes((value.name).into_bytes()),
-            noise_name: (value.noise_name)
-                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
             dimension: (value.dimension).into(),
             settings: (value.settings).into(),
             attributes: (value.attributes)
@@ -2153,7 +2934,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             let mut values = crate::bedrock::codec::prepare_decode_vec(
                 len,
                 bytes::Buf::remaining(&*buf),
-                Some(14usize),
+                Some(13usize),
             )?;
             for _ in 0..len {
                 let value = <EasAttributeLayerDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
@@ -2246,7 +3027,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             let mut values = crate::bedrock::codec::prepare_decode_vec(
                 len,
                 bytes::Buf::remaining(&*buf),
-                Some(22usize),
+                Some(5usize),
             )?;
             for _ in 0..len {
                 let value = <EasEnvironmentAttributeDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
@@ -2293,6 +3074,295 @@ impl From<AttributeLayerSyncPacketDataUpdateEnvironmentAttributesDataView>
             ),
             attribute_layer_dimension: (value.attribute_layer_dimension).into(),
             attributes: (value.attributes)
+                .into_iter()
+                .map(|item| (item).into())
+                .collect(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioSignedAudioContentView {
+    pub compact_jwt: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized for AudioSignedAudioContentView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.compact_jwt).as_bytes().len()) as u32,
+            ))
+            + (&self.compact_jwt).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for AudioSignedAudioContentView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let compact_jwt = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self { compact_jwt })
+    }
+}
+impl AudioSignedAudioContentView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.compact_jwt).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.compact_jwt).as_bytes());
+        Ok(())
+    }
+}
+impl From<AudioSignedAudioContentView> for AudioSignedAudioContent {
+    fn from(value: AudioSignedAudioContentView) -> Self {
+        let _ = &value;
+        Self {
+            compact_jwt: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.compact_jwt).into_bytes(),
+            ),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct AudioContentRegistrationEntryView {
+    pub audio_content_id: crate::bedrock::borrowed::BorrowedStr,
+    pub shared_metadata: AudioSignedAudioContentView,
+    pub server_content: AudioSignedAudioContentView,
+    pub playback_content: AudioSignedAudioContentView,
+}
+impl crate::bedrock::codec::BedrockSized for AudioContentRegistrationEntryView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.audio_content_id).as_bytes().len()) as u32,
+            ))
+            + (&self.audio_content_id).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.shared_metadata)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.server_content)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.playback_content)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for AudioContentRegistrationEntryView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let audio_content_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let shared_metadata = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        let server_content = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        let playback_content = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            audio_content_id,
+            shared_metadata,
+            server_content,
+            playback_content,
+        })
+    }
+}
+impl AudioContentRegistrationEntryView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.audio_content_id).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.audio_content_id).as_bytes());
+        (&self.shared_metadata).encode(buf)?;
+        (&self.server_content).encode(buf)?;
+        (&self.playback_content).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<AudioContentRegistrationEntryView> for AudioContentRegistrationEntry {
+    fn from(value: AudioContentRegistrationEntryView) -> Self {
+        let _ = &value;
+        Self {
+            audio_content_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.audio_content_id).into_bytes(),
+            ),
+            shared_metadata: (value.shared_metadata).into(),
+            server_content: (value.server_content).into(),
+            playback_content: (value.playback_content).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct AvailableCommandsPacketPayloadChainedSubcommandRelationshipView {
+    pub sub_command_first_value: u32,
+    pub sub_command_second_value: u32,
+}
+impl crate::bedrock::codec::BedrockSized
+    for AvailableCommandsPacketPayloadChainedSubcommandRelationshipView
+{
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.sub_command_first_value,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                *&self.sub_command_second_value,
+            ))
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for AvailableCommandsPacketPayloadChainedSubcommandRelationshipView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let sub_command_first_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let sub_command_second_value =
+            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        Ok(Self {
+            sub_command_first_value,
+            sub_command_second_value,
+        })
+    }
+}
+impl AvailableCommandsPacketPayloadChainedSubcommandRelationshipView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(*&self.sub_command_first_value).encode(buf)?;
+        crate::bedrock::codec::VarUInt(*&self.sub_command_second_value).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<AvailableCommandsPacketPayloadChainedSubcommandRelationshipView>
+    for AvailableCommandsPacketPayloadChainedSubcommandRelationship
+{
+    fn from(value: AvailableCommandsPacketPayloadChainedSubcommandRelationshipView) -> Self {
+        let _ = &value;
+        Self {
+            sub_command_first_value: value.sub_command_first_value,
+            sub_command_second_value: value.sub_command_second_value,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct AvailableCommandsPacketPayloadChainedSubcommandDataView {
+    pub name: crate::bedrock::borrowed::BorrowedStr,
+    pub sub_commandvalues: Vec<AvailableCommandsPacketPayloadChainedSubcommandRelationshipView>,
+}
+impl crate::bedrock::codec::BedrockSized
+    for AvailableCommandsPacketPayloadChainedSubcommandDataView
+{
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.name).as_bytes().len()) as u32,
+            ))
+            + (&self.name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.sub_commandvalues).len()) as u32,
+            ))
+            + (&self.sub_commandvalues)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for AvailableCommandsPacketPayloadChainedSubcommandDataView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let sub_commandvalues = {
+            let len =
+                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0 as usize;
+            let mut values = crate::bedrock::codec::prepare_decode_vec(
+                len,
+                bytes::Buf::remaining(&*buf),
+                Some(2usize),
+            )?;
+            for _ in 0..len {
+                let value = <AvailableCommandsPacketPayloadChainedSubcommandRelationshipView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?;
+                values.push(value);
+            }
+            values
+        };
+        Ok(Self {
+            name,
+            sub_commandvalues,
+        })
+    }
+}
+impl AvailableCommandsPacketPayloadChainedSubcommandDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.name).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.name).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.sub_commandvalues).len()) as u32).encode(buf)?;
+        for item in &self.sub_commandvalues {
+            (item).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<AvailableCommandsPacketPayloadChainedSubcommandDataView>
+    for AvailableCommandsPacketPayloadChainedSubcommandData
+{
+    fn from(value: AvailableCommandsPacketPayloadChainedSubcommandDataView) -> Self {
+        let _ = &value;
+        Self {
+            name: crate::bedrock::codec::decode_utf8_lossy_bytes((value.name).into_bytes()),
+            sub_commandvalues: (value.sub_commandvalues)
                 .into_iter()
                 .map(|item| (item).into())
                 .collect(),
@@ -2454,7 +3524,7 @@ impl From<AvailableCommandsPacketPayloadOverloadDataView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct AvailableCommandsPacketCommandDatajsonView {
+pub struct AvailableCommandsPacketPayloadCommandDataView {
     pub name: crate::bedrock::borrowed::BorrowedStr,
     pub description: crate::bedrock::borrowed::BorrowedStr,
     pub flags: u16,
@@ -2463,7 +3533,7 @@ pub struct AvailableCommandsPacketCommandDatajsonView {
     pub command_data_chained_subcommand_indexes: Vec<u32>,
     pub overloads: Vec<AvailableCommandsPacketPayloadOverloadDataView>,
 }
-impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketCommandDatajsonView {
+impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketPayloadCommandDataView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -2496,7 +3566,9 @@ impl crate::bedrock::codec::BedrockSized for AvailableCommandsPacketCommandDataj
                 .sum::<usize>()
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for AvailableCommandsPacketCommandDatajsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for AvailableCommandsPacketPayloadCommandDataView
+{
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -2569,7 +3641,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AvailableCommandsPacketCo
         })
     }
 }
-impl AvailableCommandsPacketCommandDatajsonView {
+impl AvailableCommandsPacketPayloadCommandDataView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -2600,8 +3672,10 @@ impl AvailableCommandsPacketCommandDatajsonView {
         Ok(())
     }
 }
-impl From<AvailableCommandsPacketCommandDatajsonView> for AvailableCommandsPacketCommandDatajson {
-    fn from(value: AvailableCommandsPacketCommandDatajsonView) -> Self {
+impl From<AvailableCommandsPacketPayloadCommandDataView>
+    for AvailableCommandsPacketPayloadCommandData
+{
+    fn from(value: AvailableCommandsPacketPayloadCommandDataView) -> Self {
         let _ = &value;
         Self {
             name: crate::bedrock::codec::decode_utf8_lossy_bytes((value.name).into_bytes()),
@@ -2619,168 +3693,6 @@ impl From<AvailableCommandsPacketCommandDatajsonView> for AvailableCommandsPacke
                 .map(|item| item)
                 .collect(),
             overloads: (value.overloads)
-                .into_iter()
-                .map(|item| (item).into())
-                .collect(),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct AvailableCommandsPacketPayloadChainedSubcommandRelationshipView {
-    pub sub_command_first_value: u32,
-    pub sub_command_second_value: u32,
-}
-impl crate::bedrock::codec::BedrockSized
-    for AvailableCommandsPacketPayloadChainedSubcommandRelationshipView
-{
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                *&self.sub_command_first_value,
-            ))
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                *&self.sub_command_second_value,
-            ))
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode
-    for AvailableCommandsPacketPayloadChainedSubcommandRelationshipView
-{
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let sub_command_first_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
-        let sub_command_second_value =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
-        Ok(Self {
-            sub_command_first_value,
-            sub_command_second_value,
-        })
-    }
-}
-impl AvailableCommandsPacketPayloadChainedSubcommandRelationshipView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(*&self.sub_command_first_value).encode(buf)?;
-        crate::bedrock::codec::VarUInt(*&self.sub_command_second_value).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<AvailableCommandsPacketPayloadChainedSubcommandRelationshipView>
-    for AvailableCommandsPacketPayloadChainedSubcommandRelationship
-{
-    fn from(value: AvailableCommandsPacketPayloadChainedSubcommandRelationshipView) -> Self {
-        let _ = &value;
-        Self {
-            sub_command_first_value: value.sub_command_first_value,
-            sub_command_second_value: value.sub_command_second_value,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct AvailableCommandsPacketPayloadChainedSubcommandDataView {
-    pub name: crate::bedrock::borrowed::BorrowedStr,
-    pub sub_commandvalues: Vec<AvailableCommandsPacketPayloadChainedSubcommandRelationshipView>,
-}
-impl crate::bedrock::codec::BedrockSized
-    for AvailableCommandsPacketPayloadChainedSubcommandDataView
-{
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.name).as_bytes().len()) as u32,
-            ))
-            + (&self.name).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.sub_commandvalues).len()) as u32,
-            ))
-            + (&self.sub_commandvalues)
-                .iter()
-                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                .sum::<usize>()
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode
-    for AvailableCommandsPacketPayloadChainedSubcommandDataView
-{
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let sub_commandvalues = {
-            let len =
-                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0 as usize;
-            let mut values = crate::bedrock::codec::prepare_decode_vec(
-                len,
-                bytes::Buf::remaining(&*buf),
-                Some(2usize),
-            )?;
-            for _ in 0..len {
-                let value = <AvailableCommandsPacketPayloadChainedSubcommandRelationshipView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                    buf,
-                    (),
-                )?;
-                values.push(value);
-            }
-            values
-        };
-        Ok(Self {
-            name,
-            sub_commandvalues,
-        })
-    }
-}
-impl AvailableCommandsPacketPayloadChainedSubcommandDataView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.name).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.name).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.sub_commandvalues).len()) as u32).encode(buf)?;
-        for item in &self.sub_commandvalues {
-            (item).encode(buf)?;
-        }
-        Ok(())
-    }
-}
-impl From<AvailableCommandsPacketPayloadChainedSubcommandDataView>
-    for AvailableCommandsPacketPayloadChainedSubcommandData
-{
-    fn from(value: AvailableCommandsPacketPayloadChainedSubcommandDataView) -> Self {
-        let _ = &value;
-        Self {
-            name: crate::bedrock::codec::decode_utf8_lossy_bytes((value.name).into_bytes()),
-            sub_commandvalues: (value.sub_commandvalues)
                 .into_iter()
                 .map(|item| (item).into())
                 .collect(),
@@ -3047,137 +3959,36 @@ impl From<AvailableCommandsPacketPayloadSoftEnumDataView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct CerealDynamicValueMapItemView {
-    pub key: crate::bedrock::borrowed::BorrowedStr,
-    pub value: CerealDynamicValueView,
-}
-impl crate::bedrock::codec::BedrockSized for CerealDynamicValueMapItemView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.key).as_bytes().len()) as u32,
-            ))
-            + (&self.key).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.value)
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for CerealDynamicValueMapItemView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let key = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let value = CerealDynamicValueView::decode(buf)?;
-        Ok(Self { key, value })
-    }
-}
-impl CerealDynamicValueMapItemView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.key).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.key).as_bytes());
-        (&self.value).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<CerealDynamicValueMapItemView> for CerealDynamicValueMapItem {
-    fn from(value: CerealDynamicValueMapItemView) -> Self {
-        let _ = &value;
-        Self {
-            key: crate::bedrock::codec::decode_utf8_lossy_bytes((value.key).into_bytes()),
-            value: (value.value).into(),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum CerealDynamicValueView {
-    None,
-    Bool(bool),
-    Int64(i64),
+pub enum BedrockDduiDataStoreChangeTheNewVariableValueView {
     Double(f64),
+    Bool(bool),
     String(crate::bedrock::borrowed::BorrowedStr),
-    List(Vec<CerealDynamicValueView>),
-    Map(Vec<CerealDynamicValueMapItemView>),
 }
-impl CerealDynamicValueView {
+impl BedrockDduiDataStoreChangeTheNewVariableValueView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _depth_guard = crate::bedrock::codec::RecursiveDecodeGuard::enter()?;
         Ok(
-            match (<crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(
+            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
                 (),
             )?
             .0) as i64
             {
-                0i64 => Self::None,
-                1i64 => Self::Bool(<bool as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?),
-                2i64 => Self::Int64(
-                    <crate::bedrock::codec::I64LE as crate::bedrock::codec::BedrockCodec>::decode(
-                        buf,
-                        (),
-                    )?
-                    .0,
-                ),
-                3i64 => Self::Double(
+                0i64 => Self::Double(
                     <crate::bedrock::codec::F64LE as crate::bedrock::codec::BedrockCodec>::decode(
                         buf,
                         (),
                     )?
                     .0,
                 ),
-                4i64 => Self::String(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?),
-                5i64 => Self::List({
-                    let len = <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                                buf,
-                                (),
-                            )?
-                            .0 as usize;
-                    let mut values = crate::bedrock::codec::prepare_decode_vec(
-                        len,
-                        bytes::Buf::remaining(&*buf),
-                        Some(4usize),
-                    )?;
-                    for _ in 0..len {
-                        let value = CerealDynamicValueView::decode(buf)?;
-                        values.push(value);
-                    }
-                    values
-                }),
-                6i64 => Self::Map({
-                    let len = <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                                buf,
-                                (),
-                            )?
-                            .0 as usize;
-                    let mut values = crate::bedrock::codec::prepare_decode_vec(
-                        len,
-                        bytes::Buf::remaining(&*buf),
-                        Some(5usize),
-                    )?;
-                    for _ in 0..len {
-                        let value = <CerealDynamicValueMapItemView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                                buf,
-                                (),
-                            )?;
-                        values.push(value);
-                    }
-                    values
-                }),
+                1i64 => Self::Bool(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?),
+                2i64 => Self::String(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?),
                 value => {
                     return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(CerealDynamicValue),
+                        enum_name: stringify!(BedrockDduiDataStoreChangeTheNewVariableValue),
                         value,
                     });
                 }
@@ -3186,119 +3997,74 @@ impl CerealDynamicValueView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         match self {
-            Self::None => {
-                crate::bedrock::codec::I32LE(*&(0i64 as i32)).encode(buf)?;
-            }
-            Self::Bool(value) => {
-                crate::bedrock::codec::I32LE(*&(1i64 as i32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Int64(value) => {
-                crate::bedrock::codec::I32LE(*&(2i64 as i32)).encode(buf)?;
-                crate::bedrock::codec::I64LE(*value).encode(buf)?;
-            }
             Self::Double(value) => {
-                crate::bedrock::codec::I32LE(*&(3i64 as i32)).encode(buf)?;
+                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
                 crate::bedrock::codec::F64LE(*value).encode(buf)?;
             }
+            Self::Bool(value) => {
+                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
             Self::String(value) => {
-                crate::bedrock::codec::I32LE(*&(4i64 as i32)).encode(buf)?;
+                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
                 crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
                 buf.put_slice((value).as_bytes());
-            }
-            Self::List(value) => {
-                crate::bedrock::codec::I32LE(*&(5i64 as i32)).encode(buf)?;
-                crate::bedrock::codec::VarUInt(((value).len()) as u32).encode(buf)?;
-                for item in value {
-                    (item).encode(buf)?;
-                }
-            }
-            Self::Map(value) => {
-                crate::bedrock::codec::I32LE(*&(6i64 as i32)).encode(buf)?;
-                crate::bedrock::codec::VarUInt(((value).len()) as u32).encode(buf)?;
-                for item in value {
-                    (item).encode(buf)?;
-                }
             }
         }
         Ok(())
     }
 }
-impl crate::bedrock::codec::BedrockSized for CerealDynamicValueView {
+impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreChangeTheNewVariableValueView {
     fn encoded_size(&self) -> usize {
         match self {
-            Self::None => 4usize,
+            Self::Double(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(0i64 as u32),
+                )) + (8usize)
+            }
             Self::Bool(value) => {
-                4usize + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(1i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
-            Self::Int64(value) => 4usize + (8usize),
-            Self::Double(value) => 4usize + (8usize),
             Self::String(value) => {
-                4usize
-                    + (crate::bedrock::codec::BedrockSized::encoded_size(
-                        &crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32),
-                    ) + (value).as_bytes().len())
-            }
-            Self::List(value) => {
-                4usize
-                    + (crate::bedrock::codec::BedrockSized::encoded_size(
-                        &crate::bedrock::codec::VarUInt(((value).len()) as u32),
-                    ) + (value)
-                        .iter()
-                        .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                        .sum::<usize>())
-            }
-            Self::Map(value) => {
-                4usize
-                    + (crate::bedrock::codec::BedrockSized::encoded_size(
-                        &crate::bedrock::codec::VarUInt(((value).len()) as u32),
-                    ) + (value)
-                        .iter()
-                        .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                        .sum::<usize>())
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(2i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(
+                    &crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32),
+                ) + (value).as_bytes().len())
             }
         }
     }
 }
-impl From<CerealDynamicValueView> for CerealDynamicValue {
-    fn from(value: CerealDynamicValueView) -> Self {
+impl From<BedrockDduiDataStoreChangeTheNewVariableValueView>
+    for BedrockDduiDataStoreChangeTheNewVariableValue
+{
+    fn from(value: BedrockDduiDataStoreChangeTheNewVariableValueView) -> Self {
         match value {
-            CerealDynamicValueView::None => Self::None,
-            CerealDynamicValueView::Bool(value) => Self::Bool(value),
-            CerealDynamicValueView::Int64(value) => Self::Int64(value),
-            CerealDynamicValueView::Double(value) => Self::Double(value),
-            CerealDynamicValueView::String(value) => Self::String(
+            BedrockDduiDataStoreChangeTheNewVariableValueView::Double(value) => Self::Double(value),
+            BedrockDduiDataStoreChangeTheNewVariableValueView::Bool(value) => Self::Bool(value),
+            BedrockDduiDataStoreChangeTheNewVariableValueView::String(value) => Self::String(
                 crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes()),
             ),
-            CerealDynamicValueView::List(value) => {
-                Self::List((value).into_iter().map(|item| (item).into()).collect())
-            }
-            CerealDynamicValueView::Map(value) => {
-                Self::Map((value).into_iter().map(|item| (item).into()).collect())
-            }
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct BedrockDduiDataStoreChangeView {
-    pub data_store_name: crate::bedrock::borrowed::BorrowedStr,
-    pub property: crate::bedrock::borrowed::BorrowedStr,
+    pub variable_name: crate::bedrock::borrowed::BorrowedStr,
     pub update_count: u32,
-    pub the_new_property_value: CerealDynamicValueView,
+    pub the_new_variable_value: BedrockDduiDataStoreChangeTheNewVariableValueView,
 }
 impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreChangeView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.data_store_name).as_bytes().len()) as u32,
+                ((&self.variable_name).as_bytes().len()) as u32,
             ))
-            + (&self.data_store_name).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.property).as_bytes().len()) as u32,
-            ))
-            + (&self.property).as_bytes().len()
+            + (&self.variable_name).as_bytes().len()
             + 4usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.the_new_property_value)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.the_new_variable_value)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for BedrockDduiDataStoreChangeView {
@@ -3310,17 +4076,16 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for BedrockDduiDataStoreChang
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let data_store_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let property = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let variable_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let update_count =
             <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        let the_new_property_value = CerealDynamicValueView::decode(buf)?;
+        let the_new_variable_value =
+            BedrockDduiDataStoreChangeTheNewVariableValueView::decode(buf)?;
         Ok(Self {
-            data_store_name,
-            property,
+            variable_name,
             update_count,
-            the_new_property_value,
+            the_new_variable_value,
         })
     }
 }
@@ -3331,13 +4096,11 @@ impl BedrockDduiDataStoreChangeView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.data_store_name).as_bytes().len()) as u32)
+        crate::bedrock::codec::VarUInt(((&self.variable_name).as_bytes().len()) as u32)
             .encode(buf)?;
-        buf.put_slice((&self.data_store_name).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.property).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.property).as_bytes());
+        buf.put_slice((&self.variable_name).as_bytes());
         crate::bedrock::codec::U32LE(*&self.update_count).encode(buf)?;
-        (&self.the_new_property_value).encode(buf)?;
+        (&self.the_new_variable_value).encode(buf)?;
         Ok(())
     }
 }
@@ -3345,26 +4108,25 @@ impl From<BedrockDduiDataStoreChangeView> for BedrockDduiDataStoreChange {
     fn from(value: BedrockDduiDataStoreChangeView) -> Self {
         let _ = &value;
         Self {
-            data_store_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.data_store_name).into_bytes(),
+            variable_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.variable_name).into_bytes(),
             ),
-            property: crate::bedrock::codec::decode_utf8_lossy_bytes((value.property).into_bytes()),
             update_count: value.update_count,
-            the_new_property_value: (value.the_new_property_value).into(),
+            the_new_variable_value: (value.the_new_variable_value).into(),
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct BedrockDduiDataStoreRemovalView {
-    pub data_store_name: crate::bedrock::borrowed::BorrowedStr,
+    pub variable_name: crate::bedrock::borrowed::BorrowedStr,
 }
 impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreRemovalView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.data_store_name).as_bytes().len()) as u32,
+                ((&self.variable_name).as_bytes().len()) as u32,
             ))
-            + (&self.data_store_name).as_bytes().len()
+            + (&self.variable_name).as_bytes().len()
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for BedrockDduiDataStoreRemovalView {
@@ -3376,8 +4138,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for BedrockDduiDataStoreRemov
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let data_store_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        Ok(Self { data_store_name })
+        let variable_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self { variable_name })
     }
 }
 impl BedrockDduiDataStoreRemovalView {
@@ -3387,9 +4149,9 @@ impl BedrockDduiDataStoreRemovalView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.data_store_name).as_bytes().len()) as u32)
+        crate::bedrock::codec::VarUInt(((&self.variable_name).as_bytes().len()) as u32)
             .encode(buf)?;
-        buf.put_slice((&self.data_store_name).as_bytes());
+        buf.put_slice((&self.variable_name).as_bytes());
         Ok(())
     }
 }
@@ -3397,8 +4159,8 @@ impl From<BedrockDduiDataStoreRemovalView> for BedrockDduiDataStoreRemoval {
     fn from(value: BedrockDduiDataStoreRemovalView) -> Self {
         let _ = &value;
         Self {
-            data_store_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.data_store_name).into_bytes(),
+            variable_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.variable_name).into_bytes(),
             ),
         }
     }
@@ -3495,30 +4257,18 @@ impl From<BedrockDduiDataStoreUpdateDataView> for BedrockDduiDataStoreUpdateData
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct BedrockDduiDataStoreUpdateView {
-    pub data_store_name: crate::bedrock::borrowed::BorrowedStr,
-    pub property: crate::bedrock::borrowed::BorrowedStr,
-    pub path: crate::bedrock::borrowed::BorrowedStr,
+    pub variable_name: crate::bedrock::borrowed::BorrowedStr,
     pub data: BedrockDduiDataStoreUpdateDataView,
-    pub property_update_count: u32,
-    pub path_update_count: u32,
+    pub update_count: u32,
 }
 impl crate::bedrock::codec::BedrockSized for BedrockDduiDataStoreUpdateView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.data_store_name).as_bytes().len()) as u32,
+                ((&self.variable_name).as_bytes().len()) as u32,
             ))
-            + (&self.data_store_name).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.property).as_bytes().len()) as u32,
-            ))
-            + (&self.property).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.path).as_bytes().len()) as u32,
-            ))
-            + (&self.path).as_bytes().len()
+            + (&self.variable_name).as_bytes().len()
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.data)
-            + 4usize
             + 4usize
     }
 }
@@ -3531,23 +4281,15 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for BedrockDduiDataStoreUpdat
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let data_store_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let property = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let path = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let variable_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let data = BedrockDduiDataStoreUpdateDataView::decode(buf)?;
-        let property_update_count =
-            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        let path_update_count =
+        let update_count =
             <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         Ok(Self {
-            data_store_name,
-            property,
-            path,
+            variable_name,
             data,
-            property_update_count,
-            path_update_count,
+            update_count,
         })
     }
 }
@@ -3558,16 +4300,11 @@ impl BedrockDduiDataStoreUpdateView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.data_store_name).as_bytes().len()) as u32)
+        crate::bedrock::codec::VarUInt(((&self.variable_name).as_bytes().len()) as u32)
             .encode(buf)?;
-        buf.put_slice((&self.data_store_name).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.property).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.property).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.path).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.path).as_bytes());
+        buf.put_slice((&self.variable_name).as_bytes());
         (&self.data).encode(buf)?;
-        crate::bedrock::codec::U32LE(*&self.property_update_count).encode(buf)?;
-        crate::bedrock::codec::U32LE(*&self.path_update_count).encode(buf)?;
+        crate::bedrock::codec::U32LE(*&self.update_count).encode(buf)?;
         Ok(())
     }
 }
@@ -3575,14 +4312,11 @@ impl From<BedrockDduiDataStoreUpdateView> for BedrockDduiDataStoreUpdate {
     fn from(value: BedrockDduiDataStoreUpdateView) -> Self {
         let _ = &value;
         Self {
-            data_store_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.data_store_name).into_bytes(),
+            variable_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.variable_name).into_bytes(),
             ),
-            property: crate::bedrock::codec::decode_utf8_lossy_bytes((value.property).into_bytes()),
-            path: crate::bedrock::codec::decode_utf8_lossy_bytes((value.path).into_bytes()),
             data: (value.data).into(),
-            property_update_count: value.property_update_count,
-            path_update_count: value.path_update_count,
+            update_count: value.update_count,
         }
     }
 }
@@ -9502,14 +10236,14 @@ impl From<ScoreboardIdView> for ScoreboardId {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChangeEntityScorejsonView {
+pub struct ChangeEntityScoreView {
     pub action: crate::bedrock::borrowed::BorrowedStr,
     pub scoreboard_id: ScoreboardIdView,
     pub objective_name: crate::bedrock::borrowed::BorrowedStr,
     pub score_value: i32,
     pub actor_id: ActorUniqueIdView,
 }
-impl crate::bedrock::codec::BedrockSized for ChangeEntityScorejsonView {
+impl crate::bedrock::codec::BedrockSized for ChangeEntityScoreView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -9525,7 +10259,7 @@ impl crate::bedrock::codec::BedrockSized for ChangeEntityScorejsonView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.actor_id)
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangeEntityScorejsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangeEntityScoreView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -9558,7 +10292,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangeEntityScorejsonView
         })
     }
 }
-impl ChangeEntityScorejsonView {
+impl ChangeEntityScoreView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -9576,8 +10310,8 @@ impl ChangeEntityScorejsonView {
         Ok(())
     }
 }
-impl From<ChangeEntityScorejsonView> for ChangeEntityScorejson {
-    fn from(value: ChangeEntityScorejsonView) -> Self {
+impl From<ChangeEntityScoreView> for ChangeEntityScore {
+    fn from(value: ChangeEntityScoreView) -> Self {
         let _ = &value;
         Self {
             action: crate::bedrock::codec::decode_utf8_lossy_bytes((value.action).into_bytes()),
@@ -9591,14 +10325,14 @@ impl From<ChangeEntityScorejsonView> for ChangeEntityScorejson {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChangeFakePlayerScorejsonView {
+pub struct ChangeFakePlayerScoreView {
     pub action: crate::bedrock::borrowed::BorrowedStr,
     pub scoreboard_id: ScoreboardIdView,
     pub objective_name: crate::bedrock::borrowed::BorrowedStr,
     pub score_value: i32,
     pub fake_player_name: crate::bedrock::borrowed::BorrowedStr,
 }
-impl crate::bedrock::codec::BedrockSized for ChangeFakePlayerScorejsonView {
+impl crate::bedrock::codec::BedrockSized for ChangeFakePlayerScoreView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -9617,7 +10351,7 @@ impl crate::bedrock::codec::BedrockSized for ChangeFakePlayerScorejsonView {
             + (&self.fake_player_name).as_bytes().len()
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangeFakePlayerScorejsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangeFakePlayerScoreView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -9646,7 +10380,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangeFakePlayerScorejson
         })
     }
 }
-impl ChangeFakePlayerScorejsonView {
+impl ChangeFakePlayerScoreView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -9666,8 +10400,8 @@ impl ChangeFakePlayerScorejsonView {
         Ok(())
     }
 }
-impl From<ChangeFakePlayerScorejsonView> for ChangeFakePlayerScorejson {
-    fn from(value: ChangeFakePlayerScorejsonView) -> Self {
+impl From<ChangeFakePlayerScoreView> for ChangeFakePlayerScore {
+    fn from(value: ChangeFakePlayerScoreView) -> Self {
         let _ = &value;
         Self {
             action: crate::bedrock::codec::decode_utf8_lossy_bytes((value.action).into_bytes()),
@@ -9732,14 +10466,14 @@ impl From<PlayerScoreboardIdView> for PlayerScoreboardId {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ChangePlayerScorejsonView {
+pub struct ChangePlayerScoreView {
     pub action: crate::bedrock::borrowed::BorrowedStr,
     pub scoreboard_id: ScoreboardIdView,
     pub objective_name: crate::bedrock::borrowed::BorrowedStr,
     pub score_value: i32,
     pub player_unique_id: PlayerScoreboardIdView,
 }
-impl crate::bedrock::codec::BedrockSized for ChangePlayerScorejsonView {
+impl crate::bedrock::codec::BedrockSized for ChangePlayerScoreView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -9755,7 +10489,7 @@ impl crate::bedrock::codec::BedrockSized for ChangePlayerScorejsonView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.player_unique_id)
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangePlayerScorejsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangePlayerScoreView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -9787,7 +10521,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ChangePlayerScorejsonView
         })
     }
 }
-impl ChangePlayerScorejsonView {
+impl ChangePlayerScoreView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -9805,8 +10539,8 @@ impl ChangePlayerScorejsonView {
         Ok(())
     }
 }
-impl From<ChangePlayerScorejsonView> for ChangePlayerScorejson {
-    fn from(value: ChangePlayerScorejsonView) -> Self {
+impl From<ChangePlayerScoreView> for ChangePlayerScore {
+    fn from(value: ChangePlayerScoreView) -> Self {
         let _ = &value;
         Self {
             action: crate::bedrock::codec::decode_utf8_lossy_bytes((value.action).into_bytes()),
@@ -9816,6 +10550,246 @@ impl From<ChangePlayerScorejsonView> for ChangePlayerScorejson {
             ),
             score_value: value.score_value,
             player_unique_id: (value.player_unique_id).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatPacketPayloadChatFormattingView {
+    pub name_prefix: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub name_postfix: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub message_prefix: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub message_postfix: Option<crate::bedrock::borrowed::BorrowedStr>,
+}
+impl crate::bedrock::codec::BedrockSized for ChatPacketPayloadChatFormattingView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + 1usize
+            + (&self.name_prefix).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+            + 1usize
+            + (&self.name_postfix).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+            + 1usize
+            + (&self.message_prefix).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+            + 1usize
+            + (&self.message_postfix).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ChatPacketPayloadChatFormattingView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let name_prefix = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let name_postfix = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let message_prefix = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let message_postfix = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        Ok(Self {
+            name_prefix,
+            name_postfix,
+            message_prefix,
+            message_postfix,
+        })
+    }
+}
+impl ChatPacketPayloadChatFormattingView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.name_prefix).is_some().encode(buf)?;
+        if let Some(value) = &self.name_prefix {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.name_postfix).is_some().encode(buf)?;
+        if let Some(value) = &self.name_postfix {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.message_prefix).is_some().encode(buf)?;
+        if let Some(value) = &self.message_prefix {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.message_postfix).is_some().encode(buf)?;
+        if let Some(value) = &self.message_postfix {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        Ok(())
+    }
+}
+impl From<ChatPacketPayloadChatFormattingView> for ChatPacketPayloadChatFormatting {
+    fn from(value: ChatPacketPayloadChatFormattingView) -> Self {
+        let _ = &value;
+        Self {
+            name_prefix: (value.name_prefix)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            name_postfix: (value.name_postfix)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            message_prefix: (value.message_prefix)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            message_postfix: (value.message_postfix)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatPacketPayloadSignedChatView {
+    pub key_id: crate::bedrock::borrowed::BorrowedStr,
+    pub sender_id: crate::bedrock::borrowed::BorrowedStr,
+    pub message_id: crate::bedrock::borrowed::BorrowedStr,
+    pub scan_text: crate::bedrock::borrowed::BorrowedStr,
+    pub redacted_text: crate::bedrock::borrowed::BorrowedStr,
+    pub author_name: crate::bedrock::borrowed::BorrowedStr,
+    pub signature: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized for ChatPacketPayloadSignedChatView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.key_id).as_bytes().len()) as u32,
+            ))
+            + (&self.key_id).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.sender_id).as_bytes().len()) as u32,
+            ))
+            + (&self.sender_id).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.message_id).as_bytes().len()) as u32,
+            ))
+            + (&self.message_id).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.scan_text).as_bytes().len()) as u32,
+            ))
+            + (&self.scan_text).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.redacted_text).as_bytes().len()) as u32,
+            ))
+            + (&self.redacted_text).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.author_name).as_bytes().len()) as u32,
+            ))
+            + (&self.author_name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.signature).as_bytes().len()) as u32,
+            ))
+            + (&self.signature).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ChatPacketPayloadSignedChatView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let key_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let sender_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let message_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let scan_text = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let redacted_text = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let author_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let signature = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self {
+            key_id,
+            sender_id,
+            message_id,
+            scan_text,
+            redacted_text,
+            author_name,
+            signature,
+        })
+    }
+}
+impl ChatPacketPayloadSignedChatView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.key_id).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.key_id).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.sender_id).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.sender_id).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.message_id).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.message_id).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.scan_text).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.scan_text).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.redacted_text).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.redacted_text).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.author_name).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.author_name).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.signature).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.signature).as_bytes());
+        Ok(())
+    }
+}
+impl From<ChatPacketPayloadSignedChatView> for ChatPacketPayloadSignedChat {
+    fn from(value: ChatPacketPayloadSignedChatView) -> Self {
+        let _ = &value;
+        Self {
+            key_id: crate::bedrock::codec::decode_utf8_lossy_bytes((value.key_id).into_bytes()),
+            sender_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.sender_id).into_bytes(),
+            ),
+            message_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.message_id).into_bytes(),
+            ),
+            scan_text: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.scan_text).into_bytes(),
+            ),
+            redacted_text: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.redacted_text).into_bytes(),
+            ),
+            author_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.author_name).into_bytes(),
+            ),
+            signature: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.signature).into_bytes(),
+            ),
         }
     }
 }
@@ -9875,52 +10849,6 @@ impl From<ChunkPosView> for ChunkPos {
         Self {
             x: value.x,
             z: value.z,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct ClearOverridejsonView {
-    pub type_: crate::bedrock::borrowed::BorrowedStr,
-}
-impl crate::bedrock::codec::BedrockSized for ClearOverridejsonView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.type_).as_bytes().len()) as u32,
-            ))
-            + (&self.type_).as_bytes().len()
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ClearOverridejsonView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        Ok(Self { type_ })
-    }
-}
-impl ClearOverridejsonView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.type_).as_bytes());
-        Ok(())
-    }
-}
-impl From<ClearOverridejsonView> for ClearOverridejson {
-    fn from(value: ClearOverridejsonView) -> Self {
-        let _ = &value;
-        Self {
-            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
         }
     }
 }
@@ -10172,13 +11100,13 @@ impl From<CommandBlockUpdatePacketPayloadEntityCommandTargetView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct CommandOriginDatajsonView {
+pub struct CommandOriginDataView {
     pub type_: crate::bedrock::borrowed::BorrowedStr,
     pub uuid: uuid::Uuid,
     pub request_id: crate::bedrock::borrowed::BorrowedStr,
     pub player_id: i64,
 }
-impl crate::bedrock::codec::BedrockSized for CommandOriginDatajsonView {
+impl crate::bedrock::codec::BedrockSized for CommandOriginDataView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -10193,7 +11121,7 @@ impl crate::bedrock::codec::BedrockSized for CommandOriginDatajsonView {
             + 8usize
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOriginDatajsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOriginDataView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -10216,7 +11144,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOriginDatajsonView
         })
     }
 }
-impl CommandOriginDatajsonView {
+impl CommandOriginDataView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -10232,8 +11160,8 @@ impl CommandOriginDatajsonView {
         Ok(())
     }
 }
-impl From<CommandOriginDatajsonView> for CommandOriginDatajson {
-    fn from(value: CommandOriginDatajsonView) -> Self {
+impl From<CommandOriginDataView> for CommandOriginData {
+    fn from(value: CommandOriginDataView) -> Self {
         let _ = &value;
         Self {
             type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
@@ -10246,12 +11174,13 @@ impl From<CommandOriginDatajsonView> for CommandOriginDatajson {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct CommandOutputMessagejsonView {
+pub struct CommandOutputMessageView {
     pub message_id: crate::bedrock::borrowed::BorrowedStr,
     pub successful: bool,
     pub parameters: Vec<crate::bedrock::borrowed::BorrowedStr>,
+    pub raw_message: Option<crate::bedrock::borrowed::BorrowedStr>,
 }
-impl crate::bedrock::codec::BedrockSized for CommandOutputMessagejsonView {
+impl crate::bedrock::codec::BedrockSized for CommandOutputMessageView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -10270,9 +11199,15 @@ impl crate::bedrock::codec::BedrockSized for CommandOutputMessagejsonView {
                     ) + (_item).as_bytes().len()
                 })
                 .sum::<usize>()
+            + 1usize
+            + (&self.raw_message).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputMessagejsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputMessageView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -10301,14 +11236,20 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputMessagejsonV
             }
             values
         };
+        let raw_message = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
         Ok(Self {
             message_id,
             successful,
             parameters,
+            raw_message,
         })
     }
 }
-impl CommandOutputMessagejsonView {
+impl CommandOutputMessageView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -10323,11 +11264,16 @@ impl CommandOutputMessagejsonView {
             crate::bedrock::codec::VarUInt(((item).as_bytes().len()) as u32).encode(buf)?;
             buf.put_slice((item).as_bytes());
         }
+        (&self.raw_message).is_some().encode(buf)?;
+        if let Some(value) = &self.raw_message {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
         Ok(())
     }
 }
-impl From<CommandOutputMessagejsonView> for CommandOutputMessagejson {
-    fn from(value: CommandOutputMessagejsonView) -> Self {
+impl From<CommandOutputMessageView> for CommandOutputMessage {
+    fn from(value: CommandOutputMessageView) -> Self {
         let _ = &value;
         Self {
             message_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
@@ -10338,17 +11284,19 @@ impl From<CommandOutputMessagejsonView> for CommandOutputMessagejson {
                 .into_iter()
                 .map(|item| crate::bedrock::codec::decode_utf8_lossy_bytes((item).into_bytes()))
                 .collect(),
+            raw_message: (value.raw_message)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct CommandOutputjsonView {
+pub struct CommandOutputView {
     pub output_type: crate::bedrock::borrowed::BorrowedStr,
     pub success_count: u32,
-    pub output_messages: Vec<CommandOutputMessagejsonView>,
+    pub output_messages: Vec<CommandOutputMessageView>,
     pub data_set: Option<crate::bedrock::borrowed::BorrowedStr>,
 }
-impl crate::bedrock::codec::BedrockSized for CommandOutputjsonView {
+impl crate::bedrock::codec::BedrockSized for CommandOutputView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -10371,7 +11319,7 @@ impl crate::bedrock::codec::BedrockSized for CommandOutputjsonView {
             })
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputjsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -10394,10 +11342,10 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputjsonView {
             let mut values = crate::bedrock::codec::prepare_decode_vec(
                 len,
                 bytes::Buf::remaining(&*buf),
-                Some(3usize),
+                Some(4usize),
             )?;
             for _ in 0..len {
-                let value = <CommandOutputMessagejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                let value = <CommandOutputMessageView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                     buf,
                     (),
                 )?;
@@ -10418,7 +11366,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputjsonView {
         })
     }
 }
-impl CommandOutputjsonView {
+impl CommandOutputView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -10441,8 +11389,8 @@ impl CommandOutputjsonView {
         Ok(())
     }
 }
-impl From<CommandOutputjsonView> for CommandOutputjson {
-    fn from(value: CommandOutputjsonView) -> Self {
+impl From<CommandOutputView> for CommandOutput {
+    fn from(value: CommandOutputView) -> Self {
         let _ = &value;
         Self {
             output_type: crate::bedrock::codec::decode_utf8_lossy_bytes(
@@ -11728,6 +12676,8 @@ pub struct DimensionDefinitionGroupDimensionDefinitionView {
     pub dimension_type: DimensionTypeView,
     pub pack_id: uuid::Uuid,
     pub default_biome: crate::bedrock::borrowed::BorrowedStr,
+    pub cloud_height: i32,
+    pub render_clouds: bool,
 }
 impl crate::bedrock::codec::BedrockSized for DimensionDefinitionGroupDimensionDefinitionView {
     fn encoded_size(&self) -> usize {
@@ -11745,6 +12695,10 @@ impl crate::bedrock::codec::BedrockSized for DimensionDefinitionGroupDimensionDe
                 ((&self.default_biome).as_bytes().len()) as u32,
             ))
             + (&self.default_biome).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
+                *&self.cloud_height,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.render_clouds)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
@@ -11779,6 +12733,13 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             )?;
         let pack_id = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let default_biome = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let cloud_height =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let render_clouds = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             minimum_y,
             height_range,
@@ -11786,6 +12747,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             dimension_type,
             pack_id,
             default_biome,
+            cloud_height,
+            render_clouds,
         })
     }
 }
@@ -11804,6 +12767,8 @@ impl DimensionDefinitionGroupDimensionDefinitionView {
         crate::bedrock::codec::VarUInt(((&self.default_biome).as_bytes().len()) as u32)
             .encode(buf)?;
         buf.put_slice((&self.default_biome).as_bytes());
+        crate::bedrock::codec::ZigZag32(*&self.cloud_height).encode(buf)?;
+        (&self.render_clouds).encode(buf)?;
         Ok(())
     }
 }
@@ -11821,6 +12786,8 @@ impl From<DimensionDefinitionGroupDimensionDefinitionView>
             default_biome: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.default_biome).into_bytes(),
             ),
+            cloud_height: value.cloud_height,
+            render_clouds: value.render_clouds,
         }
     }
 }
@@ -12329,7 +13296,7 @@ pub struct EducationLevelSettingsView {
     pub disablelegacytitlebar: bool,
     pub post_process_filter: crate::bedrock::borrowed::BorrowedStr,
     pub screenshot_border_resource_path: crate::bedrock::borrowed::BorrowedStr,
-    pub agent_capabilities: Option<bool>,
+    pub agent_capabilities: Option<AgentCapabilitiesView>,
     pub local_settings: EducationLocalLevelSettingsView,
     pub deprecated_always_false: bool,
     pub external_link_settings: Option<ExternalLinkSettingsView>,
@@ -12390,10 +13357,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EducationLevelSettingsVie
             crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let agent_capabilities = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
         {
-            Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?)
+            Some(
+                <AgentCapabilitiesView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
         } else {
             None
         };
@@ -12484,7 +13453,7 @@ impl From<EducationLevelSettingsView> for EducationLevelSettings {
             screenshot_border_resource_path: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.screenshot_border_resource_path).into_bytes(),
             ),
-            agent_capabilities: (value.agent_capabilities).map(|value| value),
+            agent_capabilities: (value.agent_capabilities).map(|value| (value).into()),
             local_settings: (value.local_settings).into(),
             deprecated_always_false: value.deprecated_always_false,
             external_link_settings: (value.external_link_settings).map(|value| (value).into()),
@@ -12544,7 +13513,7 @@ impl From<EllipsoidDataPayloadView> for EllipsoidDataPayload {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnchantmentInstanceView {
-    pub enchant_type: EnumsEnchantType,
+    pub enchant_type: EnumsEnchantmentType,
     pub enchant_level: u8,
 }
 impl crate::bedrock::codec::BedrockSized for EnchantmentInstanceView {
@@ -12564,7 +13533,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EnchantmentInstanceView {
         let _ = &buf;
         let _ = _args;
         let enchant_type =
-            <EnumsEnchantType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+            <EnumsEnchantmentType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let enchant_level = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             enchant_type,
@@ -12590,55 +13559,6 @@ impl From<EnchantmentInstanceView> for EnchantmentInstance {
         Self {
             enchant_type: value.enchant_type,
             enchant_level: value.enchant_level,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct EntityNetIdView {
-    pub raw_id: u32,
-}
-impl crate::bedrock::codec::BedrockSized for EntityNetIdView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                *&self.raw_id,
-            ))
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for EntityNetIdView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let raw_id =
-            <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
-        Ok(Self { raw_id })
-    }
-}
-impl EntityNetIdView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(*&self.raw_id).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<EntityNetIdView> for EntityNetId {
-    fn from(value: EntityNetIdView) -> Self {
-        let _ = &value;
-        Self {
-            raw_id: value.raw_id,
         }
     }
 }
@@ -12835,59 +13755,6 @@ impl From<FeatureRegistryFeatureBinaryJsonFormatView> for FeatureRegistryFeature
                 (value.feature_name).into_bytes(),
             ),
             binary_json_output: value.binary_json_output,
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct FloatOverridejsonView {
-    pub type_: crate::bedrock::borrowed::BorrowedStr,
-    pub value: f32,
-}
-impl crate::bedrock::codec::BedrockSized for FloatOverridejsonView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.type_).as_bytes().len()) as u32,
-            ))
-            + (&self.type_).as_bytes().len()
-            + 4usize
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for FloatOverridejsonView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let value =
-            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        Ok(Self { type_, value })
-    }
-}
-impl FloatOverridejsonView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.type_).as_bytes());
-        crate::bedrock::codec::F32LE(*&self.value).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<FloatOverridejsonView> for FloatOverridejson {
-    fn from(value: FloatOverridejsonView) -> Self {
-        let _ = &value;
-        Self {
-            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
-            value: value.value,
         }
     }
 }
@@ -13247,59 +14114,6 @@ impl From<GameRulesChangedPacketDataView> for GameRulesChangedPacketData {
                 .into_iter()
                 .map(|item| (item).into())
                 .collect(),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct IntOverridejsonView {
-    pub type_: crate::bedrock::borrowed::BorrowedStr,
-    pub value: i32,
-}
-impl crate::bedrock::codec::BedrockSized for IntOverridejsonView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.type_).as_bytes().len()) as u32,
-            ))
-            + (&self.type_).as_bytes().len()
-            + 4usize
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for IntOverridejsonView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let value =
-            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        Ok(Self { type_, value })
-    }
-}
-impl IntOverridejsonView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.type_).as_bytes());
-        crate::bedrock::codec::I32LE(*&self.value).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<IntOverridejsonView> for IntOverridejson {
-    fn from(value: IntOverridejsonView) -> Self {
-        let _ = &value;
-        Self {
-            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
-            value: value.value,
         }
     }
 }
@@ -14077,6 +14891,7 @@ pub struct ItemReleaseInventoryTransactionView {
     pub slot: i32,
     pub item: CerealizerNetworkItemStackDescriptorSerializedDataView,
     pub from_position: Vec3View,
+    pub hand: EnumsHandSlot,
 }
 impl crate::bedrock::codec::BedrockSized for ItemReleaseInventoryTransactionView {
     fn encoded_size(&self) -> usize {
@@ -14088,6 +14903,7 @@ impl crate::bedrock::codec::BedrockSized for ItemReleaseInventoryTransactionView
             ))
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.item)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.from_position)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.hand)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for ItemReleaseInventoryTransactionView {
@@ -14119,12 +14935,14 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ItemReleaseInventoryTrans
         )?;
         let from_position =
             <Vec3View as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())?;
+        let hand = <EnumsHandSlot as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             actions,
             action_type,
             slot,
             item,
             from_position,
+            hand,
         })
     }
 }
@@ -14140,6 +14958,7 @@ impl ItemReleaseInventoryTransactionView {
         crate::bedrock::codec::ZigZag32(*&self.slot).encode(buf)?;
         (&self.item).encode(buf)?;
         (&self.from_position).encode(buf)?;
+        (&self.hand).encode(buf)?;
         Ok(())
     }
 }
@@ -14152,6 +14971,7 @@ impl From<ItemReleaseInventoryTransactionView> for ItemReleaseInventoryTransacti
             slot: value.slot,
             item: (value.item).into(),
             from_position: (value.from_position).into(),
+            hand: value.hand,
         }
     }
 }
@@ -14425,6 +15245,77 @@ impl From<ItemStackRequestCerealCraftCreativeActionDataView>
             actiontype: value.actiontype,
             creative_item_net_id: value.creative_item_net_id,
             numberofrequestedcrafts: value.numberofrequestedcrafts,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ItemStackRequestCerealCraftDiscPressActionDataView {
+    pub actiontype: EnumsItemStackRequestActionType,
+    pub track_sound_event_id: crate::bedrock::borrowed::BorrowedStr,
+    pub num_crafts: u8,
+}
+impl crate::bedrock::codec::BedrockSized for ItemStackRequestCerealCraftDiscPressActionDataView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.actiontype)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.track_sound_event_id).as_bytes().len()) as u32,
+            ))
+            + (&self.track_sound_event_id).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.num_crafts)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for ItemStackRequestCerealCraftDiscPressActionDataView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let actiontype =
+            <EnumsItemStackRequestActionType as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        let track_sound_event_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let num_crafts = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            actiontype,
+            track_sound_event_id,
+            num_crafts,
+        })
+    }
+}
+impl ItemStackRequestCerealCraftDiscPressActionDataView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.actiontype).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.track_sound_event_id).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.track_sound_event_id).as_bytes());
+        (&self.num_crafts).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ItemStackRequestCerealCraftDiscPressActionDataView>
+    for ItemStackRequestCerealCraftDiscPressActionData
+{
+    fn from(value: ItemStackRequestCerealCraftDiscPressActionDataView) -> Self {
+        let _ = &value;
+        Self {
+            actiontype: value.actiontype,
+            track_sound_event_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.track_sound_event_id).into_bytes(),
+            ),
+            num_crafts: value.num_crafts,
         }
     }
 }
@@ -16228,6 +17119,7 @@ pub enum ItemStackRequestCerealRequestDataActionsItemView {
         ItemStackRequestCerealCraftRepairAndDisenchantActionDataView,
     ),
     CraftLoomActionData(ItemStackRequestCerealCraftLoomActionDataView),
+    CraftDiscPressActionData(ItemStackRequestCerealCraftDiscPressActionDataView),
     CraftNonImplementedActionData(ItemStackRequestCerealCraftNonImplementedActionDataView),
     CraftResultsActionData(ItemStackRequestCerealCraftResultsActionDataView),
 }
@@ -16370,6 +17262,14 @@ impl ItemStackRequestCerealRequestDataActionsItemView {
                     )
                 }
                 16i64 => {
+                    Self::CraftDiscPressActionData(
+                        <ItemStackRequestCerealCraftDiscPressActionDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                17i64 => {
                     Self::CraftNonImplementedActionData(
                         <ItemStackRequestCerealCraftNonImplementedActionDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
@@ -16377,7 +17277,7 @@ impl ItemStackRequestCerealRequestDataActionsItemView {
                         )?,
                     )
                 }
-                17i64 => {
+                18i64 => {
                     Self::CraftResultsActionData(
                         <ItemStackRequestCerealCraftResultsActionDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
@@ -16462,12 +17362,16 @@ impl ItemStackRequestCerealRequestDataActionsItemView {
                 crate::bedrock::codec::VarUInt(*&(15i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
-            Self::CraftNonImplementedActionData(value) => {
+            Self::CraftDiscPressActionData(value) => {
                 crate::bedrock::codec::VarUInt(*&(16i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
-            Self::CraftResultsActionData(value) => {
+            Self::CraftNonImplementedActionData(value) => {
                 crate::bedrock::codec::VarUInt(*&(17i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::CraftResultsActionData(value) => {
+                crate::bedrock::codec::VarUInt(*&(18i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
         }
@@ -16557,14 +17461,19 @@ impl crate::bedrock::codec::BedrockSized for ItemStackRequestCerealRequestDataAc
                     *&(15i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
-            Self::CraftNonImplementedActionData(value) => {
+            Self::CraftDiscPressActionData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     *&(16i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
-            Self::CraftResultsActionData(value) => {
+            Self::CraftNonImplementedActionData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     *&(17i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::CraftResultsActionData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(18i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
         }
@@ -16623,6 +17532,9 @@ impl From<ItemStackRequestCerealRequestDataActionsItemView>
             ItemStackRequestCerealRequestDataActionsItemView::CraftLoomActionData(
                 value,
             ) => Self::CraftLoomActionData((value).into()),
+            ItemStackRequestCerealRequestDataActionsItemView::CraftDiscPressActionData(
+                value,
+            ) => Self::CraftDiscPressActionData((value).into()),
             ItemStackRequestCerealRequestDataActionsItemView::CraftNonImplementedActionData(
                 value,
             ) => Self::CraftNonImplementedActionData((value).into()),
@@ -16784,6 +17696,7 @@ pub enum ItemStackRequestPacketDataRequestDataActionsItemView {
         ItemStackRequestCerealCraftRepairAndDisenchantActionDataView,
     ),
     CraftLoomActionData(ItemStackRequestCerealCraftLoomActionDataView),
+    CraftDiscPressActionData(ItemStackRequestCerealCraftDiscPressActionDataView),
     CraftNonImplementedActionData(ItemStackRequestCerealCraftNonImplementedActionDataView),
     CraftResultsActionData(ItemStackRequestCerealCraftResultsActionDataView),
 }
@@ -16926,6 +17839,14 @@ impl ItemStackRequestPacketDataRequestDataActionsItemView {
                     )
                 }
                 16i64 => {
+                    Self::CraftDiscPressActionData(
+                        <ItemStackRequestCerealCraftDiscPressActionDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                17i64 => {
                     Self::CraftNonImplementedActionData(
                         <ItemStackRequestCerealCraftNonImplementedActionDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
@@ -16933,7 +17854,7 @@ impl ItemStackRequestPacketDataRequestDataActionsItemView {
                         )?,
                     )
                 }
-                17i64 => {
+                18i64 => {
                     Self::CraftResultsActionData(
                         <ItemStackRequestCerealCraftResultsActionDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
@@ -17018,12 +17939,16 @@ impl ItemStackRequestPacketDataRequestDataActionsItemView {
                 crate::bedrock::codec::VarUInt(*&(15i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
-            Self::CraftNonImplementedActionData(value) => {
+            Self::CraftDiscPressActionData(value) => {
                 crate::bedrock::codec::VarUInt(*&(16i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
-            Self::CraftResultsActionData(value) => {
+            Self::CraftNonImplementedActionData(value) => {
                 crate::bedrock::codec::VarUInt(*&(17i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::CraftResultsActionData(value) => {
+                crate::bedrock::codec::VarUInt(*&(18i64 as u32)).encode(buf)?;
                 (value).encode(buf)?;
             }
         }
@@ -17113,14 +18038,19 @@ impl crate::bedrock::codec::BedrockSized for ItemStackRequestPacketDataRequestDa
                     *&(15i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
-            Self::CraftNonImplementedActionData(value) => {
+            Self::CraftDiscPressActionData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     *&(16i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
-            Self::CraftResultsActionData(value) => {
+            Self::CraftNonImplementedActionData(value) => {
                 crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                     *&(17i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::CraftResultsActionData(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(18i64 as u32),
                 )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
             }
         }
@@ -17179,6 +18109,9 @@ impl From<ItemStackRequestPacketDataRequestDataActionsItemView>
             ItemStackRequestPacketDataRequestDataActionsItemView::CraftLoomActionData(
                 value,
             ) => Self::CraftLoomActionData((value).into()),
+            ItemStackRequestPacketDataRequestDataActionsItemView::CraftDiscPressActionData(
+                value,
+            ) => Self::CraftDiscPressActionData((value).into()),
             ItemStackRequestPacketDataRequestDataActionsItemView::CraftNonImplementedActionData(
                 value,
             ) => Self::CraftNonImplementedActionData((value).into()),
@@ -17813,6 +18746,7 @@ pub struct ItemUseOnActorInventoryTransactionView {
     pub runtime_id: ActorRuntimeIdView,
     pub action_type: EnumsItemUseOnActorInventoryTransactionActionType,
     pub slot: i32,
+    pub hand: EnumsHandSlot,
     pub item: CerealizerNetworkItemStackDescriptorSerializedDataView,
     pub from_position: Vec3View,
     pub hit_position: Vec3View,
@@ -17826,6 +18760,7 @@ impl crate::bedrock::codec::BedrockSized for ItemUseOnActorInventoryTransactionV
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
                 *&self.slot,
             ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.hand)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.item)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.from_position)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.hit_position)
@@ -17859,6 +18794,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ItemUseOnActorInventoryTr
                 (),
             )?
             .0;
+        let hand = <EnumsHandSlot as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let item = <CerealizerNetworkItemStackDescriptorSerializedDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
             buf,
             (),
@@ -17872,6 +18808,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ItemUseOnActorInventoryTr
             runtime_id,
             action_type,
             slot,
+            hand,
             item,
             from_position,
             hit_position,
@@ -17889,6 +18826,7 @@ impl ItemUseOnActorInventoryTransactionView {
         (&self.runtime_id).encode(buf)?;
         (&self.action_type).encode(buf)?;
         crate::bedrock::codec::ZigZag32(*&self.slot).encode(buf)?;
+        (&self.hand).encode(buf)?;
         (&self.item).encode(buf)?;
         (&self.from_position).encode(buf)?;
         (&self.hit_position).encode(buf)?;
@@ -17903,6 +18841,7 @@ impl From<ItemUseOnActorInventoryTransactionView> for ItemUseOnActorInventoryTra
             runtime_id: (value.runtime_id).into(),
             action_type: value.action_type,
             slot: value.slot,
+            hand: value.hand,
             item: (value.item).into(),
             from_position: (value.from_position).into(),
             hit_position: (value.hit_position).into(),
@@ -18080,14 +19019,11 @@ impl From<LegacyTelemetryEventPacketPayloadActorDefinitionView>
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegacyTelemetryEventPacketPayloadBellUsedView {
-    pub item_id: i32,
+    pub item_id: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadBellUsedView {
     fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
-                *&self.item_id,
-            ))
+        0usize + 2usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
@@ -18102,11 +19038,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
         let _ = &buf;
         let _ = _args;
         let item_id =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self { item_id })
     }
 }
@@ -18117,7 +19050,7 @@ impl LegacyTelemetryEventPacketPayloadBellUsedView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::ZigZag32(*&self.item_id).encode(buf)?;
+        crate::bedrock::codec::I16LE(*&self.item_id).encode(buf)?;
         Ok(())
     }
 }
@@ -18215,8 +19148,8 @@ impl From<LegacyTelemetryEventPacketPayloadBossKilledView>
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegacyTelemetryEventPacketPayloadCauldronUsedView {
     pub contents_color: u32,
-    pub contents_type: i32,
-    pub fill_level: i32,
+    pub contents_type: i16,
+    pub fill_level: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadCauldronUsedView {
     fn encoded_size(&self) -> usize {
@@ -18224,12 +19157,8 @@ impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadCa
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 *&self.contents_color,
             ))
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
-                *&self.contents_type,
-            ))
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
-                *&self.fill_level,
-            ))
+            + 2usize
+            + 2usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
@@ -18250,17 +19179,11 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             )?
             .0;
         let contents_type =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         let fill_level =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self {
             contents_color,
             contents_type,
@@ -18276,8 +19199,8 @@ impl LegacyTelemetryEventPacketPayloadCauldronUsedView {
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         crate::bedrock::codec::VarUInt(*&self.contents_color).encode(buf)?;
-        crate::bedrock::codec::ZigZag32(*&self.contents_type).encode(buf)?;
-        crate::bedrock::codec::ZigZag32(*&self.fill_level).encode(buf)?;
+        crate::bedrock::codec::I16LE(*&self.contents_type).encode(buf)?;
+        crate::bedrock::codec::I16LE(*&self.fill_level).encode(buf)?;
         Ok(())
     }
 }
@@ -18426,15 +19349,13 @@ impl From<LegacyTelemetryEventPacketPayloadCodeBuilderScoreboardView>
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegacyTelemetryEventPacketPayloadComposterUsedView {
     pub block_interaction_type: EnumsMinecraftEventingPoiBlockInteractionType,
-    pub item_id: i32,
+    pub item_id: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadComposterUsedView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.block_interaction_type)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
-                *&self.item_id,
-            ))
+            + 2usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
@@ -18453,11 +19374,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             (),
         )?;
         let item_id =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self {
             block_interaction_type,
             item_id,
@@ -18472,7 +19390,7 @@ impl LegacyTelemetryEventPacketPayloadComposterUsedView {
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         (&self.block_interaction_type).encode(buf)?;
-        crate::bedrock::codec::ZigZag32(*&self.item_id).encode(buf)?;
+        crate::bedrock::codec::I16LE(*&self.item_id).encode(buf)?;
         Ok(())
     }
 }
@@ -18880,15 +19798,13 @@ impl From<LegacyTelemetryEventPacketPayloadMobKilledView>
 #[derive(Debug, Clone, PartialEq)]
 pub struct LegacyTelemetryEventPacketPayloadPoiCauldronUsedView {
     pub block_interaction_type: EnumsMinecraftEventingPoiBlockInteractionType,
-    pub item_id: i32,
+    pub item_id: i16,
 }
 impl crate::bedrock::codec::BedrockSized for LegacyTelemetryEventPacketPayloadPoiCauldronUsedView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.block_interaction_type)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
-                *&self.item_id,
-            ))
+            + 2usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
@@ -18907,11 +19823,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
             (),
         )?;
         let item_id =
-            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
-                buf,
-                (),
-            )?
-            .0;
+            <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
         Ok(Self {
             block_interaction_type,
             item_id,
@@ -18926,7 +19839,7 @@ impl LegacyTelemetryEventPacketPayloadPoiCauldronUsedView {
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         (&self.block_interaction_type).encode(buf)?;
-        crate::bedrock::codec::ZigZag32(*&self.item_id).encode(buf)?;
+        crate::bedrock::codec::I16LE(*&self.item_id).encode(buf)?;
         Ok(())
     }
 }
@@ -19618,6 +20531,7 @@ pub struct LevelSettingsView {
     pub editor_world_type: EnumsEditorWorldType,
     pub is_created_in_editor: bool,
     pub is_exported_from_editor: bool,
+    pub editor_level_migration_version: EnumsEditorLevelMigrationVersion,
     pub day_cycle_stop_time: i32,
     pub education_edition_offer: EnumsEducationEditionOffer,
     pub education_features_enabled: bool,
@@ -19672,6 +20586,9 @@ impl crate::bedrock::codec::BedrockSized for LevelSettingsView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.editor_world_type)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.is_created_in_editor)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.is_exported_from_editor)
+            + crate::bedrock::codec::BedrockSized::encoded_size(
+                &self.editor_level_migration_version,
+            )
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
                 *&self.day_cycle_stop_time,
             ))
@@ -19771,6 +20688,11 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for LevelSettingsView {
         let is_created_in_editor = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let is_exported_from_editor =
             <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let editor_level_migration_version =
+            <EnumsEditorLevelMigrationVersion as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
         let day_cycle_stop_time =
             <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
@@ -19885,6 +20807,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for LevelSettingsView {
             editor_world_type,
             is_created_in_editor,
             is_exported_from_editor,
+            editor_level_migration_version,
             day_cycle_stop_time,
             education_edition_offer,
             education_features_enabled,
@@ -19945,6 +20868,7 @@ impl LevelSettingsView {
         (&self.editor_world_type).encode(buf)?;
         (&self.is_created_in_editor).encode(buf)?;
         (&self.is_exported_from_editor).encode(buf)?;
+        (&self.editor_level_migration_version).encode(buf)?;
         crate::bedrock::codec::ZigZag32(*&self.day_cycle_stop_time).encode(buf)?;
         (&self.education_edition_offer).encode(buf)?;
         (&self.education_features_enabled).encode(buf)?;
@@ -20011,6 +20935,7 @@ impl From<LevelSettingsView> for LevelSettings {
             editor_world_type: value.editor_world_type,
             is_created_in_editor: value.is_created_in_editor,
             is_exported_from_editor: value.is_exported_from_editor,
+            editor_level_migration_version: value.editor_level_migration_version,
             day_cycle_stop_time: value.day_cycle_stop_time,
             education_edition_offer: value.education_edition_offer,
             education_features_enabled: value.education_features_enabled,
@@ -20102,15 +21027,15 @@ impl From<LineDataPayloadView> for LineDataPayload {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct WaypointGroupWaypointHandlejsonView {
+pub struct WaypointGroupWaypointHandleView {
     pub uuid: uuid::Uuid,
 }
-impl crate::bedrock::codec::BedrockSized for WaypointGroupWaypointHandlejsonView {
+impl crate::bedrock::codec::BedrockSized for WaypointGroupWaypointHandleView {
     fn encoded_size(&self) -> usize {
         0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.uuid)
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for WaypointGroupWaypointHandlejsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for WaypointGroupWaypointHandleView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -20123,7 +21048,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for WaypointGroupWaypointHand
         Ok(Self { uuid })
     }
 }
-impl WaypointGroupWaypointHandlejsonView {
+impl WaypointGroupWaypointHandleView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -20134,8 +21059,8 @@ impl WaypointGroupWaypointHandlejsonView {
         Ok(())
     }
 }
-impl From<WaypointGroupWaypointHandlejsonView> for WaypointGroupWaypointHandlejson {
-    fn from(value: WaypointGroupWaypointHandlejsonView) -> Self {
+impl From<WaypointGroupWaypointHandleView> for WaypointGroupWaypointHandle {
+    fn from(value: WaypointGroupWaypointHandleView) -> Self {
         let _ = &value;
         Self { uuid: value.uuid }
     }
@@ -20388,7 +21313,7 @@ impl From<ServerWaypointPayloadView> for ServerWaypointPayload {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct LocatorBarWaypointPayloadView {
-    pub group_handle: WaypointGroupWaypointHandlejsonView,
+    pub group_handle: WaypointGroupWaypointHandleView,
     pub server_waypoint_payload: ServerWaypointPayloadView,
     pub action_flag: EnumsServerWaypointGroupAction,
 }
@@ -20409,7 +21334,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for LocatorBarWaypointPayload
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let group_handle = <WaypointGroupWaypointHandlejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+        let group_handle = <WaypointGroupWaypointHandleView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
             buf,
             (),
         )?;
@@ -20671,6 +21596,89 @@ impl From<MapItemTrackedActorUniqueIdView> for MapItemTrackedActorUniqueId {
             type_: value.type_,
             entity_id: (value.entity_id).map(|value| (value).into()),
             block_position: (value.block_position).map(|value| (value).into()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct MatchmakingStateOptionsView {
+    pub triggering_player_name: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub triggered_by_local_player: Option<bool>,
+}
+impl crate::bedrock::codec::BedrockSized for MatchmakingStateOptionsView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + 1usize
+            + (&self.triggering_player_name)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(
+                        &crate::bedrock::codec::VarUInt(((_value).as_bytes().len()) as u32),
+                    ) + (_value).as_bytes().len()
+                })
+            + 1usize
+            + (&self.triggered_by_local_player)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for MatchmakingStateOptionsView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let triggering_player_name =
+            if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+                Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+            } else {
+                None
+            };
+        let triggered_by_local_player =
+            if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            };
+        Ok(Self {
+            triggering_player_name,
+            triggered_by_local_player,
+        })
+    }
+}
+impl MatchmakingStateOptionsView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.triggering_player_name).is_some().encode(buf)?;
+        if let Some(value) = &self.triggering_player_name {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.triggered_by_local_player).is_some().encode(buf)?;
+        if let Some(value) = &self.triggered_by_local_player {
+            (value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<MatchmakingStateOptionsView> for MatchmakingStateOptions {
+    fn from(value: MatchmakingStateOptionsView) -> Self {
+        let _ = &value;
+        Self {
+            triggering_player_name: (value.triggering_player_name)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            triggered_by_local_player: (value.triggered_by_local_player).map(|value| value),
         }
     }
 }
@@ -21326,6 +22334,64 @@ impl From<MultiRecipePayloadView> for MultiRecipePayload {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct MusicPlaybackFailureEntryView {
+    pub state: crate::bedrock::borrowed::BorrowedStr,
+    pub description: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized for MusicPlaybackFailureEntryView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.state).as_bytes().len()) as u32,
+            ))
+            + (&self.state).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.description).as_bytes().len()) as u32,
+            ))
+            + (&self.description).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for MusicPlaybackFailureEntryView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let state = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let description = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self { state, description })
+    }
+}
+impl MusicPlaybackFailureEntryView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.state).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.state).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.description).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.description).as_bytes());
+        Ok(())
+    }
+}
+impl From<MusicPlaybackFailureEntryView> for MusicPlaybackFailureEntry {
+    fn from(value: MusicPlaybackFailureEntryView) -> Self {
+        let _ = &value;
+        Self {
+            state: crate::bedrock::codec::decode_utf8_lossy_bytes((value.state).into_bytes()),
+            description: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.description).into_bytes(),
+            ),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
 pub struct NetworkPermissionsView {
     pub server_auth_sound_enabled: bool,
 }
@@ -21506,106 +22572,6 @@ impl PackIdVersionView {
 }
 impl From<PackIdVersionView> for PackIdVersion {
     fn from(value: PackIdVersionView) -> Self {
-        let _ = &value;
-        Self {
-            pack_uuid: value.pack_uuid,
-            pack_version: (value.pack_version).into(),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct SemVersionjsonView {
-    pub version: crate::bedrock::borrowed::BorrowedStr,
-}
-impl crate::bedrock::codec::BedrockSized for SemVersionjsonView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.version).as_bytes().len()) as u32,
-            ))
-            + (&self.version).as_bytes().len()
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for SemVersionjsonView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let version = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        Ok(Self { version })
-    }
-}
-impl SemVersionjsonView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.version).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.version).as_bytes());
-        Ok(())
-    }
-}
-impl From<SemVersionjsonView> for SemVersionjson {
-    fn from(value: SemVersionjsonView) -> Self {
-        let _ = &value;
-        Self {
-            version: crate::bedrock::codec::decode_utf8_lossy_bytes((value.version).into_bytes()),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct PackIdVersionjsonView {
-    pub pack_uuid: uuid::Uuid,
-    pub pack_version: SemVersionjsonView,
-}
-impl crate::bedrock::codec::BedrockSized for PackIdVersionjsonView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_uuid)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_version)
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for PackIdVersionjsonView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let pack_uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let pack_version =
-            <SemVersionjsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        Ok(Self {
-            pack_uuid,
-            pack_version,
-        })
-    }
-}
-impl PackIdVersionjsonView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        (&self.pack_uuid).encode(buf)?;
-        (&self.pack_version).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<PackIdVersionjsonView> for PackIdVersionjson {
-    fn from(value: PackIdVersionjsonView) -> Self {
         let _ = &value;
         Self {
             pack_uuid: value.pack_uuid,
@@ -21964,6 +22930,377 @@ impl From<PackedItemUseLegacyInventoryTransactionView> for PackedItemUseLegacyIn
     }
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct PassengerOfBlockArgumentsView {
+    pub block_pos: BlockPosView,
+    pub offset: Vec3View,
+    pub rotation: f32,
+    pub rotation_limit: f32,
+    pub emote_type: EnumsPassengerOfBlockArgumentsEmoteType,
+    pub block_type: u64,
+    pub pack_uuid: uuid::Uuid,
+}
+impl crate::bedrock::codec::BedrockSized for PassengerOfBlockArgumentsView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.block_pos)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.offset)
+            + 4usize
+            + 4usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.emote_type)
+            + 8usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.pack_uuid)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for PassengerOfBlockArgumentsView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let block_pos =
+            <BlockPosView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
+        let offset =
+            <Vec3View as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())?;
+        let rotation =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let rotation_limit =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let emote_type = <EnumsPassengerOfBlockArgumentsEmoteType as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let block_type =
+            <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let pack_uuid = <uuid::Uuid as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self {
+            block_pos,
+            offset,
+            rotation,
+            rotation_limit,
+            emote_type,
+            block_type,
+            pack_uuid,
+        })
+    }
+}
+impl PassengerOfBlockArgumentsView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.block_pos).encode(buf)?;
+        (&self.offset).encode(buf)?;
+        crate::bedrock::codec::F32LE(*&self.rotation).encode(buf)?;
+        crate::bedrock::codec::F32LE(*&self.rotation_limit).encode(buf)?;
+        (&self.emote_type).encode(buf)?;
+        crate::bedrock::codec::U64LE(*&self.block_type).encode(buf)?;
+        (&self.pack_uuid).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<PassengerOfBlockArgumentsView> for PassengerOfBlockArguments {
+    fn from(value: PassengerOfBlockArgumentsView) -> Self {
+        let _ = &value;
+        Self {
+            block_pos: (value.block_pos).into(),
+            offset: (value.offset).into(),
+            rotation: value.rotation,
+            rotation_limit: value.rotation_limit,
+            emote_type: value.emote_type,
+            block_type: value.block_type,
+            pack_uuid: value.pack_uuid,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerSoundHandleView {
+    pub server_sound_handle: u64,
+}
+impl crate::bedrock::codec::BedrockSized for ServerSoundHandleView {
+    fn encoded_size(&self) -> usize {
+        0usize + 8usize
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerSoundHandleView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let server_sound_handle =
+            <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        Ok(Self {
+            server_sound_handle,
+        })
+    }
+}
+impl ServerSoundHandleView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::U64LE(*&self.server_sound_handle).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ServerSoundHandleView> for ServerSoundHandle {
+    fn from(value: ServerSoundHandleView) -> Self {
+        let _ = &value;
+        Self {
+            server_sound_handle: value.server_sound_handle,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct SoundAttachOptionsView {
+    pub entity_to_attach_to_id: ActorRuntimeIdView,
+}
+impl crate::bedrock::codec::BedrockSized for SoundAttachOptionsView {
+    fn encoded_size(&self) -> usize {
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.entity_to_attach_to_id)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundAttachOptionsView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let entity_to_attach_to_id =
+            <ActorRuntimeIdView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
+        Ok(Self {
+            entity_to_attach_to_id,
+        })
+    }
+}
+impl SoundAttachOptionsView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.entity_to_attach_to_id).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<SoundAttachOptionsView> for SoundAttachOptions {
+    fn from(value: SoundAttachOptionsView) -> Self {
+        let _ = &value;
+        Self {
+            entity_to_attach_to_id: (value.entity_to_attach_to_id).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlaySoundPacketPayloadView {
+    pub name: crate::bedrock::borrowed::BorrowedStr,
+    pub position: BlockPosView,
+    pub volume: f32,
+    pub pitch: f32,
+    pub loop_count: i32,
+    pub bypass_listener_range_check: bool,
+    pub server_sound_handle: Option<ServerSoundHandleView>,
+    pub playback_position_seconds: Option<f32>,
+    pub start_delay_seconds: Option<f32>,
+    pub attach_options: Option<SoundAttachOptionsView>,
+}
+impl crate::bedrock::codec::BedrockSized for PlaySoundPacketPayloadView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.name).as_bytes().len()) as u32,
+            ))
+            + (&self.name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.position)
+            + 4usize
+            + 4usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
+                *&self.loop_count,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.bypass_listener_range_check)
+            + 1usize
+            + (&self.server_sound_handle)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
+            + 1usize
+            + (&self.playback_position_seconds)
+                .as_ref()
+                .map_or(0usize, |_value| 4usize)
+            + 1usize
+            + (&self.start_delay_seconds)
+                .as_ref()
+                .map_or(0usize, |_value| 4usize)
+            + 1usize
+            + (&self.attach_options).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for PlaySoundPacketPayloadView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let position =
+            <BlockPosView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
+        let volume =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let pitch =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let loop_count =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let bypass_listener_range_check =
+            <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let server_sound_handle = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+        {
+            Some(
+                <ServerSoundHandleView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
+        let playback_position_seconds =
+            if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+                Some(
+                    <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                )
+            } else {
+                None
+            };
+        let start_delay_seconds = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+        {
+            Some(
+                <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0,
+            )
+        } else {
+            None
+        };
+        let attach_options = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(
+                <SoundAttachOptionsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
+        Ok(Self {
+            name,
+            position,
+            volume,
+            pitch,
+            loop_count,
+            bypass_listener_range_check,
+            server_sound_handle,
+            playback_position_seconds,
+            start_delay_seconds,
+            attach_options,
+        })
+    }
+}
+impl PlaySoundPacketPayloadView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.name).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.name).as_bytes());
+        (&self.position).encode(buf)?;
+        crate::bedrock::codec::F32LE(*&self.volume).encode(buf)?;
+        crate::bedrock::codec::F32LE(*&self.pitch).encode(buf)?;
+        crate::bedrock::codec::ZigZag32(*&self.loop_count).encode(buf)?;
+        (&self.bypass_listener_range_check).encode(buf)?;
+        (&self.server_sound_handle).is_some().encode(buf)?;
+        if let Some(value) = &self.server_sound_handle {
+            (value).encode(buf)?;
+        }
+        (&self.playback_position_seconds).is_some().encode(buf)?;
+        if let Some(value) = &self.playback_position_seconds {
+            crate::bedrock::codec::F32LE(*value).encode(buf)?;
+        }
+        (&self.start_delay_seconds).is_some().encode(buf)?;
+        if let Some(value) = &self.start_delay_seconds {
+            crate::bedrock::codec::F32LE(*value).encode(buf)?;
+        }
+        (&self.attach_options).is_some().encode(buf)?;
+        if let Some(value) = &self.attach_options {
+            (value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<PlaySoundPacketPayloadView> for PlaySoundPacketPayload {
+    fn from(value: PlaySoundPacketPayloadView) -> Self {
+        let _ = &value;
+        Self {
+            name: crate::bedrock::codec::decode_utf8_lossy_bytes((value.name).into_bytes()),
+            position: (value.position).into(),
+            volume: value.volume,
+            pitch: value.pitch,
+            loop_count: value.loop_count,
+            bypass_listener_range_check: value.bypass_listener_range_check,
+            server_sound_handle: (value.server_sound_handle).map(|value| (value).into()),
+            playback_position_seconds: (value.playback_position_seconds).map(|value| value),
+            start_delay_seconds: (value.start_delay_seconds).map(|value| value),
+            attach_options: (value.attach_options).map(|value| (value).into()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
 pub struct PlayerBlockActionDataView {
     pub player_action_type: EnumsPlayerActionType,
     pub position: BlockPosView,
@@ -22276,7 +23613,6 @@ impl From<SerializedSkinRefPieceTintColorsItemView> for SerializedSkinRefPieceTi
 #[derive(Debug, Clone, PartialEq)]
 pub struct SerializedSkinRefView {
     pub id: crate::bedrock::borrowed::BorrowedStr,
-    pub play_fab_id: crate::bedrock::borrowed::BorrowedStr,
     pub resource_patch: crate::bedrock::borrowed::BorrowedStr,
     pub image_data: SkinImageView,
     pub animated_image_data: Vec<AnimatedImageDataView>,
@@ -22305,10 +23641,6 @@ impl crate::bedrock::codec::BedrockSized for SerializedSkinRefView {
                 ((&self.id).as_bytes().len()) as u32,
             ))
             + (&self.id).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.play_fab_id).as_bytes().len()) as u32,
-            ))
-            + (&self.play_fab_id).as_bytes().len()
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 ((&self.resource_patch).as_bytes().len()) as u32,
             ))
@@ -22385,7 +23717,6 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SerializedSkinRefView {
         let _ = &buf;
         let _ = _args;
         let id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let play_fab_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let resource_patch = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let image_data =
             <SkinImageView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
@@ -22487,7 +23818,6 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SerializedSkinRefView {
         let profile_hash = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         Ok(Self {
             id,
-            play_fab_id,
             resource_patch,
             image_data,
             animated_image_data,
@@ -22520,9 +23850,6 @@ impl SerializedSkinRefView {
         let _ = buf;
         crate::bedrock::codec::VarUInt(((&self.id).as_bytes().len()) as u32).encode(buf)?;
         buf.put_slice((&self.id).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.play_fab_id).as_bytes().len()) as u32)
-            .encode(buf)?;
-        buf.put_slice((&self.play_fab_id).as_bytes());
         crate::bedrock::codec::VarUInt(((&self.resource_patch).as_bytes().len()) as u32)
             .encode(buf)?;
         buf.put_slice((&self.resource_patch).as_bytes());
@@ -22576,9 +23903,6 @@ impl From<SerializedSkinRefView> for SerializedSkinRef {
         let _ = &value;
         Self {
             id: crate::bedrock::codec::decode_utf8_lossy_bytes((value.id).into_bytes()),
-            play_fab_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.play_fab_id).into_bytes(),
-            ),
             resource_patch: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.resource_patch).into_bytes(),
             ),
@@ -22630,6 +23954,7 @@ pub struct PlayerListPacketPayloadAddEntryView {
     pub actor_unique_id: ActorUniqueIdView,
     pub player_name: crate::bedrock::borrowed::BorrowedStr,
     pub xblxuid: crate::bedrock::borrowed::BorrowedStr,
+    pub play_fab_id: crate::bedrock::borrowed::BorrowedStr,
     pub platform_online_id: crate::bedrock::borrowed::BorrowedStr,
     pub build_platform: EnumsBuildPlatform,
     pub serialized_skin: SerializedSkinRefView,
@@ -22652,6 +23977,10 @@ impl crate::bedrock::codec::BedrockSized for PlayerListPacketPayloadAddEntryView
                 ((&self.xblxuid).as_bytes().len()) as u32,
             ))
             + (&self.xblxuid).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.play_fab_id).as_bytes().len()) as u32,
+            ))
+            + (&self.play_fab_id).as_bytes().len()
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 ((&self.platform_online_id).as_bytes().len()) as u32,
             ))
@@ -22686,6 +24015,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for PlayerListPacketPayloadAd
             )?;
         let player_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let xblxuid = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let play_fab_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let platform_online_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let build_platform =
             <EnumsBuildPlatform as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
@@ -22707,6 +24037,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for PlayerListPacketPayloadAd
             actor_unique_id,
             player_name,
             xblxuid,
+            play_fab_id,
             platform_online_id,
             build_platform,
             serialized_skin,
@@ -22732,6 +24063,9 @@ impl PlayerListPacketPayloadAddEntryView {
         buf.put_slice((&self.player_name).as_bytes());
         crate::bedrock::codec::VarUInt(((&self.xblxuid).as_bytes().len()) as u32).encode(buf)?;
         buf.put_slice((&self.xblxuid).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.play_fab_id).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.play_fab_id).as_bytes());
         crate::bedrock::codec::VarUInt(((&self.platform_online_id).as_bytes().len()) as u32)
             .encode(buf)?;
         buf.put_slice((&self.platform_online_id).as_bytes());
@@ -22755,6 +24089,9 @@ impl From<PlayerListPacketPayloadAddEntryView> for PlayerListPacketPayloadAddEnt
                 (value.player_name).into_bytes(),
             ),
             xblxuid: crate::bedrock::codec::decode_utf8_lossy_bytes((value.xblxuid).into_bytes()),
+            play_fab_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.play_fab_id).into_bytes(),
+            ),
             platform_online_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.platform_online_id).into_bytes(),
             ),
@@ -22973,6 +24310,228 @@ impl From<PlayerPartyInfoView> for PlayerPartyInfo {
         Self {
             party_id: crate::bedrock::codec::decode_utf8_lossy_bytes((value.party_id).into_bytes()),
             is_party_leader: value.is_party_leader,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadClearOverrideView {
+    pub type_: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized
+    for PlayerUpdateEntityOverridesPacketPayloadClearOverrideView
+{
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.type_).as_bytes().len()) as u32,
+            ))
+            + (&self.type_).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for PlayerUpdateEntityOverridesPacketPayloadClearOverrideView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self { type_ })
+    }
+}
+impl PlayerUpdateEntityOverridesPacketPayloadClearOverrideView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.type_).as_bytes());
+        Ok(())
+    }
+}
+impl From<PlayerUpdateEntityOverridesPacketPayloadClearOverrideView>
+    for PlayerUpdateEntityOverridesPacketPayloadClearOverride
+{
+    fn from(value: PlayerUpdateEntityOverridesPacketPayloadClearOverrideView) -> Self {
+        let _ = &value;
+        Self {
+            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView {
+    pub type_: crate::bedrock::borrowed::BorrowedStr,
+    pub value: f32,
+}
+impl crate::bedrock::codec::BedrockSized
+    for PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView
+{
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.type_).as_bytes().len()) as u32,
+            ))
+            + (&self.type_).as_bytes().len()
+            + 4usize
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let value =
+            <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        Ok(Self { type_, value })
+    }
+}
+impl PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.type_).as_bytes());
+        crate::bedrock::codec::F32LE(*&self.value).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView>
+    for PlayerUpdateEntityOverridesPacketPayloadFloatOverride
+{
+    fn from(value: PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView) -> Self {
+        let _ = &value;
+        Self {
+            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
+            value: value.value,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadIntOverrideView {
+    pub type_: crate::bedrock::borrowed::BorrowedStr,
+    pub value: i32,
+}
+impl crate::bedrock::codec::BedrockSized
+    for PlayerUpdateEntityOverridesPacketPayloadIntOverrideView
+{
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.type_).as_bytes().len()) as u32,
+            ))
+            + (&self.type_).as_bytes().len()
+            + 4usize
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for PlayerUpdateEntityOverridesPacketPayloadIntOverrideView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let value =
+            <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        Ok(Self { type_, value })
+    }
+}
+impl PlayerUpdateEntityOverridesPacketPayloadIntOverrideView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.type_).as_bytes());
+        crate::bedrock::codec::I32LE(*&self.value).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<PlayerUpdateEntityOverridesPacketPayloadIntOverrideView>
+    for PlayerUpdateEntityOverridesPacketPayloadIntOverride
+{
+    fn from(value: PlayerUpdateEntityOverridesPacketPayloadIntOverrideView) -> Self {
+        let _ = &value;
+        Self {
+            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
+            value: value.value,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView {
+    pub type_: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized
+    for PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView
+{
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.type_).as_bytes().len()) as u32,
+            ))
+            + (&self.type_).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self { type_ })
+    }
+}
+impl PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.type_).as_bytes());
+        Ok(())
+    }
+}
+impl From<PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView>
+    for PlayerUpdateEntityOverridesPacketPayloadRemoveOverride
+{
+    fn from(value: PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView) -> Self {
+        let _ = &value;
+        Self {
+            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
         }
     }
 }
@@ -24180,58 +25739,12 @@ impl From<PropertySyncDataView> for PropertySyncData {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct RemoveOverridejsonView {
-    pub type_: crate::bedrock::borrowed::BorrowedStr,
-}
-impl crate::bedrock::codec::BedrockSized for RemoveOverridejsonView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.type_).as_bytes().len()) as u32,
-            ))
-            + (&self.type_).as_bytes().len()
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for RemoveOverridejsonView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let type_ = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        Ok(Self { type_ })
-    }
-}
-impl RemoveOverridejsonView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.type_).as_bytes().len()) as u32).encode(buf)?;
-        buf.put_slice((&self.type_).as_bytes());
-        Ok(())
-    }
-}
-impl From<RemoveOverridejsonView> for RemoveOverridejson {
-    fn from(value: RemoveOverridejsonView) -> Self {
-        let _ = &value;
-        Self {
-            type_: crate::bedrock::codec::decode_utf8_lossy_bytes((value.type_).into_bytes()),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct RemoveScorejsonView {
+pub struct RemoveScoreView {
     pub action: crate::bedrock::borrowed::BorrowedStr,
     pub scoreboard_id: ScoreboardIdView,
     pub objective_name: Option<crate::bedrock::borrowed::BorrowedStr>,
 }
-impl crate::bedrock::codec::BedrockSized for RemoveScorejsonView {
+impl crate::bedrock::codec::BedrockSized for RemoveScoreView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -24247,7 +25760,7 @@ impl crate::bedrock::codec::BedrockSized for RemoveScorejsonView {
             })
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for RemoveScorejsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode for RemoveScoreView {
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -24274,7 +25787,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for RemoveScorejsonView {
         })
     }
 }
-impl RemoveScorejsonView {
+impl RemoveScoreView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -24292,8 +25805,8 @@ impl RemoveScorejsonView {
         Ok(())
     }
 }
-impl From<RemoveScorejsonView> for RemoveScorejson {
-    fn from(value: RemoveScorejsonView) -> Self {
+impl From<RemoveScoreView> for RemoveScore {
+    fn from(value: RemoveScoreView) -> Self {
         let _ = &value;
         Self {
             action: crate::bedrock::codec::decode_utf8_lossy_bytes((value.action).into_bytes()),
@@ -24304,10 +25817,10 @@ impl From<RemoveScorejsonView> for RemoveScorejson {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ResourcePackClientResponseCanceljsonView {
+pub struct ResourcePackClientResponsePacketPayloadCancelView {
     pub response_type: crate::bedrock::borrowed::BorrowedStr,
 }
-impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseCanceljsonView {
+impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponsePacketPayloadCancelView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -24316,7 +25829,9 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseCanceljso
             + (&self.response_type).as_bytes().len()
     }
 }
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ResourcePackClientResponseCanceljsonView {
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for ResourcePackClientResponsePacketPayloadCancelView
+{
     type Args = ();
     #[inline]
     fn borrow_decode<B: bytes::Buf>(
@@ -24329,7 +25844,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ResourcePackClientRespons
         Ok(Self { response_type })
     }
 }
-impl ResourcePackClientResponseCanceljsonView {
+impl ResourcePackClientResponsePacketPayloadCancelView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -24342,8 +25857,10 @@ impl ResourcePackClientResponseCanceljsonView {
         Ok(())
     }
 }
-impl From<ResourcePackClientResponseCanceljsonView> for ResourcePackClientResponseCanceljson {
-    fn from(value: ResourcePackClientResponseCanceljsonView) -> Self {
+impl From<ResourcePackClientResponsePacketPayloadCancelView>
+    for ResourcePackClientResponsePacketPayloadCancel
+{
+    fn from(value: ResourcePackClientResponsePacketPayloadCancelView) -> Self {
         let _ = &value;
         Self {
             response_type: crate::bedrock::codec::decode_utf8_lossy_bytes(
@@ -24353,11 +25870,13 @@ impl From<ResourcePackClientResponseCanceljsonView> for ResourcePackClientRespon
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ResourcePackClientResponseDownloadingjsonView {
+pub struct ResourcePackClientResponsePacketPayloadDownloadingView {
     pub response_type: crate::bedrock::borrowed::BorrowedStr,
     pub downloading_packs: Vec<crate::bedrock::borrowed::BorrowedStr>,
 }
-impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadingjsonView {
+impl crate::bedrock::codec::BedrockSized
+    for ResourcePackClientResponsePacketPayloadDownloadingView
+{
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -24378,7 +25897,7 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadi
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
-    for ResourcePackClientResponseDownloadingjsonView
+    for ResourcePackClientResponsePacketPayloadDownloadingView
 {
     type Args = ();
     #[inline]
@@ -24413,7 +25932,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
         })
     }
 }
-impl ResourcePackClientResponseDownloadingjsonView {
+impl ResourcePackClientResponsePacketPayloadDownloadingView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -24431,10 +25950,10 @@ impl ResourcePackClientResponseDownloadingjsonView {
         Ok(())
     }
 }
-impl From<ResourcePackClientResponseDownloadingjsonView>
-    for ResourcePackClientResponseDownloadingjson
+impl From<ResourcePackClientResponsePacketPayloadDownloadingView>
+    for ResourcePackClientResponsePacketPayloadDownloading
 {
-    fn from(value: ResourcePackClientResponseDownloadingjsonView) -> Self {
+    fn from(value: ResourcePackClientResponsePacketPayloadDownloadingView) -> Self {
         let _ = &value;
         Self {
             response_type: crate::bedrock::codec::decode_utf8_lossy_bytes(
@@ -24448,10 +25967,12 @@ impl From<ResourcePackClientResponseDownloadingjsonView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ResourcePackClientResponseDownloadingFinishedjsonView {
+pub struct ResourcePackClientResponsePacketPayloadDownloadingFinishedView {
     pub response_type: crate::bedrock::borrowed::BorrowedStr,
 }
-impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadingFinishedjsonView {
+impl crate::bedrock::codec::BedrockSized
+    for ResourcePackClientResponsePacketPayloadDownloadingFinishedView
+{
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
@@ -24461,7 +25982,7 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackClientResponseDownloadi
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
-    for ResourcePackClientResponseDownloadingFinishedjsonView
+    for ResourcePackClientResponsePacketPayloadDownloadingFinishedView
 {
     type Args = ();
     #[inline]
@@ -24475,7 +25996,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
         Ok(Self { response_type })
     }
 }
-impl ResourcePackClientResponseDownloadingFinishedjsonView {
+impl ResourcePackClientResponsePacketPayloadDownloadingFinishedView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -24488,10 +26009,10 @@ impl ResourcePackClientResponseDownloadingFinishedjsonView {
         Ok(())
     }
 }
-impl From<ResourcePackClientResponseDownloadingFinishedjsonView>
-    for ResourcePackClientResponseDownloadingFinishedjson
+impl From<ResourcePackClientResponsePacketPayloadDownloadingFinishedView>
+    for ResourcePackClientResponsePacketPayloadDownloadingFinished
 {
-    fn from(value: ResourcePackClientResponseDownloadingFinishedjsonView) -> Self {
+    fn from(value: ResourcePackClientResponsePacketPayloadDownloadingFinishedView) -> Self {
         let _ = &value;
         Self {
             response_type: crate::bedrock::codec::decode_utf8_lossy_bytes(
@@ -24501,11 +26022,11 @@ impl From<ResourcePackClientResponseDownloadingFinishedjsonView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct ResourcePackClientResponseResourcePackStackFinishedjsonView {
+pub struct ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView {
     pub response_type: crate::bedrock::borrowed::BorrowedStr,
 }
 impl crate::bedrock::codec::BedrockSized
-    for ResourcePackClientResponseResourcePackStackFinishedjsonView
+    for ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView
 {
     fn encoded_size(&self) -> usize {
         0usize
@@ -24516,7 +26037,7 @@ impl crate::bedrock::codec::BedrockSized
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode
-    for ResourcePackClientResponseResourcePackStackFinishedjsonView
+    for ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView
 {
     type Args = ();
     #[inline]
@@ -24530,7 +26051,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
         Ok(Self { response_type })
     }
 }
-impl ResourcePackClientResponseResourcePackStackFinishedjsonView {
+impl ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
@@ -24543,10 +26064,10 @@ impl ResourcePackClientResponseResourcePackStackFinishedjsonView {
         Ok(())
     }
 }
-impl From<ResourcePackClientResponseResourcePackStackFinishedjsonView>
-    for ResourcePackClientResponseResourcePackStackFinishedjson
+impl From<ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView>
+    for ResourcePackClientResponsePacketPayloadResourcePackStackFinished
 {
-    fn from(value: ResourcePackClientResponseResourcePackStackFinishedjsonView) -> Self {
+    fn from(value: ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView) -> Self {
         let _ = &value;
         Self {
             response_type: crate::bedrock::codec::decode_utf8_lossy_bytes(
@@ -25102,6 +26623,47 @@ impl From<ServerConfigurationGatheringsConfigurationJoinInfoView>
     }
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct ServerConfigurationManagedChatJoinInfoView {
+    pub enabled: bool,
+}
+impl crate::bedrock::codec::BedrockSized for ServerConfigurationManagedChatJoinInfoView {
+    fn encoded_size(&self) -> usize {
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.enabled)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerConfigurationManagedChatJoinInfoView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let enabled = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { enabled })
+    }
+}
+impl ServerConfigurationManagedChatJoinInfoView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.enabled).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ServerConfigurationManagedChatJoinInfoView> for ServerConfigurationManagedChatJoinInfo {
+    fn from(value: ServerConfigurationManagedChatJoinInfoView) -> Self {
+        let _ = &value;
+        Self {
+            enabled: value.enabled,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
 pub struct ServerConfigurationPresenceConfigurationView {
     pub rich_presence_id: Option<crate::bedrock::borrowed::BorrowedStr>,
 }
@@ -25166,6 +26728,7 @@ pub struct ServerConfigurationServerConfigurationJoinInfoView {
     pub gathering: Option<ServerConfigurationGatheringsConfigurationJoinInfoView>,
     pub client_store_entry_point: Option<ServerConfigurationClientStoreEntryPointConfigurationView>,
     pub presence: Option<ServerConfigurationPresenceConfigurationView>,
+    pub managed_chat: Option<ServerConfigurationManagedChatJoinInfoView>,
 }
 impl crate::bedrock::codec::BedrockSized for ServerConfigurationServerConfigurationJoinInfoView {
     fn encoded_size(&self) -> usize {
@@ -25182,6 +26745,10 @@ impl crate::bedrock::codec::BedrockSized for ServerConfigurationServerConfigurat
                 })
             + 1usize
             + (&self.presence).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+            + 1usize
+            + (&self.managed_chat).as_ref().map_or(0usize, |_value| {
                 crate::bedrock::codec::BedrockSized::encoded_size(_value)
             })
     }
@@ -25230,10 +26797,21 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode
         } else {
             None
         };
+        let managed_chat = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(
+                <ServerConfigurationManagedChatJoinInfoView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             gathering,
             client_store_entry_point,
             presence,
+            managed_chat,
         })
     }
 }
@@ -25256,6 +26834,10 @@ impl ServerConfigurationServerConfigurationJoinInfoView {
         if let Some(value) = &self.presence {
             (value).encode(buf)?;
         }
+        (&self.managed_chat).is_some().encode(buf)?;
+        if let Some(value) = &self.managed_chat {
+            (value).encode(buf)?;
+        }
         Ok(())
     }
 }
@@ -25268,51 +26850,7 @@ impl From<ServerConfigurationServerConfigurationJoinInfoView>
             gathering: (value.gathering).map(|value| (value).into()),
             client_store_entry_point: (value.client_store_entry_point).map(|value| (value).into()),
             presence: (value.presence).map(|value| (value).into()),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct ServerSoundHandleView {
-    pub server_sound_handle: u64,
-}
-impl crate::bedrock::codec::BedrockSized for ServerSoundHandleView {
-    fn encoded_size(&self) -> usize {
-        0usize + 8usize
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerSoundHandleView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let server_sound_handle =
-            <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
-                .0;
-        Ok(Self {
-            server_sound_handle,
-        })
-    }
-}
-impl ServerSoundHandleView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        crate::bedrock::codec::U64LE(*&self.server_sound_handle).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<ServerSoundHandleView> for ServerSoundHandle {
-    fn from(value: ServerSoundHandleView) -> Self {
-        let _ = &value;
-        Self {
-            server_sound_handle: value.server_sound_handle,
+            managed_chat: (value.managed_chat).map(|value| (value).into()),
         }
     }
 }
@@ -27416,12 +28954,13 @@ impl From<SocialEventsServerTelemetryDataView> for SocialEventsServerTelemetryDa
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundDataEventFadeView {
+    pub type_: EnumsSoundDataEventType,
     pub duration: f32,
     pub target_volume: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventFadeView {
     fn encoded_size(&self) -> usize {
-        0usize + 4usize + 4usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_) + 4usize + 4usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventFadeView {
@@ -27433,6 +28972,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventFadeView {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let duration =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
@@ -27440,6 +28981,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventFadeView {
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         Ok(Self {
+            type_,
             duration,
             target_volume,
         })
@@ -27452,6 +28994,7 @@ impl SoundDataEventFadeView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         crate::bedrock::codec::F32LE(*&self.duration).encode(buf)?;
         crate::bedrock::codec::F32LE(*&self.target_volume).encode(buf)?;
         Ok(())
@@ -27461,16 +29004,19 @@ impl From<SoundDataEventFadeView> for SoundDataEventFade {
     fn from(value: SoundDataEventFadeView) -> Self {
         let _ = &value;
         Self {
+            type_: value.type_,
             duration: value.duration,
             target_volume: value.target_volume,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct SoundDataEventPauseView {}
+pub struct SoundDataEventPauseView {
+    pub type_: EnumsSoundDataEventType,
+}
 impl crate::bedrock::codec::BedrockSized for SoundDataEventPauseView {
     fn encoded_size(&self) -> usize {
-        0usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventPauseView {
@@ -27482,7 +29028,9 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventPauseView {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        Ok(Self {})
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { type_ })
     }
 }
 impl SoundDataEventPauseView {
@@ -27492,20 +29040,23 @@ impl SoundDataEventPauseView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         Ok(())
     }
 }
 impl From<SoundDataEventPauseView> for SoundDataEventPause {
     fn from(value: SoundDataEventPauseView) -> Self {
         let _ = &value;
-        Self {}
+        Self { type_: value.type_ }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct SoundDataEventResumeView {}
+pub struct SoundDataEventResumeView {
+    pub type_: EnumsSoundDataEventType,
+}
 impl crate::bedrock::codec::BedrockSized for SoundDataEventResumeView {
     fn encoded_size(&self) -> usize {
-        0usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventResumeView {
@@ -27517,7 +29068,9 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventResumeView 
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        Ok(Self {})
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { type_ })
     }
 }
 impl SoundDataEventResumeView {
@@ -27527,22 +29080,24 @@ impl SoundDataEventResumeView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         Ok(())
     }
 }
 impl From<SoundDataEventResumeView> for SoundDataEventResume {
     fn from(value: SoundDataEventResumeView) -> Self {
         let _ = &value;
-        Self {}
+        Self { type_: value.type_ }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundDataEventSeekToView {
+    pub type_: EnumsSoundDataEventType,
     pub seconds: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventSeekToView {
     fn encoded_size(&self) -> usize {
-        0usize + 4usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_) + 4usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventSeekToView {
@@ -27554,10 +29109,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventSeekToView 
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let seconds =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        Ok(Self { seconds })
+        Ok(Self { type_, seconds })
     }
 }
 impl SoundDataEventSeekToView {
@@ -27567,6 +29124,7 @@ impl SoundDataEventSeekToView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         crate::bedrock::codec::F32LE(*&self.seconds).encode(buf)?;
         Ok(())
     }
@@ -27575,17 +29133,19 @@ impl From<SoundDataEventSeekToView> for SoundDataEventSeekTo {
     fn from(value: SoundDataEventSeekToView) -> Self {
         let _ = &value;
         Self {
+            type_: value.type_,
             seconds: value.seconds,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundDataEventSetPitchView {
+    pub type_: EnumsSoundDataEventType,
     pub pitch: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventSetPitchView {
     fn encoded_size(&self) -> usize {
-        0usize + 4usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_) + 4usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventSetPitchView {
@@ -27597,10 +29157,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventSetPitchVie
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let pitch =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        Ok(Self { pitch })
+        Ok(Self { type_, pitch })
     }
 }
 impl SoundDataEventSetPitchView {
@@ -27610,6 +29172,7 @@ impl SoundDataEventSetPitchView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         crate::bedrock::codec::F32LE(*&self.pitch).encode(buf)?;
         Ok(())
     }
@@ -27617,16 +29180,20 @@ impl SoundDataEventSetPitchView {
 impl From<SoundDataEventSetPitchView> for SoundDataEventSetPitch {
     fn from(value: SoundDataEventSetPitchView) -> Self {
         let _ = &value;
-        Self { pitch: value.pitch }
+        Self {
+            type_: value.type_,
+            pitch: value.pitch,
+        }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct SoundDataEventSetVolumeView {
+    pub type_: EnumsSoundDataEventType,
     pub volume: f32,
 }
 impl crate::bedrock::codec::BedrockSized for SoundDataEventSetVolumeView {
     fn encoded_size(&self) -> usize {
-        0usize + 4usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_) + 4usize
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventSetVolumeView {
@@ -27638,10 +29205,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventSetVolumeVi
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let volume =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
-        Ok(Self { volume })
+        Ok(Self { type_, volume })
     }
 }
 impl SoundDataEventSetVolumeView {
@@ -27651,6 +29220,7 @@ impl SoundDataEventSetVolumeView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         crate::bedrock::codec::F32LE(*&self.volume).encode(buf)?;
         Ok(())
     }
@@ -27659,15 +29229,18 @@ impl From<SoundDataEventSetVolumeView> for SoundDataEventSetVolume {
     fn from(value: SoundDataEventSetVolumeView) -> Self {
         let _ = &value;
         Self {
+            type_: value.type_,
             volume: value.volume,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct SoundDataEventStopView {}
+pub struct SoundDataEventStopView {
+    pub type_: EnumsSoundDataEventType,
+}
 impl crate::bedrock::codec::BedrockSized for SoundDataEventStopView {
     fn encoded_size(&self) -> usize {
-        0usize
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.type_)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventStopView {
@@ -27679,7 +29252,9 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SoundDataEventStopView {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        Ok(Self {})
+        let type_ =
+            <EnumsSoundDataEventType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { type_ })
     }
 }
 impl SoundDataEventStopView {
@@ -27689,13 +29264,14 @@ impl SoundDataEventStopView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
+        (&self.type_).encode(buf)?;
         Ok(())
     }
 }
 impl From<SoundDataEventStopView> for SoundDataEventStop {
     fn from(value: SoundDataEventStopView) -> Self {
         let _ = &value;
-        Self {}
+        Self { type_: value.type_ }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
@@ -27853,8 +29429,7 @@ impl From<StructureSettingsView> for StructureSettings {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructureEditorDataView {
-    pub structure_name: crate::bedrock::borrowed::BorrowedStr,
-    pub filtered_structure_name: crate::bedrock::borrowed::BorrowedStr,
+    pub structure_name: BedrockSafetyRedactableStringView,
     pub data_field: crate::bedrock::borrowed::BorrowedStr,
     pub shouldincludeplayers: bool,
     pub shouldshowboundingbox: bool,
@@ -27865,14 +29440,7 @@ pub struct StructureEditorDataView {
 impl crate::bedrock::codec::BedrockSized for StructureEditorDataView {
     fn encoded_size(&self) -> usize {
         0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.structure_name).as_bytes().len()) as u32,
-            ))
-            + (&self.structure_name).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.filtered_structure_name).as_bytes().len()) as u32,
-            ))
-            + (&self.filtered_structure_name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.structure_name)
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 ((&self.data_field).as_bytes().len()) as u32,
             ))
@@ -27893,8 +29461,10 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for StructureEditorDataView {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let structure_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let filtered_structure_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let structure_name = <BedrockSafetyRedactableStringView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
         let data_field = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let shouldincludeplayers = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let shouldshowboundingbox = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
@@ -27911,7 +29481,6 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for StructureEditorDataView {
             )?;
         Ok(Self {
             structure_name,
-            filtered_structure_name,
             data_field,
             shouldincludeplayers,
             shouldshowboundingbox,
@@ -27928,12 +29497,7 @@ impl StructureEditorDataView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        crate::bedrock::codec::VarUInt(((&self.structure_name).as_bytes().len()) as u32)
-            .encode(buf)?;
-        buf.put_slice((&self.structure_name).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.filtered_structure_name).as_bytes().len()) as u32)
-            .encode(buf)?;
-        buf.put_slice((&self.filtered_structure_name).as_bytes());
+        (&self.structure_name).encode(buf)?;
         crate::bedrock::codec::VarUInt(((&self.data_field).as_bytes().len()) as u32).encode(buf)?;
         buf.put_slice((&self.data_field).as_bytes());
         (&self.shouldincludeplayers).encode(buf)?;
@@ -27948,12 +29512,7 @@ impl From<StructureEditorDataView> for StructureEditorData {
     fn from(value: StructureEditorDataView) -> Self {
         let _ = &value;
         Self {
-            structure_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.structure_name).into_bytes(),
-            ),
-            filtered_structure_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.filtered_structure_name).into_bytes(),
-            ),
+            structure_name: (value.structure_name).into(),
             data_field: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.data_field).into_bytes(),
             ),
@@ -29251,6 +30810,7 @@ pub struct TextPacketPayloadMessageAndParamsView {
     pub message_type: TextPacketPayloadMessageAndParamsMessageType,
     pub message: crate::bedrock::borrowed::BorrowedStr,
     pub parameter_list: Vec<crate::bedrock::borrowed::BorrowedStr>,
+    pub queue: bool,
 }
 impl crate::bedrock::codec::BedrockSized for TextPacketPayloadMessageAndParamsView {
     fn encoded_size(&self) -> usize {
@@ -29271,6 +30831,7 @@ impl crate::bedrock::codec::BedrockSized for TextPacketPayloadMessageAndParamsVi
                     ) + (_item).as_bytes().len()
                 })
                 .sum::<usize>()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.queue)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for TextPacketPayloadMessageAndParamsView {
@@ -29305,10 +30866,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for TextPacketPayloadMessageA
             }
             values
         };
+        let queue = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             message_type,
             message,
             parameter_list,
+            queue,
         })
     }
 }
@@ -29327,6 +30890,7 @@ impl TextPacketPayloadMessageAndParamsView {
             crate::bedrock::codec::VarUInt(((item).as_bytes().len()) as u32).encode(buf)?;
             buf.put_slice((item).as_bytes());
         }
+        (&self.queue).encode(buf)?;
         Ok(())
     }
 }
@@ -29340,6 +30904,7 @@ impl From<TextPacketPayloadMessageAndParamsView> for TextPacketPayloadMessageAnd
                 .into_iter()
                 .map(|item| crate::bedrock::codec::decode_utf8_lossy_bytes((item).into_bytes()))
                 .collect(),
+            queue: value.queue,
         }
     }
 }
@@ -29395,6 +30960,190 @@ impl From<TextPacketPayloadMessageOnlyView> for TextPacketPayloadMessageOnly {
         Self {
             message_type: value.message_type,
             message: crate::bedrock::codec::decode_utf8_lossy_bytes((value.message).into_bytes()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct TransferPlayerUiOptionsView {
+    pub title_text: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub body_text: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub title_visible: Option<bool>,
+    pub body_visible: Option<bool>,
+    pub cancel_button_text: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub cancel_button_visible: Option<bool>,
+    pub cancel_button_delay_seconds: Option<f32>,
+}
+impl crate::bedrock::codec::BedrockSized for TransferPlayerUiOptionsView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + 1usize
+            + (&self.title_text).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+            + 1usize
+            + (&self.body_text).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+            + 1usize
+            + (&self.title_visible).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+            + 1usize
+            + (&self.body_visible).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+            + 1usize
+            + (&self.cancel_button_text)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(
+                        &crate::bedrock::codec::VarUInt(((_value).as_bytes().len()) as u32),
+                    ) + (_value).as_bytes().len()
+                })
+            + 1usize
+            + (&self.cancel_button_visible)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
+            + 1usize
+            + (&self.cancel_button_delay_seconds)
+                .as_ref()
+                .map_or(0usize, |_value| 4usize)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for TransferPlayerUiOptionsView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let title_text = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let body_text = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let title_visible = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?)
+        } else {
+            None
+        };
+        let body_visible = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?)
+        } else {
+            None
+        };
+        let cancel_button_text = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+        {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let cancel_button_visible =
+            if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+                Some(<bool as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?)
+            } else {
+                None
+            };
+        let cancel_button_delay_seconds =
+            if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+                Some(
+                    <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0,
+                )
+            } else {
+                None
+            };
+        Ok(Self {
+            title_text,
+            body_text,
+            title_visible,
+            body_visible,
+            cancel_button_text,
+            cancel_button_visible,
+            cancel_button_delay_seconds,
+        })
+    }
+}
+impl TransferPlayerUiOptionsView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.title_text).is_some().encode(buf)?;
+        if let Some(value) = &self.title_text {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.body_text).is_some().encode(buf)?;
+        if let Some(value) = &self.body_text {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.title_visible).is_some().encode(buf)?;
+        if let Some(value) = &self.title_visible {
+            (value).encode(buf)?;
+        }
+        (&self.body_visible).is_some().encode(buf)?;
+        if let Some(value) = &self.body_visible {
+            (value).encode(buf)?;
+        }
+        (&self.cancel_button_text).is_some().encode(buf)?;
+        if let Some(value) = &self.cancel_button_text {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.cancel_button_visible).is_some().encode(buf)?;
+        if let Some(value) = &self.cancel_button_visible {
+            (value).encode(buf)?;
+        }
+        (&self.cancel_button_delay_seconds).is_some().encode(buf)?;
+        if let Some(value) = &self.cancel_button_delay_seconds {
+            crate::bedrock::codec::F32LE(*value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<TransferPlayerUiOptionsView> for TransferPlayerUiOptions {
+    fn from(value: TransferPlayerUiOptionsView) -> Self {
+        let _ = &value;
+        Self {
+            title_text: (value.title_text)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            body_text: (value.body_text)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            title_visible: (value.title_visible).map(|value| value),
+            body_visible: (value.body_visible).map(|value| value),
+            cancel_button_text: (value.cancel_button_text)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            cancel_button_visible: (value.cancel_button_visible).map(|value| value),
+            cancel_button_delay_seconds: (value.cancel_button_delay_seconds).map(|value| value),
         }
     }
 }
@@ -30384,7 +32133,7 @@ pub struct ResourcePacksInfoPacketView {
     pub has_addon_packs: bool,
     pub has_scripts: bool,
     pub force_disable_vibrant_visuals: bool,
-    pub world_template_id_and_version: PackIdVersionjsonView,
+    pub world_template_id_and_version: PackIdVersionView,
     pub resource_packs: Vec<PackInfoDataView>,
 }
 impl crate::bedrock::codec::BedrockSized for ResourcePacksInfoPacketView {
@@ -30419,10 +32168,11 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ResourcePacksInfoPacketVi
         let has_scripts = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let force_disable_vibrant_visuals =
             <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let world_template_id_and_version = <PackIdVersionjsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-            buf,
-            (),
-        )?;
+        let world_template_id_and_version =
+            <PackIdVersionView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
         let resource_packs = {
             let len =
                 <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
@@ -30495,7 +32245,7 @@ pub struct ResourcePackStackPacketView {
     pub texture_pack_list: Vec<PackInstanceIdView>,
     pub base_game_version: crate::bedrock::borrowed::BorrowedStr,
     pub experiments: ExperimentsView,
-    pub include_editor_packs: bool,
+    pub editor_pack_types: EnumsEditorEditorPackType,
 }
 impl crate::bedrock::codec::BedrockSized for ResourcePackStackPacketView {
     fn encoded_size(&self) -> usize {
@@ -30513,7 +32263,7 @@ impl crate::bedrock::codec::BedrockSized for ResourcePackStackPacketView {
             ))
             + (&self.base_game_version).as_bytes().len()
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.experiments)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.include_editor_packs)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.editor_pack_types)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for ResourcePackStackPacketView {
@@ -30553,13 +32303,14 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ResourcePackStackPacketVi
                 buf,
                 (),
             )?;
-        let include_editor_packs = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let editor_pack_types =
+            <EnumsEditorEditorPackType as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             texture_pack_required,
             texture_pack_list,
             base_game_version,
             experiments,
-            include_editor_packs,
+            editor_pack_types,
         })
     }
 }
@@ -30579,7 +32330,7 @@ impl ResourcePackStackPacketView {
             .encode(buf)?;
         buf.put_slice((&self.base_game_version).as_bytes());
         (&self.experiments).encode(buf)?;
-        (&self.include_editor_packs).encode(buf)?;
+        (&self.editor_pack_types).encode(buf)?;
         Ok(())
     }
 }
@@ -30596,16 +32347,16 @@ impl From<ResourcePackStackPacketView> for ResourcePackStackPacket {
                 (value.base_game_version).into_bytes(),
             ),
             experiments: (value.experiments).into(),
-            include_editor_packs: value.include_editor_packs,
+            editor_pack_types: value.editor_pack_types,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum ResourcePackClientResponsePacketResponseView {
-    Cancel(ResourcePackClientResponseCanceljsonView),
-    Downloading(ResourcePackClientResponseDownloadingjsonView),
-    DownloadingFinished(ResourcePackClientResponseDownloadingFinishedjsonView),
-    ResourcePackStackFinished(ResourcePackClientResponseResourcePackStackFinishedjsonView),
+    Cancel(ResourcePackClientResponsePacketPayloadCancelView),
+    Downloading(ResourcePackClientResponsePacketPayloadDownloadingView),
+    DownloadingFinished(ResourcePackClientResponsePacketPayloadDownloadingFinishedView),
+    ResourcePackStackFinished(ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView),
 }
 impl ResourcePackClientResponsePacketResponseView {
     #[inline]
@@ -30619,7 +32370,7 @@ impl ResourcePackClientResponsePacketResponseView {
             {
                 0i64 => {
                     Self::Cancel(
-                        <ResourcePackClientResponseCanceljsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ResourcePackClientResponsePacketPayloadCancelView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -30627,7 +32378,7 @@ impl ResourcePackClientResponsePacketResponseView {
                 }
                 1i64 => {
                     Self::Downloading(
-                        <ResourcePackClientResponseDownloadingjsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ResourcePackClientResponsePacketPayloadDownloadingView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -30635,7 +32386,7 @@ impl ResourcePackClientResponsePacketResponseView {
                 }
                 2i64 => {
                     Self::DownloadingFinished(
-                        <ResourcePackClientResponseDownloadingFinishedjsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ResourcePackClientResponsePacketPayloadDownloadingFinishedView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -30643,7 +32394,7 @@ impl ResourcePackClientResponsePacketResponseView {
                 }
                 3i64 => {
                     Self::ResourcePackStackFinished(
-                        <ResourcePackClientResponseResourcePackStackFinishedjsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ResourcePackClientResponsePacketPayloadResourcePackStackFinishedView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -31340,6 +33091,7 @@ pub struct AddPlayerPacketView {
     pub synched_properties: PropertySyncDataView,
     pub abilities_data: SerializedAbilitiesDataView,
     pub actor_links: Vec<ActorLinkView>,
+    pub passenger_block_data: Option<PassengerOfBlockArgumentsView>,
     pub device_id: crate::bedrock::borrowed::BorrowedStr,
     pub build_platform: EnumsBuildPlatform,
 }
@@ -31372,6 +33124,12 @@ impl crate::bedrock::codec::BedrockSized for AddPlayerPacketView {
                 .iter()
                 .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
                 .sum::<usize>()
+            + 1usize
+            + (&self.passenger_block_data)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 ((&self.device_id).as_bytes().len()) as u32,
             ))
@@ -31445,6 +33203,19 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AddPlayerPacketView {
             }
             values
         };
+        let passenger_block_data = if <bool as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )? {
+            Some(
+                <PassengerOfBlockArgumentsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
         let device_id = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         let build_platform =
             <EnumsBuildPlatform as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
@@ -31463,6 +33234,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AddPlayerPacketView {
             synched_properties,
             abilities_data,
             actor_links,
+            passenger_block_data,
             device_id,
             build_platform,
         })
@@ -31496,6 +33268,10 @@ impl AddPlayerPacketView {
         for item in &self.actor_links {
             (item).encode(buf)?;
         }
+        (&self.passenger_block_data).is_some().encode(buf)?;
+        if let Some(value) = &self.passenger_block_data {
+            (value).encode(buf)?;
+        }
         crate::bedrock::codec::VarUInt(((&self.device_id).as_bytes().len()) as u32).encode(buf)?;
         buf.put_slice((&self.device_id).as_bytes());
         (&self.build_platform).encode(buf)?;
@@ -31527,6 +33303,7 @@ impl From<AddPlayerPacketView> for AddPlayerPacket {
                 .into_iter()
                 .map(|item| (item).into())
                 .collect(),
+            passenger_block_data: (value.passenger_block_data).map(|value| (value).into()),
             device_id: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.device_id).into_bytes(),
             ),
@@ -31548,6 +33325,7 @@ pub struct AddActorPacketView {
     pub actor_data: SynchedActorDataCopyableDataListView,
     pub synched_properties: PropertySyncDataView,
     pub actor_links: Vec<ActorLinkView>,
+    pub passenger_block_data: Option<PassengerOfBlockArgumentsView>,
 }
 impl crate::bedrock::codec::BedrockSized for AddActorPacketView {
     fn encoded_size(&self) -> usize {
@@ -31579,6 +33357,12 @@ impl crate::bedrock::codec::BedrockSized for AddActorPacketView {
                 .iter()
                 .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
                 .sum::<usize>()
+            + 1usize
+            + (&self.passenger_block_data)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for AddActorPacketView {
@@ -31664,6 +33448,19 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AddActorPacketView {
             }
             values
         };
+        let passenger_block_data = if <bool as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )? {
+            Some(
+                <PassengerOfBlockArgumentsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             target_actor_id,
             target_runtime_id,
@@ -31677,6 +33474,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AddActorPacketView {
             actor_data,
             synched_properties,
             actor_links,
+            passenger_block_data,
         })
     }
 }
@@ -31706,6 +33504,10 @@ impl AddActorPacketView {
         for item in &self.actor_links {
             (item).encode(buf)?;
         }
+        (&self.passenger_block_data).is_some().encode(buf)?;
+        if let Some(value) = &self.passenger_block_data {
+            (value).encode(buf)?;
+        }
         Ok(())
     }
 }
@@ -31733,6 +33535,7 @@ impl From<AddActorPacketView> for AddActorPacket {
                 .into_iter()
                 .map(|item| (item).into())
                 .collect(),
+            passenger_block_data: (value.passenger_block_data).map(|value| (value).into()),
         }
     }
 }
@@ -33866,6 +35669,7 @@ pub struct AnimatePacketView {
     pub target_actor_runtime_id: ActorRuntimeIdView,
     pub data: f32,
     pub swing_source: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub hand: EnumsHandSlot,
 }
 impl crate::bedrock::codec::BedrockSized for AnimatePacketView {
     fn encoded_size(&self) -> usize {
@@ -33879,6 +35683,7 @@ impl crate::bedrock::codec::BedrockSized for AnimatePacketView {
                     ((_value).as_bytes().len()) as u32,
                 )) + (_value).as_bytes().len()
             })
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.hand)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for AnimatePacketView {
@@ -33908,11 +35713,13 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AnimatePacketView {
         } else {
             None
         };
+        let hand = <EnumsHandSlot as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             action,
             target_actor_runtime_id,
             data,
             swing_source,
+            hand,
         })
     }
 }
@@ -33931,6 +35738,7 @@ impl AnimatePacketView {
             crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
             buf.put_slice((value).as_bytes());
         }
+        (&self.hand).encode(buf)?;
         Ok(())
     }
 }
@@ -33943,6 +35751,7 @@ impl From<AnimatePacketView> for AnimatePacket {
             data: value.data,
             swing_source: (value.swing_source)
                 .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            hand: value.hand,
         }
     }
 }
@@ -35085,6 +36894,7 @@ pub struct LevelChunkPacketView {
     pub cache_enabled: bool,
     pub cache_metadata: Vec<LevelChunkPacketPayloadSubChunkMetadataView>,
     pub serialized_chunk_data: bytes::Bytes,
+    pub is_client_biome_update: bool,
 }
 impl crate::bedrock::codec::BedrockSized for LevelChunkPacketView {
     fn encoded_size(&self) -> usize {
@@ -35114,6 +36924,7 @@ impl crate::bedrock::codec::BedrockSized for LevelChunkPacketView {
                 ((&self.serialized_chunk_data).len()) as u32,
             ))
             + (&self.serialized_chunk_data).len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.is_client_biome_update)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for LevelChunkPacketView {
@@ -35176,6 +36987,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for LevelChunkPacketView {
             values
         };
         let serialized_chunk_data = crate::bedrock::borrowed::take_var_u32_prefixed_bytes(buf)?;
+        let is_client_biome_update =
+            <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             chunk_position,
             dimension_id,
@@ -35184,6 +36997,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for LevelChunkPacketView {
             cache_enabled,
             cache_metadata,
             serialized_chunk_data,
+            is_client_biome_update,
         })
     }
 }
@@ -35210,6 +37024,7 @@ impl LevelChunkPacketView {
         }
         crate::bedrock::codec::VarUInt(((&self.serialized_chunk_data).len()) as u32).encode(buf)?;
         buf.put_slice((&self.serialized_chunk_data).as_ref());
+        (&self.is_client_biome_update).encode(buf)?;
         Ok(())
     }
 }
@@ -35228,6 +37043,7 @@ impl From<LevelChunkPacketView> for LevelChunkPacket {
                 .map(|item| (item).into())
                 .collect(),
             serialized_chunk_data: value.serialized_chunk_data,
+            is_client_biome_update: value.is_client_biome_update,
         }
     }
 }
@@ -37091,7 +38907,7 @@ pub struct AvailableCommandsPacketView {
     pub post_fixes: Vec<crate::bedrock::borrowed::BorrowedStr>,
     pub enum_data: Vec<AvailableCommandsPacketPayloadEnumDataView>,
     pub chained_subcommand_data: Vec<AvailableCommandsPacketPayloadChainedSubcommandDataView>,
-    pub commands: Vec<AvailableCommandsPacketCommandDatajsonView>,
+    pub commands: Vec<AvailableCommandsPacketPayloadCommandDataView>,
     pub soft_enums: Vec<AvailableCommandsPacketPayloadSoftEnumDataView>,
     pub constraints: Vec<AvailableCommandsPacketPayloadConstrainedValueDataView>,
 }
@@ -37286,7 +39102,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for AvailableCommandsPacketVi
                 Some(11usize),
             )?;
             for _ in 0..len {
-                let value = <AvailableCommandsPacketCommandDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                let value = <AvailableCommandsPacketPayloadCommandDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                     buf,
                     (),
                 )?;
@@ -37437,7 +39253,7 @@ impl From<AvailableCommandsPacketView> for AvailableCommandsPacket {
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandRequestPacketView {
     pub command: crate::bedrock::borrowed::BorrowedStr,
-    pub origin: CommandOriginDatajsonView,
+    pub origin: CommandOriginDataView,
     pub is_internal: bool,
     pub version: crate::bedrock::borrowed::BorrowedStr,
 }
@@ -37466,7 +39282,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandRequestPacketView 
         let _ = &buf;
         let _ = _args;
         let command = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let origin = <CommandOriginDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+        let origin = <CommandOriginDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
             buf,
             (),
         )?;
@@ -37599,6 +39415,7 @@ pub struct CommandBlockUpdatePacketView {
     pub track_output: bool,
     pub tick_delay: i32,
     pub execute_on_first_tick: bool,
+    pub last_output_is_raw_message: bool,
 }
 impl crate::bedrock::codec::BedrockSized for CommandBlockUpdatePacketView {
     fn encoded_size(&self) -> usize {
@@ -37623,6 +39440,7 @@ impl crate::bedrock::codec::BedrockSized for CommandBlockUpdatePacketView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.track_output)
             + 4usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.execute_on_first_tick)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.last_output_is_raw_message)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandBlockUpdatePacketView {
@@ -37644,6 +39462,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandBlockUpdatePacketV
             <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
         let execute_on_first_tick = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let last_output_is_raw_message =
+            <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             target,
             command,
@@ -37653,6 +39473,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandBlockUpdatePacketV
             track_output,
             tick_delay,
             execute_on_first_tick,
+            last_output_is_raw_message,
         })
     }
 }
@@ -37677,6 +39498,7 @@ impl CommandBlockUpdatePacketView {
         (&self.track_output).encode(buf)?;
         crate::bedrock::codec::I32LE(*&self.tick_delay).encode(buf)?;
         (&self.execute_on_first_tick).encode(buf)?;
+        (&self.last_output_is_raw_message).encode(buf)?;
         Ok(())
     }
 }
@@ -37696,13 +39518,14 @@ impl From<CommandBlockUpdatePacketView> for CommandBlockUpdatePacket {
             track_output: value.track_output,
             tick_delay: value.tick_delay,
             execute_on_first_tick: value.execute_on_first_tick,
+            last_output_is_raw_message: value.last_output_is_raw_message,
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct CommandOutputPacketView {
-    pub origin_data: CommandOriginDatajsonView,
-    pub output: CommandOutputjsonView,
+    pub origin_data: CommandOriginDataView,
+    pub output: CommandOutputView,
 }
 impl crate::bedrock::codec::BedrockSized for CommandOutputPacketView {
     fn encoded_size(&self) -> usize {
@@ -37720,14 +39543,15 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for CommandOutputPacketView {
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let origin_data = <CommandOriginDatajsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+        let origin_data = <CommandOriginDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
             buf,
             (),
         )?;
-        let output = <CommandOutputjsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-            buf,
-            (),
-        )?;
+        let output =
+            <CommandOutputView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
         Ok(Self {
             origin_data,
             output,
@@ -38202,6 +40026,7 @@ pub struct TransferPacketView {
     pub server_port: u16,
     pub reload_world: bool,
     pub gatherings_configuration: Option<ServerConfigurationGatheringsConfigurationJoinInfoView>,
+    pub server_transfer_settings: Option<TransferPlayerUiOptionsView>,
 }
 impl crate::bedrock::codec::BedrockSized for TransferPacketView {
     fn encoded_size(&self) -> usize {
@@ -38214,6 +40039,12 @@ impl crate::bedrock::codec::BedrockSized for TransferPacketView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.reload_world)
             + 1usize
             + (&self.gatherings_configuration)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
+            + 1usize
+            + (&self.server_transfer_settings)
                 .as_ref()
                 .map_or(0usize, |_value| {
                     crate::bedrock::codec::BedrockSized::encoded_size(_value)
@@ -38247,11 +40078,25 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for TransferPacketView {
         } else {
             None
         };
+        let server_transfer_settings = if <bool as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )? {
+            Some(
+                <TransferPlayerUiOptionsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             server_address,
             server_port,
             reload_world,
             gatherings_configuration,
+            server_transfer_settings,
         })
     }
 }
@@ -38271,6 +40116,10 @@ impl TransferPacketView {
         if let Some(value) = &self.gatherings_configuration {
             (value).encode(buf)?;
         }
+        (&self.server_transfer_settings).is_some().encode(buf)?;
+        if let Some(value) = &self.server_transfer_settings {
+            (value).encode(buf)?;
+        }
         Ok(())
     }
 }
@@ -38284,6 +40133,7 @@ impl From<TransferPacketView> for TransferPacket {
             server_port: value.server_port,
             reload_world: value.reload_world,
             gatherings_configuration: (value.gatherings_configuration).map(|value| (value).into()),
+            server_transfer_settings: (value.server_transfer_settings).map(|value| (value).into()),
         }
     }
 }
@@ -38297,6 +40147,8 @@ pub struct PlaySoundPacketView {
     pub bypass_listener_range_check: bool,
     pub server_sound_handle: Option<ServerSoundHandleView>,
     pub playback_position_seconds: Option<f32>,
+    pub start_delay_seconds: Option<f32>,
+    pub attach_options: Option<SoundAttachOptionsView>,
 }
 impl crate::bedrock::codec::BedrockSized for PlaySoundPacketView {
     fn encoded_size(&self) -> usize {
@@ -38322,6 +40174,14 @@ impl crate::bedrock::codec::BedrockSized for PlaySoundPacketView {
             + (&self.playback_position_seconds)
                 .as_ref()
                 .map_or(0usize, |_value| 4usize)
+            + 1usize
+            + (&self.start_delay_seconds)
+                .as_ref()
+                .map_or(0usize, |_value| 4usize)
+            + 1usize
+            + (&self.attach_options).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for PlaySoundPacketView {
@@ -38376,6 +40236,28 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for PlaySoundPacketView {
             } else {
                 None
             };
+        let start_delay_seconds = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+        {
+            Some(
+                <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0,
+            )
+        } else {
+            None
+        };
+        let attach_options = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(
+                <SoundAttachOptionsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
         Ok(Self {
             name,
             position,
@@ -38385,6 +40267,8 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for PlaySoundPacketView {
             bypass_listener_range_check,
             server_sound_handle,
             playback_position_seconds,
+            start_delay_seconds,
+            attach_options,
         })
     }
 }
@@ -38410,6 +40294,14 @@ impl PlaySoundPacketView {
         if let Some(value) = &self.playback_position_seconds {
             crate::bedrock::codec::F32LE(*value).encode(buf)?;
         }
+        (&self.start_delay_seconds).is_some().encode(buf)?;
+        if let Some(value) = &self.start_delay_seconds {
+            crate::bedrock::codec::F32LE(*value).encode(buf)?;
+        }
+        (&self.attach_options).is_some().encode(buf)?;
+        if let Some(value) = &self.attach_options {
+            (value).encode(buf)?;
+        }
         Ok(())
     }
 }
@@ -38425,6 +40317,8 @@ impl From<PlaySoundPacketView> for PlaySoundPacket {
             bypass_listener_range_check: value.bypass_listener_range_check,
             server_sound_handle: (value.server_sound_handle).map(|value| (value).into()),
             playback_position_seconds: (value.playback_position_seconds).map(|value| value),
+            start_delay_seconds: (value.start_delay_seconds).map(|value| value),
+            attach_options: (value.attach_options).map(|value| (value).into()),
         }
     }
 }
@@ -38685,6 +40579,7 @@ pub struct StructureBlockUpdatePacketView {
     pub structure_data: StructureEditorDataView,
     pub trigger: bool,
     pub is_waterlogged: bool,
+    pub keep_structure_void: bool,
 }
 impl crate::bedrock::codec::BedrockSized for StructureBlockUpdatePacketView {
     fn encoded_size(&self) -> usize {
@@ -38693,6 +40588,7 @@ impl crate::bedrock::codec::BedrockSized for StructureBlockUpdatePacketView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.structure_data)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.trigger)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.is_waterlogged)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.keep_structure_void)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for StructureBlockUpdatePacketView {
@@ -38715,11 +40611,13 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for StructureBlockUpdatePacke
         )?;
         let trigger = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         let is_waterlogged = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let keep_structure_void = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             block_position,
             structure_data,
             trigger,
             is_waterlogged,
+            keep_structure_void,
         })
     }
 }
@@ -38734,6 +40632,7 @@ impl StructureBlockUpdatePacketView {
         (&self.structure_data).encode(buf)?;
         (&self.trigger).encode(buf)?;
         (&self.is_waterlogged).encode(buf)?;
+        (&self.keep_structure_void).encode(buf)?;
         Ok(())
     }
 }
@@ -38745,6 +40644,7 @@ impl From<StructureBlockUpdatePacketView> for StructureBlockUpdatePacket {
             structure_data: (value.structure_data).into(),
             trigger: value.trigger,
             is_waterlogged: value.is_waterlogged,
+            keep_structure_void: value.keep_structure_void,
         }
     }
 }
@@ -39978,10 +41878,10 @@ impl From<SetDisplayObjectivePacketView> for SetDisplayObjectivePacket {
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum SetScorePacketScoreInfoItemView {
-    RemoveScore(RemoveScorejsonView),
-    ChangePlayerScore(ChangePlayerScorejsonView),
-    ChangeEntityScore(ChangeEntityScorejsonView),
-    ChangeFakePlayerScore(ChangeFakePlayerScorejsonView),
+    RemoveScore(RemoveScoreView),
+    ChangePlayerScore(ChangePlayerScoreView),
+    ChangeEntityScore(ChangeEntityScoreView),
+    ChangeFakePlayerScore(ChangeFakePlayerScoreView),
 }
 impl SetScorePacketScoreInfoItemView {
     #[inline]
@@ -39995,7 +41895,7 @@ impl SetScorePacketScoreInfoItemView {
             {
                 0i64 => {
                     Self::RemoveScore(
-                        <RemoveScorejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <RemoveScoreView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -40003,7 +41903,7 @@ impl SetScorePacketScoreInfoItemView {
                 }
                 1i64 => {
                     Self::ChangePlayerScore(
-                        <ChangePlayerScorejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ChangePlayerScoreView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -40011,7 +41911,7 @@ impl SetScorePacketScoreInfoItemView {
                 }
                 2i64 => {
                     Self::ChangeEntityScore(
-                        <ChangeEntityScorejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ChangeEntityScoreView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -40019,7 +41919,7 @@ impl SetScorePacketScoreInfoItemView {
                 }
                 3i64 => {
                     Self::ChangeFakePlayerScore(
-                        <ChangeFakePlayerScorejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <ChangeFakePlayerScoreView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -41517,7 +43417,7 @@ impl From<StructureTemplateDataRequestPacketView> for StructureTemplateDataReque
 #[derive(Debug, Clone, PartialEq)]
 pub struct StructureTemplateDataResponsePacketView {
     pub structure_name: crate::bedrock::borrowed::BorrowedStr,
-    pub structures_nbt: crate::bedrock::codec::Nbt,
+    pub structures_nbt: Option<crate::bedrock::codec::Nbt>,
     pub response_type: EnumsStructureTemplateResponseType,
 }
 impl crate::bedrock::codec::BedrockSized for StructureTemplateDataResponsePacketView {
@@ -41527,7 +43427,10 @@ impl crate::bedrock::codec::BedrockSized for StructureTemplateDataResponsePacket
                 ((&self.structure_name).as_bytes().len()) as u32,
             ))
             + (&self.structure_name).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.structures_nbt)
+            + 1usize
+            + (&self.structures_nbt).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.response_type)
     }
 }
@@ -41541,8 +43444,16 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for StructureTemplateDataResp
         let _ = &buf;
         let _ = _args;
         let structure_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let structures_nbt =
-            <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let structures_nbt = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(
+                <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
         let response_type =
             <EnumsStructureTemplateResponseType as crate::bedrock::codec::BedrockCodec>::decode(
                 buf,
@@ -41565,7 +43476,10 @@ impl StructureTemplateDataResponsePacketView {
         crate::bedrock::codec::VarUInt(((&self.structure_name).as_bytes().len()) as u32)
             .encode(buf)?;
         buf.put_slice((&self.structure_name).as_bytes());
-        (&self.structures_nbt).encode(buf)?;
+        (&self.structures_nbt).is_some().encode(buf)?;
+        if let Some(value) = &self.structures_nbt {
+            (value).encode(buf)?;
+        }
         (&self.response_type).encode(buf)?;
         Ok(())
     }
@@ -41577,7 +43491,7 @@ impl From<StructureTemplateDataResponsePacketView> for StructureTemplateDataResp
             structure_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
                 (value.structure_name).into_bytes(),
             ),
-            structures_nbt: value.structures_nbt,
+            structures_nbt: (value.structures_nbt).map(|value| value),
             response_type: value.response_type,
         }
     }
@@ -42114,6 +44028,7 @@ pub struct NetworkSettingsPacketView {
     pub client_throttle_enabled: bool,
     pub client_throttle_threshold: u8,
     pub client_throttle_scalar: f32,
+    pub sctp_recovery_profile: EnumsSctpRecoveryProfile,
 }
 impl crate::bedrock::codec::BedrockSized for NetworkSettingsPacketView {
     fn encoded_size(&self) -> usize {
@@ -42123,6 +44038,7 @@ impl crate::bedrock::codec::BedrockSized for NetworkSettingsPacketView {
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.client_throttle_enabled)
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.client_throttle_threshold)
             + 4usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.sctp_recovery_profile)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for NetworkSettingsPacketView {
@@ -42149,12 +44065,15 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for NetworkSettingsPacketView
         let client_throttle_scalar =
             <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
                 .0;
+        let sctp_recovery_profile =
+            <EnumsSctpRecoveryProfile as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
         Ok(Self {
             compression_threshold,
             compression_algorithm,
             client_throttle_enabled,
             client_throttle_threshold,
             client_throttle_scalar,
+            sctp_recovery_profile,
         })
     }
 }
@@ -42170,6 +44089,7 @@ impl NetworkSettingsPacketView {
         (&self.client_throttle_enabled).encode(buf)?;
         (&self.client_throttle_threshold).encode(buf)?;
         crate::bedrock::codec::F32LE(*&self.client_throttle_scalar).encode(buf)?;
+        (&self.sctp_recovery_profile).encode(buf)?;
         Ok(())
     }
 }
@@ -42182,6 +44102,7 @@ impl From<NetworkSettingsPacketView> for NetworkSettingsPacket {
             client_throttle_enabled: value.client_throttle_enabled,
             client_throttle_threshold: value.client_throttle_threshold,
             client_throttle_scalar: value.client_throttle_scalar,
+            sctp_recovery_profile: value.sctp_recovery_profile,
         }
     }
 }
@@ -43996,188 +45917,6 @@ impl From<SyncActorPropertyPacketView> for SyncActorPropertyPacket {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub struct AddVolumeEntityPacketView {
-    pub entity_network_id: EntityNetIdView,
-    pub components: crate::bedrock::codec::Nbt,
-    pub json_identifier: crate::bedrock::borrowed::BorrowedStr,
-    pub instance_name: crate::bedrock::borrowed::BorrowedStr,
-    pub min_bounds: BlockPosView,
-    pub max_bounds: BlockPosView,
-    pub dimension_type: DimensionTypeView,
-    pub engine_version: crate::bedrock::borrowed::BorrowedStr,
-}
-impl crate::bedrock::codec::BedrockSized for AddVolumeEntityPacketView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.entity_network_id)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.components)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.json_identifier).as_bytes().len()) as u32,
-            ))
-            + (&self.json_identifier).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.instance_name).as_bytes().len()) as u32,
-            ))
-            + (&self.instance_name).as_bytes().len()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.min_bounds)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.max_bounds)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension_type)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.engine_version).as_bytes().len()) as u32,
-            ))
-            + (&self.engine_version).as_bytes().len()
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for AddVolumeEntityPacketView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let entity_network_id =
-            <EntityNetIdView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        let components =
-            <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let json_identifier = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let instance_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        let min_bounds =
-            <BlockPosView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        let max_bounds =
-            <BlockPosView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        let dimension_type =
-            <DimensionTypeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        let engine_version = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
-        Ok(Self {
-            entity_network_id,
-            components,
-            json_identifier,
-            instance_name,
-            min_bounds,
-            max_bounds,
-            dimension_type,
-            engine_version,
-        })
-    }
-}
-impl AddVolumeEntityPacketView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        (&self.entity_network_id).encode(buf)?;
-        (&self.components).encode(buf)?;
-        crate::bedrock::codec::VarUInt(((&self.json_identifier).as_bytes().len()) as u32)
-            .encode(buf)?;
-        buf.put_slice((&self.json_identifier).as_bytes());
-        crate::bedrock::codec::VarUInt(((&self.instance_name).as_bytes().len()) as u32)
-            .encode(buf)?;
-        buf.put_slice((&self.instance_name).as_bytes());
-        (&self.min_bounds).encode(buf)?;
-        (&self.max_bounds).encode(buf)?;
-        (&self.dimension_type).encode(buf)?;
-        crate::bedrock::codec::VarUInt(((&self.engine_version).as_bytes().len()) as u32)
-            .encode(buf)?;
-        buf.put_slice((&self.engine_version).as_bytes());
-        Ok(())
-    }
-}
-impl From<AddVolumeEntityPacketView> for AddVolumeEntityPacket {
-    fn from(value: AddVolumeEntityPacketView) -> Self {
-        let _ = &value;
-        Self {
-            entity_network_id: (value.entity_network_id).into(),
-            components: value.components,
-            json_identifier: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.json_identifier).into_bytes(),
-            ),
-            instance_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.instance_name).into_bytes(),
-            ),
-            min_bounds: (value.min_bounds).into(),
-            max_bounds: (value.max_bounds).into(),
-            dimension_type: (value.dimension_type).into(),
-            engine_version: crate::bedrock::codec::decode_utf8_lossy_bytes(
-                (value.engine_version).into_bytes(),
-            ),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub struct RemoveVolumeEntityPacketView {
-    pub entity_network_id: EntityNetIdView,
-    pub dimension_type: DimensionTypeView,
-}
-impl crate::bedrock::codec::BedrockSized for RemoveVolumeEntityPacketView {
-    fn encoded_size(&self) -> usize {
-        0usize
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.entity_network_id)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.dimension_type)
-    }
-}
-impl crate::bedrock::borrowed::BedrockBorrowDecode for RemoveVolumeEntityPacketView {
-    type Args = ();
-    #[inline]
-    fn borrow_decode<B: bytes::Buf>(
-        buf: &mut B,
-        _args: Self::Args,
-    ) -> Result<Self, crate::bedrock::error::DecodeError> {
-        let _ = &buf;
-        let _ = _args;
-        let entity_network_id =
-            <EntityNetIdView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        let dimension_type =
-            <DimensionTypeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                buf,
-                (),
-            )?;
-        Ok(Self {
-            entity_network_id,
-            dimension_type,
-        })
-    }
-}
-impl RemoveVolumeEntityPacketView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        let _ = buf;
-        (&self.entity_network_id).encode(buf)?;
-        (&self.dimension_type).encode(buf)?;
-        Ok(())
-    }
-}
-impl From<RemoveVolumeEntityPacketView> for RemoveVolumeEntityPacket {
-    fn from(value: RemoveVolumeEntityPacketView) -> Self {
-        let _ = &value;
-        Self {
-            entity_network_id: (value.entity_network_id).into(),
-            dimension_type: (value.dimension_type).into(),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
 pub struct SimulationTypePacketView {
     pub sim_type: EnumsSimulationType,
 }
@@ -45013,7 +46752,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for DimensionDataPacketView {
             let mut values = crate::bedrock::codec::prepare_decode_vec(
                 len,
                 bytes::Buf::remaining(&*buf),
-                Some(22usize),
+                Some(24usize),
             )?;
             for _ in 0..len {
                 let value = <DimensionDataPacketDefinitionsItemView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
@@ -45677,13 +47416,21 @@ impl From<DeathInfoPacketView> for DeathInfoPacket {
 #[derive(Debug, Clone, PartialEq)]
 pub struct EditorNetworkPacketView {
     pub route_to_manager: bool,
-    pub payload: crate::bedrock::codec::Nbt,
+    pub raw_variant_name: crate::bedrock::borrowed::BorrowedStr,
+    pub raw_variant_data: crate::bedrock::borrowed::BorrowedStr,
 }
 impl crate::bedrock::codec::BedrockSized for EditorNetworkPacketView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.route_to_manager)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.payload)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.raw_variant_name).as_bytes().len()) as u32,
+            ))
+            + (&self.raw_variant_name).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.raw_variant_data).as_bytes().len()) as u32,
+            ))
+            + (&self.raw_variant_data).as_bytes().len()
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for EditorNetworkPacketView {
@@ -45696,11 +47443,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for EditorNetworkPacketView {
         let _ = &buf;
         let _ = _args;
         let route_to_manager = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
-        let payload =
-            <crate::bedrock::codec::Nbt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let raw_variant_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let raw_variant_data = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
         Ok(Self {
             route_to_manager,
-            payload,
+            raw_variant_name,
+            raw_variant_data,
         })
     }
 }
@@ -45712,7 +47460,12 @@ impl EditorNetworkPacketView {
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         (&self.route_to_manager).encode(buf)?;
-        (&self.payload).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.raw_variant_name).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.raw_variant_name).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.raw_variant_data).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.raw_variant_data).as_bytes());
         Ok(())
     }
 }
@@ -45721,7 +47474,12 @@ impl From<EditorNetworkPacketView> for EditorNetworkPacket {
         let _ = &value;
         Self {
             route_to_manager: value.route_to_manager,
-            payload: value.payload,
+            raw_variant_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.raw_variant_name).into_bytes(),
+            ),
+            raw_variant_data: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.raw_variant_data).into_bytes(),
+            ),
         }
     }
 }
@@ -47006,7 +48764,7 @@ pub struct ServerboundDiagnosticsPacketView {
     pub memory_category_values: Vec<MemoryMemoryCategoryCounterView>,
     pub entity_diagnostics: Vec<EcsProfilingDiagnosticsEntityDiagnosticTimingInfoView>,
     pub system_diagnostics: Vec<EcsProfilingDiagnosticsSystemDiagnosticTimingInfoView>,
-    pub system_categories: Vec<EcsProfilingDiagnosticsSystemCategoryView>,
+    pub system_categories: Option<Vec<EcsProfilingDiagnosticsSystemCategoryView>>,
     pub whisker_scopes: Vec<BedrockProfileWhiskerDiagnosticsScopeDataSummaryView>,
 }
 impl crate::bedrock::codec::BedrockSized for ServerboundDiagnosticsPacketView {
@@ -47042,13 +48800,15 @@ impl crate::bedrock::codec::BedrockSized for ServerboundDiagnosticsPacketView {
                 .iter()
                 .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
                 .sum::<usize>()
-            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                ((&self.system_categories).len()) as u32,
-            ))
-            + (&self.system_categories)
-                .iter()
-                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
-                .sum::<usize>()
+            + 1usize
+            + (&self.system_categories).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).len()) as u32,
+                )) + (_value)
+                    .iter()
+                    .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                    .sum::<usize>()
+            })
             + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
                 ((&self.whisker_scopes).len()) as u32,
             ))
@@ -47157,26 +48917,30 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerboundDiagnosticsPac
             }
             values
         };
-        let system_categories = {
-            let len =
-                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0 as usize;
-            let mut values = crate::bedrock::codec::prepare_decode_vec(
-                len,
-                bytes::Buf::remaining(&*buf),
-                Some(9usize),
-            )?;
-            for _ in 0..len {
-                let value = <EcsProfilingDiagnosticsSystemCategoryView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                    buf,
-                    (),
+        let system_categories = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some({
+                let len =
+                    <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                        buf,
+                        (),
+                    )?
+                    .0 as usize;
+                let mut values = crate::bedrock::codec::prepare_decode_vec(
+                    len,
+                    bytes::Buf::remaining(&*buf),
+                    Some(9usize),
                 )?;
-                values.push(value);
-            }
-            values
+                for _ in 0..len {
+                    let value = <EcsProfilingDiagnosticsSystemCategoryView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        buf,
+                        (),
+                    )?;
+                    values.push(value);
+                }
+                values
+            })
+        } else {
+            None
         };
         let whisker_scopes = {
             let len =
@@ -47246,9 +49010,12 @@ impl ServerboundDiagnosticsPacketView {
         for item in &self.system_diagnostics {
             (item).encode(buf)?;
         }
-        crate::bedrock::codec::VarUInt(((&self.system_categories).len()) as u32).encode(buf)?;
-        for item in &self.system_categories {
-            (item).encode(buf)?;
+        (&self.system_categories).is_some().encode(buf)?;
+        if let Some(value) = &self.system_categories {
+            crate::bedrock::codec::VarUInt(((value).len()) as u32).encode(buf)?;
+            for item in value {
+                (item).encode(buf)?;
+            }
         }
         crate::bedrock::codec::VarUInt(((&self.whisker_scopes).len()) as u32).encode(buf)?;
         for item in &self.whisker_scopes {
@@ -47283,9 +49050,7 @@ impl From<ServerboundDiagnosticsPacketView> for ServerboundDiagnosticsPacket {
                 .map(|item| (item).into())
                 .collect(),
             system_categories: (value.system_categories)
-                .into_iter()
-                .map(|item| (item).into())
-                .collect(),
+                .map(|value| (value).into_iter().map(|item| (item).into()).collect()),
             whisker_scopes: (value.whisker_scopes)
                 .into_iter()
                 .map(|item| (item).into())
@@ -47898,11 +49663,11 @@ impl From<UpdateClientOptionsPacketView> for UpdateClientOptionsPacket {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum PlayerVideoCapturePacketActionView {
+pub enum PlayerVideoCapturePacketStartVideoCaptureView {
     StartVideoCapture(PlayerVideoCapturePacketPayloadStartVideoCaptureView),
     StopVideoCapture(PlayerVideoCapturePacketPayloadStopVideoCaptureView),
 }
-impl PlayerVideoCapturePacketActionView {
+impl PlayerVideoCapturePacketStartVideoCaptureView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         Ok(
@@ -47930,7 +49695,7 @@ impl PlayerVideoCapturePacketActionView {
                 }
                 value => {
                     return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(PlayerVideoCapturePacketAction),
+                        enum_name: stringify!(PlayerVideoCapturePacketStartVideoCapture),
                         value,
                     });
                 }
@@ -47951,7 +49716,7 @@ impl PlayerVideoCapturePacketActionView {
         Ok(())
     }
 }
-impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketActionView {
+impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketStartVideoCaptureView {
     fn encoded_size(&self) -> usize {
         match self {
             Self::StartVideoCapture(value) => {
@@ -47967,13 +49732,99 @@ impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketActionView 
         }
     }
 }
-impl From<PlayerVideoCapturePacketActionView> for PlayerVideoCapturePacketAction {
-    fn from(value: PlayerVideoCapturePacketActionView) -> Self {
+impl From<PlayerVideoCapturePacketStartVideoCaptureView>
+    for PlayerVideoCapturePacketStartVideoCapture
+{
+    fn from(value: PlayerVideoCapturePacketStartVideoCaptureView) -> Self {
         match value {
-            PlayerVideoCapturePacketActionView::StartVideoCapture(value) => {
+            PlayerVideoCapturePacketStartVideoCaptureView::StartVideoCapture(value) => {
                 Self::StartVideoCapture((value).into())
             }
-            PlayerVideoCapturePacketActionView::StopVideoCapture(value) => {
+            PlayerVideoCapturePacketStartVideoCaptureView::StopVideoCapture(value) => {
+                Self::StopVideoCapture((value).into())
+            }
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub enum PlayerVideoCapturePacketStopVideoCaptureView {
+    StartVideoCapture(PlayerVideoCapturePacketPayloadStartVideoCaptureView),
+    StopVideoCapture(PlayerVideoCapturePacketPayloadStopVideoCaptureView),
+}
+impl PlayerVideoCapturePacketStopVideoCaptureView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        Ok(
+            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0) as i64
+            {
+                0i64 => {
+                    Self::StartVideoCapture(
+                        <PlayerVideoCapturePacketPayloadStartVideoCaptureView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                1i64 => {
+                    Self::StopVideoCapture(
+                        <PlayerVideoCapturePacketPayloadStopVideoCaptureView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                            buf,
+                            (),
+                        )?,
+                    )
+                }
+                value => {
+                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
+                        enum_name: stringify!(PlayerVideoCapturePacketStopVideoCapture),
+                        value,
+                    });
+                }
+            },
+        )
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        match self {
+            Self::StartVideoCapture(value) => {
+                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+            Self::StopVideoCapture(value) => {
+                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
+                (value).encode(buf)?;
+            }
+        }
+        Ok(())
+    }
+}
+impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketStopVideoCaptureView {
+    fn encoded_size(&self) -> usize {
+        match self {
+            Self::StartVideoCapture(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(0i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+            Self::StopVideoCapture(value) => {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    *&(1i64 as u32),
+                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
+            }
+        }
+    }
+}
+impl From<PlayerVideoCapturePacketStopVideoCaptureView>
+    for PlayerVideoCapturePacketStopVideoCapture
+{
+    fn from(value: PlayerVideoCapturePacketStopVideoCaptureView) -> Self {
+        match value {
+            PlayerVideoCapturePacketStopVideoCaptureView::StartVideoCapture(value) => {
+                Self::StartVideoCapture((value).into())
+            }
+            PlayerVideoCapturePacketStopVideoCaptureView::StopVideoCapture(value) => {
                 Self::StopVideoCapture((value).into())
             }
         }
@@ -47981,11 +49832,14 @@ impl From<PlayerVideoCapturePacketActionView> for PlayerVideoCapturePacketAction
 }
 #[derive(Debug, Clone, PartialEq)]
 pub struct PlayerVideoCapturePacketView {
-    pub action: PlayerVideoCapturePacketActionView,
+    pub start_video_capture: PlayerVideoCapturePacketStartVideoCaptureView,
+    pub stop_video_capture: PlayerVideoCapturePacketStopVideoCaptureView,
 }
 impl crate::bedrock::codec::BedrockSized for PlayerVideoCapturePacketView {
     fn encoded_size(&self) -> usize {
-        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.action)
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.start_video_capture)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.stop_video_capture)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for PlayerVideoCapturePacketView {
@@ -47997,8 +49851,12 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for PlayerVideoCapturePacketV
     ) -> Result<Self, crate::bedrock::error::DecodeError> {
         let _ = &buf;
         let _ = _args;
-        let action = PlayerVideoCapturePacketActionView::decode(buf)?;
-        Ok(Self { action })
+        let start_video_capture = PlayerVideoCapturePacketStartVideoCaptureView::decode(buf)?;
+        let stop_video_capture = PlayerVideoCapturePacketStopVideoCaptureView::decode(buf)?;
+        Ok(Self {
+            start_video_capture,
+            stop_video_capture,
+        })
     }
 }
 impl PlayerVideoCapturePacketView {
@@ -48008,7 +49866,8 @@ impl PlayerVideoCapturePacketView {
     }
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
-        (&self.action).encode(buf)?;
+        (&self.start_video_capture).encode(buf)?;
+        (&self.stop_video_capture).encode(buf)?;
         Ok(())
     }
 }
@@ -48016,16 +49875,17 @@ impl From<PlayerVideoCapturePacketView> for PlayerVideoCapturePacket {
     fn from(value: PlayerVideoCapturePacketView) -> Self {
         let _ = &value;
         Self {
-            action: (value.action).into(),
+            start_video_capture: (value.start_video_capture).into(),
+            stop_video_capture: (value.stop_video_capture).into(),
         }
     }
 }
 #[derive(Debug, Clone, PartialEq)]
 pub enum PlayerUpdateEntityOverridesPacketUpdateView {
-    ClearOverride(ClearOverridejsonView),
-    RemoveOverride(RemoveOverridejsonView),
-    IntOverride(IntOverridejsonView),
-    FloatOverride(FloatOverridejsonView),
+    ClearOverride(PlayerUpdateEntityOverridesPacketPayloadClearOverrideView),
+    RemoveOverride(PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView),
+    IntOverride(PlayerUpdateEntityOverridesPacketPayloadIntOverrideView),
+    FloatOverride(PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView),
 }
 impl PlayerUpdateEntityOverridesPacketUpdateView {
     #[inline]
@@ -48039,7 +49899,7 @@ impl PlayerUpdateEntityOverridesPacketUpdateView {
             {
                 0i64 => {
                     Self::ClearOverride(
-                        <ClearOverridejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <PlayerUpdateEntityOverridesPacketPayloadClearOverrideView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -48047,7 +49907,7 @@ impl PlayerUpdateEntityOverridesPacketUpdateView {
                 }
                 1i64 => {
                     Self::RemoveOverride(
-                        <RemoveOverridejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <PlayerUpdateEntityOverridesPacketPayloadRemoveOverrideView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -48055,7 +49915,7 @@ impl PlayerUpdateEntityOverridesPacketUpdateView {
                 }
                 2i64 => {
                     Self::IntOverride(
-                        <IntOverridejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <PlayerUpdateEntityOverridesPacketPayloadIntOverrideView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -48063,7 +49923,7 @@ impl PlayerUpdateEntityOverridesPacketUpdateView {
                 }
                 3i64 => {
                     Self::FloatOverride(
-                        <FloatOverridejsonView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                        <PlayerUpdateEntityOverridesPacketPayloadFloatOverrideView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
                             buf,
                             (),
                         )?,
@@ -50471,7 +52331,7 @@ impl From<ServerPresenceInfoPacketView> for ServerPresenceInfoPacket {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketStopView {
+pub enum ClientboundUpdateSoundDataPacketEventView {
     Stop(SoundDataEventStopView),
     SetVolume(SoundDataEventSetVolumeView),
     SetPitch(SoundDataEventSetPitchView),
@@ -50480,7 +52340,7 @@ pub enum ClientboundUpdateSoundDataPacketStopView {
     Pause(SoundDataEventPauseView),
     Resume(SoundDataEventResumeView),
 }
-impl ClientboundUpdateSoundDataPacketStopView {
+impl ClientboundUpdateSoundDataPacketEventView {
     #[inline]
     pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
         Ok(
@@ -50548,7 +52408,7 @@ impl ClientboundUpdateSoundDataPacketStopView {
                 }
                 value => {
                     return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketStop),
+                        enum_name: stringify!(ClientboundUpdateSoundDataPacketEvent),
                         value,
                     });
                 }
@@ -50589,7 +52449,7 @@ impl ClientboundUpdateSoundDataPacketStopView {
         Ok(())
     }
 }
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketStopView {
+impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketEventView {
     fn encoded_size(&self) -> usize {
         match self {
             Self::Stop(value) => {
@@ -50630,1112 +52490,22 @@ impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSto
         }
     }
 }
-impl From<ClientboundUpdateSoundDataPacketStopView> for ClientboundUpdateSoundDataPacketStop {
-    fn from(value: ClientboundUpdateSoundDataPacketStopView) -> Self {
+impl From<ClientboundUpdateSoundDataPacketEventView> for ClientboundUpdateSoundDataPacketEvent {
+    fn from(value: ClientboundUpdateSoundDataPacketEventView) -> Self {
         match value {
-            ClientboundUpdateSoundDataPacketStopView::Stop(value) => Self::Stop((value).into()),
-            ClientboundUpdateSoundDataPacketStopView::SetVolume(value) => {
+            ClientboundUpdateSoundDataPacketEventView::Stop(value) => Self::Stop((value).into()),
+            ClientboundUpdateSoundDataPacketEventView::SetVolume(value) => {
                 Self::SetVolume((value).into())
             }
-            ClientboundUpdateSoundDataPacketStopView::SetPitch(value) => {
+            ClientboundUpdateSoundDataPacketEventView::SetPitch(value) => {
                 Self::SetPitch((value).into())
             }
-            ClientboundUpdateSoundDataPacketStopView::Fade(value) => Self::Fade((value).into()),
-            ClientboundUpdateSoundDataPacketStopView::SeekTo(value) => Self::SeekTo((value).into()),
-            ClientboundUpdateSoundDataPacketStopView::Pause(value) => Self::Pause((value).into()),
-            ClientboundUpdateSoundDataPacketStopView::Resume(value) => Self::Resume((value).into()),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketSetVolumeView {
-    Stop(SoundDataEventStopView),
-    SetVolume(SoundDataEventSetVolumeView),
-    SetPitch(SoundDataEventSetPitchView),
-    Fade(SoundDataEventFadeView),
-    SeekTo(SoundDataEventSeekToView),
-    Pause(SoundDataEventPauseView),
-    Resume(SoundDataEventResumeView),
-}
-impl ClientboundUpdateSoundDataPacketSetVolumeView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::Stop(
-                        <SoundDataEventStopView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::SetVolume(
-                        <SoundDataEventSetVolumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::SetPitch(
-                        <SoundDataEventSetPitchView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                3i64 => {
-                    Self::Fade(
-                        <SoundDataEventFadeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                4i64 => {
-                    Self::SeekTo(
-                        <SoundDataEventSeekToView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                5i64 => {
-                    Self::Pause(
-                        <SoundDataEventPauseView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                6i64 => {
-                    Self::Resume(
-                        <SoundDataEventResumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketSetVolume),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::VarUInt(*&(4i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::VarUInt(*&(5i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::VarUInt(*&(6i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSetVolumeView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(3i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(4i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(5i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(6i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<ClientboundUpdateSoundDataPacketSetVolumeView>
-    for ClientboundUpdateSoundDataPacketSetVolume
-{
-    fn from(value: ClientboundUpdateSoundDataPacketSetVolumeView) -> Self {
-        match value {
-            ClientboundUpdateSoundDataPacketSetVolumeView::Stop(value) => {
-                Self::Stop((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetVolumeView::SetVolume(value) => {
-                Self::SetVolume((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetVolumeView::SetPitch(value) => {
-                Self::SetPitch((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetVolumeView::Fade(value) => {
-                Self::Fade((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetVolumeView::SeekTo(value) => {
+            ClientboundUpdateSoundDataPacketEventView::Fade(value) => Self::Fade((value).into()),
+            ClientboundUpdateSoundDataPacketEventView::SeekTo(value) => {
                 Self::SeekTo((value).into())
             }
-            ClientboundUpdateSoundDataPacketSetVolumeView::Pause(value) => {
-                Self::Pause((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetVolumeView::Resume(value) => {
-                Self::Resume((value).into())
-            }
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketSetPitchView {
-    Stop(SoundDataEventStopView),
-    SetVolume(SoundDataEventSetVolumeView),
-    SetPitch(SoundDataEventSetPitchView),
-    Fade(SoundDataEventFadeView),
-    SeekTo(SoundDataEventSeekToView),
-    Pause(SoundDataEventPauseView),
-    Resume(SoundDataEventResumeView),
-}
-impl ClientboundUpdateSoundDataPacketSetPitchView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::Stop(
-                        <SoundDataEventStopView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::SetVolume(
-                        <SoundDataEventSetVolumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::SetPitch(
-                        <SoundDataEventSetPitchView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                3i64 => {
-                    Self::Fade(
-                        <SoundDataEventFadeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                4i64 => {
-                    Self::SeekTo(
-                        <SoundDataEventSeekToView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                5i64 => {
-                    Self::Pause(
-                        <SoundDataEventPauseView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                6i64 => {
-                    Self::Resume(
-                        <SoundDataEventResumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketSetPitch),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::VarUInt(*&(4i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::VarUInt(*&(5i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::VarUInt(*&(6i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSetPitchView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(3i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(4i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(5i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(6i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<ClientboundUpdateSoundDataPacketSetPitchView>
-    for ClientboundUpdateSoundDataPacketSetPitch
-{
-    fn from(value: ClientboundUpdateSoundDataPacketSetPitchView) -> Self {
-        match value {
-            ClientboundUpdateSoundDataPacketSetPitchView::Stop(value) => Self::Stop((value).into()),
-            ClientboundUpdateSoundDataPacketSetPitchView::SetVolume(value) => {
-                Self::SetVolume((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetPitchView::SetPitch(value) => {
-                Self::SetPitch((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetPitchView::Fade(value) => Self::Fade((value).into()),
-            ClientboundUpdateSoundDataPacketSetPitchView::SeekTo(value) => {
-                Self::SeekTo((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetPitchView::Pause(value) => {
-                Self::Pause((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSetPitchView::Resume(value) => {
-                Self::Resume((value).into())
-            }
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketFadeView {
-    Stop(SoundDataEventStopView),
-    SetVolume(SoundDataEventSetVolumeView),
-    SetPitch(SoundDataEventSetPitchView),
-    Fade(SoundDataEventFadeView),
-    SeekTo(SoundDataEventSeekToView),
-    Pause(SoundDataEventPauseView),
-    Resume(SoundDataEventResumeView),
-}
-impl ClientboundUpdateSoundDataPacketFadeView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::Stop(
-                        <SoundDataEventStopView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::SetVolume(
-                        <SoundDataEventSetVolumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::SetPitch(
-                        <SoundDataEventSetPitchView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                3i64 => {
-                    Self::Fade(
-                        <SoundDataEventFadeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                4i64 => {
-                    Self::SeekTo(
-                        <SoundDataEventSeekToView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                5i64 => {
-                    Self::Pause(
-                        <SoundDataEventPauseView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                6i64 => {
-                    Self::Resume(
-                        <SoundDataEventResumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketFade),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::VarUInt(*&(4i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::VarUInt(*&(5i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::VarUInt(*&(6i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketFadeView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(3i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(4i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(5i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(6i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<ClientboundUpdateSoundDataPacketFadeView> for ClientboundUpdateSoundDataPacketFade {
-    fn from(value: ClientboundUpdateSoundDataPacketFadeView) -> Self {
-        match value {
-            ClientboundUpdateSoundDataPacketFadeView::Stop(value) => Self::Stop((value).into()),
-            ClientboundUpdateSoundDataPacketFadeView::SetVolume(value) => {
-                Self::SetVolume((value).into())
-            }
-            ClientboundUpdateSoundDataPacketFadeView::SetPitch(value) => {
-                Self::SetPitch((value).into())
-            }
-            ClientboundUpdateSoundDataPacketFadeView::Fade(value) => Self::Fade((value).into()),
-            ClientboundUpdateSoundDataPacketFadeView::SeekTo(value) => Self::SeekTo((value).into()),
-            ClientboundUpdateSoundDataPacketFadeView::Pause(value) => Self::Pause((value).into()),
-            ClientboundUpdateSoundDataPacketFadeView::Resume(value) => Self::Resume((value).into()),
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketSeekToView {
-    Stop(SoundDataEventStopView),
-    SetVolume(SoundDataEventSetVolumeView),
-    SetPitch(SoundDataEventSetPitchView),
-    Fade(SoundDataEventFadeView),
-    SeekTo(SoundDataEventSeekToView),
-    Pause(SoundDataEventPauseView),
-    Resume(SoundDataEventResumeView),
-}
-impl ClientboundUpdateSoundDataPacketSeekToView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::Stop(
-                        <SoundDataEventStopView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::SetVolume(
-                        <SoundDataEventSetVolumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::SetPitch(
-                        <SoundDataEventSetPitchView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                3i64 => {
-                    Self::Fade(
-                        <SoundDataEventFadeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                4i64 => {
-                    Self::SeekTo(
-                        <SoundDataEventSeekToView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                5i64 => {
-                    Self::Pause(
-                        <SoundDataEventPauseView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                6i64 => {
-                    Self::Resume(
-                        <SoundDataEventResumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketSeekTo),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::VarUInt(*&(4i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::VarUInt(*&(5i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::VarUInt(*&(6i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketSeekToView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(3i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(4i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(5i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(6i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<ClientboundUpdateSoundDataPacketSeekToView> for ClientboundUpdateSoundDataPacketSeekTo {
-    fn from(value: ClientboundUpdateSoundDataPacketSeekToView) -> Self {
-        match value {
-            ClientboundUpdateSoundDataPacketSeekToView::Stop(value) => Self::Stop((value).into()),
-            ClientboundUpdateSoundDataPacketSeekToView::SetVolume(value) => {
-                Self::SetVolume((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSeekToView::SetPitch(value) => {
-                Self::SetPitch((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSeekToView::Fade(value) => Self::Fade((value).into()),
-            ClientboundUpdateSoundDataPacketSeekToView::SeekTo(value) => {
-                Self::SeekTo((value).into())
-            }
-            ClientboundUpdateSoundDataPacketSeekToView::Pause(value) => Self::Pause((value).into()),
-            ClientboundUpdateSoundDataPacketSeekToView::Resume(value) => {
-                Self::Resume((value).into())
-            }
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketPauseView {
-    Stop(SoundDataEventStopView),
-    SetVolume(SoundDataEventSetVolumeView),
-    SetPitch(SoundDataEventSetPitchView),
-    Fade(SoundDataEventFadeView),
-    SeekTo(SoundDataEventSeekToView),
-    Pause(SoundDataEventPauseView),
-    Resume(SoundDataEventResumeView),
-}
-impl ClientboundUpdateSoundDataPacketPauseView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::Stop(
-                        <SoundDataEventStopView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::SetVolume(
-                        <SoundDataEventSetVolumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::SetPitch(
-                        <SoundDataEventSetPitchView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                3i64 => {
-                    Self::Fade(
-                        <SoundDataEventFadeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                4i64 => {
-                    Self::SeekTo(
-                        <SoundDataEventSeekToView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                5i64 => {
-                    Self::Pause(
-                        <SoundDataEventPauseView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                6i64 => {
-                    Self::Resume(
-                        <SoundDataEventResumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketPause),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::VarUInt(*&(4i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::VarUInt(*&(5i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::VarUInt(*&(6i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketPauseView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(3i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(4i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(5i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(6i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<ClientboundUpdateSoundDataPacketPauseView> for ClientboundUpdateSoundDataPacketPause {
-    fn from(value: ClientboundUpdateSoundDataPacketPauseView) -> Self {
-        match value {
-            ClientboundUpdateSoundDataPacketPauseView::Stop(value) => Self::Stop((value).into()),
-            ClientboundUpdateSoundDataPacketPauseView::SetVolume(value) => {
-                Self::SetVolume((value).into())
-            }
-            ClientboundUpdateSoundDataPacketPauseView::SetPitch(value) => {
-                Self::SetPitch((value).into())
-            }
-            ClientboundUpdateSoundDataPacketPauseView::Fade(value) => Self::Fade((value).into()),
-            ClientboundUpdateSoundDataPacketPauseView::SeekTo(value) => {
-                Self::SeekTo((value).into())
-            }
-            ClientboundUpdateSoundDataPacketPauseView::Pause(value) => Self::Pause((value).into()),
-            ClientboundUpdateSoundDataPacketPauseView::Resume(value) => {
-                Self::Resume((value).into())
-            }
-        }
-    }
-}
-#[derive(Debug, Clone, PartialEq)]
-pub enum ClientboundUpdateSoundDataPacketResumeView {
-    Stop(SoundDataEventStopView),
-    SetVolume(SoundDataEventSetVolumeView),
-    SetPitch(SoundDataEventSetPitchView),
-    Fade(SoundDataEventFadeView),
-    SeekTo(SoundDataEventSeekToView),
-    Pause(SoundDataEventPauseView),
-    Resume(SoundDataEventResumeView),
-}
-impl ClientboundUpdateSoundDataPacketResumeView {
-    #[inline]
-    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
-        Ok(
-            match (<crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
-                    buf,
-                    (),
-                )?
-                .0) as i64
-            {
-                0i64 => {
-                    Self::Stop(
-                        <SoundDataEventStopView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                1i64 => {
-                    Self::SetVolume(
-                        <SoundDataEventSetVolumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                2i64 => {
-                    Self::SetPitch(
-                        <SoundDataEventSetPitchView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                3i64 => {
-                    Self::Fade(
-                        <SoundDataEventFadeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                4i64 => {
-                    Self::SeekTo(
-                        <SoundDataEventSeekToView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                5i64 => {
-                    Self::Pause(
-                        <SoundDataEventPauseView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                6i64 => {
-                    Self::Resume(
-                        <SoundDataEventResumeView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
-                            buf,
-                            (),
-                        )?,
-                    )
-                }
-                value => {
-                    return Err(crate::bedrock::error::DecodeError::InvalidEnumValue {
-                        enum_name: stringify!(ClientboundUpdateSoundDataPacketResume),
-                        value,
-                    });
-                }
-            },
-        )
-    }
-    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::VarUInt(*&(0i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::VarUInt(*&(1i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::VarUInt(*&(2i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::VarUInt(*&(3i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::VarUInt(*&(4i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::VarUInt(*&(5i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::VarUInt(*&(6i64 as u32)).encode(buf)?;
-                (value).encode(buf)?;
-            }
-        }
-        Ok(())
-    }
-}
-impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketResumeView {
-    fn encoded_size(&self) -> usize {
-        match self {
-            Self::Stop(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(0i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetVolume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(1i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SetPitch(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(2i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Fade(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(3i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::SeekTo(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(4i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Pause(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(5i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-            Self::Resume(value) => {
-                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
-                    *&(6i64 as u32),
-                )) + (crate::bedrock::codec::BedrockSized::encoded_size(value))
-            }
-        }
-    }
-}
-impl From<ClientboundUpdateSoundDataPacketResumeView> for ClientboundUpdateSoundDataPacketResume {
-    fn from(value: ClientboundUpdateSoundDataPacketResumeView) -> Self {
-        match value {
-            ClientboundUpdateSoundDataPacketResumeView::Stop(value) => Self::Stop((value).into()),
-            ClientboundUpdateSoundDataPacketResumeView::SetVolume(value) => {
-                Self::SetVolume((value).into())
-            }
-            ClientboundUpdateSoundDataPacketResumeView::SetPitch(value) => {
-                Self::SetPitch((value).into())
-            }
-            ClientboundUpdateSoundDataPacketResumeView::Fade(value) => Self::Fade((value).into()),
-            ClientboundUpdateSoundDataPacketResumeView::SeekTo(value) => {
-                Self::SeekTo((value).into())
-            }
-            ClientboundUpdateSoundDataPacketResumeView::Pause(value) => Self::Pause((value).into()),
-            ClientboundUpdateSoundDataPacketResumeView::Resume(value) => {
+            ClientboundUpdateSoundDataPacketEventView::Pause(value) => Self::Pause((value).into()),
+            ClientboundUpdateSoundDataPacketEventView::Resume(value) => {
                 Self::Resume((value).into())
             }
         }
@@ -51744,25 +52514,13 @@ impl From<ClientboundUpdateSoundDataPacketResumeView> for ClientboundUpdateSound
 #[derive(Debug, Clone, PartialEq)]
 pub struct ClientboundUpdateSoundDataPacketView {
     pub server_sound_handle: ServerSoundHandleView,
-    pub stop: ClientboundUpdateSoundDataPacketStopView,
-    pub set_volume: ClientboundUpdateSoundDataPacketSetVolumeView,
-    pub set_pitch: ClientboundUpdateSoundDataPacketSetPitchView,
-    pub fade: ClientboundUpdateSoundDataPacketFadeView,
-    pub seek_to: ClientboundUpdateSoundDataPacketSeekToView,
-    pub pause: ClientboundUpdateSoundDataPacketPauseView,
-    pub resume: ClientboundUpdateSoundDataPacketResumeView,
+    pub event: ClientboundUpdateSoundDataPacketEventView,
 }
 impl crate::bedrock::codec::BedrockSized for ClientboundUpdateSoundDataPacketView {
     fn encoded_size(&self) -> usize {
         0usize
             + crate::bedrock::codec::BedrockSized::encoded_size(&self.server_sound_handle)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.stop)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.set_volume)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.set_pitch)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.fade)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.seek_to)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.pause)
-            + crate::bedrock::codec::BedrockSized::encoded_size(&self.resume)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.event)
     }
 }
 impl crate::bedrock::borrowed::BedrockBorrowDecode for ClientboundUpdateSoundDataPacketView {
@@ -51778,22 +52536,10 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for ClientboundUpdateSoundDat
             buf,
             (),
         )?;
-        let stop = ClientboundUpdateSoundDataPacketStopView::decode(buf)?;
-        let set_volume = ClientboundUpdateSoundDataPacketSetVolumeView::decode(buf)?;
-        let set_pitch = ClientboundUpdateSoundDataPacketSetPitchView::decode(buf)?;
-        let fade = ClientboundUpdateSoundDataPacketFadeView::decode(buf)?;
-        let seek_to = ClientboundUpdateSoundDataPacketSeekToView::decode(buf)?;
-        let pause = ClientboundUpdateSoundDataPacketPauseView::decode(buf)?;
-        let resume = ClientboundUpdateSoundDataPacketResumeView::decode(buf)?;
+        let event = ClientboundUpdateSoundDataPacketEventView::decode(buf)?;
         Ok(Self {
             server_sound_handle,
-            stop,
-            set_volume,
-            set_pitch,
-            fade,
-            seek_to,
-            pause,
-            resume,
+            event,
         })
     }
 }
@@ -51805,13 +52551,7 @@ impl ClientboundUpdateSoundDataPacketView {
     pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
         let _ = buf;
         (&self.server_sound_handle).encode(buf)?;
-        (&self.stop).encode(buf)?;
-        (&self.set_volume).encode(buf)?;
-        (&self.set_pitch).encode(buf)?;
-        (&self.fade).encode(buf)?;
-        (&self.seek_to).encode(buf)?;
-        (&self.pause).encode(buf)?;
-        (&self.resume).encode(buf)?;
+        (&self.event).encode(buf)?;
         Ok(())
     }
 }
@@ -51820,13 +52560,7 @@ impl From<ClientboundUpdateSoundDataPacketView> for ClientboundUpdateSoundDataPa
         let _ = &value;
         Self {
             server_sound_handle: (value.server_sound_handle).into(),
-            stop: (value.stop).into(),
-            set_volume: (value.set_volume).into(),
-            set_pitch: (value.set_pitch).into(),
-            fade: (value.fade).into(),
-            seek_to: (value.seek_to).into(),
-            pause: (value.pause).into(),
-            resume: (value.resume).into(),
+            event: (value.event).into(),
         }
     }
 }
@@ -52067,6 +52801,1033 @@ impl From<RecordStartedPacketView> for RecordStartedPacket {
     }
 }
 #[derive(Debug, Clone, PartialEq)]
+pub struct ClientboundMatchmakingStatePacketView {
+    pub state: EnumsMatchmakingState,
+    pub destination_name: crate::bedrock::borrowed::BorrowedStr,
+    pub options: Option<MatchmakingStateOptionsView>,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundMatchmakingStatePacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.state)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.destination_name).as_bytes().len()) as u32,
+            ))
+            + (&self.destination_name).as_bytes().len()
+            + 1usize
+            + (&self.options).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ClientboundMatchmakingStatePacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let state =
+            <EnumsMatchmakingState as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let destination_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let options = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(
+                <MatchmakingStateOptionsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
+        Ok(Self {
+            state,
+            destination_name,
+            options,
+        })
+    }
+}
+impl ClientboundMatchmakingStatePacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.state).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.destination_name).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.destination_name).as_bytes());
+        (&self.options).is_some().encode(buf)?;
+        if let Some(value) = &self.options {
+            (value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<ClientboundMatchmakingStatePacketView> for ClientboundMatchmakingStatePacket {
+    fn from(value: ClientboundMatchmakingStatePacketView) -> Self {
+        let _ = &value;
+        Self {
+            state: value.state,
+            destination_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.destination_name).into_bytes(),
+            ),
+            options: (value.options).map(|value| (value).into()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerboundStonecutterSetRecipePacketView {
+    pub container_id: u8,
+    pub recipe_index: i32,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundStonecutterSetRecipePacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.container_id)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
+                *&self.recipe_index,
+            ))
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerboundStonecutterSetRecipePacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let container_id = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let recipe_index =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        Ok(Self {
+            container_id,
+            recipe_index,
+        })
+    }
+}
+impl ServerboundStonecutterSetRecipePacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.container_id).encode(buf)?;
+        crate::bedrock::codec::ZigZag32(*&self.recipe_index).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ServerboundStonecutterSetRecipePacketView> for ServerboundStonecutterSetRecipePacket {
+    fn from(value: ServerboundStonecutterSetRecipePacketView) -> Self {
+        let _ = &value;
+        Self {
+            container_id: value.container_id,
+            recipe_index: value.recipe_index,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientboundStonecutterSetRecipePacketView {
+    pub player_id: ActorUniqueIdView,
+    pub container_id: u8,
+    pub recipe_index: i32,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundStonecutterSetRecipePacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.player_id)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.container_id)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::ZigZag32(
+                *&self.recipe_index,
+            ))
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ClientboundStonecutterSetRecipePacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let player_id =
+            <ActorUniqueIdView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
+        let container_id = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let recipe_index =
+            <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        Ok(Self {
+            player_id,
+            container_id,
+            recipe_index,
+        })
+    }
+}
+impl ClientboundStonecutterSetRecipePacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.player_id).encode(buf)?;
+        (&self.container_id).encode(buf)?;
+        crate::bedrock::codec::ZigZag32(*&self.recipe_index).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ClientboundStonecutterSetRecipePacketView> for ClientboundStonecutterSetRecipePacket {
+    fn from(value: ClientboundStonecutterSetRecipePacketView) -> Self {
+        let _ = &value;
+        Self {
+            player_id: (value.player_id).into(),
+            container_id: value.container_id,
+            recipe_index: value.recipe_index,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerboundMatchmakingCancelPacketView {}
+impl crate::bedrock::codec::BedrockSized for ServerboundMatchmakingCancelPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerboundMatchmakingCancelPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        Ok(Self {})
+    }
+}
+impl ServerboundMatchmakingCancelPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        Ok(())
+    }
+}
+impl From<ServerboundMatchmakingCancelPacketView> for ServerboundMatchmakingCancelPacket {
+    fn from(value: ServerboundMatchmakingCancelPacketView) -> Self {
+        let _ = &value;
+        Self {}
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct SetPassengerOfBlockPacketView {
+    pub passenger: ActorUniqueIdView,
+    pub passenger_of_block_data: Option<PassengerOfBlockArgumentsView>,
+}
+impl crate::bedrock::codec::BedrockSized for SetPassengerOfBlockPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.passenger)
+            + 1usize
+            + (&self.passenger_of_block_data)
+                .as_ref()
+                .map_or(0usize, |_value| {
+                    crate::bedrock::codec::BedrockSized::encoded_size(_value)
+                })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for SetPassengerOfBlockPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let passenger =
+            <ActorUniqueIdView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                buf,
+                (),
+            )?;
+        let passenger_of_block_data = if <bool as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )? {
+            Some(
+                <PassengerOfBlockArgumentsView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
+        Ok(Self {
+            passenger,
+            passenger_of_block_data,
+        })
+    }
+}
+impl SetPassengerOfBlockPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.passenger).encode(buf)?;
+        (&self.passenger_of_block_data).is_some().encode(buf)?;
+        if let Some(value) = &self.passenger_of_block_data {
+            (value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<SetPassengerOfBlockPacketView> for SetPassengerOfBlockPacket {
+    fn from(value: SetPassengerOfBlockPacketView) -> Self {
+        let _ = &value;
+        Self {
+            passenger: (value.passenger).into(),
+            passenger_of_block_data: (value.passenger_of_block_data).map(|value| (value).into()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerboundCursorItemDragPacketView {
+    pub state: EnumsCursorItemDragState,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundCursorItemDragPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.state)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerboundCursorItemDragPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let state =
+            <EnumsCursorItemDragState as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { state })
+    }
+}
+impl ServerboundCursorItemDragPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.state).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ServerboundCursorItemDragPacketView> for ServerboundCursorItemDragPacket {
+    fn from(value: ServerboundCursorItemDragPacketView) -> Self {
+        let _ = &value;
+        Self { state: value.state }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientboundPlayAudioContentPacketView {
+    pub shared_metadata: AudioSignedAudioContentView,
+    pub playback_content: AudioSignedAudioContentView,
+    pub playback_type: crate::bedrock::borrowed::BorrowedStr,
+    pub play_sound: PlaySoundPacketPayloadView,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundPlayAudioContentPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.shared_metadata)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.playback_content)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.playback_type).as_bytes().len()) as u32,
+            ))
+            + (&self.playback_type).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.play_sound)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ClientboundPlayAudioContentPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let shared_metadata = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        let playback_content = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        let playback_type = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let play_sound = <PlaySoundPacketPayloadView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            shared_metadata,
+            playback_content,
+            playback_type,
+            play_sound,
+        })
+    }
+}
+impl ClientboundPlayAudioContentPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.shared_metadata).encode(buf)?;
+        (&self.playback_content).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.playback_type).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.playback_type).as_bytes());
+        (&self.play_sound).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ClientboundPlayAudioContentPacketView> for ClientboundPlayAudioContentPacket {
+    fn from(value: ClientboundPlayAudioContentPacketView) -> Self {
+        let _ = &value;
+        Self {
+            shared_metadata: (value.shared_metadata).into(),
+            playback_content: (value.playback_content).into(),
+            playback_type: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.playback_type).into_bytes(),
+            ),
+            play_sound: (value.play_sound).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerboundRegisterAudioContentPacketView {
+    pub registrations: Vec<AudioContentRegistrationEntryView>,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundRegisterAudioContentPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.registrations).len()) as u32,
+            ))
+            + (&self.registrations)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ServerboundRegisterAudioContentPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let registrations = {
+            let len =
+                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0 as usize;
+            let mut values = crate::bedrock::codec::prepare_decode_vec(
+                len,
+                bytes::Buf::remaining(&*buf),
+                Some(4usize),
+            )?;
+            for _ in 0..len {
+                let value = <AudioContentRegistrationEntryView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?;
+                values.push(value);
+            }
+            values
+        };
+        Ok(Self { registrations })
+    }
+}
+impl ServerboundRegisterAudioContentPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.registrations).len()) as u32).encode(buf)?;
+        for item in &self.registrations {
+            (item).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<ServerboundRegisterAudioContentPacketView> for ServerboundRegisterAudioContentPacket {
+    fn from(value: ServerboundRegisterAudioContentPacketView) -> Self {
+        let _ = &value;
+        Self {
+            registrations: (value.registrations)
+                .into_iter()
+                .map(|item| (item).into())
+                .collect(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ChatPacketView {
+    pub signed_chat: ChatPacketPayloadSignedChatView,
+    pub room_id: Option<crate::bedrock::borrowed::BorrowedStr>,
+    pub formatting: Option<ChatPacketPayloadChatFormattingView>,
+}
+impl crate::bedrock::codec::BedrockSized for ChatPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.signed_chat)
+            + 1usize
+            + (&self.room_id).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                    ((_value).as_bytes().len()) as u32,
+                )) + (_value).as_bytes().len()
+            })
+            + 1usize
+            + (&self.formatting).as_ref().map_or(0usize, |_value| {
+                crate::bedrock::codec::BedrockSized::encoded_size(_value)
+            })
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ChatPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let signed_chat = <ChatPacketPayloadSignedChatView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        let room_id = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?)
+        } else {
+            None
+        };
+        let formatting = if <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? {
+            Some(
+                <ChatPacketPayloadChatFormattingView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?,
+            )
+        } else {
+            None
+        };
+        Ok(Self {
+            signed_chat,
+            room_id,
+            formatting,
+        })
+    }
+}
+impl ChatPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.signed_chat).encode(buf)?;
+        (&self.room_id).is_some().encode(buf)?;
+        if let Some(value) = &self.room_id {
+            crate::bedrock::codec::VarUInt(((value).as_bytes().len()) as u32).encode(buf)?;
+            buf.put_slice((value).as_bytes());
+        }
+        (&self.formatting).is_some().encode(buf)?;
+        if let Some(value) = &self.formatting {
+            (value).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<ChatPacketView> for ChatPacket {
+    fn from(value: ChatPacketView) -> Self {
+        let _ = &value;
+        Self {
+            signed_chat: (value.signed_chat).into(),
+            room_id: (value.room_id)
+                .map(|value| crate::bedrock::codec::decode_utf8_lossy_bytes((value).into_bytes())),
+            formatting: (value.formatting).map(|value| (value).into()),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ServerboundRequestOnlineMusicPlaybackPacketView {
+    pub request_id: u32,
+    pub sound_event_name: crate::bedrock::borrowed::BorrowedStr,
+}
+impl crate::bedrock::codec::BedrockSized for ServerboundRequestOnlineMusicPlaybackPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + 4usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.sound_event_name).as_bytes().len()) as u32,
+            ))
+            + (&self.sound_event_name).as_bytes().len()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for ServerboundRequestOnlineMusicPlaybackPacketView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let request_id =
+            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let sound_event_name = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        Ok(Self {
+            request_id,
+            sound_event_name,
+        })
+    }
+}
+impl ServerboundRequestOnlineMusicPlaybackPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::U32LE(*&self.request_id).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.sound_event_name).as_bytes().len()) as u32)
+            .encode(buf)?;
+        buf.put_slice((&self.sound_event_name).as_bytes());
+        Ok(())
+    }
+}
+impl From<ServerboundRequestOnlineMusicPlaybackPacketView>
+    for ServerboundRequestOnlineMusicPlaybackPacket
+{
+    fn from(value: ServerboundRequestOnlineMusicPlaybackPacketView) -> Self {
+        let _ = &value;
+        Self {
+            request_id: value.request_id,
+            sound_event_name: crate::bedrock::codec::decode_utf8_lossy_bytes(
+                (value.sound_event_name).into_bytes(),
+            ),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientboundOnlineMusicPlaybackResponsePacketView {
+    pub request_id: u32,
+    pub state: crate::bedrock::borrowed::BorrowedStr,
+    pub shared_metadata: AudioSignedAudioContentView,
+    pub playback_content: AudioSignedAudioContentView,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundOnlineMusicPlaybackResponsePacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + 4usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.state).as_bytes().len()) as u32,
+            ))
+            + (&self.state).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.shared_metadata)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.playback_content)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for ClientboundOnlineMusicPlaybackResponsePacketView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let request_id =
+            <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?
+                .0;
+        let state = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let shared_metadata = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        let playback_content = <AudioSignedAudioContentView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+            buf,
+            (),
+        )?;
+        Ok(Self {
+            request_id,
+            state,
+            shared_metadata,
+            playback_content,
+        })
+    }
+}
+impl ClientboundOnlineMusicPlaybackResponsePacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::U32LE(*&self.request_id).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.state).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.state).as_bytes());
+        (&self.shared_metadata).encode(buf)?;
+        (&self.playback_content).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<ClientboundOnlineMusicPlaybackResponsePacketView>
+    for ClientboundOnlineMusicPlaybackResponsePacket
+{
+    fn from(value: ClientboundOnlineMusicPlaybackResponsePacketView) -> Self {
+        let _ = &value;
+        Self {
+            request_id: value.request_id,
+            state: crate::bedrock::codec::decode_utf8_lossy_bytes((value.state).into_bytes()),
+            shared_metadata: (value.shared_metadata).into(),
+            playback_content: (value.playback_content).into(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct PlayerToggleArmorVisibilityRequestPacketView {
+    pub hide_armor: bool,
+}
+impl crate::bedrock::codec::BedrockSized for PlayerToggleArmorVisibilityRequestPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize + crate::bedrock::codec::BedrockSized::encoded_size(&self.hide_armor)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode
+    for PlayerToggleArmorVisibilityRequestPacketView
+{
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let hide_armor = <bool as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        Ok(Self { hide_armor })
+    }
+}
+impl PlayerToggleArmorVisibilityRequestPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.hide_armor).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<PlayerToggleArmorVisibilityRequestPacketView>
+    for PlayerToggleArmorVisibilityRequestPacket
+{
+    fn from(value: PlayerToggleArmorVisibilityRequestPacketView) -> Self {
+        let _ = &value;
+        Self {
+            hide_armor: value.hide_armor,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct ClientboundMusicPlaybackFailurePacketView {
+    pub failures: Vec<MusicPlaybackFailureEntryView>,
+}
+impl crate::bedrock::codec::BedrockSized for ClientboundMusicPlaybackFailurePacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.failures).len()) as u32,
+            ))
+            + (&self.failures)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for ClientboundMusicPlaybackFailurePacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let failures = {
+            let len =
+                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0 as usize;
+            let mut values = crate::bedrock::codec::prepare_decode_vec(
+                len,
+                bytes::Buf::remaining(&*buf),
+                Some(2usize),
+            )?;
+            for _ in 0..len {
+                let value = <MusicPlaybackFailureEntryView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?;
+                values.push(value);
+            }
+            values
+        };
+        Ok(Self { failures })
+    }
+}
+impl ClientboundMusicPlaybackFailurePacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarUInt(((&self.failures).len()) as u32).encode(buf)?;
+        for item in &self.failures {
+            (item).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<ClientboundMusicPlaybackFailurePacketView> for ClientboundMusicPlaybackFailurePacket {
+    fn from(value: ClientboundMusicPlaybackFailurePacketView) -> Self {
+        let _ = &value;
+        Self {
+            failures: (value.failures)
+                .into_iter()
+                .map(|item| (item).into())
+                .collect(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct VirtualContainerOpenPacketView {
+    pub container_id: u8,
+    pub session_id: u64,
+    pub title: crate::bedrock::borrowed::BorrowedStr,
+    pub slots: Vec<CerealizerNetworkItemStackDescriptorSerializedDataView>,
+}
+impl crate::bedrock::codec::BedrockSized for VirtualContainerOpenPacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.container_id)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarULong(
+                *&self.session_id,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.title).as_bytes().len()) as u32,
+            ))
+            + (&self.title).as_bytes().len()
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarUInt(
+                ((&self.slots).len()) as u32,
+            ))
+            + (&self.slots)
+                .iter()
+                .map(|_item| crate::bedrock::codec::BedrockSized::encoded_size(_item))
+                .sum::<usize>()
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for VirtualContainerOpenPacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let container_id = <u8 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?;
+        let session_id =
+            <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let title = crate::bedrock::borrowed::take_var_u32_prefixed_string(buf)?;
+        let slots = {
+            let len =
+                <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(
+                    buf,
+                    (),
+                )?
+                .0 as usize;
+            let mut values = crate::bedrock::codec::prepare_decode_vec(
+                len,
+                bytes::Buf::remaining(&*buf),
+                Some(8usize),
+            )?;
+            for _ in 0..len {
+                let value = <CerealizerNetworkItemStackDescriptorSerializedDataView as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(
+                    buf,
+                    (),
+                )?;
+                values.push(value);
+            }
+            values
+        };
+        Ok(Self {
+            container_id,
+            session_id,
+            title,
+            slots,
+        })
+    }
+}
+impl VirtualContainerOpenPacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        (&self.container_id).encode(buf)?;
+        crate::bedrock::codec::VarULong(*&self.session_id).encode(buf)?;
+        crate::bedrock::codec::VarUInt(((&self.title).as_bytes().len()) as u32).encode(buf)?;
+        buf.put_slice((&self.title).as_bytes());
+        crate::bedrock::codec::VarUInt(((&self.slots).len()) as u32).encode(buf)?;
+        for item in &self.slots {
+            (item).encode(buf)?;
+        }
+        Ok(())
+    }
+}
+impl From<VirtualContainerOpenPacketView> for VirtualContainerOpenPacket {
+    fn from(value: VirtualContainerOpenPacketView) -> Self {
+        let _ = &value;
+        Self {
+            container_id: value.container_id,
+            session_id: value.session_id,
+            title: crate::bedrock::codec::decode_utf8_lossy_bytes((value.title).into_bytes()),
+            slots: (value.slots)
+                .into_iter()
+                .map(|item| (item).into())
+                .collect(),
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
+pub struct VirtualContainerClosePacketView {
+    pub session_id: u64,
+    pub kind: EnumsVirtualContainerCloseKind,
+    pub cause: EnumsVirtualContainerCloseCause,
+}
+impl crate::bedrock::codec::BedrockSized for VirtualContainerClosePacketView {
+    fn encoded_size(&self) -> usize {
+        0usize
+            + crate::bedrock::codec::BedrockSized::encoded_size(&crate::bedrock::codec::VarULong(
+                *&self.session_id,
+            ))
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.kind)
+            + crate::bedrock::codec::BedrockSized::encoded_size(&self.cause)
+    }
+}
+impl crate::bedrock::borrowed::BedrockBorrowDecode for VirtualContainerClosePacketView {
+    type Args = ();
+    #[inline]
+    fn borrow_decode<B: bytes::Buf>(
+        buf: &mut B,
+        _args: Self::Args,
+    ) -> Result<Self, crate::bedrock::error::DecodeError> {
+        let _ = &buf;
+        let _ = _args;
+        let session_id =
+            <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?
+            .0;
+        let kind = <EnumsVirtualContainerCloseKind as crate::bedrock::codec::BedrockCodec>::decode(
+            buf,
+            (),
+        )?;
+        let cause =
+            <EnumsVirtualContainerCloseCause as crate::bedrock::codec::BedrockCodec>::decode(
+                buf,
+                (),
+            )?;
+        Ok(Self {
+            session_id,
+            kind,
+            cause,
+        })
+    }
+}
+impl VirtualContainerClosePacketView {
+    #[inline]
+    pub fn decode<B: bytes::Buf>(buf: &mut B) -> Result<Self, crate::bedrock::error::DecodeError> {
+        <Self as crate::bedrock::borrowed::BedrockBorrowDecode>::borrow_decode(buf, ())
+    }
+    pub fn encode<B: bytes::BufMut>(&self, buf: &mut B) -> Result<(), std::io::Error> {
+        let _ = buf;
+        crate::bedrock::codec::VarULong(*&self.session_id).encode(buf)?;
+        (&self.kind).encode(buf)?;
+        (&self.cause).encode(buf)?;
+        Ok(())
+    }
+}
+impl From<VirtualContainerClosePacketView> for VirtualContainerClosePacket {
+    fn from(value: VirtualContainerClosePacketView) -> Self {
+        let _ = &value;
+        Self {
+            session_id: value.session_id,
+            kind: value.kind,
+            cause: value.cause,
+        }
+    }
+}
+#[derive(Debug, Clone, PartialEq)]
 pub enum BorrowedMcpePacketData {
     LoginPacket(LoginPacketView),
     PlayStatusPacket(PlayStatusPacketView),
@@ -52217,8 +53978,6 @@ pub enum BorrowedMcpePacketData {
     ItemRegistryPacket(ItemRegistryPacketView),
     ClientboundDebugRendererPacket(ClientboundDebugRendererPacketView),
     SyncActorPropertyPacket(SyncActorPropertyPacketView),
-    AddVolumeEntityPacket(AddVolumeEntityPacketView),
-    RemoveVolumeEntityPacket(RemoveVolumeEntityPacketView),
     SimulationTypePacket(SimulationTypePacketView),
     NpcDialoguePacket(NpcDialoguePacketView),
     EduUriResourcePacket(EduUriResourcePacketView),
@@ -52299,6 +54058,21 @@ pub enum BorrowedMcpePacketData {
     PartyDestinationCookieResponsePacket(PartyDestinationCookieResponsePacketView),
     SetPlayerFurnaceOptionsPacket(SetPlayerFurnaceOptionsPacketView),
     RecordStartedPacket(RecordStartedPacketView),
+    ClientboundMatchmakingStatePacket(ClientboundMatchmakingStatePacketView),
+    ServerboundStonecutterSetRecipePacket(ServerboundStonecutterSetRecipePacketView),
+    ClientboundStonecutterSetRecipePacket(ClientboundStonecutterSetRecipePacketView),
+    ServerboundMatchmakingCancelPacket(ServerboundMatchmakingCancelPacketView),
+    SetPassengerOfBlockPacket(SetPassengerOfBlockPacketView),
+    ServerboundCursorItemDragPacket(ServerboundCursorItemDragPacketView),
+    ClientboundPlayAudioContentPacket(Box<ClientboundPlayAudioContentPacketView>),
+    ServerboundRegisterAudioContentPacket(ServerboundRegisterAudioContentPacketView),
+    ChatPacket(Box<ChatPacketView>),
+    ServerboundRequestOnlineMusicPlaybackPacket(ServerboundRequestOnlineMusicPlaybackPacketView),
+    ClientboundOnlineMusicPlaybackResponsePacket(ClientboundOnlineMusicPlaybackResponsePacketView),
+    PlayerToggleArmorVisibilityRequestPacket(PlayerToggleArmorVisibilityRequestPacketView),
+    ClientboundMusicPlaybackFailurePacket(ClientboundMusicPlaybackFailurePacketView),
+    VirtualContainerOpenPacket(VirtualContainerOpenPacketView),
+    VirtualContainerClosePacket(VirtualContainerClosePacketView),
     Raw {
         name: crate::McpePacketName,
         payload: bytes::Bytes,
@@ -53198,18 +54972,6 @@ impl From<SyncActorPropertyPacketView> for BorrowedMcpePacketData {
         Self::SyncActorPropertyPacket(view)
     }
 }
-impl From<AddVolumeEntityPacketView> for BorrowedMcpePacketData {
-    #[inline]
-    fn from(view: AddVolumeEntityPacketView) -> Self {
-        Self::AddVolumeEntityPacket(view)
-    }
-}
-impl From<RemoveVolumeEntityPacketView> for BorrowedMcpePacketData {
-    #[inline]
-    fn from(view: RemoveVolumeEntityPacketView) -> Self {
-        Self::RemoveVolumeEntityPacket(view)
-    }
-}
 impl From<SimulationTypePacketView> for BorrowedMcpePacketData {
     #[inline]
     fn from(view: SimulationTypePacketView) -> Self {
@@ -53690,6 +55452,96 @@ impl From<RecordStartedPacketView> for BorrowedMcpePacketData {
         Self::RecordStartedPacket(view)
     }
 }
+impl From<ClientboundMatchmakingStatePacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ClientboundMatchmakingStatePacketView) -> Self {
+        Self::ClientboundMatchmakingStatePacket(view)
+    }
+}
+impl From<ServerboundStonecutterSetRecipePacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ServerboundStonecutterSetRecipePacketView) -> Self {
+        Self::ServerboundStonecutterSetRecipePacket(view)
+    }
+}
+impl From<ClientboundStonecutterSetRecipePacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ClientboundStonecutterSetRecipePacketView) -> Self {
+        Self::ClientboundStonecutterSetRecipePacket(view)
+    }
+}
+impl From<ServerboundMatchmakingCancelPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ServerboundMatchmakingCancelPacketView) -> Self {
+        Self::ServerboundMatchmakingCancelPacket(view)
+    }
+}
+impl From<SetPassengerOfBlockPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: SetPassengerOfBlockPacketView) -> Self {
+        Self::SetPassengerOfBlockPacket(view)
+    }
+}
+impl From<ServerboundCursorItemDragPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ServerboundCursorItemDragPacketView) -> Self {
+        Self::ServerboundCursorItemDragPacket(view)
+    }
+}
+impl From<ClientboundPlayAudioContentPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ClientboundPlayAudioContentPacketView) -> Self {
+        Self::ClientboundPlayAudioContentPacket(Box::new(view))
+    }
+}
+impl From<ServerboundRegisterAudioContentPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ServerboundRegisterAudioContentPacketView) -> Self {
+        Self::ServerboundRegisterAudioContentPacket(view)
+    }
+}
+impl From<ChatPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ChatPacketView) -> Self {
+        Self::ChatPacket(Box::new(view))
+    }
+}
+impl From<ServerboundRequestOnlineMusicPlaybackPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ServerboundRequestOnlineMusicPlaybackPacketView) -> Self {
+        Self::ServerboundRequestOnlineMusicPlaybackPacket(view)
+    }
+}
+impl From<ClientboundOnlineMusicPlaybackResponsePacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ClientboundOnlineMusicPlaybackResponsePacketView) -> Self {
+        Self::ClientboundOnlineMusicPlaybackResponsePacket(view)
+    }
+}
+impl From<PlayerToggleArmorVisibilityRequestPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: PlayerToggleArmorVisibilityRequestPacketView) -> Self {
+        Self::PlayerToggleArmorVisibilityRequestPacket(view)
+    }
+}
+impl From<ClientboundMusicPlaybackFailurePacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: ClientboundMusicPlaybackFailurePacketView) -> Self {
+        Self::ClientboundMusicPlaybackFailurePacket(view)
+    }
+}
+impl From<VirtualContainerOpenPacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: VirtualContainerOpenPacketView) -> Self {
+        Self::VirtualContainerOpenPacket(view)
+    }
+}
+impl From<VirtualContainerClosePacketView> for BorrowedMcpePacketData {
+    #[inline]
+    fn from(view: VirtualContainerClosePacketView) -> Self {
+        Self::VirtualContainerClosePacket(view)
+    }
+}
 #[inline]
 fn decode_view_payload<V, B>(
     buf: &mut B,
@@ -53930,8 +55782,6 @@ impl BorrowedMcpePacketData {
                 crate::McpePacketName::ClientboundDebugRendererPacket
             }
             Self::SyncActorPropertyPacket(_) => crate::McpePacketName::SyncActorPropertyPacket,
-            Self::AddVolumeEntityPacket(_) => crate::McpePacketName::AddVolumeEntityPacket,
-            Self::RemoveVolumeEntityPacket(_) => crate::McpePacketName::RemoveVolumeEntityPacket,
             Self::SimulationTypePacket(_) => crate::McpePacketName::SimulationTypePacket,
             Self::NpcDialoguePacket(_) => crate::McpePacketName::NpcDialoguePacket,
             Self::EduUriResourcePacket(_) => crate::McpePacketName::EduUriResourcePacket,
@@ -54080,6 +55930,47 @@ impl BorrowedMcpePacketData {
                 crate::McpePacketName::SetPlayerFurnaceOptionsPacket
             }
             Self::RecordStartedPacket(_) => crate::McpePacketName::RecordStartedPacket,
+            Self::ClientboundMatchmakingStatePacket(_) => {
+                crate::McpePacketName::ClientboundMatchmakingStatePacket
+            }
+            Self::ServerboundStonecutterSetRecipePacket(_) => {
+                crate::McpePacketName::ServerboundStonecutterSetRecipePacket
+            }
+            Self::ClientboundStonecutterSetRecipePacket(_) => {
+                crate::McpePacketName::ClientboundStonecutterSetRecipePacket
+            }
+            Self::ServerboundMatchmakingCancelPacket(_) => {
+                crate::McpePacketName::ServerboundMatchmakingCancelPacket
+            }
+            Self::SetPassengerOfBlockPacket(_) => crate::McpePacketName::SetPassengerOfBlockPacket,
+            Self::ServerboundCursorItemDragPacket(_) => {
+                crate::McpePacketName::ServerboundCursorItemDragPacket
+            }
+            Self::ClientboundPlayAudioContentPacket(_) => {
+                crate::McpePacketName::ClientboundPlayAudioContentPacket
+            }
+            Self::ServerboundRegisterAudioContentPacket(_) => {
+                crate::McpePacketName::ServerboundRegisterAudioContentPacket
+            }
+            Self::ChatPacket(_) => crate::McpePacketName::ChatPacket,
+            Self::ServerboundRequestOnlineMusicPlaybackPacket(_) => {
+                crate::McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket
+            }
+            Self::ClientboundOnlineMusicPlaybackResponsePacket(_) => {
+                crate::McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket
+            }
+            Self::PlayerToggleArmorVisibilityRequestPacket(_) => {
+                crate::McpePacketName::PlayerToggleArmorVisibilityRequestPacket
+            }
+            Self::ClientboundMusicPlaybackFailurePacket(_) => {
+                crate::McpePacketName::ClientboundMusicPlaybackFailurePacket
+            }
+            Self::VirtualContainerOpenPacket(_) => {
+                crate::McpePacketName::VirtualContainerOpenPacket
+            }
+            Self::VirtualContainerClosePacket(_) => {
+                crate::McpePacketName::VirtualContainerClosePacket
+            }
             Self::Raw { name, .. } => *name,
         }
     }
@@ -54243,8 +56134,6 @@ impl BorrowedMcpePacketData {
             Self::ItemRegistryPacket(view) => view.encode(buf),
             Self::ClientboundDebugRendererPacket(view) => view.encode(buf),
             Self::SyncActorPropertyPacket(view) => view.encode(buf),
-            Self::AddVolumeEntityPacket(view) => view.encode(buf),
-            Self::RemoveVolumeEntityPacket(view) => view.encode(buf),
             Self::SimulationTypePacket(view) => view.encode(buf),
             Self::NpcDialoguePacket(view) => view.encode(buf),
             Self::EduUriResourcePacket(view) => view.encode(buf),
@@ -54325,6 +56214,21 @@ impl BorrowedMcpePacketData {
             Self::PartyDestinationCookieResponsePacket(view) => view.encode(buf),
             Self::SetPlayerFurnaceOptionsPacket(view) => view.encode(buf),
             Self::RecordStartedPacket(view) => view.encode(buf),
+            Self::ClientboundMatchmakingStatePacket(view) => view.encode(buf),
+            Self::ServerboundStonecutterSetRecipePacket(view) => view.encode(buf),
+            Self::ClientboundStonecutterSetRecipePacket(view) => view.encode(buf),
+            Self::ServerboundMatchmakingCancelPacket(view) => view.encode(buf),
+            Self::SetPassengerOfBlockPacket(view) => view.encode(buf),
+            Self::ServerboundCursorItemDragPacket(view) => view.encode(buf),
+            Self::ClientboundPlayAudioContentPacket(view) => view.encode(buf),
+            Self::ServerboundRegisterAudioContentPacket(view) => view.encode(buf),
+            Self::ChatPacket(view) => view.encode(buf),
+            Self::ServerboundRequestOnlineMusicPlaybackPacket(view) => view.encode(buf),
+            Self::ClientboundOnlineMusicPlaybackResponsePacket(view) => view.encode(buf),
+            Self::PlayerToggleArmorVisibilityRequestPacket(view) => view.encode(buf),
+            Self::ClientboundMusicPlaybackFailurePacket(view) => view.encode(buf),
+            Self::VirtualContainerOpenPacket(view) => view.encode(buf),
+            Self::VirtualContainerClosePacket(view) => view.encode(buf),
             Self::Raw { payload, .. } => {
                 bytes::BufMut::put_slice(buf, payload);
                 Ok(())
@@ -54770,12 +56674,6 @@ impl BorrowedMcpePacketData {
             Self::SyncActorPropertyPacket(view) => {
                 Ok(crate::McpePacketData::SyncActorPropertyPacket(view.into()))
             }
-            Self::AddVolumeEntityPacket(view) => {
-                Ok(crate::McpePacketData::AddVolumeEntityPacket(view.into()))
-            }
-            Self::RemoveVolumeEntityPacket(view) => {
-                Ok(crate::McpePacketData::RemoveVolumeEntityPacket(view.into()))
-            }
             Self::SimulationTypePacket(view) => {
                 Ok(crate::McpePacketData::SimulationTypePacket(view.into()))
             }
@@ -55009,6 +56907,55 @@ impl BorrowedMcpePacketData {
             Self::RecordStartedPacket(view) => {
                 Ok(crate::McpePacketData::RecordStartedPacket(view.into()))
             }
+            Self::ClientboundMatchmakingStatePacket(view) => Ok(
+                crate::McpePacketData::ClientboundMatchmakingStatePacket(view.into()),
+            ),
+            Self::ServerboundStonecutterSetRecipePacket(view) => {
+                Ok(crate::McpePacketData::ServerboundStonecutterSetRecipePacket(view.into()))
+            }
+            Self::ClientboundStonecutterSetRecipePacket(view) => {
+                Ok(crate::McpePacketData::ClientboundStonecutterSetRecipePacket(view.into()))
+            }
+            Self::ServerboundMatchmakingCancelPacket(view) => Ok(
+                crate::McpePacketData::ServerboundMatchmakingCancelPacket(view.into()),
+            ),
+            Self::SetPassengerOfBlockPacket(view) => Ok(
+                crate::McpePacketData::SetPassengerOfBlockPacket(view.into()),
+            ),
+            Self::ServerboundCursorItemDragPacket(view) => Ok(
+                crate::McpePacketData::ServerboundCursorItemDragPacket(view.into()),
+            ),
+            Self::ClientboundPlayAudioContentPacket(view) => {
+                let view = *view;
+                Ok(crate::McpePacketData::ClientboundPlayAudioContentPacket(
+                    Box::new(view.into()),
+                ))
+            }
+            Self::ServerboundRegisterAudioContentPacket(view) => {
+                Ok(crate::McpePacketData::ServerboundRegisterAudioContentPacket(view.into()))
+            }
+            Self::ChatPacket(view) => {
+                let view = *view;
+                Ok(crate::McpePacketData::ChatPacket(Box::new(view.into())))
+            }
+            Self::ServerboundRequestOnlineMusicPlaybackPacket(view) => {
+                Ok(crate::McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(view.into()))
+            }
+            Self::ClientboundOnlineMusicPlaybackResponsePacket(view) => Ok(
+                crate::McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(view.into()),
+            ),
+            Self::PlayerToggleArmorVisibilityRequestPacket(view) => {
+                Ok(crate::McpePacketData::PlayerToggleArmorVisibilityRequestPacket(view.into()))
+            }
+            Self::ClientboundMusicPlaybackFailurePacket(view) => {
+                Ok(crate::McpePacketData::ClientboundMusicPlaybackFailurePacket(view.into()))
+            }
+            Self::VirtualContainerOpenPacket(view) => Ok(
+                crate::McpePacketData::VirtualContainerOpenPacket(view.into()),
+            ),
+            Self::VirtualContainerClosePacket(view) => Ok(
+                crate::McpePacketData::VirtualContainerClosePacket(view.into()),
+            ),
             Self::Raw { name, payload } => {
                 let mut payload = payload;
                 let owned = match name {
@@ -56226,22 +58173,6 @@ impl BorrowedMcpePacketData {
                             )?,
                         )
                     }
-                    crate::McpePacketName::AddVolumeEntityPacket => {
-                        crate::McpePacketData::AddVolumeEntityPacket(
-                            <AddVolumeEntityPacket as crate::bedrock::codec::BedrockCodec>::decode(
-                                &mut payload,
-                                (),
-                            )?,
-                        )
-                    }
-                    crate::McpePacketName::RemoveVolumeEntityPacket => {
-                        crate::McpePacketData::RemoveVolumeEntityPacket(
-                            <RemoveVolumeEntityPacket as crate::bedrock::codec::BedrockCodec>::decode(
-                                &mut payload,
-                                (),
-                            )?,
-                        )
-                    }
                     crate::McpePacketName::SimulationTypePacket => {
                         crate::McpePacketData::SimulationTypePacket(
                             <SimulationTypePacket as crate::bedrock::codec::BedrockCodec>::decode(
@@ -56884,6 +58815,130 @@ impl BorrowedMcpePacketData {
                             )?,
                         )
                     }
+                    crate::McpePacketName::ClientboundMatchmakingStatePacket => {
+                        crate::McpePacketData::ClientboundMatchmakingStatePacket(
+                            <ClientboundMatchmakingStatePacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ServerboundStonecutterSetRecipePacket => {
+                        crate::McpePacketData::ServerboundStonecutterSetRecipePacket(
+                            <ServerboundStonecutterSetRecipePacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ClientboundStonecutterSetRecipePacket => {
+                        crate::McpePacketData::ClientboundStonecutterSetRecipePacket(
+                            <ClientboundStonecutterSetRecipePacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ServerboundMatchmakingCancelPacket => {
+                        crate::McpePacketData::ServerboundMatchmakingCancelPacket(
+                            <ServerboundMatchmakingCancelPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::SetPassengerOfBlockPacket => {
+                        crate::McpePacketData::SetPassengerOfBlockPacket(
+                            <SetPassengerOfBlockPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ServerboundCursorItemDragPacket => {
+                        crate::McpePacketData::ServerboundCursorItemDragPacket(
+                            <ServerboundCursorItemDragPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ClientboundPlayAudioContentPacket => {
+                        crate::McpePacketData::ClientboundPlayAudioContentPacket(
+                            Box::new(
+                                <ClientboundPlayAudioContentPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                    &mut payload,
+                                    (),
+                                )?,
+                            ),
+                        )
+                    }
+                    crate::McpePacketName::ServerboundRegisterAudioContentPacket => {
+                        crate::McpePacketData::ServerboundRegisterAudioContentPacket(
+                            <ServerboundRegisterAudioContentPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ChatPacket => {
+                        crate::McpePacketData::ChatPacket(
+                            Box::new(
+                                <ChatPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                    &mut payload,
+                                    (),
+                                )?,
+                            ),
+                        )
+                    }
+                    crate::McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket => {
+                        crate::McpePacketData::ServerboundRequestOnlineMusicPlaybackPacket(
+                            <ServerboundRequestOnlineMusicPlaybackPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket => {
+                        crate::McpePacketData::ClientboundOnlineMusicPlaybackResponsePacket(
+                            <ClientboundOnlineMusicPlaybackResponsePacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::PlayerToggleArmorVisibilityRequestPacket => {
+                        crate::McpePacketData::PlayerToggleArmorVisibilityRequestPacket(
+                            <PlayerToggleArmorVisibilityRequestPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::ClientboundMusicPlaybackFailurePacket => {
+                        crate::McpePacketData::ClientboundMusicPlaybackFailurePacket(
+                            <ClientboundMusicPlaybackFailurePacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::VirtualContainerOpenPacket => {
+                        crate::McpePacketData::VirtualContainerOpenPacket(
+                            <VirtualContainerOpenPacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
+                    crate::McpePacketName::VirtualContainerClosePacket => {
+                        crate::McpePacketData::VirtualContainerClosePacket(
+                            <VirtualContainerClosePacket as crate::bedrock::codec::BedrockCodec>::decode(
+                                &mut payload,
+                                (),
+                            )?,
+                        )
+                    }
                 };
                 Ok(owned)
             }
@@ -57349,12 +59404,6 @@ impl BorrowedMcpePacketData {
             crate::McpePacketName::SyncActorPropertyPacket => {
                 decode_view_payload::<SyncActorPropertyPacketView, B>(payload, ())?
             }
-            crate::McpePacketName::AddVolumeEntityPacket => {
-                decode_view_payload::<AddVolumeEntityPacketView, B>(payload, ())?
-            }
-            crate::McpePacketName::RemoveVolumeEntityPacket => {
-                decode_view_payload::<RemoveVolumeEntityPacketView, B>(payload, ())?
-            }
             crate::McpePacketName::SimulationTypePacket => {
                 decode_view_payload::<SimulationTypePacketView, B>(payload, ())?
             }
@@ -57594,6 +59643,57 @@ impl BorrowedMcpePacketData {
             }
             crate::McpePacketName::RecordStartedPacket => {
                 decode_view_payload::<RecordStartedPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ClientboundMatchmakingStatePacket => {
+                decode_view_payload::<ClientboundMatchmakingStatePacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ServerboundStonecutterSetRecipePacket => {
+                decode_view_payload::<ServerboundStonecutterSetRecipePacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ClientboundStonecutterSetRecipePacket => {
+                decode_view_payload::<ClientboundStonecutterSetRecipePacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ServerboundMatchmakingCancelPacket => {
+                decode_view_payload::<ServerboundMatchmakingCancelPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::SetPassengerOfBlockPacket => {
+                decode_view_payload::<SetPassengerOfBlockPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ServerboundCursorItemDragPacket => {
+                decode_view_payload::<ServerboundCursorItemDragPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ClientboundPlayAudioContentPacket => {
+                decode_view_payload::<ClientboundPlayAudioContentPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ServerboundRegisterAudioContentPacket => {
+                decode_view_payload::<ServerboundRegisterAudioContentPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ChatPacket => {
+                decode_view_payload::<ChatPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket => {
+                decode_view_payload::<ServerboundRequestOnlineMusicPlaybackPacketView, B>(
+                    payload,
+                    (),
+                )?
+            }
+            crate::McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket => {
+                decode_view_payload::<ClientboundOnlineMusicPlaybackResponsePacketView, B>(
+                    payload,
+                    (),
+                )?
+            }
+            crate::McpePacketName::PlayerToggleArmorVisibilityRequestPacket => {
+                decode_view_payload::<PlayerToggleArmorVisibilityRequestPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::ClientboundMusicPlaybackFailurePacket => {
+                decode_view_payload::<ClientboundMusicPlaybackFailurePacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::VirtualContainerOpenPacket => {
+                decode_view_payload::<VirtualContainerOpenPacketView, B>(payload, ())?
+            }
+            crate::McpePacketName::VirtualContainerClosePacket => {
+                decode_view_payload::<VirtualContainerClosePacketView, B>(payload, ())?
             }
         };
         let remaining = bytes::Buf::remaining(payload);
@@ -57890,8 +59990,6 @@ impl BorrowedMcpePacket {
             162u32 => crate::McpePacketName::ItemRegistryPacket,
             164u32 => crate::McpePacketName::ClientboundDebugRendererPacket,
             165u32 => crate::McpePacketName::SyncActorPropertyPacket,
-            166u32 => crate::McpePacketName::AddVolumeEntityPacket,
-            167u32 => crate::McpePacketName::RemoveVolumeEntityPacket,
             168u32 => crate::McpePacketName::SimulationTypePacket,
             169u32 => crate::McpePacketName::NpcDialoguePacket,
             170u32 => crate::McpePacketName::EduUriResourcePacket,
@@ -57972,6 +60070,21 @@ impl BorrowedMcpePacket {
             350u32 => crate::McpePacketName::PartyDestinationCookieResponsePacket,
             351u32 => crate::McpePacketName::SetPlayerFurnaceOptionsPacket,
             352u32 => crate::McpePacketName::RecordStartedPacket,
+            353u32 => crate::McpePacketName::ClientboundMatchmakingStatePacket,
+            354u32 => crate::McpePacketName::ServerboundStonecutterSetRecipePacket,
+            355u32 => crate::McpePacketName::ClientboundStonecutterSetRecipePacket,
+            356u32 => crate::McpePacketName::ServerboundMatchmakingCancelPacket,
+            357u32 => crate::McpePacketName::SetPassengerOfBlockPacket,
+            358u32 => crate::McpePacketName::ServerboundCursorItemDragPacket,
+            359u32 => crate::McpePacketName::ClientboundPlayAudioContentPacket,
+            360u32 => crate::McpePacketName::ServerboundRegisterAudioContentPacket,
+            361u32 => crate::McpePacketName::ChatPacket,
+            362u32 => crate::McpePacketName::ServerboundRequestOnlineMusicPlaybackPacket,
+            363u32 => crate::McpePacketName::ClientboundOnlineMusicPlaybackResponsePacket,
+            364u32 => crate::McpePacketName::PlayerToggleArmorVisibilityRequestPacket,
+            365u32 => crate::McpePacketName::ClientboundMusicPlaybackFailurePacket,
+            366u32 => crate::McpePacketName::VirtualContainerOpenPacket,
+            367u32 => crate::McpePacketName::VirtualContainerClosePacket,
             id => {
                 return Err(crate::bedrock::error::DecodeError::InvalidPacketId { id });
             }
@@ -58147,8 +60260,6 @@ pub type BorrowedCorrectPlayerMovePredictionPacket = CorrectPlayerMovePrediction
 pub type BorrowedItemRegistryPacket = ItemRegistryPacketView;
 pub type BorrowedClientboundDebugRendererPacket = ClientboundDebugRendererPacketView;
 pub type BorrowedSyncActorPropertyPacket = SyncActorPropertyPacketView;
-pub type BorrowedAddVolumeEntityPacket = AddVolumeEntityPacketView;
-pub type BorrowedRemoveVolumeEntityPacket = RemoveVolumeEntityPacketView;
 pub type BorrowedSimulationTypePacket = SimulationTypePacketView;
 pub type BorrowedNpcDialoguePacket = NpcDialoguePacketView;
 pub type BorrowedEduUriResourcePacket = EduUriResourcePacketView;
@@ -58232,3 +60343,21 @@ pub type BorrowedSendPartyDestinationCookiePacket = SendPartyDestinationCookiePa
 pub type BorrowedPartyDestinationCookieResponsePacket = PartyDestinationCookieResponsePacketView;
 pub type BorrowedSetPlayerFurnaceOptionsPacket = SetPlayerFurnaceOptionsPacketView;
 pub type BorrowedRecordStartedPacket = RecordStartedPacketView;
+pub type BorrowedClientboundMatchmakingStatePacket = ClientboundMatchmakingStatePacketView;
+pub type BorrowedServerboundStonecutterSetRecipePacket = ServerboundStonecutterSetRecipePacketView;
+pub type BorrowedClientboundStonecutterSetRecipePacket = ClientboundStonecutterSetRecipePacketView;
+pub type BorrowedServerboundMatchmakingCancelPacket = ServerboundMatchmakingCancelPacketView;
+pub type BorrowedSetPassengerOfBlockPacket = SetPassengerOfBlockPacketView;
+pub type BorrowedServerboundCursorItemDragPacket = ServerboundCursorItemDragPacketView;
+pub type BorrowedClientboundPlayAudioContentPacket = ClientboundPlayAudioContentPacketView;
+pub type BorrowedServerboundRegisterAudioContentPacket = ServerboundRegisterAudioContentPacketView;
+pub type BorrowedChatPacket = ChatPacketView;
+pub type BorrowedServerboundRequestOnlineMusicPlaybackPacket =
+    ServerboundRequestOnlineMusicPlaybackPacketView;
+pub type BorrowedClientboundOnlineMusicPlaybackResponsePacket =
+    ClientboundOnlineMusicPlaybackResponsePacketView;
+pub type BorrowedPlayerToggleArmorVisibilityRequestPacket =
+    PlayerToggleArmorVisibilityRequestPacketView;
+pub type BorrowedClientboundMusicPlaybackFailurePacket = ClientboundMusicPlaybackFailurePacketView;
+pub type BorrowedVirtualContainerOpenPacket = VirtualContainerOpenPacketView;
+pub type BorrowedVirtualContainerClosePacket = VirtualContainerClosePacketView;
