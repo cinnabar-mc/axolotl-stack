@@ -1,0 +1,7 @@
+!join Watcher
+!split 1 Second
+!wait 5000
+!console kick BDSExtractor
+!wait 4000
+!as 1 /list
+!wait 4000

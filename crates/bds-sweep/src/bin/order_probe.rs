@@ -13,12 +13,23 @@
 //! * `input [move=X,Z] [pos=X,Y,Z] [dpos=DX,DY,DZ] [rot=PITCH,YAW] [flags=F|F]`:
 //!   a `PlayerAuthInput` (`pos` and `dpos` change the position the player
 //!   reports from then on; `flags` are input-data names such as
-//!   `startsprinting`);
+//!   `startsprinting`; `act=start:X,Y,Z,FACE|predict:X,Y,Z,FACE` adds block
+//!   actions, by the names of [`block_action`]; `head=YAW`, `delta=X,Y,Z`,
+//!   `interact=PITCH,YAW`, `analog=X,Z`, `raw=X,Z`, `camera=X,Y,Z` and
+//!   `vehicle=PITCH,YAW`, `turn=PITCH,YAW` (the rotation) set these fields of this input alone, and `at=X,Y,Z` its
+//!   position; every number may be `NaN`, `inf` or `-inf`);
 //! * `noinput`: send no input this tick (the client tick does not advance);
-//! * `attack P [from=X,Y,Z]`: an `InventoryTransaction` attack on player `P`
-//!   with the held (empty) hand;
+//! * `select N`: a `MobEquipment` that selects hotbar slot `N` (0 at the start);
+//! * `attack P [from=X,Y,Z] [slot=N] [item=N]`: an `InventoryTransaction` attack on player
+//!   `P`, or on the last actor the server added of a type (`attack @cow`), naming
+//!   hotbar slot `N` (the selected one) and its item, or that of slot `item`;
+//! * `touch P [slot=N]`: the same transaction with `Interact`: a click on it;
 //! * `swing`: an `Animate` swing;
-//! * `useitem`: an `InventoryTransaction` item use in the air with the held item;
+//! * `useitem [slot=N]`: an `InventoryTransaction` item use in the air;
+//! * `place X,Y,Z,FACE block=NAME [slot=N]`: an `InventoryTransaction` item use on
+//!   a face of the block there, which is `NAME` in its default state;
+//! * `release [slot=N]`: an `InventoryTransaction` item release;
+//! * `swap A B`: an `ItemStackRequest` that swaps two of the 36 inventory slots;
 //! * `interact`: an `Interact` asking to open the player's own inventory;
 //! * `close`: a `ContainerClose` of the window the server last opened for the player;
 //! * `cmd TEXT`: a `CommandRequest` (the rest of the action);
@@ -41,22 +52,30 @@ use jolyne::{
     BedrockStream, Client, JolyneError, Play,
     stream::RakNetTransport,
     valentine::{
-        ActorRuntimeId, AnimatePacket, CerealizerNetworkItemStackDescriptorSerializedData,
-        CommandOriginDatajson, CommandRequestPacket, ContainerClosePacket,
-        EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsHandSlot, EnumsInputMode,
-        EnumsInteractPacketPayloadAction, EnumsItemUseInventoryTransactionActionType,
+        ActorRuntimeId, AnimatePacket, BlockPos,
+        CerealizerNetworkItemStackDescriptorSerializedData as Item, CommandOriginDatajson,
+        CommandRequestPacket, ContainerClosePacket, EnumsAnimatePacketPayloadAction,
+        EnumsClientPlayMode, EnumsContainerEnumName, EnumsHandSlot, EnumsInputMode,
+        EnumsInteractPacketPayloadAction, EnumsItemReleaseInventoryTransactionActionType,
+        EnumsItemStackRequestActionType, EnumsItemUseInventoryTransactionActionType,
+        EnumsItemUseInventoryTransactionClientCooldownState,
         EnumsItemUseInventoryTransactionPredictedResult,
         EnumsItemUseInventoryTransactionTriggerType,
         EnumsItemUseOnActorInventoryTransactionActionType, EnumsNewInteractionModel,
         EnumsPlayerActionType, EnumsPlayerAuthInputPacketPayloadInputData as Flag,
-        EnumsPlayerRespawnState, InteractPacket, InventoryTransactionPacket,
-        InventoryTransactionPacketTransaction, ItemUseInventoryTransaction,
+        EnumsPlayerRespawnState, FullContainerName, InteractPacket, InventoryTransactionPacket,
+        InventoryTransactionPacketTransaction, ItemReleaseInventoryTransaction,
+        ItemStackRequestCerealSlotInfoData, ItemStackRequestCerealSwapActionData,
+        ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
+        ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
         ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
-        PlayerActionPacket, PlayerAuthInputPacket, PlayerInputTick, RespawnPacket, TextPacket,
-        TextPacketBody, TextPacketPayloadAuthorAndMessage,
-        TextPacketPayloadAuthorAndMessageMessageType, Vec2, Vec3,
+        MobEquipmentPacket, PlayerActionPacket, PlayerAuthInputPacket, PlayerBlockActionData,
+        PlayerInputTick, RespawnPacket, TextPacket, TextPacketBody,
+        TextPacketPayloadAuthorAndMessage, TextPacketPayloadAuthorAndMessageMessageType,
+        TypedClientNetIdstructItemStackRequestIdTagint32T0, Vec2, Vec3,
     },
 };
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{BufWriter, Write};
 use std::net::SocketAddr;
@@ -90,13 +109,41 @@ const LABELS: [&str; 3] = ["A", "B", "C"];
 enum Action {
     Input(InputSpec),
     NoInput,
-    Attack { target: usize, from: Option<Vec3> },
+    Select(u8),
+    OnActor {
+        kind: EnumsItemUseOnActorInventoryTransactionActionType,
+        target: Target,
+        from: Option<Vec3>,
+        slot: Option<u8>,
+        /// The slot whose item is named, `slot` itself unless said.
+        item: Option<u8>,
+    },
     Swing,
-    UseItem,
+    UseItem {
+        slot: Option<u8>,
+    },
+    Place {
+        pos: [i32; 3],
+        face: u8,
+        block: u32,
+        slot: Option<u8>,
+    },
+    Release {
+        slot: Option<u8>,
+    },
+    Swap(u8, u8),
     Interact,
     Close,
     Command(String),
     Say(String),
+}
+
+/// Whom an action is at.
+#[derive(Debug, Clone)]
+enum Target {
+    Player(usize),
+    /// The last actor of this type the server added for the sender.
+    Last(String),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -106,6 +153,18 @@ struct InputSpec {
     dpos: Option<[f32; 3]>,
     rot: Option<(f32, f32)>,
     flags: Vec<Flag>,
+    actions: Vec<PlayerBlockActionData>,
+    /// Fields of this input alone, as they are sent.
+    head: Option<f32>,
+    at: Option<[f32; 3]>,
+    delta: Option<[f32; 3]>,
+    interact: Option<[f32; 2]>,
+    analog: Option<[f32; 2]>,
+    raw: Option<[f32; 2]>,
+    camera: Option<[f32; 3]>,
+    vehicle: Option<[f32; 2]>,
+    /// The rotation of this input alone.
+    turn: Option<[f32; 2]>,
 }
 
 #[derive(Debug, Clone)]
@@ -158,6 +217,56 @@ fn flag(name: &str) -> Result<Flag> {
     })
 }
 
+/// `start:X,Y,Z,FACE` and its like, as an input carries them.
+fn block_action(text: &str) -> Result<PlayerBlockActionData> {
+    let (name, at) = text.split_once(':').context("block action")?;
+    let [x, y, z, face] = floats::<4>(at)?.map(|v| v as i32);
+    Ok(PlayerBlockActionData {
+        player_action_type: match name {
+            "start" => EnumsPlayerActionType::Startdestroyblock,
+            "abort" => EnumsPlayerActionType::Abortdestroyblock,
+            "stop" => EnumsPlayerActionType::Stopdestroyblock,
+            "crack" => EnumsPlayerActionType::Crackblock,
+            "continue" => EnumsPlayerActionType::Continuedestroyblock,
+            "predict" => EnumsPlayerActionType::Predictdestroyblock,
+            other => bail!("unknown block action {other}"),
+        },
+        position: BlockPos { x, y, z },
+        facing: face,
+    })
+}
+
+/// The `KEY=VALUE` words of an action, each taken once.
+struct Options<'a>(Vec<(&'a str, &'a str)>);
+
+impl<'a> Options<'a> {
+    fn new(words: impl Iterator<Item = &'a str>) -> Result<Self> {
+        words
+            .map(|word| {
+                word.split_once('=')
+                    .with_context(|| format!("option {word}"))
+            })
+            .collect::<Result<_>>()
+            .map(Self)
+    }
+
+    fn take(&mut self, key: &str) -> Option<&'a str> {
+        let at = self.0.iter().position(|(name, _)| *name == key)?;
+        Some(self.0.remove(at).1)
+    }
+
+    fn slot(&mut self) -> Result<Option<u8>> {
+        self.take("slot")
+            .map(|slot| slot.parse().context("slot"))
+            .transpose()
+    }
+
+    fn end(self) -> Result<()> {
+        ensure!(self.0.is_empty(), "unknown options {:?}", self.0);
+        Ok(())
+    }
+}
+
 fn parse_action(text: &str) -> Result<Action> {
     let text = text.trim();
     let (verb, rest) = text.split_once(' ').unwrap_or((text, ""));
@@ -182,6 +291,18 @@ fn parse_action(text: &str) -> Result<Action> {
                     "flags" => {
                         spec.flags = value.split('|').map(flag).collect::<Result<_>>()?;
                     }
+                    "head" => spec.head = Some(floats::<1>(value)?[0]),
+                    "at" => spec.at = Some(floats::<3>(value)?),
+                    "delta" => spec.delta = Some(floats::<3>(value)?),
+                    "interact" => spec.interact = Some(floats::<2>(value)?),
+                    "analog" => spec.analog = Some(floats::<2>(value)?),
+                    "raw" => spec.raw = Some(floats::<2>(value)?),
+                    "camera" => spec.camera = Some(floats::<3>(value)?),
+                    "vehicle" => spec.vehicle = Some(floats::<2>(value)?),
+                    "turn" => spec.turn = Some(floats::<2>(value)?),
+                    "act" => {
+                        spec.actions = value.split('|').map(block_action).collect::<Result<_>>()?;
+                    }
                     other => bail!("unknown input option {other}"),
                 }
             }
@@ -189,23 +310,70 @@ fn parse_action(text: &str) -> Result<Action> {
         }
         "noinput" => Action::NoInput,
         "swing" => Action::Swing,
-        "useitem" => Action::UseItem,
+        "select" => Action::Select(rest.trim().parse().context("slot")?),
+        "swap" => {
+            let (a, b) = rest.trim().split_once(' ').context("two slots")?;
+            Action::Swap(a.parse()?, b.parse()?)
+        }
+        "useitem" | "release" => {
+            let mut options = Options::new(rest.split_whitespace())?;
+            let slot = options.slot()?;
+            options.end()?;
+            if verb == "useitem" {
+                Action::UseItem { slot }
+            } else {
+                Action::Release { slot }
+            }
+        }
+        "place" => {
+            let mut words = rest.split_whitespace();
+            let [x, y, z, face] = floats::<4>(words.next().context("where")?)?.map(|v| v as i32);
+            let mut options = Options::new(words)?;
+            let name = options.take("block").context("block=NAME")?;
+            let slot = options.slot()?;
+            options.end()?;
+            Action::Place {
+                pos: [x, y, z],
+                face: face as u8,
+                block: unastar_data::blocks::get(&format!("minecraft:{name}"))
+                    .with_context(|| format!("no block {name}"))?
+                    .network_hashes[0],
+                slot,
+            }
+        }
         "interact" => Action::Interact,
         "close" => Action::Close,
-        "attack" => {
+        "attack" | "touch" => {
             let mut words = rest.split_whitespace();
-            let target = player_index(words.next().context("attack target")?)?;
-            let mut from = None;
-            for word in words {
-                match word.split_once('=') {
-                    Some(("from", value)) => {
-                        let [x, y, z] = floats::<3>(value)?;
-                        from = Some(Vec3 { x, y, z });
-                    }
-                    _ => bail!("unknown attack option {word}"),
+            let target = words.next().context("target")?;
+            let mut options = Options::new(words)?;
+            let from = match options.take("from") {
+                Some(value) => {
+                    let [x, y, z] = floats::<3>(value)?;
+                    Some(Vec3 { x, y, z })
                 }
+                None => None,
+            };
+            let slot = options.slot()?;
+            let item = options
+                .take("item")
+                .map(|slot| slot.parse().context("item"))
+                .transpose()?;
+            options.end()?;
+            Action::OnActor {
+                kind: if verb == "attack" {
+                    EnumsItemUseOnActorInventoryTransactionActionType::Attack
+                } else {
+                    EnumsItemUseOnActorInventoryTransactionActionType::Interact
+                },
+                target: match target.strip_prefix('@') {
+                    Some(kind) => Target::Last(format!("minecraft:{kind}")),
+                    None => Target::Player(player_index(target)?),
+                },
+                from,
+                slot,
+                item,
             }
-            Action::Attack { target, from }
         }
         "cmd" => Action::Command(rest.to_owned()),
         "say" => Action::Say(rest.to_owned()),
@@ -257,8 +425,14 @@ struct Player {
     tick: u64,
     /// The server teleported this player; the next input says it was handled.
     teleported: bool,
-    /// Hotbar slot 0 as the server last sent it; attacks name it as the held item.
-    held: CerealizerNetworkItemStackDescriptorSerializedData,
+    /// The 36 inventory slots as the server last sent them.
+    slots: Vec<Item>,
+    /// The selected hotbar slot.
+    selected: u8,
+    /// The last actor of each type the server added.
+    actors: HashMap<String, u64>,
+    /// Item stack requests sent.
+    requests: i32,
     /// The window the server last opened for this player (id, type).
     window: Option<(u8, u8)>,
 }
@@ -287,15 +461,32 @@ impl Player {
         if std::mem::take(&mut self.teleported) {
             input_data.push(Flag::Handledteleport);
         }
+        let player_block_actions = if spec.actions.is_empty() {
+            None
+        } else {
+            input_data.push(Flag::Performblockactions);
+            Some(spec.actions.clone())
+        };
         let (mx, mz) = spec.move_vector.unwrap_or((0.0, 0.0));
+        let flat = |own: Option<[f32; 2]>, other: Vec2| own.map_or(other, |[x, y]| Vec2 { x, y });
+        let moves = || Vec2 { x: mx, y: mz };
+        let rotation = flat(spec.turn, self.rotation.clone());
         McpePacket::from(PlayerAuthInputPacket {
-            player_rotation: self.rotation.clone(),
-            player_head_rotation: self.rotation.y,
-            interact_rotation: self.rotation.clone(),
-            position: self.position.clone(),
-            move_vector: Vec2 { x: mx, y: mz },
-            analog_move_vector: Vec2 { x: mx, y: mz },
-            raw_move_vector: Vec2 { x: mx, y: mz },
+            player_head_rotation: spec.head.unwrap_or(self.rotation.y),
+            interact_rotation: flat(spec.interact, self.rotation.clone()),
+            player_rotation: rotation,
+            position: spec
+                .at
+                .map_or_else(|| self.position.clone(), |[x, y, z]| Vec3 { x, y, z }),
+            move_vector: moves(),
+            analog_move_vector: flat(spec.analog, moves()),
+            raw_move_vector: flat(spec.raw, moves()),
+            camera_orientation: spec.camera.map_or_else(Vec3::default, |[x, y, z]| Vec3 {
+                x,
+                y,
+                z,
+            }),
+            vehicle_rotation: spec.vehicle.map(|[x, y]| Vec2 { x, y }),
             input_data,
             input_mode: EnumsInputMode::Mouse,
             play_mode: EnumsClientPlayMode::Normal,
@@ -303,21 +494,48 @@ impl Player {
             client_tick: PlayerInputTick {
                 inputtick: self.tick,
             },
-            pos_delta: delta,
+            pos_delta: spec.delta.map_or(delta, |[x, y, z]| Vec3 { x, y, z }),
+            player_block_actions,
             ..Default::default()
         })
     }
 
-    fn attack(&self, target: u64, from: Option<Vec3>) -> McpePacket {
+    /// A slot and its item, the selected one unless another is named.
+    fn named(&self, slot: Option<u8>) -> (i32, Item) {
+        let slot = slot.unwrap_or(self.selected);
+        let item = self.slots.get(usize::from(slot)).cloned();
+        (i32::from(slot), item.unwrap_or_default())
+    }
+
+    fn select(&mut self, slot: u8) -> McpePacket {
+        self.selected = slot;
+        McpePacket::from(MobEquipmentPacket {
+            target_runtime_id: ActorRuntimeId {
+                actor_runtime_id: self.runtime_id,
+            },
+            item: self.named(None).1,
+            slot,
+            selected_slot: slot,
+            container_id: 0,
+        })
+    }
+
+    fn on_actor(
+        &self,
+        kind: EnumsItemUseOnActorInventoryTransactionActionType,
+        target: u64,
+        from: Option<Vec3>,
+        (slot, item): (i32, Item),
+    ) -> McpePacket {
         McpePacket::from(InventoryTransactionPacket {
             transaction: InventoryTransactionPacketTransaction::ItemUseOnActorInventoryTransaction(
                 ItemUseOnActorInventoryTransaction {
                     runtime_id: ActorRuntimeId {
                         actor_runtime_id: target,
                     },
-                    action_type: EnumsItemUseOnActorInventoryTransactionActionType::Attack,
-                    slot: 0,
-                    item: self.held.clone(),
+                    action_type: kind,
+                    slot,
+                    item,
                     from_position: from.unwrap_or_else(|| self.position.clone()),
                     ..Default::default()
                 },
@@ -326,23 +544,101 @@ impl Player {
         })
     }
 
-    fn use_item(&self) -> McpePacket {
+    fn use_item(&self, slot: Option<u8>) -> McpePacket {
+        let (slot, item) = self.named(slot);
+        self.item_use(ItemUseInventoryTransaction {
+            action_type: EnumsItemUseInventoryTransactionActionType::Use,
+            face: 255,
+            slot,
+            item,
+            ..Default::default()
+        })
+    }
+
+    fn place(&self, [x, y, z]: [i32; 3], face: u8, block: u32, slot: Option<u8>) -> McpePacket {
+        let (slot, item) = self.named(slot);
+        self.item_use(ItemUseInventoryTransaction {
+            action_type: EnumsItemUseInventoryTransactionActionType::Place,
+            position: BlockPos { x, y, z },
+            face,
+            slot,
+            item,
+            click_position: Vec3 {
+                x: 0.5,
+                y: 1.0,
+                z: 0.5,
+            },
+            target_block_id: block,
+            ..Default::default()
+        })
+    }
+
+    fn item_use(&self, transaction: ItemUseInventoryTransaction) -> McpePacket {
         McpePacket::from(InventoryTransactionPacket {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                 Box::new(ItemUseInventoryTransaction {
-                    action_type: EnumsItemUseInventoryTransactionActionType::Use,
                     trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
-                    face: 255,
-                    slot: 0,
                     hand: EnumsHandSlot::Mainhand,
-                    item: self.held.clone(),
                     from_position: self.position.clone(),
                     client_interact_prediction:
                         EnumsItemUseInventoryTransactionPredictedResult::Success,
-                    ..Default::default()
+                    client_cooldown_state: EnumsItemUseInventoryTransactionClientCooldownState::Off,
+                    ..transaction
                 }),
             ),
             ..Default::default()
+        })
+    }
+
+    fn release(&self, slot: Option<u8>) -> McpePacket {
+        let (slot, item) = self.named(slot);
+        McpePacket::from(InventoryTransactionPacket {
+            transaction: InventoryTransactionPacketTransaction::ItemReleaseInventoryTransaction(
+                ItemReleaseInventoryTransaction {
+                    actions: Default::default(),
+                    action_type: EnumsItemReleaseInventoryTransactionActionType::Release,
+                    slot,
+                    item,
+                    from_position: self.position.clone(),
+                },
+            ),
+            ..Default::default()
+        })
+    }
+
+    fn swap(&mut self, a: u8, b: u8) -> McpePacket {
+        let slot = |slot: u8| ItemStackRequestCerealSlotInfoData {
+            fullcontainername: FullContainerName {
+                container_name: if slot < 9 {
+                    EnumsContainerEnumName::Hotbarcontainer
+                } else {
+                    EnumsContainerEnumName::Inventorycontainer
+                },
+                ..Default::default()
+            },
+            slot,
+            net_id_variant: self
+                .slots
+                .get(usize::from(slot))
+                .and_then(|item| item.net_id_variant)
+                .unwrap_or(0),
+        };
+        let action = ItemStackRequestCerealSwapActionData {
+            actiontype: EnumsItemStackRequestActionType::Swap,
+            source: slot(a),
+            destination: slot(b),
+        };
+        self.requests += 1;
+        McpePacket::from(ItemStackRequestPacket {
+            requests: vec![ItemStackRequestPacketDataRequestData {
+                client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 {
+                    id: -1 - 2 * self.requests,
+                },
+                actions: vec![
+                    ItemStackRequestPacketDataRequestDataActionsItem::SwapActionData(action),
+                ],
+                ..Default::default()
+            }],
         })
     }
 
@@ -397,12 +693,18 @@ impl Player {
                 self.teleported = true;
             }
             McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
-                self.held = content.slots.first().cloned().unwrap_or_default();
+                self.slots = content.slots.clone();
             }
-            McpePacketData::InventorySlotPacket(slot)
-                if slot.container_id == 0 && slot.slot == 0 =>
-            {
-                self.held = slot.item.clone();
+            McpePacketData::InventorySlotPacket(slot) if slot.container_id == 0 => {
+                if let Some(old) = self.slots.get_mut(slot.slot as usize) {
+                    *old = slot.item.clone();
+                }
+            }
+            McpePacketData::AddActorPacket(added) => {
+                self.actors.insert(
+                    added.actor_type.to_string(),
+                    added.target_runtime_id.actor_runtime_id,
+                );
             }
             McpePacketData::ContainerOpenPacket(open) => {
                 self.window = Some((open.container_id, open.container_type));
@@ -684,7 +986,10 @@ async fn join(args: &Args, index: usize) -> Result<Player> {
         rotation: game.start_game.rotation.clone(),
         tick: 0,
         teleported: false,
-        held: Default::default(),
+        slots: Vec::new(),
+        selected: 0,
+        actors: HashMap::new(),
+        requests: 0,
         window: None,
     })
 }
@@ -729,11 +1034,40 @@ async fn play_tick(
                     match action {
                         Action::Input(spec) => packets.push(player_ref.input(spec)),
                         Action::NoInput => {}
-                        Action::Attack { target, from } => {
-                            packets.push(player_ref.attack(runtime_ids[*target], from.clone()))
+                        Action::Select(slot) => packets.push(player_ref.select(*slot)),
+                        Action::OnActor {
+                            kind,
+                            target,
+                            from,
+                            slot,
+                            item,
+                        } => {
+                            let id = match target {
+                                Target::Player(index) => runtime_ids[*index],
+                                Target::Last(kind) => *player_ref
+                                    .actors
+                                    .get(kind)
+                                    .with_context(|| format!("no {kind} was added"))?,
+                            };
+                            let (slot, own) = player_ref.named(*slot);
+                            let item = item.map_or(own, |item| player_ref.named(Some(item)).1);
+                            packets.push(player_ref.on_actor(
+                                *kind,
+                                id,
+                                from.clone(),
+                                (slot, item),
+                            ));
                         }
                         Action::Swing => packets.push(player_ref.swing()),
-                        Action::UseItem => packets.push(player_ref.use_item()),
+                        Action::UseItem { slot } => packets.push(player_ref.use_item(*slot)),
+                        Action::Place {
+                            pos,
+                            face,
+                            block,
+                            slot,
+                        } => packets.push(player_ref.place(*pos, *face, *block, *slot)),
+                        Action::Release { slot } => packets.push(player_ref.release(*slot)),
+                        Action::Swap(a, b) => packets.push(player_ref.swap(*a, *b)),
                         Action::Interact => packets.push(player_ref.open_inventory()),
                         Action::Close => packets.extend(player_ref.close_window()),
                         Action::Command(text) => packets.push(command_request(text)),

@@ -1,0 +1,7 @@
+!join Watcher
+!as 1 /list
+!as 1 !chat nobody
+!wait 2000
+!split-leave 1
+!wait 3000
+/list

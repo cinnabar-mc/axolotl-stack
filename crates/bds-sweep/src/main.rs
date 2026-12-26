@@ -56,6 +56,18 @@
 //! * `bds-sweep:enchant-put ITEM LAPIS COUNT`: with an enchanting table open
 //!   (`use-on` it), put one item of hotbar index ITEM in it and COUNT of
 //!   hotbar index LAPIS beside it (0: none);
+//! * `bds-sweep:request ACTION ; ACTION ; | ACTION ;`: item stack requests
+//!   spelled out ([`requests`]), against whatever window is open;
+//! * `bds-sweep:open-inventory`: open the own inventory window;
+//! * `bds-sweep:old-swap A B` / `old-claim A B`: an old inventory transaction
+//!   that swaps two of the 36 main slots, or only claims that B got what A
+//!   holds, with the stacks as last sent whole (`resync` first);
+//! * `bds-sweep:ride ...`: what the inputs report of the vehicle the client
+//!   sits in ([`vehicle`]); `bds-sweep:dismount`: get off;
+//! * `bds-sweep:command /LINE ;`: a slash command of the player's own
+//!   (`CommandRequest`);
+//! * `bds-sweep:permissions ACTOR LEVEL FLAGS`: `RequestPermissions` for the
+//!   player with this actor id;
 //! * `bds-sweep:enchant-take ITEM LAPIS`: take what is left in the table back
 //!   to hotbar indices ITEM and LAPIS (both empty), as a client does before it
 //!   closes the window: BDS leaves it in the table otherwise;
@@ -79,8 +91,10 @@
 //! the selected hotbar slot as last sent by the server):
 //!
 //! * `attack-named NAME`: `attack` the actor whose `AddActor` carried the
-//!   name tag `NAME` (`/summon ... <nameTag>`); `interact-named NAME`
-//!   `interact`s with it the same way;
+//!   name tag `NAME` (`/summon ... <nameTag>`), or has this unique id
+//!   (`Entity.id` in a script), or was the last added of this type
+//!   (`minecraft:boat`); `interact-named NAME` `interact`s with it the same
+//!   way;
 //! * `jab`: `InventoryTransaction` item use with the action `UseAsAttack`
 //!   (an attack made by the item itself, no target); `jab-input` packs the
 //!   same transaction into the next `PlayerAuthInput`
@@ -89,8 +103,11 @@
 //!   flagged `MissedSwing`; `animate` and `missed-swing` send only one of
 //!   the two;
 //! * `use-on X Y Z FACE`: `use X Y Z ...` clicking the centre of the face,
-//!   with the block's network id as last sent by the server;
+//!   with the block's network id as last sent by the server; `use-at X Y Z
+//!   FACE CX CY CZ` clicks that point of the block (thousandths);
 //! * `release-item` / `consume`: item release `Release` / `Use`;
+//! * `pick X Y Z DATA`: `BlockPickRequest` for the block there, with its
+//!   block actor's data when DATA is 1;
 //! * `select SLOT`: `MobEquipment` selecting hotbar index 0..8;
 //! * `flags A,B` / `held-flags A,B`: input flags by any name (`Jumpdown`,
 //!   `Startgliding`, ...) on the next input only (`press`), or on every
@@ -135,11 +152,11 @@ use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
     stream::{Handshake, transport::Transport},
     valentine::{
-        ActorRuntimeId, AnimatePacket, BlockActorDataPacket, BlockPos,
-        CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+        ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPickRequestPacket,
+        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
         CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
-        EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction,
+        EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
         EnumsItemReleaseInventoryTransactionActionType, EnumsItemStackRequestActionType,
         EnumsItemUseInventoryTransactionActionType,
         EnumsItemUseInventoryTransactionClientCooldownState,
@@ -148,15 +165,17 @@ use jolyne::{
         EnumsItemUseOnActorInventoryTransactionActionType, EnumsMobEffectPacketPayloadEvent,
         EnumsNewInteractionModel, EnumsPlayerActionType,
         EnumsPlayerAuthInputPacketPayloadInputData, EnumsPlayerRespawnState, FullContainerName,
-        InteractPacket, InventoryTransactionPacket, InventoryTransactionPacketTransaction,
+        InteractPacket, InventoryAction, InventorySlotPacket, InventorySource,
+        InventoryTransaction, InventoryTransactionPacket, InventoryTransactionPacketTransaction,
         ItemReleaseInventoryTransaction, ItemStackRequestCerealConsumeActionData,
         ItemStackRequestCerealCraftRecipeActionData, ItemStackRequestCerealDropActionData,
         ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
         ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
         ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction,
         ItemUseOnActorInventoryTransaction, McpePacket, McpePacketData, McpePacketName,
-        MobEquipmentPacket, PackedItemUseLegacyInventoryTransaction, PlayerActionPacket,
-        PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick, RespawnPacket,
+        MobEquipmentPacket, NormalTransactionData, PackedItemUseLegacyInventoryTransaction,
+        PlayerActionPacket, PlayerAuthInputPacket, PlayerBlockActionData, PlayerInputTick,
+        RequestPermissionsPacket, RespawnPacket,
         TypedClientNetIdstructItemStackRequestIdTagint32T0, TypedServerNetIdstructRecipeNetIdTag,
         Vec2, Vec3, actor_flags,
     },
@@ -170,6 +189,8 @@ use std::time::Duration;
 use tracing::{info, warn};
 
 mod nbt;
+mod requests;
+mod vehicle;
 
 #[derive(Parser, Debug)]
 #[command(about = "Idle scripted player for BDS sweeps")]
@@ -184,6 +205,11 @@ struct Args {
     /// Record both packet directions (login included) to DIR/packets.jsonl.
     #[arg(long)]
     capture_dir: Option<PathBuf>,
+    /// Connect from this local address. BDS holds back a second login from
+    /// one address; on Windows and Linux all of 127.0.0.0/8 is the machine
+    /// itself.
+    #[arg(long, requires = "capture_dir")]
+    from: Option<std::net::IpAddr>,
     /// Log in with this identity UUID (a random one otherwise), so a
     /// rejoining player keeps its saved data.
     #[arg(long)]
@@ -284,6 +310,30 @@ enum Order {
     AttackNamed(String),
     /// Interact with the actor added with this name tag.
     InteractNamed(String),
+    /// Item stack requests spelled out ([`requests`]).
+    Request(requests::RequestOrder),
+    /// A slash command of the player's own (`CommandRequest`).
+    Command(String),
+    /// Ask for the own inventory window.
+    OpenInventory,
+    /// The transaction clients sent before stack requests: two slots of the main
+    /// inventory change places, or (not honest) the second is only claimed to
+    /// have got what the first holds.
+    OldSwap {
+        slots: [usize; 2],
+        honest: bool,
+    },
+    /// What the inputs say about the vehicle the client sits in ([`vehicle`]).
+    Ride(vehicle::RideOrder),
+    /// `Interact` `StopRiding`: get off, as the client's button does.
+    Dismount,
+    /// `RequestPermissions` for the player with this actor id: level and
+    /// custom ability flags, as the pause screen sends them.
+    Permissions {
+        target: i64,
+        level: i32,
+        flags: u16,
+    },
     /// Item use `UseAsAttack`: the held item attacks by itself.
     Jab,
     /// [`Order::Jab`] packed into the next `PlayerAuthInput`
@@ -319,6 +369,8 @@ enum Order {
     Action(EnumsPlayerActionType, [i32; 3], i32),
     Drop(DropOrder),
     CloseInventory,
+    /// Pick the block there (with its block actor's data, or without).
+    Pick([i32; 3], bool),
     Walk(Walk),
     /// Input flags for the next `PlayerAuthInput` only.
     Press(Vec<EnumsPlayerAuthInputPacketPayloadInputData>),
@@ -332,6 +384,8 @@ enum Order {
     Resync,
     /// Offset the position attacks claim.
     Claim([f32; 3]),
+    /// The point of the actor every click and attack names from now on.
+    ClaimHit([f32; 3]),
     /// Name this hotbar slot (and its item) in attacks; `None`: the held one.
     ClaimSlot(Option<u8>),
     /// Leave the server.
@@ -378,6 +432,8 @@ enum Order {
     Offset([i64; 3]),
     /// Grow the offset by this much (thousandths of a block) every input.
     Drift([i64; 3]),
+    /// Claim this speed in every input, whatever the body does; `None` ends it.
+    ClaimSpeed(Option<[i64; 3]>),
     /// Play the movement corpus given with `--scenarios`.
     Scenarios,
 }
@@ -608,7 +664,10 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::TextPacket
             | McpePacketName::InventoryContentPacket
             | McpePacketName::InventorySlotPacket
+            | McpePacketName::InventoryTransactionPacket
             | McpePacketName::ItemStackResponsePacket
+            | McpePacketName::UpdateTradePacket
+            | McpePacketName::UpdateEquipPacket
             | McpePacketName::PlayerEnchantOptionsPacket
             | McpePacketName::ContainerOpenPacket
             | McpePacketName::ContainerClosePacket
@@ -622,6 +681,9 @@ fn player_reads(name: McpePacketName) -> bool {
             | McpePacketName::UpdateSubChunkBlocksPacket
             | McpePacketName::BlockActorDataPacket
             | McpePacketName::AddActorPacket
+            | McpePacketName::SetActorLinkPacket
+            | McpePacketName::MoveActorDeltaPacket
+            | McpePacketName::MoveActorAbsolutePacket
     )
 }
 
@@ -783,6 +845,10 @@ fn parse_order(text: &str) -> Option<Order> {
             let values = decimals(words, 3)?;
             return Some(Order::Claim([values[0], values[1], values[2]]));
         }
+        "claim-hit" => {
+            let values = decimals(words, 3)?;
+            return Some(Order::ClaimHit([values[0], values[1], values[2]]));
+        }
         "claim-slot" => {
             let word = words.next()?;
             if word.starts_with("off") {
@@ -832,13 +898,52 @@ fn parse_order(text: &str) -> Option<Order> {
                 }
             });
         }
-        "use-on" => {
+        "request" => return requests::RequestOrder::parse(words).map(Order::Request),
+        "command" => {
+            // Up to the last ` ;`: the chat line goes on after it.
+            let text = rest[first.len()..].rsplit_once(" ;")?.0.trim();
+            return text
+                .starts_with('/')
+                .then(|| Order::Command(text.replace("\\\"", "\"")));
+        }
+        "open-inventory" => return Some(Order::OpenInventory),
+        "old-swap" | "old-claim" => {
+            let slots = numbers(words, 2)?;
+            let slot = |at: usize| usize::try_from(slots[at]).ok().filter(|slot| *slot < 36);
+            return Some(Order::OldSwap {
+                slots: [slot(0)?, slot(1)?],
+                honest: first == "old-swap",
+            });
+        }
+        "ride" => return vehicle::RideOrder::parse(words).map(Order::Ride),
+        "dismount" => return Some(Order::Dismount),
+        "pick" => {
             let values = numbers(words, 4)?;
+            return Some(Order::Pick(
+                [values[0] as i32, values[1] as i32, values[2] as i32],
+                values[3] != 0,
+            ));
+        }
+        "permissions" => {
+            let values = numbers(words, 3)?;
+            return Some(Order::Permissions {
+                target: values[0],
+                level: i32::try_from(values[1]).ok()?,
+                flags: u16::try_from(values[2]).ok()?,
+            });
+        }
+        keyword @ ("use-on" | "use-at") => {
+            let centre = keyword == "use-on";
+            let values = numbers(words, if centre { 4 } else { 7 })?;
             let face = u8::try_from(values[3]).ok().filter(|face| *face <= 5)?;
             return Some(Order::Use(UseOrder {
                 pos: [values[0] as i32, values[1] as i32, values[2] as i32],
                 face,
-                click: face_centre(face),
+                click: if centre {
+                    face_centre(face)
+                } else {
+                    [values[4] as i32, values[5] as i32, values[6] as i32]
+                },
                 target: None,
             }));
         }
@@ -942,6 +1047,14 @@ fn parse_order(text: &str) -> Option<Order> {
         "drift" => {
             let values = numbers(words, 3)?;
             Some(Order::Drift([values[0], values[1], values[2]]))
+        }
+        "claim-speed" => {
+            let mut words = words.peekable();
+            if words.peek().is_some_and(|word| word.starts_with("off")) {
+                return Some(Order::ClaimSpeed(None));
+            }
+            let values = numbers(words, 3)?;
+            Some(Order::ClaimSpeed(Some([values[0], values[1], values[2]])))
         }
         "walk" => {
             let values = numbers(words.by_ref(), 6)?;
@@ -1127,6 +1240,10 @@ struct Player {
     inventory_window: Option<(u8, u8)>,
     pending_drop: Option<DropOrder>,
     next_request_id: i32,
+    /// The network ids of every stack the server named, for `request` orders.
+    stacks: requests::Stacks,
+    /// The seat the client has, and what it reports of the vehicle.
+    riding: vehicle::Riding,
     walk: Option<Walk>,
     /// The block-actor data the server last sent per position.
     actors: HashMap<[i32; 3], Vec<u8>>,
@@ -1160,6 +1277,8 @@ struct Player {
     /// per input.
     offset: [f32; 3],
     drift: [f32; 3],
+    /// The `pos_delta` of every input, instead of the body's.
+    claimed_speed: Option<[f32; 3]>,
     /// The movement corpus being played (`--scenarios`).
     scenarios: Option<ScenarioScript>,
     /// The controls of the last input.
@@ -1168,6 +1287,8 @@ struct Player {
     uuid: uuid::Uuid,
     /// Added to the position attacks claim (`claim`).
     claim_offset: [f32; 3],
+    /// Where on the actor clicks and attacks land, from its place (`claim-hit`).
+    claim_hit: [f32; 3],
     /// The hotbar slot attacks name instead of the held one (`claim-slot`).
     claim_slot: Option<u8>,
 }
@@ -1287,6 +1408,8 @@ struct ScenarioTick {
     press: Vec<EnumsPlayerAuthInputPacketPayloadInputData>,
     /// Turn to this yaw and pitch from the next input on.
     look: Option<(f32, f32)>,
+    /// Press the forward key for this idle input.
+    nudge: bool,
 }
 
 impl ScenarioScript {
@@ -1369,6 +1492,11 @@ impl ScenarioScript {
                 } else if let Some(command) = commands.pop_front() {
                     out.commands.push(command);
                 } else if *settle > 0 {
+                    // One step in new gear: a standing player keeps the speed
+                    // Soul Speed gave it, whatever it wears by now
+                    // (`ss_taken_off_standing`).
+                    let geared = |scenario: &scenario::Scenario| !scenario.start.gear.is_empty();
+                    out.nudge = *settle == SCENARIO_SETTLE && self.scenarios.iter().any(geared);
                     *settle -= 1;
                 } else {
                     let scenario = &self.scenarios[self.next];
@@ -1389,6 +1517,14 @@ impl ScenarioScript {
                 if tick >= *first {
                     let first = *first;
                     let scenario = &self.scenarios[self.next];
+                    // BDS stalled over a big fill: the inputs meant to do
+                    // something went out idle, so the scene is built again.
+                    let late = u32::try_from(tick - first)?;
+                    let missed = |event: &scenario::Event| event.after <= late;
+                    if late >= scenario.inputs[0].ticks || scenario.events.iter().any(missed) {
+                        warn!(scenario = scenario.name, late, "arrived too late, again");
+                        return self.setup_next().map(|()| out);
+                    }
                     info!(scenario = scenario.name, first, tick, "playing");
                     self.runs.push(scenario::ScenarioRun {
                         name: scenario.name.clone(),
@@ -1522,6 +1658,8 @@ impl Player {
             walk: None,
             actors: HashMap::new(),
             named: HashMap::new(),
+            stacks: requests::Stacks::default(),
+            riding: vehicle::Riding::new(0),
             packed_use: None,
             held: Vec::new(),
             pressed: Vec::new(),
@@ -1536,10 +1674,12 @@ impl Player {
             follow_corrections: true,
             offset: [0.0; 3],
             drift: [0.0; 3],
+            claimed_speed: None,
             scenarios: None,
             previous_controls: Controls::default(),
             uuid,
             claim_offset: [0.0; 3],
+            claim_hit: [0.0; 3],
             claim_slot: None,
         }
     }
@@ -1649,6 +1789,70 @@ impl Player {
                     EnumsItemUseOnActorInventoryTransactionActionType::Interact,
                 )]);
             }
+            Order::Request(order) => {
+                let mut next = self.next_request_id;
+                let built = order.build(&self.stacks, || {
+                    let id = next;
+                    next = id.checked_sub(2).context("stack request ID exhausted")?;
+                    Ok(id)
+                });
+                // One that names what the client does not have, as an offer of
+                // a screen that is not open, cannot be sent at all.
+                let built = match built {
+                    Ok(built) => built,
+                    Err(why) => {
+                        warn!("a stack request is left out: {why:#}");
+                        return Ok(Vec::new());
+                    }
+                };
+                self.next_request_id = next;
+                info!(ids = ?built.iter().map(|it| it.id).collect::<Vec<_>>(), "stack requests");
+                let requests = built
+                    .into_iter()
+                    .map(|built| ItemStackRequestPacketDataRequestData {
+                        client_request_id: TypedClientNetIdstructItemStackRequestIdTagint32T0 {
+                            id: built.id,
+                        },
+                        actions: built.actions,
+                        strings_to_filter: built.names.into_iter().map(Into::into).collect(),
+                        ..Default::default()
+                    })
+                    .collect();
+                return Ok(vec![McpePacket::from(ItemStackRequestPacket { requests })]);
+            }
+            Order::Command(command) => return Ok(vec![command_request(&command)]),
+            Order::OpenInventory => return Ok(vec![self.open_inventory()]),
+            Order::OldSwap { slots, honest } => {
+                return Ok(vec![McpePacket::from(self.old_swap(slots, honest))]);
+            }
+            Order::Ride(order) => self.riding.order(order),
+            Order::Pick([x, y, z], with_data) => {
+                return Ok(vec![McpePacket::from(BlockPickRequestPacket {
+                    position: BlockPos { x, y, z },
+                    with_data,
+                    max_slots: 9,
+                })]);
+            }
+            Order::Dismount => {
+                return Ok(vec![McpePacket::from(InteractPacket {
+                    action: EnumsInteractPacketPayloadAction::Stopriding,
+                    target_runtime_id: ActorRuntimeId {
+                        actor_runtime_id: self.runtime_id,
+                    },
+                    position: None,
+                })]);
+            }
+            Order::Permissions {
+                target,
+                level,
+                flags,
+            } => {
+                return Ok(vec![McpePacket::from(RequestPermissionsPacket {
+                    target_player_ids_raw_id: target,
+                    player_permission_level: level,
+                    custom_permission_flags: flags,
+                })]);
+            }
             Order::Jab => {
                 return Ok(vec![self.use_item(
                     EnumsItemUseInventoryTransactionActionType::Useasattack,
@@ -1722,6 +1926,9 @@ impl Player {
                 self.drift = [0.0; 3];
             }
             Order::Drift(drift) => self.drift = drift.map(|v| v as f32 / 1000.0),
+            Order::ClaimSpeed(claimed) => {
+                self.claimed_speed = claimed.map(|speed| speed.map(|v| v as f32 / 1000.0));
+            }
             Order::Scenarios => {
                 let script = self
                     .scenarios
@@ -1769,6 +1976,7 @@ impl Player {
                 ]);
             }
             Order::Claim(offset) => self.claim_offset = offset,
+            Order::ClaimHit(point) => self.claim_hit = point,
             Order::ClaimSlot(slot) => self.claim_slot = slot,
             Order::Resync => {
                 return Ok(vec![McpePacket::from(InventoryTransactionPacket {
@@ -1927,6 +2135,11 @@ impl Player {
                         .clone()
                         .unwrap_or_default(),
                     from_position: from,
+                    hit_position: Vec3 {
+                        x: self.claim_hit[0],
+                        y: self.claim_hit[1],
+                        z: self.claim_hit[2],
+                    },
                     ..Default::default()
                 },
             ),
@@ -2194,6 +2407,43 @@ impl Player {
                 ..Default::default()
             }],
         }))
+    }
+
+    fn old_swap(&self, [a, b]: [usize; 2], honest: bool) -> InventoryTransactionPacket {
+        let [in_a, in_b] = [a, b].map(|slot| self.inventory[slot].clone().unwrap_or_default());
+        let change = |slot: usize, from: &_, to: &_| InventoryAction {
+            source: InventorySource {
+                source_type: EnumsInventorySourceType::Containerinventory,
+                container_id: Some(0),
+                ..Default::default()
+            },
+            slot: slot as u32,
+            from_item: Clone::clone(from),
+            to_item: Clone::clone(to),
+        };
+        let mut actions = vec![change(b, &in_b, &in_a)];
+        if honest {
+            actions.push(change(a, &in_a, &in_b));
+        }
+        InventoryTransactionPacket {
+            transaction: InventoryTransactionPacketTransaction::NormalTransactionData(
+                NormalTransactionData {
+                    actions: InventoryTransaction { actions },
+                },
+            ),
+            ..Default::default()
+        }
+    }
+
+    /// The client opens its own inventory.
+    fn open_inventory(&self) -> McpePacket {
+        McpePacket::from(InteractPacket {
+            action: EnumsInteractPacketPayloadAction::Openinventory,
+            target_runtime_id: ActorRuntimeId {
+                actor_runtime_id: self.runtime_id,
+            },
+            position: None,
+        })
     }
 
     /// The next request id (negative and odd, as a client's).
@@ -2506,9 +2756,11 @@ impl Player {
                     }
                 }
                 None => {
+                    let pitch = self.controls.pitch;
                     self.controls = Controls {
+                        forward: if script.nudge { 1.0 } else { 0.0 },
                         yaw: self.controls.yaw,
-                        pitch: self.controls.pitch,
+                        pitch: if pitch.is_finite() { pitch } else { 0.0 },
                         ..Default::default()
                     };
                     self.offset = [0.0; 3];
@@ -2517,7 +2769,14 @@ impl Player {
         }
         self.follow_late_teleport();
         let walk = self.walk_input();
-        let controls = self.tick_controls();
+        let mut controls = self.tick_controls();
+        // Only the input's own rotation carries a pitch that is no number:
+        // the client's copy would lose its place to it.
+        let sent_pitch = controls.pitch;
+        if !sent_pitch.is_finite() {
+            controls.pitch = 0.0;
+        }
+        let controls = controls;
         let previous = std::mem::replace(&mut self.previous_controls, controls);
         let flags = script.as_ref().and_then(|tick| tick.flags);
         let key_derived = flags.is_some_and(FlagSource::from_keys);
@@ -2537,7 +2796,7 @@ impl Player {
             self.body.velocity = [0.0; 3];
             self.rest = false;
             physics::Changes::default()
-        } else if std::mem::take(&mut self.rest) {
+        } else if std::mem::take(&mut self.rest) || self.riding.seated() {
             physics::Changes::default()
         } else {
             physics::step(&mut self.body, &controls, &self.world)
@@ -2606,7 +2865,7 @@ impl Player {
             }
         });
         let rotation = Vec2 {
-            x: controls.pitch,
+            x: sent_pitch,
             y: controls.yaw,
         };
         // The keys as pressed: BDS applies the sneak's 0.3 itself (a vector
@@ -2622,6 +2881,19 @@ impl Player {
                 y: controls.forward,
             },
         };
+        // A steering client's inputs name its vehicle, and their position is the vehicle's.
+        let claim = self.riding.next(controls.forward > 0.0);
+        let mut position = self.position();
+        let [mut vx, mut vy, mut vz] = self.body.velocity;
+        if let Some(claim) = &claim {
+            input_data.push(Flag::Isinclientpredictedvehicle);
+            let [x, y, z] = claim.position;
+            position = Vec3 { x, y, z };
+            [vx, vy, vz] = claim.moved;
+        }
+        if let Some(claimed) = self.claimed_speed {
+            [vx, vy, vz] = claimed;
+        }
         // A scenario may send other analog and raw vectors.
         let sent = |vector: fn(&scenario::TickInput) -> [f32; 2]| {
             script
@@ -2631,13 +2903,19 @@ impl Player {
                 .map_or_else(|| move_vector.clone(), |[x, y]| Vec2 { x, y })
         };
         let (analog_move_vector, raw_move_vector) = (sent(|i| i.analog), sent(|i| i.raw));
-        let [vx, vy, vz] = self.body.velocity;
         let (yaw, pitch) = (controls.yaw.to_radians(), controls.pitch.to_radians());
         let mut packets = vec![McpePacket::from(PlayerAuthInputPacket {
             player_rotation: rotation.clone(),
             player_head_rotation: controls.yaw,
             interact_rotation: rotation,
-            position: self.position(),
+            position,
+            vehicle_rotation: claim.map(|claim| Vec2 {
+                x: 0.0,
+                y: claim.yaw,
+            }),
+            client_predicted_vehicle: claim.map(|claim| ActorUniqueId {
+                actor_unique_id: claim.vehicle,
+            }),
             move_vector,
             analog_move_vector,
             raw_move_vector,
@@ -2738,7 +3016,9 @@ impl Player {
     ) -> Result<()> {
         use jolyne::valentine::EnumsRewindType;
         if packet.prediction_type != EnumsRewindType::Player {
-            warn!(?packet, "vehicle correction ignored");
+            info!(?packet, "BDS corrected the vehicle");
+            let pos = &packet.pos;
+            self.riding.corrected([pos.x, pos.y, pos.z]);
             return Ok(());
         }
         let tick = packet.tick.inputtick;
@@ -2898,7 +3178,36 @@ impl Player {
                     .collect());
             }
             McpePacketData::SubChunkPacket(packet) => self.world.sub_chunk(&packet)?,
+            McpePacketData::SetActorLinkPacket(packet) => {
+                let changed = self.riding.link(&packet.link);
+                if changed {
+                    info!(link = ?packet.link, tick = self.tick, "the seat changed");
+                }
+            }
+            McpePacketData::MoveActorDeltaPacket(packet) => {
+                let data = packet.move_data;
+                self.riding.moved(
+                    data.actor_runtime_id.actor_runtime_id,
+                    [
+                        data.new_position_x,
+                        data.new_position_y,
+                        data.new_position_z,
+                    ],
+                );
+            }
+            McpePacketData::MoveActorAbsolutePacket(packet) => {
+                let data = packet.move_data;
+                let Vec3 { x, y, z } = data.position;
+                self.riding
+                    .moved(data.actor_runtime_id.actor_runtime_id, [x, y, z].map(Some));
+            }
             McpePacketData::AddActorPacket(actor) => {
+                let Vec3 { x, y, z } = actor.position;
+                self.riding.added(
+                    actor.target_actor_id.actor_unique_id,
+                    actor.target_runtime_id.actor_runtime_id,
+                    [x, y, z],
+                );
                 let name = actor.actor_data.data.iter().find_map(|entry| {
                     match (&entry.id, &entry.payload) {
                         (4, DataItemEntryPayload::DataItemStringPayload(name)) => {
@@ -2907,7 +3216,14 @@ impl Player {
                         _ => None,
                     }
                 });
-                if let Some(name) = name.filter(|name| !name.is_empty()) {
+                for name in [
+                    name.filter(|name| !name.is_empty()),
+                    Some(actor.actor_type.to_string()),
+                    Some(actor.target_actor_id.actor_unique_id.to_string()),
+                ]
+                .into_iter()
+                .flatten()
+                {
                     self.named
                         .insert(name, actor.target_runtime_id.actor_runtime_id);
                 }
@@ -2941,16 +3257,42 @@ impl Player {
                     return self.order(order);
                 }
             }
-            McpePacketData::InventoryContentPacket(content) if content.container_id == 0 => {
-                self.inventory = std::array::from_fn(|_| None);
-                for (slot, item) in content.slots.into_iter().take(36).enumerate() {
-                    self.inventory[slot] = Some(item);
+            McpePacketData::InventoryContentPacket(content) => {
+                self.stacks.content(&content);
+                if content.container_id == 0 {
+                    self.inventory = std::array::from_fn(|_| None);
+                    for (slot, item) in content.slots.into_iter().take(36).enumerate() {
+                        self.inventory[slot] = Some(item);
+                    }
                 }
             }
-            McpePacketData::InventorySlotPacket(slot)
-                if slot.container_id == 0 && slot.slot < 36 =>
-            {
-                self.inventory[slot.slot as usize] = Some(slot.item);
+            McpePacketData::InventorySlotPacket(slot) => {
+                self.stacks.slot(&slot);
+                if slot.container_id == 0 && slot.slot < 36 {
+                    self.inventory[slot.slot as usize] = Some(slot.item);
+                }
+            }
+            // How BDS tells of a stack a command or a script put in a slot.
+            McpePacketData::InventoryTransactionPacket(packet) => {
+                let InventoryTransactionPacketTransaction::NormalTransactionData(moved) =
+                    packet.transaction
+                else {
+                    return Ok(Vec::new());
+                };
+                for action in moved.actions.actions {
+                    if action.source.source_type == EnumsInventorySourceType::Containerinventory
+                        && action.source.container_id == Some(0)
+                        && action.slot < 36
+                    {
+                        self.stacks.slot(&InventorySlotPacket {
+                            container_id: 0,
+                            slot: action.slot,
+                            item: action.to_item.clone(),
+                            ..Default::default()
+                        });
+                        self.inventory[action.slot as usize] = Some(action.to_item);
+                    }
+                }
             }
             McpePacketData::PlayerEnchantOptionsPacket(offered) => {
                 self.offers = offered
@@ -2958,9 +3300,21 @@ impl Player {
                     .iter()
                     .map(|offer| (offer.cost, offer.enchant_net_id.raw_id))
                     .collect();
+                self.stacks
+                    .enchanting(self.offers.iter().map(|(_, recipe)| *recipe));
                 info!(offers = ?self.offers, "enchanting offers");
             }
+            // A trade screen has no ContainerOpen.
+            McpePacketData::UpdateTradePacket(trade) => {
+                self.inventory_window = Some((trade.container_id, trade.type_));
+                self.stacks.trade(&trade.data.0)?;
+            }
+            // Nor has the one of a mount.
+            McpePacketData::UpdateEquipPacket(equip) => {
+                self.inventory_window = Some((equip.container_id, equip.type_));
+            }
             McpePacketData::ItemStackResponsePacket(answer) => {
+                self.stacks.answer(&answer);
                 for response in &answer.responses {
                     info!(result = ?response.result, id = response.client_request_id.id, "item stack response");
                     for container in response.containers.iter().flatten() {
@@ -3214,7 +3568,8 @@ async fn connect_and_play(
     let session = async {
         if let Some(recorder) = &recorder {
             let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-                let transport = recording::connect(args.addr, recorder.clone()).await?;
+                let local = args.from.map(|ip| SocketAddr::new(ip, 0));
+                let transport = recording::connect_from(args.addr, local, recorder.clone()).await?;
                 let stream = BedrockStream::<Handshake, Client, _>::from_transport(
                     transport,
                     ClientConfig::default(),
@@ -3282,6 +3637,7 @@ async fn run_session<T: Transport>(
         game.start_game.rotation.clone(),
         uuid,
     );
+    player.riding.own = game.start_game.entity_id.actor_unique_id;
     player.scenarios = scenarios;
     if let Some(link) = &link {
         link.runtime_ids
@@ -3403,7 +3759,8 @@ async fn run_session<T: Transport>(
 mod tests {
     use super::*;
     use jolyne::valentine::{
-        ContainerOpenPacket, InventoryContentPacket, InventorySlotPacket, McpePacketArgs,
+        ContainerOpenPacket, InventoryAction, InventoryContentPacket, InventorySource,
+        InventoryTransaction, McpePacketArgs, NormalTransactionData,
     };
 
     fn player() -> Player {
@@ -3446,6 +3803,18 @@ mod tests {
         assert_eq!(
             parse_order("bds-sweep:offset 0 -450 300"),
             Some(Order::Offset([0, -450, 300]))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-hit 0 1.5 -0.25 ;"),
+            Some(Order::ClaimHit([0.0, 1.5, -0.25]))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-speed 0 0 4000 ;"),
+            Some(Order::ClaimSpeed(Some([0, 0, 4000])))
+        );
+        assert_eq!(
+            parse_order("bds-sweep:claim-speed off ;"),
+            Some(Order::ClaimSpeed(None))
         );
         assert_eq!(parse_order("bds-sweep:teleports sometimes"), None);
     }
@@ -3688,6 +4057,56 @@ there"
         assert_eq!(p.block_actions(), [], "the mining ended");
         p.order(Order::Burst(3)).unwrap();
         assert_eq!(p.burst, 3);
+    }
+
+    /// A stack a script puts in a slot arrives as a transaction of the server.
+    #[test]
+    fn a_stack_the_server_moves_is_held() {
+        let mut p = player();
+        synchronize(&mut p, 0, 1, Some(6));
+        let stack = |count, id| CerealizerNetworkItemStackDescriptorSerializedData {
+            id: 1,
+            stacksize: count,
+            net_id_variant: Some(id),
+            ..Default::default()
+        };
+        p.handle(McpePacketData::InventoryTransactionPacket(
+            InventoryTransactionPacket {
+                transaction: InventoryTransactionPacketTransaction::NormalTransactionData(
+                    NormalTransactionData {
+                        actions: InventoryTransaction {
+                            actions: vec![InventoryAction {
+                                source: InventorySource {
+                                    source_type: EnumsInventorySourceType::Containerinventory,
+                                    container_id: Some(0),
+                                    bit_flags: None,
+                                },
+                                slot: 0,
+                                from_item: stack(1, 6),
+                                to_item: stack(2, 8),
+                            }],
+                        },
+                    },
+                ),
+                ..Default::default()
+            },
+        ))
+        .unwrap();
+        let held = p.inventory[0].as_ref().unwrap();
+        assert_eq!((held.stacksize, held.net_id_variant), (2, Some(8)));
+    }
+
+    #[test]
+    fn a_claimed_speed_is_reported_and_moves_nothing() {
+        let mut p = standing_player();
+        let before = p.position();
+        p.order(Order::ClaimSpeed(Some([0, 0, 4000]))).unwrap();
+        let packets = p.auth_input().unwrap();
+        let McpePacketData::PlayerAuthInputPacket(input) = &packets[0].data else {
+            panic!("expected an input");
+        };
+        assert_eq!(input.pos_delta.z, 4.0);
+        assert_eq!(p.position().z, before.z);
     }
 
     fn synchronize(player: &mut Player, slot: u32, count: u16, net_id: Option<i32>) {
@@ -4457,6 +4876,14 @@ there"
         }
         assert_eq!(parse_order("bds-sweep:select 9"), None);
         assert_eq!(parse_order("bds-sweep:use-on 1 2 3 6"), None);
+        let Some(Order::Use(at)) = parse_order("bds-sweep:use-at 1 -59 0 3 500 250 1000 ;") else {
+            panic!("a click at a point");
+        };
+        assert_eq!((at.click, at.target), ([500, 250, 1000], None));
+        assert_eq!(
+            parse_order("bds-sweep:pick 1 -59 -3 1 ;"),
+            Some(Order::Pick([1, -59, -3], true))
+        );
     }
 
     #[test]

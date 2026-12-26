@@ -32,12 +32,19 @@ const COLUMN: i32 = 24;
 /// requested.
 const RADIUS: i32 = 2;
 
+/// The network hash BDS 1.26.51 sends for `minecraft:unknown` (the block a
+/// script placed), which is not the hash of its name.
+const UNKNOWN_HASH: u32 = 0xffff_fffe;
+
 /// Block network hash to canonical state id.
 static STATES: LazyLock<HashMap<u32, u32>> = LazyLock::new(|| {
     let mut states = HashMap::new();
     for block in blocks::ALL_BLOCKS.iter() {
         for (offset, hash) in block.network_hashes.iter().enumerate() {
             states.insert(*hash, block.min_state_id + offset as u32);
+        }
+        if block.identifier == "minecraft:unknown" {
+            states.insert(UNKNOWN_HASH, block.min_state_id);
         }
     }
     states
@@ -316,6 +323,11 @@ impl World {
         packet: &LevelChunkPacket,
         player: [f32; 3],
     ) -> Result<Vec<SubChunkRequestPacket>> {
+        // Only the Overworld is kept: elsewhere the client asks for nothing and
+        // stands where the server put it.
+        if packet.dimension_id != Default::default() {
+            return Ok(Vec::new());
+        }
         let column = [packet.chunk_position.x, packet.chunk_position.z];
         let Some(limit) = packet.client_request_sub_chunk_limit else {
             bail!(
@@ -376,6 +388,9 @@ impl World {
     /// A `SubChunk` answer.
     pub fn sub_chunk(&mut self, packet: &SubChunkPacket) -> Result<()> {
         ensure!(!packet.cache_enabled, "SubChunk with the blob cache");
+        if packet.dimension_type != Default::default() {
+            return Ok(());
+        }
         let center = &packet.center_pos;
         for entry in &packet.sub_chunk_data {
             let offset = &entry.sub_chunk_pos_offset;
@@ -394,6 +409,8 @@ impl World {
                 .with_context(|| format!("sub-chunk {key:?}"))?,
                 SubChunkResult::Successallair => SubChunk::air(),
                 _ if self.refusals_expected => continue,
+                // Asked for before the player left the Overworld.
+                SubChunkResult::Wrongdimension => continue,
                 other => bail!("SubChunk {key:?} answered {other:?}"),
             };
             self.sub_chunks.insert(key, sub);
@@ -469,6 +486,14 @@ mod tests {
 
     fn hash(identifier: &str) -> u32 {
         blocks::get(identifier).unwrap().network_hashes[0]
+    }
+
+    #[test]
+    fn the_unknown_block_has_a_hash_of_its_own() {
+        assert_eq!(
+            state_of(UNKNOWN_HASH).unwrap(),
+            state_of(hash("minecraft:unknown")).unwrap()
+        );
     }
 
     /// A version 9 sub-chunk: stone below y 4, water at y 4, air above, in

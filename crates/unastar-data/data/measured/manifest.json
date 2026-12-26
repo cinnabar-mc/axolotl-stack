@@ -6155,6 +6155,29 @@
     }
    ]
   },
+  "block_picks": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "block_picks.json",
+     "rows": 381,
+     "sha256": "48c08a790340fdf10a1d8bfffabe093924eebf09b9056202fb0fa1ccd9a9e6d7"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dad9733a39d41dadca5961778658b9bc17f4732c",
+   "method": "every block whose own name /give refuses (and a few it knows), set by /setblock (or by the script API where it does not know the name) with its default states two blocks from a creative player with an empty inventory, and picked (BlockPickRequest) without and then with data: what is in the inventory four ticks later. no_item: nothing came of either pick. not_placed: the name is refused, or the block is another one a tick later, so it could not be picked.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "picks-20261225T074329Z",
+     "items": 381
+    },
+    {
+     "dir": "picks-20261225T074432Z",
+     "items": 381
+    }
+   ]
+  },
   "block_updates": {
    "bds_version": "1.26.51",
    "files": [
@@ -6679,6 +6702,29 @@
        "status": "done"
       }
      ]
+    }
+   ]
+  },
+  "flat_world": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "flat_world.json",
+     "rows": 7,
+     "sha256": "4aa77979eb3514761be97a4ccc059ef1fcd2be10af9c2e08500ee0715d0df6c1"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 248cc7baa766ba68d4774640ab3a7b99d02d8a32",
+   "method": "tools/bds-sweep/flat_world.py: a flat world of plain BDS (`level-type=FLAT`, nothing else set), every saved sub-chunk read block by block but one, in which a sheep had eaten a block of grass; `joins`: where clients that joined fresh flat worlds of many seeds were put, their feet, by how many",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "flat-world",
+     "items": 7
+    },
+    {
+     "dir": "technical",
+     "items": 7
     }
    ]
   },
@@ -7256,6 +7302,96 @@
     }
    ]
   },
+  "mob_census": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/census.json",
+     "rows": 107,
+     "sha256": "e71c0d1cf40b2a49c81bfdde0c3a8a6cfaa5734635d5b4d5bca85ba39b0c6466"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 6fa5251836ea9e82b6a0e98b1623e72d8eea31a2",
+   "method": "every actor /summon makes, as it comes, by its birth event and named: what the script API says of its components (what every mob has is left out), its height above the floor for 40 ticks after it was let go 20 blocks up, the health it loses on stone from 4, 8, 23 and 24 blocks, and what it leaves and pays killed by a player, by a fall and by /kill: per item in how many kills, the least and the most.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "census-20261225T110805Z",
+     "items": 107
+    },
+    {
+     "dir": "census-20261225T110812Z",
+     "items": 107
+    },
+    {
+     "dir": "falling-20261225T112214Z",
+     "items": 107
+    },
+    {
+     "dir": "falling-20261225T112227Z",
+     "items": 107
+    },
+    {
+     "dir": "spoils-20261225T110845Z",
+     "items": 107
+    },
+    {
+     "dir": "spoils-20261225T111444Z",
+     "items": 107
+    }
+   ]
+  },
+  "mob_structure_record": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "mobs/structure_record.json",
+     "rows": 9,
+     "sha256": "21b5641cf0edbebd8a0b7de15bed2928759bfb4f9c68dff32454b942c70f4797"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 74f7af3b997228dd299fa50b9f68b5d6dffb0b95",
+   "method": "a plain floor of nether brick far from any fortress and a real fortress of seed 12345, a creative player at each; the records of tag 119 changed while the server was down (tools/bds-sweep/technical/scenarios/structure_record.py says how); then everything that came by itself within the ticks, by the block under it, taken away as it came. records: [chunks near the player that have one, those that name a fortress]",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "record_none-20261225T130953Z",
+     "items": 9
+    },
+    {
+     "dir": "record_swap-20261225T130323Z",
+     "items": 9
+    },
+    {
+     "dir": "record_floor-20261225T131305Z",
+     "items": 9
+    },
+    {
+     "dir": "record_fortress-20261225T131620Z",
+     "items": 9
+    },
+    {
+     "dir": "record_seed-20261225T134715Z",
+     "items": 9
+    },
+    {
+     "dir": "record_seed-fortress-20261225T132246Z",
+     "items": 9
+    },
+    {
+     "dir": "record_seed-empty-20261225T135024Z",
+     "items": 9
+    },
+    {
+     "dir": "record_quarters-20261225T132559Z",
+     "items": 9
+    },
+    {
+     "dir": "record_kinds-20261225T135724Z",
+     "items": 9
+    }
+   ]
+  },
   "pistons": {
    "bds_version": "1.26.51",
    "files": [
@@ -7739,6 +7875,1681 @@
        "status": "done"
       }
      ]
+    }
+   ]
+  },
+  "stack_sizes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "stack_sizes.json",
+     "rows": 1660,
+     "sha256": "551d9a683d62f4b4c763744fbe22070c22b5c2aa77c860e7e24d487e5e05e16c"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at e83292594c6ad2dccdaa9e7efa5ca8c4250af817",
+   "method": "/give of 65 to an empty inventory for every item /give knows: the count in the first slot; the script API says the same for every one. gives_instead: the item a group name hands out.",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "stack_sizes-20261225T062804Z",
+     "items": 1660
+    },
+    {
+     "dir": "stack_sizes-20261225T062830Z",
+     "items": 1660
+    }
+   ]
+  },
+  "structure_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "structure_records.json",
+     "rows": 21,
+     "sha256": "74c2433605ed3a8ce1b955ba4cae235f8b7bfa8b14e8c72be5c8051186351cb0"
+    }
+   ],
+   "harness": "tools/bds-sweep (structure_records.py) at 01203b7f7f0c84f4ad45b71d16d08de559885080",
+   "method": "plain worlds of seed 12345: /locate of every kind, its chunks made by a ticking area, the records of tag 119 of the saved chunks as hex, by chunk",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "kinds",
+     "items": 21
+    },
+    {
+     "dir": "kinds2",
+     "items": 21
+    },
+    {
+     "dir": "kinds3",
+     "items": 21
+    }
+   ]
+  },
+  "structure_seeds": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "structure_seeds.json",
+     "rows": 9,
+     "sha256": "1cc2a421f784f48cd9515c61a207fd7c50877faa53d9b24bb229bbfdd0704514"
+    }
+   ],
+   "harness": "tools/bds-sweep (structure_seeds.py) at 67f4afcb70bebac56f74963b173db2cfd3d9a5d2",
+   "method": "chunks made under seed 12345 where seed 987654321 has a structure, every second one with a record whose only box is inside out; the record of each after one and two sessions under the other seed; played twice, the same for every place but the trial chambers, which have both",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "structure-seeds-20261225T092925",
+     "items": 9
+    }
+   ]
+  },
+  "technical": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/areas.json",
+     "rows": 12,
+     "sha256": "46a1c37a4499cb4a2951ce08d1b3e4661c043a40fd40f51610157d318485b0ee"
+    },
+    {
+     "path": "technical/away.json",
+     "rows": 3,
+     "sha256": "56671d85f8781e60c8d63d819b30b02ec485e8dce8bb4ef4fbd095962e3c372e"
+    },
+    {
+     "path": "technical/beacons.json",
+     "rows": 6,
+     "sha256": "ea671ef2e505b6e71ee4fd12521c50f04f27249710f0d364b72ab1d71164c990"
+    },
+    {
+     "path": "technical/boat_reports.json",
+     "rows": 58,
+     "sha256": "4455acce78eeaa1192f328505154062a7b80b597dfa5da9771445e1c808254f7"
+    },
+    {
+     "path": "technical/boat_spots.json",
+     "rows": 44,
+     "sha256": "4fa760163583deffa6d6841c1b464fa9e4f26ff9378e679b29a5ec98b979aa1a"
+    },
+    {
+     "path": "technical/boats.json",
+     "rows": 22,
+     "sha256": "30af23d68d187f128abca9390e5f1857a5ea9708b757d033e492c78eaaa7a739"
+    },
+    {
+     "path": "technical/border.json",
+     "rows": 2,
+     "sha256": "2a1634fd97841309cb5c2e2a9c28bba302069c0b7a8b12cd7431ef3531665ccb"
+    },
+    {
+     "path": "technical/camel.json",
+     "rows": 14,
+     "sha256": "51c9468d5225e25192bd72cf2eded985f17b990de91f8cad78e02f3ce2f990e5"
+    },
+    {
+     "path": "technical/caravan.json",
+     "rows": 1,
+     "sha256": "31abe3595e2bdd538c1b7a0e6dc4da186b363f486f4307f330f692f72dcf037b"
+    },
+    {
+     "path": "technical/carts.json",
+     "rows": 25,
+     "sha256": "b69bc2418d84f65e17c6513e4a338a3ffa3fd84b729d306808c3986556ad0afb"
+    },
+    {
+     "path": "technical/chunks.json",
+     "rows": 1,
+     "sha256": "dfcfb5dc82779779f5328b173debd9e55f71aaccdf28fd850222248b15b5b04e"
+    },
+    {
+     "path": "technical/chunks_player.json",
+     "rows": 1,
+     "sha256": "6025a058d66174d4bccaf0afce841fc642a2702a0c98a555f1e18f3c4efa78dd"
+    },
+    {
+     "path": "technical/claims.json",
+     "rows": 12,
+     "sha256": "9fb426526621d4fb18380eaf46c3f58f8383fc77b60f02ff0d532a876d36d04d"
+    },
+    {
+     "path": "technical/conduits.json",
+     "rows": 16,
+     "sha256": "def8f9f832f84476ad61fed5fd2e10f958096aaa37e8a188cf6ea9a5aad945dd"
+    },
+    {
+     "path": "technical/crafts.json",
+     "rows": 28,
+     "sha256": "6709531311d85c1e6072a8d4f10ce8a3c40fc35bc32c0fa20eaa115129508be4"
+    },
+    {
+     "path": "technical/cure.json",
+     "rows": 3,
+     "sha256": "41b3c030882fcc7dc26f68d0727efd50ff1327e47119272bf0805cd2411573a9"
+    },
+    {
+     "path": "technical/distance.json",
+     "rows": 11,
+     "sha256": "658e853fda2cd6891aaec8cf706ebb57b322ec61efe9cdd7b864ca52a68ea32b"
+    },
+    {
+     "path": "technical/entities.json",
+     "rows": 1,
+     "sha256": "be639f97e0b00c6cbb5840b6f48014c6ac600b71a5f09fd21c1b75ba18f4f720"
+    },
+    {
+     "path": "technical/fire_ages_3.json",
+     "rows": 120,
+     "sha256": "5ccf90255d6cde2da8c55b08aca909184fcb063ffc647195ea9a966dd8a02048"
+    },
+    {
+     "path": "technical/flyers.json",
+     "rows": 18,
+     "sha256": "a4f05356200150255e386c147a79b8a62ef1e377fcb01fdd00308472960ef900"
+    },
+    {
+     "path": "technical/frost.json",
+     "rows": 5,
+     "sha256": "e0432a19e5eea7bf82a3256752339311236a566994fcf115d231925abff83ed5"
+    },
+    {
+     "path": "technical/hoppers.json",
+     "rows": 59,
+     "sha256": "732dfc0828a68bd96e5e2446415cfd42ed3087953a4d746735be3a4b821a6d15"
+    },
+    {
+     "path": "technical/llama_chest.json",
+     "rows": 3,
+     "sha256": "d8f28dddbf7a75fa44583908788f02125890427fd7519a0fbb94d3aea0c4cb8a"
+    },
+    {
+     "path": "technical/locked_offers.json",
+     "rows": 3,
+     "sha256": "6cce8300c6a4edcaf776b8942933f2ee534da28fe9a43e202e3858cd62237872"
+    },
+    {
+     "path": "technical/melting_1.json",
+     "rows": 6,
+     "sha256": "764a954e2e1cb9f93c63675d5ca274b736a002a4c4e52334bfb3a3acbac12c1f"
+    },
+    {
+     "path": "technical/melting_20.json",
+     "rows": 6,
+     "sha256": "fdbbe3936b0792c42991eb0618e8779c3bd90907461cb355a4d25d99bf3f132c"
+    },
+    {
+     "path": "technical/melting_night.json",
+     "rows": 6,
+     "sha256": "2376dda3c439a18088e89fb06cb22fd5ab5b6763ccda519497ec0675b2049834"
+    },
+    {
+     "path": "technical/order.json",
+     "rows": 1,
+     "sha256": "1ff0a255629b99797bef65b9bb5da8dea5a8e51487efc4407f489885ac99be21"
+    },
+    {
+     "path": "technical/order_burn.json",
+     "rows": 384,
+     "sha256": "484707c926fb9768387cfe628fc5815e9fbe30dd2a2cedd3d8ad212ff50405f0"
+    },
+    {
+     "path": "technical/order_campfire.json",
+     "rows": 3,
+     "sha256": "96d6457396a4eb8777f791dad9a5d4a6bd40b6b663d95fdf28f0012cbb5b6fc7"
+    },
+    {
+     "path": "technical/order_commands_border.json",
+     "rows": 1,
+     "sha256": "18ebcd2b33dc904c7653d5cd70671f7b617c47cb10fc0e3941b5ac5f668b75b3"
+    },
+    {
+     "path": "technical/order_commands_eight.json",
+     "rows": 3,
+     "sha256": "285567da4e2e5b2f35631c981bf4c47188d1282e8e57c4a1b98902f16ded7072"
+    },
+    {
+     "path": "technical/order_commands_power.json",
+     "rows": 1,
+     "sha256": "15744e6e73fa52792c0ca80c42e07e4d26510004ce3005a02fc46f82e2624319"
+    },
+    {
+     "path": "technical/order_commands_shifted.json",
+     "rows": 1,
+     "sha256": "a2d067d07c3bd929120294057060958da12bfa303fe48711ab0572266ac8a45c"
+    },
+    {
+     "path": "technical/order_fire.json",
+     "rows": 1,
+     "sha256": "9f1ce626e4ee6e5963b3e4b506d4366fca30e21bb0c1028cb226444f9cb0116f"
+    },
+    {
+     "path": "technical/order_player.json",
+     "rows": 1,
+     "sha256": "182c7de22d370bd9744d150ec5accd6ac5929746b8b1c847885fc150f29e6679"
+    },
+    {
+     "path": "technical/order_redstone.json",
+     "rows": 1,
+     "sha256": "3046d429d449f3a21adf22858491b26b4c89f40dcda3df5fb7c42f5012cb7518"
+    },
+    {
+     "path": "technical/order_rest.json",
+     "rows": 184,
+     "sha256": "8a4921eadbfa07c99aa91f452f036b9f1da243e9a49cefff01c92db96dc6c6c0"
+    },
+    {
+     "path": "technical/order_ticks.json",
+     "rows": 36,
+     "sha256": "52c672e18a03793ec91697a44d07ffeeeb2d4802aad2ae3cd2bf36dbac7e6455"
+    },
+    {
+     "path": "technical/races.json",
+     "rows": 48,
+     "sha256": "76180e172b942a2e37b0b9b6bbd052845983523304c862414abd4848f3834f85"
+    },
+    {
+     "path": "technical/raid_away.json",
+     "rows": 2,
+     "sha256": "6b6640b7aae5e299b3944d01c691e99d3af77330404984716d65707fa3ce8627"
+    },
+    {
+     "path": "technical/raid_bell.json",
+     "rows": 2,
+     "sha256": "eaaf3b094da1bc4ee2723acfab47c3a98f21800c46d566aab85472922e5f72c9"
+    },
+    {
+     "path": "technical/raid_easy.json",
+     "rows": 2,
+     "sha256": "098c27b312e7baff9e31a4f6294a3a301df3d7e296ac80c5bdf8a3af72fdf804"
+    },
+    {
+     "path": "technical/raid_hard.json",
+     "rows": 2,
+     "sha256": "c41ecda704143b2728cb812b449bda67c3b1985fdea4d601395cb9f219bc096a"
+    },
+    {
+     "path": "technical/raid_heroes.json",
+     "rows": 1,
+     "sha256": "4705e9a05aad24e2a149ee460ea9afe80fa83b55aca5dc6c276ba951b3aab30c"
+    },
+    {
+     "path": "technical/raid_join.json",
+     "rows": 2,
+     "sha256": "6779afe54be36a94d9bc40eb2adc3b38a5e0f3fb02c1dec7bd46efa72cfffaa9"
+    },
+    {
+     "path": "technical/raid_normal.json",
+     "rows": 2,
+     "sha256": "3ee2f38fe27bea3fc22536fa9a6992e182c8d1d6005074d3cc6969a7334bb2da"
+    },
+    {
+     "path": "technical/raid_restart.json",
+     "rows": 3,
+     "sha256": "2e6e4fbbf77b2224436d1983d4da39375a19fb71e8e33d0f1a6ad7a43d20a8b0"
+    },
+    {
+     "path": "technical/raid_watchers.json",
+     "rows": 2,
+     "sha256": "ea9ea899c258ea487bc60834b187e8065c9c16952bc1f681954c5cba3f7cbe6f"
+    },
+    {
+     "path": "technical/random_ticks.json",
+     "rows": 12,
+     "sha256": "0ac73416dec18248c822303bb4860f5c3994ff0fc64b08c80b60c16353488e2d"
+    },
+    {
+     "path": "technical/ravager.json",
+     "rows": 18,
+     "sha256": "49cd6af90858a0cd79ba6269686204dd0fde25cc3e9c9a41c030e1c082b3649b"
+    },
+    {
+     "path": "technical/restart.json",
+     "rows": 3,
+     "sha256": "c41a5a55fed276d5a114dcad3ae0c0ab578398ea0be19c0f18503b50283b95c7"
+    },
+    {
+     "path": "technical/riders.json",
+     "rows": 71,
+     "sha256": "8989aa0e7bf4ea91c647aee4dbf63a5713d6a687c81231158b7e5dc15338ff8b"
+    },
+    {
+     "path": "technical/rights.json",
+     "rows": 1,
+     "sha256": "418e5961b563338b51eed690a9e5a8306a1b951b33cfc9e8abe5122bcc3bdb50"
+    },
+    {
+     "path": "technical/shape.json",
+     "rows": 6,
+     "sha256": "18c816617c28c182e82d959f73e80b134fd89cbb26ffe05aef4ecc34cde83704"
+    },
+    {
+     "path": "technical/side_light.json",
+     "rows": 6,
+     "sha256": "f9c267f6c5cf9771f5509e50b5b2b3a4e8b31a36e90c30a7c2b0b2a8dcc5e712"
+    },
+    {
+     "path": "technical/tnt_carts.json",
+     "rows": 17,
+     "sha256": "ebe97d10b76f19ecb484cf27d4bbdcfa4437209affb618ec4c11670a71ba2883"
+    },
+    {
+     "path": "technical/trade_asleep.json",
+     "rows": 1,
+     "sha256": "a4e8accf196eb4fe6b53d54e10302404866352b5364fdc3ccd8974b8bd79fff1"
+    },
+    {
+     "path": "technical/trade_left.json",
+     "rows": 1,
+     "sha256": "720dd7e270f14151ee4304f158056bd7671abde1ca6d1f70ab9b98539cc42cdc"
+    },
+    {
+     "path": "technical/trader.json",
+     "rows": 5,
+     "sha256": "69cab5aaa695ec0c8b6056f106ccf4dda9f181edb1531b32ee8142012d465fb5"
+    },
+    {
+     "path": "technical/trading.json",
+     "rows": 3,
+     "sha256": "a07a85a2d82a3672e35f4d6a2280a56eb0080d93dac7ca65375cd26455b08e54"
+    },
+    {
+     "path": "technical/trample.json",
+     "rows": 214,
+     "sha256": "aa5f59026196af2e521c76947a082e3815f2db9bf81b517b1d72daac4424c3e3"
+    },
+    {
+     "path": "technical/trample_off.json",
+     "rows": 214,
+     "sha256": "1b16056dbca8833709aed90389eca4b6a86156d7b577b0d01706f2ecabacf59d"
+    },
+    {
+     "path": "technical/vehicle_falls.json",
+     "rows": 24,
+     "sha256": "b239ccacef4920cb42add06b18c2ee6fb31f1b77f5239d1c230c97aac6372756"
+    },
+    {
+     "path": "technical/vehicle_hits.json",
+     "rows": 25,
+     "sha256": "01c9a49bba6ad177673cf8d42a21484a3d24bc3e65643e93fb5bd60b37b3c580"
+    },
+    {
+     "path": "technical/vehicle_spawns.json",
+     "rows": 52,
+     "sha256": "2915bd2efe378912b711b8f94d23aed0234e6f5e858caa138a4951da7370e95a"
+    },
+    {
+     "path": "technical/vehicle_sums.json",
+     "rows": 112,
+     "sha256": "997feba77e7224e2c72bd57202a3b6809a16bbc1620e9df33a26e166ceef2598"
+    },
+    {
+     "path": "technical/village_player.json",
+     "rows": 12,
+     "sha256": "94dee211d4aebc46356179d4a4034455f3220d9f3e3f02b808e033957f685cdb"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py) at 64348e0a7697da5e725793994b3978cc3cf4578c",
+   "method": "areas: the same in ticking areas without a player, in each dimension // away: a place with every kind of timed work whose player leaves at tick 130 (to 9 or 60 chunks away, or not at all) and is back at 330 // beacons: a player pays through the beacon's screen for every power on 1 to 4 layers of iron, a second one stands at the edge of its reach; the beam covered and free; effects read every tick // boat_reports: a client that reports its boat 0.05 to 2 blocks from the server's place, at rest and rowing, on water and stone; and the corrections it gets // boat_spots: a boat summoned at 44 spots of a block, beside walls and above the floor // boats: a client rows a boat on water, land, stone and three ices by keys and paddles, 80 inputs each: place, speed and yaw by the number of inputs (boat_model.py), the vehicle corrections of two trials // border: a hopper line, a minecart, an item and a flying machine crossing out of the chunks that tick at x 16; the far side joins at tick 350 // camel: a saddled camel ridden by a player at yaw -90 on stone level: the jump key held 1 to 40 ticks, standing and walking; asked for a dash every 12 ticks; a horse that jumps with each hold. camel: [x, y, z, step x, y, z] on every change, the place from the cell's corner; the horse's rows are called camel too (without the scenarios sits.*, which did not play as meant) // caravan: twelve grown llamas and a player that leads the first: it walks east from tick 100 to 500, lets go at 600; every 20 ticks the places [x, z] of the player and of all llamas // carts: empty and ridden minecarts over powered, unpowered and detector rails, slopes, a curve, off the end, over an edge and pushed, tick by tick // chunks: the order of command blocks in 5 x 5 chunks of a ticking area, each tick // chunks_player: the same in 7 x 7 chunks around a player, who moves two chunks at tick 80 // claims: a player walks a hundred inputs and reports every place 0.01 short, a speed of four blocks forward, both, a lag growing by 0.01 an input, and the speed while standing: its place and speed on BDS, its corrections, and what a second player is sent // conduits: a conduit in a tank with 15 to 42 blocks of frame of each kind, a player in its water and one dry or in the rain, a player in a puddle at the edge of its reach, mobs in the water around it; effects, health and blows read every tick // crafts: one player asks for the same craft (two gold ingots into 18 nuggets) in one request, two requests and two packets, pays or takes too little, swaps with an empty slot, and leaves things in the grid and on the cursor: what it carries every tick // cure: a fletcher in a cell with a zombie at midnight on Normal; killed, it rises as a zombie villager, gets Weakness and a golden apple; screens: every UpdateTrade before and after, whole; answers: to each request // distance: the first tick each kind of work showed in a chunk, by its distance from the player (simulation distance 4) // entities: the order of command block minecarts, while others are made, killed, moved and leave the area // fire_ages_3: forty fires each on grass, stone and netherrack at random tick speed 3: every change of their age // flyers: a one-way flying machine in six directions, slime and honey, both phases // frost: a player with boots of Frost Walker 0, I and II walks 40 ticks over a pool, by day, by night and under a roof, random tick speed 0; a letter a cell for the ice and its age, every tick it changes // hoppers: hoppers over, under, beside and facing containers, blocks and minecarts, locked at ten phases // llama_chest: a tame grown llama of strength 1, 3 and 5 with a rider that opens its screen and asks to put a carpet, a saddle and stone into its slots, before and after it got its chest (the event minecraft:on_chest). asks: horse:N and level:N are slot N under HorseEquipContainer and LevelEntityContainer; container: [size, what is in which slot]; an ask without a change after it was refused // locked_offers: a fresh fletcher of the first tier is asked for the offers 0, 2 to 6 and 8 of all its tiers, paid in full: what the player carries, both trade screens whole and every answer // melting_1: frosted ice over water at random tick speed 1, at noon: a field of 11 by 11 and 36 single blocks under the sky, under a stone roof and under one of sea lanterns: how many are in each stage, each tick it changes // melting_20: frosted ice over water at random tick speed 20, at noon, as melting_1 // melting_night: frosted ice over water at random tick speed 20, at midnight, as melting_1 // order: seven instruments at different points of a tick (script, tick function, command blocks in three chunks, command block minecarts) note the first tick they see each change; values are the script's tick counter // order_burn: at random tick speed 100 a fire on netherrack beside wool, which a piston starts to carry off in the tick the wool was set in, or one or two later, 96 times each, and 96 fires beside wool without a piston: the wool's cell, the one ahead of it and the fire, each tick // order_campfire: raw beef laid by hand on sixteen campfires, three rounds; a piston over each breaks it in the tick its food is done, or one before or after: [fire, shift, ticks since the click, what is in its cell] and the food that lies there with the ticks since the click // order_commands_border: a repeating block and three chain blocks behind it over a chunk border, the first two in one chunk and two in the next, eastwards and westwards, and a repeating block of its own in each chunk: who ran, in order // order_commands_eight: eight repeating blocks (every), eight with delay 4 (fifth) and eight impulse blocks that get their power in one tick, one chunk, set in the order 5 2 7 0 3 6 1 4: the numbers in the order they ran, whenever it changed; @2 after a restart // order_commands_power: impulse command blocks that get their power tick after tick (5 to 60) beside the instruments and machines of the order group: [runs, tick it ran in, what it saw]; and at 80 and 111 blocks with delay 0 and 4 powered by a redstone block, a lever and a repeater, each with a chain block behind it (c) and one more with delay 4 (d): [runs, tick, turn] // order_commands_shifted: the same with the machines started a tick later, and block-later: without execute on first tick // order_fire: eight fires, four on grass and four on netherrack, at random tick speed 1; each of eight instruments (script, tick function, command blocks in the fire's chunk and in the ones west and east, command block carts) notes the first tick in which it sees another age // order_player: the same instruments watch what a player places, breaks, drops and opens // order_redstone: the same instruments watch redstone components; each gives a circuit its input on both phases of the clock // order_rest: who goes first of two works of one chunk due in one tick, four or sixteen repeats in chunks of their own: water against dying coral, water against sand that lost its ground, a record that ends against the hopper below, a hopper that empties a chest against the piston that carries it off // order_ticks: still water woken for the tick a cell beside it is cleared by a piston (block actor) or by TNT a circuit lights // races: two pistons pushing a stone and a dirt into one gap in the same tick, by axis, building order and power order // raid_away: the group raid_normal while its only player is 600 blocks off for 1200 ticks from 60 ticks after the second wave came // raid_bell: the same village without a raid: the player rings the bell at 400 and at 1800, a pillager that cannot move stands 24 blocks away from 1400 to 2300: the villagers' places once a second, the bell // raid_easy: the group raid_normal on easy difficulty // raid_hard: the group raid_normal on hard difficulty // raid_heroes: raids.js MODE=watchers SHORT=1: a raid beaten with five players there: BDSSweep has the omen and kills, FarOne kills a single raider from 100 blocks away, Hitter hits one of every wave and kills none, Beside and Walker stand by; who is a hero // raid_join: the group raid_normal while a vindicator, a pillager, a ravager, a witch and a zombie that cannot move, summoned 20 ticks after the first wave, stand 14 blocks from the bell, and a vindicator 70 blocks off; they are killed 900 ticks after the last wave // raid_normal: a raid on normal difficulty in a village of three beds, three villagers and a bell; half of every wave is killed 160 ticks after it came, the rest 40 later: raiders with their places as they come, the villagers' places once a second, the bell, the player's effects, fireworks; raid: the boss bar, horn, bell and effects the player's client is sent, in its inputs from Bad Omen on // raid_restart: the group raid_normal over a stop of the server 13 ticks after the second wave came: the first session, the last tick it printed, and the second session of the same world // raid_watchers: raids.js MODE=watchers: who still gets the bar, which BDS sends again every 20 ticks: bars sent to the walker at each place [east, up, south] of the bell in 40 ticks; the beds of the village are 11 west of the bell // random_ticks: what 16 x 16 bare farmland lost in moisture (and cells turned to dirt) in 100 ticks at speed 40, by the chunk's highest sub-chunk and the field's own // ravager: a ravager against a player with and without a shield up and with its back turned, stunned among mobs, and its roar among cows at growing distances: health every tick, places of who is thrown, and all the attacked player's client was sent (seen: flags as +N and -N, sounds, events, pushes, the wear of the shield); the places of player and ravager are left out // restart: the same place as away, the server stopped at tick 63 of the first session and started again // riders: mobs put on mounts with the ride component: the seat, whether the mount took them, their feet against the mount's; wire: the seat a viewer is sent (actor data key 56) // rights: commands of two clients without an XUID after /op, permission requests, /deop, leaving and coming back; scheduled functions of an operator that is deopped or gone // shape: the chunks that tick around a player as rows dz: first..last dx, at six simulation distances (one session each), from the middle and the corner of its chunk and one chunk further // side_light: a stone hall 21 deep with one open end at noon, six openings: the signal of a daylight detector and the sky light at each block from the opening, and which of wheat, red mushrooms and saplings stand there, before and after 60 ticks at random tick speed 400 // tnt_carts: TNT minecarts dropped from 1 to 10 blocks, driven into obsidian, over an activator rail, in fire and lava, hurt, killed and beside an explosion // trade_asleep: a fletcher clicked every 30 ticks from midday through the dusk, then every 40 at night from beside its bed, from across the pen, from on the bed and by a player put onto it the tick before, and in the morning: per click asleep, on the ground, height, distance of the player's eyes, and whether a trade screen came; and when it slept // trade_left: 64 sticks laid into the first trade slot of a fletcher's screen that is then closed, left 44 blocks behind, whose villager dies, whose player dies (keepInventory on): what the player carries, and whether they can be taken back from the next trade screen // trader: a wandering trader sent as the world sends one, with its two llamas, in a pen 20, 30 or 60 blocks from the player; at 200 it is told that its time is up. At 40 the first llama is taken off its lead in 'let go', and gets a chest at 60 in 'tamed' (a script cannot tame it) // trading: a fletcher and one customer: every trade screen (UpdateTrade data) and every answer to a request, what the customer carries, its experience // trample: a ravager that stands still beside, over and under blocks of each kind, 0.02 off their cells (touched), 0.4 (stood in) or 0.9 (stood deep in) inside them, at growing distances from leaves, and pushed along: how many of the 40 around it are left, what lies there; three of them are in its reach. Mushrooms, vines, canes, cacti and the like fall by themselves // trample_off: the group trample with mobGriefing off // vehicle_falls: a husk, a pig and a survival player in a boat, in a minecart and alone fall 5, 10 and 20 blocks as the floor under them goes: health, height, whether the vehicle is whole and who sits, each tick, and what lies there at the end (without the scenarios pig in .* from 20, which did not play as meant) // vehicle_hits: a survival player hits boats and minecarts by hand, sword and axe at several paces, and in creative: when they break, what drops // vehicle_spawns: where /summon puts boats, minecarts, a pig and an armor stand, and what /kill leaves of them // vehicle_sums: blows of known strength at known ticks on every boat and minecart, without a player: at which blow one breaks // village_player: whether a villager with a bed and a fletching table beside it takes the trade (profession 4), by how far away the player stands; four villages a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "areas-20261225T050625Z",
+     "items": 12
+    },
+    {
+     "dir": "areas-20261225T050720Z",
+     "items": 12
+    },
+    {
+     "dir": "away-20261225T051157Z",
+     "items": 3
+    },
+    {
+     "dir": "away-20261225T051317Z",
+     "items": 3
+    },
+    {
+     "dir": "beacons-20261225T075118Z",
+     "items": 6
+    },
+    {
+     "dir": "beacons-20261225T082058Z",
+     "items": 6
+    },
+    {
+     "dir": "boat_reports-20261225T064545Z",
+     "items": 58
+    },
+    {
+     "dir": "boat_reports-20261225T064923Z",
+     "items": 58
+    },
+    {
+     "dir": "boat_spots-20261225T062118Z",
+     "items": 44
+    },
+    {
+     "dir": "boat_spots-20261225T062857Z",
+     "items": 44
+    },
+    {
+     "dir": "boats_by_input-20261225T063754Z",
+     "items": 22
+    },
+    {
+     "dir": "boats_by_input-20261225T064142Z",
+     "items": 22
+    },
+    {
+     "dir": "border-20261225T050816Z",
+     "items": 2
+    },
+    {
+     "dir": "border-20261225T050904Z",
+     "items": 2
+    },
+    {
+     "dir": "camel-20261225T113603Z",
+     "items": 14
+    },
+    {
+     "dir": "camel-20261225T113906Z",
+     "items": 14
+    },
+    {
+     "dir": "caravan-20261225T112702Z",
+     "items": 1
+    },
+    {
+     "dir": "caravan-20261225T114211Z",
+     "items": 1
+    },
+    {
+     "dir": "carts-20261225T061641Z",
+     "items": 25
+    },
+    {
+     "dir": "carts-20261225T062041Z",
+     "items": 25
+    },
+    {
+     "dir": "chunks-20261225T045015Z",
+     "items": 1
+    },
+    {
+     "dir": "chunks-20261225T045026Z",
+     "items": 1
+    },
+    {
+     "dir": "chunks_player-20261225T045037Z",
+     "items": 1
+    },
+    {
+     "dir": "chunks_player-20261225T045059Z",
+     "items": 1
+    },
+    {
+     "dir": "claims-20261225T081828Z",
+     "items": 12
+    },
+    {
+     "dir": "claims-20261225T081946Z",
+     "items": 12
+    },
+    {
+     "dir": "conduits-20261225T080828Z",
+     "items": 16
+    },
+    {
+     "dir": "conduits-20261225T081330Z",
+     "items": 16
+    },
+    {
+     "dir": "crafts-20261225T090928Z",
+     "items": 28
+    },
+    {
+     "dir": "crafts-20261225T091151Z",
+     "items": 28
+    },
+    {
+     "dir": "cure-20261225T112930Z",
+     "items": 3
+    },
+    {
+     "dir": "cure-20261225T114300Z",
+     "items": 3
+    },
+    {
+     "dir": "distance-20261225T050539Z",
+     "items": 11
+    },
+    {
+     "dir": "distance-20261225T050603Z",
+     "items": 11
+    },
+    {
+     "dir": "entities-20261225T044933Z",
+     "items": 1
+    },
+    {
+     "dir": "entities-20261225T044954Z",
+     "items": 1
+    },
+    {
+     "dir": "fire_ages_3-20261225T095516Z",
+     "items": 120
+    },
+    {
+     "dir": "fire_ages_3-20261225T095548Z",
+     "items": 120
+    },
+    {
+     "dir": "flyers-20261225T050943Z",
+     "items": 18
+    },
+    {
+     "dir": "flyers-20261225T050954Z",
+     "items": 18
+    },
+    {
+     "dir": "frost-20261225T080323Z",
+     "items": 5
+    },
+    {
+     "dir": "frost-20261225T083409Z",
+     "items": 5
+    },
+    {
+     "dir": "hoppers-20261225T054708Z",
+     "items": 59
+    },
+    {
+     "dir": "hoppers-20261225T054743Z",
+     "items": 59
+    },
+    {
+     "dir": "llama_chest-20261225T121354Z",
+     "items": 3
+    },
+    {
+     "dir": "llama_chest-20261225T121608Z",
+     "items": 3
+    },
+    {
+     "dir": "locked_offers-20261225T112241Z",
+     "items": 3
+    },
+    {
+     "dir": "locked_offers-20261225T112311Z",
+     "items": 3
+    },
+    {
+     "dir": "melting_1-20261225T110059Z",
+     "items": 6
+    },
+    {
+     "dir": "melting_1-20261225T110405Z",
+     "items": 6
+    },
+    {
+     "dir": "melting_20-20261225T105733Z",
+     "items": 6
+    },
+    {
+     "dir": "melting_20-20261225T105838Z",
+     "items": 6
+    },
+    {
+     "dir": "melting_night-20261225T105945Z",
+     "items": 6
+    },
+    {
+     "dir": "melting_night-20261225T110441Z",
+     "items": 6
+    },
+    {
+     "dir": "merged-village_player-0",
+     "items": 12
+    },
+    {
+     "dir": "merged-village_player-1",
+     "items": 12
+    },
+    {
+     "dir": "order-20261225T044823Z",
+     "items": 1
+    },
+    {
+     "dir": "order-20261225T044838Z",
+     "items": 1
+    },
+    {
+     "dir": "order_burn-20261225T095501Z",
+     "items": 384
+    },
+    {
+     "dir": "order_burn-20261225T095620Z",
+     "items": 384
+    },
+    {
+     "dir": "order_campfire-20261225T095629Z",
+     "items": 3
+    },
+    {
+     "dir": "order_campfire-20261225T095835Z",
+     "items": 3
+    },
+    {
+     "dir": "order_commands_border-20261225T184929Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_border-20261225T184948Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_eight-20261225T184830Z",
+     "items": 3
+    },
+    {
+     "dir": "order_commands_eight-20261225T184859Z",
+     "items": 3
+    },
+    {
+     "dir": "order_commands_power-20261225T184629Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_power-20261225T184807Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_shifted-20261225T185007Z",
+     "items": 1
+    },
+    {
+     "dir": "order_commands_shifted-20261225T185022Z",
+     "items": 1
+    },
+    {
+     "dir": "order_fire-20261225T094854Z",
+     "items": 1
+    },
+    {
+     "dir": "order_fire-20261225T094925Z",
+     "items": 1
+    },
+    {
+     "dir": "order_player-20261225T045120Z",
+     "items": 1
+    },
+    {
+     "dir": "order_player-20261225T045142Z",
+     "items": 1
+    },
+    {
+     "dir": "order_redstone-20261225T044852Z",
+     "items": 1
+    },
+    {
+     "dir": "order_redstone-20261225T044905Z",
+     "items": 1
+    },
+    {
+     "dir": "order_rest-20261225T094552Z",
+     "items": 184
+    },
+    {
+     "dir": "order_rest-20261225T094723Z",
+     "items": 184
+    },
+    {
+     "dir": "order_ticks-20261225T044916Z",
+     "items": 36
+    },
+    {
+     "dir": "order_ticks-20261225T044925Z",
+     "items": 36
+    },
+    {
+     "dir": "races-20261225T054854Z",
+     "items": 48
+    },
+    {
+     "dir": "races-20261225T054910Z",
+     "items": 48
+    },
+    {
+     "dir": "raid_away-20261225T093413Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_away-20261225T102401Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_bell-20261225T073212Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_bell-20261225T090646Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_easy-20261225T091755Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_easy-20261225T101036Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_hard-20261225T092127Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_hard-20261225T101359Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_heroes-20261225T150326Z",
+     "items": 1
+    },
+    {
+     "dir": "raid_heroes-20261225T150820Z",
+     "items": 1
+    },
+    {
+     "dir": "raid_join-20261225T092812Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_join-20261225T101910Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_normal-20261225T072754Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_normal-20261225T090122Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_restart-20261225T102937Z",
+     "items": 3
+    },
+    {
+     "dir": "raid_restart-20261225T104421Z",
+     "items": 3
+    },
+    {
+     "dir": "raid_watchers-20261225T143329Z",
+     "items": 2
+    },
+    {
+     "dir": "raid_watchers-20261225T143715Z",
+     "items": 2
+    },
+    {
+     "dir": "random_ticks-20261225T051006Z",
+     "items": 12
+    },
+    {
+     "dir": "random_ticks-20261225T051101Z",
+     "items": 12
+    },
+    {
+     "dir": "ravager-20261225T083911Z",
+     "items": 18
+    },
+    {
+     "dir": "ravager-20261225T084128Z",
+     "items": 18
+    },
+    {
+     "dir": "restart-20261225T050445Z",
+     "items": 3
+    },
+    {
+     "dir": "restart-20261225T050512Z",
+     "items": 3
+    },
+    {
+     "dir": "riders-20261225T053015Z",
+     "items": 71
+    },
+    {
+     "dir": "riders-20261225T053031Z",
+     "items": 71
+    },
+    {
+     "dir": "rights-20261225T060625Z",
+     "items": 1
+    },
+    {
+     "dir": "rights-20261225T060851Z",
+     "items": 1
+    },
+    {
+     "dir": "shape-20261225T000000Z",
+     "items": 6
+    },
+    {
+     "dir": "shape-20261225T000001Z",
+     "items": 6
+    },
+    {
+     "dir": "side_light-20261225T110336Z",
+     "items": 6
+    },
+    {
+     "dir": "side_light-20261225T110518Z",
+     "items": 6
+    },
+    {
+     "dir": "tnt_carts-20261225T061412Z",
+     "items": 17
+    },
+    {
+     "dir": "tnt_carts-20261225T061426Z",
+     "items": 17
+    },
+    {
+     "dir": "trade_asleep-20261225T210720Z",
+     "items": 1
+    },
+    {
+     "dir": "trade_asleep-20261225T210953Z",
+     "items": 1
+    },
+    {
+     "dir": "trade_left-20261225T112043Z",
+     "items": 1
+    },
+    {
+     "dir": "trade_left-20261225T112127Z",
+     "items": 1
+    },
+    {
+     "dir": "trader-20261226T003024Z",
+     "items": 5
+    },
+    {
+     "dir": "trader-20261226T003335Z",
+     "items": 5
+    },
+    {
+     "dir": "trading-20261225T055648Z",
+     "items": 3
+    },
+    {
+     "dir": "trading-20261225T055753Z",
+     "items": 3
+    },
+    {
+     "dir": "trample-20261225T085031Z",
+     "items": 214
+    },
+    {
+     "dir": "trample-20261225T085110Z",
+     "items": 214
+    },
+    {
+     "dir": "trample_off-20261225T091649Z",
+     "items": 214
+    },
+    {
+     "dir": "trample_off-20261225T091716Z",
+     "items": 214
+    },
+    {
+     "dir": "vehicle_falls-20261225T110547Z",
+     "items": 24
+    },
+    {
+     "dir": "vehicle_falls-20261225T110656Z",
+     "items": 24
+    },
+    {
+     "dir": "vehicle_hits-20261225T070258Z",
+     "items": 25
+    },
+    {
+     "dir": "vehicle_hits-20261225T070643Z",
+     "items": 25
+    },
+    {
+     "dir": "vehicle_spawns-20261225T061616Z",
+     "items": 52
+    },
+    {
+     "dir": "vehicle_spawns-20261225T061627Z",
+     "items": 52
+    },
+    {
+     "dir": "vehicle_sums-20261225T072047Z",
+     "items": 112
+    },
+    {
+     "dir": "vehicle_sums-20261225T072201Z",
+     "items": 112
+    }
+   ]
+  },
+  "technical_armour_hurts": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/armour_hurts.json",
+     "rows": 80,
+     "sha256": "9f1e5f0abbb897d26b9409216994309be126cc946e537a77707d714b0887d3f5"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 6164c1bf662a4e5cf947acf71ed62435abc46c9f",
+   "method": "tools/bds-sweep/armour_hurts.py: a player in a fire block with each kind of protection, single hurts of 4 by cause, and pairs of hurts four ticks apart, natural regeneration off, an input every tick; `leaves`: the fire goes after so many ticks, and the player burns on; two trials a session. ms from the trial's first tick: inputs sent (the number of the first, then the time of each), hurts told, PlayerArmorDamage, health with the last input handled; `worn`: the wear of helmet, chestplate, leggings and boots at the end",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "armour1",
+     "items": 80
+    },
+    {
+     "dir": "armour2",
+     "items": 80
+    },
+    {
+     "dir": "leaves1",
+     "items": 80
+    },
+    {
+     "dir": "leaves2",
+     "items": 80
+    },
+    {
+     "dir": "leaves3",
+     "items": 80
+    }
+   ]
+  },
+  "technical_fire_hurts": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/fire_hurts.json",
+     "rows": 24,
+     "sha256": "6c639b0da487ce76dc5fe57b8d8b0bff5e6b7bcf27d3c6c0d000f40253976e3d"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at bd6aeaf21082fc63a084a290eacaacfbc04e41e9",
+   "method": "a player stands in a fire block for 140 ticks, natural regeneration off, 2 session(s) of three trials: with an input every tick, with none for the first 100, with two every second tick, and in soul fire. Every hurt: [ticks since the fire was told of, number of the input BDS had handled last, cause, health after it]; a hurt in the very tick of the fire may be missing",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "fire1",
+     "items": 24
+    },
+    {
+     "dir": "fire2",
+     "items": 24
+    }
+   ]
+  },
+  "technical_lead_pull": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/lead_pull.json",
+     "rows": 23,
+     "sha256": "f9d5667364725d9c801592b526bf4068f760b4fe49fe79487ae41322b7339870"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 5a9e3fe5d2b388cd6145e9aa96ff99acd51505eb",
+   "method": "a mob that stands at yaw 0 (+z), its holder put so many blocks to -z of it, feet to feet, and so many up; the speed of the mob in the next tick, blocks a tick on x, y and z, one entry a session in which it still stood",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "leads-20261225T173131Z",
+     "items": 23
+    },
+    {
+     "dir": "leads-20261225T173240Z",
+     "items": 23
+    }
+   ]
+  },
+  "technical_nan_pitch": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/nan_pitch.json",
+     "rows": 4,
+     "sha256": "b12d342949304af40643221625a0c7a53609fdcd931393589b5b890304903b56"
+    }
+   ],
+   "harness": "tools/movement-diff (relays.py) at 7b7a9789c6282f6f2e9e66b8ebd54f11b382a693",
+   "method": "corpus-nan.json: a player whose inputs carry a pitch that is no number for a while; the feet a viewer was told after each input, null where it was told nothing",
+   "source": "movement_diff",
+   "sweeps": [
+    {
+     "dir": "nan1",
+     "items": 4
+    },
+    {
+     "dir": "nan2",
+     "items": 4
+    }
+   ]
+  },
+  "technical_odd_numbers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/odd_numbers.json",
+     "rows": 42,
+     "sha256": "e720c80e9da2aa691ce9099b3c654051fb2fb50cfa617621e52efba97658bc4f"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at b0d83e2d7b26240748ac0ffe93b051d2c793837f",
+   "method": "ten inputs in a row with one field that is no number, after ten good ones and before ten more, by a player that stands or walks to +x: whether it stayed connected, how often BDS corrected it, and how far its own copy went in the ten good, the ten odd and the ten good ones after (read a step early or late now and then), one entry a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "odd1",
+     "items": 42
+    },
+    {
+     "dir": "odd2",
+     "items": 42
+    }
+   ]
+  },
+  "technical_order_commands_few": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/order_commands_few.json",
+     "rows": 8,
+     "sha256": "582d9fd42d820c4b01daa865eed271e1bd9cac3e3d48b41c85420db3d52d2a24"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 78477d1990e7aa2c0049fadc0f1cd97646ce4a72",
+   "method": "repeating command blocks alone in a chunk, set in the order of their numbers: the order they ran in in the first tick, and `next`, which one of a tick (counted from 0 in the order they ran) runs first, second and so on in the next: the same step in every tick of every session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "order_commands_few-20261225T190646Z",
+     "items": 8
+    },
+    {
+     "dir": "order_commands_few-20261225T190658Z",
+     "items": 8
+    }
+   ]
+  },
+  "technical_piston_heads": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/piston_heads.json",
+     "rows": 156,
+     "sha256": "087595ac0ec8708804bc6bb64162d8ed9a26c64c7dd7984cf947239f394532c9"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 23fcdb6abfd01100475f4e1382f7efb467fe5a84",
+   "method": "a piston facing east with a stone in front of it, power beside its back from tick 10 to 50 (30 in \"after the power went\"; 70 for a player) and again from 80 (110): each block as [tick, what it is from then on], what dropped as [tick, item]. Without another tick in its name the blow falls at 30; a player starts to dig then. \"as it came out\": the head is taken away in tick 14, in which it appears, and the thing is set at 24, otherwise at 34. A list of two where the sessions differ",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "piston_heads-20261226T004425Z",
+     "items": 156
+    },
+    {
+     "dir": "piston_heads-20261226T004436Z",
+     "items": 156
+    },
+    {
+     "dir": "piston_heads_player-20261226T004151Z",
+     "items": 156
+    },
+    {
+     "dir": "piston_heads_player-20261226T004309Z",
+     "items": 156
+    }
+   ]
+  },
+  "technical_player_records": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/player_records.json",
+     "rows": 5,
+     "sha256": "50ae13e33642fb20fdf29c5df5786e16fef6bfc28c5ac80f52e72158d1292faa"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at dd0501f1ec179815f88d557ac6fd10a97b667a61",
+   "method": "tools/bds-sweep/player_records.py: the saved records of three players, a tamed wolf and a cow with a health boost after the group `player_record`; `stopped`: the server was stopped with all of them in it, `left`: the main player had left before (only what is different). Fields that are 0 or empty and empty item slots are left out",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "player-stopped",
+     "items": 5
+    },
+    {
+     "dir": "player-left",
+     "items": 5
+    }
+   ]
+  },
+  "technical_saved_attributes": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/saved_attributes.json",
+     "rows": 18,
+     "sha256": "a27a80ab3f12cccd87c2eef485bdb536f1c1b4bdc8d2cc51f14161beeb91da21"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 34d4d60e15fd546adb5c6517d61417ec473b56dd",
+   "method": "tools/bds-sweep/saved_attributes.py: the `Attributes` of every kind of actor in worlds BDS 1.26.51 made and saved (`actors_world.py make bds`, `village_world.py native`): [Base, Current, Min, Max, DefaultMin, DefaultMax] and modifiers, one row or, where actors of a kind differ, several",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "zoo-bds",
+     "items": 18
+    },
+    {
+     "dir": "native",
+     "items": 18
+    }
+   ]
+  },
+  "technical_tempt_sounds": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/tempt_sounds.json",
+     "rows": 8,
+     "sha256": "2aa4f73144239e5d2fd49eceada75873d9bc9581cee4fd32ed93783443334d27"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7382da9ab8d80c086949e393502efd263ddea8e3",
+   "method": "two striders after a player with warped fungus and two cats after one with raw cod, each player walking for 1,000 ticks and then standing for 900: the ticks of every tempt sound, a row a mob and session, from the tick the players began to walk (they took the food in hand about 100 ticks before)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "tempting-20261225T190710Z",
+     "items": 8
+    },
+    {
+     "dir": "tempting-20261225T190903Z",
+     "items": 8
+    }
+   ]
+  },
+  "technical_tnt_race": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/tnt_race.json",
+     "rows": 4,
+     "sha256": "9f18e6582fdad2fbd1d97357f466bbded8bfb422c625c9ef2b9db6f9528a7d68"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 99a2c3ffbeb958a4162b40752c40c566c5054a76",
+   "method": "TNT beside a block of redstone or a lever turned on by script, broken by a client in survival or creative at nearly the same time: how many ticks after the power its block was gone, and what was there then (tnt_race.js)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "tnt_race-20261225T151314Z",
+     "items": 4
+    },
+    {
+     "dir": "tnt_race-20261225T151732Z",
+     "items": 4
+    }
+   ]
+  },
+  "technical_trader_visits": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/trader_visits.json",
+     "rows": 171,
+     "sha256": "96a6c7bc754330c298e6f59eba1ca5ec80260d278fb98a215644a2e060ecefc8"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 22fa3cb60694059c39494448c16d898d2b5413f0",
+   "method": "tools/bds-sweep/trader_visits.py: a flat world whose record `schedulerWT` was written before each start: `days` without a trader, `coming`: one is announced, the next look `ahead` ticks away (160 without it). `online`: a player at the spawn point; `near`: what was put there (`home`: a bed and a villager, `village`: with a bell 9 blocks away, `far bell`: 36). `stay`: how many seconds the traders were asked for, `came after`: when one was there. Places from the player's. `after`: the record BDS saved, its next look counted from the start, `played` ticks later",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "visits",
+     "items": 171
+    }
+   ]
+  },
+  "technical_village_bounds": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_bounds.json",
+     "rows": 14,
+     "sha256": "43253e89e5fcad7a5c4a8866a0f231ddf4cf7d9a4ddad8b3ded5dc7f18f0549a"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d331b4d19c77cf44469458a2bff1477fc2542ba2",
+   "method": "a village of one or two beds, and 1,000 ticks later one more bed with a villager of its own so many blocks east of the first: the villages BDS saved, their bounds, claimed beds and each villager's places (`villager` is its bed) as blocks from the head of the first bed; one list a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_bounds_0-20261225T144314Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_0-20261225T164150Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_1-20261225T154332Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_1-20261225T164402Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_2-20261225T154545Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_2-20261225T164619Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_3-20261225T154757Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_3-20261225T164830Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_4-20261225T191803Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_4-20261225T192124Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_5-20261225T213456Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_5-20261225T213909Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_6-20261225T220319Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_6-20261225T220644Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_7-20261225T221010Z",
+     "items": 14
+    },
+    {
+     "dir": "village_bounds_7-20261225T221332Z",
+     "items": 14
+    }
+   ]
+  },
+  "technical_village_children": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_children.json",
+     "rows": 4,
+     "sha256": "e9e4c8a27d9e95e961c6647a10afb113caeb04ecf10ab05ae7dfc7bf2bf47217"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 892155b8819d0aed368cf27322f31c54e1e18f32",
+   "method": "two villagers without a trade in a pen, 12 loaves each at 100, a village of their own; the ticks at which one more child was there and what every villager carried at 4,000, one entry a session (the first session looked every 200 ticks, the second every 10)",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_children-20261225T162222Z",
+     "items": 4
+    },
+    {
+     "dir": "village_children-20261225T165041Z",
+     "items": 4
+    }
+   ]
+  },
+  "technical_village_natives": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_natives.json",
+     "rows": 20,
+     "sha256": "7e1648cb4159ba456a9e708cef09a8316957885a91fe53e3d1ab5c9390944639"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 332e853e96ae5e1b6698e2d18020db034dd2d796",
+   "method": "tools/bds-sweep/village_natives.py: ten generated villages a seed, each made by a ticking area of four chunks around it without a player ever near: its beds and bells within 80 blocks, who lives there, and one villager as it was saved. A village larger than the area has beds whose villagers were not made",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "natives",
+     "items": 20
+    },
+    {
+     "dir": "natives2",
+     "items": 20
+    }
+   ]
+  },
+  "technical_village_newcomers": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_newcomers.json",
+     "rows": 12,
+     "sha256": "2e4d12049276978313ebe34d556d5f8280b8ed4b076130d9c804665765211731"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 164a8a7eea4239096db1cc605ac6396897f7a1b3",
+   "method": "four villages about 100 blocks from the player for 8,000 ticks, their villagers with a bed each and some with work: the tick each iron golem and cat came and its place from the village's origin (the middle of its bounds is at -13, -9), one entry a session. A nitwit among them leaves one fewer at work. Cats that are left there despawn in between",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_golems-20261225T230926Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golems-20261225T232329Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T001308Z",
+     "items": 12
+    },
+    {
+     "dir": "village_golem_rules-20261226T002001Z",
+     "items": 12
+    },
+    {
+     "dir": "village_cats-20261225T231632Z",
+     "items": 12
+    },
+    {
+     "dir": "village_cats-20261225T233025Z",
+     "items": 12
+    }
+   ]
+  },
+  "technical_village_pool": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_pool.json",
+     "rows": 6,
+     "sha256": "6c3a517ca8a32f0177104234d2c514e04a501ff007a833f3f2306a69334dc84b"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at af17444e13a3540ebce655af22686dbe7822262f",
+   "method": "a villager held still at 0, 0 beside three beds (heads at 1, 2 and 1, 4 and 1, 6), three tables (-3, 2 and -3, 4 and -3, 6) and a bell (-3, 0), and another one held still so many blocks to the east, 1,200 ticks by day: the places each had by the saved village record, as [x, z] from the founder, and the tick of its profession (14: a nitwit, which takes no work). `known` (`village_known.js`): a founder at 0, 0 beside a bed (head at 1, 2), a free bed at 45 or 27 and another villager held 20 blocks further east, out of its own reach of that bed; where one saw it, it stood at 24 beside two free beds (27, 0 and 27, 3), was killed or moved to the founder at tick 400, and the far one came at 600; members and beds by the record after 1,800 ticks. One entry a session",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "villages_pool0-20261226T002656Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool0-20261226T002807Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool1-20261226T003838Z",
+     "items": 6
+    },
+    {
+     "dir": "villages_pool1-20261226T003949Z",
+     "items": 6
+    },
+    {
+     "dir": "village_known-20261226T003515Z",
+     "items": 6
+    },
+    {
+     "dir": "village_known-20261226T003657Z",
+     "items": 6
+    }
+   ]
+  },
+  "technical_village_reach": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_reach.json",
+     "rows": 56,
+     "sha256": "9573b56b38ecfc485b9118c01272fd21660b263b34467513dae72002ff954029"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d6a256d11aa1a5180c1cdefb60b1da1aaa03442b",
+   "method": "a villager held still from its first tick, and a fletching table, a bed (its head) or a bell so many blocks from it (`... away`: to the east) or higher or lower, one answer a session: `work`: the tick at which it had its profession, null within 700 ticks; `bed` and `bell`: whether it had taken it after 700 ticks, by the saved village record. With the table there is a bed two blocks beside it, but for `a job, no bed`; with the bell as well",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "villages_job0-20261225T221721Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job0-20261225T221826Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job1-20261225T221914Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job1-20261225T222029Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job2-20261225T222116Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job2-20261225T222204Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job3-20261225T222309Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job3-20261225T222356Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job4-20261225T223236Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_job4-20261225T223325Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim0-20261225T223514Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim0-20261225T223602Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim1-20261225T223757Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim1-20261225T223843Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim2-20261225T223930Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim2-20261225T224016Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim3-20261225T224103Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_claim3-20261225T224148Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell0-20261225T224234Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell0-20261225T224320Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell1-20261225T224410Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell1-20261225T224547Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell2-20261225T224633Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell2-20261225T224847Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell3-20261225T224720Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell6-20261225T224939Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell6-20261225T225040Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell7-20261225T225144Z",
+     "items": 56
+    },
+    {
+     "dir": "villages_bell7-20261225T225321Z",
+     "items": 56
+    }
+   ]
+  },
+  "technical_village_standings": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_standings.json",
+     "rows": 16,
+     "sha256": "f64527c7994a39885c392a4bc127a9782eaad4a0595e19a3cd950998158848e1"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at d331b4d19c77cf44469458a2bff1477fc2542ba2",
+   "method": "a player each does one thing to a villager, child or golem of its own; its standing (S of the PLAYERS record) in the village as BDS saved it, one value a session, that long after the first blow, null where the village has no entry for it",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village_players_0-20261225T152130Z",
+     "items": 16
+    },
+    {
+     "dir": "village_players_0-20261225T162735Z",
+     "items": 16
+    },
+    {
+     "dir": "village_players_1-20261225T152316Z",
+     "items": 16
+    },
+    {
+     "dir": "village_players_1-20261225T162910Z",
+     "items": 16
+    },
+    {
+     "dir": "village_players_2-20261225T152514Z",
+     "items": 16
+    },
+    {
+     "dir": "village_players_2-20261225T163041Z",
+     "items": 16
+    }
+   ]
+  },
+  "technical_village_takeover": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "technical/village_takeover.json",
+     "rows": 8,
+     "sha256": "d96bed4bb633407cc9f0d058f54fc9cc426ee991c8373f14df52204a9152d908"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at cd612e7486ae6d337a370ed2bf2d2124567a5a78",
+   "method": "tools/bds-sweep/village_world.py: two villages our server made and saved (`village-world`), and what copies of that world hold after BDS 1.26.51 had them open for 200 ticks (`copy200`; `copy200again`: a second time) or 6,000 (`copy6000`). `p_dwelling`: with the village's id written into each of its actors first; `p_bad`, `p_future`, `p_good`: that, and eleven players with standings from -30 to 30, with `BDTime` or `GDTime` past or to come. `native...`: BDS made the village itself, `...-ours`: our server had it open last",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "village-world",
+     "items": 8
+    },
+    {
+     "dir": "copy200",
+     "items": 8
+    },
+    {
+     "dir": "copy200again",
+     "items": 8
+    },
+    {
+     "dir": "copy6000",
+     "items": 8
+    },
+    {
+     "dir": "p_dwelling",
+     "items": 8
+    },
+    {
+     "dir": "p_bad",
+     "items": 8
+    },
+    {
+     "dir": "p_future",
+     "items": 8
+    },
+    {
+     "dir": "p_good",
+     "items": 8
     }
    ]
   }

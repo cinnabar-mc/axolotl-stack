@@ -1,0 +1,39 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1341,
+    "t_ms": 7553.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 BDSExtractor self",
+    "seq": 1525,
+    "t_ms": 11987.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 6000",
+    "seq": 1591,
+    "t_ms": 13555.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/list",
+    "seq": 1832,
+    "t_ms": 19566.0
+  },
+  {
+    "index": 4,
+    "kind": "as",
+    "line": "!as 1 /list",
+    "seq": 1897,
+    "t_ms": 21073.0,
+    "packet": "CommandRequestPacket"
+  }
+]

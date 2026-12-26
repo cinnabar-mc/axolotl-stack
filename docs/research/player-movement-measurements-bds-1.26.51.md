@@ -197,11 +197,169 @@ Ours does not crawl; the server trusts a player in such a gap.
 ## Pitches out of range
 
 A swimmer that sends a pitch of 120 or -120 is neither refused nor clamped: it steers by the sine of that pitch, as
-ours does (`pitch_*_swim`).
+ours does (`pitch_*_swim`). The same with 95, -95, 180, 400 and -320, walking, swimming and gliding (`corpus-glide.json`, `pitch_*`): taken as it is, and the
+glide goes where the formula sends it, and ours is the same bit for bit; a swimmer's pitch is wrapped first (-320 swims as 40, #274).
+
+**A pitch that is no number** (`corpus-nan.json`; `crates/unastar-data/data/measured/technical/nan_pitch.json`, two sessions, the same) is different: BDS throws the whole input away. The player does not move, viewers are told nothing, no correction comes, and the player
+stays connected. With the next good input it goes on with the speed it had. A client that keeps sending it hangs in the air as long as it likes: a fall stood still for 40 inputs (`pitch_nan_fall`).
+
+## Falls and an elytra
+
+Measured on 2026-12-25: `tools/movement-diff/corpus-glide.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-glide.json` and
+a second session in `…-glide-checks.json`, the same but for what follows three deadly falls. The damage shows how many blocks BDS
+had counted (absorption takes 16 of it beside the 20 of health).
+
+- **What opens and closes it is the press of the jump key**, and nothing else. A press in the air opens it, a press in a glide closes it, each on that input, and one more opens it again (`open_jump_only`, `stop_jump`,
+  `stop_jump_twice`). `StartGliding` without the key does nothing (`open_claim_only`), `StopGliding` without it neither (`stop_claimed`: it glides on to the ground), and with it they change nothing. Holding the key is one press
+  (`open_held`, `stop_jump_held`). From the ground it opens two inputs after the take-off once the key was let go (`jump_open_2`); with the key still down from the jump it does not (`jump_open_1`).
+- **The count goes back to 1 block with every input a glide comes into at less than 0.5 a tick downwards**; that input's own drop is added after that. The rule gives BDS's damage in all 82 landings that did not
+  kill, with steady glides that sink 0.2 to 0.85 (`land_*`), falls out of them after the elytra is lost (`stop_*`), and falls before them (`before_*`). Landing out of a glide from 30 blocks costs nothing at 0.495 a tick and 9 at 0.505, which it reaches near the end.
+- **Opened just above the ground**, looking level, in falls of 15, 25 and 35 blocks (`late_*`): 1, 2, 3 and 4 inputs before the one that would land, nothing is saved, and the fall may cost one more as it lasts longer
+  (12, 21 and 31 without, 12, 22 and 31 to 32 with). **From 6 inputs on nothing is lost**: the level glide slows the fall under 0.5 before the ground comes. Looking 60 up or down it does not, not even 15 inputs before.
+- **A worn elytra**: with 1 use left (431 of 432) it does not open. With 2, 3, 4 and 12 left it closes after 19, 39, 59 and 219 inputs of gliding, with the point of wear that leaves one use, and the player falls from there (`worn_*`). Every point is told by
+  `PlayerArmorDamage`. The wear counts the server's ticks, 20 a point: while BDS stalled, the same 11 points took 319 inputs.
+
+More of the elytra: `tools/movement-diff/corpus-elytra.json`, traces `crates/bds-sweep/testdata/bds-1.26.51-movement-elytra.json`; two sessions, all 22 scenarios the same bit for bit.
+
+- **Closing it sets the count to the next point of wear back.** Ten batches of 15 inputs with the elytra closed for 3 or for 2 inputs in between (`wear_15_*`) cost nothing in 150 inputs of gliding; eight batches of 19 (`wear_19_2`) one
+  point each, on the 19th input after the opening. So whoever closes it in time glides for free. Viewers are told of every opening and closing, on its input.
+- **A press 2 to 10 inputs after the opening does not close it, one 11 after does** (`close_after_*`). Opening it again works 2 inputs after a close.
+- **Out of creative flight**: the double tap of the jump key that ends the flight opens the elytra with its second press, in the same input, with `StopFlying` claimed or not (`fly_stop_double`, `fly_double_unclaimed`: the
+  same path). `StopFlying` without the key, or with a single tap, does not end the flight (`fly_stop_claimed`, `fly_stop_tap`).
+
+unastar's count is the same (`entity/player_life/environment.rs`, `PlayerFall::after_move`). #274 made its simulation go by the jump key too, and explained the last millionth of a block of the circles: **BDS does not wrap
+the yaw for the one input that crosses half a turn** (from 180 to 225 it goes by 225), only from the next one on.
+
+## Gear and Weaving
+
+Measured on 2026-12-25 for [the note of the movement lane](movement-gear-and-weaving-rules.md): `tools/movement-diff/corpus-gear.json`, traces
+`crates/bds-sweep/testdata/bds-1.26.51-movement-gear.json` and a second session in `…-gear-checks.json`: 239 of the 241 scenarios are the same bit for bit, the two walks through
+powder snow freeze by the server's clock and slow down an input earlier or later. The number at the end of a scenario's name is the level, 0 plays the same without. All steps below are blocks an input;
+an acceleration is the first step from rest, which holds the input's 0.98.
+
+### Depth Strider (`ds_*`)
+
+With `h` = level / 3 for a player that stood on the ground at the start of the input and half of that otherwise, in water:
+
+- **drag** = d + (0.546 - d) × h, where d is water's own drag: 0.8, and 0.9 while sprinting or swimming;
+- **acceleration** = 0.02 + (movement - 0.02) × h, where movement is the attribute with sprint, Speed and Slowness in it.
+
+| | On the ground: acceleration, drag, steady | Off it, or swimming flat out |
+|---|---|---|
+| 0 | 0.0196, 0.8, 0.0980 | 0.0196, 0.8, 0.0980; swim 0.0196, 0.9, 0.195 |
+| I | 0.0457, 0.7153, 0.1607 | 0.0327, 0.7577, 0.1348; swim 0.0376, 0.841, 0.236 |
+| II | 0.0719, 0.6307, 0.1946 | 0.0457, 0.7153, 0.1607; swim 0.0555, 0.782, 0.255 |
+| III | 0.0980, 0.5460, 0.2159 (the walk on land) | 0.0588, 0.6730, 0.1798; swim 0.0735, 0.723, 0.265 |
+
+The height moves as without it. A current pushes as hard as without it, 0.014 an input, against the smaller drag (`ds_current_*`: 0.07 a tick steady without, 0.0492 with level I, 0.0308 with III).
+Sneaking does not slow a player in water with or without it, ice under water changes nothing, and it does nothing in lava (`ds_sneak_*`, `ds_ice_*`, `ds_lava_*`).
+
+### Soul Speed (`ss_*`)
+
+- On soul sand and soul soil the movement attribute gets **0.03 + 0.0105 × level** added (0.1405, 0.151, 0.1615), before sprint, Speed and Slowness multiply it (Speed II with III: 0.2261, Slowness II: 0.1131, a
+  sprint: 0.2099).
+- Boots with it also **take soul sand's slowing away**: a walk on it is 0.3033, 0.3259 and 0.3486 a tick, as on soul soil, instead of 0.1174.
+- **The block under the middle of the feet at the end of an input decides the next one's speed.** Onto stone the first input that starts there is back at 0.1; at an edge with the middle over stone nothing happens
+  (`ss_*_edge_3`). In the air the speed stays (`ss_*_jump_*`), and the landing decides.
+- **Only an input that moved the player decides.** One that stands still keeps the speed it has: the first step after a teleport onto soul soil is at 0.1, and boots taken off a standing player leave the speed until its next
+  step (`ss_taken_off_standing_3`: 0.1583, then 0.1 from the second on). Boots lost in the air count until the landing.
+- A carpet and a single layer of snow on the soul block do not matter, a slab does (`ss_*_carpet_3`, `ss_*_layer_3`, `ss_*_slab_3`). Through a carpet soul sand slows as well.
+- Under water the attribute rises and changes nothing (`ss_soil_water_3`).
+- **What BDS sends** (`bds-1.26.51-movement-gear-attributes.json`, beside the traces): `UpdateAttributes` with `minecraft:movement`, default 0.1, and the modifier `87f46a96-686f-4796-b035-22e16ee9e038`, named "Sprinting
+  speed boost" like the sprint's own, operation 0, operand 2, not serializable. It comes stamped with the first input that moved on the block, and again with every input that moves over the ground there: the modifier is
+  taken off and put on each time, so the list has the same row twice. In the air nothing is sent. It goes with the input that ends on another block.
+
+### Swift Sneak (`sw_*`)
+
+- The sneak's factor is **0.3 + 0.15 × level**: 0.45, 0.6, 0.75 of the walk (0.0971, 0.1295, 0.1619), along diagonals, backwards, on ice, on soul sand and in a jump too. Under water a sneak is not slowed, so nothing changes.
+- **The first two inputs of a sneak are at 0.3**, the third has the new factor.
+- **With level III a player sprints while it sneaks**, 0.2105 a tick, with sprint jumps that push as usual; with I and II it does not (0.0971 and 0.1295 stay). It is the rule of the sprint's forward part, at least
+  0.70710677 of the vector BDS moves by: 0.75 passes and 0.6 does not. So a sprint ends with the first input of a sneak at every level, the factor being 0.3 there, and with III it is back on the third if the client
+  still sends `Sprinting` (`sw_sprint_first_*`, `sw_sneak_first_*`, `sw_sprint_jump_*`).
+- **Leggings changed straight for others with Swift Sneak keep the factor of the first**, for the same leggings with another level and for golden ones, up and down (`sw_swap_1`, `sw_swap_down_3`, `sw_swap_other_1`), as long
+  as the scenario goes on. Taken off, they are gone with the next input, and put on they count from the next one, in the middle of a sneak too (`sw_taken_off_3`, `sw_put_on_0`, `sw_swap_empty_1`). Boots changed in the
+  same way count at once (`ds_swap_1`, `ss_swap_1`).
+- Nothing is sent about it, nor about Depth Strider: no attribute changes, `minecraft:underwater_movement` only stands in the lists of the join.
+
+Gear that changes during a scenario comes by a command after input 20 (or as its event says), which BDS runs one to two inputs earlier against the player's inputs than the number says: the trace shows the input it
+counts from.
+
+### Weaving (`wv_*`)
+
+In a cobweb the move is scaled by **0.5 along the ground and 0.25 in height**, instead of 0.25 and 0.05: 0.049 a tick for a walk, 0.0637 for a sprint, 0.0196 down, 0.105 up on a jump. Level II is the same as I.
+Sweet berry bushes and powder snow are not touched by it.
+
+## Moved by something else
+
+Measured on 2026-12-25 for #131: `tools/movement-diff/corpus-moved.json` (60 scenarios, written by `moved_corpus.py`), two sessions; traces in `bds-1.26.51-movement-moved.json`. The client reports a place some blocks off, so whatever moves here is BDS's own copy.
+
+**BDS moves its own copy of the player, whatever the client says, and on its own tick, not with the player's inputs**: a command sent after input 20 moves the player at input 22 to 26, and now and then two steps come with one input or none does. So the steps below are the same in both sessions, the inputs they fall on are not.
+
+| What | What the copy does, in blocks a tick |
+|---|---|
+| a piston's head from the side, into the player's cell | 0.3, then 0.5: it stands half its width before the head. Where the head only just reaches it: 0.1, once |
+| a stone a piston pushes from the side | 0.8 at once; only just reached: 0.1. No speed is left, `on_ground` stays |
+| a honey block from the side | to where it touches the block's own shape, 0.737 or 0.037, and no further |
+| **a slime block from the side** | 1.8, only just reached 1.1: pushed out and given a speed of 1.0, which runs out over the ground (0.546, 0.298, 0.163 and so on), 2.3 to 3.1 blocks in all |
+| the same against a walking player | the same push, and the walk goes on against it: 0.5 and 0.5 (head), 1.0 (stone), 1.9 (slime), then back up to the block |
+| a piston's head from below | 0.5 and 0.5 up; when it goes back the player falls as from any block |
+| a stone from below | 1.0 up at once |
+| a slime block from below | 2.0 up and a speed of 1.0: 0.902, 0.805, 0.711 and so on, up to 6.9 over where it stood. It comes down on the slime, bounces to 5.3, then to 4.2 |
+| the stone it stands on goes sideways | 1.0 and, a tick or two later, 0.2 along with it, while it falls from the first of them on: a block on its way takes it along and does not hold it up |
+| the slime it stands on goes sideways | the same; in one of four plays the player stayed on it, 1.0 along and nothing after |
+| the honey it stands on goes sideways | 0.5 along, once, and it stays on the ground. It is not taken back |
+| a shulker box that opens under it | 0.071, 0.064, 0.057 and so on up, from the tick after the click, 0.5 in all within 20 ticks |
+| a shulker box that opens sideways into it | 0.036, 0.057, 0.051, 0.045, 0.039, 0.034 and so on, to half its width before the opened box |
+
+**What it can stand on or run into:**
+
+| | Ground? | Its side |
+|---|---|---|
+| boat, chest boat, along and across | yes, at 0.455 over the floor | a step like a bottom slab's: a walk goes up 0.455 in one input, over it and down again |
+| minecart | **no**, the player falls through it | nothing |
+| shulker | yes, up and down with its lid | stops the player, half its width before it |
+| happy ghast | yes, at 4.0; it walks and jumps on it as on a block | nothing |
+
+A minecart that rolls down a slope at a standing player does not move it. A boat that a piston pushes at a standing player does not take it along; some 30 ticks later the player was 0.093 to the side, once, in both sessions.
+
+## Blocks that close on a player
+
+Measured on 2026-12-25 with `tools/movement-diff/corpus-closing.json` (47 scenarios of the movement lane and 12 of ours that have a key held), two sessions each; traces in `bds-1.26.51-movement-closing.json`. Blocks are set by command after
+input 10; the client reports 3 blocks off.
+
+**A block set into a player pushes it out at 0.1 an input until the boxes only touch.** Then the 0.1 runs out as any speed does (on the ground 0.0546, 0.0298 and so on; in water times 0.8). Each input anew, after friction and before the keys:
+
+1. Take the blocks at the player's feet whose own shape its box is in. The direction is from the mean of their middles (of the cells, not of the shapes) to the player's, on x and z, made 1 long. On that middle itself it is +x +z, 0.0707 each.
+2. A side with a block beside one of them, that the player is not in, is closed: that part of the direction turns round. With both sides closed it is 0, so in a well nothing moves.
+3. 0.1 along it is **added to the speed, on x and on z, but only up to that 0.1**: a speed that is higher the same way already stays as it is.
+4. Then the keys add their step as always, and the block the player is in does not stand in its way.
+
+So **keys work against it**: with a key held away from the block the player leaves faster (0.198), walking against it, it is still pushed out, 0.002 an input for as long as the key is held (0.1 less 0.098), sneaking against it 0.071, and **a sprinting player gets through the stone**: 0.027, 0.042 and up to 0.06 an input as far as the middle, and 0.28 behind it. Jumping, it is pushed the same.
+
+Played by this rule outside BDS every scenario of both sessions comes out within 0.0003 at every input, all but one within 0.00005. The exception is a depth of 0.001: no push, the player is set to touching at once. Not played by it: water, jumping, and what does not push.
+
+| What closes | Answer |
+|---|---|
+| stone, glass, leaves, ice, honey, soul sand, chest, wall, fence | pushes, until the player is out of the block's own shape |
+| a bottom slab or a carpet at the feet, one stone at the feet | pushes the same |
+| a stone or a top slab at the head only | nothing |
+| a door, an open or shut trapdoor, a shut fence gate | nothing, at the middle or the edge, standing or walking |
+| a stone in a crawling player's gap | pushes the same |
+| gone again after one input | a push of 0.1 for each input it was there, none when both commands fall into one tick, and it runs out |
+
+A player that walks up to where a stone or a door has just come is stopped by it as by any other. One a door shuts in walks out through it either way.
+
+## Inputs with a number that is none
+
+Measured on 2026-12-25 for #313: `tools/bds-sweep/odd_numbers.py`, ten such inputs in a row by a player that stands or walks, two sessions, `technical/odd_numbers.json`.
+
+**A NaN or an infinite number in any of these fields has BDS drop the whole input**: pitch, yaw, head yaw, position x and y, `pos_delta` y, `move_vector` y, and **also `interact_rotation`, `analog_move_vector`, `raw_move_vector` and `camera_orientation`**. Its copy of the
+player stands still for as many inputs, is not corrected for it, and goes on with the next good input at nearly full speed (2.06 in ten against 2.16). Nobody is disconnected. **The one exception is `vehicle_rotation` of a player that does not ride**: that input counts as any
+other. Whether BDS drops it for somebody who rides was not asked.
 
 ## Not measured
 
-- Depth Strider, Swift Sneak, Soul Speed and riptide: the harness cannot give a player enchanted gear.
+- Riptide, dolphins, and standing on boats and shulkers.
 - A current beside a ladder: the water washes the ladder away.
 - What a game client puts in the three move vectors with two keys held.
 - How BDS judges a height reported inside its threshold, firework boosts and riding: not questions a client that

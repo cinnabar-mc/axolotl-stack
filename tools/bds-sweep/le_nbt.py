@@ -6,7 +6,7 @@ their order, so a decoded value encodes back to the same bytes:
     tag     (type, value)
     1-6     int or float
     7/11/12 list of ints (byte, int and long arrays)
-    8       str
+    8       str; the bytes of one that is no UTF-8 (BDS saves an actor's storage key so) are kept as surrogates
     9       (element type, [element values])
     10      [(name, tag), ...] in stored order
 
@@ -40,7 +40,7 @@ class _Reader:
         return struct.unpack(fmt, self.take(struct.calcsize(fmt)))[0]
 
     def string(self) -> str:
-        return self.take(self.unpack('<H')).decode('utf-8')
+        return self.take(self.unpack('<H')).decode('utf-8', 'surrogateescape')
 
     def payload(self, tag: int, depth: int):
         if depth > MAX_DEPTH:
@@ -86,7 +86,7 @@ def read_all(data: bytes) -> list[tuple[str, tuple]]:
 
 
 def _write_string(out: bytearray, text: str) -> None:
-    raw = text.encode('utf-8')
+    raw = text.encode('utf-8', 'surrogateescape')
     out += struct.pack('<H', len(raw)) + raw
 
 

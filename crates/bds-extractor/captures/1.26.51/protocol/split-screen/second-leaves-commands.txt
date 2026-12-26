@@ -1,0 +1,23 @@
+!join Watcher
+!split 1 Second
+!wait 8000
+/list
+!as 1 /list
+!chat from the first
+!as 1 !chat from the second
+!animate swing
+!as 1 !animate swing
+/give @s dirt 3
+!as 1 /give @s stone 2
+/tp Second ~300 120 ~
+!wait 6000
+/tp Second BDSExtractor
+!wait 2000
+!split-leave 1
+!wait 3000
+/list
+!split 1 Second
+!wait 6000
+!console kick Second
+!wait 3000
+/list

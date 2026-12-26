@@ -338,9 +338,22 @@ pub async fn connect(
     address: SocketAddr,
     recorder: Arc<Mutex<Recorder>>,
 ) -> Result<RecordingTransport> {
+    connect_from(address, None, recorder).await
+}
+
+/// [`connect`] from `local` instead of the address of the server's family.
+pub async fn connect_from(
+    address: SocketAddr,
+    local: Option<SocketAddr>,
+    recorder: Arc<Mutex<Recorder>>,
+) -> Result<RecordingTransport> {
+    let config = tokio_raknet::transport::RaknetStreamConfig {
+        local_addr: local,
+        ..Default::default()
+    };
     let socket = tokio::time::timeout(
         Duration::from_secs(30),
-        tokio_raknet::RaknetStream::connect(address),
+        tokio_raknet::RaknetStream::connect_with_config(address, config),
     )
     .await
     .context("RakNet connection timeout")??;

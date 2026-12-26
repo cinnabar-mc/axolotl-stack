@@ -1,0 +1,31 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1256,
+    "t_ms": 7577.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 1440,
+    "t_ms": 12011.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 1847,
+    "t_ms": 13581.0
+  },
+  {
+    "index": 3,
+    "kind": "console",
+    "line": "!console kick BDSExtractor",
+    "seq": 2417,
+    "t_ms": 18596.0
+  }
+]

@@ -20,6 +20,7 @@ import json
 import shutil
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -33,7 +34,8 @@ PROBE = REPO / 'target' / 'release' / 'order_probe.exe'
 
 
 def run(script: Path, out: Path, timeout: int, join_order: str = 'ABC',
-        extra: dict[str, str] | None = None) -> int:
+        extra: dict[str, str] | None = None, prepare: Callable[[Path], None] | None = None) -> int:
+    """`prepare` puts what the script needs into the folder of the new world."""
     out.mkdir(parents=True)
     shutil.copyfile(script, out / 'script.txt')
     properties = bds_runtime.base_properties(LEVEL, **WORLD)
@@ -49,6 +51,9 @@ def run(script: Path, out: Path, timeout: int, join_order: str = 'ABC',
     world = bds_runtime.SERVER / 'worlds' / LEVEL
     if world.exists():
         shutil.rmtree(world)
+    if prepare:
+        world.mkdir(parents=True)
+        prepare(world)
     try:
         with bds_runtime.Bds(properties, out / 'bds.log', endstone=False):
             with (out / 'probe.log').open('w', encoding='utf-8') as log:

@@ -1,0 +1,53 @@
+[
+  {
+    "index": 0,
+    "kind": "join",
+    "line": "!join Watcher",
+    "seq": 1261,
+    "t_ms": 7078.0
+  },
+  {
+    "index": 1,
+    "kind": "split",
+    "line": "!split 1 Second forged",
+    "seq": 1474,
+    "t_ms": 11442.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 2,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 1567,
+    "t_ms": 13017.0
+  },
+  {
+    "index": 3,
+    "kind": "player",
+    "line": "/list",
+    "seq": 1841,
+    "t_ms": 18021.0
+  },
+  {
+    "index": 4,
+    "kind": "split",
+    "line": "!split 1 Second",
+    "seq": 1933,
+    "t_ms": 19534.0,
+    "packet": "SubClientLoginPacket"
+  },
+  {
+    "index": 5,
+    "kind": "action",
+    "line": "!wait 5000",
+    "seq": 2376,
+    "t_ms": 21101.0
+  },
+  {
+    "index": 6,
+    "kind": "player",
+    "line": "/list",
+    "seq": 3180,
+    "t_ms": 26113.0
+  }
+]

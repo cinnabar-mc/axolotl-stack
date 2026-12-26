@@ -1,0 +1,9 @@
+!join Watcher
+!split 1 Second
+!wait 5000
+!split 2 Second of:Second
+!wait 6000
+/list
+!as 1 /list
+!as 2 /list
+!wait 2000

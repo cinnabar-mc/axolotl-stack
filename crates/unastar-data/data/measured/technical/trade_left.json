@@ -1,0 +1,5 @@
+{
+ "cases": {
+  "trading": {"rows":[[0,"carried",{}],[0,"items",[]],[40,"carried",{"9":"stick*64"}],[62,"mark","closed with sticks on it"],[122,"mark","taken back"],[170,"mark","44 blocks away, then closed"],[268,"mark","taken back"],[272,"carried",{"9":"stick*64"}],[316,"mark","the villager dies"],[390,"mark","another villager"],[439,"mark","taken back"],[443,"carried",{"9":"stick*64"}],[487,"mark","the player dies"],[615,"mark","taken back"]],"only":[[[65,"carried",{}],[125,"carried",{"9":"stick*64"}],[174,"carried",{}],[319,"carried",{}],[490,"carried",{}],[618,"carried",{"9":"stick*64"}]],[[66,"carried",{}],[126,"carried",{"9":"stick*64"}],[173,"carried",{}],[320,"carried",{}],[491,"carried",{}],[619,"carried",{"9":"stick*64"}]]]}
+ }
+}

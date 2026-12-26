@@ -1,0 +1,10 @@
+!join Watcher
+!as 1 !chat nobody
+!wait 2000
+/list
+!as 1 !animate swing
+!wait 2000
+/list
+!split-leave 1
+!wait 2000
+/list
