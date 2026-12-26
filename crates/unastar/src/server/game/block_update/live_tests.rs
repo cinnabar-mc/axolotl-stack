@@ -787,3 +787,40 @@ fn long_columns_and_large_scaffolds_come_down_over_several_ticks() {
     ticks(&mut h, 1);
     assert_eq!(dropped(&mut h, block), 17 * 17);
 }
+
+/// Vines that hang from the vine above them go with it, down to the last; a side that
+/// has a block of its own stays.
+#[test]
+fn a_hanging_vine_goes_with_the_one_it_hangs_from() {
+    let mut h = server();
+    clear(&mut h, CELL);
+    // South, 1, and west, 2.
+    let vine = |bits: i32| state("minecraft:vine", &json!({"vine_direction_bits": bits}));
+    let at = |down: i32| CELL + IVec3::Y * (3 - down);
+    write_block(h.world(), at(0) + IVec3::Z, *STONE, false);
+    write_block(h.world(), at(0) + IVec3::NEG_X, *STONE, false);
+    write_block(h.world(), at(1) + IVec3::NEG_X, *STONE, false);
+    for down in 0..=3 {
+        write_block(h.world(), at(down), vine(3), false);
+    }
+    destroy_block(h.world(), at(0));
+    ticks(&mut h, 4);
+    let left = |h: &mut Replay, down: i32| h.world().block_at(at(down)).unwrap();
+    assert_eq!(
+        left(&mut h, 1),
+        vine(2),
+        "its own block holds its west side"
+    );
+    for down in 2..=3 {
+        assert_eq!(
+            left(&mut h, down),
+            vine(2),
+            "it hangs from the west side above"
+        );
+    }
+    destroy_block(h.world(), at(1));
+    ticks(&mut h, 4);
+    for down in 2..=3 {
+        assert_eq!(name(&mut h, at(down)), "minecraft:air", "{down} below");
+    }
+}

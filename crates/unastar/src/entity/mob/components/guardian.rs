@@ -12,8 +12,7 @@ use crate::entity::goal_selector::GoalControls;
 
 /// `minecraft:behavior.guardian_attack`. The published form lets only the
 /// guardian classes use it (`NativeTraits::guardian`); on any other mob it
-/// never starts. `x_max_rotation` is not used: the look control of a mob turns
-/// its head only sideways.
+/// never starts.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct GuardianAttackGoal {
     pub priority: i32,
@@ -27,6 +26,8 @@ pub struct GuardianAttackGoal {
     pub min_distance: f64,
     /// Ticks from the start of the attack to its sound.
     pub sound_delay_ticks: u32,
+    /// Degrees a tick its head turns up or down, and sideways, to its target.
+    pub x_max_rotation: f32,
     pub y_max_head_rotation: f32,
 }
 
@@ -43,6 +44,7 @@ pub fn register_component_kinds(
             elder_extra_damage: b.elder_extra_magic_damage as f32,
             min_distance: f64::from(b.min_distance.max(0.0)),
             sound_delay_ticks: ticks(b.sound_delay_time),
+            x_max_rotation: b.x_max_rotation.max(0.0),
             y_max_head_rotation: b.y_max_head_rotation,
         }
     })
