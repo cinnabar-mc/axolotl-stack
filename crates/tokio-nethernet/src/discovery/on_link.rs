@@ -1,5 +1,6 @@
 //! Which addresses are on the networks this machine is on.
 
+use std::collections::HashSet;
 use std::net::{IpAddr, SocketAddr};
 use std::time::{Duration, Instant};
 
@@ -7,7 +8,7 @@ use parking_lot::RwLock;
 use tracing::warn;
 
 /// How long the networks of the machine are believed.
-const REFRESH: Duration = Duration::from_secs(10);
+pub(super) const REFRESH: Duration = Duration::from_secs(10);
 
 /// The networks of every interface, or the one at an address. With an IPv6 address, its
 /// neighbours' link-local ones on that interface are near too: a client asks from there.
@@ -77,24 +78,8 @@ impl OnLink {
     }
 
     fn read(&self) {
-        match if_addrs::get_if_addrs() {
-            Ok(interfaces) => {
-                let locals = interfaces.into_iter().map(|interface| {
-                    let (address, prefix) = match interface.addr {
-                        if_addrs::IfAddr::V4(v4) => (v4.ip.into(), v4.prefixlen),
-                        if_addrs::IfAddr::V6(v6) => (v6.ip.into(), v6.prefixlen),
-                    };
-                    Local {
-                        name: interface.name,
-                        index: interface.index,
-                        address,
-                        prefix,
-                    }
-                });
-                let locals: Vec<Local> = locals.collect();
-                *self.networks.write() = chosen(&locals, self.interface);
-            }
-            Err(error) => warn!(%error, "The networks of this machine cannot be read"),
+        if let Some(locals) = locals() {
+            *self.networks.write() = chosen(&locals, self.interface);
         }
     }
 
@@ -109,6 +94,40 @@ impl OnLink {
             .iter()
             .any(|network| network.contains(address, scope))
     }
+}
+
+fn locals() -> Option<Vec<Local>> {
+    let interfaces = match if_addrs::get_if_addrs() {
+        Ok(interfaces) => interfaces,
+        Err(error) => {
+            warn!(%error, "The networks of this machine cannot be read");
+            return None;
+        }
+    };
+    let locals = interfaces.into_iter().map(|interface| {
+        let (address, prefix) = match interface.addr {
+            if_addrs::IfAddr::V4(v4) => (v4.ip.into(), v4.prefixlen),
+            if_addrs::IfAddr::V6(v6) => (v6.ip.into(), v6.prefixlen),
+        };
+        Local {
+            name: interface.name,
+            index: interface.index,
+            address,
+            prefix,
+        }
+    });
+    Some(locals.collect())
+}
+
+/// The interfaces with an IPv6 address of a network: all, or the one that has `only`.
+pub(super) fn ipv6_interfaces(only: Option<IpAddr>) -> HashSet<u32> {
+    let locals = locals().unwrap_or_default();
+    locals
+        .iter()
+        .filter(|local| local.address.is_ipv6() && !local.address.is_loopback())
+        .filter(|local| only.is_none_or(|only| only == local.address))
+        .filter_map(|local| local.index)
+        .collect()
 }
 
 /// The networks at `interface`, or all of them.

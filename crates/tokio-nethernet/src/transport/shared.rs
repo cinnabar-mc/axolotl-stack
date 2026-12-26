@@ -123,6 +123,9 @@ pub(super) struct Inbound {
     pub(super) data: BytesMut,
 }
 
+/// Sockets, and which of them clients reach at another address too.
+type Opened = (Vec<Arc<SharedSocket>>, Vec<(usize, SocketAddr)>);
+
 impl SharedPorts {
     /// Binds the first of `ports` on the addresses `policy` allows; fails if it can on none.
     /// `public_ip` is where clients reach the ports from outside. With `here_only` they hear
@@ -166,9 +169,7 @@ impl SharedPorts {
 
     /// The sockets for a new connection, on the port with the fewest of them, and where else
     /// clients reach them.
-    pub(super) fn open(
-        &self,
-    ) -> Result<(Vec<Arc<SharedSocket>>, Vec<(usize, SocketAddr)>), NetherNetError> {
+    pub(super) fn open(&self) -> Result<Opened, NetherNetError> {
         let shared = &self.0;
         let step = {
             let bound = shared.bound.lock();
