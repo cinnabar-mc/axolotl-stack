@@ -393,13 +393,14 @@ over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 
-A world keeps the generators it began with (`src/world/made_by.rs`, decision 0154): its record `unastar_generators` names one for
-each dimension, with a version and a seed, and counts before the config, which chooses for new worlds. A world BDS made gets the
-Bedrock-style ones in a build that has them; one from before the record keeps the Java-style Nether and End.
+The `unastar_generators` record stores the generator, version and seed of each dimension.
+It takes precedence over the config (decision 0154). Non-flat worlds made by BDS require
+`bedrock-worldgen` and keep the seed from `level.dat`.
 
-New worlds default to `super_flat`. A flat world gets flat secondary dimensions unless
-the build has `java-data`, in which case it retains Java seed 0 for those dimensions.
-Saved Java dimensions require the local terrain tables before the world can reopen.
+New worlds default to `super_flat`. New flat worlds have a flat Nether and End unless
+the build has `java-data`, which gives them Java terrain with seed 0.
+Flat worlds from before generator records keep their Java Nether and End.
+Both legacy and recorded Java secondary dimensions require `java-data` to reopen.
 
 For either terrain generator prepare [the local inputs](../unastar_noise/java_data/README.md)
 and export `UNASTAR_JAVA_DATA_DIR`. A Java world also needs `--features java-worldgen`

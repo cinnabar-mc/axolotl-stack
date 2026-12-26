@@ -48,8 +48,8 @@ Chosen option: a record, `unastar_generators`, beside the level data in the worl
 - Bad, because old versions have to be kept in the code.
 - Bad, because a world BDS saved and an older unastar went on with is taken for BDS's: its Java-style chunks get a seam. An old world of
   ours that BDS opened once is taken for BDS's as well, but for a flat one.
-- A build without `bedrock-worldgen` makes Java-style terrain in a world of BDS, as before, and writes no record, so that a later build
-  with it still gets it right.
+- A non-flat BDS world needs `bedrock-worldgen`. A legacy flat world of ours keeps the Java Nether and End with seed 0
+  and needs `java-data`. A failed start leaves the generator record untouched.
 
 ### Confirmation
 

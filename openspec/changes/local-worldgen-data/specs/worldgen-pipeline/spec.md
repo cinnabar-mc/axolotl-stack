@@ -12,7 +12,17 @@
 - **WHEN** a config that explicitly selects the default Java preset is loaded in a build without `java-worldgen`
 - **THEN** loading fails with `ConfigError::Validation` whose message names `java-worldgen`, `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_JAVA_SERVER_JAR`
 
-Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_config_requires_the_build_time_pack_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`)
+#### Scenario: Flat world from before generator records
+- **WHEN** a legacy flat world opens with implicit secondary dimensions
+- **THEN** its Nether and End keep Java terrain with seed 0
+- **AND** a build without `java-data` refuses the world before writing a record
+
+#### Scenario: Non-flat BDS world without a generator record
+- **WHEN** the server opens a non-flat BDS world with the default config
+- **THEN** it uses the Bedrock generator and the seed from `level.dat`
+- **AND** a build without `bedrock-worldgen` refuses the world before writing a record
+
+Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_config_requires_the_build_time_pack_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`), crates/unastar/src/world/made_by/tests.rs (`a_legacy_flat_world_keeps_its_java_dimensions`, `a_non_flat_bds_world_requires_the_bedrock_generator`)
 
 ### Requirement: Worldgen data compiles ahead of time into OUT_DIR
 Worldgen derived from data SHALL be compiled by build scripts into Rust under `OUT_DIR` and included from there; generated worldgen code MUST NOT be committed and there MUST be no runtime interpreter for vanilla worldgen data. The build scripts MUST declare `rerun-if-changed` for every input they read and `rerun-if-env-changed` for the install variables (decisions 0001, 0002, 0004, 0017).

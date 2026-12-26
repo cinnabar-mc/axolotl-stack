@@ -217,12 +217,14 @@ impl WorldGenerator {
         }
     }
 
+    const FLAT_SECONDARY: Self = Self::Java { seed: 0 };
+
     /// A new flat world uses Java seed 0 for secondary dimensions when available.
     /// Saved worlds keep their recorded generators.
     pub fn of_the_others(self) -> Self {
         match self {
             Self::SuperFlat | Self::RaisedFlat if cfg!(feature = "java-data") => {
-                Self::Java { seed: 0 }
+                Self::FLAT_SECONDARY
             }
             Self::SuperFlat | Self::RaisedFlat => Self::RaisedFlat,
             Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => self,

@@ -180,10 +180,29 @@ fn apply(
     Ok(missing)
 }
 
+/// Fill only dimensions without an explicit generator.
+fn default_others(world: &mut WorldConfig, generator: WorldGenerator) {
+    for (dimension, own) in [
+        (Dimension::Nether, world.nether),
+        (Dimension::TheEnd, world.the_end),
+    ] {
+        if own.and_then(|own| own.generator).is_none() {
+            set(world, dimension, generator);
+        }
+    }
+}
+
 /// The generators of a world from before the record.
-fn as_before(world: &mut WorldConfig) {
-    if world.generator == WorldGenerator::SuperFlat {
-        world.generator = WorldGenerator::RaisedFlat;
+fn as_before(world: &mut WorldConfig, floor: Option<WorldGenerator>) {
+    if floor.is_some()
+        || matches!(
+            world.generator,
+            WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat
+        )
+    {
+        world.generator = floor.unwrap_or(WorldGenerator::RaisedFlat);
+        default_others(world, WorldGenerator::FLAT_SECONDARY);
+        return;
     }
     let WorldGenerator::Bedrock { seed, version } = &mut world.generator else {
         return;
@@ -197,28 +216,18 @@ fn as_before(world: &mut WorldConfig) {
     }
 }
 
-/// The generators of a world BDS made. What the config asks for the Nether and the
-/// End by name stays, and so does a flat Overworld; one in the void all of it.
-fn as_bds(world: &mut WorldConfig, dat: &LevelDat) -> Result<(), LevelDataError> {
+/// Even a flat BDS world has ordinary Bedrock terrain in its Nether and End.
+fn as_bds(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), LevelDataError> {
     if matches!(world.generator, WorldGenerator::VoidSpawnPlatform { .. }) {
         return Ok(());
     }
     let bedrock = WorldGenerator::bedrock(dat.long("RandomSeed")?.unwrap_or(0));
-    // The Nether and the End of BDS's flat worlds are like any other's.
-    for (dimension, own) in [
-        (Dimension::Nether, world.nether),
-        (Dimension::TheEnd, world.the_end),
-    ] {
-        if own.and_then(|own| own.generator).is_none() {
-            set(world, dimension, bedrock);
-        }
-    }
-    let flat = world.dimension == 0 && dat.int("Generator")? == Some(FLAT_OF_BDS);
-    if flat {
-        world.generator = WorldGenerator::SuperFlat;
-    } else if world.generator != WorldGenerator::SuperFlat {
-        world.generator = bedrock;
-    }
+    default_others(world, bedrock);
+    world.generator = if flat {
+        WorldGenerator::SuperFlat
+    } else {
+        bedrock
+    };
     Ok(())
 }
 
@@ -311,21 +320,20 @@ async fn settle_in(
     } else {
         None
     };
-    if floor == Some(WorldGenerator::RaisedFlat) {
-        chosen.generator = WorldGenerator::RaisedFlat;
-    } else if let Some(dat) = dat {
-        if !records.saved_by_bds().await? {
-            match floor {
-                Some(made) => chosen.generator = made,
-                None => as_before(&mut chosen),
-            }
-        } else if build.bedrock {
-            as_bds(&mut chosen, &dat)?;
-        } else {
-            // Not written down: a build that has them may still give it the right ones.
-            warn!("BDS made this world, and this build has no Bedrock-style generator for it");
+    // A raised floor identifies an old flat world even after BDS has saved it.
+    if let Some(dat) = &dat
+        && floor != Some(WorldGenerator::RaisedFlat)
+        && records.saved_by_bds().await?
+    {
+        let flat = world.dimension == 0 && called_flat;
+        if flat && !build.bedrock {
+            // Leave the record for a build that can restore the other dimensions.
+            warn!("BDS made this flat world, and this build has no Bedrock-style generator");
             return can_be_built(build, world);
         }
+        as_bds(&mut chosen, dat, flat)?;
+    } else if dat.is_some() || floor.is_some() {
+        as_before(&mut chosen, floor);
     }
     for (field, dimension) in missing {
         let generator = match of_config(&chosen, dimension) {
@@ -349,17 +357,22 @@ async fn settle_in(
 
 /// Check saved generators before writing records or generating chunks.
 fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError> {
-    for &(_, dimension) in fields(world) {
+    for &(field, dimension) in fields(world) {
         let requirement = match of_config(world, dimension) {
             WorldGenerator::Bedrock { .. } if !build.bedrock => {
                 super::BEDROCK_BUILD_REQUIREMENT.to_owned()
             }
-            // Legacy secondary dimensions can run without structures, but need terrain data.
             WorldGenerator::Java { .. }
-                if !build.java_templates
-                    && (dimension == Dimension::Overworld || !cfg!(feature = "java-data")) =>
+                if !build.java_templates && dimension == Dimension::Overworld =>
             {
-                java_build_requirement("the world's own")
+                java_build_requirement(field)
+            }
+            WorldGenerator::Java { .. }
+                if !build.java_templates && !cfg!(feature = "java-data") =>
+            {
+                format!(
+                    "the Java-style {field} needs --features java-data and UNASTAR_JAVA_DATA_DIR=<data directory>"
+                )
             }
             _ => continue,
         };
