@@ -17,7 +17,7 @@ const WATER_MOBS: [&str; 8] = [
 ];
 
 /// A peaceful sea of `biome`, `depth` blocks of water over the ground layer.
-fn sea(
+pub(super) fn sea(
     biome: &str,
     radius: i32,
     depth: i16,
@@ -50,11 +50,11 @@ pub(super) fn fill(world: &mut World, layers: std::ops::RangeInclusive<i16>, sta
 }
 
 /// A herd as it spawned: its kind, feet and what each member looks like.
-struct Spawned {
-    identifier: String,
-    feet: DVec3,
+pub(super) struct Spawned {
+    pub(super) identifier: String,
+    pub(super) feet: DVec3,
     surface: bool,
-    looks: Vec<String>,
+    pub(super) looks: Vec<String>,
 }
 
 fn look(world: &World, mob: Entity) -> String {
@@ -73,7 +73,7 @@ fn look(world: &World, mob: Entity) -> String {
 
 /// Every herd that spawns in `ticks` ticks. Each is removed again at once,
 /// so the caps never fill.
-fn herds(
+pub(super) fn herds(
     server: &mut GameServer,
     rx: &mut mpsc::Receiver<jolyne::valentine::McpePacket>,
     ticks: usize,

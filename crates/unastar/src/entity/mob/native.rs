@@ -288,6 +288,9 @@ pub enum SpawnClass {
     Slime,
     /// The plain mob check, with the feet in water.
     Water,
+    /// The fish's, and rarely where the sky is open
+    /// (`entity::spawning::spawn_check::guardian_stays_away`).
+    Guardian,
 }
 
 impl NativeTraits {
@@ -723,13 +726,13 @@ impl SpawnClass {
             | A::ZombieVillager
             | A::ZombieVillagerV2 => Self::Monster,
             A::Slime => Self::Slime,
-            // The axolotl's, the dolphin's, the guardian's and the nautilus'
+            A::Guardian => Self::Guardian,
+            // The axolotl's, the dolphin's and the nautilus'
             // checks are not measured: taken to be the fish's (provisional).
             A::Axolotl
             | A::Cod
             | A::Dolphin
             | A::GlowSquid
-            | A::Guardian
             | A::Nautilus
             | A::Pufferfish
             | A::Salmon

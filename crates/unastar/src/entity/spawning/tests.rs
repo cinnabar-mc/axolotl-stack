@@ -34,6 +34,7 @@ mod lava;
 mod monsters;
 mod nether;
 mod spawner;
+mod structures;
 mod trial_spawner;
 mod water;
 

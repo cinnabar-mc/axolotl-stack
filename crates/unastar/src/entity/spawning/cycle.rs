@@ -601,6 +601,13 @@ fn spawn_one(
     } else {
         class
     };
+    if class == SpawnClass::Guardian
+        && world.resource_scope(|world, mut random: Mut<EntityRandom>| {
+            super::spawn_check::guardian_stays_away(world, feet, &mut random.0)
+        })
+    {
+        return;
+    }
     if !rules
         .native_blocks
         .allows(world, class, immune_to_wither, feet)
