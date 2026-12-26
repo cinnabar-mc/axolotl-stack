@@ -8,9 +8,8 @@
 //! they explode, and the dragon is there.
 //!
 //! A stop does not end it: the record says that it ran, and it starts over if its
-//! crystals still stand, as on BDS. Java Edition's, and provisional: it waits while
-//! nobody is in the End, and a crystal that is destroyed ends it and opens the portal
-//! again.
+//! crystals still stand, as on BDS. It waits while nobody is in the End, and a crystal that
+//! is destroyed ends it and opens the portal again (BDS 1.26.71, in each of its steps).
 
 use std::collections::BTreeSet;
 use std::ops::Range;

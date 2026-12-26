@@ -505,7 +505,7 @@ fn four_crystals_bring_the_dragon_back_unless_one_is_destroyed() {
         // One more does not start another.
         end.world(crystal_placed);
         end.world(|world| {
-            crystal_destroyed(world, last, None);
+            crystal_destroyed(world, last);
             world.despawn(last);
         });
         assert!(!end.saved().respawning && end.portal_open());

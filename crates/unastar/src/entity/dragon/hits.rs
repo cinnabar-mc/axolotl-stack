@@ -1,17 +1,18 @@
 //! What a hit does to the dragon.
 //!
-//! A hit on the head counts in full, one anywhere else a quarter and one point
-//! more at most. Only players and explosions hurt it; what players shoot does not
-//! while it perches. After a quarter of its health in damage it leaves its perch.
-//! BDS 1.26.51 shows the quarter, for blows, arrows and explosions, and the arrows
-//! that do nothing to a perched dragon, wherever they hit it. The head and the
-//! leaving are provisional: Java Edition's rules, which public references give for
-//! Bedrock too.
+//! A shot that meets its head or neck counts in full, one anywhere else a quarter and
+//! one point more at most; a blow always counts as the latter. Only players and
+//! explosions hurt it; what players shoot does not while it perches. When it lost more
+//! than a quarter of its health on its perch it leaves. All measured on BDS 1.26.71
+//! (`docs/research/dragon-bds-1.26.71.md`).
+//!
+//! Where the part that counts in full ends is provisional: of 49 slow arrows that met
+//! the neck as it is here, 31 counted in full, and an arrow's place is only known once a
+//! tick.
 //!
 //! The hit does not say which part it met. Whoever deals it notes that first
-//! ([`aim_blow`], [`aim_shot`]), worked out here from where the attacker stands and
-//! looks, not from what a client says; without a note it is the body. An explosion
-//! never meets the head.
+//! ([`aim_blow`], [`aim_shot`]), worked out here, not from what a client says; without a
+//! note it is the body. An explosion never meets the head.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -96,7 +97,7 @@ pub(crate) fn taken(world: &mut World, target: Entity, hit: Hit) -> Option<Hit> 
     if !(explosion || by_player) {
         return None;
     }
-    let damage = if part == Part::Head {
+    let damage = if matches!(part, Part::Head | Part::Neck) {
         hit.damage
     } else {
         hit.damage * DULLED + hit.damage.min(AT_LEAST)

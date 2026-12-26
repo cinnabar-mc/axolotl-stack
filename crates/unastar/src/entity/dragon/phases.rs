@@ -388,12 +388,6 @@ fn circle(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, f
         state.flight.aim = None;
         return;
     }
-    if let Some(player) = state.provoked.take()
-        && let Some(at) = quarry(world, player)
-    {
-        turn_on(world, state, stage, feet, (player, at));
-        return;
-    }
     if !state.flight.passed(feet, ZONE) {
         return;
     }

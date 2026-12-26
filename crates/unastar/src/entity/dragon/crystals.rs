@@ -1,5 +1,5 @@
-//! End crystals, as far as the dragon is concerned: they heal it and count for how
-//! it flies. The crystal itself, its item and its explosion are not here; whoever
+//! End crystals, as far as the dragon is concerned: they heal it, and
+//! nothing else about it depends on them. The crystal itself, its item and its explosion are not here; whoever
 //! destroys one says so to [`crystal_destroyed`]. The dragon it was healing loses
 //! nothing by that but what the explosion does to it, as on BDS 1.26.51
 //! (`testdata/bds-1.26.51-crystal-loss.json`).
@@ -8,14 +8,13 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 
-use super::phases::Phase;
 use super::{Dragon, fight, one_in};
-use crate::entity::components::{Health, Player, Position};
+use crate::entity::components::{Health, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::set_flag;
 
-/// A crystal this near the dragon heals it, one point every so many of its own ticks: BDS
-/// 1.26.51 healed one at 24 to 33 blocks and not at 34 to 37.
+/// A crystal this near the dragon's feet heals it, one point every so many of its own
+/// ticks: BDS 1.26.71 healed perched ones at 31.97 blocks and not at 32.03, any way.
 const HEAL_RANGE: f64 = 32.0;
 const HEAL_TICKS: u64 = 10;
 /// One tick in this many it looks for the nearest crystal.
@@ -94,18 +93,9 @@ pub(super) fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: 
     }
 }
 
-/// `crystal` is destroyed, by `by` if an actor did it (call it before the crystal
-/// is removed): a dragon flying its rounds turns on the player who did it, and one
-/// it was calling back does not come.
-pub fn crystal_destroyed(world: &mut World, crystal: Entity, by: Option<Entity>) {
+/// `crystal` is destroyed (call it before the crystal is removed): a dragon it was
+/// calling back does not come. A living one minds neither the loss nor who did it: on BDS
+/// 1.26.71 none of 28 dragons flying rounds turned on the player.
+pub fn crystal_destroyed(world: &mut World, crystal: Entity) {
     fight::crystal_lost(world, crystal);
-    let Some(player) = by.filter(|&by| world.get::<Player>(by).is_some()) else {
-        return;
-    };
-    let mut dragons = world.query::<&mut Dragon>();
-    for mut state in dragons.iter_mut(world) {
-        if state.phase == Phase::Circling {
-            state.provoked = Some(player);
-        }
-    }
 }

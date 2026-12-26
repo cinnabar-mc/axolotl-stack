@@ -19,8 +19,8 @@
 //! ([`record`]).
 //!
 //! Its deaths are BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
-//! numbers of its goals are the published ones; they fit Java Edition's dragon
-//! exactly, so what they leave open is that dragon's, and provisional.
+//! numbers of its goals are the published ones; how it flies, decides, strikes and is hurt
+//! is measured on BDS 1.26.71 (`docs/research/dragon-bds-1.26.71.md`).
 
 mod contact;
 mod crystals;
@@ -112,8 +112,6 @@ pub struct Dragon {
     target: Option<Entity>,
     /// It has since the last tick, and warns them in this one.
     warns: bool,
-    /// Who destroyed a crystal: it turns on them.
-    provoked: Option<Entity>,
     /// Ticks it lives.
     age: u64,
     /// It is in something it cannot break.
