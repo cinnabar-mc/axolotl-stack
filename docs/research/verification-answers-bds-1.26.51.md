@@ -255,5 +255,5 @@ Fixture: `contraptions.json`.
 - **A trident that stands in a block a piston pushes** always goes along (`leads_trident`, 56 throws, `a` its place along the push, 0 to 1 on the block). East and south: 1 block if `a` is under 0.5, else half a block,
   in the 4th tick after the power. West and north: half a block in the 4th tick and half in the 5th if `a` is under 0.5, else 1 and then half, so 1.5 blocks. It does not stick anew. Glass in place of the block holds
   it too; when air comes there it falls in the 3rd tick, unless its box (0.125 to each side) still touches the block behind: then it hangs. One of the 56 was gone in the tick of the push; why was not looked at.
-- **Not measured: hanging blocks.** Four ways to hang one failed: `/structure load` tells the blocks and they fall; a feature of a pack is refused by `/place`; `gravel_ore_feature` put no gravel into a floating
-  slab of deepslate, placed once and four times.
+- **Not measured: hanging blocks.** Three ways to hang one failed: `/structure load` tells the blocks and they fall; a feature of a pack is refused by `/place`; `gravel_ore_feature` put no gravel into a floating
+  slab of deepslate, four places a slab in 24 slabs.
