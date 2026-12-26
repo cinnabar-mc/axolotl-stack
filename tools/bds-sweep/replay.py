@@ -1,11 +1,17 @@
 """Play a recorded scene on another BDS version and say, block by block or item by item, whether it answers alike.
 
     BDS_RUNTIME=... BDS_PORT=... BDS_VERSION=1.26.71 BDS_VENV=... python tools/bds-sweep/replay.py SCENE [--from DIR ...]
+    python tools/bds-sweep/replay.py script:NAME ... --old-runtime DIR --old-tools DIR
     python tools/bds-sweep/replay.py --list
 
 A scene is a sweep (`sweep.py`) whose 1.26.51 table is in `crates/unastar-data/data/measured/`. The new run is made
 into a table of the same form (`summarize.py`, written elsewhere) and compared with it, cell by cell. `--from` takes
 finished sweep directories instead of playing.
+
+A `script:NAME` is a tick script (`scripts/NAME.txt`, `script.py`). Few of those have a table that a new run could be held
+against, so 1.26.51 plays them again: `--old-runtime` is a slot of it (port `--old-port`), `--old-tools` holds a
+`bds-sweep-client.exe` and `bds-extractor.exe` of protocol 2193. One server runs at a time: old, new, old, and new once more
+when something differs, because what spawns by luck differs too (`replay_wire.py`). Their subject is the script.
 
 What comes out goes to `crates/bds-extractor/captures/<version>/replayed.jsonl`, up to three lines a scene, one for each
 result, in place of the lines the scene had:
@@ -29,6 +35,7 @@ import argparse
 import json
 import math
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -39,6 +46,7 @@ from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bds_runtime  # noqa: E402
+import replay_wire  # noqa: E402
 import summarize  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -173,6 +181,54 @@ def lines_of(name: str, judged: dict[str, dict[str, str]]) -> list[dict]:
             for result, subjects in judged.items() if subjects]
 
 
+def play_script(name: str, args: argparse.Namespace) -> list[dict]:
+    """The line of one tick script."""
+    script = Path(__file__).parent / 'scripts' / f'{name}.txt'
+    root = bds_runtime.SWEEPS / f'replay-{name}-{time.strftime("%Y%m%dT%H%M%S")}'
+    old_side = {**os.environ, 'BDS_VERSION': OLD, 'BDS_RUNTIME': str(args.old_runtime), 'BDS_PORT': str(args.old_port)}
+    text = script.read_text(encoding='utf-8')
+    observer = script.with_name(f'{name}-observer.txt')
+
+    def once(label: str, environment: dict[str, str], tools: Path):
+        out = root / label
+        command = [sys.executable, str(Path(__file__).with_name('script.py')), str(script), '--out', str(out),
+                   '--client', str(tools / 'bds-sweep-client.exe')]
+        if observer.exists():
+            command += ['--observer', str(observer)]
+        subprocess.run(command, env=environment, check=True, stdout=subprocess.DEVNULL)
+        said = replay_wire.answers(replay_wire.decode(tools / 'bds-extractor.exe', out / 'client-capture' / 'packets.jsonl'), text)
+        # A capture is 10 to 100 MB; the comparison needs only what was said.
+        shutil.rmtree(out)
+        return said
+
+    tools = args.client.resolve().parent
+    old = [once('old-1', old_side, args.old_tools)]
+    new = [once('new-1', dict(os.environ), tools)]
+    old.append(once('old-2', old_side, args.old_tools))
+    result, why, steady = replay_wire.compare(old, new)
+    if result != SAME:
+        new.append(once('new-2', dict(os.environ), tools))
+        result, why, steady = replay_wire.compare(old, new)
+    return [{'scene': f'script:{name}', 'old': OLD, 'new': bds_runtime.VERSION, 'result': result, 'count': steady,
+             'subjects': [name] if result == SAME else {name: '; '.join(why)}}]
+
+
+def record(scene: str, lines: list[dict]) -> Path:
+    """Puts the lines of a scene in the ledger, in place of the ones it had."""
+    captures = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION
+    ledger = captures / 'replayed.jsonl'
+    kept = [line for line in (ledger.read_text(encoding='utf-8').splitlines() if ledger.exists() else [])
+            if json.loads(line)['scene'] != scene]
+    ledger.write_text('\n'.join(sorted([*kept, *map(json.dumps, lines)])) + '\n', encoding='utf-8', newline='\n')
+    return captures
+
+
+def report(lines: list[dict]) -> None:
+    for line in lines:
+        print(line['scene'], line['result'], line['count'],
+              '' if line['result'] == SAME else json.dumps(line['subjects'])[:1500], flush=True)
+
+
 def play(scene: Scene, name: str, client: Path) -> list[Path]:
     root = bds_runtime.SWEEPS / f'replay-{name}-{time.strftime("%Y%m%dT%H%M%S")}'
     runs = []
@@ -185,10 +241,13 @@ def play(scene: Scene, name: str, client: Path) -> list[Path]:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('scene', nargs='?', choices=SCENES)
+    parser.add_argument('scene', nargs='*')
     parser.add_argument('--list', action='store_true')
     parser.add_argument('--from', dest='runs', nargs='+', type=Path, help='finished sweep directories to compare')
     parser.add_argument('--client', type=Path, default=REPO / 'target' / 'debug' / 'bds-sweep-client.exe')
+    parser.add_argument('--old-runtime', type=Path)
+    parser.add_argument('--old-port', type=int, default=19142)
+    parser.add_argument('--old-tools', type=Path)
     args = parser.parse_args()
     if args.list or not args.scene:
         for name, scene in SCENES.items():
@@ -196,8 +255,23 @@ def main() -> int:
         return 0
     if bds_runtime.VERSION == OLD:
         parser.error(f'BDS_VERSION names the version to compare with {OLD}')
-    scene = SCENES[args.scene]
-    runs = args.runs or play(scene, args.scene, args.client.resolve())
+    for name in args.scene:
+        if name.startswith('script:'):
+            if not (args.old_runtime and args.old_tools):
+                parser.error('a script needs --old-runtime and --old-tools')
+            lines = play_script(name.removeprefix('script:'), args)
+            record(name, lines)
+            report(lines)
+        elif name in SCENES:
+            replay_table(name, args)
+        else:
+            parser.error(f'no scene {name}')
+    return 0
+
+
+def replay_table(name: str, args: argparse.Namespace) -> None:
+    scene = SCENES[name]
+    runs = args.runs or play(scene, name, args.client.resolve())
     measured = summarize.MEASURED
     old = scene.cells(measured)
     with tempfile.TemporaryDirectory() as folder:
@@ -210,22 +284,15 @@ def main() -> int:
             sys.argv, summarize.MEASURED = old_arguments, measured
         new = scene.cells(Path(folder))
     judged = judge(scene, old, new)
-    captures = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION
-    ledger = captures / 'replayed.jsonl'
-    kept = [line for line in (ledger.read_text(encoding='utf-8').splitlines() if ledger.exists() else [])
-            if json.loads(line)['scene'] != args.scene]
-    lines = lines_of(args.scene, judged)
-    ledger.write_text('\n'.join(sorted([*kept, *map(json.dumps, lines)])) + '\n', encoding='utf-8', newline='\n')
-    cells = captures / 'replayed' / f'{args.scene}.json'
+    lines = lines_of(name, judged)
+    cells = record(name, lines) / 'replayed' / f'{name}.json'
     cells.unlink(missing_ok=True)
     if judged[DIFFERS]:
         cells.parent.mkdir(exist_ok=True)
         rows = ',\n'.join(f' {json.dumps(s)}: {json.dumps(new[s], sort_keys=True)}' for s in sorted(judged[DIFFERS]))
         cells.write_text('{\n' + rows + '\n}\n', encoding='utf-8', newline='\n')
-    for line in lines:
-        print(line['result'], line['count'], '' if line['result'] == SAME else json.dumps(line['subjects'])[:1500])
+    report(lines)
     print('only', OLD, len(old.keys() - new.keys()), '| only', bds_runtime.VERSION, len(new.keys() - old.keys()))
-    return 0
 
 
 if __name__ == '__main__':

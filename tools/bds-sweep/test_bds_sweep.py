@@ -49,6 +49,7 @@ import pvp_items  # noqa: E402
 import range_fixture  # noqa: E402
 import recipes  # noqa: E402
 import replay  # noqa: E402
+import replay_wire  # noqa: E402
 import replication_fixture  # noqa: E402
 import scenarios  # noqa: E402
 import sight  # noqa: E402
@@ -501,6 +502,18 @@ class Replay(unittest.TestCase):
         self.assertGreater(alike.count('same'), 290)
         halved = [replay.counts(draw(0.2), draw(0.1), 1)[0] for _ in range(100)]
         self.assertEqual(halved.count('differs'), 100)
+
+    def test_a_script_differs_only_by_what_every_run_shows(self):
+        from collections import Counter
+        pig = 'AddActorPacket {"baby": false}'
+        old = [Counter({'CommandOutputPacket {"id": "set"}': 1, pig: 1})] * 2
+        new = Counter({'CommandOutputPacket {"id": "clock.set"}': 1, pig: 1})
+        result, why, steady = replay_wire.compare(old, [new])
+        self.assertEqual((result, why, steady), ('differs', ['CommandOutputPacket.id: "set" -> "clock.set"'], 2))
+        # A pig that is young once and not the next time is luck.
+        young = Counter({'CommandOutputPacket {"id": "set"}': 1, 'AddActorPacket {"baby": true}': 1})
+        self.assertEqual(replay_wire.compare(old, [young, old[0]])[0], 'luck')
+        self.assertEqual(replay_wire.compare(old, [old[0]])[0], 'same')
 
     def test_one_changed_cell_makes_the_subject_differ_and_no_other(self):
         scene = replay.Scene([], '', lambda _: {}, replay.plain(replay.exact))
