@@ -118,9 +118,9 @@ pub fn run_raw(ctx: &mut CommandContext<'_>, args: TitleRawArgs) -> CommandResul
             text,
         } => {
             let kind = match location {
-                TitleRawSlot::Title => TitleType::Titletextobject,
-                TitleRawSlot::Subtitle => TitleType::Subtitletextobject,
-                TitleRawSlot::Actionbar => TitleType::Actionbartextobject,
+                TitleRawSlot::Title => TitleType::TitleTextObject,
+                TitleRawSlot::Subtitle => TitleType::SubtitleTextObject,
+                TitleRawSlot::Actionbar => TitleType::ActionbarTextObject,
             };
             (player, Action::Raw(kind, RawText::parse(&text)?))
         }

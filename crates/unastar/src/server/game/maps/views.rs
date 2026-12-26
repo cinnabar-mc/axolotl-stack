@@ -62,9 +62,9 @@ impl Marker {
         let edge = (SIDE / 2 - 1) as f64;
         let within = |reach: f64| x.abs() <= reach && z.abs() <= reach;
         let (icon, rotation) = if within(edge) {
-            (Icon::Markerwhite, sixteenths(yaw))
+            (Icon::MarkerWhite, sixteenths(yaw))
         } else if within(OFF_MAP) {
-            (Icon::Squarewhite, 0)
+            (Icon::SquareWhite, 0)
         } else {
             return None;
         };
@@ -97,7 +97,7 @@ impl Marker {
         let [x, z] = map.offset(f64::from(pos.x), f64::from(pos.z));
         let edge = (SIDE / 2 - 1) as f64;
         (x.abs() <= edge && z.abs() <= edge).then(|| Self {
-            icon: Icon::Markergreen,
+            icon: Icon::MarkerGreen,
             rotation,
             at: [half_pixels(x), half_pixels(z)],
             subject: on_block(pos),
@@ -113,7 +113,7 @@ impl Marker {
             label: Default::default(),
             color: MceColor {
                 color: match self.icon {
-                    Icon::Xwhite => RED,
+                    Icon::XWhite => RED,
                     _ => WHITE,
                 },
             },

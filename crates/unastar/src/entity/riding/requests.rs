@@ -60,10 +60,10 @@ pub struct RideText(Arc<str>);
 pub fn queue(world: &mut World, player: Entity, packet: &InteractPacket) {
     let mut requests = world.get_resource_or_init::<RideRequests>();
     match packet.action {
-        Action::Stopriding => {
+        Action::StopRiding => {
             requests.leaving.insert(player);
         }
-        Action::Interactupdate => {
+        Action::InteractUpdate => {
             requests
                 .looking
                 .insert(player, packet.target_runtime_id.actor_runtime_id);

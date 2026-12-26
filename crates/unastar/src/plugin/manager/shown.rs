@@ -446,7 +446,7 @@ pub(super) fn texture_shift(shift: &wit::TextureShift) -> Checked<ClientboundTex
         action_id: match shift.action {
             wit::TextureShiftAction::Initialize => TextureAction::Initialize,
             wit::TextureShiftAction::Start => TextureAction::Start,
-            wit::TextureShiftAction::SetEnabled => TextureAction::Setenabled,
+            wit::TextureShiftAction::SetEnabled => TextureAction::SetEnabled,
             wit::TextureShiftAction::Sync => TextureAction::Sync,
         },
         collection_name: name("the collection", &shift.collection)?,

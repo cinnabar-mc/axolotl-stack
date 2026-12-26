@@ -104,18 +104,18 @@ impl Choice {
         let (primary, needs) = POWERS
             .into_iter()
             .find(|(power, _)| i32::from(power.0) == primary)
-            .ok_or(Status::Unknownprimaryeffect)?;
+            .ok_or(Status::UnknownPrimaryEffect)?;
         if level < needs {
-            return Err(Status::Primaryeffectunavailable);
+            return Err(Status::PrimaryEffectUnavailable);
         }
         let secondary = match secondary {
             0 => None,
-            _ if level < MAX_LEVEL => return Err(Status::Secondaryeffectunavailable),
+            _ if level < MAX_LEVEL => return Err(Status::SecondaryEffectUnavailable),
             named => {
                 let (power, _) = POWERS
                     .into_iter()
                     .find(|(power, _)| i32::from(power.0) == named)
-                    .ok_or(Status::Secondaryeffectoutofrange)?;
+                    .ok_or(Status::SecondaryEffectOutOfRange)?;
                 // BDS takes the payment for any other, and gives nothing.
                 [primary, SECONDARY].contains(&power).then_some(power)
             }

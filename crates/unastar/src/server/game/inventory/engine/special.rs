@@ -26,7 +26,7 @@ impl Request<'_, '_> {
         let crafts = u8::try_from(num_crafts)
             .ok()
             .filter(|crafts| *crafts > 0)
-            .ok_or(Status::Invalidnumcrafts)?;
+            .ok_or(Status::InvalidNumCrafts)?;
         let grid: Vec<_> = slots
             .iter()
             .map(|slot| {

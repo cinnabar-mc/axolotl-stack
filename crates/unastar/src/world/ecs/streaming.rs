@@ -147,6 +147,7 @@ impl EncodedColumn {
             cache_enabled: false,
             cache_metadata: vec![],
             serialized_chunk_data: self.biomes.clone(),
+            is_client_biome_update: false,
         }
     }
 

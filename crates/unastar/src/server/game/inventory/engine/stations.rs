@@ -47,7 +47,7 @@ pub struct StationContext<'a> {
 }
 
 /// Inputs that make nothing, and anvil work the player cannot pay for.
-const MAKES_NOTHING: Status = Status::Invalidcraftresult;
+const MAKES_NOTHING: Status = Status::InvalidCraftResult;
 
 impl Request<'_, '_> {
     pub(super) fn station(&self) -> Option<StationKind> {
@@ -99,7 +99,7 @@ impl Request<'_, '_> {
             StationKind::Anvil
             | StationKind::Grindstone
             | StationKind::Loom
-            | StationKind::Beacon => Some(Err(Status::Invalidrequestcraftactiontype)),
+            | StationKind::Beacon => Some(Err(Status::InvalidRequestCraftActionType)),
         }
     }
 
@@ -167,7 +167,7 @@ impl Request<'_, '_> {
         let banner = self.ui_stack(LOOM_BANNER_SLOT);
         let dye = self.ui_stack(LOOM_DYE_SLOT);
         if num_crafts == 0 {
-            return Err(Status::Invalidnumcrafts);
+            return Err(Status::InvalidNumCrafts);
         }
         if banner.count < num_crafts || dye.count < num_crafts {
             return Err(MAKES_NOTHING);
@@ -189,7 +189,7 @@ impl Request<'_, '_> {
         let choice = Choice::new(self.ctx.station.beacon_level, primary, secondary)?;
         let payment = self.ui_stack(BEACON_PAYMENT_SLOT).clone();
         if payment.is_empty() {
-            return Err(Status::Missingmaterialitem);
+            return Err(Status::MissingMaterialItem);
         }
         self.consumption[0] = Some(ExpectedConsumption {
             ui_slot: BEACON_PAYMENT_SLOT,
@@ -203,7 +203,7 @@ impl Request<'_, '_> {
     /// Smithing table: advertised recipe `net_id`, one of each input.
     fn craft_smithing(&mut self, net_id: u32, num_crafts: u32) -> Result<(), Status> {
         if num_crafts != 1 {
-            return Err(Status::Invalidnumcrafts);
+            return Err(Status::InvalidNumCrafts);
         }
         let trims = &self.ctx.station.rules.trims;
         let base = self.ui_stack(SMITHING_INPUT_SLOT);
@@ -243,26 +243,26 @@ impl Request<'_, '_> {
         let (position, offer) = station
             .offered
             .and_then(|offered| offered.find(net_id, input.net_id))
-            .ok_or(Status::Failedtofindrecipebynetid)?;
+            .ok_or(Status::FailedToFindRecipeByNetId)?;
         if num_crafts != 1 {
-            return Err(Status::Invalidnumcrafts);
+            return Err(Status::InvalidNumCrafts);
         }
         if offer.enchantments.is_empty() {
-            return Err(Status::Failedtoenchant);
+            return Err(Status::FailedToEnchant);
         }
         let price = position + 1;
         if !self.ctx.creative && station.levels < offer.cost {
-            return Err(Status::Insufficientplayerleveltoenchant);
+            return Err(Status::InsufficientPlayerLevelToEnchant);
         }
         if !self.ctx.creative && self.ui_stack(ENCHANTING_MATERIAL_SLOT).count < price {
-            return Err(Status::Missingmaterialitem);
+            return Err(Status::MissingMaterialItem);
         }
         let output = enchanted(
             &input.clone().with_count(1),
             &offer.enchantments,
             station.items,
         )
-        .ok_or(Status::Failedtoenchant)?;
+        .ok_or(Status::FailedToEnchant)?;
         let lapis = if self.ctx.creative { 0 } else { price };
         self.make(
             output,
@@ -287,7 +287,7 @@ impl Request<'_, '_> {
         let crafts = u8::try_from(num_crafts)
             .ok()
             .filter(|crafts| *crafts != 0)
-            .ok_or(Status::Invalidnumcrafts)?;
+            .ok_or(Status::InvalidNumCrafts)?;
         if map.count < crafts || material.count < crafts {
             return Err(MAKES_NOTHING);
         }
@@ -314,7 +314,7 @@ impl Request<'_, '_> {
         let crafts = u8::try_from(num_crafts)
             .ok()
             .filter(|crafts| *crafts != 0)
-            .ok_or(Status::Invalidnumcrafts)?;
+            .ok_or(Status::InvalidNumCrafts)?;
         let filled = || {
             grid.iter()
                 .zip(&slots)
@@ -384,9 +384,9 @@ impl Request<'_, '_> {
         }
         match executor.station(net_id) {
             Ok(Some(station)) if station == kind => {}
-            Ok(_) => return Err(Status::Mismatchedrecipeforinputgriditems),
+            Ok(_) => return Err(Status::MismatchedRecipeForInputGridItems),
             Err(ValidationError::UnknownRecipe(_)) => {
-                return Err(Status::Failedtofindrecipebynetid);
+                return Err(Status::FailedToFindRecipeByNetId);
             }
             Err(_) => return Err(MAKES_NOTHING),
         }
@@ -398,7 +398,7 @@ impl Request<'_, '_> {
             .validate(net_id, grid, num_crafts)
             .map_err(|error| GridCraftError::Validation(error).status())?;
         let mut outputs = plan.outputs();
-        let output = outputs.next().ok_or(Status::Emptycraftresults)?;
+        let output = outputs.next().ok_or(Status::EmptyCraftResults)?;
         if outputs.next().is_some() {
             return Err(GridCraftError::MultipleOutputs.status());
         }

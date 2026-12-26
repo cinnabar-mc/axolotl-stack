@@ -875,6 +875,7 @@ pub(crate) fn swing_arm(world: &World, player: Entity, source: &str) {
         },
         data: 0.0,
         swing_source: Some(source.into()),
+        hand: jolyne::valentine::types::EnumsHandSlot::Mainhand,
     }));
 }
 

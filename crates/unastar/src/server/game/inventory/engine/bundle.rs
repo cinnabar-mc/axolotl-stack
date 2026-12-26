@@ -69,11 +69,11 @@ impl Request<'_, '_> {
     /// The slot `requested` of the bundle a client calls `id`; `None` when that is
     /// not a bundle it may reach and was shown the inside of as it is.
     pub(super) fn resolve_in_bundle(&mut self, name: Name, id: u32, requested: u8) -> Option<Slot> {
-        if name != Name::Dynamiccontainer {
+        if name != Name::DynamicContainer {
             return None;
         }
         // Only a screen with a cursor shows what is in a bundle.
-        self.ctx.screen.rule(Name::Cursorcontainer)?;
+        self.ctx.screen.rule(Name::CursorContainer)?;
         let id = i32::try_from(id).ok()?;
         let home = self.home(id)?;
         let bundle = self.staging.get(self.stores, home);
@@ -214,7 +214,7 @@ impl Request<'_, '_> {
             return Err(Status::Error);
         }
         // More data than an item may have.
-        let filled = bundle::with_contents(bundle, &open.slots).ok_or(Status::Cannotplaceitem)?;
+        let filled = bundle::with_contents(bundle, &open.slots).ok_or(Status::CannotPlaceItem)?;
         let data = filled.nbt().cloned();
         self.staging.set(home, filled);
         for open in self.bundles.iter_mut().filter(|open| open.id == id) {

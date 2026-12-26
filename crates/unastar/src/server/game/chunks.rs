@@ -623,7 +623,7 @@ impl ColumnLookup {
                 empty_entry(offset, Result::LevelChunkDoesntExist)
             }
             // Not in memory: an empty column.
-            Self::Absent => empty_entry(offset, Result::Successallair),
+            Self::Absent => empty_entry(offset, Result::SuccessAllAir),
         }
     }
 }

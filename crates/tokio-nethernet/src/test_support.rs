@@ -144,6 +144,7 @@ pub(crate) fn idle_connection() -> Arc<Connection> {
         SessionParams {
             role: Role::Listener,
             hosts: Vec::new(),
+            public: Vec::new(),
             relay_only: false,
             resolve_mdns: false,
             certificate,
@@ -155,7 +156,7 @@ pub(crate) fn idle_connection() -> Arc<Connection> {
         },
     )
     .unwrap();
-    Connection::new(session, Vec::new())
+    Connection::new(session, Vec::new(), Vec::new())
 }
 
 /// A syntactically valid identityless offer whose ICE never connects.
