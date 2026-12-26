@@ -10,8 +10,9 @@ use super::hostile::controls;
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
 
-/// `minecraft:behavior.follow_target_captain`: the mob stays with a captain
-/// (`minecraft:is_illager_captain`).
+/// `minecraft:behavior.follow_target_captain` and, in the packs of 1.26.70,
+/// `minecraft:behavior.follow_target_leader` with captains for leaders: the mob stays
+/// with a captain (`minecraft:is_illager_captain`).
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct FollowCaptainGoal {
     pub priority: i32,
@@ -61,6 +62,23 @@ pub fn register_component_kinds(
             speed_multiplier: b.speed_multiplier,
             follow_distance: f64::from(b.follow_distance.max(0.0)),
             within_radius: f64::from(b.within_radius.max(0.0)),
+        }
+    })?;
+    insert_infallible(builder, |b: body::BehaviorFollowTargetLeader| {
+        // Another leader is not looked for yet: such a mob finds none.
+        let captains = b
+            .leader_filters
+            .is_some_and(|filter| filter.to_string().contains("minecraft:is_illager_captain"));
+        FollowCaptainGoal {
+            priority: b.priority,
+            controls: controls(&b.control_flags, GoalControls::MOVE),
+            speed_multiplier: b.speed_multiplier,
+            follow_distance: f64::from(b.follow_distance.max(0.0)),
+            within_radius: if captains {
+                f64::from(b.within_radius.max(0.0))
+            } else {
+                0.0
+            },
         }
     })?;
     insert(builder, |b: body::BehaviorHoldGround| {

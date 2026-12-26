@@ -161,10 +161,16 @@ fn compile(b: &body::Transformation) -> Result<Option<TransformationConfig>, Tra
         delay_ticks,
         delay_spread,
         assist,
-        begin_sound: b.begin_transform_sound.first().map(Arc::from),
+        begin_sound: b
+            .begin_transform_sound
+            .first()
+            .map(|sound| Arc::from(sound.as_str())),
         drop_equipment: b.drop_equipment,
         keep_level: b.keep_level,
-        sound: b.transformation_sound.first().map(Arc::from),
+        sound: b
+            .transformation_sound
+            .first()
+            .map(|sound| Arc::from(sound.as_str())),
         preserve_equipment: b.preserve_equipment,
         drop_inventory: b.drop_inventory,
     }))
