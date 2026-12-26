@@ -57,7 +57,7 @@ use tracing::warn;
 use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
 use crate::entity::components::{
     BlockScreen, ContainerWindows, EnderChestInventory, Experience, Inventory, ItemEntityStack,
-    PlayerSession, RuntimeEntityId, ScreenKind,
+    PlayerSession, Position, RuntimeEntityId, ScreenKind,
 };
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
