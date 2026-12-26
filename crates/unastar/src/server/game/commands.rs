@@ -158,6 +158,25 @@ pub(crate) fn answer_player(
     }
 }
 
+/// The origin a client gives the commands of a program it is connected to (`/connect`, Code
+/// Builder).
+const AUTOMATION_ORIGIN: &str = "automationplayer";
+
+/// BDS 1.26.51 runs no command of that origin, whoever sends it and whichever player its id
+/// names, and answers with data where a player's command is answered with text
+/// (`command/exec/testdata/bds-hidden-commands.json`, `origin ...`).
+fn automation_refusal(origin: CommandOriginDatajson) -> jolyne::valentine::CommandOutputPacket {
+    let refusal = crate::command::CommandOutput::failure("commands.generic.invalidOrigin", vec![]);
+    let mut packet = refusal.to_packet(CommandOriginDatajson {
+        type_: AUTOMATION_ORIGIN.into(),
+        player_id: 0,
+        ..origin
+    });
+    packet.output.output_type = "dataset".into();
+    packet.output.data_set = Some("{\n   \"statusCode\" : -2147483637\n}\n".into());
+    packet
+}
+
 /// Runs one player request and answers it with a `CommandOutputPacket`. What
 /// a kicked player still had queued does not run.
 fn run_player_request(world: &mut World, entity: Entity, request: CommandRequestPacket) {
@@ -166,6 +185,16 @@ fn run_player_request(world: &mut World, entity: Entity, request: CommandRequest
     }
     if request.is_internal {
         trace!("Ignoring internal CommandRequest");
+        return;
+    }
+    if request
+        .origin
+        .type_
+        .eq_ignore_ascii_case(AUTOMATION_ORIGIN)
+    {
+        if let Some(session) = world.get::<PlayerSession>(entity) {
+            let _ = session.send(McpePacket::from(automation_refusal(request.origin)));
+        }
         return;
     }
     debug!(command = %request.command, "Command");

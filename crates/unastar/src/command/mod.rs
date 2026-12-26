@@ -32,6 +32,7 @@ pub mod args;
 pub mod context;
 pub mod exec;
 pub mod format;
+pub mod hidden;
 pub mod legacy;
 pub mod names;
 pub mod output;
@@ -189,7 +190,7 @@ fn dispatch(
 }
 
 /// Parses `line` (with or without its leading `/`) for `source` and checks
-/// the source may run it: by its level, then by the owner's settings ([`forbidden`]).
+/// the source may run it: by the owner's settings ([`forbidden`]), then by its level.
 /// Whatever runs a command comes through here, `/execute … run` too. A failure is the
 /// answer.
 pub(crate) fn prepare(
@@ -214,14 +215,16 @@ pub(crate) fn prepare(
         ParseError::Unknown(_) => unknown(),
         error => error.into_output(),
     })?;
+    // Measured: without cheats a member is told of the cheats, not of its level
+    // (`tools/bds-sweep/hidden_commands.py`, session `no-cheats`).
+    if let Some(refusal) = forbidden(world, source, definition) {
+        return Err(refusal);
+    }
     if definition.permission > source.permission {
         return Err(CommandOutput::failure(
             "commands.generic.error.permissions",
             vec![definition.name.clone()],
         ));
-    }
-    if let Some(refusal) = forbidden(world, source, definition) {
-        return Err(refusal);
     }
     Ok(args)
 }
