@@ -20,10 +20,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::Dragon;
 use super::crystals::Shielded;
 use super::parts::{Part, Parts, met, nearest};
-use crate::entity::components::{Health, Player, Position, Rotation};
+use crate::entity::components::{Health, Player, Position};
 use crate::entity::mob::combat::Hit;
-use crate::entity::mob::constants::MELEE_REACH;
-use crate::entity::projectile::view_direction;
 
 /// The share of a hit past the head, and the most it adds.
 const DULLED: f32 = 0.25;
@@ -38,30 +36,19 @@ fn parts(world: &World, dragon: Entity) -> Option<Parts> {
     Some(world.get::<Dragon>(dragon)?.pose(feet).parts())
 }
 
-/// A player with its eye at `eye` strikes `dragon`: the square of how far away
-/// what it strikes is. That is the part it looks at within its reach, else the
-/// nearest, which is only noted if it is within reach. `None` for what is no
-/// dragon.
+/// A player strikes `dragon`. A blow meets no part of it: BDS 1.26.71 takes it as one on
+/// the body wherever the player stands and looks, and its reach is that to any other
+/// mob. So there is no distance of its own to tell.
 pub(crate) fn aim_blow(
     world: &mut World,
     dragon: Entity,
-    player: Entity,
-    eye: DVec3,
+    _player: Entity,
+    _eye: DVec3,
 ) -> Option<f64> {
-    let parts = parts(world, dragon)?;
-    let ahead = world
-        .get::<Rotation>(player)
-        .map(|look| view_direction(look.yaw, look.pitch) * MELEE_REACH)
-        .filter(|ahead| ahead.is_finite());
-    let (part, far) = ahead
-        .and_then(|ahead| {
-            let (part, way) = met(&parts, eye, ahead, 0.0)?;
-            Some((part, (ahead * way).length_squared()))
-        })
-        .unwrap_or_else(|| nearest(&parts, eye));
-    let struck = (far <= MELEE_REACH * MELEE_REACH).then_some(part);
-    world.get_mut::<Dragon>(dragon)?.struck = struck;
-    Some(far)
+    if let Some(mut state) = world.get_mut::<Dragon>(dragon) {
+        state.struck = None;
+    }
+    None
 }
 
 /// How far along `velocity` from `from` a projectile meets a part of `dragon`,

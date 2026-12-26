@@ -36,6 +36,13 @@ export function* scene() {
         const ticks = 3;
         from = { x: at.x + hx * along - hz * side + (at.x - was.x) * ticks, y: at.y + up, z: at.z + hz * along + hx * side + (at.z - was.z) * ticks };
         way = { x: 0, y: -speed, z: 0 };
+      } else if (kind === 'head') {
+        // Slowly, from around where its head should be, any way.
+        const draw = (wide) => (Math.random() - 0.5) * wide;
+        const [out, off] = [6.5 + draw(8), draw(7)];
+        up = 0.5 + draw(7);
+        from = { x: at.x + hx * out - hz * off + (at.x - was.x) * 2, y: at.y + up + (at.y - was.y) * 2, z: at.z + hz * out + hx * off + (at.z - was.z) * 2 };
+        way = { x: draw(3), y: draw(3), z: draw(3) };
       } else {
         // From the right side to the left, `up` over its feet.
         up = Math.random() * 7 - 2;

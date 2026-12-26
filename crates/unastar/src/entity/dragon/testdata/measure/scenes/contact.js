@@ -11,13 +11,16 @@ export function* scene() {
   for (let x = -18; x <= 18; x += 12) for (let z = -18; z <= 18; z += 12) run(`fill ${x - 6} 70 ${z - 6} ${x + 5} 76 ${z + 5} air`);
   for (let x = -18; x <= 18; x += 12) for (let z = -18; z <= 18; z += 12) run(`fill ${x - 6} 69 ${z - 6} ${x + 5} 69 ${z + 5} bedrock`);
   yield* wait(20);
+  run('fill 56 118 -4 64 118 4 bedrock');
   const herd = [];
   for (let i = 0; i < shared.cows; i++) {
-    const cow = end.spawnEntity(shared.kind ?? 'minecraft:cow', { x: 60.5, y: 120, z: 0.5 });
+    const cow = end.spawnEntity(shared.kind ?? 'minecraft:cow', { x: 60.5, y: 119, z: 0.5 }, { initialPersistence: true });
     cow.addEffect('slowness', 20000000, { amplifier: 255, showParticles: false });
     cow.addEffect('fire_resistance', 20000000, { amplifier: 1, showParticles: false });
     herd.push(cow);
   }
+  yield* wait(20);
+  say('herd', herd.filter((cow) => cow.isValid).length, herd[0].isValid && [herd[0].location.x, herd[0].location.y]);
   const last = new Map();
   mark('contact');
   let offset = 0;
@@ -37,7 +40,14 @@ export function* scene() {
           const { one, at, was } = chosen[i % chosen.length];
           const [dx, dy, dz] = [Math.random() * 26 - 13, shared.when === 'perched' ? 70 - at.y : Math.random() * 10 - 4, Math.random() * 26 - 13];
           const to = { x: at.x + dx, y: at.y + dy, z: at.z + dz };
-          if (!attempt(() => { health(cow).setCurrentValue(10); cow.teleport(to); cow.clearVelocity(); return true; })) return;
+          try {
+            health(cow).setCurrentValue(10);
+            cow.teleport(to);
+            cow.clearVelocity();
+          } catch (error) {
+            if (i === 0) say('error', `${error}`, cow.isValid);
+            return;
+          }
           placed.push([cow, one, to]);
         });
         const before = new Map(all.map((one) => [one.id, one.location]));
@@ -49,7 +59,7 @@ export function* scene() {
           const left = health(cow).currentValue;
           const at = one.location;
           say('cow', number(one), round(to.x - at.x), round(to.y - at.y), round(to.z - at.z), round(v.x, 1e4), round(v.y, 1e4), round(v.z, 1e4), round(10 - left, 100), round(one.getRotation().y, 10), round(cow.location.x - to.x), round(cow.location.y - to.y), round(cow.location.z - to.z));
-          attempt(() => { cow.teleport({ x: 60.5, y: 120, z: 0.5 }); cow.clearVelocity(); });
+          attempt(() => { cow.teleport({ x: 60.5, y: 119, z: 0.5 }); cow.clearVelocity(); });
         }
       }
     }

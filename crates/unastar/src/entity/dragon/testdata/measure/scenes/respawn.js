@@ -1,6 +1,5 @@
 // The first dragon dies, four crystals call another; in `runs` ({ hit: tick, how } or { away: [from, to] } or {}) one crystal is broken or
 // the player is elsewhere meanwhile. Read every tick: the portal, the towers' tops, crystals and dragons.
-import { ItemStack } from '@minecraft/server';
 import { attempt, crystals, dragons, end, mark, order, player, run, say, stand, three, wait, number } from './main.js';
 import { world } from '@minecraft/server';
 import { shared } from './shared.js';
@@ -32,15 +31,18 @@ export function* scene() {
     dragons().forEach((other) => other.kill());
     yield* go(230);
     say('dead');
-    const box = who.getComponent('minecraft:inventory').container;
-    box.setItem(0, new ItemStack('minecraft:end_crystal', 16));
+    run('clear @a');
+    run('give @a end_crystal 16');
+    yield* go(20);
     order('select 0');
     yield* go(10);
     for (const [x, z] of [[3, 0], [-3, 0], [0, 3], [0, -3]]) {
-      stand(x + Math.sign(x) * 2 + 0.5, 67, z + Math.sign(z) * 2 + 0.5, { x: x + 0.5, y: 66.5, z: z + 0.5 });
-      yield* go(8);
+      run(`fill ${x * 2 - 1} 66 ${z * 2 - 1} ${x * 2 + 1} 66 ${z * 2 + 1} bedrock keep`);
+      stand(x * 2 + 0.5, 67, z * 2 + 0.5, { x: x + 0.5, y: 66.5, z: z + 0.5 });
+      yield* go(50);
       order(`use-on ${x} 66 ${z} 1`);
-      yield* go(8);
+      yield* go(x || z > 0 ? 20 : 2);
+      say('clicked', x, z, crystals().length);
     }
     say('placed', crystals().map((other) => [number(other), ...three(other.location)]));
     stand(20.5, 90, 20.5);

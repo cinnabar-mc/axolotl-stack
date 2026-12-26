@@ -124,7 +124,8 @@ impl Points {
         let mut before = [usize::MAX; POINTS.len()];
         let mut open: Vec<usize> = (0..POINTS.len()).collect();
         far[from] = 0.0;
-        while let Some(slot) = (0..open.len()).min_by(|&a, &b| far[open[a]].total_cmp(&far[open[b]]))
+        while let Some(slot) =
+            (0..open.len()).min_by(|&a, &b| far[open[a]].total_cmp(&far[open[b]]))
         {
             let at = open.remove(slot);
             if at == to || far[at].is_infinite() {
@@ -285,39 +286,101 @@ mod tests {
         turn: Turning::Wide(0.7),
     };
 
+    fn flat() -> Points {
+        Points::around(DVec3::ZERO, 73.0, |_| Some(64.0))
+    }
+
+    fn numbers(row: &serde_json::Value) -> Vec<f64> {
+        let row = row.as_array().unwrap().iter();
+        row.map(|number| number.as_f64().unwrap()).collect()
+    }
+
+    /// Ten courses of BDS 1.26.71, with and without crystals, each through two points
+    /// at least: flown from the same start at the same points, ours never strays.
     #[test]
-    fn every_point_is_reached_from_every_other_and_only_over_open_ones() {
-        for first in [0, OUTER] {
-            for from in first..POINTS {
-                for to in first..POINTS {
-                    let way = way(from, to, first);
-                    assert_eq!((way[0], way[way.len() - 1]), (from, to));
-                    assert!(way.len() <= 7, "{from} to {to}: {way:?}");
-                    assert!(way.iter().all(|&at| at >= first), "{way:?}");
-                    for pair in way.windows(2) {
-                        let step = point(pair[0]).0.distance(point(pair[1]).0);
-                        assert!(step <= FLIGHT, "{pair:?}: {step}");
-                    }
-                }
+    fn a_dragon_keeps_to_the_courses_of_bds() {
+        let native: serde_json::Value =
+            serde_json::from_str(include_str!("testdata/bds-1.26.71-flight.json")).unwrap();
+        let runs = native["runs"].as_array().unwrap();
+        assert_eq!(runs.len(), 10);
+        for run in runs {
+            let start = numbers(&run["start"]);
+            let mut feet = DVec3::new(start[0], start[1], start[2]);
+            let mut flight = Flight {
+                yaw: start[3],
+                turning: run["turning"].as_f64().unwrap(),
+                ..Flight::default()
+            };
+            let aims = run["steps"].as_array().unwrap().iter().flat_map(|step| {
+                let aim = step[1].as_array().map(|_| {
+                    let aim = numbers(&step[1]);
+                    assert!(POINTS.contains(&(aim[0] as i32, aim[2] as i32)), "{aim:?}");
+                    DVec3::new(aim[0], aim[1], aim[2])
+                });
+                std::iter::repeat_n(aim, step[0].as_u64().unwrap() as usize)
+            });
+            let mut course = run["course"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(numbers)
+                .peekable();
+            for (tick, aim) in aims.enumerate() {
+                flight.aim = aim;
+                feet += flight.steer(feet, CRUISE, false);
+                let Some(there) = course.next_if(|row| row[0] == (tick + 1) as f64) else {
+                    continue;
+                };
+                let off = feet.distance(DVec3::new(there[1], there[2], there[3]));
+                assert!(off < 0.02, "tick {tick}: {off} blocks");
+                let turned = wrap(flight.yaw - there[4]).abs();
+                assert!(turned < 0.05, "tick {tick}: {turned} degrees");
             }
+            assert!(course.next().is_none());
         }
     }
 
     #[test]
-    fn rounds_go_from_ring_point_to_ring_point_either_way() {
-        for (first, start, count) in [(0, 0, 12), (OUTER, OUTER, 8)] {
-            let here = point(start + 3).0;
-            assert_eq!(round(here, true, false, first), start + 4);
-            assert_eq!(round(here, false, false, first), start + 2);
-            let there = start + (3 + count / 2 + 1) % count;
-            assert_eq!(round(here, true, true, first), there);
-            let last = point(start + count - 1).0;
-            assert_eq!(round(last, true, false, first), start);
-            assert_eq!(
-                round(point(start).0, false, false, first),
-                start + count - 1
-            );
+    fn the_points_are_whole_blocks_over_the_ground_and_never_low() {
+        let points = Points::around(DVec3::ZERO, 73.0, |at| Some(at.x + 60.0));
+        assert_eq!(points.at(0), DVec3::new(40.0, 115.0, 0.0));
+        assert_eq!(points.at(1), DVec3::new(28.0, 103.0, 28.0));
+        assert_eq!(points.at(8), DVec3::new(20.0, 85.0, 0.0));
+        assert_eq!(points.at(5), DVec3::new(-28.0, 73.0, -28.0));
+        let nowhere = Points::around(DVec3::ZERO, 73.0, |_| None);
+        assert_eq!(nowhere.at(3).y, 73.0);
+    }
+
+    /// The ways BDS was seen to take: straight over the middle between the points of
+    /// the narrow ring, and by the later of two equally short ones.
+    #[test]
+    fn ways_go_as_on_bds() {
+        for (from, to, way) in [
+            (2, 6, vec![2, 9, 11, 6]),
+            (1, 5, vec![1, 8, 11, 5]),
+            (1, 6, vec![1, 8, 11, 6]),
+            (3, 6, vec![3, 10, 11, 6]),
+            (10, 1, vec![10, 9, 1]),
+            (3, 0, vec![3, 9, 8, 0]),
+            (7, 6, vec![7, 6]),
+            (6, 6, vec![6]),
+        ] {
+            assert_eq!(Points::way(from, to), way);
         }
+        assert_eq!(flat().nearest(DVec3::new(-0.01, 70.0, -0.7)), 10);
+        assert_eq!(flat().nearest(DVec3::new(0.01, 70.0, -0.7)), 11);
+    }
+
+    #[test]
+    fn rounds_go_from_point_to_point_either_way() {
+        assert_eq!(Points::round(1, false, false), 0);
+        assert_eq!(Points::round(0, false, false), 7);
+        assert_eq!(Points::round(7, true, false), 0);
+        // Turned around, BDS goes one on, or three back.
+        assert_eq!(Points::round(1, true, true), 0);
+        assert_eq!(Points::round(3, false, true), 0);
+        // From the narrow ring, as after a landing.
+        assert_eq!(Points::round(10, false, false), 1);
     }
 
     /// A dragon that aims at a spot lands on it, whichever way it looked, within
@@ -342,29 +405,6 @@ mod tests {
                 feet.length() < 1.0
             });
             assert!(landed, "from {start}: {feet}");
-        }
-    }
-
-    /// Flying rounds without crystals it keeps between the inner ring and well
-    /// inside the outer one, at the speed its drag allows.
-    #[test]
-    fn rounds_keep_to_their_ring() {
-        let (first, _) = point(OUTER);
-        let mut feet = DVec3::new(first.x, 25.0, first.y);
-        let mut flight = Flight {
-            clockwise: true,
-            ..Flight::default()
-        };
-        for tick in 0..3000 {
-            if flight.passed(feet, (10.0, 150.0)) {
-                let next = round(DVec2::new(feet.x, feet.z), true, false, OUTER);
-                let (at, lift) = point(next);
-                flight.straight_to(DVec3::new(at.x, lift + 10.0, at.y));
-            }
-            feet += flight.steer(feet, CRUISE, false);
-            let far = feet.with_y(0.0).length();
-            assert!(tick < 400 || (30.0..=60.0).contains(&far), "{tick}: {far}");
-            assert!(flight.motion.length() < 1.3, "{}", flight.motion);
         }
     }
 }

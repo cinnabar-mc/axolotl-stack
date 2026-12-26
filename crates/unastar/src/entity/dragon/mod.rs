@@ -114,6 +114,8 @@ pub struct Dragon {
     warns: bool,
     /// Who destroyed a crystal: it turns on them.
     provoked: Option<Entity>,
+    /// Ticks it lives.
+    age: u64,
     /// It is in something it cannot break.
     braked: bool,
     growl_in: u32,

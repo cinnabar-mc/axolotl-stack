@@ -27,7 +27,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
-use glam::{DVec3, IVec3};
+use glam::IVec3;
 use tracing::{info, warn};
 use unastar_data::actor_identifiers::ActorType;
 

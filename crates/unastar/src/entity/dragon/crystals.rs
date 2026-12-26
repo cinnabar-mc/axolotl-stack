@@ -10,14 +10,13 @@ use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 
 use super::phases::Phase;
 use super::{Dragon, fight, one_in};
-use crate::ecs::TickCounter;
 use crate::entity::components::{Health, Player, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::set_flag;
 
-/// A crystal this near the dragon heals it, one point every so many ticks: BDS
+/// A crystal this near the dragon heals it, one point every so many of its own ticks: BDS
 /// 1.26.51 healed one at 24 to 33 blocks and not at 34 to 37.
-const HEAL_RANGE: f64 = 33.5;
+const HEAL_RANGE: f64 = 32.0;
 const HEAL_TICKS: u64 = 10;
 /// One tick in this many it looks for the nearest crystal.
 const LOOK: usize = 10;
@@ -77,9 +76,9 @@ pub(super) fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: 
     state.healer = state
         .healer
         .filter(|&crystal| world.get::<HealsDragons>(crystal).is_some());
-    let now = world.resource::<TickCounter>().current;
+    state.age += 1;
     if state.healer.is_some()
-        && now.is_multiple_of(HEAL_TICKS)
+        && state.age.is_multiple_of(HEAL_TICKS)
         && let Some(mut health) = world.get_mut::<Health>(dragon)
         && health.current < health.max
     {

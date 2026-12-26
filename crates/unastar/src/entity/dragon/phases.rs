@@ -28,8 +28,8 @@ use jolyne::valentine::types::EnumsActorEvent;
 
 use super::flight::{Pace, Points, Turning, heading, wrap, yaw_along};
 use super::{
-    Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, WARNING_SOUND, crystals, draw, facing, fight,
-    ground, heard, heard_ahead, one_in, perch,
+    Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, WARNING_SOUND, draw, facing, fight, ground,
+    heard, heard_ahead, one_in, perch,
 };
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{Health, Player, Position};
@@ -39,8 +39,8 @@ use crate::entity::mob::ai::{set_flag, target_centre, untargetable_player};
 use crate::entity::mob::combat::ranged::shoot_from;
 use crate::entity::mob::combat::{on_hurt, send_actor_event};
 use crate::entity::mob::components::dragon::{
-    DragonDeath, DragonFlaming, DragonHoldingPattern, DragonLanding, DragonScanning,
-    DragonStrafe, DragonTakeoff,
+    DragonDeath, DragonFlaming, DragonHoldingPattern, DragonLanding, DragonScanning, DragonStrafe,
+    DragonTakeoff,
 };
 use crate::entity::mob::components::ranged::ShooterConfig;
 use crate::entity::mob::components::{FlyingSpeed, OnDeath, OnStartLanding, OnStartTakeoff};
@@ -55,9 +55,9 @@ use crate::world::rules::GameRules;
 /// It passes a point of its way within the first of these, and gives it up
 /// beyond the second (the published `target_zone` of its other goals).
 const ZONE: (f64, f64) = (10.0, 150.0);
-/// The points of its ways are at least this high over its centre, and it
-/// flies up to `STRAY` blocks above them.
-const LOWEST: f64 = 10.0;
+/// The points of its ways are at least this high, and it flies up to `STRAY` blocks
+/// above them. (In a flat Overworld BDS has about 15 here; why is not known.)
+const LOWEST: f64 = 73.0;
 const STRAY: f64 = 20.0;
 /// How it turns when no goal says (the published `turn_speed` of the others).
 const TURN: f64 = 0.7;
@@ -78,6 +78,8 @@ const CHALLENGE_RANGE: f64 = 64.0;
 const NEARNESS: f64 = 512.0;
 const MERCY: f64 = 2.0;
 const WRATH: usize = 2;
+/// It looks for them from so far above its feet: as any mob, 85% of its height.
+const EYE_UP: f64 = 3.4;
 
 /// The steepest climb as it comes down, and as it flies to its death.
 const LANDING_CLIMB: f64 = 1.5;
@@ -87,8 +89,8 @@ const LANDED: f64 = 1.0;
 /// It gives up a landing, or the flight to its death, after this many ticks. A
 /// bound of ours: neither takes half as long.
 const LOST: u32 = 600;
-/// On its perch it sees players this near, and no higher or lower than half of
-/// that.
+/// On its perch it sees players this near, however high they are (BDS 1.26.71: at 18.8
+/// blocks and 15.9 straight up, not at 20.4).
 const SCAN_RANGE: f64 = 20.0;
 /// Ticks it looks at a player before it sets its eyes on them, to roar in the
 /// next, and without one before it leaves.
@@ -209,7 +211,7 @@ fn growl(world: &World, dragon: Entity, feet: DVec3) {
 pub(super) fn turn_back(state: &mut Dragon) {
     state.flight.motion = DVec3::ZERO;
     if let Some(stage) = state.stage {
-        state.flight.aim = Some(stage.centre.with_y(lowest(stage)));
+        state.flight.aim = Some(stage.centre.with_y(LOWEST));
         state.flight.set_off(VecDeque::new());
     }
     if !matches!(state.phase, Phase::Landing(_) | Phase::Dying(_)) {
@@ -305,19 +307,19 @@ fn wake(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
     }
 }
 
-/// No point of its ways is lower than this.
-fn lowest(stage: Stage) -> f64 {
-    stage.centre.y + LOWEST
-}
-
 fn points(world: &World, stage: Stage) -> Points {
-    Points::around(stage.centre, lowest(stage), |at| ground(world, at))
+    Points::around(stage.centre, LOWEST, |at| ground(world, at))
 }
 
-/// The point nearest to where a line from the centre along `to` leaves for.
-fn towards(points: &Points, stage: Stage, to: DVec3) -> usize {
-    let out = stage.centre + to.with_y(0.0).normalize_or(DVec3::X) * WIDE;
-    points.nearest(out.with_y(HIGH))
+/// The point a dragon comes in over: on the side of its perch away from `player`; or,
+/// without one, that nearest to a place on the ground to the east, which is on the
+/// narrow ring.
+fn entrance(points: &Points, perch: DVec3, player: Option<DVec3>) -> usize {
+    let place = match player {
+        Some(at) => (perch + (perch - at).with_y(0.0).normalize_or_zero() * WIDE).with_y(HIGH),
+        None => perch + DVec3::X * WIDE,
+    };
+    points.nearest(place)
 }
 
 /// The way from the point nearest to the dragon to `to`, but for that first one, and
@@ -402,7 +404,7 @@ fn circle(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, f
             state.phase = Phase::Approaching;
             return;
         }
-        if let Some(player) = challenger(world, stage) {
+        if let Some(player) = challenger(world, stage, feet) {
             turn_on(world, state, stage, feet, player);
             return;
         }
@@ -410,11 +412,15 @@ fn circle(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, f
     fly_round(world, dragon, state, stage, feet);
 }
 
-/// The player it turns on at the end of a way, if it does: one near its centre,
-/// likelier the nearer they are.
-fn challenger(world: &mut World, stage: Stage) -> Option<(Entity, DVec3)> {
+/// The player it turns on at the end of a way, if it does: one near its centre and
+/// in its sight, likelier the nearer they are. The towers hide who stands behind them.
+fn challenger(world: &mut World, stage: Stage, feet: DVec3) -> Option<(Entity, DVec3)> {
     let middle = perch(world, stage.centre).floor() + DVec3::splat(0.5);
     let (player, at) = prey(world, middle, CHALLENGE_RANGE)?;
+    let eyes = at + DVec3::Y * PLAYER_EYE_HEIGHT;
+    if !can_see(world, feet + DVec3::Y * EYE_UP, eyes) {
+        return None;
+    }
     let odds = at.distance_squared(middle) / NEARNESS + MERCY;
     (one_in(world, odds as usize) || one_in(world, WRATH)).then_some((player, at))
 }
@@ -508,11 +514,10 @@ fn approach(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage,
     }
     if state.flight.idle() {
         // It comes in from the side the nearest player is not on.
-        let away = prey(world, stage.centre, PLAYER_RANGE)
-            .map_or(DVec3::X, |(_, at)| stage.centre - at);
+        let player = prey(world, stage.centre, PLAYER_RANGE).map(|(_, at)| at);
         let points = points(world, stage);
-        let to = towards(&points, stage, away);
         let last = perch(world, stage.centre);
+        let to = entrance(&points, last, player);
         state.flight.set_off(route(&points, feet, to, Some(last)));
     }
     next_point(world, state);
@@ -559,8 +564,7 @@ fn scan(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tick
         return;
     }
     state.phase = Phase::Scanning(ticks);
-    let near =
-        prey(world, feet, SCAN_RANGE).filter(|(_, at)| (at.y - feet.y).abs() <= SCAN_RANGE / 2.0);
+    let near = prey(world, feet, SCAN_RANGE);
     if let Some((player, at)) = near {
         let roars = ticks >= SCAN_ROAR && world.get::<DragonFlaming>(dragon).is_some();
         if roars && state.target.is_some() {
@@ -573,10 +577,7 @@ fn scan(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tick
         }
         face(state, feet, at);
     } else if ticks + 1 >= SCAN_LEAVE {
-        let range = world
-            .get::<DragonCharge>(dragon)
-            .map_or(PLAYER_RANGE, |charge| charge.zone.1);
-        let target = prey(world, feet, range);
+        let target = prey(world, feet, PLAYER_RANGE);
         if ticks < SCAN_LEAVE {
             watch(state, target.map(|(player, _)| player));
             return;
@@ -678,7 +679,6 @@ fn leave(world: &mut World, dragon: Entity, state: &mut Dragon) {
 fn take_off(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, feet: DVec3) {
     let perch = perch(world, stage.centre).floor() + DVec3::splat(0.5);
     if feet.distance(perch) >= ZONE.0 || world.get::<DragonTakeoff>(dragon).is_none() {
-        state.flight.turning = 0.0;
         coast(state);
         return;
     }

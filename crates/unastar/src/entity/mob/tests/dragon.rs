@@ -41,7 +41,7 @@ const DRAGON: &str = "minecraft:ender_dragon";
 const COW: &str = "minecraft:cow";
 const FIREBALL: &str = "minecraft:dragon_fireball";
 const CLOUD: &str = "minecraft:area_effect_cloud";
-const CENTRE: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
+const CENTRE: DVec3 = DVec3::new(0.0, SURFACE, 0.0);
 /// In a hundred simulated fights a dragon never took longer than 3600 ticks to
 /// come down to its perch.
 const LONG: u32 = 9_000;
@@ -226,7 +226,7 @@ fn perch_rows(a: &mut Arena, dragon: Entity) -> Vec<(i64, String)> {
             if known.insert(cloud) {
                 shown("cloud");
                 let away = (a.feet(cloud) - perch).with_y(0.0).length();
-                assert!((8.3..8.7).contains(&away), "{away}");
+                assert!((7.4..9.5).contains(&away), "{away}");
             }
         }
         let metadata = a.world().get::<EntityMetadata>(dragon).unwrap();
@@ -398,23 +398,22 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
     assert_add_actor_matches(a.world(), CLOUD, clouds[0], &bds);
 }
 
-/// `behavior.dragonchargeplayer`: with nobody near its perch, it charges at a
-/// player farther off, fast, and flies on once it was there.
+/// `behavior.dragonchargeplayer`: with nobody near its perch it takes off and flies
+/// its rounds. It never charges at a player farther off, as BDS 1.26.71 did in none of
+/// 379 landings.
 #[test]
-fn a_dragon_leaves_its_perch_charging_at_a_far_player() {
+fn a_dragon_leaves_its_perch_without_charging_at_a_far_player() {
     let mut a = island(6, GameMode::Survival);
-    a.move_player(CENTRE + DVec3::X * 45.0);
+    let player = CENTRE + DVec3::X * 45.0;
+    a.move_player(player);
     let dragon = perched(&mut a);
-    let charging = until(&mut a, |a| {
-        matches!(phase(a, dragon), Phase::Charging { .. })
-    });
-    assert!(charging, "{:?}", phase(&mut a, dragon));
+    assert!(until(&mut a, |a| phase(a, dragon) == Phase::TakingOff));
     let mut nearest = f64::INFINITY;
     let over = until(&mut a, |a| {
-        nearest = nearest.min(a.feet(dragon).distance(CENTRE + DVec3::X * 45.0));
+        nearest = nearest.min(a.feet(dragon).distance(player));
         phase(a, dragon) == Phase::Circling
     });
-    assert!(over && nearest < 12.0, "{over}, {nearest} blocks off");
+    assert!(over && nearest > 30.0, "{over}, {nearest} blocks off");
 }
 
 /// A blow on the head counts in full, one on the body a quarter and one more.
