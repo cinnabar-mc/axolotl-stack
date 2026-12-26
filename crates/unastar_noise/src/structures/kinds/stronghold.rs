@@ -147,6 +147,9 @@ fn layout(
         a.expand(idx, random);
     }
     move_below_sea_level(&mut a.pieces, ctx.sea_level(), ctx.min_y(), random, 10);
+    for piece in &mut a.pieces {
+        piece.whole_walls = edition == Edition::Bedrock;
+    }
     a.portal_room.then_some(a.pieces)
 }
 
@@ -332,6 +335,9 @@ pub struct StrongholdPiece {
     /// `entryDoor`.
     pub entry_door: SmallDoor,
     pub kind: PieceKind,
+    /// BDS also builds and draws the walls that stand in a cave or outside the chunk;
+    /// Java leaves them out.
+    whole_walls: bool,
 }
 
 impl StrongholdPiece {
@@ -348,6 +354,7 @@ impl StrongholdPiece {
             base,
             entry_door,
             kind,
+            whole_walls: false,
         }
     }
 
@@ -986,7 +993,7 @@ impl StrongholdPiece {
             x1,
             y1,
             z1,
-            skip_air,
+            skip_air && !self.whole_walls,
             rng,
             &mut |r, _, _, _, edge| smooth_stone(r, edge),
         );
