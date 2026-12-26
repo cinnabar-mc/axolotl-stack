@@ -145,7 +145,7 @@ fn event(packet: &McpePacketData, discs: &BTreeSet<i16>) -> Option<Event> {
         McpePacketData::TextPacket(text) => match &text.body {
             TextPacketBody::MessageAndParams(popup)
                 if popup.message_type
-                    == TextPacketPayloadMessageAndParamsMessageType::Jukeboxpopup =>
+                    == TextPacketPayloadMessageAndParamsMessageType::JukeboxPopup =>
             {
                 Some(Event::Popup(format!(
                     "{} {:?}",
@@ -274,11 +274,9 @@ fn jukeboxes_take_and_give_discs_like_bds() {
 /// packets BDS sent (`open-rows`): all but the place and the handle, which are ours.
 #[test]
 fn a_disc_is_heard_until_it_goes_like_bds() {
-    use crate::server::game::client_packets::tests::{decode, encode, files};
+    use crate::server::game::client_packets::tests::{decode, encode, files, read};
     use jolyne::valentine::types::ServerSoundHandle;
-    use jolyne::valentine::{
-        BlockPos, ClientboundUpdateSoundDataPacket, PlaySoundPacket, RecordStartedPacket,
-    };
+    use jolyne::valentine::{BlockPos, PlaySoundPacket, RecordStartedPacket};
     let one = |packet: &str| {
         let found = files("open-rows/host", packet);
         assert_eq!(found.len(), 1, "{packet}");
@@ -333,13 +331,15 @@ fn a_disc_is_heard_until_it_goes_like_bds() {
             _ => None,
         })
         .collect();
-    let bds: ClientboundUpdateSoundDataPacket = decode(&one("ClientboundUpdateSoundDataPacket"));
-    let bds = ClientboundUpdateSoundDataPacket {
-        server_sound_handle: handle,
-        ..bds
-    };
     assert_eq!(stopped.len(), 1);
-    assert_eq!(encode(&stopped[0]), encode(&bds));
+    let stop = encode(&stopped[0]);
+    assert_eq!(stop[..8], handle.server_sound_handle.to_le_bytes());
+    // The recording is of protocol 2193, which said the change seven times: behind the
+    // packet's id and the handle a stop, 0, in each place. Now it is said once, and again
+    // as the type of what follows.
+    let bds = read(&one("ClientboundUpdateSoundDataPacket"));
+    assert_eq!(bds[2 + 8..], [0; 7]);
+    assert_eq!(stop[8..], [0; 2]);
 }
 
 /// Who heard a disc start is told when it stops, though its chunk was unloaded meanwhile and

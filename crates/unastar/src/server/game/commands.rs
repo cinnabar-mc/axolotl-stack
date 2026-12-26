@@ -16,7 +16,7 @@ use crate::command::{Asker, CommandSource, execute};
 use crate::ecs::events::ServerEvent;
 use crate::entity::components::{PlayerName, PlayerSession, PlayerUuid};
 use jolyne::valentine::types::{
-    CommandOriginDatajson, EnumsTextPacketType, TextPacketBody,
+    CommandOriginData, EnumsTextPacketType, TextPacketBody,
     TextPacketPayloadAuthorAndMessageMessageType,
 };
 use jolyne::valentine::{CommandRequestPacket, McpePacket, SettingsCommandPacket, TextPacket};
@@ -148,7 +148,7 @@ pub(crate) fn answer_player(
     world: &World,
     player: Entity,
     output: &crate::command::CommandOutput,
-    origin: jolyne::valentine::types::CommandOriginDatajson,
+    origin: jolyne::valentine::types::CommandOriginData,
 ) {
     let Some(packet) = player_answer(world, output, origin) else {
         return;
@@ -231,7 +231,7 @@ pub(super) fn settings_command(world: &mut World, player: Entity, packet: Settin
     if packet.suppress_output {
         return;
     }
-    let origin = CommandOriginDatajson {
+    let origin = CommandOriginData {
         type_: "player".into(),
         ..Default::default()
     };
@@ -249,7 +249,7 @@ pub(super) fn settings_command(world: &mut World, player: Entity, packet: Settin
 pub(crate) fn player_answer(
     world: &World,
     output: &crate::command::CommandOutput,
-    origin: jolyne::valentine::types::CommandOriginDatajson,
+    origin: jolyne::valentine::types::CommandOriginData,
 ) -> Option<jolyne::valentine::CommandOutputPacket> {
     if output.messages.is_empty() {
         return None;
@@ -304,7 +304,7 @@ fn handle_text(
         TextPacketBody::MessageOnly(message)
             if matches!(
                 message.message_type,
-                EnumsTextPacketType::Raw | EnumsTextPacketType::Systemmessage
+                EnumsTextPacketType::Raw | EnumsTextPacketType::SystemMessage
             ) =>
         {
             &*message.message
@@ -407,7 +407,7 @@ mod tests {
                 1,
                 ChatAction::Command(CommandRequestPacket {
                     command: line.into(),
-                    origin: CommandOriginDatajson {
+                    origin: CommandOriginData {
                         type_: "player".into(),
                         request_id: "req-7".into(),
                         ..Default::default()

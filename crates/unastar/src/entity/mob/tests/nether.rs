@@ -465,7 +465,7 @@ fn a_piglins_customer_is_told_of_the_trade() {
         assert!(!a.take_drops().is_empty(), "nothing traded");
         crate::server::game::telemetry::tests::told_as_bds(&a.packets())
     };
-    assert_eq!(trade(GameMode::Creative, 6.0), ["Piglinbarter"]);
+    assert_eq!(trade(GameMode::Creative, 6.0), ["PiglinBarter"]);
     assert!(trade(GameMode::Spectator, 6.0).is_empty());
     assert!(trade(GameMode::Creative, 17.0).is_empty());
 }

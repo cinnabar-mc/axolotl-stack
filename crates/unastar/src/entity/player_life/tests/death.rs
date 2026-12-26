@@ -71,7 +71,7 @@ fn a_player_killed_by_a_mob_dies_drops_everything_and_sees_the_respawn_screen() 
     let died_at = reported_eyes(eyes(HOME));
     assert_eq!(
         respawns(&packets),
-        [(EnumsPlayerRespawnState::Searchingforspawn, died_at)]
+        [(EnumsPlayerRespawnState::SearchingForSpawn, died_at)]
     );
     let seen = drain(&mut viewer);
     assert_eq!(actor_events(&seen, SESSION), [EnumsActorEvent::Death]);

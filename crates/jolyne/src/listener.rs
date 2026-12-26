@@ -107,7 +107,9 @@ impl<L: RawListener> BedrockListener<L> {
         self.inner.publish_status(&status, self.ports)?;
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
-            lan.set_server_data(status.lan_server_data()).await;
+            let mut data = status.lan_server_data();
+            data.accepts_self_signed_auth = !self.config.online_mode;
+            lan.set_server_data(data).await;
         }
         #[cfg(feature = "endpoint")]
         if let Some(endpoint) = &self.endpoint {
@@ -204,12 +206,14 @@ impl BedrockListener<tokio_nethernet::NetherNetListener> {
         NetherNetBuilder {
             signaling: NetherNetSignaling::None,
             config: BedrockListenerConfig {
-                // DTLS already encrypts NetherNet.
+                // DTLS encrypts NetherNet, whatever is said here.
                 encryption_enabled: false,
                 ..Default::default()
             },
             #[cfg(any(feature = "xbox-signaling", feature = "endpoint"))]
             signal_monitor_config: None,
+            #[cfg(feature = "endpoint")]
+            quiet: false,
         }
     }
 }
@@ -285,8 +289,11 @@ pub struct NetherNetBuilder {
     config: BedrockListenerConfig,
     #[cfg(any(feature = "xbox-signaling", feature = "endpoint"))]
     signal_monitor_config: Option<tokio_nethernet::SignalMonitorConfig>,
+    #[cfg(feature = "endpoint")]
+    quiet: bool,
 }
 
+/// The transport configurations are boxed: they are far larger than the rest.
 #[cfg(feature = "nethernet")]
 enum NetherNetSignaling {
     None,
@@ -294,12 +301,12 @@ enum NetherNetSignaling {
     Lan {
         addr: String,
         discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
-        config: tokio_nethernet::NetherNetListenerConfig,
+        config: Box<tokio_nethernet::NetherNetListenerConfig>,
     },
     #[cfg(feature = "endpoint")]
     Endpoint {
         handler: Arc<tokio_nethernet::endpoint::Handler>,
-        config: tokio_nethernet::NetherNetListenerConfig,
+        config: Box<tokio_nethernet::NetherNetListenerConfig>,
     },
     #[cfg(feature = "xbox-signaling")]
     Xbox {
@@ -331,8 +338,16 @@ impl NetherNetBuilder {
         self.signaling = NetherNetSignaling::Lan {
             addr: addr.into(),
             discovery,
-            config,
+            config: Box::new(config),
         };
+        self
+    }
+
+    /// [`endpoint`](Self::endpoint) that says nothing about itself: `GET /v1/join` has an
+    /// empty body, as that of the dedicated server with `enable-lan-visibility=false`.
+    #[cfg(feature = "endpoint")]
+    pub fn quiet(mut self) -> Self {
+        self.quiet = true;
         self
     }
 
@@ -344,7 +359,10 @@ impl NetherNetBuilder {
         handler: Arc<tokio_nethernet::endpoint::Handler>,
         config: tokio_nethernet::NetherNetListenerConfig,
     ) -> Self {
-        self.signaling = NetherNetSignaling::Endpoint { handler, config };
+        self.signaling = NetherNetSignaling::Endpoint {
+            handler,
+            config: Box::new(config),
+        };
         self
     }
 
@@ -419,7 +437,7 @@ impl NetherNetBuilder {
                     discovery,
                     NetherNetListenerConfig {
                         allow_identityless_client: true,
-                        ..config
+                        ..*config
                     },
                 )
             }
@@ -436,8 +454,8 @@ impl NetherNetBuilder {
                 if let Some(monitor) = self.signal_monitor_config {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
-                endpoint = Some(handler.clone());
-                NetherNetListener::bind_with_signaling(handler, config)
+                endpoint = (!self.quiet).then(|| handler.clone());
+                NetherNetListener::bind_with_signaling(handler, *config)
             }
             #[cfg(feature = "xbox-signaling")]
             NetherNetSignaling::Xbox {

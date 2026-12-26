@@ -68,6 +68,9 @@ struct Channel {
 pub(crate) struct SessionParams {
     pub(crate) role: Role,
     pub(crate) hosts: Vec<SocketAddr>,
+    /// Where else the peer reaches one of `hosts`, by its place: through a router that
+    /// forwards a port.
+    pub(crate) public: Vec<(usize, SocketAddr)>,
     pub(crate) relay_only: bool,
     /// `TransportConfig::resolve_mdns`.
     pub(crate) resolve_mdns: bool,
@@ -126,7 +129,7 @@ fn wake(waker: &mut Option<Waker>) {
 impl Session {
     pub(crate) fn new(now: Instant, params: SessionParams) -> Result<Self, NetherNetError> {
         let controlling = params.role == Role::Dialer;
-        let ice = IceLayer::new(
+        let mut ice = IceLayer::new(
             now,
             controlling,
             params.relay_only,
@@ -134,6 +137,9 @@ impl Session {
             params.hosts,
             &params.provider,
         )?;
+        for (host, public) in params.public {
+            ice.add_public_address(host, public);
+        }
         let sctp_config = SctpConfig::default()
             .with_max_message_size(MAX_MESSAGE_SIZE)
             // rtc-sctp stops retransmitting silently after 5 T3 expiries.
@@ -192,6 +198,11 @@ impl Session {
 
     pub(crate) fn local_credentials(&self) -> (String, String) {
         self.ice.local_credentials()
+    }
+
+    /// Our and the peer's address of the pair ICE chose.
+    pub(crate) fn chosen_pair(&self) -> Option<(SocketAddr, SocketAddr)> {
+        self.ice.chosen_pair()
     }
 
     pub(crate) fn fingerprint(&self) -> &str {

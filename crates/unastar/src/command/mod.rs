@@ -146,7 +146,7 @@ pub enum Asker {
         player: ActorRef,
         /// The command as it was typed.
         line: String,
-        origin: jolyne::valentine::types::CommandOriginDatajson,
+        origin: jolyne::valentine::types::CommandOriginData,
     },
     Console,
 }

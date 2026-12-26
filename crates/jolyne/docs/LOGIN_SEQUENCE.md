@@ -103,7 +103,7 @@ sequenceDiagram
 This sequence is the contract for compatibility smoke tests, not just documentation.
 
 - `proto::tests::join_sequence_follows_the_bds_capture` checks the server-side packet order through `PlayStatus(PlayerSpawn)` against a recorded BDS 1.26.51 trace; `proto::tests::start_game_and_spawn_answers_leave_as_single_batches` pins the batching; `proto::tests::spawn_does_not_announce_terrain_it_does_not_send` and `proto::tests::streamed_spawn_lets_the_application_deliver_the_view_first` join with a client that waits for its announced view; `proto::tests::streamed_spawn_keeps_the_spawn_deadline_and_runtime_id_check` and `stream::tests::streamed_spawn_{completes,times_out}_on_the_play_receive_path` cover the streamed spawn's checks.
-- `proto::tests::post_encryption_packets_match_bds_bytes` pins the `PlayStatus(LoginSuccess)` and `ResourcePacksInfo` payloads to a BDS 1.26.51 capture and `ResourcePackStack` to the bytes real clients accepted before the sans-IO rewrite (base game version `1.26.51`; BDS sends `*`).
+- `proto::tests::post_encryption_packets_match_bds_bytes` pins the `PlayStatus(LoginSuccess)`, `ResourcePacksInfo` and `ResourcePackStack` (base game version `*`) payloads to the BDS 1.26.71 capture.
 - An Unastar smoke test should boot the server, complete this sequence with real registry data, request a chunk radius, and remain connected.
 - Resource-pack negotiation must wait for the correct completed client response before `StartGame`.
 - `ClientCacheStatus` must be accepted without blocking the flow, even when blob-cache support is disabled.

@@ -18,7 +18,7 @@ use jolyne::valentine::{
 use serde::{Deserialize, Serialize};
 
 /// The furnaces with a screen, in the order BDS lists them.
-const FURNACES: [Furnace; 3] = [Furnace::Furnace, Furnace::Blastfurnace, Furnace::Smoker];
+const FURNACES: [Furnace; 3] = [Furnace::Furnace, Furnace::BlastFurnace, Furnace::Smoker];
 
 /// A choice of a screen as the wire and the player's record number it.
 trait Choice: Sized {
@@ -47,13 +47,13 @@ macro_rules! choice {
     };
 }
 
-choice!(EnumsInventoryLeftTabIndex: None = 0, Recipeconstruction = 1, Recipeequipment = 2,
-    Recipeitems = 3, Recipenature = 4, Recipesearch = 5, Survival = 6);
-choice!(EnumsInventoryRightTabIndex: None = 0, Fullscreen = 1, Crafting = 2, Armor = 3);
-choice!(EnumsInventoryLayout: None = 0, Inventoryonly = 1, Default = 2, Recipebookonly = 3);
-choice!(EnumsFurnaceLeftTabIndex: None = 0, Recipefood = 1, Recipeitems = 2, Recipeblocks = 3,
-    Recipesearch = 4, Inventory = 5);
-choice!(EnumsFurnaceLayout: None = 0, Inventoryonly = 1, Default = 2);
+choice!(EnumsInventoryLeftTabIndex: None = 0, RecipeConstruction = 1, RecipeEquipment = 2,
+    RecipeItems = 3, RecipeNature = 4, RecipeSearch = 5, Survival = 6);
+choice!(EnumsInventoryRightTabIndex: None = 0, FullScreen = 1, Crafting = 2, Armor = 3);
+choice!(EnumsInventoryLayout: None = 0, InventoryOnly = 1, Default = 2, RecipeBookOnly = 3);
+choice!(EnumsFurnaceLeftTabIndex: None = 0, RecipeFood = 1, RecipeItems = 2, RecipeBlocks = 3,
+    RecipeSearch = 4, Inventory = 5);
+choice!(EnumsFurnaceLayout: None = 0, InventoryOnly = 1, Default = 2);
 
 /// The inventory and crafting screens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

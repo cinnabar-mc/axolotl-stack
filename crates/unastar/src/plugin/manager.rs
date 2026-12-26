@@ -463,29 +463,6 @@ impl wit_bindings::unastar::plugin::types::HostPlayer for HostContext {
         self.show_packet(&self_, packet)
     }
 
-    fn add_volume(
-        &mut self,
-        self_: Resource<wit_types::Player>,
-        volume: wit_types::Volume,
-    ) -> wasmtime::Result<Result<u32, String>> {
-        let id = self.next_id();
-        let volume = shown::volume(self.world_mut(), id, &volume);
-        Ok(self
-            .show(
-                &self_,
-                volume.map(|volume| Show::AddVolume(Box::new(volume))),
-            )?
-            .map(|()| id))
-    }
-
-    fn remove_volume(
-        &mut self,
-        self_: Resource<wit_types::Player>,
-        id: u32,
-    ) -> wasmtime::Result<Result<(), String>> {
-        self.show(&self_, Ok(Show::RemoveVolume(id)))
-    }
-
     fn play_sound(
         &mut self,
         self_: Resource<wit_types::Player>,
@@ -1654,13 +1631,13 @@ mod tests {
             (
                 "on-client-message",
                 "(param \"player\" (borrow $player)) (param \"message\" $client-message)",
-                "i32 i32 i32 i32 i32 i32 i32 i32 i32 i64 i32",
+                "i32 i32 i32 i32 i32 i64 i32",
                 false,
             ),
         ];
         let mut wat = String::from(
             r#"(component $root
-            (import "unastar:plugin/types@0.3.0" (instance $types
+            (import "unastar:plugin/types@0.4.0" (instance $types
                 (export "player" (type (sub resource)))
                 (type $pos (record (field "x" s32) (field "y" s32) (field "z" s32)))
                 (export "block-pos" (type (eq $pos)))
@@ -1670,16 +1647,15 @@ mod tests {
                 (export "form-answer" (type (eq $answer)))
                 (type $value-def (variant (case "number" f64) (case "truth" bool) (case "text" string)))
                 (export "data-value" (type $value (eq $value-def)))
-                (type $path-def (record (field "store" string) (field "property" string)
-                    (field "path" string) (field "value" $value)))
-                (export "data-path" (type $path (eq $path-def)))
+                (type $variable-def (record (field "name" string) (field "value" $value)))
+                (export "data-variable" (type $variable (eq $variable-def)))
                 (type $closed-def (record (field "id" u32) (field "reason" string)))
                 (export "closed-screen" (type $closed (eq $closed-def)))
                 (type $script-def (record (field "id" string) (field "message" string)))
                 (export "script-message" (type $script (eq $script-def)))
                 (type $party-def (record (field "cookie" string) (field "accepted" bool)))
                 (export "party-answer" (type $party (eq $party-def)))
-                (type $message-def (variant (case "screen-closed" $closed) (case "data-changed" $path)
+                (type $message-def (variant (case "screen-closed" $closed) (case "data-changed" $variable)
                     (case "script" $script) (case "party-answered" $party)))
                 (export "client-message" (type (eq $message-def)))))
             (alias export $types "player" (type $player))
@@ -1688,7 +1664,7 @@ mod tests {
             (alias export $types "form-answer" (type $form-answer))
             (alias export $types "client-message" (type $client-message))
             (core func $player-drop (canon resource.drop $player))
-            (import "unastar:plugin/host@0.3.0" (instance $host
+            (import "unastar:plugin/host@0.4.0" (instance $host
                 (alias outer $root $pos (type $host-pos))
                 (export "get-tick-id" (func (result u64)))
                 (export "set-block" (func (param "pos" $host-pos) (param "block-id" u32)))))
@@ -1782,7 +1758,7 @@ mod tests {
                 id: PluginId("test".into()),
                 name: "test".into(),
                 version: "1".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 capabilities: Default::default(),
                 subscriptions: [crate::ecs::events::EventKind::PlayerChat].into(),
                 limits: PluginLimits::default(),
@@ -1936,9 +1912,7 @@ mod tests {
         let mut events = crate::ecs::events::EventBuffer::default();
         let owner = || Some(PluginId("owner".into()));
         let changed = |value| ClientMessage::DataChanged {
-            store: "s".into(),
-            property: "p".into(),
-            path: "a".into(),
+            variable: "a".into(),
             value,
         };
         for (plugin_id, message) in [
@@ -1992,7 +1966,7 @@ mod tests {
             id: PluginId(id.into()),
             name: id.into(),
             version: "1".into(),
-            api_version: "0.3.0".into(),
+            api_version: "0.4.0".into(),
             capabilities: Default::default(),
             subscriptions: subscriptions.iter().copied().collect(),
             limits: PluginLimits::default(),
@@ -2253,7 +2227,7 @@ mod tests {
                 id: PluginId("test".into()),
                 name: "test".into(),
                 version: "1".into(),
-                api_version: "0.3.0".into(),
+                api_version: "0.4.0".into(),
                 capabilities: Default::default(),
                 subscriptions: [subscription].into(),
                 limits: PluginLimits::default(),
@@ -2531,7 +2505,7 @@ mod tests {
         std::fs::create_dir(&plugin).unwrap();
         std::fs::write(
             plugin.join("plugin.toml"),
-            "id = 'old'\nname = 'old'\nversion = '1.0.0'\napi_version = '0.1.0'\n",
+            "id = 'old'\nname = 'old'\nversion = '1.0.0'\napi_version = '0.3.0'\n",
         )
         .unwrap();
         let mut manager = PluginManager {
@@ -2541,7 +2515,11 @@ mod tests {
             tps: TpsMeter::default(),
         };
         let old = manager.load_plugin(&dir.path().join("old")).unwrap_err();
-        assert!(old.to_string().contains("0.1.0"), "{old}");
+        assert_eq!(
+            old.to_string(),
+            "plugin old was built for plugin API 0.3.0, but this server provides 0.4.0: \
+             it needs a build for 0.4.0"
+        );
         assert!(manager.pending.is_empty());
     }
 

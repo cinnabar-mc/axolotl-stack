@@ -9,11 +9,11 @@
 use super::hidden::HIDDEN;
 use jolyne::valentine::AvailableCommandsPacket;
 use jolyne::valentine::types::{
-    AvailableCommandsPacketCommandDatajson, AvailableCommandsPacketPayloadChainedSubcommandData,
+    AvailableCommandsPacketPayloadChainedSubcommandData,
     AvailableCommandsPacketPayloadChainedSubcommandRelationship,
-    AvailableCommandsPacketPayloadConstrainedValueData, AvailableCommandsPacketPayloadEnumData,
-    AvailableCommandsPacketPayloadOverloadData, AvailableCommandsPacketPayloadParamData,
-    AvailableCommandsPacketPayloadSoftEnumData,
+    AvailableCommandsPacketPayloadCommandData, AvailableCommandsPacketPayloadConstrainedValueData,
+    AvailableCommandsPacketPayloadEnumData, AvailableCommandsPacketPayloadOverloadData,
+    AvailableCommandsPacketPayloadParamData, AvailableCommandsPacketPayloadSoftEnumData,
 };
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
@@ -263,7 +263,7 @@ fn build_packet(syntax: &CommandsArtifact) -> AvailableCommandsPacket {
         commands: syntax
             .commands
             .iter()
-            .map(|c| AvailableCommandsPacketCommandDatajson {
+            .map(|c| AvailableCommandsPacketPayloadCommandData {
                 name: c.name.as_str().into(),
                 description: c.description.as_str().into(),
                 flags: c.flags,

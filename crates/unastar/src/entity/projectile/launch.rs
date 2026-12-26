@@ -99,8 +99,7 @@ pub(crate) fn derive_projectile(world: &mut World, entity: Entity) {
     let Some(mut metadata) = entity.get_mut::<EntityMetadata>() else {
         return;
     };
-    metadata.set_long(ids::RESERVED_0, words[0] as i64);
-    metadata.set_long(ids::RESERVED_092, words[1] as i64);
+    metadata.set_flags(&words);
     metadata.set_float(ids::RESERVED_038, scale);
     metadata.set_float(ids::RESERVED_053, width * scale);
     metadata.set_float(ids::RESERVED_054, height * scale);

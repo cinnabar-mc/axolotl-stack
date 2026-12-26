@@ -125,6 +125,7 @@ pub(crate) fn build_add_player_packet(
         actor_links: vec![],
         device_id: "".into(),
         build_platform: EnumsBuildPlatform::Unknown,
+        passenger_block_data: None,
     }
 }
 
@@ -845,6 +846,7 @@ pub fn relay_player_swing(
         },
         data: packet.data,
         swing_source: packet.swing_source.clone(),
+        hand: packet.hand,
     });
     for viewer in players_seeing(world, player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
@@ -887,6 +889,7 @@ mod swing_tests {
             },
             data: 0.0,
             swing_source: Some("attack".into()),
+            hand: jolyne::valentine::types::EnumsHandSlot::Mainhand,
         }
     }
 
@@ -933,7 +936,7 @@ mod swing_tests {
         relay_player_swing(
             &mut world,
             swinger,
-            &swing(1, EnumsAnimatePacketPayloadAction::Criticalhit),
+            &swing(1, EnumsAnimatePacketPayloadAction::CriticalHit),
         );
         let mut long = swing(1, EnumsAnimatePacketPayloadAction::Swing);
         long.swing_source = Some("x".repeat(MAX_SWING_SOURCE_BYTES + 1).as_str().into());

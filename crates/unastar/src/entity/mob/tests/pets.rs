@@ -1022,7 +1022,7 @@ fn lambs_mix_their_parents_wool_and_calves_keep_their_colour() {
     let lamb = born(&mut a, sheep);
     assert_eq!(color_of(a.world(), lamb), Some(1), "an orange lamb");
     let told = told_as_bds(&a.packets());
-    assert_eq!(told, ["Feeding", "Feeding", "Breeding", "Mobborn"]);
+    assert_eq!(told, ["Feeding", "Feeding", "Breeding", "MobBorn"]);
 
     let mut a = yard(28, GameMode::Survival);
     let brown = spots.map(|feet| {

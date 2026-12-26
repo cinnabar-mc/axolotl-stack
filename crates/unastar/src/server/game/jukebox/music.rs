@@ -6,12 +6,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{
-    ClientboundUpdateSoundDataPacketFade as Fade, ClientboundUpdateSoundDataPacketPause as Pause,
-    ClientboundUpdateSoundDataPacketResume as Resume,
-    ClientboundUpdateSoundDataPacketSeekTo as SeekTo,
-    ClientboundUpdateSoundDataPacketSetPitch as SetPitch,
-    ClientboundUpdateSoundDataPacketSetVolume as SetVolume,
-    ClientboundUpdateSoundDataPacketStop as Stop, ServerSoundHandle, SoundDataEventStop,
+    ClientboundUpdateSoundDataPacketEvent, EnumsSoundDataEventType, ServerSoundHandle,
+    SoundDataEventStop,
 };
 use jolyne::valentine::{
     BlockPos, ClientboundUpdateSoundDataPacket, McpePacket, PlaySoundPacket, RecordStartedPacket,
@@ -87,19 +83,13 @@ pub(super) fn start(world: &World, pos: IVec3, disc: &str) -> Option<Music> {
 }
 
 impl Music {
-    /// Stops it for those who hear it. The packet has seven places for a change, and BDS
-    /// says it in each.
+    /// Stops it for those who hear it.
     pub fn stop(self) {
-        let stop = SoundDataEventStop {};
         let packet = McpePacket::from(ClientboundUpdateSoundDataPacket {
             server_sound_handle: handle(self.handle),
-            stop: Stop::Stop(stop.clone()),
-            set_volume: SetVolume::Stop(stop.clone()),
-            set_pitch: SetPitch::Stop(stop.clone()),
-            fade: Fade::Stop(stop.clone()),
-            seek_to: SeekTo::Stop(stop.clone()),
-            pause: Pause::Stop(stop.clone()),
-            resume: Resume::Stop(stop),
+            event: ClientboundUpdateSoundDataPacketEvent::Stop(SoundDataEventStop {
+                type_: EnumsSoundDataEventType::Stop,
+            }),
         });
         for listener in self.listeners.iter().filter_map(WeakSender::upgrade) {
             let _ = listener.try_send(packet.clone());

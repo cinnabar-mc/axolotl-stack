@@ -14,8 +14,10 @@ use crate::server::ServerConfig;
 use crate::server::house_rules::{ChatRestriction, HouseRules};
 use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
 use serde::{Deserialize, Serialize};
+use std::net::IpAddr;
 use std::path::{Path, PathBuf};
 use thiserror::Error;
+use tokio_nethernet::UdpPorts;
 
 mod properties;
 #[cfg(test)]
@@ -192,6 +194,12 @@ impl UnastarConfig {
                  \"[::]:19133\", or empty; it is `{v6}`"
             ));
         }
+        self.server
+            .public_address()
+            .map_err(|expected| format!("`server.public_address` must be {expected}, or empty"))?;
+        self.server
+            .udp_ports()
+            .map_err(|expected| format!("`server.udp_ports` must be {expected}, or empty"))?;
         if self.server.max_chunk_radius < 1 {
             return Err("`server.max_chunk_radius` must be >= 1".into());
         }
@@ -353,11 +361,10 @@ impl From<CompressionAlgorithm> for jolyne::proto::batch::BatchCompression {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ServerTransport {
-    /// UDP at the server's ports.
-    #[default]
+    /// UDP at the server's ports. Clients since 1.26.70 do not speak it; tools of ours do.
     RakNet,
-    /// WebRTC: HTTP at the server's TCP port, then UDP at a port of its own for each
-    /// player.
+    /// WebRTC: HTTP at the server's TCP port, then UDP at a port the players share.
+    #[default]
     NetherNet,
 }
 
@@ -365,10 +372,18 @@ pub enum ServerTransport {
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfigFile {
     pub transport: ServerTransport,
+    /// Where the server listens (BDS `server-ip` and `server-port`): over NetherNet that is
+    /// HTTP, and the game's UDP ports are on every address of the machine.
     pub bind_address: String,
     /// Where IPv6 players are taken, besides `bind_address` (BDS `server-portv6`); empty
     /// for nowhere.
     pub bind_address_v6: String,
+    /// Where players from outside reach the machine, behind a router that passes the ports
+    /// on (BDS `server-public-ip`); empty for its own addresses.
+    pub public_address: String,
+    /// The UDP ports the players share over NetherNet (BDS `server-udp-ports`); empty for
+    /// the port of `bind_address`.
+    pub udp_ports: String,
     /// Whether clients that look for servers on the local network find this one (BDS
     /// `enable-lan-visibility`): it then listens on the default ports as well.
     pub lan_visibility: bool,
@@ -449,12 +464,38 @@ pub struct ServerConfigFile {
     pub allow_player_joining: bool,
 }
 
+impl ServerConfigFile {
+    pub(crate) fn public_address(&self) -> Result<Option<IpAddr>, &'static str> {
+        let text = &self.public_address;
+        (!text.is_empty()).then(|| raw_ip(text)).transpose()
+    }
+
+    pub(crate) fn udp_ports(&self) -> Result<Option<UdpPorts>, &'static str> {
+        let text = &self.udp_ports;
+        (!text.is_empty()).then(|| text.parse()).transpose()
+    }
+}
+
+/// An address without a port or a name; an IPv6 one may be in brackets.
+fn raw_ip(text: &str) -> Result<IpAddr, &'static str> {
+    let bare = text
+        .strip_prefix('[')
+        .and_then(|text| text.strip_suffix(']'));
+    match (text.parse(), bare.map(str::parse::<std::net::Ipv6Addr>)) {
+        (Ok(ip), _) => Ok(ip),
+        (_, Some(Ok(ip))) => Ok(ip.into()),
+        _ => Err("an IPv4 or IPv6 address without a port"),
+    }
+}
+
 impl Default for ServerConfigFile {
     fn default() -> Self {
         Self {
             transport: ServerTransport::default(),
             bind_address: "127.0.0.1:19132".into(),
             bind_address_v6: "[::1]:19133".into(),
+            public_address: String::new(),
+            udp_ports: String::new(),
             lan_visibility: true,
             motd: "Unastar Server".into(),
             max_players: 20,
