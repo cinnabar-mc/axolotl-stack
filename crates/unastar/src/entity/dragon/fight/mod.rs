@@ -126,7 +126,7 @@ impl DragonFight {
 
     fn stage(&self) -> Option<Stage> {
         Some(Stage {
-            centre: self.origin()?.as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
+            centre: self.origin()?.as_dvec3(),
             experience: if self.saved.killed_before {
                 LATER_EXPERIENCE
             } else {

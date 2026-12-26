@@ -1,42 +1,57 @@
 //! How the dragon flies: always forward, turning towards the point it aims at,
-//! along ways through three rings of points around its centre.
+//! along ways through two rings of points around its centre.
 //!
-//! The rings and the turning are Java Edition's, whose dragon the published
-//! fields of the Bedrock goals describe number for number (turn speed 0.7, zones
-//! of 10 to 150 blocks, one round in eight the other way, charging at 3). How a
-//! push becomes speed is fitted to the flight of a dying dragon on BDS 1.26.51:
-//! over its 50 ticks these numbers stay within three blocks of it.
+//! All of it is measured on BDS 1.26.71 (`docs/research/dragon-bds-1.26.71.md`): flown
+//! from a recorded start, a dragon keeps to the recorded course within a hundredth
+//! of a block for whole legs (`testdata/bds-1.26.71-flight.json`).
 //!
 //! The dragon's yaw runs against every other actor's: at yaw 0 it looks north.
-//! Provisional: Java Edition's does, and bridges between the editions pass it on
-//! unchanged.
 
 use std::collections::VecDeque;
 
-use glam::{DVec2, DVec3};
+use glam::{DVec3, IVec3};
 
-/// The rings, the outermost first: how many points, how far from the centre and
-/// how far above the ground.
-const RINGS: [(usize, f64, f64); 3] = [(12, 60.0, 5.0), (8, 40.0, 15.0), (4, 20.0, 5.0)];
-const OUTER: usize = RINGS[0].0;
-const POINTS: usize = RINGS[0].0 + RINGS[1].0 + RINGS[2].0;
+/// The points of the rings, eight 40 blocks out and four 20 blocks out, cut to
+/// whole blocks. BDS never uses a wider ring, however many crystals stand.
+const POINTS: [(i32, i32); 12] = [
+    (40, 0),
+    (28, 28),
+    (0, 40),
+    (-28, 28),
+    (-40, 0),
+    (-28, -28),
+    (0, -40),
+    (28, -28),
+    (20, 0),
+    (0, 20),
+    (-20, 0),
+    (0, -20),
+];
+/// How many of them are on the wide ring, on which it flies its rounds.
+const OUTER: usize = 8;
+/// How far above the ground the points of each ring are.
+const LIFT: (f64, f64) = (15.0, 5.0);
 /// Two points this near each other are one flight apart: the neighbours on a
-/// ring, and those on the rings next to it.
+/// ring, and those on the ring next to it. So are any two of the narrow ring, over
+/// the middle.
 const FLIGHT: f64 = 31.5;
+/// A round that turns around starts this many points on.
+const ACROSS: usize = 6;
 
 /// The push forward each tick, and the share of its climb that lifts it.
 const THRUST: f64 = 0.06;
-const LIFT: f64 = 0.1;
-/// The motion the air leaves it a tick, and of that across, between these by how
-/// well it flies along its nose.
+const LIFTED: f64 = 0.1;
+/// What a tick leaves it of its motion: first across, as of any mob, and of its
+/// turning; then up, and across between these by how well it flies along its nose.
 const AIR: f64 = 0.91;
+const TURN_FADES: f64 = 0.9;
 const DRAG: (f64, f64) = (0.8, 0.95);
-/// The most degrees of a turn that count, the share of its turning it keeps,
-/// and the share of that its yaw follows a tick.
+/// The most degrees of a turn that count, the share of its turning it keeps as it
+/// steers, and the share of that its yaw follows a tick.
 const MAX_TURN: f64 = 50.0;
 const TURN_KEPT: f64 = 0.8;
 const TURN_SHARE: f64 = 0.1;
-/// The speed a thing in its way leaves it.
+/// What a thing in its way leaves of the new part of its step.
 const BRAKED: f64 = 0.8;
 
 /// Degrees in `-180..180`.
@@ -55,87 +70,84 @@ pub fn yaw_along(to: DVec3) -> f64 {
     180.0 - to.x.atan2(to.z).to_degrees()
 }
 
-/// Whether the dragon may use the outer ring: only while crystals stand on it.
-pub fn first_point(crystals: usize) -> usize {
-    if crystals > 0 { 0 } else { OUTER }
-}
+/// The points of a dragon's ways, each at its height.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Points([DVec3; POINTS.len()]);
 
-/// Where `point` is from the centre, and how high over the ground.
-pub fn point(point: usize) -> (DVec2, f64) {
-    let mut index = point;
-    for (count, radius, lift) in RINGS {
-        if index < count {
-            let angle = std::f64::consts::TAU * index as f64 / count as f64;
-            return (DVec2::from_angle(angle) * radius, lift);
-        }
-        index -= count;
+impl Points {
+    /// The points around `centre`, none lower than `lowest`, over the ground `top`
+    /// tells for a place.
+    pub fn around(centre: DVec3, lowest: f64, top: impl Fn(DVec3) -> Option<f64>) -> Self {
+        let mut index = 0;
+        Self(POINTS.map(|(x, z)| {
+            let lift = if index < OUTER { LIFT.0 } else { LIFT.1 };
+            index += 1;
+            let at = centre + DVec3::new(f64::from(x), 0.0, f64::from(z));
+            at.with_y(top(at).map_or(lowest, |top| lowest.max(top + lift)))
+        }))
     }
-    (DVec2::ZERO, 0.0)
-}
 
-fn nearest_of(points: std::ops::Range<usize>, from: DVec2) -> usize {
-    let start = points.start;
-    points
-        .min_by(|&a, &b| {
-            let far = |index| point(index).0.distance_squared(from);
-            far(a).total_cmp(&far(b))
-        })
-        .unwrap_or(start)
-}
+    pub fn at(&self, point: usize) -> DVec3 {
+        self.0[point]
+    }
 
-/// The point nearest to `from` (from the centre), of those from `first` on.
-pub fn nearest(from: DVec2, first: usize) -> usize {
-    nearest_of(first..POINTS, from)
-}
+    /// The point nearest to the block `from` is in, heights and all; of equally
+    /// near ones the first.
+    pub fn nearest(&self, from: DVec3) -> usize {
+        let from = from.floor();
+        let far = |point: usize| self.0[point].floor().distance_squared(from);
+        (0..POINTS.len())
+            .min_by(|&a, &b| far(a).total_cmp(&far(b)))
+            .unwrap_or_default()
+    }
 
-/// The next point of a round from `from`: on the outer ring, or without it on
-/// the middle one, one on, or (`across`) one on from the opposite side.
-pub fn round(from: DVec2, clockwise: bool, across: bool, first: usize) -> usize {
-    let (start, count) = if first < OUTER {
-        (0, RINGS[0].0)
-    } else {
-        (OUTER, RINGS[1].0)
-    };
-    let here = nearest_of(start..start + count, from) - start;
-    let there = if across { here + count / 2 } else { here };
-    let next = if clockwise {
-        there + 1
-    } else {
-        there + count - 1
-    };
-    start + next % count
-}
+    /// Where a round goes from the point `from`: one on along the wide ring, or
+    /// (`across`) on from the point six further.
+    pub fn round(from: usize, clockwise: bool, across: bool) -> usize {
+        let there = from + if across { ACROSS } else { 0 };
+        let next = if clockwise {
+            there + 1
+        } else {
+            there + OUTER - 1
+        };
+        next % OUTER
+    }
 
-/// The shortest way from one point to another over points from `first` on, both
-/// ends included.
-pub fn way(from: usize, to: usize, first: usize) -> Vec<usize> {
-    let mut far = [f64::INFINITY; POINTS];
-    let mut before = [usize::MAX; POINTS];
-    let mut open: Vec<usize> = (first.min(from)..POINTS)
-        .filter(|&at| at >= first || at == from)
-        .collect();
-    far[from] = 0.0;
-    while let Some(slot) = (0..open.len()).min_by(|&a, &b| far[open[a]].total_cmp(&far[open[b]])) {
-        let at = open.swap_remove(slot);
-        if at == to || far[at].is_infinite() {
-            break;
-        }
-        for &next in &open {
-            let step = point(at).0.distance(point(next).0);
-            if step <= FLIGHT && far[at] + step < far[next] {
-                far[next] = far[at] + step;
-                before[next] = at;
+    /// The shortest way from one point to another, both ends included; of equally
+    /// short ones that over the later points.
+    pub fn way(from: usize, to: usize) -> Vec<usize> {
+        let flat = |point: usize| {
+            let (x, z) = POINTS[point];
+            IVec3::new(x, 0, z).as_dvec3()
+        };
+        let mut far = [f64::INFINITY; POINTS.len()];
+        let mut before = [usize::MAX; POINTS.len()];
+        let mut open: Vec<usize> = (0..POINTS.len()).collect();
+        far[from] = 0.0;
+        while let Some(slot) = (0..open.len()).min_by(|&a, &b| far[open[a]].total_cmp(&far[open[b]]))
+        {
+            let at = open.remove(slot);
+            if at == to || far[at].is_infinite() {
+                break;
+            }
+            for &next in &open {
+                let step = flat(at).distance(flat(next));
+                let linked = step <= FLIGHT || at.min(next) >= OUTER;
+                if linked && far[at] + step <= far[next] {
+                    far[next] = far[at] + step;
+                    before[next] = at;
+                }
             }
         }
+        let mut way = vec![to];
+        let mut at = to;
+        while before[at] != usize::MAX {
+            at = before[at];
+            way.push(at);
+        }
+        way.reverse();
+        way
     }
-    let mut way = vec![to];
-    let mut at = to;
-    while before[at] != usize::MAX {
-        at = before[at];
-        way.push(at);
-    }
-    way.reverse();
-    way
 }
 
 /// How hard a phase climbs and turns.
@@ -171,6 +183,7 @@ pub struct Flight {
     /// Degrees it turns, eased.
     pub turning: f64,
     pub motion: DVec3,
+    /// Without one it coasts.
     pub aim: Option<DVec3>,
     /// The points after the one it aims at. `None`: it has not set off.
     pub route: Option<VecDeque<DVec3>>,
@@ -198,6 +211,12 @@ impl Flight {
         self.route = Some(route);
     }
 
+    /// Aim at nothing and forget the way.
+    pub fn drift(&mut self) {
+        self.aim = None;
+        self.route = None;
+    }
+
     /// Aim at the next point of the way, `lift` blocks above it.
     pub fn next(&mut self, lift: f64) {
         if let Some(point) = self.route.as_mut().and_then(VecDeque::pop_front) {
@@ -216,16 +235,20 @@ impl Flight {
 
     /// One tick of flight from `feet`: how far it moves. `braked`: it is in
     /// something it cannot break.
+    ///
+    /// BDS moves it twice a tick: by the motion it has, as any mob, and then, from
+    /// there, by the one it steers itself.
     pub fn steer(&mut self, feet: DVec3, pace: Pace, braked: bool) -> DVec3 {
+        let coasted = self.motion;
+        self.motion *= DVec3::new(AIR, 1.0, AIR);
+        self.turning *= TURN_FADES;
         let Some(aim) = self.aim else {
-            self.motion = DVec3::ZERO;
-            return DVec3::ZERO;
+            return coasted;
         };
-        let to = aim - feet;
+        let to = aim - (feet + coasted);
         let across = to.with_y(0.0).length();
         let climb = if across > 0.0 { to.y / across } else { to.y };
-        let left = self.motion;
-        self.motion.y += climb.clamp(-pace.climb, pace.climb) * LIFT;
+        self.motion.y += climb.clamp(-pace.climb, pace.climb) * LIFTED;
         let nose = (heading(self.yaw) + DVec3::Y * self.motion.y).normalize();
         let facing = ((nose.dot(to.normalize_or_zero()) + 0.5) / 1.5).max(0.0);
         if across > 1.0e-5 {
@@ -237,13 +260,15 @@ impl Flight {
         // Close to its aim it slows down until it faces it.
         let close = 2.0 / (to.length_squared() + 1.0);
         self.motion += heading(self.yaw) * (THRUST * (facing * close + (1.0 - close)));
+        let own = if braked {
+            self.motion * BRAKED
+        } else {
+            self.motion
+        };
         let along = (self.motion.normalize_or_zero().dot(nose) + 1.0) / 2.0;
-        let level = AIR * (DRAG.0 + (DRAG.1 - DRAG.0) * along);
-        // BDS moves it twice a tick: by what the air left of its last motion, and
-        // by the new one.
-        let step = left + self.motion;
+        let level = DRAG.0 + (DRAG.1 - DRAG.0) * along;
         self.motion *= DVec3::new(level, AIR, level);
-        if braked { step * BRAKED } else { step }
+        coasted + own
     }
 }
 

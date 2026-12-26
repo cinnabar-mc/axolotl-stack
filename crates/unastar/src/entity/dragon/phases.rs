@@ -1,34 +1,32 @@
 //! What the dragon does, phase by phase.
 //!
-//! - **Circling**: rounds from point to point ([`flight`]), on the outer ring
-//!   while crystals stand on it. At the end of a way it comes down to perch, one
-//!   time in three and rarer with every crystal, or turns on the player nearest
-//!   to its centre, likelier the nearer they are; a player who destroys a crystal
-//!   it turns on at once.
+//! - **Circling**: rounds from point to point ([`flight`]). At the end of a way it
+//!   comes down to perch, one time in three, or turns on a player near its centre.
 //! - **Strafing**: towards the player until it has them ahead and in sight, then
-//!   it spits a fireball and flies on.
+//!   it spits a fireball and begins its rounds anew.
 //! - **Approaching**, **landing**: in over the side away from the players and
 //!   down onto the ground at its centre.
 //! - **Scanning**: perched, it turns to a player near it. If one stays it
 //!   **roars**, breathes ([`Phase::Flaming`]) and looks again; after the breaths
-//!   its goal counts, or a quarter of its health in damage, it **takes off**. If
-//!   nobody comes it takes off and **charges** at the nearest player.
+//!   its goal counts, or enough damage, it **takes off**. If nobody comes it warns the
+//!   nearest player and takes off as well: its definition has a goal to charge at
+//!   them, but in none of 379 landings did BDS use it.
 //! - **Dying**: struck down, it flies to its centre with a last point of health.
 //!   There it **fades** for ten seconds and leaves its experience. `/kill` makes it
 //!   fade where it is.
 //!
-//! Whom it is about to roar at, shoot or charge at its viewers are told, and hear it
+//! Whom it is about to roar at, shoot or leave its viewers are told, and hear it
 //! warn them a tick later. The ticks of a perch are BDS 1.26.51's
 //! (`testdata/bds-1.26.51-perch.json`).
 
 use std::collections::VecDeque;
 
 use bevy_ecs::prelude::*;
-use glam::{DVec2, DVec3, IVec3};
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
 
-use super::flight::{self, Pace, Turning, heading, wrap, yaw_along};
+use super::flight::{Pace, Points, Turning, heading, wrap, yaw_along};
 use super::{
     Dragon, GROWL_SOUND, LATER_EXPERIENCE, Stage, WARNING_SOUND, crystals, draw, facing, fight,
     ground, heard, heard_ahead, one_in, perch,
@@ -41,7 +39,7 @@ use crate::entity::mob::ai::{set_flag, target_centre, untargetable_player};
 use crate::entity::mob::combat::ranged::shoot_from;
 use crate::entity::mob::combat::{on_hurt, send_actor_event};
 use crate::entity::mob::components::dragon::{
-    DragonCharge, DragonDeath, DragonFlaming, DragonHoldingPattern, DragonLanding, DragonScanning,
+    DragonDeath, DragonFlaming, DragonHoldingPattern, DragonLanding, DragonScanning,
     DragonStrafe, DragonTakeoff,
 };
 use crate::entity::mob::components::ranged::ShooterConfig;
@@ -66,14 +64,20 @@ const TURN: f64 = 0.7;
 /// The chance that a round goes the other way, without the strafing goal, whose
 /// published default this is.
 const SWITCH: f64 = 0.125;
-/// Crystals this near its centre count: they stand in a ring of 43 blocks.
-const CRYSTAL_RANGE: f64 = 64.0;
+/// At the end of a way it comes down to perch one time in so many. Crystals make no
+/// difference to that, nor to anything else about how it flies.
+const LANDS: usize = 3;
+/// Where the way to a side of its centre is looked for: so far out, at this height.
+const WIDE: f64 = 40.0;
+const HIGH: f64 = 105.0;
 /// How far from its centre it looks for players.
 const PLAYER_RANGE: f64 = 150.0;
-/// Its chance to turn on a player is one in this more than the square of their
-/// distance from its centre over [`NEARNESS`].
-const MERCY: f64 = 2.0;
+/// It turns on a player this near the middle of its perch: one time in the square of
+/// their distance over [`NEARNESS`] and [`MERCY`] more, and else one time in [`WRATH`].
+const CHALLENGE_RANGE: f64 = 64.0;
 const NEARNESS: f64 = 512.0;
+const MERCY: f64 = 2.0;
+const WRATH: usize = 2;
 
 /// The steepest climb as it comes down, and as it flies to its death.
 const LANDING_CLIMB: f64 = 1.5;
@@ -95,9 +99,11 @@ const FACING: f64 = 10.0;
 const SCAN_TURN: f64 = 100.0;
 /// The ticks of its breathing in which it is told, after the roar's last.
 const PUFFS: [u32; 3] = [2, 4, 6];
-/// The cloud lies this far ahead of the dragon (BDS 1.26.51: 8.4 to 8.6 in four
-/// landings), on the ground at most so far below it.
-const BREATH_AHEAD: f64 = 8.5;
+/// Where its head is, from its feet, and how far past the corner of that block the
+/// cloud lies, on the ground at most so far below it.
+const HEAD_AHEAD: f64 = 6.5;
+const HEAD_UP: f64 = 0.5;
+const BREATH_AHEAD: f64 = 2.5;
 const BREATH_DROP: i32 = 32;
 /// A fireball comes from this far above the dragon's feet, and so far towards its
 /// target (BDS 1.26.51, every one of 24).
@@ -134,13 +140,10 @@ pub enum Phase {
     Scanning(u32),
     Roaring(u32),
     Flaming(u32),
-    TakingOff {
-        charge: Option<DVec3>,
-    },
-    Charging {
-        /// Ticks since it was out of the zone it charges in.
-        past: u32,
-    },
+    TakingOff,
+    /// It did what it was at: it still flies as it did (`true`), then drifts for a
+    /// tick, and begins its rounds anew.
+    Spent(bool),
     /// Flying to its death, for so many ticks.
     Dying(u32),
     /// Dying, for so many ticks.
@@ -169,17 +172,13 @@ pub(super) fn pace(world: &World, dragon: Entity, phase: Phase) -> Option<Pace> 
         })
     };
     match phase {
-        Phase::Circling | Phase::Approaching | Phase::TakingOff { .. } => {
+        Phase::Circling | Phase::Approaching | Phase::TakingOff | Phase::Spent(false) => {
             let speed = world.get::<FlyingSpeed>(dragon)?.0;
             wide(f64::from(speed), TURN)
         }
-        Phase::Strafing { .. } => {
+        Phase::Strafing { .. } | Phase::Spent(true) => {
             let strafe = world.get::<DragonStrafe>(dragon)?;
             wide(strafe.speed, strafe.turn)
-        }
-        Phase::Charging { .. } => {
-            let charge = world.get::<DragonCharge>(dragon)?;
-            wide(charge.speed, charge.turn)
         }
         Phase::Landing(_) => Some(Pace {
             climb: LANDING_CLIMB,
@@ -210,7 +209,7 @@ fn growl(world: &World, dragon: Entity, feet: DVec3) {
 pub(super) fn turn_back(state: &mut Dragon) {
     state.flight.motion = DVec3::ZERO;
     if let Some(stage) = state.stage {
-        state.flight.aim = Some(stage.centre + DVec3::Y * LOWEST);
+        state.flight.aim = Some(stage.centre.with_y(lowest(stage)));
         state.flight.set_off(VecDeque::new());
     }
     if !matches!(state.phase, Phase::Landing(_) | Phase::Dying(_)) {
@@ -235,7 +234,7 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         return;
     };
     if std::mem::take(&mut state.driven_off) && state.phase.perched() {
-        leave(world, dragon, state, None);
+        leave(world, dragon, state);
         return;
     }
     match state.phase {
@@ -243,8 +242,11 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         Phase::Circling => circle(world, dragon, state, stage, feet),
         Phase::Strafing { target, seen } => {
             state.phase = strafe(world, dragon, state, stage, feet, (target, seen));
-            if state.phase == Phase::Circling {
+            if let Phase::Spent(flying) = state.phase {
                 watch(state, None);
+                if !flying {
+                    coast(state);
+                }
             }
         }
         Phase::Approaching => approach(world, dragon, state, stage, feet),
@@ -252,8 +254,12 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
         Phase::Scanning(ticks) => scan(world, dragon, state, feet, ticks + 1),
         Phase::Roaring(ticks) => roar(world, dragon, state, feet, ticks + 1),
         Phase::Flaming(ticks) => flame(world, dragon, state, feet, ticks + 1),
-        Phase::TakingOff { charge } => take_off(world, dragon, state, stage, (feet, charge)),
-        Phase::Charging { past } => charge(world, dragon, state, feet, past),
+        Phase::TakingOff => take_off(world, dragon, state, stage, feet),
+        Phase::Spent(true) => coast(state),
+        Phase::Spent(false) => {
+            begin_rounds(state);
+            circle(world, dragon, state, stage, feet);
+        }
         Phase::Dying(ticks) => {
             let perch = perch(world, stage.centre);
             state.flight.straight_to(perch);
@@ -286,7 +292,7 @@ pub(super) fn think(world: &mut World, dragon: Entity, state: &mut Dragon, feet:
 /// groups it has.
 fn wake(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
     state.stage.get_or_insert(Stage {
-        centre: perch(world, DVec3::new(0.5, feet.y, 0.5)),
+        centre: perch(world, DVec3::Y * feet.y),
         experience: LATER_EXPERIENCE,
     });
     state.flight.yaw = facing(world, dragon);
@@ -299,33 +305,28 @@ fn wake(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3) {
     }
 }
 
-/// Where the dragon is from its centre.
-fn out(stage: Stage, feet: DVec3) -> DVec2 {
-    DVec2::new(feet.x - stage.centre.x, feet.z - stage.centre.z)
+/// No point of its ways is lower than this.
+fn lowest(stage: Stage) -> f64 {
+    stage.centre.y + LOWEST
 }
 
-/// The place of a point of its ways.
-fn place(world: &World, stage: Stage, point: usize) -> DVec3 {
-    let (out, lift) = flight::point(point);
-    let at = stage.centre + DVec3::new(out.x, 0.0, out.y);
-    let lowest = stage.centre.y + LOWEST;
-    at.with_y(ground(world, at).map_or(lowest, |ground| lowest.max(ground + lift)))
+fn points(world: &World, stage: Stage) -> Points {
+    Points::around(stage.centre, lowest(stage), |at| ground(world, at))
 }
 
-/// The way from the point nearest to the dragon to `to`, which it does not pass
-/// again, and on to `last`.
-fn route(
-    world: &World,
-    stage: Stage,
-    feet: DVec3,
-    (to, first): (usize, usize),
-    last: Option<DVec3>,
-) -> VecDeque<DVec3> {
-    let from = flight::nearest(out(stage, feet), first);
-    flight::way(from, to, first)
+/// The point nearest to where a line from the centre along `to` leaves for.
+fn towards(points: &Points, stage: Stage, to: DVec3) -> usize {
+    let out = stage.centre + to.with_y(0.0).normalize_or(DVec3::X) * WIDE;
+    points.nearest(out.with_y(HIGH))
+}
+
+/// The way from the point nearest to the dragon to `to`, but for that first one, and
+/// on to `last`.
+fn route(points: &Points, feet: DVec3, to: usize, last: Option<DVec3>) -> VecDeque<DVec3> {
+    Points::way(points.nearest(feet), to)
         .into_iter()
         .skip(1)
-        .map(|point| place(world, stage, point))
+        .map(|point| points.at(point))
         .chain(last)
         .collect()
 }
@@ -333,14 +334,6 @@ fn route(
 fn next_point(world: &mut World, state: &mut Dragon) {
     let lift = draw(world) * STRAY;
     state.flight.next(lift);
-}
-
-/// How many crystals stand around the centre.
-fn count(world: &mut World, stage: Stage) -> usize {
-    crystals::all(world)
-        .into_iter()
-        .filter(|&(_, at)| out(stage, at).length() <= CRYSTAL_RANGE)
-        .count()
 }
 
 /// Set off on the next part of a round, if the last one is flown.
@@ -351,10 +344,9 @@ fn fly_round(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage
             .map_or(SWITCH, |strafe| strafe.switch);
         let across = draw(world) < switch;
         state.flight.clockwise ^= across;
-        let first = flight::first_point(count(world, stage));
-        let to = flight::round(out(stage, feet), state.flight.clockwise, across, first);
-        let way = route(world, stage, feet, (to, first), None);
-        state.flight.set_off(way);
+        let points = points(world, stage);
+        let to = Points::round(points.nearest(feet), state.flight.clockwise, across);
+        state.flight.set_off(route(&points, feet, to, None));
     }
     next_point(world, state);
 }
@@ -381,6 +373,14 @@ fn quarry(world: &World, player: Entity) -> Option<DVec3> {
     (alive && !untargetable_player(world, player)).then(|| eyes - DVec3::Y * PLAYER_EYE_HEIGHT)
 }
 
+/// Begin its rounds anew: it stands still in the air and goes the usual way round.
+fn begin_rounds(state: &mut Dragon) {
+    state.flight.motion = DVec3::ZERO;
+    state.flight.clockwise = false;
+    state.flight.drift();
+    state.phase = Phase::Circling;
+}
+
 fn circle(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, feet: DVec3) {
     if world.get::<DragonHoldingPattern>(dragon).is_none() {
         state.flight.aim = None;
@@ -396,20 +396,27 @@ fn circle(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, f
         return;
     }
     if state.flight.arrived() {
-        let crystals = count(world, stage);
-        if one_in(world, crystals + 3) {
+        if one_in(world, LANDS) {
+            // It coasts for a tick before it makes for its perch.
+            state.flight.drift();
             state.phase = Phase::Approaching;
             return;
         }
-        if let Some((player, at)) = prey(world, stage.centre, PLAYER_RANGE) {
-            let odds = at.distance_squared(stage.centre) / NEARNESS + MERCY;
-            if one_in(world, odds as usize) || one_in(world, crystals + 2) {
-                turn_on(world, state, stage, feet, (player, at));
-                return;
-            }
+        if let Some(player) = challenger(world, stage) {
+            turn_on(world, state, stage, feet, player);
+            return;
         }
     }
     fly_round(world, dragon, state, stage, feet);
+}
+
+/// The player it turns on at the end of a way, if it does: one near its centre,
+/// likelier the nearer they are.
+fn challenger(world: &mut World, stage: Stage) -> Option<(Entity, DVec3)> {
+    let middle = perch(world, stage.centre).floor() + DVec3::splat(0.5);
+    let (player, at) = prey(world, middle, CHALLENGE_RANGE)?;
+    let odds = at.distance_squared(middle) / NEARNESS + MERCY;
+    (one_in(world, odds as usize) || one_in(world, WRATH)).then_some((player, at))
 }
 
 /// Fly at `player`, who stands `at`.
@@ -420,9 +427,10 @@ fn turn_on(
     feet: DVec3,
     (player, at): (Entity, DVec3),
 ) {
-    let first = flight::first_point(count(world, stage));
-    let to = flight::nearest(out(stage, at), first);
-    let way = route(world, stage, feet, (to, first), Some(above(at, feet)));
+    let points = points(world, stage);
+    let to = points.nearest(at);
+    state.flight.motion = DVec3::ZERO;
+    let way = route(&points, feet, to, Some(above(at, feet)));
     state.flight.set_off(way);
     next_point(world, state);
     watch(state, Some(player));
@@ -432,10 +440,10 @@ fn turn_on(
     };
 }
 
-/// A little over a target at `at`, the higher the farther it is.
+/// About the eyes of a target with its feet at `at`, the higher the farther it is.
 fn above(at: DVec3, feet: DVec3) -> DVec3 {
     let across = (at - feet).with_y(0.0).length();
-    at + DVec3::Y * (across / 80.0 - 0.6).min(10.0)
+    at + DVec3::Y * (PLAYER_EYE_HEIGHT + (across / 80.0 - 0.6).min(10.0))
 }
 
 /// Fly at the target until a fireball is spat at it; the phase after this tick.
@@ -448,10 +456,10 @@ fn strafe(
     (target, seen): (Entity, u32),
 ) -> Phase {
     let Some(rules) = world.get::<DragonStrafe>(dragon).copied() else {
-        return Phase::Circling;
+        return Phase::Spent(false);
     };
     let Some(at) = quarry(world, target) else {
-        return Phase::Circling;
+        return Phase::Spent(false);
     };
     if state.flight.arrived() {
         state.flight.aim = Some(above(at, feet));
@@ -470,9 +478,7 @@ fn strafe(
     let off = wrap(yaw_along(at - feet) - state.flight.yaw).abs();
     if in_sight && seen >= rules.seen && off < rules.view {
         spit(world, dragon, feet, target);
-        // The way is flown: it decides anew.
-        state.flight.set_off(VecDeque::new());
-        return Phase::Circling;
+        return Phase::Spent(true);
     }
     Phase::Strafing { target, seen }
 }
@@ -502,14 +508,12 @@ fn approach(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage,
     }
     if state.flight.idle() {
         // It comes in from the side the nearest player is not on.
-        let away = prey(world, stage.centre, PLAYER_RANGE).map_or(DVec2::X, |(_, at)| {
-            -out(stage, at).normalize_or(DVec2::NEG_X)
-        });
-        let first = flight::first_point(count(world, stage));
-        let to = flight::nearest(away * 40.0, first);
+        let away = prey(world, stage.centre, PLAYER_RANGE)
+            .map_or(DVec3::X, |(_, at)| stage.centre - at);
+        let points = points(world, stage);
+        let to = towards(&points, stage, away);
         let last = perch(world, stage.centre);
-        let way = route(world, stage, feet, (to, first), Some(last));
-        state.flight.set_off(way);
+        state.flight.set_off(route(&points, feet, to, Some(last)));
     }
     next_point(world, state);
     if state.flight.arrived() {
@@ -517,6 +521,7 @@ fn approach(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage,
         if let Some(landing) = landing {
             on_hurt::run(world, dragon, &landing, None);
         }
+        state.flight.straight_to(perch(world, stage.centre));
         state.phase = Phase::Landing(0);
     }
 }
@@ -537,7 +542,7 @@ fn land(
         state.phase = Phase::Scanning(0);
         sit(world, dragon, true);
     } else if ticks >= LOST {
-        leave(world, dragon, state, None);
+        leave(world, dragon, state);
     } else {
         state.phase = Phase::Landing(ticks + 1);
     }
@@ -550,7 +555,7 @@ fn sit(world: &mut World, dragon: Entity, on: bool) {
 
 fn scan(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, ticks: u32) {
     if world.get::<DragonScanning>(dragon).is_none() {
-        leave(world, dragon, state, None);
+        leave(world, dragon, state);
         return;
     }
     state.phase = Phase::Scanning(ticks);
@@ -579,7 +584,7 @@ fn scan(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tick
         if target.is_some() {
             growl(world, dragon, feet);
         }
-        leave(world, dragon, state, target.map(|(_, at)| at));
+        leave(world, dragon, state);
     }
 }
 
@@ -599,7 +604,7 @@ fn face(state: &mut Dragon, feet: DVec3, at: DVec3) {
 
 fn roar(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, ticks: u32) {
     let Some(rules) = world.get::<DragonFlaming>(dragon).copied() else {
-        leave(world, dragon, state, None);
+        leave(world, dragon, state);
         return;
     };
     if ticks < rules.roar {
@@ -614,7 +619,7 @@ fn roar(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tick
 
 fn flame(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, ticks: u32) {
     let Some(rules) = world.get::<DragonFlaming>(dragon).copied() else {
-        leave(world, dragon, state, None);
+        leave(world, dragon, state);
         return;
     };
     state.phase = Phase::Flaming(ticks);
@@ -628,17 +633,20 @@ fn flame(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, tic
         watch(state, None);
     }
     if state.breaths >= rules.count && ticks >= rules.cycle {
-        leave(world, dragon, state, None);
+        leave(world, dragon, state);
     } else if ticks > rules.cycle {
         watch(state, None);
         state.phase = Phase::Scanning(0);
     }
 }
 
-/// A cloud of breath on the ground before it.
+/// A cloud of breath on the ground before it: past the corner of the block its head
+/// is in, on the line from the dragon's own place through that corner.
 fn breathe(world: &mut World, dragon: Entity, state: &Dragon, feet: DVec3, rules: &DragonFlaming) {
-    let mouth = feet + heading(state.flight.yaw) * BREATH_AHEAD;
-    let from = mouth.with_y(feet.y + 1.0).floor().as_ivec3();
+    let head = (feet + heading(state.flight.yaw) * HEAD_AHEAD + DVec3::Y * HEAD_UP).floor();
+    let out = (head - feet).with_y(0.0).normalize_or_zero() * BREATH_AHEAD;
+    let mouth = head + out;
+    let from = mouth.floor().as_ivec3();
     let floor = (0..BREATH_DROP)
         .map(|down| from - IVec3::Y * down)
         .find(|&cell| world.block_at(cell) != Some(*AIR))
@@ -651,8 +659,8 @@ fn breathe(world: &mut World, dragon: Entity, state: &Dragon, feet: DVec3, rules
     cloud::breathe(world, dragon, mouth.with_y(f64::from(floor)), &breath);
 }
 
-/// Leave the perch, to charge at `charge` if there is someone to charge at.
-fn leave(world: &mut World, dragon: Entity, state: &mut Dragon, charge: Option<DVec3>) {
+/// Leave the perch.
+fn leave(world: &mut World, dragon: Entity, state: &mut Dragon) {
     let takeoff = world.get::<OnStartTakeoff>(dragon).map(|on| on.0.clone());
     if let Some(takeoff) = takeoff {
         on_hurt::run(world, dragon, &takeoff, None);
@@ -660,64 +668,33 @@ fn leave(world: &mut World, dragon: Entity, state: &mut Dragon, charge: Option<D
     sit(world, dragon, false);
     watch(state, None);
     state.borne = 0.0;
-    state.flight.aim = None;
-    state.flight.route = None;
+    state.flight.drift();
     state.flight.turning = 0.0;
-    state.phase = Phase::TakingOff { charge };
+    state.phase = Phase::TakingOff;
 }
 
-/// From the tick after [`leave`], when the definition's flying goals are back.
-fn take_off(
-    world: &mut World,
-    dragon: Entity,
-    state: &mut Dragon,
-    stage: Stage,
-    (feet, charge): (DVec3, Option<DVec3>),
-) {
-    if let Some(at) = charge
-        && world.get::<DragonCharge>(dragon).is_some()
-    {
-        state.flight.straight_to(at);
-        state.phase = Phase::Charging { past: 0 };
-        return;
-    }
-    let far = perch(world, stage.centre).distance(feet) > ZONE.0;
-    if far || world.get::<DragonTakeoff>(dragon).is_none() {
-        state.phase = Phase::Circling;
+/// From the tick after [`leave`], when the definition's flying goals are back: it
+/// makes for the nearest point of its ways, though that may lie behind it.
+fn take_off(world: &mut World, dragon: Entity, state: &mut Dragon, stage: Stage, feet: DVec3) {
+    let perch = perch(world, stage.centre).floor() + DVec3::splat(0.5);
+    if feet.distance(perch) >= ZONE.0 || world.get::<DragonTakeoff>(dragon).is_none() {
+        state.flight.turning = 0.0;
+        coast(state);
         return;
     }
     if state.flight.aim.is_none() {
-        // Off it goes the way it looks.
-        let ahead = heading(state.flight.yaw);
-        let first = flight::first_point(count(world, stage));
-        let to = flight::nearest(DVec2::new(ahead.x, ahead.z) * 40.0, first);
-        let way = route(
-            world,
-            stage,
-            feet,
-            (to, first),
-            Some(place(world, stage, to)),
-        );
-        state.flight.set_off(way);
+        let points = points(world, stage);
+        let nearest = points.nearest(feet);
+        state.flight.set_off(VecDeque::from([points.at(nearest)]));
         next_point(world, state);
     }
 }
 
-fn charge(world: &mut World, dragon: Entity, state: &mut Dragon, feet: DVec3, past: u32) {
-    let Some(rules) = world.get::<DragonCharge>(dragon).copied() else {
-        state.phase = Phase::Circling;
-        return;
-    };
-    let past = if past > 0 || state.flight.passed(feet, rules.zone) {
-        past + 1
-    } else {
-        0
-    };
-    state.phase = if past > rules.give_up {
-        Phase::Circling
-    } else {
-        Phase::Charging { past }
-    };
+/// It leaves off what it was at: for this tick it only drifts on, and in the next
+/// its rounds begin.
+fn coast(state: &mut Dragon) {
+    state.flight.drift();
+    state.phase = Phase::Spent(false);
 }
 
 fn set_health(world: &mut World, dragon: Entity, points: f32) {
