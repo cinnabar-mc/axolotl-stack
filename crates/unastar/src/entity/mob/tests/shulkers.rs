@@ -1050,7 +1050,7 @@ fn a_creative_player_dyes_a_shulker() {
 /// The record of a shulker says nothing of its side, as BDS's: one that comes back finds it
 /// again, shut and in its colour.
 #[test]
-fn a_shulker_finds_its_side_again_after_a_reload() {
+fn a_shulkers_record_keeps_its_side_and_colour() {
     let mut a = quiet(15, GameMode::Creative);
     let cell = IVec3::new(0, 66, 0);
     a.set_block(cell + IVec3::NEG_Z, "minecraft:stone");
