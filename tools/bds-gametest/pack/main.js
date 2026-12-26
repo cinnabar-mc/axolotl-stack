@@ -3,6 +3,7 @@
 import { system, world } from '@minecraft/server';
 import { Arena, SIZE } from './arena.js';
 import { listen } from './events.js';
+import { origin } from './origin.js';
 import { options, scenarios } from './plan.js';
 
 const QUIET = { doMobSpawning: false, randomTickSpeed: 0, doDayLightCycle: false, doWeatherCycle: false, doInsomnia: false, sendCommandFeedback: false, commandBlockOutput: false };
@@ -66,10 +67,9 @@ const play = async ({ difficulty, time, rules, plays }) => {
     before[rule] = world.gameRules[rule];
     world.gameRules[rule] = value;
   }
-  // Never a place twice: a scenario may leave its blocks.
   const arenas = plays.map(([name, scenario]) => {
     const n = count++;
-    return new Arena(name, scenario, { x: (n % 8) * options.spacing, y: -60, z: Math.floor(n / 8) * options.spacing }, n);
+    return new Arena(name, scenario, origin(n, options.spacing, scenario.dimension, (scenario.size ?? SIZE)[1]), n);
   });
   await Promise.all(arenas.map((arena) => world.tickingAreaManager.createTickingArea(`gt${arena.serial}`, {
     dimension: arena.dimension, from: arena.at([-16, 0, -16]), to: arena.at([Math.ceil(arena.size[0] / 16) * 16 + 15, 0, Math.ceil(arena.size[2] / 16) * 16 + 15]),
@@ -124,8 +124,11 @@ world.afterEvents.worldLoad.subscribe(async () => {
     const from = Date.now();
     Object.assign(world.gameRules, QUIET);
     listen(() => playing);
+    // First of all what should be played: the runner knows then what a broken run did not reach.
+    const waves = phases();
+    print({ planned: waves.flatMap(({ plays }) => plays.map(([name]) => name)) });
     if (options.wait) while (world.getAllPlayers().length < options.wait) await system.waitTicks(5);
-    for (const phase of phases()) await play(phase);
+    for (const phase of waves) await play(phase);
     print({ done: count, ticks: system.currentTick, seconds: (Date.now() - from) / 1000 });
   } catch (error) {
     print({ failed: `${error} ${error.stack ?? ''}` });

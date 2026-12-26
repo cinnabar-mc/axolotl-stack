@@ -13,8 +13,9 @@ python tools/bds-gametest/versions.py $SLOT                    # which module ve
 python -m unittest discover -s tools/bds-gametest              # the runner itself, without a BDS
 ```
 
-`run` ends with 1 and a `!` line when an arena had an error or did not end. The result and BDS's log are written to
-`<slot>/captures/<version>/gametest/`.
+`run` ends with 1 and a `!` line when an arena had an error or did not end, a script threw, BDS or the observer
+stopped, or `--timeout` passed. The result and BDS's log are written to `<slot>/captures/<version>/gametest/` in
+those cases too: look at `complete` before you use one. Scenario files of one run need different names.
 
 ## What BDS needs (measured on 1.26.71, `versions.py`)
 
@@ -32,7 +33,9 @@ Type definitions: npm, `@minecraft/server@2.13.0-beta.1.26.71-stable`, `@minecra
 The slot is a copy of the server folder ([Parallel slots](../bds-sweep/README.md#parallel-slots)). A run makes the world
 `bds-gametest` with the pack in it, starts BDS below normal priority with view distance 5, signaling on 127.0.0.1, offline and
 without LAN visibility, types `stop`, removes the world and puts back `server.properties` and the small files BDS rewrote.
-NetherNet's UDP ports open on the machine's own addresses and no property changes that. One run per slot at a time.
+NetherNet's UDP ports open on the machine's own addresses and no property changes that. One run per slot at a time:
+while another BDS has the slot or its port, a run is refused before it touches either. A BDS that does not start is cleaned up after
+like any other.
 
 ## A scenario
 
@@ -55,11 +58,22 @@ export const scenarios = {
 ```
 
 Other keys: `ticks` (fixed length; without it the arena ends with `run`), `size` (default `[16, 8, 16]`), `walls: false`,
-`blocks: [low, high]` (record every block of that box), `dimension`, `each(a)` (every tick).
+`blocks: [low, high]` (record every block of that box), `dimension` (below), `each(a)` (every tick).
 Helpers (`pack/arena.js`): `spawn`, `grown` (again until it is no baby), `player`, `hold`, `wear`, `item`
 (with enchantments), `set`, `fill`, `run` (a command), `wait`, `until`, `note`, `check`, `carried`.
 
-The result, per arena (`FILE NAME`, `FILE NAME@2` for repeats):
+| `dimension` | World height of `[0, 0, 0]` | The arena |
+|---|---|---|
+| `overworld` (default) | -60 | on the grass of the flat world |
+| `nether` | 64 | room cut into the terrain: stone floor, air, barrier walls and lid. `size` up to 62 high |
+| `the_end` | 64 | the same. `size` up to 190 high |
+
+With `walls: false` the room in the Nether and the End has no lid either, and lava may run in. Neither dimension has been played
+on a BDS yet: arenas start near x 0, z 0, so in the End look out for the dragon.
+
+The whole result has `complete` (every planned arena played to its end), `planned` (the arenas `--only` left, null when the
+scripts did not get that far), `failed` (arena to its errors, `did not end` or `did not start`), `trouble` (script errors and what
+ended the run early) and `arenas`. Per arena (`FILE NAME`, `FILE NAME@2` for repeats):
 
 - `tracks[label][field] = [[tick, value], ...]`, a row only where the value changed; it holds until the next
   (`harness.value_at`). Fields: `type`, `here`, `pos` (in the arena), `vel`, `rot`, `hp`, `is` (on ground, in water, sneaking...),
@@ -117,7 +131,7 @@ Things that spoil a scenario quietly:
 
 Both at once: `run FILE --only ONE_ARENA --observer PATH/bds-sweep-client.exe` logs one recording client in over NetherNet before
 the play. `a.observer([x, y, z])` brings it to the arena as a spectator, `a.mark('text')` leaves a line in its capture. The packets are in
-the folder named like the result, `packets.jsonl`. Play one arena at a time with it: there is one observer.
+the folder named like the result, `packets.jsonl`. If the client ends before the run does, the run stops. Play one arena at a time with it: there is one observer.
 
 ## First results (BDS 1.26.71, 2026-12-26)
 

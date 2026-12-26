@@ -60,8 +60,7 @@ def main() -> None:
     result = {}
     for label, experiments in (('experiment', slot.EXPERIMENTS), ('no experiment', ())):
         made = {name.replace(' ', '_'): pack for name, pack in packs().items()}
-        slot.new_world(runtime.SERVER, made, experiments)
-        with slot.Session(runtime, log := out / f'versions-{stamp}-{len(result)}.log') as bds:
+        with slot.Session(runtime, log := out / f'versions-{stamp}-{len(result)}.log', made, experiments) as bds:
             time.sleep(2)
             bds.command('gametest run probe:walks')
             time.sleep(6)

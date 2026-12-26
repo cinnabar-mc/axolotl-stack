@@ -3,6 +3,7 @@
 // [0, 0, 0] is the first block of air over the floor.
 import { BlockPermutation, EquipmentSlot, ItemStack, world } from '@minecraft/server';
 import { spawnSimulatedPlayer } from '@minecraft/server-gametest';
+import { place } from './origin.js';
 
 export const full = (name) => (name.includes(':') ? name : `minecraft:${name}`);
 export const short = (name) => name.replace(/^minecraft:/, '');
@@ -230,6 +231,13 @@ export class Arena {
   // The walls keep mobs in and the next arena's out; `walls: false` leaves the plain field.
   build() {
     const [x, y, z] = this.size;
+    if (!place(this.scenario.dimension).flat) {
+      // Room in the terrain, on a stone floor. A layer at a time: /fill takes 32768 blocks at most.
+      this.fill([-1, -1, -1], [x, -1, z], 'stone');
+      for (let layer = 0; layer <= y; layer++) this.fill([-1, layer, -1], [x, layer, z], 'air');
+      // Against lava and what else hangs over it.
+      if (this.scenario.walls !== false) this.fill([-1, y + 1, -1], [x, y + 1, z], 'barrier');
+    }
     if (this.scenario.walls !== false)
       for (const [low, high] of [[[-1, 0, -1], [x, y, -1]], [[-1, 0, z], [x, y, z]], [[-1, 0, 0], [-1, y, z - 1]], [[x, 0, 0], [x, y, z - 1]]])
         this.fill(low, high, 'barrier');

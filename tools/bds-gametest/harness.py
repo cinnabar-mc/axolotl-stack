@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import datetime as dt
 import json
+import queue
 import re
 import subprocess
 import time
@@ -99,82 +100,150 @@ def find(name: str) -> Path:
     return path.resolve()
 
 
+def distinct(paths: list[Path]) -> None:
+    """Arenas and the result are named after the file: two of one name would replace each other."""
+    seen: dict[str, Path] = {}
+    for path in paths:
+        if path.stem in seen:
+            raise SystemExit(f'two scenario files are named {path.stem}: {seen[path.stem]} and {path}. Rename one or play them apart')
+        seen[path.stem] = path
+
+
+class Watch:
+    """What the console of a run told so far."""
+
+    def __init__(self):
+        self.joiner = Joiner()
+        self.rows: list[dict] = []
+        self.trouble: list[str] = []
+        self.end: dict | None = None
+
+    def take(self, line: str) -> bool:
+        """Whether the run is over with this line."""
+        if row := self.joiner.feed(line):
+            self.rows.append(row)
+            if 'done' in row:
+                self.end = row
+            if 'failed' in row:
+                self.trouble.append(f'failed: {row["failed"]}')
+            return 'done' in row or 'failed' in row
+        if not LINE.search(line) and SCRIPT_ERROR.search(line):
+            self.trouble.append(line)
+            return 'failed to create context' in line or 'requested invalid' in line or 'main.js]' in line
+        return False
+
+    def result(self) -> dict:
+        """`planned` is None when the probe did not get as far as to say it. `complete`: every planned arena
+        played to its end. `failed`: arena to what was wrong with it, those never reached too."""
+        arenas = assemble(self.rows)
+        planned = next((row['planned'] for row in self.rows if 'planned' in row), None)
+        failed = {}
+        for name in planned or arenas:
+            arena = arenas.get(name)
+            if wrong := ['did not start'] if arena is None else arena['errors'] + ['did not end'] * (arena['ticks'] is None):
+                failed[name] = wrong
+        ended = all(name in arenas and arenas[name]['ticks'] is not None for name in planned or ())
+        return {'complete': bool(self.end and planned and ended), 'planned': planned, 'failed': failed,
+                'trouble': self.trouble, 'server_ticks': (self.end or {}).get('ticks'), 'arenas': arenas}
+
+
 def run(args) -> int:
-    runtime = slot.use(args.slot, args.port, args.version)
     paths = [find(name) for name in args.scenarios]
+    distinct(paths)
+    runtime = slot.use(args.slot, args.port, args.version)
     stamp = dt.datetime.now(dt.timezone.utc).strftime('%Y%m%dT%H%M%SZ')
     name = '+'.join(path.stem for path in paths)
     out = args.out or runtime.CAPTURES / 'gametest' / f'{name}-{stamp}.json'
     log = out.with_suffix('.log')
     options = {'together': args.together, 'spacing': 96, 'settle': 20, 'limit': args.limit, 'only': args.only, 'wait': int(bool(args.observer))}
+    session = slot.Session(runtime, log, {'gametest': (MODULES, plan(paths, options))}, keep_world=args.keep_world)
+    watch = Watch()
     began = time.monotonic()
-    session = slot.Session(runtime, log, keep_world=args.keep_world)
-    slot.new_world(runtime.SERVER, {'gametest': (MODULES, plan(paths, options))})
-    rows: list[dict] = []
-    joiner = Joiner()
-    observer = None
-    end: dict = {}
-    trouble: list[str] = []
-    with session as bds:
-        booted = time.monotonic()
-        try:
-            if args.observer:
-                folder = out.with_suffix('')
-                folder.mkdir(parents=True, exist_ok=True)
-                with (folder / 'observer.log').open('w', encoding='utf-8') as told:
-                    observer = subprocess.Popen([str(args.observer), *runtime.CLIENT_ADDRESS, '--name', 'Observer',
-                                                 '--capture-dir', str(folder)], stdout=told, stderr=subprocess.STDOUT)
-            for line in follow(bds, args.timeout):
-                if row := joiner.feed(line):
-                    rows.append(row)
-                    if 'done' in row or 'failed' in row:
-                        end = row
-                        break
-                elif not LINE.search(line) and SCRIPT_ERROR.search(line):
-                    trouble.append(line)
-                    if 'failed to create context' in line or 'requested invalid' in line or 'main.js]' in line:
-                        end = {'failed': line}
-                        break
-        finally:
-            played = time.monotonic()
-            if observer:
-                observer.terminate()
-                observer.wait(timeout=10)
-    arenas = assemble(rows)
-    clock = {'boot': booted - began, 'play': played - booted, 'stop': time.monotonic() - played, 'whole': time.monotonic() - began}
+    booted = played = None
+    # Whatever ends the run, what was seen until then is written.
+    try:
+        with session as bds:
+            booted = time.monotonic()
+            try:
+                play(bds, watch, runtime, args, out.with_suffix(''))
+            finally:
+                played = time.monotonic()
+    except runtime.Busy as error:
+        raise SystemExit(f'{error}. Nothing was played or changed') from None
+    except (Exception, KeyboardInterrupt) as error:
+        if booted is None:
+            for line in session.bds.history:
+                watch.take(line)
+        watch.trouble.append(f'{type(error).__name__}: {error}')
+    ended = time.monotonic()
+    booted = booted or ended
+    played = played or ended
+    clock = {'boot': booted - began, 'play': played - booted, 'stop': ended - played, 'whole': ended - began}
     result = {'bds': args.version, 'modules': MODULES, 'played': stamp, 'seconds': {k: round(v, 1) for k, v in clock.items()},
-              'server_ticks': end.get('ticks'), 'arenas': arenas}
+              **watch.result()}
+    out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, separators=(',', ':')), encoding='utf-8')
+    arenas = result['arenas']
     ticks = sum(arena['ticks'] or 0 for arena in arenas.values())
-    print(f'{out} ({out.stat().st_size // 1024} KB)\n{len(arenas)} arenas, {ticks} arena ticks in {end.get("ticks")} server ticks; seconds: {result["seconds"]}')
-    broken = {name: arena['errors'] for name, arena in arenas.items() if arena['errors'] or arena['ticks'] is None}
-    for name, errors in broken.items():
-        print(f'! {name}: ' + (' | '.join(errors) or 'did not end'))
-    for line in [*trouble, *([f'failed: {end["failed"]}'] if 'failed' in end else [])]:
+    print(f'{out} ({out.stat().st_size // 1024} KB)\n{len(arenas)} arenas, {ticks} arena ticks in {result["server_ticks"]} server ticks; seconds: {result["seconds"]}')
+    for name, wrong in result['failed'].items():
+        print(f'! {name}: ' + ' | '.join(wrong))
+    for line in result['trouble']:
         print(f'! {line}')
-    if not arenas:
-        print(f'! nothing played (log {log})')
-    return int(bool(broken or trouble or 'done' not in end or not arenas))
+    if not result['complete']:
+        print(f'! {"not complete" if arenas else "nothing played"} (log {log})')
+    return int(bool(result['failed'] or result['trouble'] or not result['complete']))
 
 
-def follow(bds, timeout: float):
-    """Console lines from the start on, until BDS ends or `timeout` seconds pass."""
-    import queue
+def play(bds, watch: Watch, runtime, args, folder: Path) -> None:
+    """Feeds `watch` until the run is over. The observer, if one is wanted, records into `folder`."""
+    observer = None
+    try:
+        if args.observer:
+            folder.mkdir(parents=True, exist_ok=True)
+            with (folder / 'observer.log').open('w', encoding='utf-8') as told:
+                observer = subprocess.Popen([str(args.observer), *runtime.CLIENT_ADDRESS, '--name', 'Observer',
+                                             '--capture-dir', str(folder)], stdout=told, stderr=subprocess.STDOUT)
+        for line in follow(bds, args.timeout, observer):
+            if watch.take(line):
+                break
+    finally:
+        if observer:
+            observer.terminate()
+            observer.wait(timeout=10)
+
+
+def follow(bds, timeout: float, observer=None):
+    """Console lines from the start on, until BDS or the observer ends or `timeout` seconds pass."""
     yield from list(bds.history)
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
+        # Asked before the wait for a line: what they printed last is still read.
+        stopped, left = bds.process.poll(), observer and observer.poll()
         try:
             yield bds.lines.get(timeout=0.5)
+            # A busy console never has a quiet moment: with the observer gone, only what waits is read.
+            while left is not None and not bds.lines.empty():
+                yield bds.lines.get_nowait()
         except queue.Empty:
-            if bds.process and bds.process.poll() is not None:
-                raise RuntimeError(f'BDS exited with {bds.process.returncode} (log {bds.log_path})') from None
+            pass
+        else:
+            if left is None:
+                continue
+        if stopped is not None:
+            raise RuntimeError(f'BDS exited with {stopped} (log {bds.log_path})')
+        if left is not None:
+            raise RuntimeError(f'the observer exited with {left} before the run was over (see its observer.log)')
     raise TimeoutError(f'not done after {timeout:.0f} s (log {bds.log_path})')
 
 
 def show(args) -> int:
     """The arenas as text: every event and note, and the wanted fields of the tracks."""
     fields = args.fields.split(',')
-    for name, arena in json.loads(args.file.read_text(encoding='utf-8'))['arenas'].items():
+    result = json.loads(args.file.read_text(encoding='utf-8'))
+    if not result.get('complete', True):
+        print('! not complete: ' + ' | '.join(result['trouble'] or result['failed']))
+    for name, arena in result['arenas'].items():
         if not re.search(args.arena, name):
             continue
         print(f'== {name} ({arena["phase"]["difficulty"]}, {arena["ticks"]} ticks)')

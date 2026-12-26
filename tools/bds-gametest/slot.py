@@ -99,12 +99,22 @@ def remove_world(server: Path) -> None:
         shutil.rmtree(world)
 
 
-class Session:
-    """BDS on the new world: `with Session(...) as bds`. The small files BDS rewrites are put back and
-    the world, with the packs in it, is removed."""
+def lower_priority() -> None:
+    """Windows hands a below-normal priority on to the processes one starts."""
+    kernel = ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    if not kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), BELOW_NORMAL):
+        raise RuntimeError('could not lower the priority')
 
-    def __init__(self, runtime, log: Path, keep_world: bool = False, **properties: object):
-        self.runtime, self.keep_world = runtime, keep_world
+
+class Session:
+    """BDS on a new world with `packs` (see `new_world`): `with Session(...) as bds`. A slot in use is
+    refused before anything in it changes. Afterwards, also when BDS did not start, the small files BDS
+    rewrites are put back and the world, with the packs in it, is removed."""
+
+    def __init__(self, runtime, log: Path, packs: dict, experiments: tuple[str, ...] = EXPERIMENTS,
+                 keep_world: bool = False, **properties: object):
+        self.runtime, self.packs, self.experiments, self.keep_world = runtime, packs, experiments, keep_world
         values = {'level_type': 'FLAT', 'gamemode': 'survival', 'difficulty': 'normal', 'view_distance': 5,
                   'tick_distance': 4, 'max_players': 60, 'content_log_console_output_enabled': 'true',
                   'content_log_level': 'info', **properties}
@@ -112,20 +122,30 @@ class Session:
 
     def __enter__(self):
         server = self.runtime.SERVER
+        self.runtime.require_free(self.bds.port)
         self.runtime.restore_properties()
         self.before = {path: path.read_bytes() for path in server.iterdir()
                        if path.is_file() and path.stat().st_size < SMALL}
-        # Windows hands a below-normal priority on to the processes one starts.
-        kernel = ctypes.windll.kernel32
-        kernel.GetCurrentProcess.restype = ctypes.c_void_p
-        if not kernel.SetPriorityClass(ctypes.c_void_p(kernel.GetCurrentProcess()), BELOW_NORMAL):
-            raise RuntimeError('could not lower the priority')
-        return self.bds.__enter__()
+        # Python calls no `__exit__` for a `with` whose `__enter__` raised.
+        try:
+            new_world(server, self.packs, self.experiments)
+            lower_priority()
+            return self.bds.__enter__()
+        except BaseException:
+            self.clean()
+            raise
 
     def __exit__(self, *exc) -> None:
-        self.bds.__exit__(*exc)
-        for path, content in self.before.items():
-            if not path.exists() or path.read_bytes() != content:
-                path.write_bytes(content)
-        if not self.keep_world:
-            remove_world(self.runtime.SERVER)
+        try:
+            self.bds.__exit__(*exc)
+        finally:
+            self.clean()
+
+    def clean(self) -> None:
+        try:
+            for path, content in self.before.items():
+                if not path.exists() or path.read_bytes() != content:
+                    path.write_bytes(content)
+        finally:
+            if not self.keep_world:
+                remove_world(self.runtime.SERVER)
