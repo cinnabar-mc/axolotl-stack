@@ -6,18 +6,22 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use rand::Rng;
 
 use super::goals::{Goal, GoalContext};
 use super::pickup::take_from_ground;
-use crate::entity::components::{OnGround, Velocity};
+use crate::entity::EntityRandom;
+use crate::entity::components::{OnGround, Position, Velocity};
 use crate::entity::goal_selector::GoalSpec;
 use crate::entity::mob::components::JumpConfig;
 use crate::entity::mob::constants::{DEFAULT_JUMP_POWER, EAT_SOUND};
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
 use crate::entity::mob::interaction::interact::{feed_event, roll_interaction_loot};
+use crate::entity::mob::life::teleport::teleport_to;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::mob::state::{Dead, Persistent};
 use crate::entity::spawn_item_drop;
+use crate::server::game::item_use::food::take_effect;
 use crate::server::game::world_stack;
 
 /// What a land animal's goal changes besides the animal.
@@ -25,6 +29,12 @@ use crate::server::game::world_stack;
 pub enum LandWork {
     /// It chews what it holds: sound and crumbs.
     Chew,
+    /// The crumbs of a chew alone: BDS 1.26.71 sends no sound for a panda's.
+    Bite,
+    /// How long it has been eating (`EATING_COUNTER`).
+    Bites(i32),
+    /// It begins to sit, to lie, or to get up.
+    Pose { sits: bool, lies: bool },
     /// It has eaten one of what it holds.
     EatHeld,
     /// It takes one of an item actor into its empty hand.
@@ -103,10 +113,14 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: LandWork) {
     }
     match work {
         LandWork::Chew => chew(world, mob),
-        LandWork::EatHeld => {
-            chew(world, mob);
-            eat_held(world, mob);
+        LandWork::Bite => {
+            if let Some(held) = mainhand(world, mob).cloned() {
+                feed_event(world, mob, &held);
+            }
         }
+        LandWork::Bites(ticks) => super::panda::count_bites(world, mob, ticks),
+        LandWork::Pose { sits, lies } => super::panda::pose(world, mob, sits, lies),
+        LandWork::EatHeld => eat_held(world, mob),
         LandWork::TakeSnack(item) => {
             if mainhand(world, mob).is_none()
                 && let Some(taken) = take_from_ground(world, mob, item, 1)
@@ -148,11 +162,35 @@ fn chew(world: &mut World, mob: Entity) {
     }
 }
 
-/// Use up one of the held food; a bowl or a bottle stays in the hand.
+/// The places a chorus fruit tries before its eater stays where it is.
+const CHORUS_TRIES: u32 = 16;
+
+/// Use up one of the held food, which does to the mob what it does to a player
+/// but feed it (BDS 1.26.71: a fox's golden apple, stew, spider eye and chorus
+/// fruit); a bowl or a bottle stays in the hand.
 fn eat_held(world: &mut World, mob: Entity) {
     let Some(held) = mainhand(world, mob).cloned() else {
         return;
     };
+    if let Some(entry) = held.item()
+        && let Some(food) = entry.components().food.as_ref()
+    {
+        take_effect(world, mob, food, &held, |world, range| {
+            for _ in 0..CHORUS_TRIES {
+                let Some(feet) = world.get::<Position>(mob).map(|at| at.0) else {
+                    return;
+                };
+                let rng = &mut world.resource_mut::<EntityRandom>().0;
+                let by = DVec3::from_array(range.map(|reach| {
+                    let reach = f64::from(reach.max(0.0));
+                    (rng.r#gen::<f64>() * 2.0 - 1.0) * reach
+                }));
+                if teleport_to(world, mob, feet + by) {
+                    return;
+                }
+            }
+        });
+    }
     let left = held.grow(-1);
     let empty = held
         .item()

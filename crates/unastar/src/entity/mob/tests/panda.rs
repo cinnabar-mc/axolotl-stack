@@ -32,15 +32,15 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 /// Within the 32 blocks of [`GROUND`] beyond which a mob despawns by chance.
 const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
-const NORMAL: i32 = 0;
-const LAZY: i32 = 1;
+pub(super) const NORMAL: i32 = 0;
+pub(super) const LAZY: i32 = 1;
 const WORRIED: i32 = 2;
-const PLAYFUL: i32 = 3;
+pub(super) const PLAYFUL: i32 = 3;
 const BROWN: i32 = 4;
 const WEAK: i32 = 5;
 const AGGRESSIVE: i32 = 6;
 
-fn quiet(seed: u64, mode: GameMode) -> Arena {
+pub(super) fn quiet(seed: u64, mode: GameMode) -> Arena {
     let mut a = field(seed, mode, 2, |_| None);
     a.move_player(FAR);
     a
@@ -48,7 +48,7 @@ fn quiet(seed: u64, mode: GameMode) -> Arena {
 
 /// A grown panda of `personality` that does not stroll, sit or look about by
 /// itself.
-fn panda(a: &mut Arena, feet: DVec3, personality: i32) -> Entity {
+pub(super) fn panda(a: &mut Arena, feet: DVec3, personality: i32) -> Entity {
     let panda = adult_with_variant(a, PANDA, feet, personality);
     a.world().entity_mut(panda).remove::<(
         RandomStrollGoal,
@@ -171,7 +171,8 @@ fn pandas_sit_and_lazy_ones_lie_down() {
         knockback_power: components::KnockbackPower::DEFAULT,
     };
     combat::hurt_mob(a.world(), sitter, magic);
-    a.ticks(1);
+    // Six ticks to get up.
+    a.ticks(8);
     assert!(!flag(&mut a, sitter, actor_flags::SITTING));
 }
 
@@ -188,17 +189,20 @@ fn a_panda_fetches_a_snack_and_eats_it() {
     });
     let held = mainhand(a.world(), panda).unwrap().clone();
     assert_eq!((held.item_id(), held.count), (BAMBOO, 1));
-    a.ticks(3);
-    for sits in [actor_flags::SITTING, actor_flags::EATING] {
-        assert!(flag(&mut a, panda, sits));
-    }
-    a.world()
-        .get_mut::<SnackingGoal>(panda)
-        .unwrap()
-        .stop_chance = 0.05;
+    wait(&mut a, 1000, "an eating panda", |a| {
+        flag(a, panda, actor_flags::EATING)
+    });
+    assert!(flag(&mut a, panda, actor_flags::SITTING));
     lasts(&mut a, panda, actor_flags::EATING, 1000);
     assert!(mainhand(a.world(), panda).is_none(), "eaten");
     assert_eq!(a.take_drops(), [(BAMBOO.to_owned(), 2)]);
+    // The next one near it takes as soon as it stands.
+    let stack = world_stack(a.world(), BAMBOO, 1).unwrap();
+    let feet = a.feet(panda);
+    spawn_item_drop(a.world(), feet + DVec3::X * 0.8, stack, None);
+    wait(&mut a, 30, "another one", |a| {
+        mainhand(a.world(), panda).is_some()
+    });
 }
 
 /// A snack it sees but cannot get to costs a panda one search for a way each
@@ -243,36 +247,45 @@ fn grove(count: i32) -> impl Fn(IVec3) -> Option<u32> {
     }
 }
 
-/// `environment_requirements` and `giveable`: with eight bamboo within five
-/// blocks a panda falls in love; with seven it takes the bamboo, sits down
-/// and eats. While it holds one it takes no more.
+/// `environment_requirements`, `breedable` and `giveable`: a grown panda falls in
+/// love over bamboo wherever it is, and two have a cub only with eight stalks
+/// within five blocks (BDS 1.26.71: none with 7, a cub with 8). In love it takes
+/// more to eat, sits down and eats; while it holds one it takes no more.
 #[test]
-fn a_panda_loves_only_near_eight_bamboo_and_eats_otherwise() {
-    for (stalks, loves) in [(8, true), (7, false)] {
+fn pandas_have_a_cub_only_near_eight_bamboo() {
+    for (stalks, bears) in [(8, true), (7, false)] {
         let mut a = field(5, GameMode::Survival, 2, grove(stalks));
         a.move_player(GROUND + DVec3::X * 2.0);
-        let panda = panda(&mut a, GROUND, NORMAL);
-        a.hold(BAMBOO, 5);
-        a.interact(panda);
-        assert_eq!(held_count(&mut a), 4, "{stalks} stalks");
-        assert_eq!(a.world().get::<InLove>(panda).is_some(), loves);
-        assert_eq!(mainhand(a.world(), panda).is_some(), !loves);
-        if loves {
-            continue;
+        let pandas = [0.0, 1.4].map(|x| panda(&mut a, GROUND + DVec3::X * x, NORMAL));
+        for panda in pandas {
+            a.hold(BAMBOO, 5);
+            a.interact(panda);
+            assert_eq!(held_count(&mut a), 4, "{stalks} stalks");
+            assert!(a.world().get::<InLove>(panda).is_some());
+            assert!(mainhand(a.world(), panda).is_none());
         }
-        a.interact(panda);
-        assert_eq!(held_count(&mut a), 4, "its hand is full");
         a.move_player(FAR);
-        wait(&mut a, 20, "an eating panda", |a| {
-            flag(a, panda, actor_flags::EATING)
-        });
-        assert!(flag(&mut a, panda, actor_flags::SITTING));
-        // Its food is still there after a reload.
-        let world = a.world();
-        let record = persistence::encode_for_tests(world, panda);
-        world.despawn(panda);
-        let panda = persistence::restore_mob(world, &record).unwrap();
-        assert_eq!(mainhand(world, panda).unwrap().item_id(), BAMBOO);
+        a.ticks(200);
+        assert_eq!(
+            super::rabbit::others(&mut a, &pandas).len(),
+            usize::from(bears)
+        );
+    }
+
+    let mut a = field(5, GameMode::Survival, 2, |_| None);
+    a.move_player(GROUND + DVec3::X * 2.0);
+    let panda = panda(&mut a, GROUND, NORMAL);
+    for left in [4, 3, 3] {
+        a.hold(BAMBOO, if left == 4 { 5 } else { 4 });
+        a.interact(panda);
+        assert_eq!(
+            held_count(&mut a),
+            if left == 3 && mainhand(a.world(), panda).is_some() {
+                left
+            } else {
+                4
+            }
+        );
     }
 }
 

@@ -101,20 +101,16 @@ impl BlockTraits {
 /// How a living body keeps its speed besides its drags (the sulfur cube's
 /// `bounciness`, `friction_modifier` and `air_drag_modifier`).
 ///
-/// Provisional: the published description only says that a friction of 2 is
-/// twice as much. Here each modifier multiplies the share of its speed the
-/// body loses a tick, and a body comes off a block it hits with
-/// `bounciness` of its speed.
+/// Each modifier multiplies the share of its speed the body loses a tick, and
+/// a body comes off a block it hits with `bounciness` of its speed: the twelve
+/// filled sulfur cubes of BDS 1.26.71 to four digits, on grass, on ice and in
+/// the air (`mob::tests::cubes_measured`).
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct MotionModifiers {
     pub friction: f64,
     pub air_drag: f64,
     pub bounciness: f64,
 }
-
-/// A body that would come off a block slower than this, in blocks a tick,
-/// stops: more than the pull of one tick, or a body at rest would hop.
-const LEAST_REBOUND: f64 = 0.1;
 
 impl MotionModifiers {
     pub const NONE: Self = Self {
@@ -134,13 +130,35 @@ impl MotionModifiers {
         scaled_loss(kept, self.friction)
     }
 
-    /// The speed after a block stopped a body that moved at `speed`.
+    /// The speed after a block stopped a body that moved at `speed`: any
+    /// share of it, however slow (BDS 1.26.71, into walls at 0.15 a tick).
     pub fn rebound(&self, speed: f64) -> f64 {
-        let back = speed * self.bounciness;
-        if back.abs() < LEAST_REBOUND {
+        if self.bounciness == 0.0 {
             0.0
         } else {
-            -back
+            -speed * self.bounciness
+        }
+    }
+
+    /// The upward speed, before this tick's `gravity`, of a body that fell at
+    /// `speed` onto ground `gap` below it. Only the rest of the tick after the
+    /// impact slows it; too slow for that, it stays down. BDS 1.26.71: 65
+    /// bounces of filled sulfur cubes to 0.0001.
+    pub fn bounce(&self, speed: f64, gap: f64, gravity: f64) -> f64 {
+        if self.bounciness == 0.0 {
+            return 0.0;
+        }
+        let spent = if gravity > 0.0 {
+            // The time to fall `gap`, already at `speed` and still gaining.
+            ((speed * speed + 2.0 * gravity * gap).sqrt() - speed) / gravity
+        } else {
+            gap / speed
+        };
+        let back = speed * self.bounciness;
+        if back > gravity * (1.0 - spent) {
+            back + gravity * spent
+        } else {
+            0.0
         }
     }
 }

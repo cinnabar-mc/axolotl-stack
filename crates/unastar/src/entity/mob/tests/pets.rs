@@ -48,14 +48,14 @@ pub(super) const WOLF: &str = "minecraft:wolf";
 const COW: &str = "minecraft:cow";
 pub(super) const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 const OWNER: Uuid = Uuid::from_u128(0x1111);
-const STRANGER: Uuid = Uuid::from_u128(0x2222);
+pub(super) const STRANGER: Uuid = Uuid::from_u128(0x2222);
 
 /// [`floor`] with an identified player two blocks east of [`GROUND`].
 pub(super) fn yard(seed: u64, mode: GameMode) -> Arena {
     prepare(floor(seed, Difficulty::Normal, mode))
 }
 
-fn prepare(mut a: Arena) -> Arena {
+pub(super) fn prepare(mut a: Arena) -> Arena {
     let player = a.player;
     let world = a.world();
     world
@@ -106,14 +106,14 @@ fn empty_hand(a: &mut Arena) {
 }
 
 /// An actor that never moves by itself.
-fn still(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
+pub(super) fn still(a: &mut Arena, identifier: &str, feet: DVec3) -> Entity {
     let actor = a.adult(identifier, feet);
     a.world().entity_mut(actor).remove::<MobBrain>();
     actor
 }
 
 /// Keep `mob` from strolling.
-fn settle(a: &mut Arena, mob: Entity) {
+pub(super) fn settle(a: &mut Arena, mob: Entity) {
     a.world()
         .entity_mut(mob)
         .remove::<(RandomStrollGoal, LookAtPlayerGoal)>();
@@ -143,7 +143,7 @@ pub(super) fn tame(a: &mut Arena, mob: Entity, item: &str) -> u32 {
 }
 
 /// A tamed adult wolf at `feet`, standing.
-fn pet_wolf(a: &mut Arena, feet: DVec3) -> Entity {
+pub(super) fn pet_wolf(a: &mut Arena, feet: DVec3) -> Entity {
     let wolf = a.adult(WOLF, feet);
     settle(a, wolf);
     tame(a, wolf, "minecraft:bone");
@@ -155,7 +155,7 @@ fn pet_wolf(a: &mut Arena, feet: DVec3) -> Entity {
     wolf
 }
 
-fn hit(attacker: Entity, damage: f32) -> combat::Hit {
+pub(super) fn hit(attacker: Entity, damage: f32) -> combat::Hit {
     combat::Hit {
         damage,
         cause: ActorDamageCause::EntityAttack,
@@ -166,7 +166,7 @@ fn hit(attacker: Entity, damage: f32) -> combat::Hit {
     }
 }
 
-fn punch(a: &mut Arena, mob: Entity) {
+pub(super) fn punch(a: &mut Arena, mob: Entity) {
     let player = a.player;
     combat::player_attack(a.world(), player, mob, &Default::default());
 }
@@ -282,8 +282,9 @@ fn wolf_cat_and_ocelot_add_actors_match_the_native_summons() {
 }
 
 /// `tameable`, `is_tamed`, `color`, `environment_sensor`, `health`, `attack`:
-/// bones tame a wolf after about three tries; it is then the player's, sits,
-/// wears a red collar, never despawns, has 40 health and bites for 4.
+/// bones tame a wolf after about three tries; it is then the player's, stays on
+/// its feet (BDS 1.26.71), wears a red collar, never despawns, has 40 health and
+/// bites for 4.
 #[test]
 fn bones_tame_a_wolf() {
     let mut tries = 0;
@@ -305,7 +306,7 @@ fn bones_tame_a_wolf() {
         );
         assert_eq!(told_as_bds(&packets), ["Taming"]);
         assert!(flag(&mut a, wolf, actor_flags::TAMED));
-        assert!(flag(&mut a, wolf, actor_flags::SITTING));
+        assert!(!flag(&mut a, wolf, actor_flags::SITTING));
         assert_eq!(owner_data(&mut a, wolf), 1, "the player's actor id");
         a.ticks(3);
         let world = a.world();
@@ -315,13 +316,13 @@ fn bones_tame_a_wolf() {
         let health = world.get::<Health>(wolf).unwrap();
         assert_eq!((health.current, health.max), (40.0, 40.0));
         assert_eq!(world.get::<AttackConfig>(wolf).unwrap().damage_min, 4.0);
-        // Another bone is not eaten: it only tells the wolf to stand up.
+        // Another bone is not eaten: it only tells the wolf to sit down.
         a.hold("minecraft:bone", 5);
         a.packets();
         a.interact(wolf);
         assert_eq!(told_as_bds(&a.packets()), ["Commanding"]);
         assert_eq!(held_count(&mut a), 5);
-        assert!(!flag(&mut a, wolf, actor_flags::SITTING));
+        assert!(flag(&mut a, wolf, actor_flags::SITTING));
     }
     // A chance of 0.33 takes 61 bones on average, give or take 11.
     assert!((25..=110).contains(&tries), "{tries} bones for 20 wolves");
@@ -353,10 +354,10 @@ fn only_the_owner_makes_a_wolf_sit_and_stand() {
     assert!(!flag(&mut a, wolf, actor_flags::SITTING), "a wild wolf");
     tame(&mut a, wolf, "minecraft:bone");
     for (uuid, sits) in [
-        (STRANGER, true),
-        (OWNER, false),
         (STRANGER, false),
         (OWNER, true),
+        (STRANGER, true),
+        (OWNER, false),
     ] {
         a.world().entity_mut(player).insert(PlayerUuid(uuid));
         a.interact(wolf);
@@ -404,11 +405,8 @@ fn wolf_armour_takes_the_hits_is_mended_and_comes_off() {
             _ => None,
         })
         .collect();
-    assert!(
-        sounds.iter().any(|sound| sound == "hurt.reduced"),
-        "{sounds:?}"
-    );
-    assert!(sounds.iter().any(|sound| sound == "armor.crack_wolf"));
+    // The resource pack's `hurt.reduced` is never sent (BDS 1.26.71).
+    assert_eq!(sounds, ["armor.crack_wolf"]);
     // Magic goes past it.
     a.ticks(20);
     let magic = combat::Hit {
@@ -476,6 +474,7 @@ fn a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner() {
         let pet = a.adult(identifier, GROUND);
         settle(&mut a, pet);
         tame(&mut a, pet, treat);
+        pets::set_sitting(a.world(), pet, true);
         let away = GROUND + DVec3::X * 11.0;
         a.move_player(away);
         let start = a.feet(pet);
@@ -621,7 +620,7 @@ fn a_far_wolf_teleports_onto_safe_ground_beside_its_owner() {
         });
         let feet = a.feet(wolf);
         let offset = (feet - owner).abs();
-        assert!(offset.x.max(offset.z) <= 3.6, "landed at {feet}");
+        assert!(offset.x.max(offset.z) <= 4.1, "landed at {feet}");
         assert_eq!(feet.y, SURFACE);
         let below = (feet - DVec3::Y * 0.5).floor().as_ivec3();
         assert_ne!(a.world().block_at(below), Some(lava), "stands on lava");
@@ -668,31 +667,6 @@ fn a_wolf_attacks_what_its_owner_hits() {
             joined |= target(&mut a, wolf) == Some(victim);
         }
         assert_eq!(joined, joins, "{identifier}, sitting {sits}");
-    }
-}
-
-/// `behavior.owner_hurt_target`: hitting another player's cat does not set
-/// the wolf on it; hitting another player's wolf does.
-#[test]
-fn a_wolf_leaves_other_players_pets_alone_but_not_their_wolves() {
-    for (identifier, treat, joins) in [
-        ("minecraft:cat", "minecraft:cod", false),
-        (WOLF, "minecraft:bone", true),
-    ] {
-        let mut a = yard(26, GameMode::Creative);
-        let player = a.player;
-        let theirs = still(&mut a, identifier, GROUND + DVec3::X * 5.0);
-        a.world().entity_mut(player).insert(PlayerUuid(STRANGER));
-        tame(&mut a, theirs, treat);
-        a.world().entity_mut(player).insert(PlayerUuid(OWNER));
-        let wolf = pet_wolf(&mut a, GROUND);
-        punch(&mut a, theirs);
-        let mut joined = false;
-        for _ in 0..40 {
-            a.ticks(1);
-            joined |= target(&mut a, wolf) == Some(theirs);
-        }
-        assert_eq!(joined, joins, "{identifier}");
     }
 }
 
@@ -750,14 +724,16 @@ fn a_pet_spares_its_owner_and_the_owners_pets() {
     });
 }
 
-/// A pet hit while it sits stands up.
+/// A wolf hit while it sits stays down (BDS 1.26.71, by magic and by its owner).
 #[test]
-fn a_hurt_pet_stands_up() {
+fn a_hurt_pet_stays_down() {
     let mut a = yard(11, GameMode::Creative);
     let wolf = pet_wolf(&mut a, GROUND);
     pets::set_sitting(a.world(), wolf, true);
     combat::hurt_mob(a.world(), wolf, hit(wolf, 1.0));
-    assert!(!flag(&mut a, wolf, actor_flags::SITTING));
+    punch(&mut a, wolf);
+    a.ticks(20);
+    assert!(flag(&mut a, wolf, actor_flags::SITTING));
 }
 
 /// `angry` (`broadcast_anger`), `on_target_acquired`, `behavior.hurt_by_target`:

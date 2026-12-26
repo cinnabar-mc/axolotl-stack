@@ -1,12 +1,16 @@
 //! Mobs kicked like balls (`minecraft:pushable_by_entity` in `ball` mode: the
 //! sulfur cube that holds a block).
 //!
-//! Who walks towards such a mob and comes close sends it off the way it walks
-//! itself: at a share of its own speed, and a little upwards from the ground.
-//! The kick is a speed, not a push: walking on behind the ball does not make
-//! it faster. The published descriptions of the fields say as much; that only
-//! a pusher coming closer kicks, and that the kick replaces a slower speed
-//! along its way, is provisional.
+//! Whoever moves within a block of such a mob, centre to centre, pushes it
+//! straight away from itself every tick: by twice the authored share of its
+//! own speed (0.6 of it for the vanilla blocks), times the block's
+//! `push_scale_self`, and from the ground by `vertical_kick_multiplier` of
+//! that upwards. The pushes add up, so one who walks on behind a slow ball
+//! makes it faster, and one who gets past it pushes it back. Standing still
+//! pushes nothing (BDS 1.26.71, a player walking and sprinting into each of
+//! the twelve kinds: `mob::tests::cubes_measured`). Whether the bounds of the
+//! speed are taken before or after it is doubled is not measured: nobody who
+//! walks reaches them.
 //!
 //! Pushers are the players and the mobs players ride: the vanilla presets ask
 //! for nothing else.
@@ -34,7 +38,7 @@ const KICK_SOUND: &str = "pushed_by_player";
 #[component(storage = "SparseSet")]
 pub struct KickHeard(u64);
 
-/// Something that may kick a ball this tick.
+/// Something that may push a ball this tick.
 #[derive(Debug, Clone, Copy)]
 pub struct Kicker {
     entity: Entity,
@@ -43,40 +47,24 @@ pub struct Kicker {
     motion: DVec3,
 }
 
-/// The speed `kicker` gives a ball whose box is `ball`, by `preset`.
-fn kick(preset: &BallPreset, ball: &Aabb, kicker: &Kicker) -> Option<DVec3> {
-    let speed = kicker.motion.length();
-    let way = kicker.motion.try_normalize()?;
-    let centre = ball.feet();
-    let apart = (centre - kicker.aabb.feet()).with_y(0.0);
-    let nearest = centre.clamp(kicker.aabb.min, kicker.aabb.max);
-    let gap = (centre - nearest).with_y(0.0).length();
+/// How many times the authored share of its speed a pusher gives.
+const PUSH: f64 = 2.0;
+
+/// What `kicker` adds to the motion of a ball whose box is `ball` in a tick, by
+/// `preset`: along the ground.
+fn push(preset: &BallPreset, ball: &Aabb, kicker: &Kicker) -> Option<DVec3> {
+    let apart = (ball.feet() - kicker.aabb.feet()).with_y(0.0);
+    let distance = apart.length();
     let level = ball.min.y < kicker.aabb.max.y && kicker.aabb.min.y < ball.max.y;
     if !level
-        || gap > preset.max_distance
-        || apart.length() < preset.min_distance
+        || !(preset.min_distance..=preset.max_distance).contains(&distance)
         || preset.overlap && !ball.intersects(&kicker.aabb)
-        || way.dot(apart) <= 0.0
     {
         return None;
     }
-    let speed = (speed * preset.speed_scale).clamp(preset.slowest, preset.fastest);
-    Some(way * speed * preset.scale)
-}
-
-/// `velocity` after a `kick` along the ground, `lift` of it upwards.
-fn kicked(velocity: DVec3, kick: DVec3, lift: f64) -> DVec3 {
-    let speed = kick.length();
-    let Some(way) = kick.try_normalize() else {
-        return velocity;
-    };
-    let along = velocity.dot(way);
-    if along >= speed {
-        return velocity;
-    }
-    let mut out = velocity + way * (speed - along);
-    out.y = out.y.max(speed * lift);
-    out
+    let speed = kicker.motion.length() * preset.speed_scale;
+    let speed = PUSH * speed.clamp(preset.slowest, preset.fastest);
+    Some(apart.try_normalize()? * speed * preset.scale)
 }
 
 /// System (exclusive, after the mobs decided where to go and before they
@@ -140,7 +128,7 @@ pub fn kick_balls(
             let Some((preset, kick)) = presets
                 .0
                 .iter()
-                .filter_map(|preset| Some((preset, kick(preset, &aabb, kicker)?)))
+                .filter_map(|preset| Some((preset, push(preset, &aabb, kicker)?)))
                 .find(|(preset, _)| {
                     preset
                         .filter
@@ -154,19 +142,12 @@ pub fn kick_balls(
             let Some(mut velocity) = world.get_mut::<Velocity>(ball) else {
                 break;
             };
-            let lift = if grounded {
-                preset.lift
-            } else {
-                f64::NEG_INFINITY
-            };
-            let before = velocity.0;
-            let after = kicked(before, kick, lift);
-            if after == before {
-                continue;
+            velocity.0 += kick;
+            if grounded {
+                velocity.0.y += kick.length() * preset.lift;
             }
-            velocity.0 = after;
             let heard = preset.sound.filter(|sound| {
-                (after - before).length() >= sound.threshold
+                kick.length() >= sound.threshold
                     && world
                         .get::<KickHeard>(ball)
                         .is_none_or(|heard| now >= heard.0)
@@ -180,21 +161,5 @@ pub fn kick_balls(
                     .insert(KickHeard(now + sound.cooldown));
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_kick_is_a_speed_not_a_push() {
-        let kick = DVec3::X * 0.25;
-        let first = kicked(DVec3::ZERO, kick, 0.3);
-        assert_eq!(first, DVec3::new(0.25, 0.075, 0.0));
-        assert_eq!(kicked(first, kick, 0.3), first, "no faster");
-        // A ball that comes back is turned, one that rolls across keeps that.
-        let turned = kicked(DVec3::new(-0.5, 0.0, 0.1), kick, f64::NEG_INFINITY);
-        assert_eq!(turned, DVec3::new(0.25, 0.0, 0.1));
     }
 }

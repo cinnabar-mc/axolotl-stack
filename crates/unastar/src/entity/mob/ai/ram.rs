@@ -9,18 +9,21 @@
 //!
 //! 1. runs closer at `run_speed` while its target is beyond `ram_distance`;
 //! 2. stands with its head down (`RAM_ATTACK`) for [`RAM_WINDUP_TICKS`],
-//!    having played `pre_ram_sound` and fired `on_start`;
-//! 3. charges at `ram_speed` along the straight line to where the target
+//!    having played `pre_ram_sound`;
+//! 3. charges, over [`RAM_GATHERS_TICKS`] up to `ram_speed` (BDS 1.26.71,
+//!    tick by tick), along the straight line to where the target
 //!    stands at that moment, hopping blocks it can jump, until its box
 //!    touches the target's (`mob::combat::ram` deals the hit), it runs into
 //!    a wall (which can cost it a horn) or it is [`RAM_OVERRUN`] past that
 //!    spot.
 //!
-//! The flag goes down on the tick after the charge ends, the next cooldown
-//! starts and the mob forgets its target; the goat's `minecraft:attack_cooldown`
-//! keeps it from taking a new one (BDS's goats rammed at most once in 600
-//! ticks, although their ram cooldown is shorter). That a target can step out of the charge's line, and
-//! that other mobs in its way are not hit, is not measured.
+//! `on_start` fires as the mob sets out, and from then on it has no target
+//! (BDS 1.26.71: gone 64 to 94 ticks before each of five hits): the goat's
+//! `minecraft:attack_cooldown` keeps it from taking a new one (BDS's goats
+//! rammed at most once in 600 ticks, although their ram cooldown is shorter).
+//! The flag goes down on the tick after the charge ends, and the next cooldown
+//! starts. That a target can step out of the charge's line, and that other
+//! mobs in its way are not hit, is not measured.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -32,8 +35,8 @@ use crate::entity::components::Velocity;
 use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::RamAttackGoal;
 use crate::entity::mob::constants::{
-    LOOK_AT_PLAYER_HEAD_TURN, RAM_HOP_TICKS, RAM_MAX_CHARGE_TICKS, RAM_OVERRUN, RAM_REPATH_TICKS,
-    RAM_WALL_PROBE, RAM_WINDUP_TICKS,
+    LOOK_AT_PLAYER_HEAD_TURN, RAM_GATHERS_TICKS, RAM_HOP_TICKS, RAM_MAX_CHARGE_TICKS, RAM_OVERRUN,
+    RAM_REPATH_TICKS, RAM_WALL_PROBE, RAM_WINDUP_TICKS,
 };
 use crate::entity::systems::physics::collides_with_blocks;
 
@@ -59,7 +62,8 @@ enum Phase {
     Charge {
         direction: DVec3,
         end: DVec3,
-        left: u32,
+        /// Ticks it has run.
+        run: u32,
     },
 }
 
@@ -118,16 +122,18 @@ impl GoalContext<'_> {
 
     pub(super) fn ram_start(&mut self) {
         self.states.ram.phase = Phase::Approach { repath: 0 };
+        // From here on it goes for its target without having one.
+        self.set_target(None);
+        if let Some(goal) = self.config::<RamAttackGoal>() {
+            self.effects.events.extend(goal.on_start.iter().cloned());
+        }
     }
 
     pub(super) fn ram_stop(&mut self) {
         self.nav.stop(self.movement);
-        let rammed = self.states.ram.target.take();
+        self.states.ram.target = None;
         if std::mem::take(&mut self.states.ram.lowered) {
             self.effects.flags.push((actor_flags::RAM_ATTACK, false));
-            if self.states.targets.target == rammed {
-                self.set_target(None);
-            }
         }
         self.states.ram.phase = Phase::Over;
         self.states.ram.ready_tick = self
@@ -146,8 +152,8 @@ impl GoalContext<'_> {
             Phase::Charge {
                 direction,
                 end,
-                left,
-            } => self.ram_charge(goal, direction, end, left),
+                run,
+            } => self.ram_charge(goal, direction, end, run),
         };
     }
 
@@ -165,7 +171,6 @@ impl GoalContext<'_> {
             self.states.ram.lowered = true;
             self.effects.flags.push((actor_flags::RAM_ATTACK, true));
             self.effects.sounds.extend(goal.pre_ram_sound.clone());
-            self.effects.events.extend(goal.on_start.iter().cloned());
             return Phase::WindUp {
                 left: RAM_WINDUP_TICKS,
             };
@@ -200,7 +205,7 @@ impl GoalContext<'_> {
         Phase::Charge {
             direction,
             end: target.feet() + direction * RAM_OVERRUN,
-            left: RAM_MAX_CHARGE_TICKS,
+            run: 0,
         }
     }
 
@@ -209,7 +214,7 @@ impl GoalContext<'_> {
         goal: &RamAttackGoal,
         direction: DVec3,
         end: DVec3,
-        left: u32,
+        run: u32,
     ) -> Phase {
         if let Some(target) = self.ram_target()
             && self.aabb().intersects(&target.aabb)
@@ -225,16 +230,19 @@ impl GoalContext<'_> {
             Some(Barrier::Hop) => self.jump = true,
             None => {}
         }
-        if left == 0 || (end - self.body.feet).dot(direction) <= 0.0 {
+        if run >= RAM_MAX_CHARGE_TICKS || (end - self.body.feet).dot(direction) <= 0.0 {
             return Phase::Over;
         }
         // Level with the feet, so neither a step nor a drop slows the charge.
         let course = (end + direction * COURSE_LENGTH).with_y(self.body.feet.y);
-        self.movement.set_wanted(course, goal.ram_speed, false);
+        let run = run + 1;
+        let share = run.min(RAM_GATHERS_TICKS) as f32 / RAM_GATHERS_TICKS as f32;
+        self.movement
+            .set_wanted(course, goal.ram_speed * share, false);
         Phase::Charge {
             direction,
             end,
-            left: left - 1,
+            run,
         }
     }
 

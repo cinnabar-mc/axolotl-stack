@@ -340,14 +340,40 @@ fn a_fox_carries_one_item_and_prefers_food() {
         carried += 1;
         assert!(carried < 1000, "never eaten");
     }
-    assert!(
-        (598..=604).contains(&carried),
-        "eaten after {carried} ticks"
-    );
+    // Every fox of BDS 1.26.71 had its food for 70 ticks.
+    assert!((69..=71).contains(&carried), "eaten after {carried} ticks");
     assert_eq!(
         (count(&mut a, fox, emerald), count(&mut a, fox, apple)),
         (2, 2)
     );
+}
+
+/// What a fox eats does to it what it does to a player (BDS 1.26.71): a golden
+/// apple gives its effects, a chorus fruit takes it elsewhere.
+#[test]
+fn food_acts_on_the_fox_that_eats_it() {
+    for item in ["minecraft:golden_apple", "minecraft:chorus_fruit"] {
+        let mut a = quiet(14, |_| None);
+        let fox = fox(&mut a, GROUND);
+        let stack = world_stack(a.world(), item, 1).unwrap();
+        let mut gear = MobEquipment::default();
+        gear.set(GearSlot::Mainhand, stack, true);
+        a.world().entity_mut(fox).insert(gear);
+        let mut before = a.feet(fox);
+        let mut jumped = false;
+        for _ in 0..75 {
+            a.ticks(1);
+            let feet = a.feet(fox);
+            jumped |= feet.distance(before) > 1.0;
+            before = feet;
+        }
+        assert_eq!(mouth(&mut a, fox), None, "{item}");
+        let effects = a.world().get::<crate::entity::components::Effects>(fox);
+        let regeneration = crate::entity::components::EffectType::REGENERATION;
+        let healed = effects.is_some_and(|effects| effects.active.contains_key(&regeneration));
+        assert_eq!(healed, item == "minecraft:golden_apple");
+        assert_eq!(jumped, item == "minecraft:chorus_fruit");
+    }
 }
 
 /// Eating stew leaves the bowl, and what a dying fox carries drops once.
@@ -372,8 +398,8 @@ fn a_fox_keeps_the_bowl_and_drops_what_it_carries_when_it_dies() {
 }
 
 /// `raid_garden` and the `damage_sensor`'s `is_block`: a fox walks into a
-/// ripe sweet berry bush unharmed and picks it: a berry for its mouth, the
-/// others on the ground, the bush back at its first stage.
+/// ripe sweet berry bush unharmed and picks it: the berries drop, it takes one
+/// in its mouth, and the bush is back at its first stage.
 #[test]
 fn a_fox_picks_sweet_berries_unharmed() {
     let spot = IVec3::new(5, 64, 0);
@@ -389,6 +415,7 @@ fn a_fox_picks_sweet_berries_unharmed() {
         .set_value("randomtickspeed", GameRuleValue::Int(0))
         .expect("a BDS rule");
     let fox = fox(&mut a, GROUND);
+    super::rabbit::looks_near(&mut a, fox);
     let berries = "minecraft:sweet_berries";
     wait(&mut a, 1500, "berries", |a| {
         mouth(a, fox).as_deref() == Some(berries)

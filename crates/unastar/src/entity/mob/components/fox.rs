@@ -113,7 +113,9 @@ pub fn register_component_kinds(
     insert_infallible(builder, |b: body::BehaviorEatCarriedItem| EatCarriedGoal {
         priority: b.priority,
         controls: controls(&b.control_flags, GoalControls::NONE),
-        delay_ticks: ticks(b.delay_before_eating),
+        // Ticks, whatever the field's description says: 28 of them and the
+        // chewing are the 70 a fox of BDS 1.26.71 keeps its food.
+        delay_ticks: b.delay_before_eating.max(0.0) as u64,
     })?;
     insert(builder, compile_defend)
 }

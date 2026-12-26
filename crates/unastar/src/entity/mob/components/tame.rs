@@ -24,7 +24,9 @@ use crate::entity::components::EffectType;
 use crate::entity::definition::flags::register_flag;
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
-use crate::entity::mob::constants::{PET_TELEPORT_MAX_RING, TICKS_PER_SECOND};
+use crate::entity::mob::constants::{
+    PET_LANDS_BEYOND_STOP, PET_TELEPORT_MAX_RING, TICKS_PER_SECOND,
+};
 
 /// Why a pet component body cannot be compiled.
 #[derive(Debug, Error)]
@@ -191,12 +193,12 @@ pub fn register_component_kinds(
         })
     })?;
     insert(builder, |b: body::BehaviorFollowOwner| {
-        // The published rule: an unset distance (vanilla -1) lands one block
-        // beyond where the mob stops following.
+        // An unset distance (vanilla -1) is counted from where the mob stops
+        // following.
         let ring = if b.post_teleport_distance >= 0 {
             b.post_teleport_distance
         } else {
-            b.stop_distance as i32 + 1
+            b.stop_distance as i32 + PET_LANDS_BEYOND_STOP
         };
         Ok::<_, TameError>(FollowOwnerGoal {
             priority: b.priority,

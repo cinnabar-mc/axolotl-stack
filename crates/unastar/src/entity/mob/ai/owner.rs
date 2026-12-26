@@ -5,36 +5,40 @@
 //! - A sitting pet stays put: the goal holds the move and jump controls. It
 //!   lets go for a pet that may breed while it sits, once its partner touches
 //!   it.
-//! - A pet at least `start_distance` from its owner walks to the owner until
-//!   it is within `stop_distance`. Beyond [`PET_TELEPORT_DISTANCE`] it
-//!   teleports beside the owner instead, when `can_teleport` allows it. On a
-//!   lead it does neither: it would break the lead. Without
-//!   `ignore_vibration` (the allay) it stays by the note block it heard
-//!   ([`super::deliver`]).
-//! - `teleport_to_owner` teleports as soon as its filter passes (a fighting
-//!   wolf 24 blocks away, a panicking pet 12 blocks away), at most once per
-//!   cooldown.
-//! - A teleport tries [`PET_TELEPORT_ATTEMPTS`] random places around the
-//!   owner's feet and lands on one where the pet stands on a block, fits,
-//!   and touches neither a liquid nor a damaging block; without one it tries
-//!   again later. It never leaves the loaded chunks.
-//! - The owner-hurt goals take the actor that hurt the owner, or that the
-//!   owner hurt, within the memory window of `behavior.hurt_by_target`, once
-//!   per hurt. A pet spares its owner, the owner's other pets
-//!   ([`spares`]), other players' pets but wolves, and [`PET_NEVER_ATTACKS`].
+//! - A pet at least `start_distance` from its owner walks to the owner, with a
+//!   new path every [`PET_REPATH_TICKS`] + 1 ticks until it is within
+//!   `stop_distance`; the way it has then it walks to its end. An owner it
+//!   finds no way to at all, or who is more than [`PET_WALKS_WITHIN`] blocks
+//!   away, it teleports to, when `can_teleport` allows it. A way that only
+//!   leads closer (a wall across, a ditch) is walked. On a lead it walks but
+//!   does not teleport. Without `ignore_vibration` (the allay) it stays by the
+//!   note block it heard ([`super::deliver`]).
+//! - `teleport_to_owner` looks once per cooldown whether its filter passes (a
+//!   fighting wolf 24 blocks away, a panicking pet 12 blocks away) and
+//!   teleports.
+//! - A teleport lands on the owner's own level, whole blocks from its cell on
+//!   x or z, on any of those places where a block carries the pet and two
+//!   cells are free ([`GoalContext::place_beside`]); without one the pet stays.
+//! - The owner-hurt goals take the actor that hurt the owner in the last
+//!   [`HURT_BY_TARGET_MEMORY_TICKS`], or the last one the owner hit, however
+//!   long ago, once per hurt. Ghasts are spared, creepers unless they hurt the
+//!   owner, and players while `pvp` is off. Everybody else's pets are fair
+//!   game, and even the owner's own for as long as they count as what hurt it
+//!   ([`spares`]).
 //!
-//! No BDS capture has a tamed mob: the timings, the teleport's distance and
-//! places and the spared mobs follow Java Edition.
+//! All of it is measured on BDS 1.26.71
+//! (`docs/research/animals-bds-1.26.71.md`, `mob::tests::pets_measured`).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use rand::Rng;
+use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::filter::{BuiltinTest, Fact, FilterContext, FilterTest, Subject};
 
 use super::goals::{Goal, GoalContext};
-use super::path::{PathBlockTable, settle};
 use super::targeting::{Candidate, TargetSource};
-use crate::entity::components::{FallDistance, PhysicsBody, Position, Velocity};
+use crate::ecs::resources::TickCounter;
+use crate::entity::components::{FallDistance, Position, Velocity};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
 use crate::entity::mob::MobKind;
@@ -43,8 +47,8 @@ use crate::entity::mob::components::{
     StayWhileSittingGoal, TeleportToOwnerGoal,
 };
 use crate::entity::mob::constants::{
-    HURT_BY_TARGET_MEMORY_TICKS, PET_FAIR_GAME, PET_HEAD_TURN, PET_NEVER_ATTACKS, PET_REPATH_TICKS,
-    PET_TELEPORT_ATTEMPTS, PET_TELEPORT_DISTANCE,
+    HURT_BY_TARGET_MEMORY_TICKS, PET_FLEES_TO_WITHIN, PET_HEAD_TURN, PET_LANDS_BESIDE,
+    PET_NEVER_FIGHTS, PET_NEVER_JOINS_AGAINST, PET_REPATH_TICKS, PET_WALKS_WITHIN,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::leash::Leashed;
@@ -53,8 +57,8 @@ use crate::entity::mob::life::pets::{self, Sitting};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::{LastAttack, LastHurt};
 use crate::entity::systems::LayeredBlocks;
-use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
-use crate::registry::collision::Aabb;
+use crate::registry::BlockRegistry;
+use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::rules::GameRules;
 
 /// Runtime state of a pet's goals.
@@ -124,10 +128,22 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
     );
 }
 
-/// Whether the pet `mob` never fights `target`: its owner or another pet of
-/// its owner.
+/// Whether the pet `mob` does not fight `target`: its owner, or another pet of
+/// its owner that did not just hurt the owner.
 pub(super) fn spares(world: &World, mob: Entity, target: Entity) -> bool {
-    pets::owns(world, target, mob) || pets::same_owner(world, mob, target)
+    pets::owns(world, target, mob)
+        || pets::same_owner(world, mob, target) && !hurt_the_owner(world, mob, target)
+}
+
+/// Whether `target` is what last hurt the owner of `mob`, not long ago.
+fn hurt_the_owner(world: &World, mob: Entity, target: Entity) -> bool {
+    let now = world.resource::<TickCounter>().current;
+    pets::present_owner(world, mob)
+        .and_then(|owner| world.get::<LastHurt>(owner))
+        .is_some_and(|hurt| {
+            hurt.attacker == Some(target)
+                && now.saturating_sub(hurt.tick) <= HURT_BY_TARGET_MEMORY_TICKS
+        })
 }
 
 /// A mob's facts with those [`MobFacts`] cannot tell while the mob itself
@@ -152,26 +168,42 @@ impl FilterContext for ThinkingFacts<'_> {
     }
 }
 
-/// Where a mob with `body` stands in the block `cell`: on a block directly
-/// below, fitting between the blocks around it, in no liquid and on or in no
-/// block that hurts.
-fn standing_place(
+/// Whether a pet may teleport into the block `cell`: a block under it carries
+/// it, and nothing solid or liquid is in it and over it. What hurts (fire,
+/// cobweb, a wither rose, magma) keeps no pet away, a cactus and powder snow
+/// carry none.
+pub(in crate::entity::mob) fn lands_in(
     blocks: &impl LayeredBlocks,
-    table: &PathBlockTable,
-    body: &PhysicsBody,
+    registry: &BlockRegistry,
     cell: IVec3,
-    boxes: &mut Vec<Aabb>,
-) -> Option<DVec3> {
-    let feet = settle(blocks, cell, cell.y, cell.y, cell.y, boxes)?;
-    let hurts = [cell, cell - IVec3::Y].into_iter().any(|cell| {
-        // An unloaded block counts as one that hurts.
+) -> bool {
+    let entry = |cell| {
         blocks
             .block_at(cell)
-            .is_none_or(|state| table.is_damaging(state))
-    });
-    let aabb = Aabb::from_feet(feet, body.width, body.height);
-    (!hurts && !collides_with_blocks(blocks, aabb) && living_liquid(blocks, aabb).is_none())
-        .then_some(feet)
+            .and_then(|state| registry.get_by_runtime_id(state))
+    };
+    // An unloaded block is no place.
+    let free = |cell| {
+        entry(cell).is_some_and(|block: &BlockEntry| {
+            let id = block.block_id();
+            // Water stands in the second layer of what it floods.
+            let wet = [blocks.block_at(cell), blocks.second_layer_at(cell)]
+                .into_iter()
+                .flatten()
+                .any(|state| registry.liquid_state(state).is_some());
+            !wet && (!block.data.blocks_motion || id == BlockId::POWDER_SNOW)
+                && !matches!(
+                    id,
+                    BlockId::CAMPFIRE | BlockId::SOUL_CAMPFIRE | BlockId::STRUCTURE_VOID
+                )
+        })
+    };
+    let carries = |block: &BlockEntry| match block.block_id() {
+        BlockId::CAMPFIRE | BlockId::SOUL_CAMPFIRE => true,
+        BlockId::CACTUS | BlockId::POWDER_SNOW => false,
+        _ => block.data.blocks_motion,
+    };
+    entry(cell - IVec3::Y).is_some_and(carries) && free(cell) && free(cell + IVec3::Y)
 }
 
 /// Move `mob` to `feet` at once: it arrives standing still, and viewers get
@@ -195,12 +227,22 @@ impl GoalContext<'_> {
         self.world.get::<Sitting>(self.entity).is_some()
     }
 
-    /// Whether the pet sits, is on a lead or rides something, so that it
-    /// neither walks nor teleports to its owner.
+    /// Whether the pet sits or rides something, so that it neither walks nor
+    /// teleports to its owner.
+    fn stays(&self) -> bool {
+        self.sitting() || crate::entity::riding::mount_of(self.world, self.entity).is_some()
+    }
+
+    /// Whether the pet is on a lead: it walks to its owner as far as that
+    /// reaches, and never teleports.
+    fn on_lead(&self) -> bool {
+        self.config::<Leashed>().is_some()
+    }
+
+    /// Whether the pet stays or is on a lead, so that it does not go about its
+    /// other errands.
     pub(super) fn held_back(&self) -> bool {
-        self.sitting()
-            || self.config::<Leashed>().is_some()
-            || crate::entity::riding::mount_of(self.world, self.entity).is_some()
+        self.stays() || self.on_lead()
     }
 
     /// The owner's feet and eyes while the owner is there to be followed.
@@ -210,31 +252,38 @@ impl GoalContext<'_> {
         Some((eye - DVec3::Y * PLAYER_EYE_HEIGHT, eye))
     }
 
-    /// A place to stand `ring` blocks (or one less) from the owner's feet on
-    /// x or z and at most one block above or below.
+    /// A place `ring` blocks from the owner's cell on x or z, on the owner's
+    /// level: any of the free ones, each as likely, a few hundredths off its
+    /// middle. BDS found the only free place of 32 every time it looked.
     fn place_beside(&mut self, owner: DVec3, ring: i32) -> Option<DVec3> {
         let origin = (owner + DVec3::Y * 1.0e-3).floor().as_ivec3();
-        for _ in 0..PET_TELEPORT_ATTEMPTS {
-            let offset = IVec3::new(
-                self.rng.gen_range(-ring..=ring),
-                self.rng.gen_range(-1..=1),
-                self.rng.gen_range(-ring..=ring),
-            );
-            if offset.x.abs().max(offset.z.abs()) < (ring - 1).max(1) {
-                continue;
-            }
-            let place = standing_place(
-                self.world,
-                self.table,
-                self.physics,
-                origin + offset,
-                &mut self.states.boxes,
-            );
-            if place.is_some() {
-                return place;
+        let world = self.world;
+        let registry = world.registry();
+        let mut found = None;
+        let mut free = 0;
+        for x in -ring..=ring {
+            for z in -ring..=ring {
+                if x.abs().max(z.abs()) != ring {
+                    continue;
+                }
+                let cell = origin + IVec3::new(x, 0, z);
+                if lands_in(world, registry, cell) {
+                    free += 1;
+                    if self.rng.gen_range(0..free) == 0 {
+                        found = Some(cell);
+                    }
+                }
             }
         }
-        None
+        let off = PET_LANDS_BESIDE;
+        found.map(|cell| {
+            cell.as_dvec3()
+                + DVec3::new(
+                    0.5 + self.rng.gen_range(-off..off),
+                    0.0,
+                    0.5 + self.rng.gen_range(-off..off),
+                )
+        })
     }
 
     // ----- behavior.follow_owner -----
@@ -243,7 +292,7 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FollowOwnerGoal>() else {
             return false;
         };
-        let Some((feet, _)) = self.owner().filter(|_| !self.held_back()) else {
+        let Some((feet, _)) = self.owner().filter(|_| !self.stays()) else {
             return false;
         };
         if self.heeds_note_block(goal) {
@@ -262,11 +311,12 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FollowOwnerGoal>() else {
             return false;
         };
-        !self.held_back()
+        !self.stays()
             && !self.heeds_note_block(goal)
-            && self
-                .owner()
-                .is_some_and(|(feet, _)| feet.distance(self.body.feet) > goal.stop_distance)
+            && self.owner().is_some_and(|(feet, _)| {
+                // Close enough, it still walks its way to the end.
+                feet.distance(self.body.feet) > goal.stop_distance || !self.nav.is_done()
+            })
     }
 
     pub(super) fn follow_owner_start(&mut self) {
@@ -283,14 +333,28 @@ impl GoalContext<'_> {
             self.states.owner.repath -= 1;
             return;
         }
-        self.states.owner.repath = PET_REPATH_TICKS;
-        if goal.can_teleport && feet.distance(self.body.feet) >= PET_TELEPORT_DISTANCE {
-            if let Some(place) = self.place_beside(feet, goal.teleport_ring) {
-                self.teleport(place);
-            }
+        if feet.distance(self.body.feet) <= goal.stop_distance {
             return;
         }
-        self.repath_toward(feet, goal.speed_multiplier);
+        self.states.owner.repath = PET_REPATH_TICKS;
+        let cells = feet.floor() - self.body.feet.floor();
+        let there = cells.length() <= PET_WALKS_WITHIN && self.path_toward(feet);
+        if there {
+            self.follow_staged(goal.speed_multiplier);
+        } else if !goal.can_teleport {
+            self.repath_toward(feet, goal.speed_multiplier);
+        } else if !self.on_lead()
+            && let Some(place) = self.place_beside(feet, goal.teleport_ring)
+        {
+            self.teleport(place);
+        }
+    }
+
+    /// Teleport `ring` blocks beside `player`'s feet, if there is a place.
+    pub(super) fn teleport_beside(&mut self, player: DVec3, ring: i32) {
+        if let Some(place) = self.place_beside(player, ring) {
+            self.teleport(place);
+        }
     }
 
     fn teleport(&mut self, place: DVec3) {
@@ -317,7 +381,12 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<TeleportToOwnerGoal>() else {
             return false;
         };
-        if self.tick < self.states.owner.teleport_ready || self.held_back() {
+        if self.tick < self.states.owner.teleport_ready {
+            return false;
+        }
+        // The cooldown is that of the look: it runs whatever comes of it.
+        self.states.owner.teleport_ready = self.tick + goal.cooldown_ticks;
+        if self.held_back() {
             return false;
         }
         let Some((feet, _)) = self.owner() else {
@@ -331,11 +400,7 @@ impl GoalContext<'_> {
         {
             return false;
         }
-        self.states.owner.teleport_ready = self.tick + goal.cooldown_ticks;
-        let ring = self
-            .config::<FollowOwnerGoal>()
-            .map_or(1, |follow| follow.teleport_ring);
-        self.states.owner.landing = self.place_beside(feet, ring);
+        self.states.owner.landing = self.place_beside(feet, PET_FLEES_TO_WITHIN);
         self.states.owner.landing.is_some()
     }
 
@@ -347,8 +412,9 @@ impl GoalContext<'_> {
 
     // ----- behavior.owner_hurt_by_target / owner_hurt_target -----
 
-    /// Whether a pet may take the side of its owner against `target`.
-    fn may_fight_for_owner(&self, target: Entity) -> bool {
+    /// Whether a pet takes the side of its owner against `target`, one of
+    /// `spared` excepted.
+    fn may_fight_for_owner(&self, target: Entity, spared: &[ActorType]) -> bool {
         let Some(candidate) = Candidate::of(self.world, target) else {
             return false;
         };
@@ -361,9 +427,7 @@ impl GoalContext<'_> {
         let Some(kind) = self.world.get::<MobKind>(target).map(|k| k.0.actor_type) else {
             return false;
         };
-        // Another player's pet is left alone, unless it is a wolf.
-        !kind.is_some_and(|kind| PET_NEVER_ATTACKS.contains(&kind))
-            && (kind == Some(PET_FAIR_GAME) || !pets::is_tamed(self.world, target))
+        !kind.is_some_and(|kind| spared.contains(&kind))
     }
 
     fn recent(&self, tick: u64) -> bool {
@@ -383,7 +447,7 @@ impl GoalContext<'_> {
         };
         self.states.owner.avenged != Some(hurt.tick)
             && self.recent(hurt.tick)
-            && self.may_fight_for_owner(attacker)
+            && self.may_fight_for_owner(attacker, &PET_NEVER_FIGHTS)
             && self.stage_if_accepted(&goal.base, attacker)
     }
 
@@ -416,8 +480,7 @@ impl GoalContext<'_> {
             return false;
         };
         self.states.owner.joined != Some(hit.tick)
-            && self.recent(hit.tick)
-            && self.may_fight_for_owner(hit.target)
+            && self.may_fight_for_owner(hit.target, &PET_NEVER_JOINS_AGAINST)
             && self.stage_if_accepted(&goal.base, hit.target)
     }
 

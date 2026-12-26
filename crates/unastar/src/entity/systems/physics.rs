@@ -884,6 +884,9 @@ fn step_living(
     if result.moved.y != velocity.y {
         velocity.y = if living && contact::bounces(blocks, result.aabb.feet(), velocity.y) {
             -velocity.y
+        } else if velocity.y < 0.0 && on_land {
+            body.motion
+                .bounce(-velocity.y, -result.moved.y, body.gravity)
         } else {
             body.motion.rebound(velocity.y)
         };

@@ -1128,26 +1128,26 @@ pub const CLIMB_SPEED: f64 = 0.2;
 /// (a stray where snow falls); every biome the vanilla pack tags
 /// `spawns_white_rabbits` is colder.
 pub const SNOW_TEMPERATURE: f32 = crate::world::weather::sky::FREEZE_TEMPERATURE;
-/// `was_last_hurt_by` remembers a hurt this many ticks; provisional: Java
-/// Edition forgets who hurt a mob after 100 ticks.
-pub const LAST_HURT_BY_TICKS: u64 = 100;
+/// `was_last_hurt_by` remembers a hurt this many ticks: BDS 1.26.71's armadillo
+/// uncurled beside the player who had hit it 402 ticks before, on a look it
+/// takes every 4.
+pub const LAST_HURT_BY_TICKS: u64 = 400;
 
 // --- Hopping walkers (`mob::ai::skip`, the rabbit) ---------------------------------
 
-/// A goal's speed multiplier above this makes a mob with
-/// `minecraft:jump.dynamic` hop with its fast hop. Provisional: Java Edition
-/// 1.8's rabbit, whose slow and fast hop have the same distance scales (0.8
-/// and 1.75) as the vanilla definition.
-pub const SKIP_FAST_MULTIPLIER: f32 = 0.8;
-/// A hop's speed is the movement speed times its distance scale times this.
-/// Provisional: the same rabbit of Java Edition 1.8.
+/// A mob with `minecraft:jump.dynamic` sets out with its fast hop when its
+/// goal's speed multiplier is above this: on BDS 1.26.71 rabbits did at 0.75
+/// (to a mate), 1 and 2.2, and not at 0.6 (strolling).
+pub const SKIP_FAST_MULTIPLIER: f32 = 0.6;
+/// A hop's speed is the movement speed times its distance scale times this
+/// (BDS 1.26.71: first steps of 0.608 and 0.127 blocks, for scales of 1.75
+/// and 0.8).
 pub const SKIP_SPEED_SCALE: f32 = 1.5;
+/// The jump of such a mob onto a block (BDS 1.26.71: 1.153 blocks high).
+pub const SKIP_STEP_POWER: f32 = 0.4;
 
 // --- Raiding gardens (`mob::ai::raid_garden`) ---------------------------------------
 
-/// Ticks between two searches for a ripe crop: the base plus a random part
-/// below it. Provisional: Java Edition's move-to-block goals.
-pub const RAID_SEARCH_TICKS: u64 = 200;
 /// How high the eating mob looks above the crop's block.
 pub const RAID_HEAD_TURN: f32 = 10.0;
 
@@ -1155,9 +1155,13 @@ pub const RAID_HEAD_TURN: f32 = 10.0;
 
 /// Ticks a goat stands with its head lowered before it charges. BDS 1.26.51
 /// raised `RAM_ATTACK` 34 ticks before every hit; the walk from the ram
-/// distance (7 blocks) at the ram speed takes the other 14 (research note
-/// `tadpole-and-vex-bds-1.26.51.md`; 20 is also Java Edition's).
+/// distance (7 blocks) takes the other 14 (research note
+/// `tadpole-and-vex-bds-1.26.51.md`; BDS 1.26.71's stand as long).
 pub const RAM_WINDUP_TICKS: u32 = 20;
+/// Ticks a charge takes to reach its speed, a tenth more each: BDS 1.26.71's
+/// goats gained 0.0051, 0.0203, 0.0454 ... a tick, the squares of 1/10, 2/10,
+/// 3/10 ... of the 0.508 they gained from the tenth on.
+pub const RAM_GATHERS_TICKS: u32 = 10;
 /// A charge runs this far past the point its target stood at when it began.
 /// Provisional: not measured.
 pub const RAM_OVERRUN: f64 = 1.0;
@@ -1210,9 +1214,13 @@ pub const HORN_BREAKING_BLOCKS: [&str; 15] = [
 pub const JUMP_TO_BLOCK_TRIES: u32 = 20;
 /// Random spots looked at to find one block to try.
 pub const JUMP_TO_BLOCK_SAMPLES: u32 = 10;
-/// Launch angles, degrees above the horizon. Provisional: Java Edition's
-/// long jump; they give the 24 and 27 ticks BDS 1.26.51's goats flew.
-pub const JUMP_TO_BLOCK_ANGLES: [f64; 4] = [65.0, 70.0, 75.0, 80.0];
+/// How steep a goat jumps, degrees above the horizon: each of four jumps on BDS
+/// 1.26.71, two of them 6 blocks across and 3 up, was within half a degree of
+/// this. What it does when that angle leads nowhere is not measured.
+pub const JUMP_TO_BLOCK_ANGLE: f64 = 80.0;
+/// Ticks a goat stands before it jumps: BDS 1.26.71's came to a halt 46 and 47
+/// ticks before their jumps.
+pub const JUMP_TO_BLOCK_WINDUP_TICKS: u32 = 46;
 /// A jump clears its target's height by this much.
 pub const JUMP_TO_BLOCK_CLEARANCE: f64 = 0.1;
 /// The level sounds of a goat's long jump and of a horn breaking off; the
@@ -1369,33 +1377,42 @@ pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
 
 // --- Pets (`mob::life::pets`, `mob::ai::{owner, beg, ocelot_attack}`) -------
 //
-// All provisional: no BDS capture of a tamed mob exists yet.
+// Measured on BDS 1.26.71 (`docs/research/animals-bds-1.26.71.md`).
 
-/// How far from its owner a following pet teleports instead of walking.
-/// Java Edition's distance, and the `owner_distance` the packs write for a
-/// panicking pet's `behavior.teleport_to_owner`.
-pub const PET_TELEPORT_DISTANCE: f64 = 12.0;
-/// Random places beside the owner one teleport tries (Java Edition).
-pub const PET_TELEPORT_ATTEMPTS: u32 = 10;
+/// A pet farther from its owner than this, cell to cell, looks for no way and
+/// teleports: from 16.2 blocks off (16 cells) it walked, from 16.5 (17 cells)
+/// it did not, nor from 12 on both axes.
+pub const PET_WALKS_WITHIN: f64 = 16.0;
+/// A following pet's teleport lands this many blocks beyond where it stops
+/// following: 4 off for wolves and cats, which stop at 2, 3 for parrots.
+pub const PET_LANDS_BEYOND_STOP: i32 = 2;
+/// How far from the owner `behavior.teleport_to_owner` lands (44 teleports).
+pub const PET_FLEES_TO_WITHIN: i32 = 2;
+/// How far off the middle of its block a teleport lands at most.
+pub const PET_LANDS_BESIDE: f64 = 0.05;
 /// Upper bound of the authored teleport distance, so a pack cannot make a
-/// pet land in chunks far from its owner.
+/// pet land in chunks far from its owner. Ours.
 pub const PET_TELEPORT_MAX_RING: i32 = 16;
-/// Ticks between two path searches of a pet walking to its owner, or of a
-/// cat to its prey (Java Edition: 10).
+/// Ticks a pet walking to its owner waits between two path searches: one every
+/// 11 (16 turns of an owner that jumped aside). A cat after its prey is taken
+/// to do the same.
 pub const PET_REPATH_TICKS: u32 = 10;
-/// Head turn of a pet looking at its owner or at food, degrees per tick
-/// (Java Edition: 10).
+/// Head turn of a pet looking at its owner or at food, degrees per tick.
+/// Provisional: Java Edition's 10.
 pub const PET_HEAD_TURN: f32 = 10.0;
-/// The one tamed mob of another player a pet fights for its owner (Java
-/// Edition: a wolf attacks no tamed animal but wolves).
-pub const PET_FAIR_GAME: unastar_data::actor_identifiers::ActorType =
-    unastar_data::actor_identifiers::ActorType::Wolf;
-/// Mobs a pet leaves alone although its owner fights them (Java Edition and
-/// the Minecraft Wiki).
-pub const PET_NEVER_ATTACKS: [unastar_data::actor_identifiers::ActorType; 2] = [
+/// Mobs a pet leaves alone although they hurt its owner.
+pub const PET_NEVER_FIGHTS: [unastar_data::actor_identifiers::ActorType; 1] =
+    [unastar_data::actor_identifiers::ActorType::Ghast];
+/// Mobs a pet leaves alone although its owner hits them. A creeper that hurt
+/// the owner it does attack.
+pub const PET_NEVER_JOINS_AGAINST: [unastar_data::actor_identifiers::ActorType; 2] = [
     unastar_data::actor_identifiers::ActorType::Creeper,
     unastar_data::actor_identifiers::ActorType::Ghast,
 ];
+/// Mobs that stay on their feet when they are tamed: a wolf does, by the click
+/// of a bone as by a command, where a cat sits down.
+pub const PET_STANDS_WHEN_TAMED: [unastar_data::actor_identifiers::ActorType; 1] =
+    [unastar_data::actor_identifiers::ActorType::Wolf];
 
 /// The cat and ocelot classes start with this `FALL_DAMAGE_MULTIPLIER` (BDS
 /// 1.26.51: their native summons).
@@ -1759,9 +1776,10 @@ pub const NAP_LOOK_TICKS: u64 = 10;
 /// Ticks between two tries to find cover. A bound on search work: the vanilla
 /// fox may try every tick in a thunderstorm (`cooldown_time` 0).
 pub const FIND_COVER_RETRY_TICKS: u64 = 20;
-/// Ticks a fox chews before its food is gone: 28 seconds
-/// (`delay_before_eating`) and these make the 30 the Minecraft Wiki gives.
-pub const CHEW_TICKS: u64 = 40;
+/// Ticks a fox chews before its food is gone: with the 28 before it begins
+/// (`delay_before_eating`) and the one it starts in, the 70 every one of 21
+/// foxes of BDS 1.26.71 kept what it was given.
+pub const CHEW_TICKS: u64 = 41;
 /// Ticks between two chews of a fox or a panda; provisional.
 pub const CHEW_SOUND_TICKS: u64 = 5;
 /// The sound event of a chewing mob (`sounds.json` has it for both).
@@ -1772,7 +1790,22 @@ pub const POUNCE_REPATH_TICKS: u32 = 10;
 pub const POUNCE_HEAD_TURN: f32 = 60.0;
 /// A leap is over after this many ticks, landed or not. The fox's takes 23.
 pub const POUNCE_MAX_AIR_TICKS: u32 = 100;
-/// How far a panda looks for a snack, blocks; provisional: Java Edition's 6.
+/// A panda sits down again after its goal's cooldown and up to this share of it
+/// more. The law is not known, the draw is: 81 pandas of BDS 1.26.71 first sat
+/// down after 646 to 1816 ticks, half of them after 1200, and again 709 to 1344
+/// after they got up; the cooldown is 600 and the chance a tick then 1 in 100.
+pub const SITS_LATER: f64 = 1.35;
+/// A panda sitting with a snack begins to eat one tick in this many: after 2,
+/// 7, 15, 40, 41, 43, 71, 121, 124, 163 and 195 ticks on BDS 1.26.71.
+pub const EATS_ONE_IN: u32 = 80;
+/// It eats at least this many ticks ...
+pub const EATS_AT_LEAST: u64 = 100;
+/// ... and from then on is done one tick in this many: 2, 3, 6, 8, 8, 13, 14,
+/// 17, 20, 24 and 37 ticks later on BDS 1.26.71. What its pack calls the chance
+/// (`snacking_stop_chance`, 0.0013) is not it.
+pub const DONE_ONE_IN: u32 = 14;
+/// How far a panda looks for a snack, blocks: on BDS 1.26.71 it fetched one 5.3
+/// blocks away, and not one 6.4.
 pub const SNACK_SEARCH: f64 = 6.0;
 /// It looks once in this many ticks: a bound on search work.
 pub const SNACK_SEARCH_TICKS: u64 = 10;
@@ -1784,8 +1817,9 @@ pub const SNACK_TAKE_TICKS: u64 = 3;
 pub const SNEEZE_MOST_STARTLED: usize = 32;
 /// A roll's length: the client turns the panda by `roll_counter / 32`.
 pub const ROLL_TICKS: u32 = 32;
-/// The ticks of a roll it hops, the hop's speed up and the roll's along the
-/// ground (half for a baby); provisional: Java Edition's.
+/// The ticks of a roll it stands still and hops from the ground, the hop's speed
+/// up and the roll's along the ground: 199 rolls of grown pandas on BDS 1.26.71.
+/// That a baby rolls half as fast is provisional.
 pub const ROLL_HOP_TICKS: [u32; 4] = [1, 7, 15, 23];
 pub const ROLL_HOP: f64 = 0.27;
 pub const ROLL_SPEED: f64 = 0.2;

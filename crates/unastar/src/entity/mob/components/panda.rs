@@ -80,7 +80,8 @@ pub struct SnackingGoal {
     pub(crate) controls: GoalControls,
     pub items: Arc<[ItemMatcher]>,
     pub cooldown: TickRange,
-    /// Chance per tick that the snack is eaten up.
+    /// `snacking_stop_chance`. Not what ends a snack on BDS, and not used:
+    /// see [`crate::entity::mob::constants::DONE_ONE_IN`].
     pub stop_chance: f32,
 }
 

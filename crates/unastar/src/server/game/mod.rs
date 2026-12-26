@@ -953,6 +953,12 @@ impl GameServer {
                 .after(crate::entity::mob::derive_mob_state)
                 .before(tick_physics),
         );
+        // Pandas sit and lie down a little each tick, whatever they decide next.
+        ecs.schedule_mut().add_systems(
+            crate::entity::mob::ai::panda::pose_pandas
+                .in_set(PhysicsSet)
+                .before(crate::entity::mob::ai::tick_mob_ai),
+        );
         // Shulkers stay in their place whatever pushed them, and open and
         // shut their shells.
         ecs.schedule_mut().add_systems(

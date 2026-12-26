@@ -16,8 +16,8 @@ use crate::entity::mob::constants::TICKS_PER_SECOND;
 pub struct BallPreset {
     /// Asked with `other` = the pusher; `None` takes every one.
     pub filter: Option<Filter>,
-    /// The distances between the two centres, and from the mob's centre to
-    /// the pusher's box, along the ground, in which it is kicked.
+    /// The distances between the two centres along the ground in which it is
+    /// pushed.
     pub min_distance: f64,
     pub max_distance: f64,
     /// Only while their boxes overlap.

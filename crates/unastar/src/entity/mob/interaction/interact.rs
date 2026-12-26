@@ -53,7 +53,6 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::ageing::BabyAge;
-use crate::entity::mob::life::breeding::surroundings_suit;
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::persistence::{Exchanged, mark_exchanged};
 use crate::entity::mob::state::{BreedCooldown, Dead, InLove, Persistent};
@@ -523,7 +522,6 @@ fn fall_in_love(world: &mut World, player: Entity, target: Entity, held: &ItemSt
             .is_some_and(|cooldown| now < cooldown.until_tick)
         || is_baby(world, target)
         || !accepts(world, target, player, config.love_filter.as_ref())
-        || !surroundings_suit(world, target, config)
     {
         return false;
     }

@@ -24,17 +24,20 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{GameMode, Health, Player, PlayerUuid};
+use crate::entity::components::{GameMode, Player, PlayerUuid};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::ai;
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::death::Dying;
 use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
 use crate::entity::mob::components::{BreedableConfig, OffspringConfig, SelfEvent, SittableConfig};
-use crate::entity::mob::constants::{DEATH_TICKS, DYE_ITEMS, LAST_HIT_BY_PLAYER_TICKS};
+use crate::entity::mob::constants::{
+    DEATH_TICKS, DYE_ITEMS, LAST_HIT_BY_PLAYER_TICKS, PET_STANDS_WHEN_TAMED,
+};
 use crate::entity::mob::interaction::fire_self_event;
-use crate::entity::mob::state::{Dead, LastAttack, Persistent};
+use crate::entity::mob::state::{LastAttack, Persistent};
 use crate::server::game::types::RecipeRegistryResource;
 
 /// `OwnerNew` of an actor nobody owns.
@@ -86,21 +89,26 @@ pub fn same_owner(world: &World, a: Entity, b: Entity) -> bool {
     owner(a).is_some_and(|player| owner(b) == Some(player))
 }
 
-/// The owner of `mob` while it is in the world, alive and not a spectator.
+/// The owner of `mob` while it is in the world and not a spectator. A dead one
+/// counts: on BDS 1.26.71 a pet walks and teleports to its owner's body.
 pub fn present_owner(world: &World, mob: Entity) -> Option<Entity> {
     let owner = world.get::<PetOwner>(mob)?.online?;
     let player = world.get_entity(owner).ok()?;
-    (player.contains::<Player>()
-        && player.get::<GameMode>() != Some(&GameMode::Spectator)
-        && !player.get::<Health>().is_some_and(Health::is_dead))
-    .then_some(owner)
+    (player.contains::<Player>() && player.get::<GameMode>() != Some(&GameMode::Spectator))
+        .then_some(owner)
 }
 
-/// Give `mob` to `player`: it stops fighting, sits down, never despawns and
-/// fires its `tame_event`. A player without a UUID owns nothing.
+/// Give `mob` to `player`: it sits down (but [`PET_STANDS_WHEN_TAMED`]), never
+/// despawns and fires its `tame_event`. A player without a UUID owns nothing.
 pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
     let tamed = own(world, mob, player, event);
-    if tamed {
+    let stands = world
+        .get::<MobKind>(mob)
+        .and_then(|kind| kind.0.actor_type)
+        .is_some_and(|kind| PET_STANDS_WHEN_TAMED.contains(&kind));
+    if tamed && stands {
+        ai::drop_target(world, mob);
+    } else if tamed {
         set_sitting(world, mob, true);
     }
     tamed
@@ -367,13 +375,6 @@ pub fn restore(
     Ok(())
 }
 
-/// A hurt pet stands up (provisional: Java Edition's rule).
-fn stand_up_hurt(world: &mut World, mob: Entity) {
-    if world.get::<Sitting>(mob).is_some() && world.get::<Dead>(mob).is_none() {
-        set_sitting(world, mob, false);
-    }
-}
-
 /// The last time a pet hurt the mob, next to
 /// [`crate::entity::mob::state::LastPlayerHit`]: the packs tell the two apart
 /// (`killed_by_player` and `killed_by_player_or_pets`).
@@ -383,10 +384,9 @@ pub struct LastPetHit {
     pub tick: u64,
 }
 
-/// `hit` hurt `target`: a pet stands up, a player's pets may join in, and a
-/// pet's hit is remembered on its victim.
+/// `hit` hurt `target`: a player's pets may join in, and a pet's hit is
+/// remembered on its victim. A pet that sits stays down.
 pub(crate) fn after_hit(world: &mut World, target: Entity, hit: &Hit) {
-    stand_up_hurt(world, target);
     let Some(attacker) = hit.attacker.filter(|attacker| *attacker != target) else {
         return;
     };

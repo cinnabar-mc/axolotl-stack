@@ -117,10 +117,12 @@ impl GoalContext<'_> {
         let Some((avoided, entry)) = found else {
             return false;
         };
-        // `probability_per_strength`, published as the chance it stops minding
-        // the other for each point of that one's strength (a llama's).
+        // `probability_per_strength`: how likely it runs, each tick, for each
+        // point of the other's strength (a llama's). All 60 wolves of BDS
+        // 1.26.71 ran within 22 ticks, those before llamas of strength 3 and
+        // more within 7.
         let strength = strength_of(self.world, avoided.entity).max(0) as f32;
-        if strength > 0.0 && self.rng.r#gen::<f32>() < goal.boldness * strength {
+        if strength > 0.0 && self.rng.r#gen::<f32>() >= goal.caution * strength {
             return false;
         }
         let (xz, y) = (goal.avoid_target_xz, goal.avoid_target_y);

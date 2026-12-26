@@ -212,51 +212,9 @@ pub fn finish(world: &mut World, player: Entity, slot: u8, stack: &ItemStack, ki
                         .expect("consumable() checked the saturation modifier"),
                 );
             }
-            for effect in &food.effects {
-                if !effect_lands(
-                    effect.chance,
-                    &mut world.get_resource_or_init::<EntityRandom>().0,
-                ) {
-                    continue;
-                }
-                let Some(effect_type) =
-                    crate::entity::components::EffectType::from_name(&effect.name)
-                else {
-                    tracing::warn!(item = entry.identifier(), effect = %effect.name, "Food effect is not a known effect");
-                    continue;
-                };
-                effects::add_effect(
-                    world,
-                    player,
-                    effect_type,
-                    u8::try_from(effect.amplifier).unwrap_or(u8::MAX),
-                    u32::try_from(effect.duration).unwrap_or(0) * 20,
-                );
-            }
-            for name in &food.remove_effects {
-                if let Some(effect_type) = crate::entity::components::EffectType::from_name(name) {
-                    effects::remove_effect(world, player, effect_type);
-                }
-            }
-            match food.on_use_action.as_deref() {
-                Some("chorus_teleport") => {
-                    let range = food.on_use_range.unwrap_or([8.0, 8.0, 8.0]);
-                    chorus_teleport(world, player, range);
-                }
-                Some("suspicious_stew_effect") => {
-                    if let Some(effect) = stew_effect(stack.damage) {
-                        effects::add_effect(world, player, effect.0, 0, effect.1);
-                    }
-                }
-                Some(other) => {
-                    tracing::warn!(
-                        item = entry.identifier(),
-                        action = other,
-                        "Unsupported food on_use_action"
-                    );
-                }
-                None => {}
-            }
+            take_effect(world, player, food, stack, |world, range| {
+                chorus_teleport(world, player, range);
+            });
             if let Some(cooldown) = crate::item::cooldown::food_cooldown(&entry) {
                 crate::item::cooldown::start(world, player, &cooldown);
             }
@@ -389,6 +347,62 @@ pub fn potion_effects(data: i16) -> &'static [(crate::entity::components::Effect
         45 => &[(E::OOZING, 0, 3600)],
         46 => &[(E::INFESTED, 0, 3600)],
         _ => &[],
+    }
+}
+
+/// What `food`, eaten from `stack`, does to `eater` besides feeding it: its
+/// effects, those it ends, and its use action. A chorus fruit has `teleport`
+/// move the eater within its range.
+pub(crate) fn take_effect(
+    world: &mut World,
+    eater: Entity,
+    food: &unastar_data::item_components::Food,
+    stack: &ItemStack,
+    teleport: impl FnOnce(&mut World, [f32; 3]),
+) {
+    for effect in &food.effects {
+        if !effect_lands(
+            effect.chance,
+            &mut world.get_resource_or_init::<EntityRandom>().0,
+        ) {
+            continue;
+        }
+        let Some(effect_type) = crate::entity::components::EffectType::from_name(&effect.name)
+        else {
+            tracing::warn!(item = stack.item_id(), effect = %effect.name, "Food effect is not a known effect");
+            continue;
+        };
+        effects::add_effect(
+            world,
+            eater,
+            effect_type,
+            u8::try_from(effect.amplifier).unwrap_or(u8::MAX),
+            u32::try_from(effect.duration).unwrap_or(0) * 20,
+        );
+    }
+    for name in &food.remove_effects {
+        if let Some(effect_type) = crate::entity::components::EffectType::from_name(name) {
+            effects::remove_effect(world, eater, effect_type);
+        }
+    }
+    match food.on_use_action.as_deref() {
+        Some("chorus_teleport") => {
+            let range = food.on_use_range.unwrap_or([8.0, 8.0, 8.0]);
+            teleport(world, range);
+        }
+        Some("suspicious_stew_effect") => {
+            if let Some(effect) = stew_effect(stack.damage) {
+                effects::add_effect(world, eater, effect.0, 0, effect.1);
+            }
+        }
+        Some(other) => {
+            tracing::warn!(
+                item = stack.item_id(),
+                action = other,
+                "Unsupported food on_use_action"
+            );
+        }
+        None => {}
     }
 }
 

@@ -11,12 +11,12 @@ use unastar_data::game_rules::GameRuleValue;
 
 use super::facets::{Arena, SURFACE, arena_of, block};
 use super::hostile::{assert_add_actor_matches, native};
-use crate::entity::components::{GameMode, OnGround};
+use crate::entity::components::{GameMode, OnGround, PlayerInput};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::components::RandomStrollGoal;
 use crate::entity::mob::components::raid_garden::GROWTH_STATE;
 use crate::entity::mob::components::variant::appearance_id;
+use crate::entity::mob::components::{RaidGardenGoal, RandomStrollGoal};
 use crate::entity::mob::state::{BreedCooldown, InLove, MateRequest, Persistent};
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
@@ -163,20 +163,51 @@ fn spawned_rabbit_add_actor_matches_native_summon() {
     assert_add_actor_matches(a.world(), RABBIT, rabbit, &native);
 }
 
-/// `movement.skip` and `jump.dynamic`: a strolling rabbit takes the slow
-/// hop (0.25 up, 15 ticks of rest), a tempted one the fast hop (0.15 up, one
-/// tick), and neither moves between hops.
+/// The first 34 ticks of a rabbit of BDS 1.26.71 on its way to a carrot nine
+/// blocks off: how far it got across and how high it was, tick by tick.
+const TEMPTED: [(f64, f64); 34] = [
+    (0.608, 0.150),
+    (0.955, 0.219),
+    (1.271, 0.207),
+    (1.572, 0.118),
+    (1.854, 0.000),
+    (2.110, 0.000),
+    (2.377, 0.250),
+    (2.530, 0.417),
+    (2.676, 0.501),
+    (2.815, 0.506),
+    (2.949, 0.432),
+    (3.078, 0.282),
+    (3.195, 0.056),
+    (3.302, 0.000),
+    (3.399, 0.000),
+    (3.578, 0.250),
+    (3.683, 0.417),
+    (3.786, 0.501),
+    (3.887, 0.506),
+    (3.985, 0.432),
+    (4.082, 0.282),
+    (4.170, 0.056),
+    (4.250, 0.000),
+    (4.323, 0.000),
+    (4.490, 0.250),
+    (4.588, 0.417),
+    (4.684, 0.501),
+    (4.779, 0.506),
+    (4.872, 0.432),
+    (4.964, 0.282),
+    (5.048, 0.056),
+    (5.124, 0.000),
+    (5.193, 0.000),
+    (5.358, 0.250),
+];
+
+/// `movement.skip` and `jump.dynamic`: a tempted rabbit sets out with the fast
+/// hop and goes on with regular ones, a tick on the ground between them, as
+/// BDS's did; a strolling one takes only the regular hop. It moves by nothing
+/// but hops.
 #[test]
 fn a_rabbit_moves_only_by_the_hops_its_definition_gives_it() {
-    // Up by the hop's height, less gravity and drag each tick.
-    let apex = |mut velocity: f64| {
-        let mut height = 0.0;
-        while velocity > 0.0 {
-            height += velocity;
-            velocity = (velocity - 0.08) * 0.98;
-        }
-        height
-    };
     let mut a = field(5, GameMode::Creative, 2, |_| None);
     a.move_player(DVec3::new(-24.5, SURFACE, -24.5));
     let rabbit = a.adult(RABBIT, GROUND);
@@ -185,25 +216,35 @@ fn a_rabbit_moves_only_by_the_hops_its_definition_gives_it() {
     let slow = hops(&mut a, rabbit, 4000);
     assert!(slow.len() > 3, "{} hops", slow.len());
     for hop in &slow {
-        assert!((hop.rise - apex(0.25)).abs() < 1.0e-6, "{hop:?}");
-        assert!(hop.rest.is_none_or(|rest| rest >= 15), "{hop:?}");
+        assert!((hop.rise - 0.506).abs() < 1.0e-3, "{hop:?}");
+        assert!(hop.rest.is_none_or(|rest| rest >= 1), "{hop:?}");
     }
 
     let mut a = field(5, GameMode::Survival, 2, |_| None);
     let rabbit = a.adult(RABBIT, GROUND);
-    a.move_player(DVec3::new(12.5, SURFACE, 0.5));
+    a.world().entity_mut(rabbit).remove::<RandomStrollGoal>();
+    a.move_player(GROUND + DVec3::X * 9.0);
+    let player = a.player;
+    a.world().entity_mut(player).insert(PlayerInput {
+        sneaking: true,
+        ..PlayerInput::default()
+    });
     a.hold("minecraft:carrot", 1);
-    let fast = hops(&mut a, rabbit, 100);
-    assert!(fast.len() > 2, "{} hops", fast.len());
-    for hop in &fast {
-        assert!((hop.rise - apex(0.15)).abs() < 1.0e-6, "{hop:?}");
+    super::pets::wait(&mut a, 40, "it sets out", |a| {
+        a.feet(rabbit).distance(GROUND) > 0.1
+    });
+    let first = a.feet(rabbit) - GROUND;
+    assert!((first.x - TEMPTED[0].0).abs() < 0.01, "{first}");
+    for (tick, (across, up)) in TEMPTED.into_iter().enumerate().skip(1) {
+        a.ticks(1);
+        let feet = a.feet(rabbit) - GROUND;
+        let went = feet.with_y(0.0).length();
+        assert!(
+            (went - across).abs() < 0.12,
+            "{went} at {tick}, BDS {across}"
+        );
+        assert!((feet.y - up).abs() < 0.01, "{} at {tick}, BDS {up}", feet.y);
     }
-    assert!(
-        fast.iter().any(|hop| hop.rest.is_some_and(|rest| rest < 5)),
-        "{fast:?}"
-    );
-    let left = a.feet(rabbit).distance(DVec3::new(12.5, SURFACE, 0.5));
-    assert!(left < 4.0, "the tempted rabbit is still {left} away");
 }
 
 #[test]
@@ -273,7 +314,14 @@ fn garden(seed: u64) -> (Arena, Entity) {
         .entity_mut(rabbit)
         .insert(Persistent)
         .remove::<RandomStrollGoal>();
+    looks_near(&mut a, rabbit);
     (a, rabbit)
+}
+
+/// Let `mob` look for its crop in 121 blocks around it instead of thousands.
+pub(super) fn looks_near(a: &mut Arena, mob: Entity) {
+    let mut goal = a.world().get_mut::<RaidGardenGoal>(mob).unwrap();
+    (goal.search_range, goal.search_height) = (5, 0);
 }
 
 fn growth(world: &World) -> Option<i32> {
@@ -299,7 +347,7 @@ fn a_rabbit_eats_a_ripe_carrot_until_it_is_full() {
     let (mut a, rabbit) = garden(8);
     let mut bites = Vec::new();
     let mut last = growth(a.world());
-    for tick in 0..1200u32 {
+    for tick in 0..2000u32 {
         a.ticks(1);
         let now = growth(a.world());
         if now != last {
@@ -323,8 +371,10 @@ fn a_rabbit_eats_a_ripe_carrot_until_it_is_full() {
 fn a_reloaded_rabbit_is_as_full_and_as_coloured_as_before() {
     let (mut a, rabbit) = garden(12);
     let ripe = a.world().block_at(CARROT).unwrap();
-    a.ticks(900);
-    assert_eq!(growth(a.world()), Some(1), "it had its six bites");
+    super::pets::wait(&mut a, 2000, "its six bites", |a| {
+        growth(a.world()) == Some(1)
+    });
+    a.ticks(5);
     crate::server::game::blocks::set_block(a.world(), CARROT, ripe, false);
     let coat = 5 - variant(a.world(), rabbit);
     let world = a.world();
@@ -338,6 +388,45 @@ fn a_reloaded_rabbit_is_as_full_and_as_coloured_as_before() {
     assert_eq!(variant(world, rabbit), coat);
     a.ticks(600);
     assert_eq!(growth(a.world()), Some(7), "full for 100 seconds");
+}
+
+/// `search_range`, `search_height`: how soon a rabbit goes for a garden is the
+/// number of ripe carrots over the blocks of its box, a tick. BDS 1.26.71's
+/// rabbits among 36 and 100 of them took 66 ticks a carrot found on average.
+#[test]
+fn a_rabbit_finds_a_field_sooner_than_a_carrot() {
+    let mut found = Vec::new();
+    for side in [3, 9] {
+        let ripe = {
+            let carrots = BlockRegistry::vanilla()
+                .get_by_name("minecraft:carrots")
+                .unwrap();
+            let first = carrots.default_state_id;
+            carrots
+                .with_state_value(first, GROWTH_STATE, StateValue::Int(7))
+                .unwrap()
+        };
+        let mut a = field(31, GameMode::Creative, 2, move |pos| {
+            let inside = (4..4 + side).contains(&pos.x) && (4..4 + side).contains(&pos.z);
+            (inside && pos.y == 64).then_some(ripe)
+        });
+        a.move_player(DVec3::new(-24.5, SURFACE, -24.5));
+        let mut waited = 0;
+        for _ in 0..12 {
+            let rabbit = a.adult(RABBIT, GROUND);
+            a.world().entity_mut(rabbit).remove::<RandomStrollGoal>();
+            while a.feet(rabbit).distance(GROUND) < 0.5 {
+                a.ticks(1);
+                waited += 1;
+                assert!(waited < 40_000, "none of {side} x {side}");
+            }
+            a.world().despawn(rabbit);
+        }
+        found.push(f64::from(waited) / 12.0);
+    }
+    // 33 x 33 x 3 blocks over 9 and 81 carrots: 363 and 40 ticks.
+    assert!((180.0..=700.0).contains(&found[0]), "{found:?}");
+    assert!((20.0..=95.0).contains(&found[1]), "{found:?}");
 }
 
 #[test]
