@@ -13,7 +13,7 @@ use rtc_crypto::RTCCryptoProvider;
 use rtc_ice::candidate::candidate_host::CandidateHostConfig;
 use rtc_ice::candidate::candidate_relay::CandidateRelayConfig;
 use rtc_ice::candidate::candidate_server_reflexive::CandidateServerReflexiveConfig;
-use rtc_ice::candidate::{Candidate, CandidateConfig, unmarshal_candidate};
+use rtc_ice::candidate::{Candidate, CandidateConfig, CandidateType, unmarshal_candidate};
 use rtc_ice::mdns::MulticastDnsMode;
 use rtc_ice::network_type::NetworkType;
 use rtc_ice::state::ConnectionState;
@@ -62,6 +62,16 @@ const GATHER_TIMEOUT: Duration = Duration::from_secs(5);
 /// Bound for DTLS records held until pair selection (one flight fits).
 const MAX_EARLY_DTLS: usize = 16;
 
+/// Addresses of the peer that are learned from its checks, beside those it was described
+/// with. A peer behind a NAT has one for each network it has. Each is sent checks until a
+/// pair is chosen, whoever is there, so this bounds to how many a session sends.
+const MAX_LEARNED: usize = 4;
+/// Checks for a pair from the side that dials: enough to cover a slow answer.
+const DIALER_CHECKS: u16 = 300;
+/// And from the side that listens, 3 s of them. The dialer's own checks come later than
+/// that when its answer is slow, and each is answered with one of ours.
+const LISTENER_CHECKS: u16 = 60;
+
 /// Agent timing tuned so nomination never waits on a timer once the first
 /// pair succeeds: zero acceptance waits (rtc defaults are 0.5-2 s for
 /// srflx/prflx/relay) and a 50 ms check interval with enough attempts to cover
@@ -78,7 +88,11 @@ fn agent_config(controlling: bool, resolve_mdns: bool) -> AgentConfig {
         },
         network_types: vec![NetworkType::Udp4, NetworkType::Udp6],
         check_interval: Duration::from_millis(50),
-        max_binding_requests: Some(300),
+        max_binding_requests: Some(if controlling {
+            DIALER_CHECKS
+        } else {
+            LISTENER_CHECKS
+        }),
         is_controlling: controlling,
         host_acceptance_min_wait: Some(Duration::ZERO),
         srflx_acceptance_min_wait: Some(Duration::ZERO),
@@ -407,6 +421,17 @@ impl IceLayer {
         self.drain_agent_events(dtls);
     }
 
+    /// Whether `from` is an address nobody described and there are enough such. The agent
+    /// learns one only from a check with the session's password, so nobody else can take
+    /// the places.
+    fn is_one_too_many(&self, from: SocketAddr) -> bool {
+        let known = self.agent.get_remote_candidates();
+        let learned = known
+            .iter()
+            .filter(|candidate| candidate.candidate_type() == CandidateType::PeerReflexive);
+        learned.count() >= MAX_LEARNED && !known.iter().any(|candidate| candidate.addr() == from)
+    }
+
     /// Route a direct or relayed datagram to the agent (STUN) or DTLS.
     fn deliver(
         &mut self,
@@ -417,6 +442,9 @@ impl IceLayer {
         dtls: &mut Vec<BytesMut>,
     ) {
         if rtc_stun::message::is_stun_message(&data) {
+            if self.is_one_too_many(from) {
+                return;
+            }
             let _ = self.agent.handle_read(TaggedBytesMut {
                 now,
                 transport: context(local, from),
@@ -830,6 +858,134 @@ mod tests {
                 && rtc_stun::message::is_stun_message(&transmit.data)),
             "{out:?}"
         );
+    }
+
+    const PEER: (&str, &str) = ("peer", "peerpeerpeerpeerpeer");
+
+    fn layer(now: Instant, controlling: bool, host: &str) -> IceLayer {
+        let provider = rtc_crypto::default_provider().unwrap();
+        let hosts = vec![host.parse().unwrap()];
+        IceLayer::new(now, controlling, false, false, hosts, &provider).unwrap()
+    }
+
+    /// A connectivity check for `ice` as the peer of its session makes it, or with a
+    /// `password` that is not the session's.
+    fn check(ice: &IceLayer, password: &str) -> BytesMut {
+        use rtc_stun::attributes::ATTR_USERNAME;
+        use rtc_stun::fingerprint::FINGERPRINT;
+        use rtc_stun::integrity::MessageIntegrity;
+        use rtc_stun::message::{BINDING_REQUEST, Message};
+        use rtc_stun::textattrs::Username;
+        let provider = rtc_crypto::default_provider().unwrap();
+        let (ufrag, _) = ice.local_credentials();
+        let mut message = Message::new();
+        message
+            .build(&[
+                Box::new(BINDING_REQUEST),
+                Box::new(TransactionId::new()),
+                Box::new(Username::new(ATTR_USERNAME, format!("{ufrag}:{}", PEER.0))),
+                Box::new(MessageIntegrity::new_short_term_integrity_with_provider(
+                    password.to_owned(),
+                    provider.crypto(),
+                )),
+                Box::new(FINGERPRINT),
+            ])
+            .unwrap();
+        BytesMut::from(&message.raw[..])
+    }
+
+    /// Lets `ice` run for `time`, collecting what it sends.
+    fn run(ice: &mut IceLayer, from: Instant, time: Duration, out: &mut Vec<Transmit>) {
+        let mut dtls = Vec::new();
+        let step = Duration::from_millis(50);
+        for tick in 1..=(time.as_millis() / step.as_millis()) as u32 {
+            let at = from + step * tick;
+            ice.handle_timeout(at, &mut dtls, out);
+            ice.flush(at, out);
+        }
+    }
+
+    /// A peer may be reachable at addresses its description did not name, and is checked
+    /// there once it was heard from them: at a few, and a number of times. Checks without
+    /// the session's password teach nothing and take nobody's place.
+    #[test]
+    fn a_session_sends_to_few_learned_addresses_and_not_for_long() {
+        let now = Instant::now();
+        let mut ice = layer(now, false, "192.0.2.1:40000");
+        ice.start(now, false, PEER.0.into(), PEER.1.into()).unwrap();
+        let (mut dtls, mut out) = (Vec::new(), Vec::new());
+        let (_, password) = ice.local_credentials();
+        let mut hear = |ice: &mut IceLayer, from: SocketAddr, password: &str| {
+            let data = check(ice, password);
+            ice.handle_datagram(now, 0, from, data, &mut dtls, &mut out);
+        };
+        for stranger in 1..=100 {
+            let from = SocketAddr::from(([203, 0, 113, stranger], 9));
+            hear(&mut ice, from, "not the session's password");
+        }
+        for place in 1..=40 {
+            let from = SocketAddr::from(([198, 51, 100, place], 9));
+            hear(&mut ice, from, &password);
+        }
+        run(&mut ice, now, Duration::from_secs(16), &mut out);
+        let mut sent: HashMap<SocketAddr, usize> = HashMap::new();
+        for transmit in &out {
+            *sent.entry(transmit.to).or_default() += 1;
+        }
+        assert_eq!(sent.len(), MAX_LEARNED, "{sent:?}");
+        // Its check is answered and returned, and the agent counts one more than its limit.
+        let most = usize::from(LISTENER_CHECKS) + 3;
+        assert!(sent.values().all(|packets| *packets <= most), "{sent:?}");
+        let first = SocketAddr::from(([198, 51, 100, 1], 9));
+        assert!(sent.contains_key(&first), "the first ones: {sent:?}");
+    }
+
+    /// The dialer hears of the answer long after the listener has stopped to check.
+    #[test]
+    fn a_dialer_that_starts_late_still_connects() {
+        let begin = Instant::now();
+        let (here, there) = ("192.0.2.1:40000", "192.0.2.2:50000");
+        let mut listener = layer(begin, false, here);
+        let mut dialer = layer(begin, true, there);
+        let credentials = dialer.local_credentials();
+        listener
+            .start(begin, false, credentials.0, credentials.1)
+            .unwrap();
+        listener
+            .add_remote_candidate("candidate:1 1 udp 2113937151 192.0.2.2 50000 typ host")
+            .unwrap();
+        let mut out = Vec::new();
+        run(&mut listener, begin, Duration::from_secs(8), &mut out);
+        assert!(out.len() <= usize::from(LISTENER_CHECKS) + 1);
+        out.clear();
+
+        let late = begin + Duration::from_secs(8);
+        let credentials = listener.local_credentials();
+        dialer
+            .start(late, true, credentials.0, credentials.1)
+            .unwrap();
+        dialer
+            .add_remote_candidate("candidate:1 1 udp 2113937151 192.0.2.1 40000 typ host")
+            .unwrap();
+        let (here, there) = (here.parse().unwrap(), there.parse().unwrap());
+        let (mut dtls, mut back) = (Vec::new(), Vec::new());
+        for tick in 1..=100 {
+            let now = late + Duration::from_millis(20) * tick;
+            listener.handle_timeout(now, &mut dtls, &mut out);
+            dialer.handle_timeout(now, &mut dtls, &mut back);
+            for transmit in std::mem::take(&mut back) {
+                listener.handle_datagram(now, 0, there, transmit.data, &mut dtls, &mut out);
+                listener.flush(now, &mut out);
+            }
+            for transmit in std::mem::take(&mut out) {
+                dialer.handle_datagram(now, 0, here, transmit.data, &mut dtls, &mut back);
+                dialer.flush(now, &mut back);
+            }
+        }
+        for (name, ice) in [("listener", &mut listener), ("dialer", &mut dialer)] {
+            let chosen = matches!(ice.poll_event(), Some(IceEvent::Selected));
+            assert!(chosen, "the {name} has a pair");
+        }
     }
 
     /// With resolution off (`TransportConfig::loopback_v4`), a `.local`

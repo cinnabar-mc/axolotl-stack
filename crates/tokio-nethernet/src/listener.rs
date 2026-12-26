@@ -1260,6 +1260,33 @@ mod tests {
         ));
     }
 
+    /// An offer that also names a place it did not come from: nothing is sent there.
+    #[tokio::test]
+    async fn an_offer_sends_nothing_to_others() {
+        let (outbound, _replies) = mpsc::channel(4);
+        let mut actor = actor(Arc::new(RecordingSignaling(outbound)), loopback_config());
+        let near = tokio::net::UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let other = tokio::net::UdpSocket::bind("127.0.0.2:0").await.unwrap();
+        let at = |socket: &tokio::net::UdpSocket| {
+            let address = socket.local_addr().unwrap();
+            let (ip, port) = (address.ip(), address.port());
+            format!("a=candidate:7 1 udp 2113937151 {ip} {port} typ host\r\n")
+        };
+        let offer = Signal {
+            data: format!("{}{}{}", offer_sdp(), at(&other), at(&near)),
+            ..offer(1)
+        };
+        let source = near.local_addr().unwrap().ip();
+        actor.handle_connect_request(offer, Some(source)).unwrap();
+        let mut packet = [0; 2048];
+        for _ in 0..10 {
+            let checked = timeout(Duration::from_secs(10), near.recv(&mut packet)).await;
+            checked.expect("a check").unwrap();
+        }
+        let sent = other.try_recv(&mut packet);
+        assert!(sent.is_err(), "nothing for somebody else: {sent:?}");
+    }
+
     /// None of its candidates is checked, and it connects by its own checks.
     #[tokio::test]
     async fn a_peer_at_other_addresses_still_connects() {

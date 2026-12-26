@@ -76,11 +76,16 @@ without the default port. Turn that off on every server but one: `lan_visibility
 
 `nethernet` is **not for the open internet** yet, and the log says so: no real client has been tried with it. At UDP
 port 7551 only addresses on the machine's own networks are heard (with a `bind_address` of one interface, on that
-one's), because the sender of a datagram can be forged. If the server that owns the first port loses it for good, it
-saves and stops.
+one's), because the sender of a datagram can be forged. If a server loses its own port for good, it saves and stops;
+want of file descriptors is waited out.
 
 With `nethernet`, `bind_address = "0.0.0.0:…"` takes IPv6 players as well, on one socket as on BDS, unless
 `bind_address_v6` is `""`. A firewall has to let the players' UDP through at any port: `server-udp-ports` has no
 effect here. A sign-in is proven by the signature of the client's offer, or, for clients on the local network that
 sent none, by the game's encryption. One address (an IPv6 /64) may have 16 HTTP connections, make 16 offers in
-30 seconds at each of the two ports, and ask 120 times in 30 seconds at UDP port 7551.
+30 seconds at each of the two ports, and ask 120 times in 30 seconds at UDP port 7551; the addresses of an IPv6 /48
+together three times that.
+
+In a container whose proxy passes connections on (Docker's userland proxy), everybody comes from the proxy's address:
+they are all neighbours at UDP port 7551, and share the limits of one address. Give the container the host's network,
+or set `lan_visibility = false` and expect joins to be refused when many come at once.
