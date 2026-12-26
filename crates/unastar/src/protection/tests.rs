@@ -274,6 +274,8 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
     ("server/game/nature/farmland.rs", "TOLERANCE", None),
     ("server/game/nature/sponge.rs", "REACH", None),
     ("server/game/nature/sulfur.rs", "GAS_REACH", None),
+    ("server/game/placing.rs", "FEATURE_REACH", None),
+    ("server/game/placing.rs", "JIGSAW_REACH", None),
     ("server/game/power/beacon.rs", "REACH", None),
     ("server/game/power/conduit.rs", "ATTACK_REACH", None),
     ("server/game/power/conduit.rs", "REACH", None),

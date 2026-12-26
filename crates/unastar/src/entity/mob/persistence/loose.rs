@@ -486,6 +486,10 @@ fn restore_falling(
             Ok((property.as_str(), value))
         })
         .collect::<Result<Vec<_>, _>>()?;
+    let version = match block.0.get("version") {
+        Some(NBTTag::Int(version)) => Some(version.0),
+        _ => None,
+    };
     let fell = fields.byte(TIME)?.unwrap_or(0);
     let start = fields.float(FALL_START)?.map(f64::from);
     let damage = fields.float(FALL_DAMAGE)?;
@@ -494,7 +498,7 @@ fn restore_falling(
         let blocks = world
             .get_resource::<BlockRegistryResource>()
             .ok_or_else(wrong)?;
-        let state = blocks.0.saved_state(&name.0, &states)?;
+        let state = blocks.0.saved_state(&name.0, &states, version)?;
         let entry = blocks.0.get_by_runtime_id(state).ok_or_else(wrong)?;
         let impact = match start.zip(damage) {
             Some((from, per_block)) => Some(Impact::restored(entry, from, per_block)),

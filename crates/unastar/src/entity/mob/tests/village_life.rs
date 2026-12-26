@@ -298,17 +298,6 @@ fn come_back(recording: &str, count: usize, first: [usize; 3], native: bool) {
             other => other.clone(),
         }
     }
-    // The block of a block item follows from its name here.
-    fn without_blocks(tag: &mut NBTTag) {
-        match tag {
-            NBTTag::Compound(fields) => {
-                fields.0.remove("Block");
-                fields.0.values_mut().for_each(without_blocks);
-            }
-            NBTTag::List(items) => items.0.iter_mut().for_each(without_blocks),
-            _ => {}
-        }
-    }
     let bytes = |value: &serde_json::Value| {
         let NBTTag::Compound(fields) = nbt(&bare(value)) else {
             panic!("a record");
@@ -366,11 +355,7 @@ fn come_back(recording: &str, count: usize, first: [usize; 3], native: bool) {
             if name == "RewardPlayersOnFirstFounding" && !native {
                 continue;
             }
-            let mut theirs = theirs.clone();
-            if name == "Offers" {
-                without_blocks(&mut theirs);
-            }
-            assert_eq!(*saved, theirs, "{name}");
+            assert_eq!(saved, theirs, "{name}");
         }
     }
     assert_eq!(home.len(), villages.len());
