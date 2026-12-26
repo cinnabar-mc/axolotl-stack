@@ -1,9 +1,10 @@
 //! `/time add|set|query`, on the world clock (`world::clock`, replicated
 //! with `SyncWorldClocks` like BDS).
 //!
-//! Measured (BDS 1.26.51): `set day` answers `commands.time.set [1000]` (the
-//! value asked for) and moves the clock to the next time it reads 1000;
-//! `add 100` answers `commands.time.added [100]`; queries answer
+//! Measured (BDS 1.26.71): `set day` answers `commands.time.clock.set [minecraft:overworld,
+//! 1000]` (the value asked for) and moves the clock to the next time it reads 1000;
+//! `add 100` answers `commands.time.clock.added [100, minecraft:overworld, 6100]`, the last
+//! the new time; `set -5` is refused; queries answer
 //! `commands.time.query.daytime|gametime|day`.
 
 use crate::command::prelude::*;
@@ -55,6 +56,9 @@ overloads! {
     }
 }
 
+/// The clock the answers name.
+const CLOCK: &str = "minecraft:overworld";
+
 pub fn run(ctx: &mut CommandContext<'_>, args: TimeArgs) -> CommandResult {
     let now = *ctx.world.resource::<WorldTime>();
     match args {
@@ -73,13 +77,18 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TimeArgs) -> CommandResult {
         }
         TimeArgs::Add { amount, .. } => {
             set_clock(ctx, now.ticks + i64::from(amount), i64::from(amount))?;
-            success!("commands.time.added", amount)
+            let time = now.ticks + i64::from(amount);
+            success!("commands.time.clock.added", amount, CLOCK, time)
         }
-        // Measured: any `i32`, negative included (`/time set -5` keeps a
-        // clock of -5, whose daytime reads 23995).
         TimeArgs::Set { amount, .. } => {
+            if amount < 0 {
+                return Err(CommandOutput::failure(
+                    "commands.time.clock.num.tooSmall",
+                    vec!["0".into()],
+                ));
+            }
             set_clock(ctx, i64::from(amount), i64::from(amount))?;
-            success!("commands.time.set", amount)
+            success!("commands.time.clock.set", CLOCK, amount)
         }
         TimeArgs::SetPreset { time, .. } => {
             // The next time the clock reads the preset (now if it does).
@@ -91,7 +100,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: TimeArgs) -> CommandResult {
                 day_start + target + WorldTime::DAY_TICKS
             };
             set_clock(ctx, ticks, target)?;
-            success!("commands.time.set", target)
+            success!("commands.time.clock.set", CLOCK, target)
         }
     }
 }
@@ -138,16 +147,19 @@ mod tests {
         h.world().resource_mut::<WorldTime>().ticks = 263;
         assert_eq!(
             h.run(op, "/time set day"),
-            CommandOutput::success("commands.time.set", vec!["1000".into()])
+            CommandOutput::success("commands.time.clock.set", vec![CLOCK.into(), "1000".into()])
         );
         assert_eq!(h.world().resource::<WorldTime>().ticks, 1000);
         assert_eq!(
             h.run(op, "/time set 6000"),
-            CommandOutput::success("commands.time.set", vec!["6000".into()])
+            CommandOutput::success("commands.time.clock.set", vec![CLOCK.into(), "6000".into()])
         );
         assert_eq!(
             h.run(op, "/time add 100"),
-            CommandOutput::success("commands.time.added", vec!["100".into()])
+            CommandOutput::success(
+                "commands.time.clock.added",
+                vec!["100".into(), CLOCK.into(), "6100".into()]
+            )
         );
         assert_eq!(
             h.run(op, "/time query daytime"),
@@ -160,12 +172,13 @@ mod tests {
         // A preset already passed today moves to tomorrow.
         h.run(op, "/time set day");
         assert_eq!(h.world().resource::<WorldTime>().ticks, 25_000);
-        // A negative clock is kept; its day starts 24000 ticks earlier.
         assert_eq!(
             h.run(op, "/time set -5"),
-            CommandOutput::success("commands.time.set", vec!["-5".into()])
+            CommandOutput::failure("commands.time.clock.num.tooSmall", vec!["0".into()])
         );
-        assert_eq!(h.world().resource::<WorldTime>().ticks, -5);
+        assert_eq!(h.world().resource::<WorldTime>().ticks, 25_000);
+        // A clock below zero, which an old world can have, is kept.
+        h.world().resource_mut::<WorldTime>().ticks = -5;
         assert_eq!(
             h.run(op, "/time query daytime"),
             CommandOutput::success("commands.time.query.daytime", vec!["23995".into()])
@@ -183,6 +196,9 @@ mod bds_capture {
 
     #[test]
     fn time_matches_the_bds_capture() {
-        Replay::new().assert_segment("time", &[]);
+        // `add` answers with the new time too since 1.26.71, and a time below zero is refused,
+        // which the clock after it shows (the test above).
+        let differ = ["/time add 100", "/time set -5", "/time query daytime"];
+        Replay::new().assert_segment("time", &differ);
     }
 }

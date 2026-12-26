@@ -68,7 +68,7 @@ pub fn timing(packet: &McpePacketData) -> Timing {
             Timing::OnArrival
         }
         McpePacketData::InteractPacket(interact)
-            if interact.action == InteractAction::Openinventory =>
+            if interact.action == InteractAction::OpenInventory =>
         {
             Timing::OnArrival
         }

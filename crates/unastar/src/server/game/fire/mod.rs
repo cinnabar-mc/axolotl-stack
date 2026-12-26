@@ -83,8 +83,6 @@ struct Blocks {
     air: u32,
     fire: RangeInclusive<u32>,
     soul_fire: RangeInclusive<u32>,
-    /// Fire states by age.
-    by_age: Vec<u32>,
 }
 
 static BLOCKS: LazyLock<Blocks> = LazyLock::new(|| {
@@ -93,24 +91,19 @@ static BLOCKS: LazyLock<Blocks> = LazyLock::new(|| {
         let entry = registry.get(id.0).expect("a vanilla block");
         entry.min_state_id..=entry.max_state_id
     };
-    let fire = registry.get(BlockId::FIRE.0).expect("a vanilla block");
     Blocks {
         air: BlockId::AIR.0,
         fire: states(BlockId::FIRE),
         soul_fire: states(BlockId::SOUL_FIRE),
-        by_age: (0..=MAX_AGE)
-            .map(|age| {
-                fire.with_state_value(fire.default_state_id, "age", StateValue::Int(age))
-                    .expect("fire has an age")
-            })
-            .collect(),
     }
 });
 
-impl Blocks {
-    fn with_age(&self, age: i32) -> u32 {
-        self.by_age[age.clamp(0, MAX_AGE) as usize]
-    }
+/// The fire `state` with the age `age`.
+fn with_age(state: u32, age: i32) -> u32 {
+    let fire = BlockRegistry::vanilla().get_by_runtime_id(state);
+    let age = StateValue::Int(age.clamp(0, MAX_AGE));
+    fire.and_then(|fire| fire.with_state_value(state, "age", age))
+        .expect("fire has every age")
 }
 
 /// The age of the fire `state`; `None` for other blocks (soul fire too).
@@ -118,8 +111,13 @@ fn age_of(state: u32) -> Option<i32> {
     if !BLOCKS.fire.contains(&state) {
         return None;
     }
-    let age = BLOCKS.by_age.iter().position(|fire| *fire == state)?;
-    i32::try_from(age).ok()
+    match BlockRegistry::vanilla()
+        .get_by_runtime_id(state)?
+        .state_value(state, "age")?
+    {
+        StateValue::Int(age) => Some(age),
+        _ => None,
+    }
 }
 
 /// Fires waiting for their tick, each position once.
@@ -314,8 +312,32 @@ fn fire_at(blocks: &impl BlockSource, pos: IVec3, age: i32) -> Option<u32> {
     if on_soul(blocks, pos) {
         Some(*BLOCKS.soul_fire.start())
     } else {
-        (on_full_top(blocks, pos) || beside_fuel(blocks, pos)).then(|| BLOCKS.with_age(age))
+        (on_full_top(blocks, pos) || beside_fuel(blocks, pos))
+            .then(|| clinging(blocks, pos, with_age(*BLOCKS.fire.start(), age)))
     }
+}
+
+/// `fire` as it burns at `pos`: with no floor and no fuel under it, it hangs on the fuel
+/// beside and above it (`minecraft:connection_<side>`, in the state since 1.26.60). Measured
+/// on BDS 1.26.71 for wool beside it (`docs/research/changes-bds-1.26.71.md`); fuel above
+/// it is as in Java Edition.
+pub(crate) fn clinging(blocks: &impl BlockSource, pos: IVec3, fire: u32) -> u32 {
+    let stands = on_full_top(blocks, pos) || catch(blocks, pos - IVec3::Y) > 0;
+    let entry = BlockRegistry::vanilla().get_by_runtime_id(fire);
+    let entry = entry.expect("a vanilla block");
+    [
+        ("minecraft:connection_north", IVec3::NEG_Z),
+        ("minecraft:connection_south", IVec3::Z),
+        ("minecraft:connection_west", IVec3::NEG_X),
+        ("minecraft:connection_east", IVec3::X),
+        ("minecraft:connection_up", IVec3::Y),
+    ]
+    .into_iter()
+    .fold(fire, |state, (name, side)| {
+        let hangs = !stands && catch(blocks, pos + side) > 0;
+        let fuel = StateValue::Byte(u8::from(hangs));
+        entry.with_state_value(state, name, fuel).unwrap_or(state)
+    })
 }
 
 /// What the fire or soul fire `state` at `pos` becomes when something beside
@@ -442,7 +464,10 @@ fn tick_fire(world: &mut World, pos: IVec3, old_age: i32, difficulty: i32, rng: 
     if !forever {
         age = (age + rng.gen_range(0..3) / 2).min(MAX_AGE);
         if age != old_age {
-            store_age(world, pos, BLOCKS.with_age(age));
+            // It hangs on what it hung on.
+            if let Some(fire) = world.block_at(pos).filter(|state| age_of(*state).is_some()) {
+                store_age(world, pos, with_age(fire, age));
+            }
         }
         if !beside_fuel(world, pos) {
             if age > LONELY_AGE || !on_full_top(world, pos) {

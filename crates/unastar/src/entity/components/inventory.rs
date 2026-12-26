@@ -480,7 +480,7 @@ impl PlayerUi {
 }
 
 /// Size of the player UI container.
-pub const PLAYER_UI_SIZE: usize = 54;
+pub const PLAYER_UI_SIZE: usize = 57;
 /// UI slot of the cursor.
 pub const CURSOR_SLOT: usize = 0;
 
@@ -799,7 +799,7 @@ mod transition_tests {
     #[test]
     fn player_ui_payload_size_and_window_counter_match_bds() {
         let ui = PlayerUi::default();
-        assert_eq!(ui.0.size(), 54);
+        assert_eq!(ui.0.size(), 57);
         assert!(ui.cursor().is_empty());
         let mut windows = ContainerWindows::default();
         assert_eq!(windows.screen(), ScreenKind::None);

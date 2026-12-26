@@ -59,6 +59,7 @@ fn read(relative: &str) -> Vec<u8> {
 /// A fixture's payload, without its varuint packet ID header.
 pub(crate) fn payload(relative: &str) -> Vec<u8> {
     let bytes = read(relative);
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let header = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
     bytes[header..].to_vec()
 }
@@ -720,7 +721,7 @@ fn unknown_screen_close_reasons_end_the_connection_like_bds() {
     };
     assert_eq!(
         warning.violation_severity,
-        EnumsPacketViolationSeverity::Terminatingconnection
+        EnumsPacketViolationSeverity::TerminatingConnection
     );
     // The captures are stored without BDS's reader-failure line.
     assert!(!crate::network::violation::has_reader_failure(
@@ -790,6 +791,8 @@ fn packets_bds_ignores_get_no_answer() {
                     continue;
                 }
                 let bytes = read(&file);
+                // Recorded in protocol 2193.
+                let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
                 let mut framed = Vec::with_capacity(bytes.len() + 5);
                 valentine::bedrock::codec::VarUInt(bytes.len() as u32)
                     .encode(&mut framed)
@@ -894,8 +897,8 @@ fn reports_nobody_asked_for_get_no_answer() {
     };
     let simple = |type_| SimpleEventPacket { type_ };
     let packets = [
-        McpePacket::from(loading(Screen::Startloadingscreen)),
-        loading(Screen::Endloadingscreen).into(),
+        McpePacket::from(loading(Screen::StartLoadingScreen)),
+        loading(Screen::EndLoadingScreen).into(),
         ServerSettingsRequestPacket {}.into(),
         ModalFormResponsePacket {
             form_id: 1,
@@ -906,7 +909,7 @@ fn reports_nobody_asked_for_get_no_answer() {
         ModalFormResponsePacket {
             form_id: u32::MAX,
             json_response: None,
-            form_cancel_reason: Some(EnumsModalFormCancelReason::Userclosed),
+            form_cancel_reason: Some(EnumsModalFormCancelReason::UserClosed),
         }
         .into(),
         UpdateClientOptionsPacket {
@@ -914,8 +917,8 @@ fn reports_nobody_asked_for_get_no_answer() {
             filter_profanity_change: Some(true),
         }
         .into(),
-        simple(SimpleEvent::Enablecommands).into(),
-        simple(SimpleEvent::Unlockworldtemplatesettings).into(),
+        simple(SimpleEvent::EnableCommands).into(),
+        simple(SimpleEvent::UnlockWorldTemplateSettings).into(),
         simple(SimpleEvent::Unknown(u16::MAX)).into(),
         SubClientLoginPacket::default().into(),
         AutomationClientConnectPacket::default().into(),

@@ -292,11 +292,46 @@ impl CraftingCatalog {
         for recipe in &mut packet.smithing_transform_recipes {
             translate(&mut recipe.result);
         }
+        for recipe in packet
+            .shaped_recipes
+            .iter_mut()
+            .chain(&mut packet.shaped_chemistry_recipes)
+        {
+            recipe.ingredients.iter_mut().for_each(name_with_aux);
+            let unlock = recipe.unlocking_requirement.iter_mut();
+            let unlock = unlock.flat_map(|unlock| &mut unlock.unlocking_ingredients);
+            unlock.flatten().for_each(name_with_aux);
+        }
+        for recipe in packet
+            .shapeless_recipes
+            .iter_mut()
+            .chain(&mut packet.user_data_shapeless_recipes)
+            .chain(&mut packet.shapeless_chemistry_recipes)
+        {
+            recipe.ingredients.iter_mut().for_each(name_with_aux);
+            let unlock = recipe.unlocking_requirement.iter_mut();
+            let unlock = unlock.flat_map(|unlock| &mut unlock.unlocking_ingredients);
+            unlock.flatten().for_each(name_with_aux);
+        }
         packet
     }
 
     pub fn origin(&self, net_id: u32) -> Option<RecipeOrigin> {
         self.origins.get(net_id.checked_sub(1)? as usize).copied()
+    }
+}
+
+/// Since 1.26.70 the name of an ingredient that fixes a data value ends in it
+/// (`minecraft:oak_planks:0`), besides the field for it: so does every one of the
+/// recorded join of BDS 1.26.71, and none that takes any value.
+fn name_with_aux(ingredient: &mut WireIngredient) {
+    if ingredient.aux_value == 32767 {
+        return;
+    }
+    for descriptor in &mut ingredient.descriptor {
+        if &*descriptor.key == "name" {
+            descriptor.value = format!("{}:{}", &*descriptor.value, ingredient.aux_value).into();
+        }
     }
 }
 
@@ -359,15 +394,15 @@ fn native_ingredient(ingredient: &BuiltinIngredient) -> WireIngredient {
 
 fn wire_unlock(unlock: &Unlock) -> Result<WireUnlock> {
     let (unlocking_context, unlocking_ingredients) = match unlock {
-        Unlock::Always => (UnlockContext::Alwaysunlocked, None),
+        Unlock::Always => (UnlockContext::AlwaysUnlocked, None),
         Unlock::Items(items) => (
             UnlockContext::None,
             Some(items.iter().map(wire_ingredient).collect()),
         ),
         Unlock::Context(context) => (
             match context.as_str() {
-                "PlayerInWater" => UnlockContext::Playerinwater,
-                "PlayerHasManyItems" => UnlockContext::Playerhasmanyitems,
+                "PlayerInWater" => UnlockContext::PlayerInWater,
+                "PlayerHasManyItems" => UnlockContext::PlayerHasManyItems,
                 _ => bail!("unknown recipe unlocking context {context}"),
             },
             None,
@@ -552,7 +587,7 @@ mod tests {
             })
             .unwrap();
         let deprecated = furnace.unlocking_requirement.as_ref().unwrap();
-        assert_eq!(deprecated.unlocking_context, UnlockContext::Alwaysunlocked);
+        assert_eq!(deprecated.unlocking_context, UnlockContext::AlwaysUnlocked);
         assert_eq!(deprecated.unlocking_ingredients, None);
     }
 

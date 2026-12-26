@@ -138,7 +138,7 @@ fn an_end_portal_leads_to_a_platform_that_is_made_new() {
         |wanted: fn(&McpePacketData) -> bool| got.iter().position(|(_, packet)| wanted(packet));
     let portal = place(|packet| {
         matches!(packet, McpePacketData::LegacyTelemetryEventPacket(event)
-            if event.event_type == EventType::Portalused)
+            if event.event_type == EventType::PortalUsed)
     });
     let follow = place(|packet| matches!(packet, McpePacketData::ChangeDimensionPacket(_)));
     assert!(

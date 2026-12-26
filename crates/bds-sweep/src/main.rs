@@ -160,15 +160,16 @@ mod dimension;
 mod lockstep;
 
 use anyhow::{Context, Result, bail, ensure};
+use bds_extractor::transport::{self, TransportKind};
 use clap::Parser;
-use client_diff::recording::{self, Recorder};
+use client_diff::recording::{self, Recorder, RecordingTransport};
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
     stream::{Handshake, transport::Transport},
     valentine::{
         ActorRuntimeId, ActorUniqueId, AnimatePacket, BlockActorDataPacket, BlockPickRequestPacket,
-        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
+        BlockPos, CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginData,
         CommandRequestPacket, ContainerClosePacket, DataItemEntryPayload, DimensionType,
         EnumsAnimatePacketPayloadAction, EnumsClientPlayMode, EnumsContainerEnumName,
         EnumsHandSlot, EnumsInputMode, EnumsInteractPacketPayloadAction, EnumsInventorySourceType,
@@ -212,6 +213,10 @@ mod vehicle;
 struct Args {
     #[arg(long, default_value = "127.0.0.1:19132")]
     addr: SocketAddr,
+    /// What the server speaks: BDS 1.26.51 is measured over RakNet, 1.26.71
+    /// knows only NetherNet.
+    #[arg(long, value_enum, default_value_t)]
+    transport: TransportKind,
     #[arg(long, default_value = "BDSSweep")]
     name: String,
     /// Login timeout in seconds
@@ -511,70 +516,69 @@ fn input_flag(name: &str) -> Option<EnumsPlayerAuthInputPacketPayloadInputData> 
     Some(match name.to_ascii_lowercase().as_str() {
         "ascend" => Ascend,
         "descend" => Descend,
-        "northjump" => Northjump,
-        "jumpdown" => Jumpdown,
-        "sprintdown" => Sprintdown,
-        "changeheight" => Changeheight,
+        "northjump" => NorthJump,
+        "jumpdown" => JumpDown,
+        "sprintdown" => SprintDown,
+        "changeheight" => ChangeHeight,
         "jumping" => Jumping,
-        "autojumpinginwater" => Autojumpinginwater,
+        "autojumpinginwater" => AutoJumpingInWater,
         "sneaking" => Sneaking,
-        "sneakdown" => Sneakdown,
+        "sneakdown" => SneakDown,
         "up" => Up,
         "down" => Down,
         "left" => Left,
         "right" => Right,
-        "upleft" => Upleft,
-        "upright" => Upright,
-        "wantup" => Wantup,
-        "wantdown" => Wantdown,
-        "wantdownslow" => Wantdownslow,
-        "wantupslow" => Wantupslow,
+        "upleft" => UpLeft,
+        "upright" => UpRight,
+        "wantup" => WantUp,
+        "wantdown" => WantDown,
+        "wantdownslow" => WantDownSlow,
+        "wantupslow" => WantUpSlow,
         "sprinting" => Sprinting,
-        "ascendblock" => Ascendblock,
-        "descendblock" => Descendblock,
-        "sneaktoggledown" => Sneaktoggledown,
-        "persistsneak" => Persistsneak,
-        "startsprinting" => Startsprinting,
-        "stopsprinting" => Stopsprinting,
-        "startsneaking" => Startsneaking,
-        "stopsneaking" => Stopsneaking,
-        "startswimming" => Startswimming,
-        "stopswimming" => Stopswimming,
-        "startjumping" => Startjumping,
-        "startgliding" => Startgliding,
-        "stopgliding" => Stopgliding,
-        "performiteminteraction" => Performiteminteraction,
-        "performblockactions" => Performblockactions,
-        "performitemstackrequest" => Performitemstackrequest,
-        "handledteleport" => Handledteleport,
+        "ascendblock" => AscendBlock,
+        "descendblock" => DescendBlock,
+        "sneaktoggledown" => SneakToggleDown,
+        "persistsneak" => PersistSneak,
+        "startsprinting" => StartSprinting,
+        "stopsprinting" => StopSprinting,
+        "startsneaking" => StartSneaking,
+        "stopsneaking" => StopSneaking,
+        "startswimming" => StartSwimming,
+        "stopswimming" => StopSwimming,
+        "startjumping" => StartJumping,
+        "startgliding" => StartGliding,
+        "stopgliding" => StopGliding,
+        "performiteminteraction" => PerformItemInteraction,
+        "performblockactions" => PerformBlockActions,
+        "performitemstackrequest" => PerformItemStackRequest,
+        "handledteleport" => HandledTeleport,
         "emoting" => Emoting,
-        "missedswing" => Missedswing,
-        "startcrawling" => Startcrawling,
-        "stopcrawling" => Stopcrawling,
-        "startflying" => Startflying,
-        "stopflying" => Stopflying,
-        "clientackserverdata" => Clientackserverdata,
-        "isinclientpredictedvehicle" => Isinclientpredictedvehicle,
-        "paddlingleft" => Paddlingleft,
-        "paddlingright" => Paddlingright,
-        "blockbreakingdelayenabled" => Blockbreakingdelayenabled,
-        "horizontalcollision" => Horizontalcollision,
-        "verticalcollision" => Verticalcollision,
-        "downleft" => Downleft,
-        "downright" => Downright,
-        "startusingitem" => Startusingitem,
-        "iscamerarelativemovementenabled" => Iscamerarelativemovementenabled,
-        "isrotcontrolledbymovedirection" => Isrotcontrolledbymovedirection,
-        "startspinattack" => Startspinattack,
-        "stopspinattack" => Stopspinattack,
-        "ishotbaronlytouch" => Ishotbaronlytouch,
-        "jumpreleasedraw" => Jumpreleasedraw,
-        "jumppressedraw" => Jumppressedraw,
-        "jumpcurrentraw" => Jumpcurrentraw,
-        "sneakreleasedraw" => Sneakreleasedraw,
-        "sneakpressedraw" => Sneakpressedraw,
-        "sneakcurrentraw" => Sneakcurrentraw,
-        "internalupdate" => Internalupdate,
+        "missedswing" => MissedSwing,
+        "startcrawling" => StartCrawling,
+        "stopcrawling" => StopCrawling,
+        "startflying" => StartFlying,
+        "stopflying" => StopFlying,
+        "clientackserverdata" => ClientAckServerData,
+        "isinclientpredictedvehicle" => IsInClientPredictedVehicle,
+        "paddlingleft" => PaddlingLeft,
+        "paddlingright" => PaddlingRight,
+        "blockbreakingdelayenabled" => BlockBreakingDelayEnabled,
+        "horizontalcollision" => HorizontalCollision,
+        "verticalcollision" => VerticalCollision,
+        "downleft" => DownLeft,
+        "downright" => DownRight,
+        "startusingitem" => StartUsingItem,
+        "iscamerarelativemovementenabled" => IsCameraRelativeMovementEnabled,
+        "isrotcontrolledbymovedirection" => IsRotControlledByMoveDirection,
+        "startspinattack" => StartSpinAttack,
+        "stopspinattack" => StopSpinAttack,
+        "ishotbaronlytouch" => IsHotbarOnlyTouch,
+        "jumpreleasedraw" => JumpReleasedRaw,
+        "jumppressedraw" => JumpPressedRaw,
+        "jumpcurrentraw" => JumpCurrentRaw,
+        "sneakreleasedraw" => SneakReleasedRaw,
+        "sneakpressedraw" => SneakPressedRaw,
+        "sneakcurrentraw" => SneakCurrentRaw,
         _ => return None,
     })
 }
@@ -993,13 +997,13 @@ fn parse_order(text: &str) -> Option<Order> {
         "action" => {
             use EnumsPlayerActionType::*;
             let action = match words.next()? {
-                "start" => Startdestroyblock,
-                "continue" => Continuedestroyblock,
-                "crack" => Crackblock,
-                "predict" => Predictdestroyblock,
-                "abort" => Abortdestroyblock,
-                "stop" => Stopdestroyblock,
-                "creative-destroy" => Creativedestroyblock,
+                "start" => StartDestroyBlock,
+                "continue" => ContinueDestroyBlock,
+                "crack" => CrackBlock,
+                "predict" => PredictDestroyBlock,
+                "abort" => AbortDestroyBlock,
+                "stop" => StopDestroyBlock,
+                "creative-destroy" => CreativeDestroyBlock,
                 _ => return None,
             };
             let values = numbers(words, 4)?;
@@ -1220,7 +1224,7 @@ fn parse_script(text: &str) -> Result<Vec<(u64, Step)>> {
 fn command_request(command: &str) -> McpePacket {
     McpePacket::from(CommandRequestPacket {
         command: command.into(),
-        origin: CommandOriginDatajson {
+        origin: CommandOriginData {
             type_: "player".into(),
             ..Default::default()
         },
@@ -1357,29 +1361,29 @@ fn key_flags(
         (forward < 0.0, Flag::Down),
         (strafe > 0.0, Flag::Left),
         (strafe < 0.0, Flag::Right),
-        (forward > 0.0 && strafe > 0.0, Flag::Upleft),
-        (forward > 0.0 && strafe < 0.0, Flag::Upright),
-        (forward < 0.0 && strafe > 0.0, Flag::Downleft),
-        (forward < 0.0 && strafe < 0.0, Flag::Downright),
-        (controls.sprint, Flag::Sprintdown),
+        (forward > 0.0 && strafe > 0.0, Flag::UpLeft),
+        (forward > 0.0 && strafe < 0.0, Flag::UpRight),
+        (forward < 0.0 && strafe > 0.0, Flag::DownLeft),
+        (forward < 0.0 && strafe < 0.0, Flag::DownRight),
+        (controls.sprint, Flag::SprintDown),
         (sprinting, Flag::Sprinting),
-        (sprinting && !was_sprinting, Flag::Startsprinting),
-        (!sprinting && was_sprinting, Flag::Stopsprinting),
-        (controls.sneak, Flag::Sneakdown),
-        (controls.sneak, Flag::Sneakcurrentraw),
+        (sprinting && !was_sprinting, Flag::StartSprinting),
+        (!sprinting && was_sprinting, Flag::StopSprinting),
+        (controls.sneak, Flag::SneakDown),
+        (controls.sneak, Flag::SneakCurrentRaw),
         (controls.sneak, Flag::Sneaking),
-        (controls.sneak && !previous.sneak, Flag::Startsneaking),
-        (controls.sneak && !previous.sneak, Flag::Sneakpressedraw),
-        (!controls.sneak && previous.sneak, Flag::Stopsneaking),
-        (!controls.sneak && previous.sneak, Flag::Sneakreleasedraw),
-        (glide, Flag::Startgliding),
-        (controls.jump, Flag::Jumpdown),
+        (controls.sneak && !previous.sneak, Flag::StartSneaking),
+        (controls.sneak && !previous.sneak, Flag::SneakPressedRaw),
+        (!controls.sneak && previous.sneak, Flag::StopSneaking),
+        (!controls.sneak && previous.sneak, Flag::SneakReleasedRaw),
+        (glide, Flag::StartGliding),
+        (controls.jump, Flag::JumpDown),
         (controls.jump, Flag::Jumping),
-        (controls.jump, Flag::Jumpcurrentraw),
-        (controls.jump && !previous.jump, Flag::Jumppressedraw),
-        (!controls.jump && previous.jump, Flag::Jumpreleasedraw),
-        (controls.jump && !previous.jump, Flag::Startjumping),
-        (teleported, Flag::Handledteleport),
+        (controls.jump, Flag::JumpCurrentRaw),
+        (controls.jump && !previous.jump, Flag::JumpPressedRaw),
+        (!controls.jump && previous.jump, Flag::JumpReleasedRaw),
+        (controls.jump && !previous.jump, Flag::StartJumping),
+        (teleported, Flag::HandledTeleport),
     ]
     .into_iter()
     .filter_map(|(on, flag)| on.then_some(flag))
@@ -1617,34 +1621,34 @@ fn movement_flags(
         (forward < 0.0, Flag::Down),
         (strafe > 0.0, Flag::Left),
         (strafe < 0.0, Flag::Right),
-        (forward > 0.0 && strafe > 0.0, Flag::Upleft),
-        (forward > 0.0 && strafe < 0.0, Flag::Upright),
-        (forward < 0.0 && strafe > 0.0, Flag::Downleft),
-        (forward < 0.0 && strafe < 0.0, Flag::Downright),
-        (controls.sprint, Flag::Sprintdown),
+        (forward > 0.0 && strafe > 0.0, Flag::UpLeft),
+        (forward > 0.0 && strafe < 0.0, Flag::UpRight),
+        (forward < 0.0 && strafe > 0.0, Flag::DownLeft),
+        (forward < 0.0 && strafe < 0.0, Flag::DownRight),
+        (controls.sprint, Flag::SprintDown),
         (body.sprinting, Flag::Sprinting),
-        (changes.started_sprinting, Flag::Startsprinting),
-        (changes.stopped_sprinting, Flag::Stopsprinting),
-        (controls.sneak, Flag::Sneakdown),
-        (controls.sneak, Flag::Sneakcurrentraw),
+        (changes.started_sprinting, Flag::StartSprinting),
+        (changes.stopped_sprinting, Flag::StopSprinting),
+        (controls.sneak, Flag::SneakDown),
+        (controls.sneak, Flag::SneakCurrentRaw),
         (body.sneaking, Flag::Sneaking),
-        (changes.started_sneaking, Flag::Startsneaking),
-        (changes.started_sneaking, Flag::Sneakpressedraw),
-        (changes.stopped_sneaking, Flag::Stopsneaking),
-        (changes.stopped_sneaking, Flag::Sneakreleasedraw),
-        (changes.started_swimming, Flag::Startswimming),
-        (changes.stopped_swimming, Flag::Stopswimming),
-        (changes.started_gliding, Flag::Startgliding),
-        (changes.stopped_gliding, Flag::Stopgliding),
-        (controls.jump, Flag::Jumpdown),
+        (changes.started_sneaking, Flag::StartSneaking),
+        (changes.started_sneaking, Flag::SneakPressedRaw),
+        (changes.stopped_sneaking, Flag::StopSneaking),
+        (changes.stopped_sneaking, Flag::SneakReleasedRaw),
+        (changes.started_swimming, Flag::StartSwimming),
+        (changes.stopped_swimming, Flag::StopSwimming),
+        (changes.started_gliding, Flag::StartGliding),
+        (changes.stopped_gliding, Flag::StopGliding),
+        (controls.jump, Flag::JumpDown),
         (controls.jump, Flag::Jumping),
-        (controls.jump, Flag::Jumpcurrentraw),
-        (controls.jump && !jump_was_held, Flag::Jumppressedraw),
-        (!controls.jump && jump_was_held, Flag::Jumpreleasedraw),
-        (changes.jumped, Flag::Startjumping),
-        (body.vertical_collision, Flag::Verticalcollision),
-        (body.horizontal_collision, Flag::Horizontalcollision),
-        (teleported, Flag::Handledteleport),
+        (controls.jump, Flag::JumpCurrentRaw),
+        (controls.jump && !jump_was_held, Flag::JumpPressedRaw),
+        (!controls.jump && jump_was_held, Flag::JumpReleasedRaw),
+        (changes.jumped, Flag::StartJumping),
+        (body.vertical_collision, Flag::VerticalCollision),
+        (body.horizontal_collision, Flag::HorizontalCollision),
+        (teleported, Flag::HandledTeleport),
     ]
     .into_iter()
     .filter_map(|(on, flag)| on.then_some(flag))
@@ -1726,7 +1730,7 @@ impl Player {
     fn command(&self, text: String) -> McpePacket {
         McpePacket::from(CommandRequestPacket {
             command: text.into(),
-            origin: CommandOriginDatajson {
+            origin: CommandOriginData {
                 type_: "player".into(),
                 uuid: self.uuid,
                 ..Default::default()
@@ -1763,15 +1767,15 @@ impl Player {
         actions.append(&mut self.queued_actions);
         if let Some(mining) = &mut self.mining {
             let action = if mining.elapsed == 0 {
-                EnumsPlayerActionType::Startdestroyblock
+                EnumsPlayerActionType::StartDestroyBlock
             } else if mining.predict_after != 0 && mining.elapsed >= mining.predict_after {
-                EnumsPlayerActionType::Predictdestroyblock
+                EnumsPlayerActionType::PredictDestroyBlock
             } else {
-                EnumsPlayerActionType::Continuedestroyblock
+                EnumsPlayerActionType::ContinueDestroyBlock
             };
             actions.push(block_action(action, mining));
             mining.elapsed += 1;
-            if action == EnumsPlayerActionType::Predictdestroyblock {
+            if action == EnumsPlayerActionType::PredictDestroyBlock {
                 self.mining = None;
             }
         }
@@ -1785,7 +1789,7 @@ impl Player {
             Order::Stop => {
                 if let Some(mining) = self.mining.take() {
                     self.pending = Some(block_action(
-                        EnumsPlayerActionType::Abortdestroyblock,
+                        EnumsPlayerActionType::AbortDestroyBlock,
                         &mining,
                     ));
                 }
@@ -1793,7 +1797,7 @@ impl Player {
             Order::Release => {
                 if self.mining.take().is_some() {
                     self.pending = Some(PlayerBlockActionData {
-                        player_action_type: EnumsPlayerActionType::Stopdestroyblock,
+                        player_action_type: EnumsPlayerActionType::StopDestroyBlock,
                         position: BlockPos::default(),
                         facing: 0,
                     });
@@ -1873,7 +1877,7 @@ impl Player {
             }
             Order::Dismount => {
                 return Ok(vec![McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Stopriding,
+                    action: EnumsInteractPacketPayloadAction::StopRiding,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -1893,16 +1897,16 @@ impl Player {
             }
             Order::Jab => {
                 return Ok(vec![self.use_item(
-                    EnumsItemUseInventoryTransactionActionType::Useasattack,
+                    EnumsItemUseInventoryTransactionActionType::UseAsAttack,
                 )]);
             }
             Order::JabInput => {
                 self.packed_use =
-                    Some(self.item_use(EnumsItemUseInventoryTransactionActionType::Useasattack));
+                    Some(self.item_use(EnumsItemUseInventoryTransactionActionType::UseAsAttack));
             }
             Order::Swing => {
                 self.pressed
-                    .push(EnumsPlayerAuthInputPacketPayloadInputData::Missedswing);
+                    .push(EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing);
                 return Ok(vec![self.animate_swing()]);
             }
             Order::Animate => return Ok(vec![self.animate_swing()]),
@@ -1931,7 +1935,7 @@ impl Player {
                 };
             }
             Order::DimensionDone => {
-                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                let ack = self.action(EnumsPlayerActionType::ChangeDimensionAck);
                 return Ok(self.travel.finish(ack));
             }
             Order::CreditsDone => {
@@ -1945,14 +1949,14 @@ impl Player {
             }
             Order::MissedSwing => self
                 .pressed
-                .push(EnumsPlayerAuthInputPacketPayloadInputData::Missedswing),
+                .push(EnumsPlayerAuthInputPacketPayloadInputData::MissedSwing),
             Order::ReleaseItem => {
                 return Ok(vec![self.release_item(
                     EnumsItemReleaseInventoryTransactionActionType::Release,
                 )]);
             }
             Order::StopSleeping => {
-                return Ok(vec![self.action(EnumsPlayerActionType::Stopsleeping)]);
+                return Ok(vec![self.action(EnumsPlayerActionType::StopSleeping)]);
             }
             Order::Consume => {
                 return Ok(vec![self.release_item(
@@ -2036,7 +2040,7 @@ impl Player {
             Order::ReleaseFlags(flags) => self.held.retain(|flag| !flags.contains(flag)),
             Order::UseItem => {
                 self.pressed
-                    .push(EnumsPlayerAuthInputPacketPayloadInputData::Startusingitem);
+                    .push(EnumsPlayerAuthInputPacketPayloadInputData::StartUsingItem);
                 return Ok(vec![
                     self.use_item(EnumsItemUseInventoryTransactionActionType::Use),
                 ]);
@@ -2059,7 +2063,7 @@ impl Player {
                 );
                 self.pending_craft = Some(craft);
                 return Ok(vec![McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -2087,7 +2091,7 @@ impl Player {
                 }
                 self.pending_equip = Some((slot, armour));
                 return Ok(vec![McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -2123,7 +2127,7 @@ impl Player {
     ) -> ItemUseInventoryTransaction {
         ItemUseInventoryTransaction {
             action_type,
-            trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+            trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
             face: 255,
             slot: i32::from(self.selected_slot),
             hand: EnumsHandSlot::Mainhand,
@@ -2148,6 +2152,7 @@ impl Player {
                     slot: i32::from(self.selected_slot),
                     item: self.held_stack(),
                     from_position: self.position(),
+                    hand: EnumsHandSlot::Mainhand,
                 },
             ),
             ..Default::default()
@@ -2163,6 +2168,7 @@ impl Player {
             },
             data: 0.0,
             swing_source: Some("attack".into()),
+            hand: EnumsHandSlot::Mainhand,
         })
     }
 
@@ -2223,7 +2229,7 @@ impl Player {
             transaction: InventoryTransactionPacketTransaction::ItemUseInventoryTransaction(
                 Box::new(ItemUseInventoryTransaction {
                     action_type: EnumsItemUseInventoryTransactionActionType::Place,
-                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::Playerinput,
+                    trigger_type: EnumsItemUseInventoryTransactionTriggerType::PlayerInput,
                     position: BlockPos {
                         x: order.pos[0],
                         y: order.pos[1],
@@ -2360,7 +2366,7 @@ impl Player {
             DropSource::Inventory => {
                 self.pending_drop = Some(drop);
                 packets.push(McpePacket::from(InteractPacket {
-                    action: EnumsInteractPacketPayloadAction::Openinventory,
+                    action: EnumsInteractPacketPayloadAction::OpenInventory,
                     target_runtime_id: ActorRuntimeId {
                         actor_runtime_id: self.runtime_id,
                     },
@@ -2398,10 +2404,10 @@ impl Player {
                                 fullcontainername: FullContainerName {
                                     container_name: match drop.source {
                                         DropSource::Hotbar => {
-                                            EnumsContainerEnumName::Hotbarcontainer
+                                            EnumsContainerEnumName::HotbarContainer
                                         }
                                         DropSource::Inventory => {
-                                            EnumsContainerEnumName::Inventorycontainer
+                                            EnumsContainerEnumName::InventoryContainer
                                         }
                                     },
                                     dynamic_id: None,
@@ -2447,7 +2453,7 @@ impl Player {
                             amount: 1,
                             source: ItemStackRequestCerealSlotInfoData {
                                 fullcontainername: FullContainerName {
-                                    container_name: EnumsContainerEnumName::Hotbarcontainer,
+                                    container_name: EnumsContainerEnumName::HotbarContainer,
                                     dynamic_id: None,
                                 },
                                 slot,
@@ -2455,7 +2461,7 @@ impl Player {
                             },
                             destination: ItemStackRequestCerealSlotInfoData {
                                 fullcontainername: FullContainerName {
-                                    container_name: EnumsContainerEnumName::Armorcontainer,
+                                    container_name: EnumsContainerEnumName::ArmorContainer,
                                     dynamic_id: None,
                                 },
                                 slot: armour,
@@ -2473,7 +2479,7 @@ impl Player {
         let [in_a, in_b] = [a, b].map(|slot| self.inventory[slot].clone().unwrap_or_default());
         let change = |slot: usize, from: &_, to: &_| InventoryAction {
             source: InventorySource {
-                source_type: EnumsInventorySourceType::Containerinventory,
+                source_type: EnumsInventorySourceType::ContainerInventory,
                 container_id: Some(0),
                 ..Default::default()
             },
@@ -2498,7 +2504,7 @@ impl Player {
     /// The client opens its own inventory.
     fn open_inventory(&self) -> McpePacket {
         McpePacket::from(InteractPacket {
-            action: EnumsInteractPacketPayloadAction::Openinventory,
+            action: EnumsInteractPacketPayloadAction::OpenInventory,
             target_runtime_id: ActorRuntimeId {
                 actor_runtime_id: self.runtime_id,
             },
@@ -2526,13 +2532,13 @@ impl Player {
             (
                 put.lapis,
                 put.count,
-                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                EnumsContainerEnumName::EnchantingMaterialContainer,
                 ENCHANT_MATERIAL,
             ),
             (
                 put.item,
                 1,
-                EnumsContainerEnumName::Enchantinginputcontainer,
+                EnumsContainerEnumName::EnchantingInputContainer,
                 ENCHANT_INPUT,
             ),
         ] {
@@ -2548,7 +2554,7 @@ impl Player {
                     ItemStackRequestCerealPlaceActionData {
                         actiontype: EnumsItemStackRequestActionType::Place,
                         amount,
-                        source: slot_info(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
+                        source: slot_info(EnumsContainerEnumName::HotbarContainer, from, net_id),
                         destination: slot_info(container, slot, 0),
                     },
                 ),
@@ -2565,12 +2571,12 @@ impl Player {
         let mut actions = Vec::new();
         for (container, slot, to) in [
             (
-                EnumsContainerEnumName::Enchantinginputcontainer,
+                EnumsContainerEnumName::EnchantingInputContainer,
                 ENCHANT_INPUT,
                 to[0],
             ),
             (
-                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                EnumsContainerEnumName::EnchantingMaterialContainer,
                 ENCHANT_MATERIAL,
                 to[1],
             ),
@@ -2587,7 +2593,7 @@ impl Player {
                         actiontype: EnumsItemStackRequestActionType::Place,
                         amount,
                         source: slot_info(container, slot, net_id),
-                        destination: slot_info(EnumsContainerEnumName::Hotbarcontainer, to, 0),
+                        destination: slot_info(EnumsContainerEnumName::HotbarContainer, to, 0),
                     },
                 ),
             );
@@ -2621,13 +2627,13 @@ impl Player {
             (cost, net_id) = offer(position)?;
         }
         let mut consumed = vec![(
-            EnumsContainerEnumName::Enchantinginputcontainer,
+            EnumsContainerEnumName::EnchantingInputContainer,
             ENCHANT_INPUT,
             1,
         )];
         if lapis > 0 {
             consumed.push((
-                EnumsContainerEnumName::Enchantingmaterialcontainer,
+                EnumsContainerEnumName::EnchantingMaterialContainer,
                 ENCHANT_MATERIAL,
                 lapis,
             ));
@@ -2635,7 +2641,7 @@ impl Player {
         let id = self.request_id()?;
         let mut actions = vec![Action::CraftRecipeActionData(
             ItemStackRequestCerealCraftRecipeActionData {
-                actiontype: EnumsItemStackRequestActionType::Craftrecipe,
+                actiontype: EnumsItemStackRequestActionType::CraftRecipe,
                 recipe_net_id: TypedServerNetIdstructRecipeNetIdTag { raw_id: net_id },
                 numberofrequestedcrafts: 1,
             },
@@ -2657,8 +2663,8 @@ impl Player {
             ItemStackRequestCerealPlaceActionData {
                 actiontype: EnumsItemStackRequestActionType::Place,
                 amount: 1,
-                source: slot_info(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, id),
-                destination: slot_info(EnumsContainerEnumName::Hotbarcontainer, order.to, 0),
+                source: slot_info(EnumsContainerEnumName::CreatedOutputContainer, OUTPUT, id),
+                destination: slot_info(EnumsContainerEnumName::HotbarContainer, order.to, 0),
             },
         ));
         info!(position, cost, lapis, id, "asking for an enchantment");
@@ -2689,7 +2695,7 @@ impl Player {
         let (mut laid, mut undone) = (Vec::new(), Vec::new());
         let mut made = vec![Action::CraftRecipeActionData(
             ItemStackRequestCerealCraftRecipeActionData {
-                actiontype: EnumsItemStackRequestActionType::Craftrecipe,
+                actiontype: EnumsItemStackRequestActionType::CraftRecipe,
                 recipe_net_id: TypedServerNetIdstructRecipeNetIdTag {
                     raw_id: craft.recipe,
                 },
@@ -2704,27 +2710,27 @@ impl Player {
                 .with_context(|| format!("hotbar slot {from} has no synchronized stack"))?;
             laid.push(place(
                 1,
-                slot_info(EnumsContainerEnumName::Hotbarcontainer, from, net_id),
-                slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, 0),
+                slot_info(EnumsContainerEnumName::HotbarContainer, from, net_id),
+                slot_info(EnumsContainerEnumName::CraftingInputContainer, cell, 0),
             ));
             made.push(Action::ConsumeActionData(
                 ItemStackRequestCerealConsumeActionData {
                     actiontype: EnumsItemStackRequestActionType::Consume,
                     amount: 1,
-                    source: slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
+                    source: slot_info(EnumsContainerEnumName::CraftingInputContainer, cell, lay),
                 },
             ));
             let back = free.next().context("no free hotbar slot")?;
             undone.push(place(
                 1,
-                slot_info(EnumsContainerEnumName::Craftinginputcontainer, cell, lay),
-                slot_info(EnumsContainerEnumName::Hotbarcontainer, back, 0),
+                slot_info(EnumsContainerEnumName::CraftingInputContainer, cell, lay),
+                slot_info(EnumsContainerEnumName::HotbarContainer, back, 0),
             ));
         }
         made.push(place(
             craft.count,
-            slot_info(EnumsContainerEnumName::Createdoutputcontainer, OUTPUT, make),
-            slot_info(EnumsContainerEnumName::Hotbarcontainer, craft.to, 0),
+            slot_info(EnumsContainerEnumName::CreatedOutputContainer, OUTPUT, make),
+            slot_info(EnumsContainerEnumName::HotbarContainer, craft.to, 0),
         ));
         info!(?craft, lay, make, "crafting in the inventory");
         let request = |id, actions| ItemStackRequestPacketDataRequestData {
@@ -2875,8 +2881,8 @@ impl Player {
             // A walk reports its own keys and ground contact.
             Some((walk, _)) => [
                 (walk.forward, Flag::Up),
-                (walk.grounded, Flag::Verticalcollision),
-                (teleported, Flag::Handledteleport),
+                (walk.grounded, Flag::VerticalCollision),
+                (teleported, Flag::HandledTeleport),
             ]
             .into_iter()
             .filter_map(|(on, flag)| on.then_some(flag))
@@ -2894,7 +2900,7 @@ impl Player {
             if flags == Some(FlagSource::Held)
                 && matches!(
                     flag,
-                    Flag::Sprinting | Flag::Startsprinting | Flag::Stopsprinting
+                    Flag::Sprinting | Flag::StartSprinting | Flag::StopSprinting
                 )
             {
                 continue;
@@ -2907,11 +2913,11 @@ impl Player {
         let player_block_actions = if actions.is_empty() {
             None
         } else {
-            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::Performblockactions);
+            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::PerformBlockActions);
             Some(actions)
         };
         let item_use_transaction = self.packed_use.take().map(|item_use_transaction| {
-            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::Performiteminteraction);
+            input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::PerformItemInteraction);
             PackedItemUseLegacyInventoryTransaction {
                 legacy_request_id: Default::default(),
                 legacy_set_item_slots: None,
@@ -2949,7 +2955,7 @@ impl Player {
         let mut position = self.position();
         let [mut vx, mut vy, mut vz] = self.body.velocity;
         if let Some(claim) = &claim {
-            input_data.push(Flag::Isinclientpredictedvehicle);
+            input_data.push(Flag::IsInClientPredictedVehicle);
             let [x, y, z] = claim.position;
             position = Vec3 { x, y, z };
             [vx, vy, vz] = claim.moved;
@@ -3002,7 +3008,7 @@ impl Player {
         );
         let around = physics::Aabb::from_feet(self.body.feet, 0.6, 1.8).expand([0.0, -1.0, 0.0]);
         let loaded = self.world.loaded(&around);
-        let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+        let ack = self.action(EnumsPlayerActionType::ChangeDimensionAck);
         packets.extend(self.travel.input(loaded, || ack));
         for command in script.into_iter().flat_map(|s| s.commands) {
             packets.push(self.command(command));
@@ -3338,7 +3344,7 @@ impl Player {
                     return Ok(Vec::new());
                 };
                 for action in moved.actions.actions {
-                    if action.source.source_type == EnumsInventorySourceType::Containerinventory
+                    if action.source.source_type == EnumsInventorySourceType::ContainerInventory
                         && action.source.container_id == Some(0)
                         && action.slot < 36
                     {
@@ -3378,8 +3384,8 @@ impl Player {
                     for container in response.containers.iter().flatten() {
                         if !matches!(
                             container.full_container_name.container_name,
-                            EnumsContainerEnumName::Enchantinginputcontainer
-                                | EnumsContainerEnumName::Enchantingmaterialcontainer
+                            EnumsContainerEnumName::EnchantingInputContainer
+                                | EnumsContainerEnumName::EnchantingMaterialContainer
                         ) {
                             continue;
                         }
@@ -3437,15 +3443,15 @@ impl Player {
                 if !self.travel.stay {
                     self.place(&packet.position, false);
                 }
-                let ack = self.action(EnumsPlayerActionType::Changedimensionack);
+                let ack = self.action(EnumsPlayerActionType::ChangeDimensionAck);
                 return Ok(self.travel.begin(packet.loading_screen_id, ack));
             }
             McpePacketData::RespawnPacket(packet) => match packet.state {
-                EnumsPlayerRespawnState::Searchingforspawn => {
+                EnumsPlayerRespawnState::SearchingForSpawn => {
                     return Ok(vec![
                         McpePacket::from(RespawnPacket {
                             position: packet.position,
-                            state: EnumsPlayerRespawnState::Clientreadytospawn,
+                            state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                             player_runtime_id: ActorRuntimeId {
                                 actor_runtime_id: self.runtime_id,
                             },
@@ -3453,7 +3459,7 @@ impl Player {
                         self.action(EnumsPlayerActionType::Respawn),
                     ]);
                 }
-                EnumsPlayerRespawnState::Readytospawn => {
+                EnumsPlayerRespawnState::ReadyToSpawn => {
                     info!(position = ?packet.position, probe = ?self.teleport_mode, "respawn position");
                     if matches!(
                         self.teleport_mode,
@@ -3616,7 +3622,6 @@ async fn connect_and_play(
     if let Some(uuid) = uuid {
         config.uuid = uuid;
     }
-    let uuid = config.uuid;
     let scenarios = args
         .scenarios
         .as_deref()
@@ -3634,32 +3639,35 @@ async fn connect_and_play(
                 .map(|recorder| Arc::new(Mutex::new(recorder)))
         })
         .transpose()?;
+    let play = Playing {
+        config,
+        timeout: Duration::from_secs(args.timeout),
+        scenarios,
+        script,
+        link,
+    };
     let session = async {
-        if let Some(recorder) = &recorder {
-            let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
+        match (args.transport, &recorder) {
+            (TransportKind::Raknet, Some(recorder)) => {
                 let local = args.from.map(|ip| SocketAddr::new(ip, 0));
-                let transport = recording::connect_from(args.addr, local, recorder.clone()).await?;
-                let stream = BedrockStream::<Handshake, Client, _>::from_transport(
-                    transport,
-                    ClientConfig::default(),
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(stream.join(config).await?)
-            })
-            .await
-            .context("login timed out")?
-            .context("login")?;
-            info!("spawned as {name}");
-            run_session(play, game, uuid, scenarios, script, link).await
-        } else {
-            let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-                BedrockStream::connect(args.addr).await?.join(config).await
-            })
-            .await
-            .context("login timed out")?
-            .context("login")?;
-            info!("spawned as {name}");
-            run_session(play, game, uuid, scenarios, script, link).await
+                play.on(recording::connect_from(args.addr, local, recorder.clone()).await?)
+                    .await
+            }
+            (TransportKind::Raknet, None) => {
+                play.on(transport::raknet(args.addr, args.from).await?)
+                    .await
+            }
+            (TransportKind::Nethernet, recorder) => {
+                let key = &play.config.identity_key;
+                let connected = transport::nethernet(args.addr, args.from, key).await?;
+                match recorder {
+                    Some(recorder) => {
+                        play.on(RecordingTransport::new(connected, recorder.clone()))
+                            .await
+                    }
+                    None => play.on(connected).await,
+                }
+            }
         }
     }
     .await;
@@ -3674,6 +3682,37 @@ async fn connect_and_play(
         );
     }
     session
+}
+
+/// One player's session, before its connection.
+struct Playing {
+    config: ClientHandshakeConfig,
+    /// Bounds the login.
+    timeout: Duration,
+    scenarios: Option<ScenarioScript>,
+    script: Vec<(u64, Step)>,
+    link: Option<SessionLink>,
+}
+
+impl Playing {
+    /// Logs in over `transport` and plays.
+    async fn on<T: Transport>(self, transport: T) -> Result<()> {
+        let (name, uuid) = (self.config.display_name.clone(), self.config.uuid);
+        let (play, game) = tokio::time::timeout(self.timeout, async {
+            BedrockStream::<Handshake, Client, _>::from_transport(
+                transport,
+                ClientConfig::default(),
+            )
+            .await?
+            .join(self.config)
+            .await
+        })
+        .await
+        .context("login timed out")?
+        .context("login")?;
+        info!("spawned as {name}");
+        run_session(play, game, uuid, self.scenarios, self.script, self.link).await
+    }
 }
 
 /// What one lockstep step makes `player` send.
@@ -3913,7 +3952,7 @@ mod tests {
         let flags = |packets: Vec<McpePacket>| match &packets[0].data {
             McpePacketData::PlayerAuthInputPacket(input) => (
                 input.position.x,
-                input.input_data.contains(&Flag::Handledteleport),
+                input.input_data.contains(&Flag::HandledTeleport),
             ),
             other => panic!("not an input: {other:?}"),
         };
@@ -4147,13 +4186,13 @@ there"
         .unwrap();
         assert_eq!(
             p.block_actions()[0].player_action_type,
-            EnumsPlayerActionType::Startdestroyblock
+            EnumsPlayerActionType::StartDestroyBlock
         );
         p.order(Order::Release).unwrap();
         assert_eq!(
             p.block_actions(),
             [PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Stopdestroyblock,
+                player_action_type: EnumsPlayerActionType::StopDestroyBlock,
                 position: BlockPos::default(),
                 facing: 0,
             }]
@@ -4181,7 +4220,7 @@ there"
                         actions: InventoryTransaction {
                             actions: vec![InventoryAction {
                                 source: InventorySource {
-                                    source_type: EnumsInventorySourceType::Containerinventory,
+                                    source_type: EnumsInventorySourceType::ContainerInventory,
                                     container_id: Some(0),
                                     bit_flags: None,
                                 },
@@ -4426,7 +4465,7 @@ there"
         };
         assert_eq!(
             parse_order(&tellraw("press startsneaking sneaking")),
-            Some(Order::Press(vec![Flag::Startsneaking, Flag::Sneaking]))
+            Some(Order::Press(vec![Flag::StartSneaking, Flag::Sneaking]))
         );
         assert_eq!(
             parse_order(&tellraw("hold sprinting")),
@@ -4520,17 +4559,17 @@ there"
         };
         player.order(Order::Hold(vec![Flag::Sneaking])).unwrap();
         player
-            .order(Order::Press(vec![Flag::Startsneaking]))
+            .order(Order::Press(vec![Flag::StartSneaking]))
             .unwrap();
-        assert_eq!(flags(&mut player), [Flag::Sneaking, Flag::Startsneaking]);
+        assert_eq!(flags(&mut player), [Flag::Sneaking, Flag::StartSneaking]);
         assert_eq!(flags(&mut player), [Flag::Sneaking]);
         player
             .order(Order::ReleaseFlags(vec![Flag::Sneaking]))
             .unwrap();
         player
-            .order(Order::Press(vec![Flag::Stopsneaking]))
+            .order(Order::Press(vec![Flag::StopSneaking]))
             .unwrap();
-        assert_eq!(flags(&mut player), [Flag::Stopsneaking]);
+        assert_eq!(flags(&mut player), [Flag::StopSneaking]);
         assert!(flags(&mut player).is_empty());
     }
 
@@ -4612,7 +4651,7 @@ there"
             assert_eq!(
                 assert_drop(
                     request,
-                    EnumsContainerEnumName::Hotbarcontainer,
+                    EnumsContainerEnumName::HotbarContainer,
                     2,
                     count,
                     12345
@@ -4642,7 +4681,7 @@ there"
             let McpePacketData::InteractPacket(open) = &open.data else {
                 panic!("expected Interact");
             };
-            assert_eq!(open.action, EnumsInteractPacketPayloadAction::Openinventory);
+            assert_eq!(open.action, EnumsInteractPacketPayloadAction::OpenInventory);
             assert_eq!(open.target_runtime_id.actor_runtime_id, player.runtime_id);
             synchronize(&mut player, 9, 64, Some(9876));
             let packets = open_inventory(&mut player);
@@ -4650,7 +4689,7 @@ there"
             assert_eq!(
                 assert_drop(
                     &packets[0],
-                    EnumsContainerEnumName::Inventorycontainer,
+                    EnumsContainerEnumName::InventoryContainer,
                     9,
                     count,
                     9876
@@ -4718,7 +4757,7 @@ there"
         };
         assert_drop(
             request,
-            EnumsContainerEnumName::Inventorycontainer,
+            EnumsContainerEnumName::InventoryContainer,
             9,
             1,
             72,
@@ -4745,13 +4784,13 @@ there"
             McpePacketData::ContainerClosePacket(_)
         ));
         assert_eq!(
-            assert_drop(request, EnumsContainerEnumName::Hotbarcontainer, 0, 1, 71),
+            assert_drop(request, EnumsContainerEnumName::HotbarContainer, 0, 1, 71),
             -1
         );
         let next = player.order(drop).unwrap();
         assert_eq!(next.len(), 1);
         assert_eq!(
-            assert_drop(&next[0], EnumsContainerEnumName::Hotbarcontainer, 0, 1, 71),
+            assert_drop(&next[0], EnumsContainerEnumName::HotbarContainer, 0, 1, 71),
             -3
         );
     }
@@ -4784,7 +4823,7 @@ there"
             .unwrap();
         assert_drop(
             &packets[0],
-            EnumsContainerEnumName::Hotbarcontainer,
+            EnumsContainerEnumName::HotbarContainer,
             0,
             7,
             999,
@@ -4808,7 +4847,7 @@ there"
             .unwrap();
         assert_drop(
             &packets[0],
-            EnumsContainerEnumName::Hotbarcontainer,
+            EnumsContainerEnumName::HotbarContainer,
             0,
             5,
             1000,
@@ -4868,10 +4907,10 @@ there"
         assert_eq!(
             kinds,
             [
-                vec![Startdestroyblock],
-                vec![Continuedestroyblock],
-                vec![Continuedestroyblock],
-                vec![Predictdestroyblock],
+                vec![StartDestroyBlock],
+                vec![ContinueDestroyBlock],
+                vec![ContinueDestroyBlock],
+                vec![PredictDestroyBlock],
                 vec![],
             ]
         );
@@ -4889,7 +4928,7 @@ there"
         assert_eq!(actions.len(), 1);
         assert_eq!(
             actions[0].player_action_type,
-            EnumsPlayerActionType::Abortdestroyblock
+            EnumsPlayerActionType::AbortDestroyBlock
         );
         assert!(player.block_actions().is_empty());
     }
@@ -4960,12 +4999,12 @@ there"
             ),
             (
                 "bds-sweep:flags startgliding,Jumpdown",
-                Order::Press(vec![Flag::Startgliding, Flag::Jumpdown]),
+                Order::Press(vec![Flag::StartGliding, Flag::JumpDown]),
             ),
             ("bds-sweep:held-flags none", Order::HeldFlags(Vec::new())),
             (
                 "bds-sweep:action creative-destroy 1 -59 0 1",
-                Order::Action(EnumsPlayerActionType::Creativedestroyblock, [1, -59, 0], 1),
+                Order::Action(EnumsPlayerActionType::CreativeDestroyBlock, [1, -59, 0], 1),
             ),
             (
                 r#"{ message: "bds-sweep:attack-named front" }"#,
@@ -4999,7 +5038,7 @@ there"
         let jab = item_use(&p.order(Order::Jab).unwrap()[0]);
         assert_eq!(
             jab.action_type,
-            EnumsItemUseInventoryTransactionActionType::Useasattack
+            EnumsItemUseInventoryTransactionActionType::UseAsAttack
         );
         assert_eq!((jab.slot, jab.item.net_id_variant), (2, Some(7)));
         let used = item_use(&p.order(Order::UseItem).unwrap()[0]);
@@ -5008,23 +5047,23 @@ there"
             EnumsItemUseInventoryTransactionActionType::Use
         );
         assert!(
-            input(&mut p).input_data.contains(&Flag::Startusingitem),
+            input(&mut p).input_data.contains(&Flag::StartUsingItem),
             "the next input starts using the item"
         );
         assert!(
-            !input(&mut p).input_data.contains(&Flag::Startusingitem),
+            !input(&mut p).input_data.contains(&Flag::StartUsingItem),
             "pressed flags last one input"
         );
         p.order(Order::JabInput).unwrap();
         let packed = input(&mut p);
-        assert!(packed.input_data.contains(&Flag::Performiteminteraction));
+        assert!(packed.input_data.contains(&Flag::PerformItemInteraction));
         assert_eq!(
             packed
                 .item_use_transaction
                 .unwrap()
                 .item_use_transaction
                 .action_type,
-            EnumsItemUseInventoryTransactionActionType::Useasattack
+            EnumsItemUseInventoryTransactionActionType::UseAsAttack
         );
         let stone = p.world.block([1, -61, 0]).unwrap().network_hash();
         let order = parse_order("bds-sweep:use-on 1 -61 0 1").unwrap();
@@ -5087,7 +5126,7 @@ there"
         let still = input(&mut player);
         assert_eq!(still.position.y, -60.0 + 1.620_01);
         assert_eq!(still.pos_delta.y, -0.0784);
-        assert_eq!(still.input_data, [Flag::Verticalcollision]);
+        assert_eq!(still.input_data, [Flag::VerticalCollision]);
         player
             .order(Order::Move {
                 forward: 1.0,
@@ -5100,12 +5139,12 @@ there"
             first.input_data,
             [
                 Flag::Up,
-                Flag::Sneakdown,
-                Flag::Sneakcurrentraw,
+                Flag::SneakDown,
+                Flag::SneakCurrentRaw,
                 Flag::Sneaking,
-                Flag::Startsneaking,
-                Flag::Sneakpressedraw,
-                Flag::Verticalcollision
+                Flag::StartSneaking,
+                Flag::SneakPressedRaw,
+                Flag::VerticalCollision
             ]
         );
         // The keys as pressed: BDS applies the sneak's 0.3 itself.
@@ -5141,14 +5180,14 @@ there"
         let rest = input(&mut player);
         assert_eq!(rest.position.y, -40.0 + 1.620_01);
         assert_eq!(rest.pos_delta.y, 0.0);
-        assert!(rest.input_data.contains(&Flag::Handledteleport));
+        assert!(rest.input_data.contains(&Flag::HandledTeleport));
         // Then it falls.
         let next = input(&mut player);
         assert_eq!(next.position.y, -40.0 + 1.620_01);
         assert_eq!(next.pos_delta.y, -0.0784);
         let falling = input(&mut player);
         assert!(falling.position.y < -40.0 + 1.620_01);
-        assert!(!falling.input_data.contains(&Flag::Handledteleport));
+        assert!(!falling.input_data.contains(&Flag::HandledTeleport));
     }
 
     #[test]

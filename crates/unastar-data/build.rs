@@ -38,7 +38,7 @@ fn main() {
         pack.join("entities").is_dir() && pack.join("biomes").is_dir(),
         "bedrock-samples is missing: run `git submodule update --init crates/unastar-data/data/vanilla_bp`"
     );
-    let native = root.join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
+    let native = root.join("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native");
     assert!(
         native.join("biome_id_map.json").is_file(),
         "protocolgen native data is missing: run `git submodule update --init crates/valentine_gen/protocolgen`"

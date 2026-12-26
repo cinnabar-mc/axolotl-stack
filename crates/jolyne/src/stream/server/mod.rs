@@ -131,7 +131,7 @@ impl<T: Transport> BedrockStream<Handshake, Server, T> {
     }
 
     pub(crate) fn accepted(transport: T, config: Arc<BedrockListenerConfig>, seat: Seat) -> Self {
-        let mut conn = Connection::new(T::FRAMING, config.connection.clone());
+        let mut conn = Connection::new(T::FRAMING, T::SECURITY, config.connection.clone());
         if let Some(probe) = transport.send_queue_probe() {
             conn.set_transport_queue(move || probe.queued_bytes());
         }
@@ -257,7 +257,8 @@ impl<T: Transport> BedrockStream<SecurePending, Server, T> {
         self.owner().login()
     }
 
-    /// Runs the ECDH handshake (when enabled) and sends `LoginSuccess`.
+    /// Runs the handshake (when enabled, and always over a transport that
+    /// secures itself) and sends `LoginSuccess`.
     /// `server_key` is the server's P-384 key; reuse one per listener. The
     /// handshake is flushed in plaintext before encryption starts. A
     /// provider-verified identity is authenticated once the client proves its

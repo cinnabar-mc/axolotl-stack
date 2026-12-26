@@ -28,10 +28,10 @@ struct Row {
 fn status(name: &str) -> Status {
     [
         Status::Success,
-        Status::Expecteditemslotnotfullyconsumed,
-        Status::Failedtomatchexpectedslotconsumeditem,
-        Status::Insufficientplayerleveltoenchant,
-        Status::Missingmaterialitem,
+        Status::ExpectedItemSlotNotFullyConsumed,
+        Status::FailedToMatchExpectedSlotConsumedItem,
+        Status::InsufficientPlayerLevelToEnchant,
+        Status::MissingMaterialItem,
     ]
     .into_iter()
     .find(|status| format!("{status:?}") == name)

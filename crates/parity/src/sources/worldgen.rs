@@ -30,7 +30,7 @@ use crate::catalog::Row;
 
 const JAVA_WORLDGEN: &str = "crates/unastar_noise/worldgen_data";
 const JAVA_BIOME_TAGS: &str = "crates/unastar_noise/java_data/tags/worldgen/biome";
-const NATIVE_DIR: &str = "crates/valentine_gen/protocolgen/data/source/inputs/1.26.51/native";
+const NATIVE_DIR: &str = "crates/valentine_gen/protocolgen/data/source/inputs/1.26.70/native";
 /// Committed Bedrock row list, `family<TAB>id<TAB>label` per line.
 pub const BEDROCK_SNAPSHOT: &str = "docs/parity/source/bedrock-worldgen.tsv";
 pub const BDS_DIR_VAR: &str = "UNASTAR_BDS_DIR";

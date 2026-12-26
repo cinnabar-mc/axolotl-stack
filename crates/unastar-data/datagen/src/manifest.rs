@@ -123,12 +123,12 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         )?,
     ];
     sources.push(source_from_path(
-        "bds_creative_inventory_1_26_51",
+        "bds_creative_inventory_1_26_71",
         "measured_creative_inventory",
         &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../data/measured")
             .join(crate::creative::SOURCE),
-        Some("BDS-1.26.51;protocol-2193".into()),
+        Some("BDS-1.26.71;protocol-2259".into()),
         "high",
         false,
     )?);
@@ -147,6 +147,17 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
             &format!("protocolgen_native_{name}"),
             "bds_native_measurement",
             &inputs.native_path.join(name),
+            Some("1.26.70-protocol-2259".into()),
+            "high",
+            true,
+        )?);
+    }
+    // What the tables of 1.26.70 lack: materials and use animations (`carried.rs`).
+    for name in ["block_properties_table.json", "item_properties_table.json"] {
+        sources.push(source_from_path(
+            &format!("protocolgen_native_1_26_51_{name}"),
+            "bds_native_measurement",
+            &inputs.native_path.join("../../1.26.51/native").join(name),
             Some("1.26.51-protocol-2193".into()),
             "high",
             true,
@@ -158,7 +169,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         &inputs
             .native_path
             .join("../../../../../generated/data/registry/items.nbt"),
-        Some("1.26.51".into()),
+        Some("1.26.70".into()),
         "high",
         true,
     )?);
@@ -168,7 +179,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         &inputs
             .native_path
             .join("../../../../../generated/data/registry/data_driven_blocks.nbt"),
-        Some("1.26.51".into()),
+        Some("1.26.70".into()),
         "high",
         true,
     )?);
@@ -179,7 +190,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         "protocolgen_block_shape_catalog",
         "cloudburst_block_geometry_apache_2_0",
         &protocolgen_data.join("block"),
-        Some("1.26.51".into()),
+        Some("1.26.70".into()),
         "high",
         true,
     )?);
@@ -187,7 +198,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         "protocolgen_semantic_sources",
         "upstream_revisions_and_liquid_clip_omissions",
         &protocolgen_data.join("semantic_sources.json"),
-        Some("1.26.51".into()),
+        Some("1.26.70".into()),
         "high",
         true,
     )?);
@@ -196,7 +207,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         "allay_supplemental_capability_table",
         &inputs
             .native_path
-            .join("..")
+            .join("../../1.26.51")
             .join(crate::pmmp::INVENTORY_CAPABILITY_TAGS_FILE),
         Some("1.26.51".into()),
         "medium",
@@ -217,7 +228,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         "protocolgen_source_lock",
         "upstream_revision_and_input_digests",
         &inputs.native_path.join("../../../lock.json"),
-        Some("schema-2;release-1.26.51".into()),
+        Some("schema-2;release-1.26.70".into()),
         "high",
         true,
     )?);
@@ -230,10 +241,10 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         false,
     )?);
     sources.push(source_from_path(
-        "bds_actor_identifiers_1_26_51",
+        "bds_actor_identifiers_1_26_71",
         "measured_available_actor_identifiers",
         &PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../output/actor_identifiers.json"),
-        Some("BDS-1.26.51;protocol-2193;capture-cbeabd2".into()),
+        Some("BDS-1.26.71;protocol-2259;capture-28b6b10ca".into()),
         "high",
         false,
     )?);
@@ -248,12 +259,12 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         false,
     )?);
     sources.push(source_from_path(
-        "bds_game_rules_1_26_51",
+        "bds_game_rules_1_26_71",
         "measured_join_game_rules",
         &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../output")
             .join(unastar_data::game_rules::ARTIFACT),
-        Some("BDS-1.26.51;protocol-2193;capture-681827fe".into()),
+        Some("BDS-1.26.71;protocol-2259;capture-28b6b10ca".into()),
         "high",
         false,
     )?);
@@ -774,7 +785,7 @@ mod tests {
             let Some(path) = input["path"].as_str() else {
                 continue;
             };
-            if !path.starts_with("inputs/1.26.51/native/") {
+            if !path.starts_with("inputs/1.26.70/native/") {
                 continue;
             }
             assert_eq!(

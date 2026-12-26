@@ -603,11 +603,15 @@ fn each_packet_edits_its_own_block() {
     let packet = StructureBlockUpdatePacket {
         block_position: block_pos(HERE),
         structure_data: StructureEditorData {
-            structure_name: "trap".into(),
+            structure_name: jolyne::valentine::types::BedrockSafetyRedactableString {
+                unredacted: "trap".into(),
+                redacted: None,
+            },
             ..Default::default()
         },
         trigger: true,
         is_waterlogged: false,
+        keep_structure_void: false,
     };
     let answer = crate::server::game::operator_blocks::structure_block_update(
         bench.world(),

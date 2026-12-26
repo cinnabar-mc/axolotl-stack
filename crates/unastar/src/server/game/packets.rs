@@ -115,14 +115,14 @@ impl GameServer {
                     {
                         q.0.push(entity);
                     }
-                } else if pk.action == jolyne::valentine::types::EnumsPlayerActionType::Stopsleeping
+                } else if pk.action == jolyne::valentine::types::EnumsPlayerActionType::StopSleeping
                 {
                     world
                         .get_resource_or_init::<crate::entity::player_life::sleep::WakeQueue>()
                         .0
                         .push((entity, crate::entity::player_life::sleep::WakeCause::Woken));
                 } else if pk.action
-                    == jolyne::valentine::types::EnumsPlayerActionType::Changedimensionack
+                    == jolyne::valentine::types::EnumsPlayerActionType::ChangeDimensionAck
                 {
                     exchange::acknowledged(world, entity);
                 } else if super::movement::does_something(&pk.action)
@@ -234,7 +234,7 @@ impl GameServer {
             }
             McpePacketData::RespawnPacket(pk) => {
                 // Only the client-ready state is the client's to send.
-                if pk.state == jolyne::valentine::types::EnumsPlayerRespawnState::Clientreadytospawn
+                if pk.state == jolyne::valentine::types::EnumsPlayerRespawnState::ClientReadyToSpawn
                     && let Some(mut q) = world
                         .get_resource_mut::<crate::entity::player_life::respawn::RespawnQueue>()
                 {
@@ -299,6 +299,9 @@ impl GameServer {
             // Relayed or answered as BDS does (`client_packets`).
             McpePacketData::EmotePacket(pk) => {
                 super::client_packets::relay_emote(world, entity, &pk);
+            }
+            McpePacketData::PlayerToggleArmorVisibilityRequestPacket(pk) => {
+                crate::entity::player_life::actor_data::hide_armor(world, entity, pk.hide_armor);
             }
             McpePacketData::EmoteListPacket(pk) => {
                 super::client_packets::relay_emote_list(world, entity, &pk);
@@ -405,7 +408,7 @@ pub(super) fn air_use(
             })
         }
         T::ItemUseInventoryTransaction(use_item)
-            if use_item.action_type == ItemUse::Useasattack =>
+            if use_item.action_type == ItemUse::UseAsAttack =>
         {
             Some(UseRequest::AttackAir)
         }
@@ -452,7 +455,7 @@ fn has_creative_destroy(input: &jolyne::valentine::PlayerAuthInputPacket) -> boo
     input.player_block_actions.as_ref().is_some_and(|actions| {
         actions.iter().any(|action| {
             action.player_action_type
-                == jolyne::valentine::types::EnumsPlayerActionType::Creativedestroyblock
+                == jolyne::valentine::types::EnumsPlayerActionType::CreativeDestroyBlock
         })
     })
 }
@@ -468,8 +471,8 @@ fn refuse_malformed_input(world: &mut bevy_ecs::world::World, entity: bevy_ecs::
     };
     let _ = session.send(McpePacket::from(
         crate::network::violation::packet_violation(
-            EnumsPacketViolationType::Packetmalformed,
-            EnumsPacketViolationSeverity::Terminatingconnection,
+            EnumsPacketViolationType::PacketMalformed,
+            EnumsPacketViolationSeverity::TerminatingConnection,
             144,
             Some("PlayerAuthInputPacket: unsupported player block action type"),
         ),

@@ -62,7 +62,7 @@ mod tests {
             ("minecraft:zombie", EnumsActorType::Zombie),
             ("minecraft:cod", EnumsActorType::Fish),
             ("minecraft:arrow", EnumsActorType::Arrow),
-            ("minecraft:ravager", EnumsActorType::Illagerbeast),
+            ("minecraft:ravager", EnumsActorType::IllagerBeast),
         ] {
             assert_eq!(wire_type(identifier), Some(kind), "{identifier}");
         }

@@ -10,7 +10,7 @@ use p384::SecretKey;
 use parking_lot::Mutex;
 
 use super::client::{ClientHandshake, ClientLogin, ClientSettings, ClientSpawn};
-use super::conn::{Connection, Datagram, Framing};
+use super::conn::{Connection, Datagram, Framing, Security};
 use super::custom::{CustomPacket, PacketRegistry, UnknownPacketPolicy, packet_name};
 use super::observe::{Direction, PacketEvent};
 use super::phase::{Owner, Phase, Step};
@@ -89,6 +89,7 @@ struct Harness {
     client_key: SecretKey,
     sent: Log,
     framing: Framing,
+    security: Security,
     /// Signs an online (provider) login instead of an offline one.
     provider: Option<SecretKey>,
     /// The key the online login claims; `None` is the client's own key. A
@@ -109,6 +110,7 @@ impl Harness {
             client_key: SecretKey::random(&mut rand::thread_rng()),
             sent,
             framing: Framing::RakNet,
+            security: Security::Game,
             provider: None,
             login_key: None,
             client: ClientConfig::default(),
@@ -127,15 +129,24 @@ impl Harness {
         }
     }
 
+    /// Over a transport that encrypts by itself (NetherNet).
+    fn over_a_secure_transport(self) -> Self {
+        Self {
+            framing: Framing::Unprefixed,
+            security: Security::Transport,
+            ..self
+        }
+    }
+
     fn start(&self) -> (ServerHandshake, ClientSettings) {
         let now = Instant::now();
         let server = ServerHandshake::new(
-            Connection::new(self.framing, self.config.connection.clone()),
+            Connection::new(self.framing, self.security, self.config.connection.clone()),
             self.config.clone(),
             now,
         );
         let client = ClientSettings::new(
-            Connection::new(self.framing, self.client.connection.clone()),
+            Connection::new(self.framing, self.security, self.client.connection.clone()),
             &self.client,
             now,
         )
@@ -144,6 +155,17 @@ impl Harness {
     }
 
     fn login_request(&self) -> bytes::Bytes {
+        if let Some(provider) = &self.provider {
+            use crate::auth::security_tests::{claims, client_data, sign};
+            let key = self.login_key.as_ref().unwrap_or(&self.client_key);
+            let auth = serde_json::json!({
+                "AuthenticationType": 0,
+                "Token": sign(provider, &claims(key)),
+            });
+            return crate::auth::client::encode_login_request(&auth.to_string(), &client_data(key))
+                .unwrap()
+                .into();
+        }
         let (chain, token) = crate::auth::client::generate_self_signed_chain(
             &self.client_key,
             "Tester",
@@ -162,6 +184,11 @@ impl Harness {
         request: &super::server::LoginRequest,
     ) -> Result<crate::auth::AuthenticatedLogin, JolyneError> {
         match &self.provider {
+            // Offline nobody asks the provider, whoever signed the login.
+            _ if !self.config.online_mode => {
+                crate::stream::server::verify_login(request.connection_request(), &offline_config())
+                    .await
+            }
             None => {
                 crate::stream::server::verify_login(request.connection_request(), &offline_config())
                     .await
@@ -479,7 +506,7 @@ impl TerrainGatedStartup {
                         .insert((chunk.chunk_position.x, chunk.chunk_position.z));
                 }
                 McpePacketData::PlayStatusPacket(status) => {
-                    self.spawned |= status.status == PlayStatusPacketStatus::Playerspawn;
+                    self.spawned |= status.status == PlayStatusPacketStatus::PlayerSpawn;
                 }
                 _ => {}
             }
@@ -620,7 +647,7 @@ async fn streamed_spawn_lets_the_application_deliver_the_view_first() {
     }
     conn.queue_packet(
         &McpePacket::from(PlayStatusPacket {
-            status: PlayStatusPacketStatus::Playerspawn,
+            status: PlayStatusPacketStatus::PlayerSpawn,
         }),
         now,
     )
@@ -756,7 +783,7 @@ async fn post_encryption_packets_match_bds_bytes() {
     bds_info.extend(b"\x050.0.0"); // world template version
     bds_info.push(0); // no packs (varuint count)
     let mut stack = vec![0u8, 0]; // not required, no packs
-    stack.extend(b"\x071.26.51"); // base game version
+    stack.extend(b"\x071.26.70"); // base game version
     stack.extend([0, 0, 0, 0, 0, 0]); // no experiments, never toggled, no editor packs
     assert_eq!(
         sent[handshake + 1..handshake + 4],
@@ -900,7 +927,7 @@ async fn early_initialize_still_gets_the_spawn_answer() {
         [
             McpePacketData::ChunkRadiusUpdatedPacket(updated),
             McpePacketData::PlayStatusPacket(status),
-        ] if updated.chunk_radius == 6 && status.status == PlayStatusPacketStatus::Playerspawn
+        ] if updated.chunk_radius == 6 && status.status == PlayStatusPacketStatus::PlayerSpawn
     ));
 }
 
@@ -1002,7 +1029,7 @@ async fn resource_pack_timeouts_and_failures_have_their_own_disconnect_reasons()
     assert_eq!(timeout.disconnect_reason(), Some(R::Timeout));
 
     let refused = JolyneError::from(crate::error::PackError::Refused);
-    assert_eq!(refused.disconnect_reason(), Some(R::Resourcepackproblem));
+    assert_eq!(refused.disconnect_reason(), Some(R::ResourcePackProblem));
     assert_eq!(
         refused.disconnect_message(),
         "Resource pack negotiation failed."
@@ -1043,7 +1070,7 @@ async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
     use crate::error::PackError;
     use crate::proto::packs::MAX_PACK_ANSWER_BYTES;
     use crate::valentine::{
-        ResourcePackClientResponseDownloadingjson, ResourcePackClientResponsePacket,
+        ResourcePackClientResponsePacket, ResourcePackClientResponsePacketPayloadDownloading,
         ResourcePackClientResponsePacketResponse as Response,
     };
     let harness = Harness::new(BedrockListenerConfig {
@@ -1057,7 +1084,7 @@ async fn a_pack_answer_larger_than_any_offer_is_refused_undecoded() {
             .map_err(|f| f.error)
             .unwrap();
         let packet = McpePacket::from(ResourcePackClientResponsePacket {
-            response: Response::Downloading(ResourcePackClientResponseDownloadingjson {
+            response: Response::Downloading(ResourcePackClientResponsePacketPayloadDownloading {
                 downloading_packs: names.into_iter().map(Into::into).collect(),
                 ..Default::default()
             }),
@@ -1174,7 +1201,11 @@ async fn huge_configured_timeouts_mean_far_deadlines_not_overflow() {
         ..ClientConfig::default()
     };
     let client = ClientSettings::new(
-        Connection::new(Framing::RakNet, client_config.connection.clone()),
+        Connection::new(
+            Framing::RakNet,
+            crate::proto::conn::Security::Game,
+            client_config.connection.clone(),
+        ),
         &client_config,
         Instant::now(),
     )
@@ -1183,6 +1214,7 @@ async fn huge_configured_timeouts_mean_far_deadlines_not_overflow() {
 
     let mut conn = Connection::new(
         Framing::RakNet,
+        crate::proto::conn::Security::Game,
         ConnectionOptions {
             flush: crate::config::FlushMode::Interval(Duration::MAX),
             ..ConnectionOptions::default()
@@ -1201,7 +1233,11 @@ async fn protocol_mismatch_answers_play_status_and_client_reports_refusal() {
     let harness = Harness::new(BedrockListenerConfig::default());
     let (mut server, mut client) = harness.start();
     let _ = client.connection().poll_transmit(); // drop the correct request
-    let mut raw = Connection::new(Framing::RakNet, ConnectionOptions::default());
+    let mut raw = Connection::new(
+        Framing::RakNet,
+        crate::proto::conn::Security::Game,
+        ConnectionOptions::default(),
+    );
     raw.queue_packet(
         &McpePacket::from(RequestNetworkSettingsPacket {
             client_network_version: 1,
@@ -1235,7 +1271,7 @@ async fn protocol_mismatch_answers_play_status_and_client_reports_refusal() {
     pump(&mut server, &mut client);
     assert!(matches!(
         error_of(client, Instant::now()),
-        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginfailedClientold)
+        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginFailedClientOld)
     ));
 }
 
@@ -1268,7 +1304,7 @@ async fn server_full_and_admission_refusals_reach_the_client_typed() {
     pump(&mut refused, &mut client);
     assert!(matches!(
         error_of(client, Instant::now()),
-        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginfailedServerfullsubclient)
+        JolyneError::LoginRefused(PlayStatusPacketStatus::LoginFailedServerFullSubClient)
     ));
 
     let denying = Harness::new(BedrockListenerConfig {
@@ -1344,17 +1380,25 @@ fn failure_disconnects_never_send_internal_error_text() {
     for (error, reason, message) in [
         (
             JolyneError::from(AuthError::BadSignature("x5u=MHYwEAYH secret".into())),
-            EnumsConnectionDisconnectFailReason::Notauthenticated,
+            EnumsConnectionDisconnectFailReason::NotAuthenticated,
             "Authentication failed.",
         ),
         (
             ProtocolError::DecompressionFailed("preview 0a0b0c".into()).into(),
-            EnumsConnectionDisconnectFailReason::Badpacket,
+            EnumsConnectionDisconnectFailReason::BadPacket,
             "Received an invalid packet.",
         ),
     ] {
-        let mut server = Connection::new(Framing::RakNet, ConnectionOptions::default());
-        let mut client = Connection::new(Framing::RakNet, ConnectionOptions::default());
+        let mut server = Connection::new(
+            Framing::RakNet,
+            crate::proto::conn::Security::Game,
+            ConnectionOptions::default(),
+        );
+        let mut client = Connection::new(
+            Framing::RakNet,
+            crate::proto::conn::Security::Game,
+            ConnectionOptions::default(),
+        );
         server.queue_failure_disconnect(&error, now);
         let transmit = server.poll_transmit().expect("disconnect queued");
         client
@@ -1372,8 +1416,12 @@ fn failure_disconnects_never_send_internal_error_text() {
 fn unknown_and_custom_packets_follow_the_configured_policy() {
     let now = Instant::now();
     let send = |packet: &RawPacket, options: ConnectionOptions| {
-        let mut from = Connection::new(Framing::RakNet, ConnectionOptions::default());
-        let mut to = Connection::new(Framing::RakNet, options);
+        let mut from = Connection::new(
+            Framing::RakNet,
+            crate::proto::conn::Security::Game,
+            ConnectionOptions::default(),
+        );
+        let mut to = Connection::new(Framing::RakNet, crate::proto::conn::Security::Game, options);
         from.queue_raw(packet, now).unwrap();
         let result =
             to.handle_datagram(Datagram::Contiguous(from.poll_transmit().unwrap().payload));
@@ -1389,7 +1437,7 @@ fn unknown_and_custom_packets_follow_the_configured_policy() {
     ));
     assert_eq!(
         JolyneError::from(ProtocolError::UnknownPacket(1000)).disconnect_reason(),
-        Some(EnumsConnectionDisconnectFailReason::Unknownpacket)
+        Some(EnumsConnectionDisconnectFailReason::UnknownPacket)
     );
 
     // Client default / proxies: passthrough, byte-identical.
@@ -1428,7 +1476,11 @@ fn deadline_elapses_exactly_at_login_timeout() {
     });
     let now = Instant::now();
     let server = ServerHandshake::new(
-        Connection::new(Framing::RakNet, ConnectionOptions::default()),
+        Connection::new(
+            Framing::RakNet,
+            crate::proto::conn::Security::Game,
+            ConnectionOptions::default(),
+        ),
         config,
         now,
     );
@@ -1529,7 +1581,7 @@ async fn online_mode_without_encryption_is_refused_on_raknet() {
     ));
     assert_eq!(
         error.disconnect_reason(),
-        Some(EnumsConnectionDisconnectFailReason::Notauthenticated)
+        Some(EnumsConnectionDisconnectFailReason::NotAuthenticated)
     );
 }
 
@@ -1567,6 +1619,110 @@ async fn unencrypted_online_login_trusts_only_a_transport_proven_key() {
         assert_eq!(identity.trust(), expected);
         assert_eq!(identity.xuid().is_some(), expected == Trust::Authenticated);
     }
+}
+
+/// The outcome of a login over a transport that encrypts by itself, which
+/// proved `transport_key`: both sides at the resource packs, or the refusal.
+async fn login_over_a_secure_transport(
+    harness: &Harness,
+    transport_key: Option<&p384::PublicKey>,
+) -> Result<super::server::PacksReady, JolyneError> {
+    let (authenticated, mut client) = harness.through_authentication().await?;
+    let mut waiting =
+        match authenticated.start_encryption(&harness.server_key, transport_key, Instant::now()) {
+            Ok(Step::Wait(waiting)) => waiting,
+            Ok(Step::Next(_)) => panic!("the handshake is always exchanged"),
+            Err(failure) => return Err(failure.error),
+        };
+    pump(&mut waiting, &mut client); // ServerToClientHandshake
+    let mut client = wait(client);
+    assert!(!waiting.connection().is_encrypted() && !client.connection().is_encrypted());
+    pump(&mut client, &mut waiting); // ClientToServerHandshake
+    let mut ready = next(waiting);
+    pump(&mut ready, &mut client); // PlayStatus(LoginSuccess)
+    let mut client = next(client);
+    assert!(!ready.connection().is_encrypted() && !client.connection().is_encrypted());
+    Ok(ready)
+}
+
+/// The dedicated server exchanges the handshake over NetherNet and encrypts
+/// nothing after it. The transport decides that, whatever the settings say.
+#[tokio::test]
+async fn a_transport_that_encrypts_gets_the_handshake_in_plain() {
+    for encryption_enabled in [true, false] {
+        let mut harness = Harness::new(BedrockListenerConfig {
+            online_mode: false,
+            encryption_enabled,
+            ..Default::default()
+        })
+        .over_a_secure_transport();
+        // Fulfilled: the connection is encrypted.
+        harness.client.require_encryption = true;
+        let own = harness.client_key.public_key();
+        // An offer without an identity may come from the local network.
+        for key in [None, Some(&own)] {
+            login_over_a_secure_transport(&harness, key).await.unwrap();
+        }
+    }
+}
+
+/// In plaintext the answer to the handshake proves nothing. A login is only
+/// as good as the key the transport proved, and a copied one is refused.
+#[tokio::test]
+async fn over_a_secure_transport_an_online_login_needs_its_key_proven() {
+    use crate::error::AuthError;
+    // As its owner sent it, or a copy in somebody else's hands.
+    for copied in [false, true] {
+        let owner = crate::auth::security_tests::key(9);
+        let mut harness = Harness::online(BedrockListenerConfig::default(), Framing::Unprefixed)
+            .over_a_secure_transport();
+        harness.login_key = Some(owner.clone());
+        let offered = if copied { &harness.client_key } else { &owner }.public_key();
+        let joined = login_over_a_secure_transport(&harness, Some(&offered)).await;
+        if copied {
+            let error = joined.err().expect("a copied login is refused");
+            assert!(matches!(error, JolyneError::Auth(AuthError::KeyMismatch)));
+            assert_eq!(
+                error.disconnect_reason(),
+                Some(EnumsConnectionDisconnectFailReason::NotAuthenticated)
+            );
+        } else {
+            let ready = joined.unwrap();
+            assert_eq!(ready.login().identity.xuid(), Some("2535428123456789"));
+        }
+
+        // An offer without an identity.
+        let error = login_over_a_secure_transport(&harness, None).await;
+        let error = error.err().expect("nothing proves the key");
+        assert!(matches!(error, JolyneError::Auth(AuthError::KeyNotProven)));
+        assert!(error.disconnect_message().contains("by its address"));
+    }
+}
+
+/// Rights hang on the account (`ValidatedIdentity::xuid`). Offline no login
+/// has one, also not one that names an account and has its key proven, and
+/// a login of another key than the connection's does not get in at all.
+#[tokio::test]
+async fn offline_no_login_over_a_secure_transport_has_an_account() {
+    use crate::error::AuthError;
+    let mut harness = Harness::online(BedrockListenerConfig::default(), Framing::Unprefixed)
+        .over_a_secure_transport();
+    harness.config = Arc::new(BedrockListenerConfig {
+        online_mode: false,
+        ..(*harness.config).clone()
+    });
+    let own = harness.client_key.public_key();
+    let other = crate::auth::security_tests::key(9).public_key();
+    for key in [None, Some(&own)] {
+        let ready = login_over_a_secure_transport(&harness, key).await.unwrap();
+        let identity = &ready.login().identity;
+        assert_eq!(identity.claimed_xuid(), Some("2535428123456789"));
+        assert_eq!((identity.xuid(), identity.playfab_id()), (None, None));
+    }
+    assert!(matches!(
+        login_over_a_secure_transport(&harness, Some(&other)).await,
+        Err(JolyneError::Auth(AuthError::KeyMismatch))
+    ));
 }
 
 #[tokio::test]
@@ -1666,6 +1822,7 @@ async fn client_rejects_an_unknown_network_compression() {
             client_throttle_enabled: false,
             client_throttle_threshold: 0,
             client_throttle_scalar: 0.0,
+            sctp_recovery_profile: crate::valentine::EnumsSctpRecoveryProfile::Default,
         }),
     );
     assert!(matches!(

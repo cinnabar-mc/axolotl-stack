@@ -154,9 +154,9 @@ impl Room {
                 let session = client.session;
                 client.got.push((self.turns, packet.data));
                 if let Some(screen) = screen {
-                    self.say(session, loading_screen(Screen::Startloadingscreen, screen));
+                    self.say(session, loading_screen(Screen::StartLoadingScreen, screen));
                     self.say(session, acknowledgement());
-                    self.say(session, loading_screen(Screen::Endloadingscreen, screen));
+                    self.say(session, loading_screen(Screen::EndLoadingScreen, screen));
                 }
             }
         }
@@ -290,7 +290,7 @@ impl Room {
 
 fn acknowledgement() -> PlayerActionPacket {
     PlayerActionPacket {
-        action: EnumsPlayerActionType::Changedimensionack,
+        action: EnumsPlayerActionType::ChangeDimensionAck,
         ..Default::default()
     }
 }
@@ -805,7 +805,7 @@ fn views(room: &mut Room, session: u64) -> usize {
 /// without the acknowledgement the view comes every tick.
 #[test]
 fn only_the_acknowledgement_frees_a_player() {
-    use Screen::{Endloadingscreen as End, Startloadingscreen as Start};
+    use Screen::{EndLoadingScreen as End, StartLoadingScreen as Start};
     for (says, frees, hurts) in [
         ("SE", false, true),
         ("A", true, true),
@@ -847,7 +847,7 @@ fn a_client_cannot_answer_for_another_loading_screen() {
     room.client(1).answers = false;
     room.go(1, Nether);
     for id in [None, Some(1), Some(u32::MAX)] {
-        room.say(1, loading_screen(Screen::Endloadingscreen, id));
+        room.say(1, loading_screen(Screen::EndLoadingScreen, id));
     }
     room.turn();
     assert_eq!(moves_and_is_hurt(&mut room, 1), (false, false));
@@ -880,8 +880,8 @@ fn answers_to_no_change_do_nothing() {
     room.got(1);
     for id in 0..1000 {
         room.say(1, acknowledgement());
-        room.say(1, loading_screen(Screen::Startloadingscreen, Some(id)));
-        room.say(1, loading_screen(Screen::Endloadingscreen, None));
+        room.say(1, loading_screen(Screen::StartLoadingScreen, Some(id)));
+        room.say(1, loading_screen(Screen::EndLoadingScreen, None));
     }
     for _ in 0..5 {
         room.turn();

@@ -41,7 +41,7 @@ fn input() -> PlayerAuthInputPacket {
 fn break_input(at: IVec3) -> PlayerAuthInputPacket {
     let mut start = input();
     start.player_block_actions = Some(vec![PlayerBlockActionData {
-        player_action_type: EnumsPlayerActionType::Startdestroyblock,
+        player_action_type: EnumsPlayerActionType::StartDestroyBlock,
         position: BlockPos {
             x: at.x,
             y: at.y,

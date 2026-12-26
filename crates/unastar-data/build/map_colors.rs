@@ -1,11 +1,13 @@
 //! What blocks look like on a map: `map_colors.json` with a colour, a tint or
 //! the two colours of a log per block, and the tints of every biome.
 //!
-//! - `mapColor` of the native block table; the data-driven blocks, transparent
-//!   there, have a `minecraft:map_color` in the behaviour pack.
+//! - `mapColor` of the native block table; a data-driven block that is transparent
+//!   there has a `minecraft:map_color` in the behaviour pack.
 //! - A log's two colours depend on its axis, so the native table has neither:
 //!   the ends are its planks' (the stripped logs that have one colour in the
 //!   table have that one), the bark is its wood block's.
+//! - A native colour of a block in `map_tints.json` is what the biome's colour
+//!   goes on, not what a map shows, so the tint replaces it.
 //! - Grass, leaves and water take the biome's colour: `minecraft:map_tints` of
 //!   the pack's biomes, else the vanilla colour maps at the biome's climate,
 //!   and the native `mapWaterColor`.
@@ -200,6 +202,9 @@ fn blocks(pack: &Path, native: &Path, tints: &Path) -> Value {
         .iter()
         .filter_map(|(name, block)| Some((name.clone(), native_color(name, block)?)))
         .collect();
+    let tints: BTreeMap<String, Vec<String>> =
+        serde_json::from_value(read_json(tints)["tints"].take()).expect("map tints");
+    colors.retain(|name, _| !tints.values().flatten().any(|tinted| tinted == name));
     for (name, color) in pack_colors(pack) {
         assert!(table.contains_key(&name), "pack block {name} is not native");
         colors.entry(name).or_insert(color);
@@ -220,8 +225,6 @@ fn blocks(pack: &Path, native: &Path, tints: &Path) -> Value {
             add(name, json!({ "pillar": pillar }));
         }
     }
-    let tints: BTreeMap<String, Vec<String>> =
-        serde_json::from_value(read_json(tints)["tints"].take()).expect("map tints");
     for (tint, names) in &tints {
         for name in names {
             add(name, json!({ "tint": tint }));

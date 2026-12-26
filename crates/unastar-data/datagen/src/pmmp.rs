@@ -54,6 +54,7 @@ pub fn write_items_kdl(native_dir: &Path, output_dir: &Path) -> miette::Result<(
     let registry = std::fs::read(&registry_path)
         .map_err(|e| miette::miette!("Failed to read {}: {}", registry_path.display(), e))?;
     apply_registry_metadata(&mut doc, &registry)?;
+    apply_use_animations(&mut doc, &crate::carried::use_animations(native_dir)?)?;
     let count = doc.nodes().len();
     write_kdl_with_header(
         output_dir,
@@ -278,6 +279,52 @@ fn apply_registry_metadata(doc: &mut KdlDocument, bytes: &[u8]) -> miette::Resul
                 KdlValue::String(component_nbt),
             ));
         }
+    }
+    Ok(())
+}
+
+/// Add `useAnimation`, which the native table no longer has: as measured for the
+/// items of 1.26.51, 0 (none) for a newer one.
+fn apply_use_animations(
+    doc: &mut KdlDocument,
+    measured: &BTreeMap<String, i64>,
+) -> miette::Result<()> {
+    for node in doc.nodes_mut() {
+        let name = node
+            .get(0)
+            .and_then(KdlValue::as_string)
+            .expect("native identifier");
+        let known = measured.get(name).copied();
+        if node.get("useAnimation").is_some() {
+            return Err(miette::miette!(
+                "the native table has {name}'s useAnimation"
+            ));
+        }
+        let components = node.get("component_nbt").and_then(KdlValue::as_string);
+        let components = components
+            .map(|nbt| base64::engine::general_purpose::STANDARD.decode(nbt))
+            .transpose()
+            .map_err(|e| miette::miette!("{name} component_nbt: {e}"))?
+            .unwrap_or_default();
+        let named = components
+            .windows(b"minecraft:use_animation".len())
+            .any(|bytes| bytes == b"minecraft:use_animation");
+        if known.is_none() && named {
+            return Err(miette::miette!("{name} is new and has a use animation"));
+        }
+        node.push(KdlEntry::new_prop(
+            "useAnimation",
+            KdlValue::Integer(known.unwrap_or(0).into()),
+        ));
+        let source = if known.is_some() {
+            crate::carried::MEASURED_SOURCE
+        } else {
+            "none_authored"
+        };
+        node.push(KdlEntry::new_prop(
+            "use_animation_source",
+            KdlValue::String(source.to_owned()),
+        ));
     }
     Ok(())
 }

@@ -196,7 +196,7 @@ fn rename(input: i32) -> impl Fn(i32) -> Vec<Action> {
     move |id| {
         vec![
             anvil_work(),
-            consume(Name::Anvilinputcontainer, 1, input, 1),
+            consume(Name::AnvilInputContainer, 1, input, 1),
             take_output(id, 1, 0),
         ]
     }
@@ -209,7 +209,7 @@ fn anvil_work_must_be_affordable() {
     let mut bench = Bench::new(StationKind::Anvil);
     let input = bench.put(1, stack("minecraft:stick", 1));
     bench.levels = 0;
-    bench.refuse(Status::Invalidcraftresult, &["S"], rename(input));
+    bench.refuse(Status::InvalidCraftResult, &["S"], rename(input));
     bench.levels = 1;
     let used = bench.succeed(&["S"], rename(input));
     assert_eq!(used, Some(StationUse::Anvil { levels: 1 }));
@@ -223,7 +223,7 @@ fn anvil_work_must_be_affordable() {
     let mut bench = Bench::new(StationKind::Anvil);
     let input = bench.put(1, with_repair_cost(&stack(SWORD, 1), 39));
     bench.levels = 1000;
-    bench.refuse(Status::Invalidcraftresult, &["X"], rename(input));
+    bench.refuse(Status::InvalidCraftResult, &["X"], rename(input));
     bench.creative = true;
     bench.levels = 0;
     let used = bench.succeed(&["X"], rename(input));
@@ -235,26 +235,26 @@ fn an_anvil_request_must_take_exactly_its_inputs_and_output() {
     let mut bench = Bench::new(StationKind::Anvil);
     let pickaxe = bench.put(1, worn("minecraft:iron_pickaxe", 200));
     let ingots = bench.put(2, stack("minecraft:iron_ingot", 5));
-    let input = |amount| consume(Name::Anvilinputcontainer, 1, pickaxe, amount);
-    let material = |amount| consume(Name::Anvilmaterialcontainer, 2, ingots, amount);
+    let input = |amount| consume(Name::AnvilInputContainer, 1, pickaxe, amount);
+    let material = |amount| consume(Name::AnvilMaterialContainer, 2, ingots, amount);
     // 200 damage needs four ingots: no fewer, no more, and both inputs.
-    bench.refuse(Status::Expecteditemslotnotfullyconsumed, &[""], |id| {
+    bench.refuse(Status::ExpectedItemSlotNotFullyConsumed, &[""], |id| {
         vec![anvil_work(), input(1), material(1), take_output(id, 1, 0)]
     });
-    bench.refuse(Status::Consumedtoomuchfromslot, &[""], |id| {
+    bench.refuse(Status::ConsumedTooMuchFromSlot, &[""], |id| {
         vec![anvil_work(), input(1), material(5), take_output(id, 1, 0)]
     });
-    bench.refuse(Status::Expecteditemslotnotfullyconsumed, &[""], |id| {
+    bench.refuse(Status::ExpectedItemSlotNotFullyConsumed, &[""], |id| {
         vec![anvil_work(), material(4), take_output(id, 1, 0)]
     });
     // Inputs taken out from under the craft.
-    bench.refuse(Status::Mismatchslotexpectedconsumeditem, &[""], |id| {
+    bench.refuse(Status::MismatchSlotExpectedConsumedItem, &[""], |id| {
         vec![
             anvil_work(),
             take(
                 1,
-                slot(Name::Anvilinputcontainer, 1, pickaxe),
-                slot(Name::Hotbarcontainer, 5, 0),
+                slot(Name::AnvilInputContainer, 1, pickaxe),
+                slot(Name::HotbarContainer, 5, 0),
             ),
             input(1),
             material(4),
@@ -265,7 +265,7 @@ fn an_anvil_request_must_take_exactly_its_inputs_and_output() {
     bench.refuse(Status::Error, &[""], |_| {
         vec![anvil_work(), input(1), material(4)]
     });
-    bench.refuse(Status::Failedtovalidatesrcslot, &[""], |id| {
+    bench.refuse(Status::FailedToValidateSrcSlot, &[""], |id| {
         vec![
             anvil_work(),
             input(1),
@@ -274,7 +274,7 @@ fn an_anvil_request_must_take_exactly_its_inputs_and_output() {
             take_output(id, 1, 1),
         ]
     });
-    bench.refuse(Status::Actionrequestnotallowed, &[""], |id| {
+    bench.refuse(Status::ActionRequestNotAllowed, &[""], |id| {
         vec![
             anvil_work(),
             input(1),
@@ -285,18 +285,18 @@ fn an_anvil_request_must_take_exactly_its_inputs_and_output() {
     });
     // A stale stack ID, and an output without any craft.
     bench.refuse(
-        Status::Mismatchslotexpectedconsumeditemnetidvariant,
+        Status::MismatchSlotExpectedConsumedItemNetIdVariant,
         &[""],
         |id| {
             vec![
                 anvil_work(),
-                consume(Name::Anvilinputcontainer, 1, pickaxe + 1000, 1),
+                consume(Name::AnvilInputContainer, 1, pickaxe + 1000, 1),
                 material(4),
                 take_output(id, 1, 0),
             ]
         },
     );
-    bench.refuse(Status::Failedtovalidatesrcslot, &[""], |id| {
+    bench.refuse(Status::FailedToValidateSrcSlot, &[""], |id| {
         vec![take_output(id, 1, 0)]
     });
 
@@ -495,13 +495,13 @@ fn a_grindstone_request_names_and_takes_both_items() {
     let mut bench = Bench::new(StationKind::Grindstone);
     let first = bench.put(16, worn(SWORD, 100));
     let second = bench.put(17, worn(SWORD, 150));
-    let input = consume(Name::Grindstoneinputcontainer, 16, first, 1);
-    let additional = consume(Name::Grindstoneadditionalcontainer, 17, second, 1);
+    let input = consume(Name::GrindstoneInputContainer, 16, first, 1);
+    let additional = consume(Name::GrindstoneAdditionalContainer, 17, second, 1);
     // The second item kept back, or named instead of the first.
-    bench.refuse(Status::Expecteditemslotnotfullyconsumed, &[], |id| {
+    bench.refuse(Status::ExpectedItemSlotNotFullyConsumed, &[], |id| {
         vec![grind(first), input.clone(), take_output(id, 1, 0)]
     });
-    bench.refuse(Status::Invalidcraftresult, &[], |id| {
+    bench.refuse(Status::InvalidCraftResult, &[], |id| {
         vec![
             grind(second),
             input.clone(),
@@ -529,8 +529,8 @@ fn weave(pattern: &str, count: u8, banner: i32, dye: i32) -> impl Fn(i32) -> Vec
                 num_crafts: count,
                 ..Default::default()
             }),
-            consume(Name::Loominputcontainer, 9, banner, count),
-            consume(Name::Loomdyecontainer, 10, dye, count),
+            consume(Name::LoomInputContainer, 9, banner, count),
+            consume(Name::LoomDyeContainer, 10, dye, count),
             take_output(id, count, 0),
         ]
     }
@@ -555,27 +555,27 @@ fn a_loom_stops_at_six_patterns_and_needs_the_pattern_item() {
         bench.main.set_item(0, ItemStack::empty()).unwrap();
         banner = bench.put(9, woven);
     }
-    bench.refuse(Status::Invalidcraftresult, &[], weave("bs", 2, banner, dye));
+    bench.refuse(Status::InvalidCraftResult, &[], weave("bs", 2, banner, dye));
 
     let banner = bench.put(9, stack("minecraft:banner", 2));
     for pattern in ["cre", "no such pattern", ""] {
         let craft = weave(pattern, 1, banner, dye);
-        bench.refuse(Status::Invalidcraftresult, &[], craft);
+        bench.refuse(Status::InvalidCraftResult, &[], craft);
     }
     // More than there are.
-    bench.refuse(Status::Invalidcraftresult, &[], weave("bs", 3, banner, dye));
-    bench.refuse(Status::Invalidnumcrafts, &[], weave("bs", 0, banner, dye));
+    bench.refuse(Status::InvalidCraftResult, &[], weave("bs", 3, banner, dye));
+    bench.refuse(Status::InvalidNumCrafts, &[], weave("bs", 0, banner, dye));
     bench.put(11, stack("minecraft:creeper_banner_pattern", 1));
     bench.succeed(&[], weave("cre", 1, banner, dye));
     assert_eq!(bench.held(11).count, 1, "the pattern item stays");
 
     // Only a banner takes a pattern, and only a dye colours it.
     let shield = bench.put(9, stack("minecraft:shield", 1));
-    bench.refuse(Status::Invalidcraftresult, &[], weave("bs", 1, shield, dye));
+    bench.refuse(Status::InvalidCraftResult, &[], weave("bs", 1, shield, dye));
     let banner = bench.put(9, stack("minecraft:banner", 1));
     let stick = bench.put(10, stack("minecraft:stick", 1));
     bench.refuse(
-        Status::Invalidcraftresult,
+        Status::InvalidCraftResult,
         &[],
         weave("bs", 1, banner, stick),
     );
@@ -612,7 +612,7 @@ fn generation(book: &ItemStack) -> Option<zuri_nbt::NBTTag> {
 /// `count` copies into hotbar slot 0.
 fn copy(recipe: u32, used: Vec<(u8, i32)>, count: u8) -> impl Fn(i32) -> Vec<Action> {
     move |id| {
-        let grid = Name::Craftinginputcontainer;
+        let grid = Name::CraftingInputContainer;
         std::iter::once(craft(recipe, 1))
             .chain(used.iter().map(|(slot, id)| consume(grid, *slot, *id, 1)))
             .chain([take_output(id, count, 0)])
@@ -632,9 +632,9 @@ fn a_written_book_is_copied_twice_removed_and_stays_in_the_grid() {
 
     // The original is not for taking, and every quill makes one copy.
     let greedy = copy(recipe, vec![(28, original), (29, first), (31, second)], 2);
-    bench.refuse(Status::Consumeditemnotallowed, &[], greedy);
+    bench.refuse(Status::ConsumedItemNotAllowed, &[], greedy);
     let short = copy(recipe, vec![(29, first)], 2);
-    bench.refuse(Status::Expecteditemslotnotfullyconsumed, &[], short);
+    bench.refuse(Status::ExpectedItemSlotNotFullyConsumed, &[], short);
     bench.succeed(&[], copy(recipe, blanks, 2));
     let copies = bench.main.item(0).unwrap().clone();
     assert_eq!(
@@ -653,7 +653,7 @@ fn a_written_book_is_copied_twice_removed_and_stays_in_the_grid() {
     }
     bench.put(28, crate::item::enchant::with_item_tag(&book(0), heavy));
     let quill = bench.put(29, stack("minecraft:writable_book", 1));
-    let last = Status::Mismatchedrecipeforinputgriditems;
+    let last = Status::MismatchedRecipeForInputGridItems;
     bench.refuse(last, &[], copy(recipe, vec![(29, quill)], 1));
 
     // A copy of a copy is the last; so is a grid with anything else in it.
@@ -677,7 +677,7 @@ fn a_banner_is_copied_onto_a_blank_one_of_its_colour() {
     bench.screen = ScreenKind::Inventory;
     bench.put(28, woven.clone());
     let other = bench.put(29, blank(5));
-    let mismatch = Status::Mismatchedrecipeforinputgriditems;
+    let mismatch = Status::MismatchedRecipeForInputGridItems;
     bench.refuse(mismatch, &[], copy(recipe, vec![(29, other)], 1));
     let same = bench.put(29, blank(4));
     bench.main.set_item(0, ItemStack::empty()).unwrap();
@@ -696,8 +696,8 @@ fn a_station_does_only_its_own_work() {
     for kind in StationKind::ALL {
         let status = match kind {
             StationKind::Anvil => continue,
-            StationKind::CartographyTable => Status::Failedtofindrecipebynetid,
-            _ => Status::Invalidrequestcraftactiontype,
+            StationKind::CartographyTable => Status::FailedToFindRecipeByNetId,
+            _ => Status::InvalidRequestCraftActionType,
         };
         let mut bench = Bench::new(kind);
         let input = bench.put(1, stack("minecraft:stick", 1));
@@ -707,23 +707,23 @@ fn a_station_does_only_its_own_work() {
         let mut bench = Bench::new(StationKind::Anvil);
         bench.screen = screen;
         let input = bench.put(1, stack("minecraft:stick", 1));
-        bench.refuse(Status::Invalidrequestcraftactiontype, &["S"], rename(input));
+        bench.refuse(Status::InvalidRequestCraftActionType, &["S"], rename(input));
     }
     // A crafting-table recipe at a station, whatever lies in the grid slots.
     let planks = test_support::recipe_id("minecraft:oak_planks");
     for (kind, status) in [
-        (StationKind::Anvil, Status::Invalidrequestcraftactiontype),
+        (StationKind::Anvil, Status::InvalidRequestCraftActionType),
         (
             StationKind::Stonecutter,
-            Status::Mismatchedrecipeforinputgriditems,
+            Status::MismatchedRecipeForInputGridItems,
         ),
         (
             StationKind::SmithingTable,
-            Status::Mismatchedrecipeforinputgriditems,
+            Status::MismatchedRecipeForInputGridItems,
         ),
         (
             StationKind::EnchantingTable,
-            Status::Failedtofindrecipebynetid,
+            Status::FailedToFindRecipeByNetId,
         ),
     ] {
         let mut bench = Bench::new(kind);
@@ -735,11 +735,11 @@ fn a_station_does_only_its_own_work() {
     // Another station's slots.
     let mut bench = Bench::new(StationKind::Anvil);
     let sword = bench.put(16, enchanted(SWORD, &[(Enchantment::Sharpness, 1)]));
-    bench.refuse(Status::Failedtovalidatesrcslot, &[], |_| {
+    bench.refuse(Status::FailedToValidateSrcSlot, &[], |_| {
         vec![take(
             1,
-            slot(Name::Grindstoneinputcontainer, 16, sword),
-            slot(Name::Hotbarcontainer, 0, 0),
+            slot(Name::GrindstoneInputContainer, 16, sword),
+            slot(Name::HotbarContainer, 0, 0),
         )]
     });
 }
@@ -761,20 +761,20 @@ fn smithing_needs_the_recipes_items_and_takes_one_of_each() {
         move |id| {
             vec![
                 craft(recipe, count),
-                consume(Name::Smithingtableinputcontainer, 51, sword, 1),
-                consume(Name::Smithingtablematerialcontainer, 52, ingots, 1),
-                consume(Name::Smithingtabletemplatecontainer, 53, template, 1),
+                consume(Name::SmithingTableInputContainer, 51, sword, 1),
+                consume(Name::SmithingTableMaterialContainer, 52, ingots, 1),
+                consume(Name::SmithingTableTemplateContainer, 53, template, 1),
                 take_output(id, 1, 0),
             ]
         }
     };
     bench.refuse(
-        Status::Mismatchedrecipeforinputgriditems,
+        Status::MismatchedRecipeForInputGridItems,
         &[],
         actions(trim, 1),
     );
-    bench.refuse(Status::Invalidnumcrafts, &[], actions(upgrade, 2));
-    bench.refuse(Status::Failedtofindrecipebynetid, &[], actions(u32::MAX, 1));
+    bench.refuse(Status::InvalidNumCrafts, &[], actions(upgrade, 2));
+    bench.refuse(Status::FailedToFindRecipeByNetId, &[], actions(u32::MAX, 1));
     let used = bench.succeed(&[], actions(upgrade, 1));
     assert_eq!(used, Some(StationUse::Smithing));
     let made = bench.main.item(0).unwrap();
@@ -784,7 +784,7 @@ fn smithing_needs_the_recipes_items_and_takes_one_of_each() {
     assert_eq!((bench.held(52).count, bench.held(53).count), (2, 1));
     // The sword is used up: the same request makes no second one.
     bench.refuse(
-        Status::Mismatchedrecipeforinputgriditems,
+        Status::MismatchedRecipeForInputGridItems,
         &[],
         actions(upgrade, 1),
     );
@@ -830,13 +830,13 @@ fn the_stonecutter_cuts_as_often_as_asked() {
         move |id| {
             vec![
                 craft(slab, crafts),
-                consume(Name::Stonecutterinputcontainer, 3, stone, crafts),
+                consume(Name::StonecutterInputContainer, 3, stone, crafts),
                 take_output(id, takes, 0),
             ]
         }
     };
     // More than there is, and slabs left behind.
-    bench.refuse(Status::Mismatchedrecipeforinputgriditems, &[], cut(6, 12));
+    bench.refuse(Status::MismatchedRecipeForInputGridItems, &[], cut(6, 12));
     bench.refuse(Status::Error, &[], cut(2, 3));
     let used = bench.succeed(&[], cut(2, 4));
     assert_eq!(used, Some(StationUse::Crafted));
@@ -850,11 +850,11 @@ fn the_stonecutter_cuts_as_often_as_asked() {
     bench.succeed(&[], |id| {
         vec![
             craft(slab, 1),
-            consume(Name::Stonecutterinputcontainer, 3, stone, 1),
+            consume(Name::StonecutterInputContainer, 3, stone, 1),
             take(
                 2,
-                slot(Name::Createdoutputcontainer, 50, id),
-                slot(Name::Hotbarcontainer, 1, found),
+                slot(Name::CreatedOutputContainer, 50, id),
+                slot(Name::HotbarContainer, 1, found),
             ),
         ]
     });
@@ -883,8 +883,8 @@ fn enchant(position: u32, sword: i32, lapis: i32, paid: u8) -> impl Fn(i32) -> V
     move |id| {
         vec![
             craft(FIRST_OFFER + position, 1),
-            consume(Name::Enchantinginputcontainer, 14, sword, 1),
-            consume(Name::Enchantingmaterialcontainer, 15, lapis, paid),
+            consume(Name::EnchantingInputContainer, 14, sword, 1),
+            consume(Name::EnchantingMaterialContainer, 15, lapis, paid),
             take_output(id, 1, 0),
         ]
     }
@@ -896,13 +896,13 @@ fn an_enchant_applies_the_offer_shown_for_its_price() {
     let offers: [Offer; 3] = bench.offered.clone().unwrap().offers;
     // The third offer: 30 levels needed, three lapis and levels paid.
     bench.refuse(
-        Status::Expecteditemslotnotfullyconsumed,
+        Status::ExpectedItemSlotNotFullyConsumed,
         &[],
         enchant(2, sword, lapis, 1),
     );
     bench.levels = 29;
     bench.refuse(
-        Status::Insufficientplayerleveltoenchant,
+        Status::InsufficientPlayerLevelToEnchant,
         &[],
         enchant(2, sword, lapis, 3),
     );
@@ -915,7 +915,7 @@ fn an_enchant_applies_the_offer_shown_for_its_price() {
     assert_eq!(bench.held(15).count, 2);
     // The offers went with the sword.
     bench.refuse(
-        Status::Failedtofindrecipebynetid,
+        Status::FailedToFindRecipeByNetId,
         &[],
         enchant(0, sword, lapis, 1),
     );
@@ -935,7 +935,7 @@ fn a_creative_player_enchants_without_levels_or_lapis() {
             actions
         };
         bench.levels = 0;
-        bench.refuse(Status::Insufficientplayerleveltoenchant, &[], request);
+        bench.refuse(Status::InsufficientPlayerLevelToEnchant, &[], request);
         bench.creative = true;
         let offer = bench.offered.clone().unwrap().offers[2].clone();
         bench.succeed(&[], request);
@@ -953,17 +953,17 @@ fn an_enchant_needs_a_shown_offer_for_the_item_in_the_table() {
     // A fourth offer, one before the first, and none shown at all.
     let (mut bench, sword, lapis) = table(5);
     for position in [3, u32::MAX] {
-        bench.refuse(Status::Failedtofindrecipebynetid, &[], |id| {
+        bench.refuse(Status::FailedToFindRecipeByNetId, &[], |id| {
             vec![
                 craft(FIRST_OFFER.wrapping_add(position), 1),
-                consume(Name::Enchantinginputcontainer, 14, sword, 1),
+                consume(Name::EnchantingInputContainer, 14, sword, 1),
                 take_output(id, 1, 0),
             ]
         });
     }
     bench.offered = None;
     bench.refuse(
-        Status::Failedtofindrecipebynetid,
+        Status::FailedToFindRecipeByNetId,
         &[],
         enchant(0, sword, lapis, 1),
     );
@@ -971,17 +971,17 @@ fn an_enchant_needs_a_shown_offer_for_the_item_in_the_table() {
     let (mut bench, sword, lapis) = table(5);
     bench.main.set_item(4, stack(SWORD, 1)).unwrap();
     let other = bench.main.item(4).unwrap().net_id;
-    bench.refuse(Status::Failedtofindrecipebynetid, &[], |id| {
+    bench.refuse(Status::FailedToFindRecipeByNetId, &[], |id| {
         let mut actions = vec![
             take(
                 1,
-                slot(Name::Enchantinginputcontainer, 14, sword),
-                slot(Name::Hotbarcontainer, 1, 0),
+                slot(Name::EnchantingInputContainer, 14, sword),
+                slot(Name::HotbarContainer, 1, 0),
             ),
             take(
                 1,
-                slot(Name::Hotbarcontainer, 4, other),
-                slot(Name::Enchantinginputcontainer, 14, 0),
+                slot(Name::HotbarContainer, 4, other),
+                slot(Name::EnchantingInputContainer, 14, 0),
             ),
         ];
         actions.extend(enchant(0, other, lapis, 1)(id));
@@ -990,12 +990,12 @@ fn an_enchant_needs_a_shown_offer_for_the_item_in_the_table() {
     // Too little lapis.
     let (mut bench, sword, lapis) = table(2);
     bench.refuse(
-        Status::Missingmaterialitem,
+        Status::MissingMaterialItem,
         &[],
         enchant(2, sword, lapis, 2),
     );
     // An offer that carries nothing.
     let (mut bench, sword, lapis) = table(5);
     bench.offered.as_mut().unwrap().offers[0].enchantments = Vec::<EnchantmentInstance>::new();
-    bench.refuse(Status::Failedtoenchant, &[], enchant(0, sword, lapis, 1));
+    bench.refuse(Status::FailedToEnchant, &[], enchant(0, sword, lapis, 1));
 }

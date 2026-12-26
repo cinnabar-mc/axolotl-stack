@@ -139,7 +139,7 @@ impl Arena {
     fn send_hit(&mut self, pos: IVec3) {
         let player = self.0.player;
         let start = PlayerBlockActionData {
-            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            player_action_type: EnumsPlayerActionType::StartDestroyBlock,
             position: BlockPos {
                 x: pos.x,
                 y: pos.y,
@@ -161,7 +161,7 @@ impl Arena {
         (input.position.x, input.position.y, input.position.z) =
             (eyes.x as f32, eyes.y as f32, eyes.z as f32);
         input.player_block_actions = Some(vec![PlayerBlockActionData {
-            player_action_type: EnumsPlayerActionType::Startdestroyblock,
+            player_action_type: EnumsPlayerActionType::StartDestroyBlock,
             position: BlockPos {
                 x: pos.x,
                 y: pos.y,

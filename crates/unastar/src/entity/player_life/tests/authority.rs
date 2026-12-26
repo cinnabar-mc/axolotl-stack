@@ -91,11 +91,11 @@ fn replay(h: &mut Harness, phase: &str, shift: DVec3) -> Replayed {
             .map(|flag| match flag.as_str().unwrap() {
                 "Jumping" => Flag::Jumping,
                 "Sneaking" => Flag::Sneaking,
-                "Sprintdown" => Flag::Sprintdown,
-                "Startgliding" => Flag::Startgliding,
-                "Handledteleport" => Flag::Handledteleport,
-                "Verticalcollision" => Flag::Verticalcollision,
-                "Startjumping" => Flag::Startjumping,
+                "Sprintdown" => Flag::SprintDown,
+                "Startgliding" => Flag::StartGliding,
+                "Handledteleport" => Flag::HandledTeleport,
+                "Verticalcollision" => Flag::VerticalCollision,
+                "Startjumping" => Flag::StartJumping,
                 other => panic!("flag {other}"),
             })
             .collect();
@@ -452,7 +452,7 @@ fn a_reported_velocity_is_not_the_players() {
             y: 64.0,
             z: -64.0,
         },
-        input_data: vec![Flag::Verticalcollision],
+        input_data: vec![Flag::VerticalCollision],
         ..Default::default()
     });
     h.tick();
@@ -494,7 +494,7 @@ fn a_survival_client_cannot_fly() {
     let start = h.feet();
     h.step(start, true);
     h.drain();
-    let corrections = stand(&mut h, start + DVec3::Y * 5.0, vec![Flag::Startflying]);
+    let corrections = stand(&mut h, start + DVec3::Y * 5.0, vec![Flag::StartFlying]);
     assert_eq!(corrections, 1);
     assert_eq!(judgement(&mut h), Judgement::Judged(Verdict::Correct));
     assert!(!h.world().get::<PlayerState>(player).unwrap().flying);
@@ -583,7 +583,7 @@ fn a_slower_client_is_taken() {
             // The keys as pressed: the slowdown is the client's own.
             input.move_vector.y = 1.0;
             if sprint_key {
-                input.input_data.push(Flag::Sprintdown);
+                input.input_data.push(Flag::SprintDown);
             }
             h.route(input);
             h.tick();
@@ -624,7 +624,7 @@ fn a_knockback_must_be_followed() {
         .pushed(DVec3::new(0.6, 0.0, 0.0));
     let mut sent = 0;
     for _ in 0..12 {
-        sent += stand(&mut h, start, vec![Flag::Verticalcollision]);
+        sent += stand(&mut h, start, vec![Flag::VerticalCollision]);
         assert!(
             matches!(judgement(&mut h), Judgement::Judged(_)),
             "{:?}",
@@ -677,7 +677,7 @@ fn near_trusts_do_not_reach_far() {
         let start = h.feet();
         h.put(start);
         let away = setup(&mut h);
-        let corrections = stand(&mut h, start + away, vec![Flag::Verticalcollision]);
+        let corrections = stand(&mut h, start + away, vec![Flag::VerticalCollision]);
         assert_eq!(corrections, 1, "{case}");
         assert_eq!(
             judgement(&mut h),
@@ -854,7 +854,7 @@ fn a_sprint_nobody_named_costs_as_much() {
             if !named {
                 input
                     .input_data
-                    .retain(|flag| *flag != Flag::Startsprinting);
+                    .retain(|flag| *flag != Flag::StartSprinting);
             }
             h.route(input);
             h.tick();
@@ -961,7 +961,7 @@ fn a_worn_out_elytra_glides_nowhere() {
                 ..Controls::default()
             };
             let mut input = h.predict(&mut client, &ahead, tick);
-            input.input_data.push(Flag::Startgliding);
+            input.input_data.push(Flag::StartGliding);
             h.route(input);
             h.tick();
             glided |= h.world().get::<PlayerMotion>(player).unwrap().body.gliding;
@@ -1016,7 +1016,7 @@ fn no_word_about_a_glide_spares_a_fall() {
         let mut client = h.world().get::<PlayerMotion>(player).unwrap().body;
         let mut input = h.predict(&mut client, &keys(on_the_ground), 0);
         if on_the_ground {
-            input.input_data.push(Flag::Startgliding);
+            input.input_data.push(Flag::StartGliding);
         }
         h.route(input);
         h.tick();
@@ -1072,7 +1072,7 @@ fn a_riptide_pushes_the_copy_once() {
     let start = h.feet();
     h.put(start);
     let player = h.player;
-    let spin = || vec![Flag::Verticalcollision, Flag::Startspinattack];
+    let spin = || vec![Flag::VerticalCollision, Flag::StartSpinAttack];
     riptide_by_water(&mut h);
     assert_eq!(stand(&mut h, start, spin()), 0);
     assert!(copy_feet(&mut h).distance(start) < 0.1, "nothing was drawn");
@@ -1113,11 +1113,11 @@ fn a_riptide_started_too_soon_pushes_the_next_input() {
     let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
     motion.riptide.arm(1);
     // The time of one input went by: the second is not played.
-    send(&mut h, vec![Flag::Verticalcollision]);
-    send(&mut h, vec![Flag::Verticalcollision, Flag::Startspinattack]);
+    send(&mut h, vec![Flag::VerticalCollision]);
+    send(&mut h, vec![Flag::VerticalCollision, Flag::StartSpinAttack]);
     h.tick();
     assert!(copy_feet(&mut h).distance(start) < 0.1);
-    stand(&mut h, start, vec![Flag::Verticalcollision]);
+    stand(&mut h, start, vec![Flag::VerticalCollision]);
     let first = copy_feet(&mut h).distance(start);
     assert!((1.0..2.0).contains(&first), "1.5 blocks: {first}");
 }
@@ -1270,7 +1270,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             "a riptide spin by water (judged)",
             |h| {
                 riptide_by_water(h);
-                vec![Flag::Startspinattack]
+                vec![Flag::StartSpinAttack]
             },
             None,
         ),
@@ -1279,7 +1279,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             |h| {
                 riptide_by_water(h);
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::AIR);
-                vec![Flag::Startspinattack]
+                vec![Flag::StartSpinAttack]
             },
             None,
         ),
@@ -1296,7 +1296,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
                     .hotbar_mut(slot)
                     .unwrap() = trident;
                 h.set_block(HOME.floor().as_ivec3() + IVec3::X, *blocks::WATER);
-                vec![Flag::Startspinattack]
+                vec![Flag::StartSpinAttack]
             },
             None,
         ),
@@ -1383,7 +1383,7 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
         let start = h.feet();
         h.put(start);
         let mut flags = setup(&mut h);
-        flags.push(Flag::Verticalcollision);
+        flags.push(Flag::VerticalCollision);
         let corrections = stand(&mut h, start, flags);
         let judged = judgement(&mut h);
         match expected {
@@ -1463,7 +1463,7 @@ fn a_floor_the_wire_rounds_into_does_not_end_a_near_trust() {
     h.set_block(at + IVec3::X, snow);
     h.put(feet);
     for input in 0..5 {
-        let sent = stand(&mut h, feet, vec![Flag::Verticalcollision]);
+        let sent = stand(&mut h, feet, vec![Flag::VerticalCollision]);
         assert_eq!(
             judgement(&mut h),
             Judgement::Trusted(Trust::Block),
@@ -1554,7 +1554,7 @@ fn a_teleport_sized_jump_is_corrected() {
             y: position.y as f32,
             z: position.z as f32,
         },
-        input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision],
+        input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision],
         ..Default::default()
     });
     h.tick();

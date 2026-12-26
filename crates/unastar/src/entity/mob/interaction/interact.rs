@@ -875,6 +875,7 @@ pub(crate) fn swing_arm(world: &World, player: Entity, source: &str) {
         },
         data: 0.0,
         swing_source: Some(source.into()),
+        hand: jolyne::valentine::types::EnumsHandSlot::Mainhand,
     }));
 }
 
@@ -1091,7 +1092,6 @@ pub(crate) fn broadcast_actor_event(world: &World, mob: Entity, event: EnumsActo
 /// Set or clear the in-love actor flag (the client draws hearts while it is
 /// set) and refresh the flag words viewers receive.
 pub(crate) fn set_love_flag(world: &mut World, mob: Entity, on: bool) {
-    use jolyne::valentine::actor_data_i_ds as ids;
     let Some(mut flags) = world.get_mut::<ActorFlags>(mob) else {
         return;
     };
@@ -1099,10 +1099,7 @@ pub(crate) fn set_love_flag(world: &mut World, mob: Entity, on: bool) {
         .update(actor_flags::INLOVE, on)
         .expect("catalogue flag index");
     let words = flags.snapshot();
-    let words = words.words();
-    let (low, high) = (words[0] as i64, words[1] as i64);
     if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
-        metadata.set_long(ids::RESERVED_0, low);
-        metadata.set_long(ids::RESERVED_092, high);
+        metadata.set_flags(words.words());
     }
 }

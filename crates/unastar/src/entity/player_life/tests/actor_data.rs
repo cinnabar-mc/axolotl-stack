@@ -42,6 +42,8 @@ fn decode(hex: &str) -> McpePacketData {
         .step_by(2)
         .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
         .collect();
+    // Recorded in protocol 2193.
+    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
     let mut framed = Vec::with_capacity(bytes.len() + 5);
     let mut length = bytes.len() as u32;
     while length >= 0x80 {
@@ -214,7 +216,7 @@ fn sneak(server: &mut GameServer, session: u64, feet: DVec3, ticks: u64) {
         input(
             feet,
             1,
-            &[Flag::Sneaking, Flag::Sneakdown, Flag::Startsneaking],
+            &[Flag::Sneaking, Flag::SneakDown, Flag::StartSneaking],
         ),
     );
     server.tick();
@@ -222,14 +224,14 @@ fn sneak(server: &mut GameServer, session: u64, feet: DVec3, ticks: u64) {
         route_as(
             server,
             session,
-            input(feet, 2 + tick, &[Flag::Sneaking, Flag::Sneakdown]),
+            input(feet, 2 + tick, &[Flag::Sneaking, Flag::SneakDown]),
         );
         server.tick();
     }
     route_as(
         server,
         session,
-        input(feet, 2 + ticks, &[Flag::Stopsneaking]),
+        input(feet, 2 + ticks, &[Flag::StopSneaking]),
     );
     server.tick();
     server.tick();
@@ -303,7 +305,7 @@ fn add_player_shows_the_state_a_late_player_finds() {
         input(
             alex_feet,
             1,
-            &[Flag::Sneaking, Flag::Sneakdown, Flag::Startsneaking],
+            &[Flag::Sneaking, Flag::SneakDown, Flag::StartSneaking],
         ),
     );
     let feet = HOME.floor().as_ivec3();
@@ -977,4 +979,71 @@ fn hits_knock_back_before_the_hurt_and_a_killing_hit_sends_only_the_death() {
             Wire::Event(EnumsActorEvent::Death, 0),
         ]
     );
+}
+
+/// `docs/research/changes-bds-1.26.71.md`, "Hidden armour", row by row: what the player and
+/// one that sees it are told of key 139, and that the rule forgets the wish.
+#[test]
+fn armour_hides_while_the_rule_lets_it_like_bds() {
+    use jolyne::valentine::PlayerToggleArmorVisibilityRequestPacket as Request;
+
+    /// Key 139 with flag 132.
+    const HIDDEN: i64 = 16;
+
+    fn told(packets: &[McpePacketData], runtime_id: u64) -> Vec<i64> {
+        let data = wire(packets, runtime_id).into_iter();
+        let rows = data.filter_map(|wire| match wire {
+            Wire::Data(rows) => Some(rows),
+            _ => None,
+        });
+        rows.flatten()
+            .filter(|row| row.id == ids::FLAGS_FROM_128)
+            .map(|row| match row.payload {
+                DataItemEntryPayload::DataItemInt64Payload(flags) => flags.value,
+                other => panic!("{other:?}"),
+            })
+            .collect()
+    }
+    fn rule(h: &mut Harness, on: bool) {
+        let line = format!("gamerule invisiblearmor {on}");
+        let source = crate::command::CommandSource::server();
+        let answer = crate::command::execute(h.world(), source, &line);
+        assert!(answer.is_success(), "{answer:?}");
+    }
+
+    let mut h = harness(Difficulty::Peaceful);
+    let mut viewer = h.viewer();
+    h.ticks(3);
+    let player = h.player;
+    let id = h.world().get::<RuntimeEntityId>(player).unwrap().0 as u64;
+    h.drain();
+    drain(&mut viewer);
+    let mut after = |h: &mut Harness, expected: &[i64], what: &str| {
+        h.ticks(2);
+        assert_eq!(told(&h.drain(), id), expected, "{what}: the player");
+        assert_eq!(
+            told(&drain(&mut viewer), id),
+            expected,
+            "{what}: the viewer"
+        );
+    };
+    h.route(Request { hide_armor: true });
+    after(&mut h, &[], "asked while the rule is off");
+    rule(&mut h, true);
+    after(&mut h, &[], "the rule is on");
+    h.route(Request { hide_armor: true });
+    after(&mut h, &[HIDDEN], "asked while it is on");
+    h.route(Request { hide_armor: true });
+    after(&mut h, &[], "asked again");
+    let data = h.world().get::<PlayerActorData>(player).unwrap().clone();
+    let rows = crate::entity::player_life::actor_data::full_actor_data("x", &data);
+    let row = rows.iter().find(|row| row.id == ids::FLAGS_FROM_128);
+    assert!(
+        matches!(&row.unwrap().payload, DataItemEntryPayload::DataItemInt64Payload(flags) if flags.value == HIDDEN),
+        "one that comes to see the player is told"
+    );
+    rule(&mut h, false);
+    after(&mut h, &[0], "the rule is off");
+    rule(&mut h, true);
+    after(&mut h, &[], "the wish is forgotten");
 }

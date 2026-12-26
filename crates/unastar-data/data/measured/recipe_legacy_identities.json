@@ -1,6 +1,6 @@
 {
-  "source": "BDS 1.26.51 member/join/00054-CraftingDataPacket.bin",
-  "source_sha256": "68bbcbf58c0adc94edd90fbb4fbabf1420d5a388e14b8108c1c4aa907e594923",
+  "source": "BDS 1.26.71 crates/bds-extractor/captures/1.26.71/member/definitions/00055-CraftingDataPacket.bin",
+  "source_sha256": "c931c9b3c8c0efc63dcf59e6e428e81777ec519d235f1a4675343ccf5e20a194",
   "inputs": {
     "minecraft:appleenchanted": {
       "name": "minecraft:enchanted_golden_apple",

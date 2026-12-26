@@ -905,11 +905,11 @@ fn a_restored_dragon_goes_on_by_its_groups() {
 fn a_dragon_egg_teleports_when_it_is_used_or_hit() {
     let start = IVec3::new(2, 64, 2);
     let stone = block("minecraft:stone");
-    use EnumsPlayerActionType::{Continuedestroyblock, Startdestroyblock};
+    use EnumsPlayerActionType::{ContinueDestroyBlock, StartDestroyBlock};
     let beside = IVec3::new(3, 63, 2);
     let click: &[(EnumsPlayerActionType, IVec3)] = &[];
-    let punch = [(Startdestroyblock, start)];
-    let go_on = [(Startdestroyblock, beside), (Continuedestroyblock, start)];
+    let punch = [(StartDestroyBlock, start)];
+    let go_on = [(StartDestroyBlock, beside), (ContinueDestroyBlock, start)];
     for hits in [click, &punch, &go_on] {
         let mut a = arena_of(13, Difficulty::Normal, GameMode::Survival, 2, |pos| {
             (pos.y < 63).then_some(stone)

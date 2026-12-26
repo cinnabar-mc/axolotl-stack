@@ -1075,6 +1075,46 @@ mod tests {
         assert_eq!(registry.furnace_result("minecraft:cod", 3), None);
     }
 
+    /// The new building blocks of 1.26.70 come from the crafting table and the
+    /// stonecutter, all by the recipes of the pack.
+    #[test]
+    fn the_building_blocks_of_1_26_70_have_recipes() {
+        let registry = RecipeRegistry::vanilla().unwrap();
+        let made = |station: &str| -> std::collections::BTreeSet<String> {
+            let rows = registry.recipes().iter();
+            let rows = rows.filter(|recipe| recipe.tags.iter().any(|tag| tag == station));
+            rows.flat_map(|recipe| match &recipe.kind {
+                RecipeKind::Shaped { results, .. } | RecipeKind::Shapeless { results, .. } => {
+                    results.iter().map(|item| item.name.clone()).collect()
+                }
+                _ => Vec::new(),
+            })
+            .collect()
+        };
+        let (table, cutter) = (made("crafting_table"), made("stonecutter"));
+        for stem in [
+            "calcite",
+            "polished_calcite",
+            "polished_calcite_brick",
+            "packed_ice_brick",
+        ] {
+            for kind in ["stairs", "slab", "wall"] {
+                let name = format!("minecraft:{stem}_{kind}");
+                assert!(table.contains(&name) && cutter.contains(&name), "{name}");
+            }
+        }
+        // Snow is not cut.
+        for name in [
+            "snow_bricks",
+            "snow_brick_stairs",
+            "snow_brick_slab",
+            "snow_brick_wall",
+        ] {
+            let name = format!("minecraft:{name}");
+            assert!(table.contains(&name) && !cutter.contains(&name), "{name}");
+        }
+    }
+
     #[test]
     fn brewing_index_mixes_potion_types_and_changes_containers() {
         let registry = RecipeRegistry::vanilla().unwrap();
@@ -1095,6 +1135,15 @@ mod tests {
         assert_eq!(
             brewed("minecraft:glowstone_dust", "minecraft:potion", 21),
             Some(("minecraft:potion", 22))
+        );
+        // Awkward + ice ball = freezing (47), new in 1.26.70; redstone makes it long.
+        assert_eq!(
+            brewed("minecraft:ice_ball", "minecraft:potion", 4),
+            Some(("minecraft:potion", 47))
+        );
+        assert_eq!(
+            brewed("minecraft:redstone", "minecraft:potion", 47),
+            Some(("minecraft:potion", 48))
         );
         // Gunpowder makes a splash potion of the same type, dragon's breath
         // a lingering one from a splash potion only.

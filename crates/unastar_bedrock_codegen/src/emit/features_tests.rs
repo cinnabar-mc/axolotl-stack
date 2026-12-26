@@ -11,7 +11,7 @@ use std::process::Command;
 
 fn model(features: &[(&str, &str, Value)]) -> Model {
     let native = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
+        .join("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native");
     let features = features
         .iter()
         .map(|(kind, id, body)| {

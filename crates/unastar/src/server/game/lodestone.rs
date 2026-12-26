@@ -360,7 +360,7 @@ pub(crate) fn answer(
     // One it may not know of is as one that is not there.
     let packet = match place {
         Some(place) => broadcast_packet(Action::Update, handle, place),
-        None => broadcast_packet(Action::Notfound, handle, Place::here(world, IVec3::ZERO)),
+        None => broadcast_packet(Action::NotFound, handle, Place::here(world, IVec3::ZERO)),
     };
     if let Some(packet) = packet {
         block_actors::send(world, player, packet);

@@ -42,8 +42,8 @@ pub fn packet_violation(
 /// with no reader line and no `packetId` line.
 pub fn packet_too_large(packet_id: i32, size: usize) -> PacketViolationWarningPacket {
     PacketViolationWarningPacket {
-        violation_type: EnumsPacketViolationType::Packetmalformed,
-        violation_severity: EnumsPacketViolationSeverity::Terminatingconnection,
+        violation_type: EnumsPacketViolationType::PacketMalformed,
+        violation_severity: EnumsPacketViolationSeverity::TerminatingConnection,
         violation_packet_id: packet_id,
         violation_context: format!("Server-bound packet too large! Type={packet_id} Size={size}")
             .into(),
@@ -102,8 +102,8 @@ mod tests {
     fn built_messages_never_carry_the_suffix() {
         for detail in [None, Some("expected a valid ItemStackRequestId")] {
             let warning = packet_violation(
-                EnumsPacketViolationType::Packetmalformed,
-                EnumsPacketViolationSeverity::Terminatingconnection,
+                EnumsPacketViolationType::PacketMalformed,
+                EnumsPacketViolationSeverity::TerminatingConnection,
                 147,
                 detail,
             );
