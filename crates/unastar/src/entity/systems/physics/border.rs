@@ -317,14 +317,15 @@ mod tests {
     }
 
     /// One that is in a wall by less than half of itself gets no deeper, however small its
-    /// steps, along it or not, but back; a wide one that covers the wall neither.
+    /// steps, along it or not, but back; a wide one that covers the wall neither. Above the
+    /// row: at its height the blocks themselves stop who is in them, as any block does.
     #[test]
     fn nobody_creeps_into_a_wall() {
         let world = row();
         let borders = |chunk| world.borders(chunk);
         let stops = |body, by| super::stops(borders, body, by);
         for deep in [0.0, 5.0e-5, 9.0e-4, 0.1, 0.29] {
-            let body = Aabb::from_feet(DVec3::new(5.7 + deep, 20.0, 5.5), 0.6, 1.8);
+            let body = Aabb::from_feet(DVec3::new(5.7 + deep, 40.0, 5.5), 0.6, 1.8);
             for by in [9.0e-4, 0.05, 0.5, 4.0] {
                 let by = DVec3::X * by;
                 assert!(stops(body, by), "{deep} {by}");
@@ -339,17 +340,17 @@ mod tests {
         }
         let mut at = 5.7;
         for _ in 0..1000 {
-            let body = Aabb::from_feet(DVec3::new(at, 20.0, 5.5), 0.6, 1.8);
+            let body = Aabb::from_feet(DVec3::new(at, 40.0, 5.5), 0.6, 1.8);
             if !stops(body, DVec3::X * 3.0e-5) {
                 at += 3.0e-5;
             }
         }
         assert!(at <= 5.7 + 1.0e-4 + 1.0e-9, "{at}");
-        let wide = Aabb::from_feet(DVec3::new(5.5, 20.0, 5.5), 4.0, 4.0);
+        let wide = Aabb::from_feet(DVec3::new(5.5, 40.0, 5.5), 4.0, 4.0);
         assert!(stops(wide, EAST));
         assert_eq!(move_aabb(&world, wide, EAST, 0.0, false).moved.x, 0.0);
         // Round the end of the row is no way through it.
-        let corner = Aabb::from_feet(DVec3::new(5.5, 20.0, 7.4), 0.6, 1.8);
+        let corner = Aabb::from_feet(DVec3::new(5.5, 40.0, 7.4), 0.6, 1.8);
         assert!(!stops(corner, DVec3::new(0.6, 0.0, 0.6)));
         assert!(!stops(corner, DVec3::new(0.6, 0.0, -0.05)));
         assert!(stops(corner, DVec3::new(0.6, 0.0, -0.6)));
