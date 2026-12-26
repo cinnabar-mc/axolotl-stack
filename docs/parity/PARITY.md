@@ -1353,7 +1353,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - bone meal spreads it to one more face, in its block, beside it or around the corner, each spot as likely (Java Edition): `minecraft:glow_lichen`
 - bone meal turns it into a big dripleaf of 2 to 5 blocks, less where there is no room: `minecraft:small_dripleaf_block`
 - both halves give as much power as players look in, up to 15, strong power to the block below (public references): `minecraft:trapped_chest`
-- bottom (since 1.26.60) as in Java Edition: held from the side with no scaffolding under it: `minecraft:scaffolding`
 - breaking a hook lets go of the string and of the hook at the other end at once: `minecraft:tripwire_hook`
 - broken ice leaves its water where a block that stops movement or a liquid is under it, and not for silk touch or a creative player (Java Edition; BDS: over stone, by /setblock destroy and by a survival pickaxe): `minecraft:ice`
 - budding amethyst starts or grows a bud on a random side on one random tick in 5: `minecraft:amethyst_cluster`, `minecraft:budding_amethyst`, `minecraft:large_amethyst_bud`, `minecraft:medium_amethyst_bud`, `minecraft:small_amethyst_bud`
@@ -1459,8 +1458,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - lightning leaves a waxed statue as it is (Java Edition): `minecraft:waxed_copper_golem_statue`, `minecraft:waxed_exposed_copper_golem_statue`, `minecraft:waxed_oxidized_copper_golem_statue`, `minecraft:waxed_weathered_copper_golem_statue`
 - lightning takes all the oxidation off the statue it strikes, which keeps its pose and its golem (Java Edition): `minecraft:copper_golem_statue`, `minecraft:exposed_copper_golem_statue`, `minecraft:oxidized_copper_golem_statue`, `minecraft:weathered_copper_golem_statue`
 - lights when a player hits or clicks it, or a mob or a player who does not sneak walks on it (Java Edition): `minecraft:deepslate_redstone_ore`, `minecraft:redstone_ore`
-- minecraft:connection_<side> (since 1.26.60) as in Java Edition: chorus on every side, end stone below: `minecraft:chorus_plant`
-- minecraft:connection_<side> (since 1.26.60) as in Java Edition: fuel beside and above a fire with no floor and no fuel under it: `minecraft:fire`
+- minecraft:connection_up of a fire under fuel, with no floor, is as in Java Edition; the sides are measured: `minecraft:fire`
 - mined without Silk Touch, not in creative, it leaves water over ground or a liquid (Java Edition): `minecraft:frosted_ice`
 - mobs and items are pushed as BDS pushes a player: `minecraft:bubble_column`
 - mud over it dries to clay as often as water drips: `minecraft:pointed_dripstone`

@@ -332,10 +332,11 @@ fn both_ends(connected: [bool; 4]) -> [bool; 4] {
 
 /// The `redstone_<side>` states of the dust at `pos`, in the order of [`side_index`]:
 /// `up` where it climbs, `side` at its other connections and at the far end of a line
-/// with one, `none` elsewhere and on every side of a dot.
+/// with one, `none` elsewhere. Dust that connects to nothing has four `side`.
 ///
-/// The connections are those the power follows, as measured. How BDS writes them into
-/// the state is not (provisional: the line and the dot).
+/// As BDS 1.26.71 saves it (`docs/research/changes-bds-1.26.71.md`): a player's dust and
+/// one a neighbour of which changed. A lone dust `/setblock` sets has four `none` there
+/// until something beside it changes, which ours has not.
 pub(crate) fn arms(view: &impl View, pos: IVec3) -> [&'static str; 4] {
     let beside = SIDES.map(|side| pos + side.offset());
     let near = beside
@@ -344,12 +345,7 @@ pub(crate) fn arms(view: &impl View, pos: IVec3) -> [&'static str; 4] {
     let dust: HashSet<IVec3> = near
         .filter(|at| matches!(view.kind(*at), Kind::Dust { .. }))
         .collect();
-    let connected = connections(view, &dust, pos);
-    let shown = if connected.iter().filter(|side| **side).count() == 1 {
-        both_ends(connected)
-    } else {
-        connected
-    };
+    let shown = points(view, &dust, pos);
     let mut arms = ["none"; 4];
     for (side, at) in SIDES.into_iter().zip(beside) {
         let up = at + IVec3::Y;

@@ -33,6 +33,9 @@ proc-macro2 = { workspace = true }
 prettyplease = { workspace = true }
 
 [dev-dependencies]
+hex = { workspace = true }
+zuri_nbt = { workspace = true }
+anyhow = { workspace = true }
 bedrock-recordings = { path = "../valentine/recordings" }
 bytes = { workspace = true }
 valentine = { path = "../valentine", default-features = false, features = ["bedrock_1_26_70"] }

@@ -1,8 +1,8 @@
 """Extract recipe identity measurements from a pinned BDS CraftingData capture.
 
-Usage: python tools/extract_recipe_identities.py path/to/00054-CraftingDataPacket.json
-Run from crates/unastar-data. The JSON is the bds-extractor debug projection;
-its adjacent .bin must match the retained 1.26.51 manifest hash.
+Usage: python tools/extract_recipe_identities.py path/to/00055-CraftingDataPacket.json
+Run from crates/unastar-data. `cargo run -p unastar-data --example recorded_json`
+makes the JSON of the recorded packet, which must be the one named here.
 """
 
 import hashlib
@@ -11,13 +11,29 @@ import json
 from pathlib import Path
 import sys
 
-PIN = "68bbcbf58c0adc94edd90fbb4fbabf1420d5a388e14b8108c1c4aa907e594923"
+CAPTURE = "crates/bds-extractor/captures/1.26.71/member/definitions/00055-CraftingDataPacket.bin"
+PIN = "c931c9b3c8c0efc63dcf59e6e428e81777ec519d235f1a4675343ccf5e20a194"
 capture_path = Path(sys.argv[1])
-assert hashlib.sha256(capture_path.with_suffix(".bin").read_bytes()).hexdigest() == PIN
+assert hashlib.sha256((Path("../..") / CAPTURE).read_bytes()).hexdigest() == PIN
 capture = json.loads(capture_path.read_text(encoding="utf-8"))
 items = json.loads(Path("src/items.json").read_text(encoding="utf-8"))
 by_id = {item["network_id"]: item["identifier"] for item in items}
 known_names = set(by_id.values())
+
+
+def named(ingredient):
+    """Its descriptor. A name that fixes a data value ends in it since 1.26.70 (`name:0`), which the
+    field beside it says too: the tables have the name alone."""
+    descriptor = ingredient["descriptor"]
+    assert len(descriptor) <= 1, ingredient
+    field = descriptor[0] if descriptor else {"key": "", "value": ""}
+    if field["key"] == "name" and ingredient["aux_value"] != 32767:
+        name, _, aux = field["value"].rpartition(":")
+        assert aux == str(ingredient["aux_value"]), ingredient
+        return {"key": "name", "value": name}
+    return field
+
+
 rows = {}
 for family in ("shaped_recipes", "shapeless_recipes"):
     for recipe in capture[family]:
@@ -47,9 +63,9 @@ def record(table, source, wire, is_result):
     if is_result:
         canonical, aux = by_id[wire["id"]], wire["auxvalue"]
     else:
-        descriptor = wire["descriptor"]
-        assert len(descriptor) == 1 and descriptor[0]["key"] == "name", (source, wire)
-        canonical = descriptor[0]["value"]
+        descriptor = named(wire)
+        assert descriptor["key"] == "name", (source, wire)
+        canonical = descriptor["value"]
         aux = None if wire["aux_value"] == 32767 else wire["aux_value"]
     if (name, data) == (canonical, aux):
         return
@@ -95,7 +111,7 @@ for identifier, (_, kind, body) in documents.items():
         record(outputs, source, result, True)
 
 result = {
-    "source": "BDS 1.26.51 member/join/00054-CraftingDataPacket.bin",
+    "source": f"BDS 1.26.71 {CAPTURE}",
     "source_sha256": PIN,
     "inputs": dict(sorted(inputs.items())),
     "outputs": dict(sorted(outputs.items())),
@@ -158,14 +174,12 @@ print(f"Uniquely solved all {len(potions)} potion types from the captured brewin
 # gameplay facts, replacing transient recipe UUIDs and network ids with a stable
 # group name. Block runtime hashes become canonical state ordinals so the
 # negotiated sequential-state protocol is not contaminated by captured hashes.
-native_states = json.loads(Path("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native/block_state_data.json").read_text(encoding="utf-8"))
+native_states = json.loads(Path("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native/block_state_data.json").read_text(encoding="utf-8"))
 state_by_hash = {row["hashedNetworkId"]: int(state) for state, row in native_states.items()}
 
 
 def measured_ingredient(ingredient):
-    descriptor = ingredient["descriptor"]
-    assert len(descriptor) <= 1, ingredient
-    field = descriptor[0] if descriptor else {"key": "", "value": ""}
+    field = named(ingredient)
     assert field["key"] in ("", "name", "item_tag")
     return [field["key"], field["value"], ingredient["aux_value"], ingredient["stack_size"]]
 

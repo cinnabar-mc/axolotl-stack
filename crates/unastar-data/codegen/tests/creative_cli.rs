@@ -25,7 +25,7 @@ fn creative_only_cli_generates_static_consumer_from_artifact() {
 
     let generated = std::fs::read_to_string(output.join("creative.rs"))
         .expect("generated creative.rs should exist");
-    assert!(generated.contains("pub const SOURCE: &str = \"bds_creative_inventory_1_26_51\""));
+    assert!(generated.contains("pub const SOURCE: &str = \"bds_creative_inventory_1_26_71\""));
     assert!(generated.contains("pub static CREATIVE_INVENTORY: CreativeInventoryData"));
     assert!(generated.contains("group_name: \"itemGroup.name.arrow\""));
     assert!(generated.contains("group_icon: Some(CreativeEntryData"));

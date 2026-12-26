@@ -810,17 +810,9 @@ impl RecipeRegistry {
     }
 }
 
-/// New in 1.26.70, whose recipes nobody captured yet: without its number a potion
-/// cannot be made, so the rows that name one are left out.
-const POTIONS_TO_MEASURE: [&str; 2] = [
-    "minecraft:potion_type:freezing",
-    "minecraft:potion_type:long_freezing",
-];
-
 /// Index the `brewing_stand` rows by reagent; with duplicates the first row
 /// in priority order wins. Potion types resolve through the measured potion
-/// type table, and a row naming an unmeasured type is rejected, but for
-/// [`POTIONS_TO_MEASURE`].
+/// type table, and a row naming an unmeasured type is rejected.
 fn brewing_index(
     recipes: &[PackRecipe],
     order: &[usize],
@@ -845,12 +837,6 @@ fn brewing_index(
                             error(&recipe.origin, format!("unmeasured potion type {name}"))
                         })
                 };
-                if [input, output]
-                    .iter()
-                    .any(|name| POTIONS_TO_MEASURE.contains(&name.to_ascii_lowercase().as_str()))
-                {
-                    continue;
-                }
                 let (input, output) = (aux(input)?, aux(output)?);
                 index
                     .entry(reagent.clone())
@@ -1149,6 +1135,15 @@ mod tests {
         assert_eq!(
             brewed("minecraft:glowstone_dust", "minecraft:potion", 21),
             Some(("minecraft:potion", 22))
+        );
+        // Awkward + ice ball = freezing (47), new in 1.26.70; redstone makes it long.
+        assert_eq!(
+            brewed("minecraft:ice_ball", "minecraft:potion", 4),
+            Some(("minecraft:potion", 47))
+        );
+        assert_eq!(
+            brewed("minecraft:redstone", "minecraft:potion", 47),
+            Some(("minecraft:potion", 48))
         );
         // Gunpowder makes a splash potion of the same type, dragon's breath
         // a lingering one from a splash potion only.

@@ -1051,8 +1051,8 @@ impl Redstone {
                                 Kind::Repeater { .. } | Kind::Comparator { .. }
                             ) && power::emits(&view, neighbour, side.opposite()).0 > 0
                         });
-                        // The state tells it since 1.26.60. That BDS writes it in the
-                        // update that finds it is not measured (provisional).
+                        // The state tells it since 1.26.60. In which tick BDS
+                        // writes it is not measured (provisional).
                         let shows = view.state(pos).is_some_and(|state| {
                             let entry = registry.get_by_runtime_id(state);
                             let shown = entry.and_then(|entry| entry.state_value(state, "locked"));

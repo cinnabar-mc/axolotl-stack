@@ -1,8 +1,10 @@
 //! What redstone dust, fire, chorus plants and scaffolding show of their neighbours, which
 //! their states tell since 1.26.60 (before, every client worked it out).
 //!
-//! Not measured on BDS. Dust connects where its power goes, which is ([`arms`]); a chorus
-//! plant to chorus on every side and to the end stone under it, as in Java Edition.
+//! As BDS 1.26.71 saves them (`docs/research/changes-bds-1.26.71.md`). They follow the six
+//! neighbours only: dust a step up or down that comes or goes changes nothing until
+//! something beside this one does. Dust connects where its power goes ([`arms`]), a chorus
+//! plant to chorus on every side and to the end stone under it.
 
 use std::sync::LazyLock;
 
@@ -93,21 +95,6 @@ pub(super) fn shaped(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, 
     }
 }
 
-/// The dust a step up or down beside `pos`: it connects to dust at `pos`, and is none of
-/// the six neighbours a change there reaches.
-pub(super) fn dust_across(blocks: &impl BlockSource, pos: IVec3) -> impl Iterator<Item = IVec3> {
-    let sides = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
-    let across = sides
-        .into_iter()
-        .flat_map(move |side| [pos + side + IVec3::Y, pos + side - IVec3::Y]);
-    let is_dust = |at: &IVec3| {
-        let state = blocks.block_at(*at);
-        state.is_some_and(|state| blocks.registry().is(state, BlockId::REDSTONE_WIRE))
-    };
-    let found: Vec<IVec3> = across.filter(is_dust).collect();
-    found.into_iter()
-}
-
 #[cfg(test)]
 mod tests {
     use super::super::tests::{Cell, state};
@@ -132,20 +119,19 @@ mod tests {
         let stone = state("minecraft:stone", &json!({}));
         let (a, b) = (IVec3::ZERO, IVec3::X);
         cell.set(a, dust, true);
-        assert_eq!(arms_at(&cell, a), ["none"; 4], "alone it is a dot");
+        assert_eq!(arms_at(&cell, a), ["side"; 4], "alone");
         cell.set(b, dust, true);
         assert_eq!(arms_at(&cell, a), ["none", "none", "side", "side"]);
         cell.set(IVec3::Z, dust, true);
         assert_eq!(arms_at(&cell, a), ["none", "side", "none", "side"]);
-        // Dust on the block beside it, a step up, and gone again.
+        // Dust on the block beside it, a step up: it shows once something beside changes.
         cell.set(IVec3::Z, stone, true);
         let up = IVec3::new(0, 1, 1);
         cell.set(up, dust, true);
-        assert_eq!(arms_at(&cell, a), ["none", "up", "none", "side"]);
         assert_eq!(arms_at(&cell, up)[0], "side", "it comes down to it");
-        let air = state("minecraft:air", &json!({}));
-        cell.write_air(up, air);
         assert_eq!(arms_at(&cell, a), ["none", "none", "side", "side"]);
+        cell.set(IVec3::NEG_Z, stone, true);
+        assert_eq!(arms_at(&cell, a), ["none", "up", "none", "side"]);
     }
 
     #[test]
