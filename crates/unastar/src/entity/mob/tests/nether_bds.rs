@@ -12,7 +12,9 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena_of, block, floor};
 use super::raiders::{freeze, hit, still, target, tough_player};
-use crate::entity::components::{GameMode, Health, Position, Rotation, Velocity};
+use crate::entity::components::{
+    ArmourInventory, ContainerWindows, GameMode, Health, Position, Rotation, Velocity,
+};
 use crate::entity::mob::ai::barter::trade_with;
 use crate::entity::mob::ai::hover::HoverState;
 use crate::entity::mob::ai::{MobBrain, provoke};
@@ -27,6 +29,7 @@ use crate::entity::mob::state::{Dead, LastAttack, LastHurt};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::projectile::reflect::struck_by_player;
 use crate::entity::projectile::{ProjectileFlight, own};
+use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
 
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
@@ -782,9 +785,17 @@ fn resting_piglins_join_a_fight_as_on_bds() {
             assert!(row["targets_after"][label].is_u64(), "{row}");
             group.push(mob);
         }
-        // Gold keeps them from hunting the player on sight.
+        // As in the recording gold keeps them from hunting the player on sight.
+        let helmet = world_stack(a.world(), "minecraft:golden_helmet", 1).unwrap();
+        let mut armour = ArmourInventory::new();
+        armour.set_helmet(helmet).unwrap();
         a.world()
-            .get_mut::<crate::entity::components::ArmourInventory>(player);
+            .entity_mut(player)
+            .insert((armour, ContainerWindows::default()));
+        a.ticks(20);
+        for &mob in &group {
+            assert_eq!(target(&mut a, mob), None, "gold calms them");
+        }
         combat::hurt_mob(
             a.world(),
             group[0],

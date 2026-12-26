@@ -1,7 +1,9 @@
 // What the Nether spawns by itself: every mob with its tick, place and biome, so that those of one tick close
 // together are one herd. An arena here is a piece of the real Nether, 80 blocks across, with a player in the middle
-// of it. Play with `--limit 4300`; the arenas' origin has to be inside the Nether (y 40), and far enough from one
-// another for other biomes. See docs/research/nether-mobs-bds-1.26.71.md.
+// of it. Play with `--limit 4300`.
+// It needs the terrain as it is. It was played with the harness of 49f8cb194, its arenas' origin put to y 40 and
+// 576 blocks apart in the Nether. The harness after that clears a room for each arena there, `walls: false` or not
+// (`Arena.build`): leave that out to play this one. See docs/research/nether-mobs-bds-1.26.71.md.
 import { world } from '@minecraft/server';
 
 const TICKS = 4000;
