@@ -66,16 +66,27 @@ pub struct SummonedBy(pub Entity);
 #[component(storage = "SparseSet")]
 pub struct Summoner(pub i64);
 
-/// Of ours: how BDS saves whose vex it is is not known.
+/// Under which BDS 1.26.71 saves the evoker of a vex, by its unique id
+/// (`docs/research/illagers-bds-1.26.71.md`), and its value for nobody.
+const OWNER: &str = "OwnerNew";
+const NOBODY: i64 = -1;
+/// Of ours: other mobs a pack's spell summons, and vexes saved before `OWNER` was known.
 const SUMMONER: &str = "UnastarSummoner";
 /// The most targets a spell without a fight chooses from.
 const MOST_TARGETS: usize = 32;
 /// Ticks between two looks for the summoners that are not here.
 const FIND_TICKS: u64 = 20;
 
+fn is_vex(world: &World, mob: Entity) -> bool {
+    world
+        .get::<MobKind>(mob)
+        .is_some_and(|kind| kind.0.native.vex.is_some())
+}
+
 pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
     let summoner = world.get::<Summoner>(mob)?;
-    Some((SUMMONER, NBTTag::Long(summoner.0.into())))
+    let name = if is_vex(world, mob) { OWNER } else { SUMMONER };
+    Some((name, NBTTag::Long(summoner.0.into())))
 }
 
 pub fn restore(
@@ -83,16 +94,22 @@ pub fn restore(
     mob: Entity,
     fields: &HashMap<String, NBTTag>,
 ) -> Result<(), ActorDecodeError> {
-    match fields.get(SUMMONER) {
-        None => {}
-        Some(NBTTag::Long(id)) => {
-            world.entity_mut(mob).insert(Summoner(id.0));
-        }
-        Some(_) => {
-            return Err(ActorDecodeError::WrongType {
-                name: SUMMONER,
-                kind: "a Long",
-            });
+    let vex = is_vex(world, mob);
+    for name in [SUMMONER, OWNER] {
+        match fields.get(name) {
+            // Of other mobs it is the owner of a pet.
+            _ if name == OWNER && !vex => {}
+            None => {}
+            Some(NBTTag::Long(id)) if id.0 == NOBODY => {}
+            Some(NBTTag::Long(id)) => {
+                world.entity_mut(mob).insert(Summoner(id.0));
+            }
+            Some(_) => {
+                return Err(ActorDecodeError::WrongType {
+                    name,
+                    kind: "a Long",
+                });
+            }
         }
     }
     Ok(())
@@ -423,7 +440,10 @@ impl GoalContext<'_> {
 
     pub(super) fn summon_stop(&mut self) {
         let goal = self.config::<SummonEntityGoal>();
-        let cooldown = |spell: usize| goal.map_or(0, |goal| goal.spells[spell].base.cooldown_ticks);
+        let cooldown = |spell: usize| {
+            let spell = goal.and_then(|goal| goal.spells.get(spell));
+            spell.map_or(0, |spell| spell.base.cooldown_ticks)
+        };
         if self.states.summon.end(self.tick, cooldown) {
             self.effects.spells.push(SpellWork::Pose(None));
         }
@@ -518,7 +538,10 @@ impl GoalContext<'_> {
 
     pub(super) fn send_event_stop(&mut self) {
         let goal = self.config::<SendEventGoal>();
-        let cooldown = |spell: usize| goal.map_or(0, |goal| goal.spells[spell].base.cooldown_ticks);
+        let cooldown = |spell: usize| {
+            let spell = goal.and_then(|goal| goal.spells.get(spell));
+            spell.map_or(0, |spell| spell.base.cooldown_ticks)
+        };
         if self.states.send_event.end(self.tick, cooldown) {
             self.effects.spells.push(SpellWork::Pose(None));
         }

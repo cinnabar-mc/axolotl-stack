@@ -652,9 +652,12 @@ fn restore_state(
     crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::mob::ai::spell::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
-    // A projectile's owner is who threw it.
+    // A projectile's owner is who threw it, a vex's the evoker that summoned it.
+    let summoned = world
+        .get::<crate::entity::mob::ai::spell::Summoner>(mob)
+        .is_some();
     let projectile = world.get::<Projectile>(mob).is_some();
-    if !projectile {
+    if !projectile && !summoned {
         crate::entity::mob::life::pets::restore(world, mob, fields.0)?;
     }
     if let Some(ticks) = fields.int(PORTAL_COOLDOWN)?.filter(|ticks| *ticks > 0) {

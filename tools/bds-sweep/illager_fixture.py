@@ -1,6 +1,6 @@
 """Distils the illager groups of `technical.py` (BDS 1.26.71) into the tables unastar's tests read.
 
-    python tools/bds-sweep/illager_fixture.py evoker OUT.json EVOKERS.json EVOKERS.json WOLOLO.json WOLOLO.json
+    python tools/bds-sweep/illager_fixture.py evoker OUT.json EVOKERS.json EVOKERS.json WOLOLO.json WOLOLO.json GAMETEST/ILLAGERS.json
     python tools/bds-sweep/illager_fixture.py pillager OUT.json PILLAGERS.json HOLDING.json PATROLS.json [...]
     python tools/bds-sweep/illager_fixture.py raid OUT.json RAID_RINGS.json RAID_RINGS.json
     python tools/bds-sweep/illager_fixture.py witch OUT.json WITCHES.json WITCHES.json
@@ -104,7 +104,9 @@ def bursts(rows: list, z: tuple[float, float] = (-6, 6)) -> list[tuple[str, int,
 
 
 def evoker(paths: list[str]) -> dict:
-    runs = [load(path) for path in paths]
+    # The result of `tools/bds-gametest` (scenarios/illagers.js) tells more of the cap.
+    arenas = {name: arena for path in paths if 'gametest' in path for name, arena in load(path)['arenas'].items()}
+    runs = [load(path) for path in paths if 'gametest' not in path]
     casts, gaps, victims, caps, sheep, picks = [], Counter(), {}, [], [], []
     for run in runs:
         for name, case in run.items():
@@ -136,7 +138,8 @@ def evoker(paths: list[str]) -> dict:
                 blows = [value[0] for tick, what, value in rows if what == f'{who} hurt' and value[1:] == ['magic', 'evocation_illager']]
                 if any(kind == 'fangs' for kind, _, _ in bursts(rows)):
                     victims.setdefault(who, [who, kind, place, 0])[3] = max([victims.get(who, [0, 0, 0, 0])[3], *blows])
-            if ' among ' in name:
+            # Beside the arenas a few casts of a scene whose vexes flew off say nothing.
+            if ' among ' in name and not (arenas and name.endswith(' 6 away')):
                 there, far = re.fullmatch(r'an evoker among (\d+) vexes ([\d.]+) away', name).groups()
                 came = [value for _, value in only(rows, 'vexes come') if value > 1]
                 caps.append([int(there), float(far), came, len(only(rows, 'fangs'))])
@@ -147,6 +150,15 @@ def evoker(paths: list[str]) -> dict:
                         picks += [index for _, (index, _) in turned]
                 elif 'villager' not in name:
                     sheep.append({'scene': name, 'ticks': [tick for tick, _ in turned], 'griefing': [[tick, value] for tick, value in only(rows, 'griefing')]})
+    for name, arena in arenas.items():
+        if there := re.search(r'an evoker among (\d+) vexes', name):
+            caps.append([int(there[1]), 6.0, [value for _, what, value in arena['notes'] if what == 'vexes come' and value > 1], sum(what == 'fangs' for _, what, _ in arena['notes'])])
+    pooled: dict = {}
+    for there, far, came, others in caps:
+        row = pooled.setdefault((there, far), [there, far, [], 0])
+        row[2] += came
+        row[3] += others
+    caps = sorted(pooled.values())
     merged: dict = {}
     for cast in casts:
         key = json.dumps([cast['scene'], cast['fangs']])
@@ -155,7 +167,7 @@ def evoker(paths: list[str]) -> dict:
     return {
         'casts': list(merged.values()), 'gaps': [[*name.split(': '), n] for name, n in sorted(gaps.items())], 'victims': list(victims.values()), 'vexes among': caps, 'sheep': sheep, 'which of three sheep': picks,
         'vexes on uneven ground': [json.loads(shape) for shape in vexes if json.loads(shape)],
-        'told of an evoker with a sheep and a villager': told(paths[-1], (60.5, 72.5)),
+        'told of an evoker with a sheep and a villager': told([path for path in paths if 'wololo' in path][-1], (60.5, 72.5)),
     }
 
 
@@ -192,11 +204,13 @@ def raid(paths: list[str]) -> dict:
 def witch(paths: list[str]) -> dict:
     """Every different throw at a target that stands still: who, how far off, and the speed it leaves with (what is seen a tick later, taken back by drag
     and gravity) along the way and up, and how far before and above the witch's feet it starts. Then what the drinks and the weakness took."""
-    throws, drinks, weak = {}, Counter(), []
+    throws, drinks, count = {}, Counter(), {}
     for path in paths:
         for name, case in load(path).items():
             rows = case['rows']
             places: dict = {}
+            felt: dict = {}
+            nth: dict = {}
             for tick, what, value in rows:
                 if what in ('witch', 'golem', 'player') and isinstance(value, list):
                     places[what] = value
@@ -208,18 +222,25 @@ def witch(paths: list[str]) -> dict:
                     x, y, z = x - vx - own[0], y - vy - own[1], z - vz - own[2]
                     row = [who, round(math.dist(own[::2], its[::2]), 3), round(math.hypot(vx, vz), 3), round(vy, 3), round(math.hypot(x, z), 2), round(y, 2)]
                     throws[json.dumps(row[:4])] = row
-                if what.endswith(' feels') and what.startswith('witch ') and {'fire_resistance', 'water_breathing', 'instant_health'} & set(value) and tick > 5:
-                    drinks[tick % 6] += name.startswith(('hurt', 'witches'))
-            if 'player' in name and only(rows, 'weak'):
-                moved = [(tick, value[0] - 0.5) for tick, value in only(rows, 'player')]
-                far = lambda tick: round([d for t, d in moved if t <= tick][-1], 1)  # noqa: E731
-                count: dict = {}
-                for tick, _ in only(rows, 'potion'):
-                    count.setdefault(far(tick), [0, 0])[0] += 1
-                for tick, _ in only(rows, 'weak'):
-                    count[far(tick)][1] += 1
-                weak += [[distance, *numbers] for distance, numbers in count.items()]
-    return {'throws': sorted(throws.values()), 'ticks a drink ends on, modulo 6': {str(k): v for k, v in sorted(drinks.items()) if v}, 'throws and weakness by distance': weak}
+                if what.endswith(' feels') and name.startswith('hurt'):
+                    # The first, second, ... drink of each witch.
+                    fresh = 'instant_health' in value and 'instant_health' not in felt.get(what, [])
+                    felt[what] = value
+                    if fresh and tick > 5:
+                        nth[what] = nth.get(what, 0) + 1
+                        drinks[nth[what], tick % 6] += 1
+            if 'player' in name:
+                for tick, what, value in rows:
+                    if what in ('witch', 'player') and isinstance(value, list):
+                        places[what] = value
+                    if what in ('potion', 'weak'):
+                        far = round(math.dist(places['witch'][::2], places['player'][::2]), 1)
+                        if what == 'potion':
+                            count.setdefault(far, [0, 0])[0] += 1
+                        elif far in count:
+                            count[far][1] += 1
+    weak = [[far, *numbers] for far, numbers in sorted(count.items())]
+    return {'throws': sorted(throws.values()), 'which drink, the tick it ends on modulo 6, how many': [[*k, v] for k, v in sorted(drinks.items())], 'throws and weakness by distance': weak}
 
 
 def loading(run: str, scene_z: float) -> list:

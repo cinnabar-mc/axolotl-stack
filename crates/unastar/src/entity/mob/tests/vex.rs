@@ -721,6 +721,9 @@ fn a_reloaded_vex_finds_its_evoker() {
         let id = world.get::<MobUniqueId>(evoker).unwrap().0;
         world.entity_mut(vex).insert(Summoner(id));
         let summoned = encode_for_tests(world, vex);
+        // The tag BDS 1.26.71 has it under: its name, then the evoker's unique id.
+        let tag = [b"OwnerNew".as_slice(), &id.to_le_bytes()].concat();
+        assert!(summoned.windows(tag.len()).any(|bytes| bytes == tag));
         for mob in [evoker, vex] {
             world.despawn(mob);
         }

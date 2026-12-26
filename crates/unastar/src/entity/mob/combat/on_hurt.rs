@@ -1,6 +1,8 @@
 //! `minecraft:on_hurt` and `minecraft:on_hurt_by_player`: events a mob fires
-//! on itself when a hit lands and it lives. A hit the hurt timer or the
-//! damage sensor swallows fires neither. The order of the two is authored
+//! on itself when a player's hit lands and it lives, a snowball's too. BDS 1.26.71
+//! fires neither, not `on_hurt` either, for the blow of an iron golem, a skeleton's
+//! arrow or a fall (`mob/ai/testdata/bds-1.26.71-hurts.json`). A hit the hurt timer or
+//! the damage sensor swallows fires neither. The order of the two is authored
 //! nowhere and unmeasured; the vanilla mobs that have both name one event.
 
 use bevy_ecs::prelude::*;

@@ -14,7 +14,8 @@
 //!   that goal comes first.
 //!
 //! The walks are those of BDS 1.26.71 (`docs/research/illagers-bds-1.26.71.md`).
-//! Provisional: how the captain's place is drawn.
+//! Provisional: how the captain's place is drawn, and that it goes diagonally as long
+//! as it can. Nine of ten captains of BDS set out so, but some took to an axis sooner.
 
 use std::sync::Arc;
 

@@ -264,38 +264,34 @@ fn a_follower_walks_as_far_as_on_bds() {
     }
 }
 
-/// `behavior.move_to_random_block`: all five captains of BDS set out diagonally and were
-/// still about their diagonal after 450 ticks, 24 to 37 blocks away. Ours do unless their
-/// place lies nearer than that on one axis, which happens once in eleven draws.
+/// `behavior.move_to_random_block`: nine of ten captains of BDS set out diagonally; one
+/// went along an axis. How they go on is not that regular, and is not compared.
 #[test]
-fn captains_walk_diagonally_as_on_bds() {
+fn captains_set_out_diagonally_as_on_bds() {
     let about = |way: [f64; 2]| {
         let (x, z) = (way[0].abs(), way[1].abs());
-        x.min(z) > 0.8 * x.max(z) && x.max(z) > 20.0
+        x.min(z) > 0.8 * x.max(z) && x.max(z) > 6.0
     };
     let recording = recorded();
     let captains = recording["captains"].as_array().unwrap();
-    assert!(captains.len() >= 5);
-    for captain in captains {
-        assert!(
-            about(serde_json::from_value(captain[2].clone()).unwrap()),
-            "{captain}"
-        );
-    }
+    assert_eq!(captains.len(), 10);
+    let first = |captain: &serde_json::Value| serde_json::from_value(captain[0].clone()).unwrap();
+    assert_eq!(captains.iter().filter(|way| about(first(way))).count(), 9);
     let mut ways = Vec::new();
     for seed in 0..10 {
-        let mut a = field(70 + seed, GameMode::Creative, 4, |_| None);
+        let mut a = field(70 + seed, GameMode::Creative, 3, |_| None);
         a.move_player(GROUND + DVec3::Z * 4.0);
         let captain = summon(&mut a, PILLAGER, CAPTAIN, GROUND, 0.0);
         a.world().entity_mut(captain).insert(Persistent);
         without::<RandomStrollGoal>(&mut a, captain);
-        a.ticks(500);
+        a.ticks(160);
         let way = a.feet(captain) - GROUND;
         ways.push([way.x, way.z]);
     }
-    // Fewer than six of ten: once in 3,000 times.
+    // A captain that heads straight for a place drawn evenly is about a diagonal once in
+    // five times: seven of ten would come by that once in 1,000.
     assert!(
-        ways.iter().filter(|way| about(**way)).count() >= 6,
+        ways.iter().filter(|way| about(**way)).count() >= 7,
         "{ways:?}"
     );
 }

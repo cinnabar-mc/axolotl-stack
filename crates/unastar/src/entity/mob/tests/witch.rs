@@ -354,37 +354,50 @@ fn a_witch_aims_as_on_bds() {
     }
 }
 
-/// A drink ends 33 ticks after a look for one, and it looks every sixth tick: all the
-/// drinks recorded ended on the same tick of six.
+/// A witch looks for a drink every six ticks, counted anew from the end of each: of 60
+/// hurt witches the first drinks all ended on one tick of six, the second ones two later,
+/// the third ones four.
 #[test]
-fn witches_drink_in_the_same_tick_of_six() {
+fn witches_drink_in_the_rhythm_of_bds() {
     let recording: serde_json::Value =
         serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-witch.json")).unwrap();
-    let ends = recording["ticks a drink ends on, modulo 6"]
-        .as_object()
-        .unwrap();
-    assert_eq!(ends.len(), 1, "{ends:?}");
-    assert!(ends.values().next().unwrap().as_u64().unwrap() > 50);
+    let drinks: Vec<[u64; 3]> = serde_json::from_value(
+        recording["which drink, the tick it ends on modulo 6, how many"].clone(),
+    )
+    .unwrap();
+    assert_eq!(drinks.len(), 3, "{drinks:?}");
+    let later = |[nth, tick, _]: &[u64; 3], first: u64| (*nth, (tick + 6 - first) % 6);
+    let bds: Vec<(u64, u64)> = drinks.iter().map(|row| later(row, drinks[0][1])).collect();
+    assert_eq!(bds, [(1, 0), (2, 2), (3, 4)]);
+    assert!(drinks.iter().all(|row| row[2] >= 40), "{drinks:?}");
     let mut a = floor(331, Difficulty::Normal, GameMode::Creative);
     a.move_player(GROUND + DVec3::Z * 30.0);
     let witches: Vec<Entity> = (0..12)
         .map(|n| a.adult(WITCH, GROUND + DVec3::X * f64::from(n - 6)))
         .collect();
+    let mut before = Vec::new();
     for &witch in &witches {
         freeze(&mut a, witch);
         a.world().get_mut::<Health>(witch).unwrap().current = 14.0;
+        before.push((14.0, 0));
     }
-    let mut before: Vec<f32> = witches.iter().map(|&witch| health(&mut a, witch)).collect();
-    let mut ended = std::collections::BTreeMap::new();
-    for tick in 1..=400u64 {
+    let mut ended = std::collections::BTreeSet::new();
+    for tick in 1..=900u64 {
         a.ticks(1);
-        for (index, &witch) in witches.iter().enumerate() {
+        for (&witch, (was, nth)) in witches.iter().zip(&mut before) {
             let now = health(&mut a, witch);
-            if now > before[index] {
-                *ended.entry(tick % 6).or_insert(0) += 1;
+            if now > *was {
+                *nth += 1;
+                ended.insert((*nth, tick % 6));
             }
-            before[index] = now;
+            *was = now;
         }
     }
-    assert_eq!(ended.len(), 1, "{ended:?}");
+    let ended: Vec<(u64, u64)> = ended.into_iter().filter(|(nth, _)| *nth <= 3).collect();
+    assert_eq!(ended.len(), 3, "{ended:?}");
+    let ours: Vec<(u64, u64)> = ended
+        .iter()
+        .map(|(nth, tick)| (*nth, (tick + 6 - ended[0].1) % 6))
+        .collect();
+    assert_eq!(ours, bds);
 }

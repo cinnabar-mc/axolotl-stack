@@ -1,0 +1,20 @@
+{
+ "source": "BDS 1.26.71, tools/bds-gametest (scenarios/hurts.js), three arenas each: who is struck by whom, the hits that landed, and how often its on_hurt event came",
+ "struck": [
+  ["blaze", "a player", 1, 2],
+  ["blaze", "a skeleton", 1, 0],
+  ["blaze", "a skeleton", 2, 0],
+  ["blaze", "a snowball of a player", 1, 2],
+  ["blaze", "an iron golem", 4, 0],
+  ["blaze", "an iron golem", 5, 0],
+  ["blaze", "an iron golem", 6, 0],
+  ["pillager", "a player", 1, 2],
+  ["pillager", "a skeleton", 1, 0],
+  ["pillager", "a skeleton", 2, 0],
+  ["pillager", "a snowball of a player", 1, 2],
+  ["pillager", "an iron golem", 6, 0],
+  ["pillager", "an iron golem", 7, 0],
+  ["pillager", "an iron golem", 8, 0],
+  ["pillager", "fire", 1, 0]
+ ]
+}

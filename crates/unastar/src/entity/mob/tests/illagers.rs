@@ -392,41 +392,47 @@ fn a_pillager_fights_by_hand_under_water() {
     assert!(a.world().get::<MeleeAttackGoal>(mob).is_none());
 }
 
-/// `on_hurt`, `on_hurt_by_player`: a patrolling pillager that calmed has no
-/// attack until a hit gives it its crossbow attack back; each trigger does
-/// it alone, the player's only for a player's hit.
+/// `on_hurt`, `on_hurt_by_player`: a calm patrolling pillager takes up its crossbow again
+/// after a player's blow or snowball, by either component, and after nobody else's, as
+/// BDS 1.26.71 had it with a golem, a skeleton and a fall.
 #[test]
 fn a_calm_patrolling_pillager_fights_again_when_hurt() {
-    for (by_player, trigger, wakes) in [
-        (false, "on_hurt", true),
-        (true, "on_hurt_by_player", true),
-        (false, "on_hurt_by_player", false),
-    ] {
-        let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
-        let event = "minecraft:spawn_as_patrol_follower";
-        let mob = summon(&mut a, PILLAGER, event, GROUND, 0.0);
-        if trigger == "on_hurt" {
-            without::<OnHurtByPlayer>(&mut a, mob);
-        } else {
-            without::<OnHurt>(&mut a, mob);
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-hurts.json")).unwrap();
+    let struck = recording["struck"].as_array().unwrap();
+    assert!(struck.len() >= 8);
+    for row in struck {
+        let by_player = row[1].as_str().unwrap().contains("player");
+        let snowball = row[1].as_str().unwrap().contains("snowball");
+        // Both components fire, each once a hit.
+        let fired = row[3].as_u64().unwrap();
+        assert_eq!(fired, if by_player { 2 } else { 0 }, "{row}");
+        if row[0] != "pillager" {
+            continue;
         }
-        let world = a.world();
-        let events = &world.get::<MobKind>(mob).unwrap().0.events;
-        let calm = events.event("minecraft:calm").unwrap();
-        crate::entity::mob::events::fire_event(world, mob, &calm, None).unwrap();
-        a.ticks(1);
-        assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
-        let blow = combat::Hit {
-            by_player,
-            ..hit(1.0, ActorDamageCause::Fall, None)
-        };
-        combat::hurt_mob(a.world(), mob, blow);
-        a.ticks(1);
-        assert_eq!(
-            a.world().get::<RangedAttackGoal>(mob).is_some(),
-            wakes,
-            "{trigger}, by a player: {by_player}"
-        );
+        for trigger in ["on_hurt", "on_hurt_by_player"] {
+            let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
+            let event = "minecraft:spawn_as_patrol_follower";
+            let mob = summon(&mut a, PILLAGER, event, GROUND, 0.0);
+            if trigger == "on_hurt" {
+                without::<OnHurtByPlayer>(&mut a, mob);
+            } else {
+                without::<OnHurt>(&mut a, mob);
+            }
+            fire(&mut a, mob, "minecraft:calm");
+            a.ticks(1);
+            assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
+            let damage = if snowball { 0.0 } else { 1.0 };
+            let player = by_player.then_some(a.player);
+            let blow = combat::Hit {
+                by_player,
+                ..hit(damage, ActorDamageCause::EntityAttack, player)
+            };
+            combat::hurt_mob(a.world(), mob, blow);
+            a.ticks(1);
+            let armed = a.world().get::<RangedAttackGoal>(mob).is_some();
+            assert_eq!(armed, by_player, "{trigger}: {row}");
+        }
     }
 }
 

@@ -326,7 +326,7 @@ fn a_fang_bites_whom_it_bites_on_bds() {
     }
 }
 
-/// A fang of nobody's (`/summon`) bites an illager too: twice fifteen of fifteen.
+/// A fang of nobody's (`/summon`) bites an illager too, as every one of 15 on BDS did.
 #[test]
 fn a_fang_of_nobody_bites_illagers() {
     let mut a = floor(370, Difficulty::Normal, GameMode::Creative);
@@ -505,16 +505,12 @@ fn an_evoker_summons_three_vexes_of_its_own() {
 }
 
 /// `summon_cap`: with so many vexes around it an evoker summons three more or casts
-/// something else. BDS counts once for all three: six and three are nine.
+/// something else. BDS counts once for all three: seven and three are ten.
 #[test]
 fn an_evoker_summons_no_vexes_past_its_cap() {
     for row in rows(&recorded(), "vexes among") {
         let (there, far) = (row[0].as_u64().unwrap(), row[1].as_f64().unwrap());
         let came: Vec<u64> = serde_json::from_value(row[2].clone()).unwrap();
-        // Whether seven keep it from summoning cannot be told from six casts.
-        if there == 7 {
-            continue;
-        }
         let (mut a, mob) = duel(366, 8.0, |index| index == 2);
         for _ in 0..there {
             let feet = a.feet(mob) + DVec3::Z * far;

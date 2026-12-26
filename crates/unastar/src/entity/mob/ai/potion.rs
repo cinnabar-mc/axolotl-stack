@@ -60,6 +60,8 @@ pub struct DrinkState {
     speed_modifier: f32,
     /// The next tick the mob may look for milk.
     milk_at: u64,
+    /// Which ticks of its age it looks for a drink on, once it had one.
+    phase: Option<u64>,
 }
 
 impl DrinkState {
@@ -94,8 +96,8 @@ impl GoalContext<'_> {
     /// Whether the mob, which drinks nothing yet, looks for a drink this tick.
     fn looks_for_a_drink(&mut self) -> bool {
         let age = self.config::<Age>().map_or(0, |age| age.0);
-        if self.states.potion.drinking() || age % DRINK_SEARCH_INTERVAL_TICKS != DRINK_SEARCH_PHASE
-        {
+        let phase = self.states.potion.phase.unwrap_or(DRINK_SEARCH_PHASE);
+        if self.states.potion.drinking() || age % DRINK_SEARCH_INTERVAL_TICKS != phase {
             return false;
         }
         // A mob saved as it drank comes back with the drink in hand.
@@ -176,6 +178,9 @@ impl GoalContext<'_> {
         }
         self.effects.potion = Some(PotionWork::Drunk(*drink));
         self.states.potion.drinking = None;
+        let age = self.config::<Age>().map_or(0, |age| age.0);
+        self.states.potion.phase =
+            Some((age + DRINK_SEARCH_AFTER_TICKS) % DRINK_SEARCH_INTERVAL_TICKS);
     }
 
     pub(super) fn drink_stop(&mut self) {
@@ -192,6 +197,12 @@ impl GoalContext<'_> {
         self.states.potion.milk_at = self.tick + rest;
     }
 }
+
+/// After a drink the first look for another comes this much later, and then every
+/// [`DRINK_SEARCH_INTERVAL_TICKS`] again (BDS 1.26.71: the second and third drinks of 60
+/// hurt witches ended 2 and 4 ticks later in the rhythm of six than their first,
+/// `mob/ai/testdata/bds-1.26.71-witch.json`).
+const DRINK_SEARCH_AFTER_TICKS: u64 = 5;
 
 /// A trader's drink sends its actor event this long before its effects (BDS
 /// 1.26.51: 29 for a potion 92 ms before the trader vanished, 78 for milk 92 ms
