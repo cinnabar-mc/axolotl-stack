@@ -223,7 +223,7 @@ fn joining_sends_breathing_one_tick_after_the_spawn_status() {
         .iter()
         .position(|packet| {
             matches!(packet, McpePacketData::PlayStatusPacket(status)
-                if status.status == PlayStatusPacketStatus::Playerspawn)
+                if status.status == PlayStatusPacketStatus::PlayerSpawn)
         })
         .expect("spawn status");
     let breathing = packets

@@ -115,9 +115,9 @@ fn an_answer_counts_once_and_only_for_an_open_dialogue() {
     let (npc, id) = npc(&mut server);
     write(&mut server, npc, &actions());
     let parts = [
-        Ask::Executeopeningcommands,
-        Ask::Executeaction,
-        Ask::Executeclosingcommands,
+        Ask::ExecuteOpeningCommands,
+        Ask::ExecuteAction,
+        Ask::ExecuteClosingCommands,
     ];
     for part in parts {
         mallory.send(&mut server, ask(id, part, "", 0));
@@ -143,9 +143,9 @@ fn an_answer_counts_once_and_only_for_an_open_dialogue() {
     // What is no button does not count as the answer.
     mallory.send(&mut server, open(id));
     for index in [2, 3, 4, 255] {
-        mallory.send(&mut server, ask(id, Ask::Executeaction, "", index));
+        mallory.send(&mut server, ask(id, Ask::ExecuteAction, "", index));
     }
-    mallory.send(&mut server, ask(id, Ask::Executeaction, &actions(), 0));
+    mallory.send(&mut server, ask(id, Ask::ExecuteAction, &actions(), 0));
     server.tick();
     assert_eq!(levels(&mut server, &mallory), 10);
 }
@@ -158,7 +158,7 @@ fn an_npcs_commands_never_make_an_operator() {
     let (npc, id) = npc(&mut server);
     write(&mut server, npc, &actions());
     mallory.send(&mut server, open(id));
-    mallory.send(&mut server, ask(id, Ask::Executeaction, "", 1));
+    mallory.send(&mut server, ask(id, Ask::ExecuteAction, "", 1));
     server.tick();
     assert!(!is_operator(&server, &mallory));
     // The same command by the console works: it was the level, not the line.
@@ -174,7 +174,7 @@ fn who_may_answer_is_asked_when_the_answer_arrives() {
     let (npc, id) = npc(&mut server);
     write(&mut server, npc, &actions());
     let press = |server: &mut GameServer| {
-        mallory.send(server, ask(id, Ask::Executeaction, "", 0));
+        mallory.send(server, ask(id, Ask::ExecuteAction, "", 0));
         server.tick();
         levels(server, &mallory)
     };
@@ -210,7 +210,7 @@ fn an_answer_from_far_away_does_not_count() {
     let press_at = |server: &mut GameServer, x: f64| {
         let mut player = server.ecs.world_mut().entity_mut(mallory.entity);
         player.insert(Position(DVec3::new(x, 17.62, 0.5)));
-        mallory.send(server, ask(id, Ask::Executeaction, "", 0));
+        mallory.send(server, ask(id, Ask::ExecuteAction, "", 0));
         server.tick();
         levels(server, &mallory)
     };
@@ -239,9 +239,9 @@ fn a_player_presses_one_button_a_tick() {
     for _ in 0..5 {
         mallory.send(&mut server, open(id));
         for part in [
-            Ask::Executeopeningcommands,
-            Ask::Executeaction,
-            Ask::Executeclosingcommands,
+            Ask::ExecuteOpeningCommands,
+            Ask::ExecuteAction,
+            Ask::ExecuteClosingCommands,
         ] {
             mallory.send(&mut server, ask(id, part, "", 0));
         }
@@ -259,10 +259,10 @@ fn only_an_operator_in_creative_beside_it_edits_an_npc() {
     let edit = |server: &mut GameServer, client: &Client, id: u64| {
         let actions = actions();
         for (request, text, index) in [
-            (Ask::Setname, "Guide", 0),
-            (Ask::Setinteracttext, "Hello", 0),
-            (Ask::Setskin, "", 7),
-            (Ask::Setactions, actions.as_str(), 0),
+            (Ask::SetName, "Guide", 0),
+            (Ask::SetInteractText, "Hello", 0),
+            (Ask::SetSkin, "", 7),
+            (Ask::SetActions, actions.as_str(), 0),
         ] {
             client.send(server, ask(id, request, text, index));
         }
@@ -312,7 +312,7 @@ fn only_an_operator_in_creative_beside_it_edits_an_npc() {
     // In the same tick as the kick, and after it.
     rest(&mut server);
     assert!(console(&mut server, "kick Owner").is_success());
-    owner.send(&mut server, ask(id, Ask::Setname, "Hacked", 0));
+    owner.send(&mut server, ask(id, Ask::SetName, "Hacked", 0));
     server.tick();
     assert_eq!(state_of(&server, npc), after, "kicked");
 }
@@ -328,17 +328,17 @@ fn an_npc_takes_nothing_too_long_or_unknown() {
         r#"[{"button_name":"b","data":null,"mode":0,"text":"https://example.com","type":0}]"#;
     let deep = "[".repeat(20_000);
     let refused: [(Ask, String, u8); 10] = [
-        (Ask::Setname, String::new(), 0),
-        (Ask::Setname, "x".repeat(257), 0),
-        (Ask::Setinteracttext, "x".repeat(4097), 0),
-        (Ask::Setskin, String::new(), 200),
-        (Ask::Setactions, buttons(7), 0),
-        (Ask::Setactions, list(&[entry(3, "say hi")]), 0),
-        (Ask::Setactions, link.to_owned(), 0),
-        (Ask::Setactions, "{".to_owned(), 0),
-        (Ask::Setactions, deep, 0),
+        (Ask::SetName, String::new(), 0),
+        (Ask::SetName, "x".repeat(257), 0),
+        (Ask::SetInteractText, "x".repeat(4097), 0),
+        (Ask::SetSkin, String::new(), 200),
+        (Ask::SetActions, buttons(7), 0),
+        (Ask::SetActions, list(&[entry(3, "say hi")]), 0),
+        (Ask::SetActions, link.to_owned(), 0),
+        (Ask::SetActions, "{".to_owned(), 0),
+        (Ask::SetActions, deep, 0),
         (
-            Ask::Setactions,
+            Ask::SetActions,
             format!("[{}]", " ".repeat(MAX_ACTIONS_BYTES)),
             0,
         ),
@@ -349,7 +349,7 @@ fn an_npc_takes_nothing_too_long_or_unknown() {
         let what = format!("{request:?} of {} bytes", text.len());
         assert_eq!(state_of(&server, npc), before, "{what}");
     }
-    owner.send(&mut server, ask(id, Ask::Setactions, &buttons(6), 0));
+    owner.send(&mut server, ask(id, Ask::SetActions, &buttons(6), 0));
     server.tick();
     assert_ne!(state_of(&server, npc), before);
 }
@@ -403,8 +403,8 @@ fn dialogue_scenes_are_shown_and_answered() {
         scene_name: scene.into(),
         ..ask(id, part, "", 0)
     };
-    owner.send(&mut server, answer(Ask::Executeaction, "shop"));
-    mallory.send(&mut server, answer(Ask::Executeaction, "shut"));
+    owner.send(&mut server, answer(Ask::ExecuteAction, "shop"));
+    mallory.send(&mut server, answer(Ask::ExecuteAction, "shut"));
     server.tick();
     assert_eq!(
         levels(&mut server, &owner),
@@ -412,10 +412,10 @@ fn dialogue_scenes_are_shown_and_answered() {
         "it was not sent this screen"
     );
     assert_eq!(levels(&mut server, &mallory), 0, "nor her that scene");
-    mallory.send(&mut server, answer(Ask::Executeopeningcommands, "shop"));
-    mallory.send(&mut server, answer(Ask::Executeaction, "shop"));
-    mallory.send(&mut server, answer(Ask::Executeaction, "shop"));
-    mallory.send(&mut server, answer(Ask::Executeclosingcommands, "shop"));
+    mallory.send(&mut server, answer(Ask::ExecuteOpeningCommands, "shop"));
+    mallory.send(&mut server, answer(Ask::ExecuteAction, "shop"));
+    mallory.send(&mut server, answer(Ask::ExecuteAction, "shop"));
+    mallory.send(&mut server, answer(Ask::ExecuteClosingCommands, "shop"));
     server.tick();
     assert_eq!(levels(&mut server, &mallory), 111);
     let closed = screens(&mut mallory);

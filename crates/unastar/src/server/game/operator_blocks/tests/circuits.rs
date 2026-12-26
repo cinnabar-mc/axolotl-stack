@@ -100,6 +100,7 @@ fn a_source_out_of_sight_is_not_a_loss_of_power() {
                 },
                 trigger: false,
                 is_waterlogged: false,
+                keep_structure_void: false,
             };
             assert_eq!(structure_block_update(h.world(), op, &packet), Ok(()));
         }

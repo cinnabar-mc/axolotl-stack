@@ -46,8 +46,8 @@ fn take(
 fn take_output(request: i32, amount: u8, to: u8) -> Action {
     take(
         amount,
-        slot(Name::Createdoutputcontainer, 50, request),
-        slot(Name::Hotbarcontainer, to, 0),
+        slot(Name::CreatedOutputContainer, 50, request),
+        slot(Name::HotbarContainer, to, 0),
     )
 }
 

@@ -476,17 +476,17 @@ mod tests {
         for &(name, _) in VALIDATORS {
             assert_eq!(
                 ScreenKind::None.rule(name).is_some(),
-                name == Name::Hotbarcontainer
+                name == Name::HotbarContainer
             );
         }
         assert!(
             ScreenKind::Inventory
-                .rule(Name::Levelentitycontainer)
+                .rule(Name::LevelEntityContainer)
                 .is_none()
         );
         assert!(
             ScreenKind::Workbench
-                .rule(Name::Furnacefuelcontainer)
+                .rule(Name::FurnaceFuelContainer)
                 .is_none()
         );
     }
@@ -494,24 +494,24 @@ mod tests {
     #[test]
     fn container_slot_ranges_follow_screen_data() {
         let inventory = ScreenKind::Inventory
-            .rule(Name::Inventorycontainer)
+            .rule(Name::InventoryContainer)
             .unwrap();
         assert_eq!(
             (inventory.index(8), inventory.index(9), inventory.index(36)),
             (None, Some(Some(9)), None)
         );
         let grid = ScreenKind::Inventory
-            .rule(Name::Craftinginputcontainer)
+            .rule(Name::CraftingInputContainer)
             .unwrap();
         assert_eq!((grid.index(28), grid.index(32)), (Some(Some(28)), None));
         let grid = ScreenKind::Workbench
-            .rule(Name::Craftinginputcontainer)
+            .rule(Name::CraftingInputContainer)
             .unwrap();
         assert_eq!(
             (grid.index(32), grid.index(40), grid.index(41)),
             (Some(Some(32)), Some(Some(40)), None)
         );
-        let offhand = ScreenKind::Inventory.rule(Name::Offhandcontainer).unwrap();
+        let offhand = ScreenKind::Inventory.rule(Name::OffhandContainer).unwrap();
         assert_eq!(
             (offhand.index(0), offhand.index(1), offhand.index(2)),
             (Some(None), Some(Some(0)), None)
@@ -539,19 +539,19 @@ mod tests {
                 }
                 assert!(ScreenKind::Inventory.rule(name).is_none());
             }
-            assert!(station.rule(Name::Hotbarcontainer).is_some());
-            assert!(station.rule(Name::Createdoutputcontainer).is_some());
-            assert!(station.rule(Name::Craftinginputcontainer).is_none());
+            assert!(station.rule(Name::HotbarContainer).is_some());
+            assert!(station.rule(Name::CreatedOutputContainer).is_some());
+            assert!(station.rule(Name::CraftingInputContainer).is_none());
             assert!(!station.allows_destroy());
         }
         let table = screen(StationKind::EnchantingTable);
-        let input = table.rule(Name::Enchantinginputcontainer).unwrap();
+        let input = table.rule(Name::EnchantingInputContainer).unwrap();
         assert_eq!(input.set_count(&stack("minecraft:book", 64)), 1);
-        let payment = table.rule(Name::Enchantingmaterialcontainer).unwrap();
+        let payment = table.rule(Name::EnchantingMaterialContainer).unwrap();
         assert!(payment.accepts(15, &stack("minecraft:lapis_lazuli", 1)));
         assert!(!payment.accepts(15, &stack("minecraft:stick", 1)));
         let grindstone = screen(StationKind::Grindstone);
-        let input = grindstone.rule(Name::Grindstoneinputcontainer).unwrap();
+        let input = grindstone.rule(Name::GrindstoneInputContainer).unwrap();
         assert!(input.accepts(16, &stack("minecraft:iron_sword", 1)));
         assert!(!input.accepts(16, &stack("minecraft:stick", 1)));
     }
@@ -561,18 +561,18 @@ mod tests {
         let shield = stack("minecraft:shield", 1);
         let helmet = stack("minecraft:iron_helmet", 1);
         let sword = stack("minecraft:diamond_sword", 1);
-        let offhand = ScreenKind::Inventory.rule(Name::Offhandcontainer).unwrap();
+        let offhand = ScreenKind::Inventory.rule(Name::OffhandContainer).unwrap();
         assert!(offhand.accepts(1, &shield));
         assert!(!offhand.accepts(0, &shield));
         assert!(!offhand.accepts(1, &sword));
-        let armor = ScreenKind::Inventory.rule(Name::Armorcontainer).unwrap();
+        let armor = ScreenKind::Inventory.rule(Name::ArmorContainer).unwrap();
         assert!(armor.accepts(0, &helmet));
         assert!(!armor.accepts(1, &helmet));
         assert!(!armor.accepts(0, &sword));
         assert_eq!(armor.set_count(&helmet), 1);
         assert!(
             !ScreenKind::Inventory
-                .rule(Name::Createdoutputcontainer)
+                .rule(Name::CreatedOutputContainer)
                 .unwrap()
                 .accepts(50, &shield)
         );

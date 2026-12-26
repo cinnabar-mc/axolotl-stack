@@ -61,7 +61,7 @@ fn reports(
     let report = ClientCameraAimAssistPacket {
         camera_preset_id: preset.into(),
         action: if set {
-            Action::Setfromcamerapreset
+            Action::SetFromCameraPreset
         } else {
             Action::Clear
         },

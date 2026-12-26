@@ -147,8 +147,7 @@ fn set_angry_flag(entity: &mut EntityWorldMut<'_>, on: bool) {
     }
     let words = *flags.snapshot().words();
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
-        metadata.set_long(ids::RESERVED_0, words[0] as i64);
-        metadata.set_long(ids::RESERVED_092, words[1] as i64);
+        metadata.set_flags(&words);
     }
 }
 

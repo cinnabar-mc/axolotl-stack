@@ -404,7 +404,7 @@ const MOVEMENT_KEYS: [u32; 5] = [
     ids::RESERVED_053,
     ids::RESERVED_054,
     ids::RESERVED_092,
-    ids::RESERVED_139,
+    ids::FLAGS_FROM_128,
 ];
 
 const MOVING: i64 = 1 << actor_flags::MOVING;
@@ -654,7 +654,7 @@ fn a_swim_starts_in_water_and_ends_in_two_steps() {
         ids::RESERVED_0,
         ids::RESERVED_054,
         ids::RESERVED_092,
-        ids::RESERVED_139,
+        ids::FLAGS_FROM_128,
     ];
     let (ours, theirs) = (
         updates(&seen, SESSION, &keys),
@@ -702,7 +702,7 @@ fn swims_on_land_and_glides_on_the_ground_are_refused() {
         after_the_sneak(&mut h);
         wear_elytra(&mut h);
         let (seen, _) = replay(&mut h, phase, map(4.0, 4.0), None);
-        let keys = [ids::RESERVED_0, ids::RESERVED_092, ids::RESERVED_139];
+        let keys = [ids::RESERVED_0, ids::RESERVED_092, ids::FLAGS_FROM_128];
         let bds_rows = updates(&bds, BDS_SUBJECT, &keys);
         assert_eq!(bds_rows.len(), 1, "{phase}: {bds_rows:?}");
         assert_eq!(updates(&seen, SESSION, &keys), bds_rows, "{phase}");

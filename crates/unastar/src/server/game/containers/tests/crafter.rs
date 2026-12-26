@@ -353,8 +353,8 @@ fn a_player_switches_the_empty_slots_of_the_crafter_it_has_open() {
         assert_eq!(
             h.take(
                 1,
-                (Name::Hotbarcontainer, 0, net),
-                (Name::Levelentitycontainer, 1, 0)
+                (Name::HotbarContainer, 0, net),
+                (Name::LevelEntityContainer, 1, 0)
             ),
             Status::Success
         );

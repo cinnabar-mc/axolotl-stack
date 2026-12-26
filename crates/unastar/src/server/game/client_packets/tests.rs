@@ -894,8 +894,8 @@ fn reports_nobody_asked_for_get_no_answer() {
     };
     let simple = |type_| SimpleEventPacket { type_ };
     let packets = [
-        McpePacket::from(loading(Screen::Startloadingscreen)),
-        loading(Screen::Endloadingscreen).into(),
+        McpePacket::from(loading(Screen::StartLoadingScreen)),
+        loading(Screen::EndLoadingScreen).into(),
         ServerSettingsRequestPacket {}.into(),
         ModalFormResponsePacket {
             form_id: 1,
@@ -914,8 +914,8 @@ fn reports_nobody_asked_for_get_no_answer() {
             filter_profanity_change: Some(true),
         }
         .into(),
-        simple(SimpleEvent::Enablecommands).into(),
-        simple(SimpleEvent::Unlockworldtemplatesettings).into(),
+        simple(SimpleEvent::EnableCommands).into(),
+        simple(SimpleEvent::UnlockWorldTemplateSettings).into(),
         simple(SimpleEvent::Unknown(u16::MAX)).into(),
         SubClientLoginPacket::default().into(),
         AutomationClientConnectPacket::default().into(),

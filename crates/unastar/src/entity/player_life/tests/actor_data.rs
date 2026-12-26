@@ -214,7 +214,7 @@ fn sneak(server: &mut GameServer, session: u64, feet: DVec3, ticks: u64) {
         input(
             feet,
             1,
-            &[Flag::Sneaking, Flag::Sneakdown, Flag::Startsneaking],
+            &[Flag::Sneaking, Flag::SneakDown, Flag::StartSneaking],
         ),
     );
     server.tick();
@@ -222,14 +222,14 @@ fn sneak(server: &mut GameServer, session: u64, feet: DVec3, ticks: u64) {
         route_as(
             server,
             session,
-            input(feet, 2 + tick, &[Flag::Sneaking, Flag::Sneakdown]),
+            input(feet, 2 + tick, &[Flag::Sneaking, Flag::SneakDown]),
         );
         server.tick();
     }
     route_as(
         server,
         session,
-        input(feet, 2 + ticks, &[Flag::Stopsneaking]),
+        input(feet, 2 + ticks, &[Flag::StopSneaking]),
     );
     server.tick();
     server.tick();
@@ -303,7 +303,7 @@ fn add_player_shows_the_state_a_late_player_finds() {
         input(
             alex_feet,
             1,
-            &[Flag::Sneaking, Flag::Sneakdown, Flag::Startsneaking],
+            &[Flag::Sneaking, Flag::SneakDown, Flag::StartSneaking],
         ),
     );
     let feet = HOME.floor().as_ivec3();

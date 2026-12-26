@@ -210,8 +210,7 @@ pub fn xp_orb_metadata(value: u32) -> EntityMetadata {
     }
     let words = flags.snapshot();
     let mut metadata = EntityMetadata::actor_base();
-    metadata.set_long(ids::RESERVED_0, words.words()[0] as i64);
-    metadata.set_long(ids::RESERVED_092, words.words()[1] as i64);
+    metadata.set_flags(words.words());
     metadata.set_payload(
         ids::VALUE,
         DataItemEntryPayload::DataItemIntPayload(DataItemIntPayload {
