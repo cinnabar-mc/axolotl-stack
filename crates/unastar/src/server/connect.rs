@@ -135,7 +135,7 @@ pub async fn accept_join_sequence<T: Transport>(
     if config.server.online_mode && !identity.is_authenticated() {
         let _ = packs
             .disconnect(
-                jolyne::valentine::EnumsConnectionDisconnectFailReason::Notauthenticated,
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::NotAuthenticated,
                 NOT_AUTHENTICATED_MESSAGE,
             )
             .await;
@@ -150,7 +150,7 @@ pub async fn accept_join_sequence<T: Transport>(
     let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
         let _ = start_game_state
             .disconnect(
-                jolyne::valentine::EnumsConnectionDisconnectFailReason::Loggedinotherlocation,
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::LoggedInOtherLocation,
                 ACCOUNT_IN_USE_MESSAGE,
             )
             .await;

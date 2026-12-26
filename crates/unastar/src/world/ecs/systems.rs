@@ -151,7 +151,7 @@ pub fn send_spawn_status(
             health: health.current as i32,
         }));
         let spawned = session.send(McpePacket::from(PlayStatusPacket {
-            status: PlayStatusPacketStatus::Playerspawn,
+            status: PlayStatusPacketStatus::PlayerSpawn,
         }));
         if spawned {
             debug!(player = ?player_entity, "Sent PlayStatus(PlayerSpawn)");

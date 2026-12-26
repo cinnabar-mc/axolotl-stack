@@ -9,9 +9,9 @@ use crate::server::game::inventory::capture::decode;
 
 const BDS: &str = include_str!("../testdata/bds-brewing.jsonl");
 const STAND: IVec3 = IVec3::new(4, 64, 4);
-const INPUT: Name = Name::Brewingstandinputcontainer;
-const BOTTLES: Name = Name::Brewingstandresultcontainer;
-const FUEL: Name = Name::Brewingstandfuelcontainer;
+const INPUT: Name = Name::BrewingStandInputContainer;
+const BOTTLES: Name = Name::BrewingStandResultContainer;
+const FUEL: Name = Name::BrewingStandFuelContainer;
 
 /// What the player with the window open is told.
 #[derive(Debug, Clone, PartialEq)]
@@ -113,7 +113,7 @@ fn two_brews_send_what_bds_sent() {
             h.give(5, "minecraft:sugar", 1),
             h.give(6, "minecraft:glass_bottle", 1),
         ];
-        let from = |slot: u8| (Name::Hotbarcontainer, slot, ids[usize::from(slot)]);
+        let from = |slot: u8| (Name::HotbarContainer, slot, ids[usize::from(slot)]);
         h.packets();
         h.open(STAND);
         let ours = |h: &mut Harness| h.packets().iter().filter_map(told).collect::<Vec<_>>();
@@ -123,7 +123,7 @@ fn two_brews_send_what_bds_sent() {
             (3, (BOTTLES, 1, 0)),
             (4, (FUEL, 4, 0)),
         ] {
-            assert_eq!(h.take(1, from(slot), to), Status::Cannotplaceitem);
+            assert_eq!(h.take(1, from(slot), to), Status::CannotPlaceItem);
         }
         for (index, shown) in shown.into_iter().enumerate() {
             let slot = index as u8;
@@ -171,7 +171,7 @@ fn a_brew_stops_with_its_ingredient_and_costs_no_fuel() {
         h.open(STAND);
         // Taking one of two changes nothing, taking the last ends the brew.
         for left in [390, 0] {
-            let to = (Name::Hotbarcontainer, u8::from(left == 0), 0);
+            let to = (Name::HotbarContainer, u8::from(left == 0), 0);
             assert_eq!(h.take(1, (INPUT, 0, wart), to), Status::Success);
             h.tick(1);
             assert_eq!(live(h), brewing(left));

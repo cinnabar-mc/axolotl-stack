@@ -52,7 +52,7 @@ impl Request<'_, '_> {
             .map(|result| Some(result.with_net_id(fresh_net_id())))
             .collect();
         match &mut results[..] {
-            [] => return Err(Status::Emptycraftresults),
+            [] => return Err(Status::EmptyCraftResults),
             [only] => {
                 let only = only.take().expect("just offered");
                 self.staging.set((Store::Ui, CREATED_OUTPUT_SLOT), only);
@@ -71,9 +71,9 @@ impl Request<'_, '_> {
             .results
             .get_mut(usize::from(index))
             .and_then(Option::take)
-            .ok_or(Status::Invalidcraftresultindex)?;
+            .ok_or(Status::InvalidCraftResultIndex)?;
         if !self.staging.get(self.stores, output).is_empty() {
-            return Err(Status::Failedtosetcreateditemoutputslot);
+            return Err(Status::FailedToSetCreatedItemOutputSlot);
         }
         self.staging.set(output, result);
         Ok(())
@@ -96,7 +96,7 @@ impl Request<'_, '_> {
             self.ctx.screen,
             ScreenKind::Inventory | ScreenKind::Workbench
         ) {
-            return Err(Status::Invalidcraftrequest);
+            return Err(Status::InvalidCraftRequest);
         }
         let net_id = craft.recipe_net_id.raw_id;
         let crafting = self.ctx.crafting;
@@ -106,7 +106,7 @@ impl Request<'_, '_> {
             .map_err(refused)?;
         let large = crafting.requires_3x3(net_id).map_err(refused)?;
         if large && self.ctx.screen != ScreenKind::Workbench {
-            return Err(Status::Mismatchedcraftingsize);
+            return Err(Status::MismatchedCraftingSize);
         }
         let named = craft.ingredients.iter().filter_map(|ingredient| {
             Some(match &ingredient.item_descriptor {
@@ -122,7 +122,7 @@ impl Request<'_, '_> {
             })
         });
         if !crafting.has_ingredients(net_id, named).map_err(refused)? {
-            return Err(Status::Failedtomatchexpectedallowedanywhereconsumeditem);
+            return Err(Status::FailedToMatchExpectedAllowedAnywhereConsumedItem);
         }
         // Refuse results nothing can hold before anything is paid.
         counted(payment.outputs())?;
@@ -150,25 +150,25 @@ impl Request<'_, '_> {
         source: &ItemStackRequestCerealSlotInfoData,
     ) -> Result<(), Status> {
         match source.fullcontainername.container_name {
-            Name::Combinedhotbarandinventorycontainer | Name::Craftinginputcontainer => {}
-            Name::Inventorycontainer => return Err(Status::Cannotremoveitem),
-            _ => return Err(Status::Consumeditemnotallowed),
+            Name::CombinedHotbarAndInventoryContainer | Name::CraftingInputContainer => {}
+            Name::InventoryContainer => return Err(Status::CannotRemoveItem),
+            _ => return Err(Status::ConsumedItemNotAllowed),
         }
         let slot = self
             .resolve(source)
-            .ok_or(Status::Consumeditemoutofallowedslotrange)?;
-        let key = slot.key.ok_or(Status::Consumeditemoutofallowedslotrange)?;
+            .ok_or(Status::ConsumedItemOutOfAllowedSlotRange)?;
+        let key = slot.key.ok_or(Status::ConsumedItemOutOfAllowedSlotRange)?;
         self.settle(&slot)?;
         let from = self.stack(&slot).clone();
         if from.is_empty() || !self.net_id_matches(source.net_id_variant, &slot) {
-            return Err(Status::Mismatchslotexpectedconsumeditemnetidvariant);
+            return Err(Status::MismatchSlotExpectedConsumedItemNetIdVariant);
         }
         if amount == 0 || amount > from.count {
-            return Err(Status::Consumedtoomuchfromslot);
+            return Err(Status::ConsumedTooMuchFromSlot);
         }
         let crafting = self.ctx.crafting;
         let Some(book) = &mut self.book else {
-            return Err(Status::Consumeditemnotallowed);
+            return Err(Status::ConsumedItemNotAllowed);
         };
         let net_id = book.net_id;
         if crafting.keeps_data_of(net_id, &from)
@@ -177,10 +177,10 @@ impl Request<'_, '_> {
                 .iter()
                 .any(|paid| crafting.keeps_data_of(net_id, paid) && paid.nbt() != from.nbt())
         {
-            return Err(Status::Mismatchslotexpectedconsumeditem);
+            return Err(Status::MismatchSlotExpectedConsumedItem);
         }
         if !book.payment.pay(&from, amount) {
-            return Err(Status::Failedtomatchexpectedallowedanywhereconsumeditem);
+            return Err(Status::FailedToMatchExpectedAllowedAnywhereConsumedItem);
         }
         book.paid.push(from.clone());
         let results = if book.payment.is_complete() {

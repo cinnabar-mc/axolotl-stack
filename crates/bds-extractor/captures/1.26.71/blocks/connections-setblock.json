@@ -1,0 +1,2851 @@
+{
+ "source": "BDS 1.26.71, tools/bds-sweep/connections.py: /setblock on a flat world, 2 runs alike",
+ "cases": {
+  "dust alone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    }
+   }
+  },
+  "dust, dust east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust north": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      -1,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 -1": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    }
+   }
+  },
+  "dust corner east and south": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      1,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "0 0 1": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust three sides": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      -1,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      1,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "-1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "0 0 1": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust cross": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      -1,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      1,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      -1,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "-1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "0 0 -1": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "0 0 1": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "none"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust east then gone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      0,
+      "air"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:air",
+     "states": {}
+    }
+   }
+  },
+  "dust, dust east then stone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    }
+   }
+  },
+  "dust alone then dust east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust up on stone east": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "up",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    }
+   }
+  },
+  "dust, dust up on stone east then roofed": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      0,
+      1,
+      0,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "0 1 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust up on stone east then dust gone": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      1,
+      1,
+      0,
+      "air"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:air",
+     "states": {}
+    }
+   }
+  },
+  "dust, dust up on glass east": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "glass"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "up",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:glass",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    }
+   }
+  },
+  "dust, dust up on glowstone east": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "glowstone"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "up",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:glowstone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    }
+   }
+  },
+  "dust alone then stone east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    }
+   }
+  },
+  "dust, dust east then stone north": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      0,
+      0,
+      -1,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 -1": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust up on stone east then stone beside the upper": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      2,
+      1,
+      0,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "up",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "2 1 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    }
+   }
+  },
+  "dust, dust up on stone east, the upper first": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    }
+   }
+  },
+  "dust, dust up on stone east, the upper first, then stone beside the upper": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      1,
+      1,
+      0,
+      "redstone_wire"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ],
+    [
+     [
+      2,
+      1,
+      0,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "2 1 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    }
+   }
+  },
+  "dust, stone east": {
+   "steps": [
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ],
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "none",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "none"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    }
+   }
+  },
+  "dust, torch east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_torch"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 15,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_torch",
+     "states": {
+      "torch_facing_direction": "unknown"
+     }
+    }
+   }
+  },
+  "dust, lever east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "lever [\"lever_direction\"=\"up_east_west\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:lever",
+     "states": {
+      "lever_direction": "up_east_west",
+      "open_bit": 0
+     }
+    }
+   }
+  },
+  "dust, redstone block east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_block"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 15,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_block",
+     "states": {}
+    }
+   }
+  },
+  "dust, lamp east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "redstone_lamp"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:redstone_lamp",
+     "states": {}
+    }
+   }
+  },
+  "dust, target east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "target"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:target",
+     "states": {}
+    }
+   }
+  },
+  "dust, daylight detector east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "daylight_detector"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 8,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:daylight_detector",
+     "states": {
+      "redstone_signal": 8
+     }
+    }
+   }
+  },
+  "dust, plate east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "stone_pressure_plate"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone_pressure_plate",
+     "states": {
+      "redstone_signal": 0
+     }
+    }
+   }
+  },
+  "dust, chest east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "chest"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:chest",
+     "states": {
+      "minecraft:cardinal_direction": "north"
+     }
+    }
+   }
+  },
+  "dust, piston east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "piston"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:piston",
+     "states": {
+      "facing_direction": 0
+     }
+    }
+   }
+  },
+  "dust, dispenser east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "dispenser"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:dispenser",
+     "states": {
+      "facing_direction": 0,
+      "triggered_bit": 0
+     }
+    }
+   }
+  },
+  "dust, rail east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "golden_rail"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:golden_rail",
+     "states": {
+      "rail_data_bit": 0,
+      "rail_direction": 0
+     }
+    }
+   }
+  },
+  "dust, trapdoor east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "trapdoor"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:trapdoor",
+     "states": {
+      "direction": 0,
+      "open_bit": 0,
+      "upside_down_bit": 0
+     }
+    }
+   }
+  },
+  "dust, repeater facing east east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"east\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "east",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "dust, repeater facing north east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "dust, comparator facing east east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_comparator [\"minecraft:cardinal_direction\"=\"east\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_comparator",
+     "states": {
+      "minecraft:cardinal_direction": "east",
+      "output_lit_bit": 0,
+      "output_subtract_bit": 0
+     }
+    }
+   }
+  },
+  "dust, comparator facing north east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_comparator [\"minecraft:cardinal_direction\"=\"north\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_comparator",
+     "states": {
+      "minecraft:cardinal_direction": "north",
+      "output_lit_bit": 0,
+      "output_subtract_bit": 0
+     }
+    }
+   }
+  },
+  "dust, observer facing east east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "observer [\"minecraft:facing_direction\"=\"east\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "none",
+      "redstone_signal": 0,
+      "redstone_south": "none",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:observer",
+     "states": {
+      "minecraft:facing_direction": "east",
+      "powered_bit": 0
+     }
+    }
+   }
+  },
+  "dust, observer facing west east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "observer [\"minecraft:facing_direction\"=\"west\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:observer",
+     "states": {
+      "minecraft:facing_direction": "west",
+      "powered_bit": 0
+     }
+    }
+   }
+  },
+  "dust, observer facing north east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "redstone_wire"
+     ],
+     [
+      1,
+      0,
+      0,
+      "observer [\"minecraft:facing_direction\"=\"north\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:redstone_wire",
+     "states": {
+      "redstone_east": "side",
+      "redstone_north": "side",
+      "redstone_signal": 0,
+      "redstone_south": "side",
+      "redstone_west": "side"
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:observer",
+     "states": {
+      "minecraft:facing_direction": "north",
+      "powered_bit": 0
+     }
+    }
+   }
+  },
+  "repeater alone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "repeaters side by side": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "repeater, unpowered repeater into its side": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"east\"]"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "east",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "repeater, powered repeater facing east at its side": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"east\"]"
+     ],
+     [
+      2,
+      0,
+      0,
+      "redstone_block"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 1,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:powered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "east",
+      "repeater_delay": 0
+     }
+    },
+    "2 0 0": {
+     "block": "minecraft:redstone_block",
+     "states": {}
+    }
+   }
+  },
+  "repeater, powered repeater facing west at its side": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"west\"]"
+     ],
+     [
+      2,
+      0,
+      0,
+      "redstone_block"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "west",
+      "repeater_delay": 0
+     }
+    },
+    "2 0 0": {
+     "block": "minecraft:redstone_block",
+     "states": {}
+    }
+   }
+  },
+  "repeater, powered repeater at its side then its power gone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"east\"]"
+     ],
+     [
+      2,
+      0,
+      0,
+      "redstone_block"
+     ]
+    ],
+    [
+     [
+      2,
+      0,
+      0,
+      "air"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "east",
+      "repeater_delay": 0
+     }
+    },
+    "2 0 0": {
+     "block": "minecraft:air",
+     "states": {}
+    }
+   }
+  },
+  "repeater, powered repeater facing west at its side then its power gone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"west\"]"
+     ],
+     [
+      2,
+      0,
+      0,
+      "redstone_block"
+     ]
+    ],
+    [
+     [
+      2,
+      0,
+      0,
+      "air"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "west",
+      "repeater_delay": 0
+     }
+    },
+    "2 0 0": {
+     "block": "minecraft:air",
+     "states": {}
+    }
+   }
+  },
+  "repeater, comparator powered at its side": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      1,
+      0,
+      0,
+      "unpowered_comparator [\"minecraft:cardinal_direction\"=\"east\"]"
+     ],
+     [
+      2,
+      0,
+      0,
+      "redstone_block"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 1,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:powered_comparator",
+     "states": {
+      "minecraft:cardinal_direction": "east",
+      "output_lit_bit": 1,
+      "output_subtract_bit": 0
+     }
+    },
+    "2 0 0": {
+     "block": "minecraft:redstone_block",
+     "states": {}
+    }
+   }
+  },
+  "repeater powered from the south": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      0,
+      0,
+      1,
+      "redstone_block"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:unpowered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    },
+    "0 0 1": {
+     "block": "minecraft:redstone_block",
+     "states": {}
+    }
+   }
+  },
+  "repeater powered from the north": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "unpowered_repeater [\"minecraft:cardinal_direction\"=\"north\"]"
+     ],
+     [
+      0,
+      0,
+      -1,
+      "redstone_block"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 -1": {
+     "block": "minecraft:redstone_block",
+     "states": {}
+    },
+    "0 0 0": {
+     "block": "minecraft:powered_repeater",
+     "states": {
+      "locked": 0,
+      "minecraft:cardinal_direction": "north",
+      "repeater_delay": 0
+     }
+    }
+   }
+  },
+  "scaffolding alone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "scaffolding"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "scaffolding two high": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "scaffolding"
+     ],
+     [
+      0,
+      1,
+      0,
+      "scaffolding"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "0 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "scaffolding beside": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "scaffolding"
+     ],
+     [
+      1,
+      0,
+      0,
+      "scaffolding"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "scaffolding bridge": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "scaffolding"
+     ],
+     [
+      0,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      1,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      2,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      3,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      4,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      5,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      6,
+      1,
+      0,
+      "scaffolding"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "0 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "1 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 1,
+      "stability_check": 1
+     }
+    },
+    "2 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 2,
+      "stability_check": 1
+     }
+    },
+    "3 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 3,
+      "stability_check": 1
+     }
+    },
+    "4 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 4,
+      "stability_check": 1
+     }
+    },
+    "5 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 5,
+      "stability_check": 1
+     }
+    },
+    "6 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 6,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "scaffolding bridge then post put under it": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "scaffolding"
+     ],
+     [
+      0,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      1,
+      1,
+      0,
+      "scaffolding"
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "0 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:stone",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "scaffolding bridge then post gone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "scaffolding"
+     ],
+     [
+      0,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      1,
+      1,
+      0,
+      "scaffolding"
+     ],
+     [
+      1,
+      0,
+      0,
+      "stone"
+     ]
+    ],
+    [
+     [
+      1,
+      0,
+      0,
+      "air"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "0 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 0,
+      "stability": 0,
+      "stability_check": 1
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:air",
+     "states": {}
+    },
+    "1 1 0": {
+     "block": "minecraft:scaffolding",
+     "states": {
+      "bottom": 1,
+      "stability": 1,
+      "stability_check": 1
+     }
+    }
+   }
+  },
+  "fire on netherrack": {
+   "steps": [
+    [
+     [
+      0,
+      -1,
+      0,
+      "netherrack"
+     ],
+     [
+      0,
+      0,
+      0,
+      "fire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 -1 0": {
+     "block": "minecraft:netherrack",
+     "states": {}
+    },
+    "0 0 0": {
+     "block": "minecraft:fire",
+     "states": {
+      "age": 0,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    }
+   }
+  },
+  "fire, planks east": {
+   "steps": [
+    [
+     [
+      0,
+      -1,
+      0,
+      "netherrack"
+     ],
+     [
+      1,
+      0,
+      0,
+      "crimson_planks"
+     ],
+     [
+      0,
+      0,
+      0,
+      "fire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 -1 0": {
+     "block": "minecraft:netherrack",
+     "states": {}
+    },
+    "0 0 0": {
+     "block": "minecraft:fire",
+     "states": {
+      "age": 0,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    },
+    "1 0 0": {
+     "block": "minecraft:crimson_planks",
+     "states": {}
+    }
+   }
+  },
+  "fire in the air, wool east": {
+   "steps": [
+    [
+     [
+      1,
+      1,
+      0,
+      "white_wool"
+     ],
+     [
+      0,
+      1,
+      0,
+      "fire"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 1 0": {
+     "block": "minecraft:fire",
+     "states": {
+      "age": 0,
+      "minecraft:connection_east": 1,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    },
+    "1 1 0": {
+     "block": "minecraft:white_wool",
+     "states": {}
+    }
+   }
+  },
+  "chorus alone on end stone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "end_stone"
+     ],
+     [
+      0,
+      1,
+      0,
+      "chorus_plant"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:end_stone",
+     "states": {}
+    },
+    "0 1 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    }
+   }
+  },
+  "chorus two high with a flower": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "end_stone"
+     ],
+     [
+      0,
+      1,
+      0,
+      "chorus_plant"
+     ],
+     [
+      0,
+      2,
+      0,
+      "chorus_plant"
+     ],
+     [
+      0,
+      3,
+      0,
+      "chorus_flower"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:end_stone",
+     "states": {}
+    },
+    "0 1 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 1,
+      "minecraft:connection_west": 0
+     }
+    },
+    "0 2 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 1,
+      "minecraft:connection_west": 0
+     }
+    },
+    "0 3 0": {
+     "block": "minecraft:chorus_flower",
+     "states": {
+      "age": 0
+     }
+    }
+   }
+  },
+  "chorus with an arm east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "end_stone"
+     ],
+     [
+      0,
+      1,
+      0,
+      "chorus_plant"
+     ],
+     [
+      0,
+      2,
+      0,
+      "chorus_plant"
+     ],
+     [
+      1,
+      2,
+      0,
+      "chorus_plant"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:end_stone",
+     "states": {}
+    },
+    "0 1 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 1,
+      "minecraft:connection_west": 0
+     }
+    },
+    "0 2 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 1,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    },
+    "1 2 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 0,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 1
+     }
+    }
+   }
+  },
+  "chorus, end stone east": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "end_stone"
+     ],
+     [
+      0,
+      1,
+      0,
+      "chorus_plant"
+     ],
+     [
+      1,
+      1,
+      0,
+      "end_stone"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:end_stone",
+     "states": {}
+    },
+    "0 1 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    },
+    "1 1 0": {
+     "block": "minecraft:end_stone",
+     "states": {}
+    }
+   }
+  },
+  "chorus with an arm east then gone": {
+   "steps": [
+    [
+     [
+      0,
+      0,
+      0,
+      "end_stone"
+     ],
+     [
+      0,
+      1,
+      0,
+      "chorus_plant"
+     ],
+     [
+      0,
+      2,
+      0,
+      "chorus_plant"
+     ],
+     [
+      1,
+      2,
+      0,
+      "chorus_plant"
+     ]
+    ],
+    [
+     [
+      1,
+      2,
+      0,
+      "air"
+     ]
+    ]
+   ],
+   "saved": {
+    "0 0 0": {
+     "block": "minecraft:end_stone",
+     "states": {}
+    },
+    "0 1 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 1,
+      "minecraft:connection_west": 0
+     }
+    },
+    "0 2 0": {
+     "block": "minecraft:chorus_plant",
+     "states": {
+      "minecraft:connection_down": 1,
+      "minecraft:connection_east": 0,
+      "minecraft:connection_north": 0,
+      "minecraft:connection_south": 0,
+      "minecraft:connection_up": 0,
+      "minecraft:connection_west": 0
+     }
+    },
+    "1 2 0": {
+     "block": "minecraft:air",
+     "states": {}
+    }
+   }
+  }
+ }
+}

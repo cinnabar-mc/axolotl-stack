@@ -129,6 +129,7 @@ fn recorded(effect: EffectType) -> Vec<Shown> {
                 .step_by(2)
                 .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).unwrap())
                 .collect();
+            let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
             let id = bytes.iter().position(|byte| byte & 0x80 == 0).unwrap() + 1;
             let mut payload = &bytes[id..];
             let packet = if name == "MobEffectPacket" {

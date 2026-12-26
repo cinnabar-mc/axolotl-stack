@@ -105,7 +105,7 @@ fn set_hitbox_data(entity: &mut EntityWorldMut<'_>, boxes: &[HitBox]) {
         metadata.set_payload(
             jolyne::valentine::actor_data_i_ds::HITBOX,
             DataItemEntryPayload::DataItemCompoundTagPayload(DataItemCompoundTagPayload {
-                type_: EnumsDataItemType::Compoundtag,
+                type_: EnumsDataItemType::CompoundTag,
                 value: Nbt(hitbox_actor_data(boxes)),
             }),
         );

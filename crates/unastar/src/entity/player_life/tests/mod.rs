@@ -350,7 +350,7 @@ impl Harness {
                 z: position.z as f32,
             },
             input_data: if landed {
-                vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision]
+                vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision]
             } else {
                 Vec::new()
             },
@@ -415,11 +415,11 @@ impl Harness {
         let flags = [
             (controls.forward > 0.0, Flag::Up),
             (controls.jump, Flag::Jumping),
-            (changes.jumped, Flag::Startjumping),
-            (controls.sprint, Flag::Sprintdown),
-            (changes.started_sprinting, Flag::Startsprinting),
+            (changes.jumped, Flag::StartJumping),
+            (controls.sprint, Flag::SprintDown),
+            (changes.started_sprinting, Flag::StartSprinting),
             (body.sprinting, Flag::Sprinting),
-            (body.vertical_collision, Flag::Verticalcollision),
+            (body.vertical_collision, Flag::VerticalCollision),
         ];
         let [x, y, z] = body.network_position();
         PlayerAuthInputPacket {

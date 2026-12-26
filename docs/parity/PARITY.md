@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 231 | 3 | 6 | 139 | 44 | 39 | 95.3% | 44 | 22.9% |
+| [Protocol](#protocol) | 244 | 16 | 6 | 137 | 44 | 41 | 89.2% | 44 | 21.7% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
 
@@ -73,12 +73,13 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Commands | lane COMMANDS | 2026-10-29 | 4 |
 
-**Protocol**: 9 open rows free, 0 claimed.
+**Protocol**: 22 open rows free, 0 claimed.
 
 | Free family | Open | Missing | Partial |
 |---|---:|---:|---:|
-| clientbound | 6 | 2 | 4 |
-| bidirectional | 3 | 1 | 2 |
+| clientbound | 12 | 8 | 4 |
+| bidirectional | 5 | 3 | 2 |
+| serverbound | 5 | 5 | 0 |
 
 Nothing in this domain is claimed.
 
@@ -1825,7 +1826,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - forceProvidedPositionOnDimensionChange is not read: `teleport`
 - ignore_waterlogging leaves the blocks of a structure dry, the default keeps the water they are put into: `place`
 - integrity leaves blocks out with a random of our own; seed 0 or none draws one (minecraft.wiki): `structure`
-- kinds that were not recorded are named by the corner block of their chunk or, where the generator knows it, the place Java names: `locate`
+- kinds that were not recorded are named by the corner block of their chunk or, where the generator knows it, the place Java names; an Overworld structure of a Java-style world with no piece in that column (strongholds, mineshafts, most shipwrecks) by the middle of its first piece, so that digging there finds it (BDS names camps and trail ruins so; how it names these is not measured): `locate`
 - natural spawning and despawning treat an area as any ticking chunk: mobs spawn there only within spawning distance of a player and despawn by their distance to the players online: `tickingarea`
 - nested calls share one functionCommandLimit budget: `function`
 - nobody comes in on a border block, or beyond a border block in a straight line from the spawn: `setworldspawn`
@@ -1887,13 +1888,13 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 
 ## Protocol
 
-One row per 1.26.51 packet: inbound packets are handled, outbound packets are sent when vanilla would send them. Status file: [protocol.toml](protocol.toml).
+One row per 1.26.70 packet: inbound packets are handled, outbound packets are sent when vanilla would send them. Status file: [protocol.toml](protocol.toml).
 
 | Family | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
-| bidirectional | 80 | 1 | 2 | 58 | 4 | 15 | 95.4% | 4 | 6.2% |
-| clientbound | 146 | 2 | 4 | 81 | 35 | 24 | 95.1% | 35 | 28.7% |
-| serverbound | 5 | 0 | 0 | 0 | 5 | 0 | 100.0% | 5 | 100.0% |
+| bidirectional | 82 | 3 | 2 | 58 | 4 | 15 | 92.5% | 4 | 6.0% |
+| clientbound | 151 | 8 | 4 | 79 | 35 | 25 | 90.5% | 35 | 27.8% |
+| serverbound | 11 | 5 | 0 | 0 | 5 | 1 | 50.0% | 5 | 50.0% |
 
 ### Protocol gaps
 
@@ -1901,7 +1902,7 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 
 - `PlayerAuthInputPacket`: the keys and rotation are simulated and the position judged as BDS judges it (BDS authority capture), and the sneak, sprint, swim and glide toggles and the jump are read and answered as in the BDS movement capture; where the simulation does not reproduce vanilla yet the position is trusted (systems player.movement); item interactions in the input are ignored
 - `SubChunkRequestPacket`: a copy of a sub-chunk that is still waiting (the player's send window full, the column being encoded again) or that does not fit the terrain budget gets no answer of its own, where BDS answered every copy
-- missing: `SubClientLoginPacket`
+- missing: `ChatPacket`, `SubClientLoginPacket`, `VirtualContainerClosePacket`
 
 **clientbound**
 
@@ -1909,7 +1910,11 @@ One row per 1.26.51 packet: inbound packets are handled, outbound packets are se
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
 - `StartGamePacket`: the block registry checksum is 0 where BDS sends one: Mojang's docs say it is for "detecting mismatches in block types between server and client", not what it is computed over, and a wrong one is worse than none (BDS sent the same in 1,377 joins)
 - `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
-- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`
+- missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ClientboundMusicPlaybackFailurePacket`, `ClientboundOnlineMusicPlaybackResponsePacket`, `ClientboundPlayAudioContentPacket`, `ClientboundStonecutterSetRecipePacket`, `SetPassengerOfBlockPacket`, `VirtualContainerOpenPacket`
+
+**serverbound**
+
+- missing: `PlayerToggleArmorVisibilityRequestPacket`, `ServerboundCursorItemDragPacket`, `ServerboundRegisterAudioContentPacket`, `ServerboundRequestOnlineMusicPlaybackPacket`, `ServerboundStonecutterSetRecipePacket`
 
 ### Protocol provisional values
 
@@ -2012,10 +2017,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the answer's fields, and status 2 for a lodestone that is gone, are those of public server software: `PositionTrackingDBServerBroadcastPacket`
 - the bar goes out every 20 ticks; BDS waits a second of real time, 20 or 21 ticks: `BossEventPacket`
 - the blocks of an explosion's particles (2026) are chosen at random: `LevelEventGenericPacket`
-- the changes other than a stop stand in all seven places of the packet, as public server software sends them: `ClientboundUpdateSoundDataPacket`
 - the chorus fruit cools down for the 20 of its document in ticks, under the category chorusfruit without a namespace, and is not eaten meanwhile: `PlayerStartItemCooldownPacket`
 - the client's allowaimassist flag is what /aimassist set asks for: `ClientCameraAimAssistPacket`, `CameraAimAssistPacket`
-- the components of a script's volume are written as its definition in a pack has them: `AddVolumeEntityPacket`
 - the custom abilities are the low eight bits in the order of UpdateAbilities: `RequestPermissionsPacket`
 - the document of a spline: root minecraft:camera_spline, in cameras/splines or camera/splines: `CameraInstructionPacket`
 - the first packet of a map lists only its own id as the creation ids: `ClientboundMapItemDataPacket`
@@ -2067,9 +2070,8 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a player answers once of each kind in a tick: `NpcRequestPacket`
 - a player gets 128 answers a tick about lodestones: `PositionTrackingDBClientRequestPacket`, `PositionTrackingDBServerBroadcastPacket`
 - a player gets at most 16384 answers a tick to copies and to sub-chunks outside its view or the world; the rest is dropped, and of each further request that tick only the first 1024 entries are read: `SubChunkRequestPacket`
-- a player has 256 volumes: `AddVolumeEntityPacket`
+- a player has 1024 variables; a call changes 256 at most, 32 KB together: `ClientboundDataStorePacket`
 - a player has 40 relayed actions at once and 2 more a tick, one more for every 512 bytes; a faster client is not heard: `ActorEventPacket`, `AnimatePacket`, `EmoteListPacket`, `EmotePacket`, `TextPacket`
-- a player has 64 data stores of 256 properties with 256 paths each; a call changes 256 at most, 32 KB together: `ClientboundDataStorePacket`
 - a skin over 128 KiB is plain in the player lists of a join and follows in this packet: `PlayerSkinPacket`
 - a swing whose source is over 64 bytes is ignored: `AnimatePacket`
 - an answer is split at 1024 entries or 128 KiB: `SubChunkRequestPacket`
@@ -2218,7 +2220,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 **platform**
 
 - `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, sticky and item_specific_speeds (the log says so)
-- `platform.server_config`: server-ip and server-udp-ports have no effect: the address is unastar.toml's to say, and a NetherNet player's UDP port is any free one
+- `platform.server_config`: the ticking area and performance warning settings of 1.26.71 have no effect
 
 **player**
 
@@ -2667,6 +2669,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - the content log is always our log; the keys of scripts, their debugger, diagnostics and error reports have nothing to act on, because plugins are WebAssembly here: `platform.server_config`
 - the strict and threshold settings of the authority are the protection levels of unastar.toml (docs/guides/protection.md): `platform.server_config`
 - ticks due in one game tick run in the order scheduled: BDS repeats an order at one place and has another for the same scene elsewhere, so receding spreads and sources made between two sources can differ: `world.liquids`
-- transport is raknet until unastar.toml or server.properties says nethernet, which the file BDS ships does; no real client has joined over it yet: `platform.server_config`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
+- without server-ip the server is on 127.0.0.1, where BDS is on every address; its list entry for the local network cannot be joined in online mode: `platform.server_config`
 

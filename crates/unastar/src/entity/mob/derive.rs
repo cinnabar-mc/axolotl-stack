@@ -250,8 +250,7 @@ fn store(
         flags.update(flag, on).expect("catalogue flag index");
     }
     let words = flags.snapshot();
-    metadata.set_long(ids::RESERVED_0, words.words()[0] as i64);
-    metadata.set_long(ids::RESERVED_092, words.words()[1] as i64);
+    metadata.set_flags(words.words());
     metadata.set_float(ids::RESERVED_038, derived.scale);
     metadata.set_float(ids::RESERVED_053, derived.box_size.0);
     metadata.set_float(ids::RESERVED_054, derived.box_size.1);

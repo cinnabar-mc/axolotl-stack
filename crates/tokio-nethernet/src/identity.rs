@@ -69,6 +69,12 @@ impl Identity {
         generate_server_at(private_key, domain.into(), unix_time()?)
     }
 
+    /// A self-signed identity for a client that is not signed in. Its `cpk` is the key in
+    /// base64 DER: the dedicated server (1.26.71) refuses a client with a JWK there.
+    pub fn generate_client(private_key: SigningKey) -> Result<Self, IdentityError> {
+        generate_client_at(private_key, unix_time()?)
+    }
+
     /// Signs the exact fingerprint used by NetherNet and inserts a session-level identity.
     /// Existing identity attributes are replaced, never appended alongside an old assertion.
     pub fn sign_sdp(&self, sdp: &str) -> Result<String, IdentityError> {
@@ -192,12 +198,15 @@ async fn verify_description(
 ) -> Result<VerifiedIdentity, IdentityError> {
     let (data, assertion) = description_identity(description)?;
     let token = parse_token(&assertion.token)?;
-    let public_key = parse_public_key(
-        token
-            .claims
-            .get("cpk")
-            .ok_or_else(|| invalid("missing cpk claim"))?,
-    )?;
+    let cpk = token
+        .claims
+        .get("cpk")
+        .ok_or_else(|| invalid("missing cpk claim"))?;
+    if role == PeerRole::Client && !cpk.is_string() {
+        // As the dedicated server (1.26.71): only servers have a JWK there.
+        return Err(invalid("a client's cpk must be a base64 PKIX public key"));
+    }
+    let public_key = parse_public_key(cpk)?;
     match role {
         PeerRole::Server => {
             // Upstream dial.go:Dialer.DialContext uses VerifyServerToken when supplied;
@@ -350,9 +359,33 @@ fn generate_server_at(
     domain: String,
     now: i64,
 ) -> Result<Identity, IdentityError> {
-    let key = private_key.verifying_key();
-    let header = json!({"alg":"ES384", "x5u":encode_public_key(key)?});
-    let claims = json!({"cpk":public_key_jwk(key), "iat":now, "exp":now.checked_add(60).ok_or_else(|| invalid("expiration overflow"))?});
+    let cpk = public_key_jwk(private_key.verifying_key());
+    generate_at(private_key, domain, cpk, now, 60)
+}
+
+/// The authorization service a client's identity names, whoever signed it (accepted by the
+/// dedicated server 1.26.71 of clients that are not signed in).
+const CLIENT_DOMAIN: &str = "https://authorization.franchise.minecraft-services.net/";
+/// A player may take a while to decide whether to trust a server, and offers again then.
+const CLIENT_LIFETIME: i64 = 3600;
+
+fn generate_client_at(private_key: SigningKey, now: i64) -> Result<Identity, IdentityError> {
+    let cpk = Value::String(encode_public_key(private_key.verifying_key())?);
+    generate_at(private_key, CLIENT_DOMAIN.into(), cpk, now, CLIENT_LIFETIME)
+}
+
+fn generate_at(
+    private_key: SigningKey,
+    domain: String,
+    cpk: Value,
+    now: i64,
+    lifetime: i64,
+) -> Result<Identity, IdentityError> {
+    let expires = now
+        .checked_add(lifetime)
+        .ok_or_else(|| invalid("expiration overflow"))?;
+    let header = json!({"alg":"ES384", "x5u":encode_public_key(private_key.verifying_key())?});
+    let claims = json!({"cpk":cpk, "iat":now, "exp":expires});
     let token = sign_compact(
         &private_key,
         &header,
@@ -602,6 +635,21 @@ mod tests {
         );
     }
 
+    /// The form Cinnabar and the dedicated server (1.26.71) agree on, and the one that server
+    /// refuses.
+    #[tokio::test]
+    async fn a_client_names_its_key_in_der() {
+        let client = Identity::generate_client(key()).unwrap();
+        let signed = client.sign_sdp(SDP).unwrap();
+        let verified = verify_sdp(&signed, PeerRole::Client, None).await.unwrap();
+        assert_eq!(&verified.public_key, key().verifying_key());
+        assert_eq!(verified.domain, CLIENT_DOMAIN);
+        let server = Identity::generate_server(key(), "self").unwrap();
+        let signed = server.sign_sdp(SDP).unwrap();
+        assert!(verify_sdp(&signed, PeerRole::Client, None).await.is_err());
+        assert!(verify_sdp(&signed, PeerRole::Server, None).await.is_ok());
+    }
+
     #[tokio::test]
     async fn default_client_policy_rejects_expired_token_and_missing_identity() {
         let signed = identity().sign_sdp(SDP).unwrap();
@@ -743,8 +791,10 @@ mod authentication_tests {
     async fn externally_authenticated_client_binds_its_own_key() {
         let client_key = SigningKey::from_slice(&[1; 48]).unwrap();
         let service_key = SigningKey::from_slice(&[2; 48]).unwrap();
-        let claims =
-            serde_json::to_vec(&json!({"cpk":public_key_jwk(client_key.verifying_key())})).unwrap();
+        let claims = serde_json::to_vec(
+            &json!({"cpk":encode_public_key(client_key.verifying_key()).unwrap()}),
+        )
+        .unwrap();
         let token = sign_compact(&service_key, &json!({"alg":"ES384"}), &claims, false).unwrap();
         let client = Identity {
             private_key: client_key,

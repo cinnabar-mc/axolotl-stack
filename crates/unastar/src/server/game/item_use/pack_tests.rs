@@ -180,7 +180,7 @@ fn a_packs_camera_reaches_a_player_and_its_report_is_answered() {
         sent.map(|packet| (packet.distance, packet.view_angle.x))
             .collect::<Vec<_>>()
     };
-    let set = Report::Setfromcamerapreset;
+    let set = Report::SetFromCameraPreset;
     assert_eq!(report(&mut h, "ours:aiming", set, true), [(4.0, 15.0)]);
     assert_eq!(report(&mut h, "ours:nobody", set, false).len(), 1);
     assert!(report(&mut h, "", Report::Clear, false).is_empty());

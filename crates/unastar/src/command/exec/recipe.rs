@@ -68,12 +68,12 @@ impl Default for UnlockedRecipes {
 /// The join's `UnlockedRecipes`: the player's recipes, as initially
 /// unlocked ones.
 pub fn join_packet(unlocked: &UnlockedRecipes) -> UnlockedRecipesPacket {
-    packet(UnlockType::Initiallyunlockedrecipes, unlocked.0.clone())
+    packet(UnlockType::InitiallyUnlockedRecipes, unlocked.0.clone())
 }
 
 /// Recipes a player just unlocked.
 pub fn newly_unlocked_packet(recipes: Vec<String>) -> UnlockedRecipesPacket {
-    packet(UnlockType::Newlyunlockedrecipes, recipes)
+    packet(UnlockType::NewlyUnlockedRecipes, recipes)
 }
 
 /// The recipes a player can unlock, as the command syntax lists them (a
@@ -170,7 +170,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
             }
             (false, true) => {
                 unlocked = UnlockedRecipes::default();
-                ctx.send(player, packet(UnlockType::Removeallunlockedrecipes, vec![]));
+                ctx.send(player, packet(UnlockType::RemoveAllUnlockedRecipes, vec![]));
                 ctx.send(player, join_packet(&unlocked));
                 output.add_success("commands.recipes.removedAllRecipes", vec![name]);
             }
@@ -179,7 +179,7 @@ pub fn run(ctx: &mut CommandContext<'_>, args: RecipeArgs) -> CommandResult {
                     unlocked.0.remove(index);
                     ctx.send(
                         player,
-                        packet(UnlockType::Removeunlockedrecipes, vec![recipe.0.clone()]),
+                        packet(UnlockType::RemoveUnlockedRecipes, vec![recipe.0.clone()]),
                     );
                     output.add_success(
                         "commands.recipes.removedRecipe",

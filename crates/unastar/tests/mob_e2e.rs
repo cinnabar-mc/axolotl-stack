@@ -54,11 +54,11 @@ use jolyne::valentine::types::{
     ItemUseOnActorInventoryTransaction, PlayerInputTick, TextPacketBody, Vec2, Vec3,
 };
 use jolyne::valentine::{
-    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginDatajson,
-    CommandRequestPacket, ContainerClosePacket, EnumsConnectionDisconnectFailReason,
-    EnumsContainerEnumName, EnumsInteractPacketPayloadAction, EnumsItemStackNetResult,
-    EnumsItemStackRequestActionType, EnumsItemUseInventoryTransactionActionType, FullContainerName,
-    InteractPacket, InventoryTransactionPacket, ItemStackRequestCerealCraftCreativeActionData,
+    CerealizerNetworkItemStackDescriptorSerializedData, CommandOriginData, CommandRequestPacket,
+    ContainerClosePacket, EnumsConnectionDisconnectFailReason, EnumsContainerEnumName,
+    EnumsInteractPacketPayloadAction, EnumsItemStackNetResult, EnumsItemStackRequestActionType,
+    EnumsItemUseInventoryTransactionActionType, FullContainerName, InteractPacket,
+    InventoryTransactionPacket, ItemStackRequestCerealCraftCreativeActionData,
     ItemStackRequestCerealPlaceActionData, ItemStackRequestCerealSlotInfoData,
     ItemStackRequestPacket, ItemStackRequestPacketDataRequestData,
     ItemStackRequestPacketDataRequestDataActionsItem, ItemUseInventoryTransaction, McpePacket,
@@ -312,6 +312,7 @@ fn run_loopback(scenario: Scenario, configure: impl FnOnce(&mut UnastarConfig)) 
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
 
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = 2;
@@ -405,7 +406,7 @@ async fn run_client(
         .expect("the server reads its console");
     let opped = bot.expect("operator rights", |packet| {
         matches!(packet, McpePacketData::UpdateAbilitiesPacket(update)
-            if update.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors)
+            if update.data.command_permissions == EnumsCommandPermissionLevel::GameDirectors)
         .then_some(())
     });
     tokio::time::timeout(JOIN_TIMEOUT, opped)
@@ -1064,7 +1065,7 @@ fn check_zombie_fight(bot: &Bot, fight: &ZombieFight, zombie: u64) {
             fight.respawn_screen
         );
     };
-    assert_eq!(*state, EnumsPlayerRespawnState::Searchingforspawn);
+    assert_eq!(*state, EnumsPlayerRespawnState::SearchingForSpawn);
     let block = fight
         .death_block
         .as_ref()
@@ -1092,7 +1093,7 @@ async fn answer_respawn_screen(bot: &mut Bot) {
     bot.log("-> Respawn ClientReadyToSpawn, PlayerAction Respawn".into());
     bot.send(RespawnPacket {
         position: Vec3::default(),
-        state: EnumsPlayerRespawnState::Clientreadytospawn,
+        state: EnumsPlayerRespawnState::ClientReadyToSpawn,
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: me,
         },
@@ -1151,8 +1152,8 @@ async fn answer_respawn_screen(bot: &mut Bot) {
     assert_eq!(
         (*searching, *ready),
         (
-            EnumsPlayerRespawnState::Searchingforspawn,
-            EnumsPlayerRespawnState::Readytospawn
+            EnumsPlayerRespawnState::SearchingForSpawn,
+            EnumsPlayerRespawnState::ReadyToSpawn
         )
     );
     let world_spawn_marker = Vec3 {
@@ -1705,7 +1706,7 @@ impl Bot {
         self.log(format!("-> CommandRequest {line:?}"));
         self.send(CommandRequestPacket {
             command: line.into(),
-            origin: CommandOriginDatajson {
+            origin: CommandOriginData {
                 type_: "player".into(),
                 ..Default::default()
             },
@@ -1769,7 +1770,7 @@ impl Bot {
         // created-output and combined containers while it is open.
         self.log("-> Interact OpenInventory".into());
         self.send(InteractPacket {
-            action: EnumsInteractPacketPayloadAction::Openinventory,
+            action: EnumsInteractPacketPayloadAction::OpenInventory,
             ..Default::default()
         });
         self.log(format!(
@@ -1783,7 +1784,7 @@ impl Bot {
                 actions: vec![
                     ItemStackRequestPacketDataRequestDataActionsItem::CraftCreativeActionData(
                         ItemStackRequestCerealCraftCreativeActionData {
-                            actiontype: EnumsItemStackRequestActionType::Craftcreative,
+                            actiontype: EnumsItemStackRequestActionType::CraftCreative,
                             creative_item_net_id,
                             numberofrequestedcrafts: 1,
                         },
@@ -1795,12 +1796,12 @@ impl Bot {
                             // The client's created-output slot, whose stack
                             // the client names by this request's id.
                             source: slot_info(
-                                EnumsContainerEnumName::Createdoutputcontainer,
+                                EnumsContainerEnumName::CreatedOutputContainer,
                                 50,
                                 REQUEST,
                             ),
                             destination: slot_info(
-                                EnumsContainerEnumName::Combinedhotbarandinventorycontainer,
+                                EnumsContainerEnumName::CombinedHotbarAndInventoryContainer,
                                 slot,
                                 0,
                             ),
@@ -2134,7 +2135,7 @@ impl Bot {
             z: eye.z - self.position.z,
         };
         self.position = eye.clone();
-        let mut input_data = vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision];
+        let mut input_data = vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision];
         if walking {
             input_data.push(EnumsPlayerAuthInputPacketPayloadInputData::Up);
         }

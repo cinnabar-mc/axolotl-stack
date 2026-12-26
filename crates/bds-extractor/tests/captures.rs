@@ -1,11 +1,12 @@
 //! The committed BDS 1.26.51 capture fixtures (`captures/1.26.51`) are the
 //! packets the manifests (or, for probe runs, their file names) describe, and
-//! Valentine decodes and re-encodes each of them byte for byte.
+//! Valentine decodes and re-encodes each of them byte for byte, in the layout protocol
+//! 2259 gives the same packet (`bedrock-recordings`).
 
 use sha2::{Digest, Sha256};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use valentine::bedrock::version::v1_26_51::{McpePacketArgs, McpePacketData};
+use valentine::bedrock::version::v1_26_70::{McpePacketArgs, McpePacketData};
 
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.51")
@@ -82,8 +83,14 @@ fn committed_fixtures_match_manifests_and_round_trip() {
             }
         };
 
+        // What the same packet is in the version Valentine speaks.
+        let current = match bedrock_recordings::upgrade(&bytes) {
+            Ok(current) => framed(&current),
+            Err(bedrock_recordings::UpgradeError::Unsupported(_)) => continue,
+            Err(error) => panic!("{relative}: {error}"),
+        };
         let (header, data) =
-            McpePacketData::decode_inner_bytes(&mut framed(&bytes), McpePacketArgs)
+            McpePacketData::decode_inner_bytes(&mut current.clone(), McpePacketArgs)
                 .unwrap_or_else(|error| panic!("{relative}: {error:?}"));
         let debug = format!("{data:?}");
         let name = debug.split('(').next().unwrap();
@@ -93,10 +100,43 @@ fn committed_fixtures_match_manifests_and_round_trip() {
             .unwrap();
         assert_eq!(
             &encoded[..],
-            &framed(&bytes)[..],
+            &current[..],
             "{relative} re-encodes differently"
         );
     }
+}
+
+/// What BDS 1.26.71 sends a joining player, as it sent it: the proof of the layouts of
+/// protocol 2259, which the recordings of 1.26.51 cannot give.
+///
+/// The `Wire conformance` workflow runs this in place of protocolgen's comparison with
+/// gophertunnel, whose pin (1.26.60, protocol 2225) cannot check 2259. Known gap until it
+/// can: only packets that were recorded are proven, no layout beyond them.
+#[test]
+fn packets_of_1_26_71_round_trip() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.71");
+    let mut files = Vec::new();
+    bins(&root, &mut files);
+    assert!(files.len() > 150, "only {} fixtures", files.len());
+    let mut wrong = Vec::new();
+    for path in files {
+        let recorded = framed(&std::fs::read(&path).unwrap());
+        let decoded = McpePacketData::decode_inner_bytes(&mut recorded.clone(), McpePacketArgs);
+        let (header, data) = match decoded {
+            Ok(decoded) => decoded,
+            Err(error) => {
+                wrong.push(format!("{}: {error:?}", path.display()));
+                continue;
+            }
+        };
+        let mut encoded = bytes::BytesMut::new();
+        data.encode_inner_bytes_mut(&mut encoded, header.from_subclient, header.to_subclient)
+            .unwrap();
+        if encoded[..] != recorded[..] {
+            wrong.push(format!("{}: re-encodes differently", path.display()));
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]

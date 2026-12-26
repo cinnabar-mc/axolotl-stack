@@ -84,7 +84,7 @@ pub fn kick_idle_players(world: &mut World, players: &mut Players) {
         kick_player(
             world,
             player,
-            EnumsConnectionDisconnectFailReason::Kickedforidle,
+            EnumsConnectionDisconnectFailReason::KickedForIdle,
             DisconnectPacketMessages {
                 message: MESSAGE.into(),
                 filtered_message: "".into(),

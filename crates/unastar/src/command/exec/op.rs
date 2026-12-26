@@ -441,7 +441,7 @@ impl From<PermissionLevel> for unastar_data::commands::CommandPermission {
 impl From<PermissionLevel> for jolyne::valentine::types::EnumsCommandPermissionLevel {
     fn from(level: PermissionLevel) -> Self {
         match level {
-            PermissionLevel::Operator => Self::Gamedirectors,
+            PermissionLevel::Operator => Self::GameDirectors,
             PermissionLevel::Visitor | PermissionLevel::Member => Self::Any,
         }
     }
@@ -630,7 +630,7 @@ mod tests {
         let sent = h.sent(bob);
         assert!(sent.iter().any(|p| matches!(p,
             McpePacketData::UpdateAbilitiesPacket(p)
-                if p.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors)));
+                if p.data.command_permissions == EnumsCommandPermissionLevel::GameDirectors)));
         assert!(
             sent.iter()
                 .any(|p| matches!(p, McpePacketData::TextPacket(t)

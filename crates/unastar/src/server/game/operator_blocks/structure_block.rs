@@ -132,7 +132,7 @@ pub(super) fn read_edit(packet: &StructureBlockUpdatePacket) -> Result<Edit, Ref
         return Err(Refusal::BadValue);
     }
     let settings = Settings {
-        name: bounded(&data.structure_name, MAX_NAME_CHARS)?,
+        name: bounded(&data.structure_name.unredacted, MAX_NAME_CHARS)?,
         data: bounded(&data.data_field, MAX_NAME_CHARS)?,
         include_players: data.shouldincludeplayers,
         show_bounding_box: data.shouldshowboundingbox,
@@ -165,8 +165,8 @@ pub(super) fn read_edit(packet: &StructureBlockUpdatePacket) -> Result<Edit, Ref
         integrity: set.integrity_value,
         seed: set.integrity_seed,
         save_to_disk: match data.redstone_save_mode {
-            EnumsStructureRedstoneSaveMode::Savestomemory => false,
-            EnumsStructureRedstoneSaveMode::Savestodisk => true,
+            EnumsStructureRedstoneSaveMode::SavesToMemory => false,
+            EnumsStructureRedstoneSaveMode::SavesToDisk => true,
             EnumsStructureRedstoneSaveMode::Unknown(_) => return Err(Refusal::BadValue),
         },
     };

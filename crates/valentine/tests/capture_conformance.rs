@@ -1,11 +1,11 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 //! Regression tests from packets captured off BDS 1.26.51 by the
 //! `tools/client-diff` conformance harness: each must decode with no trailing
 //! bytes and re-encode byte-for-byte through both the owned and borrowed paths.
 
 use bytes::{Buf, Bytes};
 use valentine::bedrock::codec::{BedrockCodec, Nbt};
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 fn hex(text: &str) -> Vec<u8> {
     (0..text.len())

@@ -104,7 +104,7 @@ impl Sheet {
                 })
             };
             if container == "created" {
-                return nowhere(Name::Createdoutputcontainer, self.request);
+                return nowhere(Name::CreatedOutputContainer, self.request);
             }
             let (container, bundle) = match container.strip_prefix("bundle") {
                 Some("") => ("bundle", self.bundle(1)),

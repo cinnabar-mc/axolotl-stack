@@ -88,12 +88,12 @@ impl SteerReport {
             vehicle: packet
                 .client_predicted_vehicle
                 .as_ref()
-                .filter(|_| has(Flag::Isinclientpredictedvehicle))
+                .filter(|_| has(Flag::IsInClientPredictedVehicle))
                 .map(|id| id.actor_unique_id),
             keys: [packet.move_vector.x, packet.move_vector.y],
             paddles: Paddles {
-                left: has(Flag::Paddlingleft),
-                right: has(Flag::Paddlingright),
+                left: has(Flag::PaddlingLeft),
+                right: has(Flag::PaddlingRight),
             },
             tick: packet.client_tick.inputtick,
         }

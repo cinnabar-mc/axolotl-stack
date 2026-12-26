@@ -33,8 +33,10 @@ import shutil
 import sys
 from pathlib import Path
 
+import bds_runtime
+
 REPO = Path(__file__).resolve().parents[2]
-DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / '1.26.51' / 'protocol'
+DEST = REPO / 'crates' / 'bds-extractor' / 'captures' / bds_runtime.VERSION / 'protocol'
 RECEIVED = {
     'PlayerListPacket', 'UpdateAbilitiesPacket', 'UpdatePlayerGameTypePacket', 'UpdateAdventureSettingsPacket',
     'EmotePacket', 'EmoteListPacket', 'AnimatePacket', 'GuiDataPickItemPacket', 'PlayerHotbarPacket',

@@ -217,8 +217,10 @@ def join(name: str, n: int, captures: Path) -> subprocess.Popen:
     """A scripted client with a fixed identity; its packets are kept in `captures/NAME`."""
     captures.mkdir(parents=True, exist_ok=True)
     log = (captures / f'{name}.log').open('a', encoding='utf-8')
-    return subprocess.Popen([str(CLIENT), '--addr', bds_runtime.ADDR, '--name', name, '--capture-dir',
-                             str(captures / name), '--uuid', f'11111111-2222-4333-8444-66666666660{n}', '--from', f'127.0.0.{n + 2}'],
+    return subprocess.Popen([str(CLIENT), *bds_runtime.CLIENT_ADDRESS, '--name', name, '--capture-dir',
+                             str(captures / name), '--uuid', f'11111111-2222-4333-8444-66666666660{n}',
+                             # A NetherNet client has the machine's own addresses, none of 127.0.0.0/8.
+                             *(['--from', f'127.0.0.{n + 2}'] if bds_runtime.TRANSPORT == 'raknet' else [])],
                             cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
 
 
