@@ -123,6 +123,7 @@ They have the console's level here, in every protection tier, so there is nothin
 | Learn from the refusal whether a player is online or where | the level is checked before a target is looked up | X: `no_tier_opens_them_to_a_player` (`querytarget Nobody`) |
 | Claim another origin (`automationplayer`, as a Code Builder connection has) or another player's id | that origin runs nothing; the id is not read | X: `players_are_answered_like_bds` |
 | Make the server do much work by asking often | a refusal parses one line of at most 550 bytes and looks nobody up | none of its own |
+| Find out where others are with a selector by place in a command everybody has (`/tell @a[x=..,r=..] hi`) | who is no operator may select nobody, as on BDS | X: `players_are_answered_like_bds` (`selectors`) |
 | Fill the console with `querytarget @e` | 512 targets | X: `a_crowd_is_not_described` |
 
 ## 4. Moments
