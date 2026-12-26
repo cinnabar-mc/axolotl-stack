@@ -305,6 +305,10 @@ pub(in crate::entity::mob) fn born(world: &mut World, wither: Entity, restored: 
         },
     ));
     if restored {
+        // One that still grows gives it up again (`record::restore`).
+        world.entity_mut(wither).insert(MovementConfig {
+            value: WITHER_MOVEMENT,
+        });
         return;
     }
     let share = WITHER_HEALTH_SHARE[difficulty(world) as usize];

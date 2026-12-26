@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 139 | 2 | 10 | 54 | 69 | 4 | 91.1% | 69 | 51.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 98 | 29 | 2856 | 1052 | 145 | 96.9% | 1052 | 26.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 98 | 31 | 2854 | 1052 | 145 | 96.8% | 1052 | 26.1% |
 | [Blocks](#blocks) | 1507 | 3 | 38 | 574 | 725 | 167 | 96.9% | 725 | 54.1% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
@@ -144,6 +144,7 @@ Sub-rows by facet, most incomplete first (30 of 372):
 | conditional_bandwidth_optimization | 118 | 2 | 0 | 16 | 96 | 4 | 98.2% | 96 | 84.2% |
 | environment_sensor | 31 | 2 | 0 | 26 | 3 | 0 | 93.5% | 3 | 9.7% |
 | explode | 10 | 0 | 2 | 8 | 0 | 0 | 80.0% | 0 | 0.0% |
+| health | 95 | 1 | 1 | 8 | 82 | 3 | 97.8% | 82 | 89.1% |
 | is_shaking | 11 | 2 | 0 | 7 | 1 | 1 | 80.0% | 1 | 10.0% |
 | physics | 127 | 2 | 0 | 58 | 64 | 3 | 98.4% | 64 | 51.6% |
 | pushable_by_entity | 111 | 2 | 0 | 107 | 0 | 2 | 98.2% | 0 | 0.0% |
@@ -162,7 +163,6 @@ Sub-rows by facet, most incomplete first (30 of 372):
 | behavior.look_at_player | 70 | 1 | 0 | 67 | 0 | 2 | 98.5% | 0 | 0.0% |
 | behavior.melee_attack | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.melee_box_attack | 33 | 1 | 0 | 31 | 0 | 1 | 96.9% | 0 | 0.0% |
-| behavior.mount_pathing | 27 | 1 | 0 | 23 | 0 | 3 | 95.8% | 0 | 0.0% |
 
 ### Entities gaps
 
@@ -484,7 +484,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - each actor served takes radius_on_use, also several in one look: `minecraft:area_effect_cloud`
 - each is drawn evenly over the authored range: `minecraft:horse/horse.jump_strength`, `minecraft:horse/movement`, `minecraft:skeleton_horse/horse.jump_strength`, `minecraft:zombie_horse/horse.jump_strength`, `minecraft:zombie_horse/movement`
 - each point of a llama's strength is a 0.14 chance that the wolf stays, as published; Java Edition's wolves mind strong llamas more: `minecraft:wolf/behavior.avoid_mob_type`
-- each side head looks every 10 to 19 ticks for a target of its own within 20 blocks across and 8 up or down, and shoots at it every 40 to 59 ticks: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - effects and fire do nothing to a boat: `minecraft:boat`
 - effects do nothing to it: `minecraft:armor_stand`
 - entity_count 10 counts the leashed one: `minecraft:llama/behavior.follow_caravan`, `minecraft:trader_llama/behavior.follow_caravan`
@@ -770,7 +769,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - on ice above one block an input BDS now and then goes 0.06 to 0.09 less far, which no rule explains: ours goes the whole way: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
 - on land it hops up to 0.4 aside, as Java Edition's guardian: `minecraft:elder_guardian/physics`, `minecraft:guardian/physics`
 - on land sideways keys count half, the backward key a quarter, and in the air a tenth of the speed counts (Java Edition): `minecraft:nautilus/behavior.player_ride_tamed`, `minecraft:zombie_nautilus/behavior.player_ride_tamed`
-- on normal and hard a side head that found none sixteen times shoots a blue skull at a random point within 10 blocks: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - on the surface of biomes tagged spawns_slimes_on_surface: y 51 to 69, half the time, by the share of the moon that shows, in light under a number drawn from 8 (Minecraft Wiki, Java Edition): `minecraft:slime/spawn_rules`
 - on_open fires as it looks around and on_target_open as it opens at a target; the vanilla shulker defines neither event: `minecraft:shulker/peek`
 - once in 40 seconds on average (Java Edition) it imitates one of the mobs within 20 blocks (Minecraft Wiki) that the game has an `imitate.` sound for: `minecraft:parrot`
@@ -951,7 +949,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the last 20 blocks it took an item from are not dug again (Minecraft Wiki); saved as DugBlocks, a tag of ours: `minecraft:sniffer/behavior.random_search_and_dig`
 - the look_at_player rules over the target: `minecraft:wither/behavior.look_at_target`
 - the lowest priority number wins, and a more important target does not replace a kept one: `minecraft:piglin_brute/behavior.nearest_prioritized_attackable_target`
-- the middle head shoots every 40 ticks at a target within 20 blocks, one skull in a thousand a blue one: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - the mob forgets its target when it starts and stops fleeing, and on_escape fires when it stops: `minecraft:piglin/behavior.avoid_block`, `minecraft:hoglin/behavior.avoid_block`
 - the modifier multiplies the share of its speed the body loses a tick (published: a friction of 2 is twice as much): `minecraft:sulfur_cube/air_drag_modifier`, `minecraft:sulfur_cube/friction_modifier`
 - the most damage of its range, 21, is not recorded: BDS saves the least: `minecraft:iron_golem/attack`

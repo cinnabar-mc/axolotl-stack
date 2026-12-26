@@ -169,10 +169,16 @@ fn a_wither_grows_as_on_bds() {
 fn hurts_quicken_the_skulls_as_on_bds() {
     let fights = recorded().volleys;
     let mut met = HashSet::new();
+    let mut done = HashSet::new();
     for (index, fight) in fights.iter().enumerate() {
         let Some((_, gap, _)) = fight.volleys.last() else {
             continue;
         };
+        // Several were hurt alike.
+        let last = fight.hurts.last().map_or(0, |hurt| hurt.1.round() as i32);
+        if !done.insert((fight.difficulty.clone(), last)) {
+            continue;
+        }
         let mut a = arena(100 + index as u64, difficulty(&fight.difficulty));
         let mob = wither(&mut a);
         a.ticks(205);

@@ -21,6 +21,7 @@ use crate::dimension::{ActorRef, OnlinePlayers};
 use crate::entity::components::{
     GameMode, Health, OnGround, PlayerSession, Position, Rotation, Velocity,
 };
+use crate::entity::definition::components::MovementConfig;
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
@@ -458,6 +459,8 @@ fn a_wither_is_saved_growing_and_armoured() {
     let wither = reload(&mut a, wither);
     assert!(a.world().get::<Wither>(wither).unwrap().armoured);
     assert!(a.world().get::<Growing>(wither).is_none());
+    let movement = a.world().get::<MovementConfig>(wither).unwrap().value;
+    assert_eq!(movement, constants::WITHER_MOVEMENT);
     assert_eq!(shown(&mut a, wither, ids::AERIAL_ATTACK), 0);
     let guards = all(&mut a, "minecraft:wither_skeleton").len();
     a.ticks(5);
