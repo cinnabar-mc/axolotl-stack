@@ -37,7 +37,7 @@ fn a_client_downloads_the_packs_of_the_world() {
     std::fs::write(
         "unastar.toml",
         format!(
-            "[server]\nbind_address = '{address}'\n\
+            "[server]\ntransport = 'raknet'\nbind_address = '{address}'\n\
              [world.generator]\nkind = 'void_spawn_platform'\nplatform_radius_chunks = 1\n"
         ),
     )

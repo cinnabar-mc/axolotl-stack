@@ -95,6 +95,8 @@ impl RosterEntry {
             },
             player_name: name.into(),
             xblxuid: xuid.unwrap_or_default().into(),
+            // Not the client's to claim, and nothing here knows it.
+            play_fab_id: "".into(),
             platform_online_id: client.platform_online_id.as_str().into(),
             build_platform: build_platform(client.device_os),
             serialized_skin: login_skin(client),
@@ -135,6 +137,7 @@ impl RosterEntry {
             actor_unique_id: entry.actor_unique_id.clone(),
             player_name: entry.player_name.clone(),
             xblxuid: entry.xblxuid.clone(),
+            play_fab_id: entry.play_fab_id.clone(),
             platform_online_id: entry.platform_online_id.clone(),
             build_platform: entry.build_platform,
             serialized_skin: plain(),

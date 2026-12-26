@@ -290,7 +290,7 @@ impl Room {
 
 fn acknowledgement() -> PlayerActionPacket {
     PlayerActionPacket {
-        action: EnumsPlayerActionType::Changedimensionack,
+        action: EnumsPlayerActionType::ChangeDimensionAck,
         ..Default::default()
     }
 }

@@ -81,7 +81,7 @@ impl DriverInput {
     /// (`server::game::packets`).
     pub fn of(input: &PlayerAuthInputPacket) -> Self {
         Self {
-            jump: [Flag::Jumpdown, Flag::Jumping, Flag::Startjumping]
+            jump: [Flag::JumpDown, Flag::Jumping, Flag::StartJumping]
                 .iter()
                 .any(|flag| input.input_data.contains(flag)),
             predicted: input

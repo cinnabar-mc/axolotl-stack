@@ -55,7 +55,7 @@ fn image(data: &str, width: u32, height: u32) -> SkinImage {
     SkinImage {
         width,
         height,
-        image_bytes: base64(data),
+        image_bytes: base64(data).into(),
     }
 }
 
@@ -84,22 +84,22 @@ const PIECE_TYPES: [(&str, EnumsSharedTypespersonaPieceType, &str); 26] = {
         ("persona_top", P::Top, "top"),
         ("persona_high_pants", P::HighPants, "high_pants"),
         ("persona_outerwear", P::Outerwear, "outerwear"),
-        ("persona_facial_hair", P::Facialhair, "facialhair"),
+        ("persona_facial_hair", P::FacialHair, "facialhair"),
         ("persona_mouth", P::Mouth, "mouth"),
         ("persona_eyes", P::Eyes, "eyes"),
         ("persona_hair", P::Hair, "hair"),
         ("persona_hood", P::Hood, "hood"),
         ("persona_back", P::Back, "back"),
-        ("persona_face_accessory", P::Faceaccessory, "faceaccessory"),
+        ("persona_face_accessory", P::FaceAccessory, "faceaccessory"),
         ("persona_head", P::Head, "head"),
         ("persona_legs", P::Legs, "legs"),
-        ("persona_left_leg", P::Leftleg, "leftleg"),
-        ("persona_right_leg", P::Rightleg, "rightleg"),
+        ("persona_left_leg", P::LeftLeg, "leftleg"),
+        ("persona_right_leg", P::RightLeg, "rightleg"),
         ("persona_arms", P::Arms, "arms"),
-        ("persona_left_arm", P::Leftarm, "leftarm"),
-        ("persona_right_arm", P::Rightarm, "rightarm"),
+        ("persona_left_arm", P::LeftArm, "leftarm"),
+        ("persona_right_arm", P::RightArm, "rightarm"),
         ("persona_capes", P::Capes, "capes"),
-        ("persona_classic_skin", P::Classicskin, "classicskin"),
+        ("persona_classic_skin", P::ClassicSkin, "classicskin"),
         ("persona_emote", P::Emote, "emote"),
     ]
 };
@@ -160,7 +160,6 @@ fn from_login(client: &ClientData) -> SerializedSkinRef {
     let geometry_version = base64_text(&client.skin_geometry_version);
     SerializedSkinRef {
         id: client.skin_id.as_str().into(),
-        play_fab_id: "".into(),
         resource_patch: String::from_utf8(base64(&client.skin_resource_patch))
             .unwrap_or_default()
             .into(),

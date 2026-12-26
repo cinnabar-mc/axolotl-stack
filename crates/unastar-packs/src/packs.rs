@@ -32,7 +32,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Base game version unastar's Bedrock-style generator reproduces.
-pub const BASE_GAME_VERSION: [u32; 3] = [1, 26, 51];
+pub const BASE_GAME_VERSION: [u32; 3] = [1, 26, 70];
 
 /// A pack data family, named by its path below the pack root.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

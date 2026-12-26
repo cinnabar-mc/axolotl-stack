@@ -19,6 +19,13 @@ cargo run -p bds-extractor -- `
   --output .tmp/bds-capture.json
 ```
 
+`--transport nethernet` joins a server that speaks only NetherNet (BDS 1.26.71)
+through the HTTP signaling at the same address; the default, RakNet, is what
+every 1.26.51 recording was made with. `--transport nethernet --ask-protocols
+2258,2259` prints the server's first answer to each protocol number instead of
+joining, and needs no codec of that protocol
+([what BDS answers](../../docs/research/nethernet-bds-1.26.71.md)).
+
 The extractor joins with a random self-signed identity, retains Jolyne's play
 stream, and drains definition packets queued during login and received after
 spawn. `--timeout` bounds connection/login and, separately, collection of all

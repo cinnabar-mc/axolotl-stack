@@ -1,4 +1,4 @@
-"""Exclusive, loopback-only control of the shared BDS 1.26.51 runtime.
+"""Exclusive control of a BDS runtime for clients on this machine (`BDS_VERSION`, 1.26.51 by default).
 
 Used by the T1 capture runner (`capture.py`, plain BDS) and the T2 sweep
 runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
@@ -12,6 +12,17 @@ runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
   backup is restored first);
 * the session world is a harness-owned name (`level-name`), never the
   client-diff world;
+* BDS 1.26.51 is played over RakNet, as every recording of it was; 1.26.70 and
+  later over NetherNet, the only transport they have (`BDS_TRANSPORT` chooses
+  for the versions that have both). NetherNet's HTTP signaling listens on
+  loopback; its UDP ports BDS opens on the machine's own addresses, and no
+  property changes that: run it only while recording;
+* somebody else works on this machine: this process, and with it every server
+  and client it starts, runs at below-normal priority, and a server starts
+  only while `MIN_FREE_GB` can still be committed (it waits for that);
+* how fast the server ticked is asked at the start and at the end of a session
+  (`Bds.pace`, and `<log>.pace.json`): on a busy machine a scene that
+  measures time has to be played again (`kept_pace`);
 * the server is stopped with the `stop` console command (graceful LevelDB
   close), killed only after a timeout.
 
@@ -20,6 +31,8 @@ Never launches the Minecraft client.
 
 from __future__ import annotations
 
+import ctypes
+import json
 import os
 import queue
 import re
@@ -31,18 +44,72 @@ from pathlib import Path
 
 RUNTIME = Path(os.environ.get('BDS_RUNTIME', 'C:/Users/jvigu/orca/bds-runtime')).resolve()
 SERVER = RUNTIME / 'server'
-PYTHON = RUNTIME / 'venv' / 'Scripts' / 'python.exe'
+# Endstone supports one BDS version each: a slot of another version has its own (`BDS_VENV`).
+PYTHON = Path(os.environ.get('BDS_VENV', RUNTIME / 'venv')) / 'Scripts' / 'python.exe'
 # IPv4 game port of this runtime; IPv6 uses the next port. Slots use their own
 # ports so they never collide with each other or with unastar on 19132.
 PORT = int(os.environ.get('BDS_PORT', '19132'))
 ADDR = f'127.0.0.1:{PORT}'
 PROPERTIES = SERVER / 'server.properties'
 BACKUP = SERVER / 'server.properties.bds-sweep-backup'
-EXPECTED_VERSION = '26.51'
+VERSION = os.environ.get('BDS_VERSION', '1.26.51')
+# As Endstone writes it in `server/version.txt`.
+EXPECTED_VERSION = VERSION.removeprefix('1.')
+NETHERNET_ONLY = tuple(map(int, VERSION.split('.'))) >= (1, 26, 70)
+TRANSPORT = os.environ.get('BDS_TRANSPORT', 'nethernet' if NETHERNET_ONLY else 'raknet')
+# How a client of ours (bds-extractor, bds-sweep-client, order_probe) is told
+# where the server is.
+CLIENT_ADDRESS = ['--addr', ADDR, *(['--transport', TRANSPORT] if TRANSPORT != 'raknet' else [])]
 # Untracked caches shared by every worktree (Mojang-derived bulk data, raw
 # sweep logs).
-CAPTURES = RUNTIME / 'captures' / '1.26.51'
-SWEEPS = RUNTIME / 'sweeps' / '1.26.51'
+CAPTURES = RUNTIME / 'captures' / VERSION
+SWEEPS = RUNTIME / 'sweeps' / VERSION
+
+
+# A server takes 1 to 2 GB; running out makes other people's programs fail to start.
+MIN_FREE_GB = 5.0
+
+
+def free_commit_gb() -> float:
+    """GB Windows can still commit."""
+    class Status(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong),
+                    *((name, ctypes.c_ulonglong) for name in 'tp ap tc ac tv av x'.split())]
+    status = Status()
+    status.length = ctypes.sizeof(status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status.ac / 2**30
+
+
+def yield_to_others() -> None:
+    """Below-normal priority for this process; the processes it starts inherit it."""
+    kernel = ctypes.windll.kernel32
+    kernel.GetCurrentProcess.restype = ctypes.c_void_p
+    kernel.SetPriorityClass.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+    if not kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x4000):
+        raise ctypes.WinError()
+
+
+def wait_for_memory() -> None:
+    waited = False
+    while free_commit_gb() < MIN_FREE_GB:
+        if not waited:
+            print(f'waiting: only {free_commit_gb():.1f} GB can be committed', flush=True)
+            waited = True
+        time.sleep(15)
+
+
+# A server that falls behind never catches up, so its whole session shows it. The two questions cost a few ticks.
+MIN_PACE = 0.985
+
+
+def pace_file(log: Path) -> Path:
+    return log.with_name(log.name + '.pace.json')
+
+
+def kept_pace(folder: Path) -> bool:
+    """Whether every session logged under `folder` ticked at its pace, 20 times a second."""
+    return all(json.loads(path.read_text(encoding='utf-8'))['pace'] >= MIN_PACE for path in folder.rglob('*.pace.json'))
 
 
 def bds_processes() -> list[str]:
@@ -74,6 +141,13 @@ def udp_port_bound(port: int) -> bool:
                for parts in map(str.split, out.splitlines()))
 
 
+def tcp_port_listening(port: int) -> bool:
+    """Whether a server on this machine listens at TCP `port` (NetherNet signaling)."""
+    out = subprocess.run(['netstat', '-an', '-p', 'TCP'], capture_output=True, text=True, check=True).stdout
+    return any(len(parts) >= 4 and parts[3] == 'LISTENING' and parts[1].endswith(f':{port}')
+               for parts in map(str.split, out.splitlines()))
+
+
 def restore_properties() -> None:
     """Puts back the properties a crashed session left replaced."""
     if BACKUP.exists():
@@ -100,6 +174,9 @@ class Bds:
         self.lines: queue.Queue[str] = queue.Queue()
         self.history: list[str] = []
         self._reader: threading.Thread | None = None
+        self._started: tuple[float, int] | None = None
+        # Ticks of the session for each twentieth of a second; None when the server did not say.
+        self.pace: float | None = None
 
     @property
     def port(self) -> int:
@@ -113,12 +190,17 @@ class Bds:
             raise RuntimeError(f'a bedrock_server process from {SERVER} is already running; one BDS per runtime')
         if udp_port_bound(self.port):
             raise RuntimeError(f'UDP port {self.port} is bound by another process')
+        if TRANSPORT == 'nethernet' and tcp_port_listening(self.port):
+            raise RuntimeError(f'TCP port {self.port} is bound by another process')
+        wait_for_memory()
+        yield_to_others()
         restore_properties()
         shutil.copyfile(PROPERTIES, BACKUP)
         PROPERTIES.write_text(render_properties(self.properties), encoding='utf-8')
         try:
             self._start()
             self.wait_for(r'Server started\.', self.startup_timeout)
+            self._started = self._game_time()
         except BaseException:
             self.__exit__(None, None, None)
             raise
@@ -174,9 +256,34 @@ class Bds:
         self.process.stdin.write(line + '\n')
         self.process.stdin.flush()
 
+    def _game_time(self) -> tuple[float, int] | None:
+        """`(clock, tick)`; None when no answer comes. Lines that arrive meanwhile stay where scenes look for them."""
+        try:
+            self.command('time query gametime')
+            deadline = time.monotonic() + 5
+            while time.monotonic() < deadline:
+                try:
+                    self.history.append(self.lines.get(timeout=0.2))
+                except queue.Empty:
+                    continue
+                if (match := re.search(r'(?i)game ?time\D*(\d+)', self.history[-1])):
+                    del self.history[-1]
+                    return time.monotonic(), int(match[1])
+        except OSError:
+            pass
+        return None
+
+    def _measure_pace(self) -> None:
+        ended = self._game_time() if self._started else None
+        if self._started and ended and ended[0] - self._started[0] > 10:
+            seconds = ended[0] - self._started[0]
+            self.pace = (ended[1] - self._started[1]) / (20 * seconds)
+            pace_file(self.log_path).write_text(json.dumps({'pace': round(self.pace, 4), 'seconds': round(seconds, 1)}) + '\n')
+
     def __exit__(self, *_exc) -> None:
         try:
             if self.process and self.process.poll() is None:
+                self._measure_pace()
                 try:
                     self.command('stop')
                     self.process.wait(timeout=60)
@@ -203,5 +310,10 @@ def base_properties(level_name: str, **overrides: object) -> dict[str, object]:
         'max-players': 2,
         'content-log-file-enabled': 'false',
     }
+    if TRANSPORT == 'nethernet':
+        del values['server-portv6']
+        values |= {'server-ip': '127.0.0.1', 'server-udp-ports': PORT, 'allow-list': 'false'}
+        if not NETHERNET_ONLY:
+            values['transport'] = 'nethernet'
     values.update({key.replace('_', '-'): value for key, value in overrides.items()})
     return values

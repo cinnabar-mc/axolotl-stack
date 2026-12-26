@@ -51,6 +51,12 @@ impl Cell {
         }
     }
 
+    /// The block at `pos` is gone, and its neighbours hear of it.
+    pub(super) fn write_air(&mut self, pos: IVec3, air: u32) {
+        self.write(pos, air);
+        changed(self, pos, false);
+    }
+
     pub(super) fn get(&self, pos: IVec3) -> u32 {
         self.block_at(pos).unwrap()
     }

@@ -224,7 +224,9 @@ pub enum UnknownBlockState {
 /// is missing, and leaves what was saved (`server/game/testdata/bds-old-chunks.json`).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Unshaped {
-    /// The arms of fences and panes and the corners of stairs, saved since 1.26.50.
+    /// The arms of fences and panes and the corners of stairs, saved since 1.26.50, and
+    /// those of redstone wire, fire and chorus plants and the bottom of scaffolding, saved
+    /// since 1.26.60.
     pub arms: bool,
     /// What walls and border blocks meet, saved since 1.16.
     pub walls: bool,
@@ -234,7 +236,16 @@ impl Unshaped {
     /// The kind whose state `key` is.
     pub(crate) fn of(key: &str) -> Self {
         Self {
-            arms: key.starts_with("minecraft:connection_") || key == "minecraft:corner",
+            arms: key.starts_with("minecraft:connection_")
+                || key == "minecraft:corner"
+                || matches!(
+                    key,
+                    "bottom"
+                        | "redstone_north"
+                        | "redstone_south"
+                        | "redstone_west"
+                        | "redstone_east"
+                ),
             walls: key.starts_with("wall_connection_type_") || key == "wall_post_bit",
         }
     }
@@ -973,7 +984,7 @@ mod tests {
     #[test]
     fn registry_ids_match_first_canonical_state() {
         let registry = BlockRegistry::vanilla();
-        let stone = registry.get(3317).expect("native stone registry ID");
+        let stone = registry.get(3524).expect("native stone registry ID");
         assert_eq!(stone.string_id, "minecraft:stone");
         let grass = registry.get_by_name("minecraft:grass_block").unwrap();
         assert_eq!(grass.id, grass.min_state_id);
@@ -1015,7 +1026,7 @@ mod tests {
                 checked += 1;
             }
         }
-        assert_eq!(checked, 22_091);
+        assert_eq!(checked, 25_047);
         assert_eq!(
             registry.state_by_properties(
                 "minecraft:oak_log",

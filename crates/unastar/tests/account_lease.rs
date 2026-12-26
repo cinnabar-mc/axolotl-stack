@@ -115,6 +115,7 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         .unwrap()
         .port();
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = format!("127.0.0.1:{port}");
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
@@ -149,7 +150,7 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         match join(address, account).await {
             Err(JolyneError::Disconnected(refusal)) => assert_eq!(
                 refusal.reason,
-                EnumsConnectionDisconnectFailReason::Loggedinotherlocation
+                EnumsConnectionDisconnectFailReason::LoggedInOtherLocation
             ),
             Err(error) => panic!("refused without a word: {error}"),
             Ok(_) => panic!("the account is in the world twice"),

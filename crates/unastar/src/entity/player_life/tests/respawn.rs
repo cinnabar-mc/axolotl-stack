@@ -97,7 +97,7 @@ fn the_client_ready_respawn_restores_the_player_at_the_world_spawn() {
             y: 0.0,
             z: 0.0,
         },
-        state: EnumsPlayerRespawnState::Clientreadytospawn,
+        state: EnumsPlayerRespawnState::ClientReadyToSpawn,
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: SESSION,
         },
@@ -110,11 +110,11 @@ fn the_client_ready_respawn_restores_the_player_at_the_world_spawn() {
         respawns(&packets),
         [
             (
-                EnumsPlayerRespawnState::Searchingforspawn,
+                EnumsPlayerRespawnState::SearchingForSpawn,
                 DVec3::new(0.0, 32767.0, 0.0)
             ),
             (
-                EnumsPlayerRespawnState::Readytospawn,
+                EnumsPlayerRespawnState::ReadyToSpawn,
                 reported_eyes(world_spawn(&mut h))
             )
         ]
@@ -128,7 +128,7 @@ fn the_client_ready_respawn_restores_the_player_at_the_world_spawn() {
             y: 0.0,
             z: 0.0,
         },
-        state: EnumsPlayerRespawnState::Clientreadytospawn,
+        state: EnumsPlayerRespawnState::ClientReadyToSpawn,
         player_runtime_id: ActorRuntimeId {
             actor_runtime_id: SESSION,
         },
@@ -202,7 +202,7 @@ fn the_copy_of_the_player_respawns_with_it() {
                 y: position.y as f32,
                 z: position.z as f32,
             },
-            input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision],
+            input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision],
             ..Default::default()
         });
         h.tick();
@@ -346,10 +346,10 @@ fn respawn_positions_are_reported_like_bds() {
     let mut input = &bytes[1..];
     let native = RespawnPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
-    assert_eq!(native.state, EnumsPlayerRespawnState::Readytospawn);
+    assert_eq!(native.state, EnumsPlayerRespawnState::ReadyToSpawn);
     let feet = DVec3::new(103.5, 136.0, -27.5);
     let ours =
-        super::super::respawn::respawn_packet(eyes(feet), EnumsPlayerRespawnState::Readytospawn);
+        super::super::respawn::respawn_packet(eyes(feet), EnumsPlayerRespawnState::ReadyToSpawn);
     let McpePacketData::RespawnPacket(ours) = ours.data else {
         panic!("a Respawn packet");
     };
@@ -385,7 +385,7 @@ fn respawns_at_the_world_spawn_spread_by_the_rule() {
         let player = h.player;
         crate::entity::player_life::kill_player(h.world(), player);
         h.route(RespawnPacket {
-            state: EnumsPlayerRespawnState::Clientreadytospawn,
+            state: EnumsPlayerRespawnState::ClientReadyToSpawn,
             ..Default::default()
         });
         h.tick();
@@ -469,7 +469,7 @@ fn nobody_respawns_beyond_a_border() {
             let player = h.player;
             crate::entity::player_life::kill_player(h.world(), player);
             h.route(RespawnPacket {
-                state: EnumsPlayerRespawnState::Clientreadytospawn,
+                state: EnumsPlayerRespawnState::ClientReadyToSpawn,
                 ..Default::default()
             });
             h.tick();

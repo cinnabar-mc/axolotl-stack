@@ -63,7 +63,7 @@ fn ask(id: u64, request_type: Ask, text: &str, action_index: u8) -> NpcRequestPa
 
 fn open(id: u64) -> InteractPacket {
     InteractPacket {
-        action: EnumsInteractPacketPayloadAction::Npcopen,
+        action: EnumsInteractPacketPayloadAction::NpcOpen,
         target_runtime_id: ActorRuntimeId {
             actor_runtime_id: id,
         },

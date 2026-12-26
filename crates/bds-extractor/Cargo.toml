@@ -4,14 +4,20 @@ version = "0.1.0"
 edition.workspace = true
 description = "Extract game data from Bedrock Dedicated Server for code generation"
 
+[lib]
+name = "bds_extractor"
+path = "src/lib.rs"
+
 [[bin]]
 name = "bds-extractor"
 path = "src/main.rs"
 
 [dependencies]
 # Workspace crates
-jolyne = { workspace = true, features = ["client", "raknet"] }
-valentine = { workspace = true, default-features = false, features = ["bedrock_1_26_51"] }
+jolyne = { workspace = true, features = ["client", "raknet", "endpoint"] }
+tokio-nethernet = { workspace = true, features = ["endpoint"] }
+tokio-raknet.workspace = true
+valentine = { workspace = true, default-features = false, features = ["bedrock_1_26_70"] }
 
 # Async runtime
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
@@ -36,7 +42,12 @@ base64.workspace = true
 # Packet capture mode
 bytes.workspace = true
 client-diff = { path = "../client-diff" }
+futures.workspace = true
 hex.workspace = true
+p384.workspace = true
 sha2.workspace = true
 uuid.workspace = true
 zuri_nbt.workspace = true
+
+[dev-dependencies]
+bedrock-recordings = { path = "../valentine/recordings" }

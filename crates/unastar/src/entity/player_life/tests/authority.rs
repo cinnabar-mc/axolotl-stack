@@ -1554,7 +1554,7 @@ fn a_teleport_sized_jump_is_corrected() {
             y: position.y as f32,
             z: position.z as f32,
         },
-        input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::Verticalcollision],
+        input_data: vec![EnumsPlayerAuthInputPacketPayloadInputData::VerticalCollision],
         ..Default::default()
     });
     h.tick();

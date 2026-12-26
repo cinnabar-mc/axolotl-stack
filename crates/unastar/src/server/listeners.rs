@@ -5,8 +5,10 @@
 //! that look for servers on the local network, the default ports when its own are others
 //! (`server.lan_visibility`). One that cannot be opened is said in the log and left out.
 //!
-//! With `server.transport = "nethernet"` there is one TCP port instead, where clients ask
-//! and offer over HTTP, and discovery on the local network has a UDP port of its own.
+//! That is RakNet. With `server.transport = "nethernet"`, the default since clients of
+//! 1.26.70 speak nothing else, there is one TCP port instead, where clients ask and offer
+//! over HTTP, and UDP ports that the players share; discovery on the local network has a
+//! UDP port of its own.
 //!
 //! What holds for one holds for all, because they have it in common: the login and what
 //! it asks for, the player limit and the number shown ([`PlayerSlots`]), the gate, the
@@ -14,18 +16,23 @@
 //! out among them. The limits for each address of a peer are each listener's own. When the
 //! first door ends, the server does; without another one it goes on.
 //!
-//! BDS 1.26.51 describes both settings in its `server.properties`. Not measured, and in
-//! docs/research/verification-backlog.md: what BDS does with a port that is taken, and
-//! whether it lets players in at the default ports or only answers there. Here they get
-//! in: a client may join at the port that answered it.
+//! BDS 1.26.51 describes the first two settings in its `server.properties`. Not measured,
+//! and in docs/research/verification-backlog.md: what BDS does with a port that is taken,
+//! and whether it lets players in at the default ports or only answers there. Here they
+//! get in: a client may join at the port that answered it.
 //!
 //! # NetherNet
 //!
-//! DTLS encrypts it, so the game's own encryption is off at the HTTP port, and the key of
-//! a login is proven by the signature of the client's offer. Offers from the local
-//! network may come without one: a server for signed-in players has such a client prove
-//! the key in the game's encryption, as over RakNet. A login that is not proven either way
-//! is refused by `super::connect`.
+//! DTLS encrypts it, so the game's own encryption is off, and the key of a login is proven
+//! by the signature of the client's offer. Offers from the local network may come without
+//! one, and nothing else proves the key then: a server for signed-in players refuses such
+//! a login and says to join by address (`super::connect`).
+//!
+//! `server.bind_address` is where the HTTP port is, as `server-ip` is on BDS. The UDP ports
+//! are on every address of the machine, because clients offer none of 127.0.0.1 and take
+//! none. A server whose HTTP port only this machine reaches has them hear this machine
+//! alone: what comes from elsewhere is dropped before anything looks at it, and without an
+//! offer over HTTP there is no session it could be for.
 //!
 //! The port for the local network listens to neighbours alone ([`LanGuard`]), because the
 //! source of a datagram can be forged. At both ports a client is checked at the address
@@ -35,9 +42,12 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV6};
 
 use jolyne::listener::PlayerSlots;
 use jolyne::{BedrockListener, BedrockListenerConfig, JolyneError};
+use p384::SecretKey;
 use tokio_nethernet::discovery::{DiscoveryListenerConfig, LanGuard};
 use tokio_nethernet::endpoint::HandlerConfig;
-use tokio_nethernet::{NetherNetListener, NetherNetListenerConfig, TransportConfig};
+use tokio_nethernet::{
+    NetherNetListener, NetherNetListenerConfig, SharedPorts, TransportConfig, UdpPorts,
+};
 use tokio_raknet::RaknetListener;
 use tracing::{info, warn};
 
@@ -102,9 +112,10 @@ fn reaches_out(ip: IpAddr) -> bool {
     !ip.to_canonical().is_loopback()
 }
 
-/// Opens every door `server` asks for.
+/// Opens every door `server` asks for. Clients know a NetherNet server by `key`.
 pub(super) async fn bind(
     server: &ServerConfigFile,
+    key: &SecretKey,
     config: BedrockListenerConfig,
 ) -> Result<Doors, Box<dyn std::error::Error>> {
     let first: SocketAddr = server.bind_address.parse().map_err(|error| {
@@ -117,8 +128,12 @@ pub(super) async fn bind(
         ServerTransport::RakNet => bind_raknet(server, first, config).await,
         ServerTransport::NetherNet => {
             let lan = server.lan_visibility && reaches_out(first.ip());
-            let lan = lan.then_some(NETHERNET_LAN_PORT);
-            bind_nethernet(server, first, lan, config).await
+            let nethernet = NetherNet {
+                first,
+                lan: lan.then_some(NETHERNET_LAN_PORT),
+                udp: udp_addresses(server, first),
+            };
+            bind_nethernet(server, nethernet, key, config).await
         }
     }
 }
@@ -168,20 +183,37 @@ async fn bind_raknet(
 /// The port at which clients look for NetherNet servers on the local network.
 const NETHERNET_LAN_PORT: u16 = tokio_nethernet::discovery::DEFAULT_PORT;
 
-/// Opens the HTTP port at `first` and, for clients on the local network, the UDP port
-/// `lan`.
+/// Where a NetherNet server is.
+pub(super) struct NetherNet {
+    /// The HTTP port.
+    pub first: SocketAddr,
+    /// The UDP port for clients on the local network.
+    pub lan: Option<u16>,
+    /// The addresses its players' UDP ports are on.
+    pub udp: TransportConfig,
+}
+
+/// Every address of the machine, whatever the one of the HTTP port, as on BDS.
+fn udp_addresses(server: &ServerConfigFile, first: SocketAddr) -> TransportConfig {
+    TransportConfig {
+        // Tools of ours do come by 127.0.0.1.
+        include_loopback: !reaches_out(first.ip()),
+        udp4: true,
+        udp6: first.is_ipv6() || !server.bind_address_v6.is_empty(),
+        // Clients send no names to look up, and this would open a port for them.
+        resolve_mdns: false,
+        ..TransportConfig::default()
+    }
+}
+
+/// Opens the ports of a NetherNet server: HTTP, the UDP ports its players share and, if it
+/// is to be found on the local network, the one for that.
 pub(super) async fn bind_nethernet(
     server: &ServerConfigFile,
-    first: SocketAddr,
-    lan: Option<u16>,
+    NetherNet { first, lan, udp }: NetherNet,
+    key: &SecretKey,
     mut config: BedrockListenerConfig,
 ) -> Result<Doors, Box<dyn std::error::Error>> {
-    if reaches_out(first.ip()) {
-        warn!(
-            "server.transport = \"nethernet\" is not for the open internet: no real client \
-             has been tried with it"
-        );
-    }
     // As BDS, one socket for both families where every address is meant.
     let every = first.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED);
     let both = SocketAddr::from((Ipv6Addr::UNSPECIFIED, first.port()));
@@ -199,19 +231,48 @@ pub(super) async fn bind_nethernet(
         None => HandlerConfig::default().serve_at(first).await?,
     };
     let address = handler.local_addr().ok_or("the HTTP port has no address")?;
-    let nethernet = nethernet(first.ip(), takes_v6);
+
+    // Both were checked when the configuration was read.
+    let ports = server.udp_ports()?;
+    let ports = ports.unwrap_or_else(|| UdpPorts::single(address.port()));
+    let here_only = !reaches_out(first.ip());
+    let shared = SharedPorts::bind(ports, server.public_address()?, udp.clone(), here_only)?;
+    let ports = match ports.count {
+        1 => ports.local.to_string(),
+        count => format!("{}-{}", ports.local, ports.local + (count - 1)),
+    };
+    if here_only {
+        info!(
+            "Only this machine can join. Its players' UDP port {ports} is open on the machine's \
+             own addresses all the same, because clients never use {}, and drops what comes from \
+             elsewhere. If a firewall asks, joining from this machine works whatever the answer",
+            first.ip()
+        );
+    } else {
+        info!("Players' UDP port {ports} is open on every address of this machine");
+    }
+    let nethernet = NetherNetListenerConfig {
+        stream_config: inbound::nethernet_config(),
+        transport: TransportConfig {
+            shared: Some(shared),
+            ..udp
+        },
+        // Clients keep the keys of servers they trust.
+        identity_key: Some(key.into()),
+        ..NetherNetListenerConfig::default()
+    };
 
     // The offer proves the key, and DTLS encrypts.
     config.encryption_enabled = false;
-    let door = BedrockListener::nethernet()
-        .endpoint(handler, nethernet.clone())
-        .config(config.clone())
-        .bind()
-        .await?;
+    let door = BedrockListener::nethernet().endpoint(handler, nethernet.clone());
+    let door = match server.lan_visibility {
+        true => door,
+        false => door.quiet(),
+    };
+    let door = door.config(config.clone()).bind().await?;
     let slots = door.player_slots();
     let mut doors = vec![door];
     if let Some(port) = lan {
-        config.encryption_enabled = config.online_mode;
         // A question to everybody only reaches a socket on every address, so this is
         // one, and the guard keeps to the network of `first`.
         let ip: IpAddr = match takes_v6 {
@@ -249,24 +310,6 @@ pub(super) async fn bind_nethernet(
         address,
         slots,
     })
-}
-
-/// The options of a NetherNet listener whose players come to `ip`. Their UDP sockets are
-/// on that address alone, or on those of every interface.
-fn nethernet(ip: IpAddr, v6: bool) -> NetherNetListenerConfig {
-    NetherNetListenerConfig {
-        stream_config: inbound::nethernet_config(),
-        transport: TransportConfig {
-            addresses: (!ip.is_unspecified()).then(|| vec![ip]),
-            include_loopback: ip.is_loopback(),
-            udp4: true,
-            udp6: v6,
-            // Clients send no names to look up, and this would open a port for them.
-            resolve_mdns: false,
-            ..TransportConfig::default()
-        },
-        ..NetherNetListenerConfig::default()
-    }
 }
 
 async fn open(

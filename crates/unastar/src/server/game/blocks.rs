@@ -177,7 +177,7 @@ fn drop_action(world: &World, player: Entity, action: &BlockAction) {
         BlockAction::BlockClick(click) => refuse_click(world, player, click),
         BlockAction::AuthInputActions(actions) | BlockAction::HeldInputActions(actions) => {
             for action in actions.iter().take(MAX_BLOCK_ACTIONS) {
-                if action.player_action_type == EnumsPlayerActionType::Predictdestroyblock {
+                if action.player_action_type == EnumsPlayerActionType::PredictDestroyBlock {
                     let at = &action.position;
                     correct_block(world, player, (at.x, at.y, at.z));
                 }
@@ -238,10 +238,10 @@ fn apply_input_block_actions(
         // blocks a refused prediction resends; abort data is not a face.
         if matches!(
             action_item.player_action_type,
-            EnumsPlayerActionType::Startdestroyblock
-                | EnumsPlayerActionType::Continuedestroyblock
-                | EnumsPlayerActionType::Crackblock
-                | EnumsPlayerActionType::Predictdestroyblock
+            EnumsPlayerActionType::StartDestroyBlock
+                | EnumsPlayerActionType::ContinueDestroyBlock
+                | EnumsPlayerActionType::CrackBlock
+                | EnumsPlayerActionType::PredictDestroyBlock
         ) && !(0..=5).contains(&face)
         {
             debug!(pos = ?position, face, action = ?action_item.player_action_type, "Ignored a block action with no valid face");
@@ -250,7 +250,7 @@ fn apply_input_block_actions(
         if !can_mine(world, player_entity, position)
             && !matches!(
                 action_item.player_action_type,
-                EnumsPlayerActionType::Abortdestroyblock | EnumsPlayerActionType::Stopdestroyblock
+                EnumsPlayerActionType::AbortDestroyBlock | EnumsPlayerActionType::StopDestroyBlock
             )
         {
             report_reach(world, player_entity, position);
@@ -264,10 +264,10 @@ fn apply_input_block_actions(
         match action_item.player_action_type {
             // No client gets here with it: BDS reads an input carrying one
             // as malformed, and `packets.rs` refuses the whole input so.
-            EnumsPlayerActionType::Creativedestroyblock => {
+            EnumsPlayerActionType::CreativeDestroyBlock => {
                 break_block(world, player_entity, position, true);
             }
-            EnumsPlayerActionType::Predictdestroyblock if creative => {
+            EnumsPlayerActionType::PredictDestroyBlock if creative => {
                 if creative_broken == Some(position) {
                     creative_predicted = true;
                 } else {
@@ -275,8 +275,8 @@ fn apply_input_block_actions(
                 }
             }
             // Judged with this input's progress, after the actions.
-            EnumsPlayerActionType::Predictdestroyblock => predicted = Some((position, face)),
-            EnumsPlayerActionType::Startdestroyblock => {
+            EnumsPlayerActionType::PredictDestroyBlock => predicted = Some((position, face)),
+            EnumsPlayerActionType::StartDestroyBlock => {
                 if let Some(mut event_buffer) = world.get_resource_mut::<EventBuffer>() {
                     event_buffer.push(ServerEvent::PlayerStartBreak {
                         entity: player_entity,
@@ -299,7 +299,7 @@ fn apply_input_block_actions(
                     creative_broken = Some(position);
                 }
             }
-            EnumsPlayerActionType::Crackblock | EnumsPlayerActionType::Continuedestroyblock
+            EnumsPlayerActionType::CrackBlock | EnumsPlayerActionType::ContinueDestroyBlock
                 if !creative =>
             {
                 // A break that goes on to an egg begins there.
@@ -313,7 +313,7 @@ fn apply_input_block_actions(
                     continue_breaking(world, player_entity, position, face);
                 }
             }
-            EnumsPlayerActionType::Abortdestroyblock => {
+            EnumsPlayerActionType::AbortDestroyBlock => {
                 debug!(pos = ?position, "Break aborted");
                 broadcast_level_event(
                     world,
@@ -328,7 +328,7 @@ fn apply_input_block_actions(
             }
             // BDS stops the crack at the position the action carries (the
             // default, the origin, from a client) and the break goes on.
-            EnumsPlayerActionType::Stopdestroyblock => broadcast_level_event(
+            EnumsPlayerActionType::StopDestroyBlock => broadcast_level_event(
                 world,
                 position,
                 block_corner(position),
@@ -2683,7 +2683,7 @@ mod tests {
         let (mut world, player, _) = block_world(GameMode::Creative, DVec3::new(1.0, 64.0, 1.0));
         world.init_resource::<crate::ecs::resources::TickCounter>();
         let action = jolyne::valentine::PlayerBlockActionData {
-            player_action_type: EnumsPlayerActionType::Creativedestroyblock,
+            player_action_type: EnumsPlayerActionType::CreativeDestroyBlock,
             position: BlockPos { x: 1, y: 64, z: 1 },
             facing: 1,
         };
@@ -3140,19 +3140,19 @@ mod tests {
         process_auth_input_block_actions(
             &mut world,
             player,
-            &[action(EnumsPlayerActionType::Startdestroyblock)],
+            &[action(EnumsPlayerActionType::StartDestroyBlock)],
         );
         for _ in 0..6 {
             process_auth_input_block_actions(
                 &mut world,
                 player,
-                &[action(EnumsPlayerActionType::Continuedestroyblock)],
+                &[action(EnumsPlayerActionType::ContinueDestroyBlock)],
             );
         }
         process_auth_input_block_actions(
             &mut world,
             player,
-            &[action(EnumsPlayerActionType::Predictdestroyblock)],
+            &[action(EnumsPlayerActionType::PredictDestroyBlock)],
         );
         assert!(breaks(&mut world).is_empty(), "the 8th input is early");
         let state = world.get::<BreakingState>(player).unwrap().clone();
@@ -3220,7 +3220,7 @@ mod tests {
             world,
             player,
             &[jolyne::valentine::PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Startdestroyblock,
+                player_action_type: EnumsPlayerActionType::StartDestroyBlock,
                 position: BlockPos { x: 1, y: 64, z: 1 },
                 facing: 1,
             }],
@@ -3421,9 +3421,9 @@ mod tests {
             .set_block(1, 64, 1, *blocks::DIRT);
         world.entity_mut(player).insert(BreakingState::default());
         for (kind, facing) in [
-            (EnumsPlayerActionType::Startdestroyblock, -602),
-            (EnumsPlayerActionType::Continuedestroyblock, 6),
-            (EnumsPlayerActionType::Predictdestroyblock, i32::MAX),
+            (EnumsPlayerActionType::StartDestroyBlock, -602),
+            (EnumsPlayerActionType::ContinueDestroyBlock, 6),
+            (EnumsPlayerActionType::PredictDestroyBlock, i32::MAX),
         ] {
             process_auth_input_block_actions(
                 &mut world,
@@ -3461,7 +3461,7 @@ mod tests {
             &mut world,
             player,
             &[jolyne::valentine::PlayerBlockActionData {
-                player_action_type: EnumsPlayerActionType::Creativedestroyblock,
+                player_action_type: EnumsPlayerActionType::CreativeDestroyBlock,
                 position: BlockPos { x: 1, y: 64, z: 1 },
                 facing: 1,
             }],

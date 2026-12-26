@@ -184,6 +184,7 @@ pub fn add_actor_packet(
         actor_data: metadata.snapshot(),
         synched_properties: Default::default(),
         actor_links: Vec::new(),
+        passenger_block_data: None,
     }
 }
 

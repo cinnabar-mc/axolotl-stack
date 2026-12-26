@@ -173,13 +173,15 @@ def drops_items(args) -> list[dict]:
         else:
             first = native.default_states()
             cells = [(name, first[name]) for name in names]
+    only = set(json.loads(args.keys.read_text(encoding='utf-8'))) if args.keys else None
     items = []
     for block, states in cells:
         if block == 'minecraft:air':
             continue
         for spec in tools_for(block, mining):
-            items.append({'key': f'{state_key(block, states)}|{tool_key(spec)}', 'block': block,
-                          'states': states, 'tool': spec, 'samples': args.samples})
+            key = f'{state_key(block, states)}|{tool_key(spec)}'
+            if only is None or key in only:
+                items.append({'key': key, 'block': block, 'states': states, 'tool': spec, 'samples': args.samples})
     return items
 
 
@@ -2015,6 +2017,7 @@ def main() -> int:
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])
+    parser.add_argument('--keys', type=Path, help='drops: only the cells this JSON list names, as in results.jsonl')
     parser.add_argument('--items', default='slice', help="'slice' or comma-separated identifiers")
     parser.add_argument('--samples', type=int, default=200)
     parser.add_argument('--family', default='pilot', help="scenarios: 'all' or comma-separated families")
@@ -2113,7 +2116,7 @@ def main() -> int:
     status = 'timeout'
     # Earlier runs of a resumed sweep wrote to the same log.
     log_start = (out / 'bds.log').stat().st_size if (out / 'bds.log').exists() else 0
-    client_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', PLAYER]
+    client_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', PLAYER]
     if (args.client_capture or args.kind in ('placements', 'item-blocks')
             or job['arena'].get('scenarios', {}).get('tick_marks')):
         # The client records both directions: BDS's answer to every click,
@@ -2125,9 +2128,9 @@ def main() -> int:
             client_command += ['--also', other]
     watcher_command = None
     if job.get('watcher'):
-        watcher_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', job['watcher'],
+        watcher_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', job['watcher'],
                            '--capture-dir', str(out / 'watcher-capture')]
-    observer_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', OBSERVER_NAME,
+    observer_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', OBSERVER_NAME,
                         '--capture-dir', str(out / 'observer')]
     observer = None
     observer_logins = 0
