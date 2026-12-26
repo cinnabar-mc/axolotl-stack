@@ -160,8 +160,9 @@ mod dimension;
 mod lockstep;
 
 use anyhow::{Context, Result, bail, ensure};
+use bds_extractor::transport::{self, TransportKind};
 use clap::Parser;
-use client_diff::recording::{self, Recorder};
+use client_diff::recording::{self, Recorder, RecordingTransport};
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
@@ -212,6 +213,10 @@ mod vehicle;
 struct Args {
     #[arg(long, default_value = "127.0.0.1:19132")]
     addr: SocketAddr,
+    /// What the server speaks: BDS 1.26.51 is measured over RakNet, 1.26.71
+    /// knows only NetherNet.
+    #[arg(long, value_enum, default_value_t)]
+    transport: TransportKind,
     #[arg(long, default_value = "BDSSweep")]
     name: String,
     /// Login timeout in seconds
@@ -3616,7 +3621,6 @@ async fn connect_and_play(
     if let Some(uuid) = uuid {
         config.uuid = uuid;
     }
-    let uuid = config.uuid;
     let scenarios = args
         .scenarios
         .as_deref()
@@ -3634,32 +3638,35 @@ async fn connect_and_play(
                 .map(|recorder| Arc::new(Mutex::new(recorder)))
         })
         .transpose()?;
+    let play = Playing {
+        config,
+        timeout: Duration::from_secs(args.timeout),
+        scenarios,
+        script,
+        link,
+    };
     let session = async {
-        if let Some(recorder) = &recorder {
-            let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
+        match (args.transport, &recorder) {
+            (TransportKind::Raknet, Some(recorder)) => {
                 let local = args.from.map(|ip| SocketAddr::new(ip, 0));
-                let transport = recording::connect_from(args.addr, local, recorder.clone()).await?;
-                let stream = BedrockStream::<Handshake, Client, _>::from_transport(
-                    transport,
-                    ClientConfig::default(),
-                )
-                .await?;
-                Ok::<_, anyhow::Error>(stream.join(config).await?)
-            })
-            .await
-            .context("login timed out")?
-            .context("login")?;
-            info!("spawned as {name}");
-            run_session(play, game, uuid, scenarios, script, link).await
-        } else {
-            let (play, game) = tokio::time::timeout(Duration::from_secs(args.timeout), async {
-                BedrockStream::connect(args.addr).await?.join(config).await
-            })
-            .await
-            .context("login timed out")?
-            .context("login")?;
-            info!("spawned as {name}");
-            run_session(play, game, uuid, scenarios, script, link).await
+                play.on(recording::connect_from(args.addr, local, recorder.clone()).await?)
+                    .await
+            }
+            (TransportKind::Raknet, None) => {
+                play.on(transport::raknet(args.addr, args.from).await?)
+                    .await
+            }
+            (TransportKind::Nethernet, recorder) => {
+                let key = &play.config.identity_key;
+                let connected = transport::nethernet(args.addr, args.from, key).await?;
+                match recorder {
+                    Some(recorder) => {
+                        play.on(RecordingTransport::new(connected, recorder.clone()))
+                            .await
+                    }
+                    None => play.on(connected).await,
+                }
+            }
         }
     }
     .await;
@@ -3674,6 +3681,37 @@ async fn connect_and_play(
         );
     }
     session
+}
+
+/// One player's session, before its connection.
+struct Playing {
+    config: ClientHandshakeConfig,
+    /// Bounds the login.
+    timeout: Duration,
+    scenarios: Option<ScenarioScript>,
+    script: Vec<(u64, Step)>,
+    link: Option<SessionLink>,
+}
+
+impl Playing {
+    /// Logs in over `transport` and plays.
+    async fn on<T: Transport>(self, transport: T) -> Result<()> {
+        let (name, uuid) = (self.config.display_name.clone(), self.config.uuid);
+        let (play, game) = tokio::time::timeout(self.timeout, async {
+            BedrockStream::<Handshake, Client, _>::from_transport(
+                transport,
+                ClientConfig::default(),
+            )
+            .await?
+            .join(self.config)
+            .await
+        })
+        .await
+        .context("login timed out")?
+        .context("login")?;
+        info!("spawned as {name}");
+        run_session(play, game, uuid, self.scenarios, self.script, self.link).await
+    }
 }
 
 /// What one lockstep step makes `player` send.

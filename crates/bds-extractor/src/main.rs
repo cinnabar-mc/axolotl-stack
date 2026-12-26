@@ -11,10 +11,12 @@ mod input;
 mod output;
 
 use anyhow::{Context, Result};
+use bds_extractor::transport::{self, TransportKind};
 use clap::Parser;
 use jolyne::stream::client::ClientHandshakeConfig;
+use jolyne::stream::{Client, Handshake, transport::Transport};
 use jolyne::valentine::EnumsConnectionDisconnectFailReason;
-use jolyne::{BedrockStream, JolyneError};
+use jolyne::{BedrockStream, ClientConfig, JolyneError};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
@@ -27,6 +29,16 @@ struct Args {
     /// BDS server address
     #[arg(short, long, default_value = "127.0.0.1:19132")]
     addr: String,
+
+    /// What the server speaks: BDS 1.26.51 is recorded over RakNet, 1.26.71
+    /// knows only NetherNet
+    #[arg(long, value_enum, default_value_t)]
+    transport: TransportKind,
+
+    /// Ask a NetherNet server for its network settings with each of these
+    /// protocol numbers and print its first answer in hex, instead of joining
+    #[arg(long, value_delimiter = ',', conflicts_with_all = ["fixture", "capture_dir", "rewrite", "decode"])]
+    ask_protocols: Vec<i32>,
 
     /// Output JSON file path
     #[arg(short, long, default_value = "bds-data.json")]
@@ -177,6 +189,16 @@ async fn run(args: Args) -> Result<()> {
 
     let addr: SocketAddr = args.addr.parse().context("Invalid server address format")?;
 
+    for protocol in &args.ask_protocols {
+        match transport::ask_network_settings(addr, *protocol).await {
+            Ok(answer) => println!("{protocol} {}", hex::encode(answer)),
+            Err(error) => println!("{protocol} {error:#}"),
+        }
+    }
+    if !args.ask_protocols.is_empty() {
+        return Ok(());
+    }
+
     info!("Connecting to BDS at {}...", addr);
 
     if let Some(out_dir) = args.capture_dir {
@@ -200,6 +222,7 @@ async fn run(args: Args) -> Result<()> {
             .transpose()?;
         return capture::run(&capture::Options {
             addr,
+            transport: args.transport,
             name: args.name,
             out_dir,
             timeout: Duration::from_secs(args.timeout),
@@ -216,7 +239,17 @@ async fn run(args: Args) -> Result<()> {
         .await;
     }
 
-    let data = extract_data(addr, &args.name, Duration::from_secs(args.timeout)).await?;
+    let timeout = Duration::from_secs(args.timeout);
+    let config = ClientHandshakeConfig::random(addr, &args.name);
+    let data = match args.transport {
+        TransportKind::Raknet => {
+            extract_data(transport::raknet(addr, None).await?, config, timeout).await
+        }
+        TransportKind::Nethernet => {
+            let connected = transport::nethernet(addr, None, &config.identity_key).await?;
+            extract_data(connected, config, timeout).await
+        }
+    }?;
     info!("Extraction complete!");
     info!("  Items: {}", data.items.registry.len());
     info!("  Blocks: {}", data.blocks.properties.len());
@@ -263,18 +296,20 @@ fn write_extracted_data(output: &Path, data: &output::ExtractedData) -> Result<(
     Ok(())
 }
 
-async fn extract_data(
-    addr: SocketAddr,
-    player_name: &str,
+async fn extract_data<T: Transport>(
+    transport: T,
+    config: ClientHandshakeConfig,
     collection_timeout: Duration,
 ) -> Result<output::ExtractedData> {
     // Bound login separately so collection timeouts can report missing sections
     // and still send a disconnect.
     let (mut play_stream, mut game_data) = tokio::time::timeout(collection_timeout, async {
-        let handshake_stream = BedrockStream::connect(addr)
-            .await
-            .context("Failed to connect to BDS")?;
-        let config = ClientHandshakeConfig::random(addr, player_name);
+        let handshake_stream = BedrockStream::<Handshake, Client, _>::from_transport(
+            transport,
+            ClientConfig::default(),
+        )
+        .await
+        .context("Failed to connect to BDS")?;
         handshake_stream
             .join(config)
             .await

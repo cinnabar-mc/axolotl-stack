@@ -37,15 +37,16 @@ use crate::actions::{self, Actors};
 use crate::debug_json;
 use crate::input::InputStream;
 use anyhow::{Context, Result, bail, ensure};
+use bds_extractor::transport::{self, TransportKind};
 use client_diff::{
     Record,
-    recording::{self, Recorder},
+    recording::{self, Recorder, RecordingTransport},
 };
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
     ClientConfig, JolyneError,
     proto::raw::RawPacket,
-    stream::{BedrockStream, Client, Handshake, Play},
+    stream::{BedrockStream, Client, Handshake, Play, transport::Transport},
     valentine::{
         CommandOriginDatajson, CommandRequestPacket, EnumsConnectionDisconnectFailReason,
         McpePacket, McpePacketArgs, McpePacketData, McpePacketName,
@@ -87,6 +88,7 @@ const COMMAND_NOISE: [&str; 4] = [
 /// Session options for [`run`].
 pub struct Options {
     pub addr: SocketAddr,
+    pub transport: TransportKind,
     pub name: String,
     pub out_dir: PathBuf,
     /// Bounds the login and every wait for an expected packet.
@@ -262,7 +264,27 @@ pub async fn run(options: &Options) -> Result<()> {
         &packets_path,
         config.identity_key.clone(),
     )?));
-    let transport = recording::connect(options.addr, recorder.clone()).await?;
+    match options.transport {
+        TransportKind::Raknet => {
+            let transport = recording::connect(options.addr, recorder.clone()).await?;
+            record(options, config, transport, recorder).await
+        }
+        TransportKind::Nethernet => {
+            let inner = transport::nethernet(options.addr, None, &config.identity_key).await?;
+            let transport = RecordingTransport::new(inner, recorder.clone());
+            record(options, config, transport, recorder).await
+        }
+    }
+}
+
+/// [`run`] on a connected transport that records into `recorder`.
+async fn record<T: Transport>(
+    options: &Options,
+    config: ClientHandshakeConfig,
+    transport: T,
+    recorder: Arc<Mutex<Recorder>>,
+) -> Result<()> {
+    let packets_path = options.out_dir.join("packets.jsonl");
     let client_config = ClientConfig {
         blob_cache: options.blob_cache,
         ..ClientConfig::default()
@@ -430,6 +452,7 @@ pub async fn run(options: &Options) -> Result<()> {
                         );
                         let mut joining = tokio::spawn(join_other(
                             options.addr,
+                            options.transport,
                             name.clone(),
                             options.timeout,
                             options
@@ -532,9 +555,7 @@ pub async fn run(options: &Options) -> Result<()> {
 }
 
 /// A failed join step as an error (its transport is dropped).
-fn failed<T: jolyne::stream::transport::Transport>(
-    failed: jolyne::stream::Failed<T>,
-) -> anyhow::Error {
+fn failed<T: Transport>(failed: jolyne::stream::Failed<T>) -> anyhow::Error {
     failed.into_parts().0.into()
 }
 
@@ -599,6 +620,7 @@ const JOIN_SETTLE: Duration = Duration::from_secs(2);
 /// [`leave_other`].
 async fn join_other(
     addr: SocketAddr,
+    kind: TransportKind,
     name: String,
     timeout: Duration,
     path: PathBuf,
@@ -611,7 +633,27 @@ async fn join_other(
     let recorder = Arc::new(Mutex::new(
         Recorder::create(&path, config.identity_key.clone())?.with_start(started),
     ));
-    let transport = recording::connect(addr, recorder.clone()).await?;
+    match kind {
+        TransportKind::Raknet => {
+            let transport = recording::connect(addr, recorder.clone()).await?;
+            stay_online(transport, config, name, timeout, recorder).await
+        }
+        TransportKind::Nethernet => {
+            let inner = transport::nethernet(addr, None, &config.identity_key).await?;
+            let transport = RecordingTransport::new(inner, recorder.clone());
+            stay_online(transport, config, name, timeout, recorder).await
+        }
+    }
+}
+
+/// [`join_other`] on a connected transport.
+async fn stay_online<T: Transport + 'static>(
+    transport: T,
+    config: ClientHandshakeConfig,
+    name: String,
+    timeout: Duration,
+    recorder: Arc<Mutex<Recorder>>,
+) -> Result<OtherClient> {
     let (mut play, _game) = tokio::time::timeout(timeout, async {
         let stream = BedrockStream::<Handshake, Client, _>::from_transport(
             transport,
@@ -679,7 +721,7 @@ async fn leave_other(name: &str, client: OtherClient) -> Result<()> {
     Ok(())
 }
 
-struct Session<'a, T: jolyne::stream::transport::Transport> {
+struct Session<'a, T: Transport> {
     play: &'a mut BedrockStream<Play, Client, T>,
     recorder: &'a Mutex<Recorder>,
     timeout: Duration,
@@ -688,7 +730,7 @@ struct Session<'a, T: jolyne::stream::transport::Transport> {
     input: Option<InputStream>,
 }
 
-impl<T: jolyne::stream::transport::Transport> Session<'_, T> {
+impl<T: Transport> Session<'_, T> {
     fn next_seq(&self) -> Result<u64> {
         Ok(self
             .recorder

@@ -55,11 +55,11 @@ def main() -> int:
     properties = bds_runtime.base_properties(
         LEVEL, level_type='FLAT', gamemode='survival', difficulty='peaceful',
         default_player_permission_level='operator', view_distance=6, tick_distance=4)
-    command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', PLAYER, '--script', str(args.script.resolve()),
+    command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', PLAYER, '--script', str(args.script.resolve()),
                '--capture-dir', str(out / 'client-capture')]
     observer_command = None
     if args.observer:
-        observer_command = [str(args.client), '--addr', bds_runtime.ADDR, '--name', OBSERVER, '--script',
+        observer_command = [str(args.client), *bds_runtime.CLIENT_ADDRESS, '--name', OBSERVER, '--script',
                             str(args.observer.resolve()), '--capture-dir', str(out / 'observer-capture')]
     started = time.monotonic()
     try:

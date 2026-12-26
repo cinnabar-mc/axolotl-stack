@@ -130,7 +130,7 @@ class Run:
         self.phases.append({'phase': phase, 'wall': now, 'since_start_s': round(now - self.start, 3), **extra})
 
     def launch(self, name: str, uuid: str | None) -> None:
-        command = [str(self.client), '--addr', bds_runtime.ADDR, '--name', name,
+        command = [str(self.client), *bds_runtime.CLIENT_ADDRESS, '--name', name,
                    '--capture-dir', str(self.out / name)]
         if uuid:
             command += ['--uuid', uuid]

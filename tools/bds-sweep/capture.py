@@ -149,7 +149,7 @@ def extractor_command(extractor: Path, out: Path, name: str = PLAYER, summon: bo
                       blob_cache: bool = False, player_input: bool = False) -> list[str]:
     """The `bds-extractor` capture-mode command line of one session;
     `player_input` sends a PlayerAuthInput stream (`--input`)."""
-    command = [str(extractor), '--addr', bds_runtime.ADDR, '--name', name, '--timeout', '120',
+    command = [str(extractor), *bds_runtime.CLIENT_ADDRESS, '--name', name, '--timeout', '120',
                '--capture-dir', str(out), '--log', 'info']
     if summon:
         command.append('--summon')
