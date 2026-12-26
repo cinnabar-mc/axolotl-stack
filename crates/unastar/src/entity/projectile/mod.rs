@@ -203,6 +203,11 @@ pub struct Stuck {
     pub since: u64,
 }
 
+/// A stuck projectile that was seen to touch a block: once it touches none, it falls.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub(crate) struct HoldsOn;
+
 /// The item a player gets back by walking into the stuck projectile
 /// (arrows shot and tridents thrown in survival).
 #[derive(Component, Debug, Clone, PartialEq)]

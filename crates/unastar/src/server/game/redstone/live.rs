@@ -653,8 +653,9 @@ fn pressers(world: &mut World) -> Vec<Presser> {
 /// (`minecraft:pushable_by_block`). One that stuck in a block comes loose with
 /// the last push of a move: it falls, or sticks again in what it still touches. First it
 /// is moved clear of the block it sticks in, and one that has a block behind it stays
-/// there (`mobs/pushed.json`). A cushion breaks, and shulkers see to themselves
-/// (`mob::life::shulker`).
+/// there (`mobs/pushed.json`). One in the top of a block that is moved goes along with it
+/// and sticks on (`super::piston_actors::stuck_along`). A cushion breaks, and shulkers
+/// see to themselves (`mob::life::shulker`).
 ///
 /// Provisional: that a push ends at the blocks in a mob's way too, as any other move
 /// does. The sweeps have no mob with a block behind it. Without this a block coming down
@@ -667,7 +668,7 @@ pub(crate) fn push_actors(world: &mut World) {
     use crate::entity::mob::components::Pushable;
     use crate::entity::mob::life::shulker::Shell;
     use crate::entity::player_life::authority::{movable_players, move_player};
-    use crate::entity::projectile::Stuck;
+    use crate::entity::projectile::{HoldsOn, Stuck};
     use crate::entity::solid;
     use crate::registry::collision::Aabb;
     let Some(pushes) = world
@@ -714,6 +715,17 @@ pub(crate) fn push_actors(world: &mut World) {
     // `carry_once` marks the second and last tick of a move.
     let last = pushes.iter().any(|push| push.carry_once);
     for (actor, aabb) in boxes {
+        let sticks = world.get::<Stuck>(actor).is_some();
+        if sticks && !super::piston_actors::touched(&aabb, &pushes) {
+            // Nothing pushes at it: at most the block it stands in takes it along.
+            let along = super::piston_actors::stuck_along(aabb.feet(), &pushes);
+            if along != glam::DVec3::ZERO
+                && let Some(mut position) = world.get_mut::<Position>(actor)
+            {
+                position.0 += along;
+            }
+            continue;
+        }
         let slips = world
             .get::<MobKind>(actor)
             .is_some_and(|kind| matches!(kind.0.actor_type, Some(ActorType::Bat | ActorType::Npc)));
@@ -725,7 +737,6 @@ pub(crate) fn push_actors(world: &mut World) {
         if way(&aabb, &pushes) == glam::DVec3::ZERO {
             continue;
         }
-        let sticks = world.get::<Stuck>(actor).is_some();
         let out = if sticks {
             out_of_blocks(world, &aabb, &pushes)
         } else {
@@ -743,7 +754,7 @@ pub(crate) fn push_actors(world: &mut World) {
             world
                 .entity_mut(actor)
                 .insert(OnGround(false))
-                .remove::<Stuck>();
+                .remove::<(Stuck, HoldsOn)>();
         }
     }
 }

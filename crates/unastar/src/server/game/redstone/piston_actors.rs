@@ -37,7 +37,8 @@
 //!
 //! Some do otherwise (`data/measured/mobs/pushed.json`): a bat and an NPC take the
 //! shortest way out of a pusher, to a side too ([`squeezed`]); what sticks in a block is
-//! moved clear of it first ([`way_out`]); a cushion breaks where a pusher touches it
+//! moved clear of it first ([`way_out`]), and goes along with one that is moved under it
+//! ([`stuck_along`]); a cushion breaks where a pusher touches it
 //! ([`touched`]); a shulker jumps when the head comes into its cell
 //! ([`ActorPush::head`], `mob::life::shulker`).
 
@@ -319,6 +320,22 @@ pub(crate) fn way_out(actor: &Aabb, block: &Aabb) -> DVec3 {
 pub(crate) fn moved(actor: &Aabb, pushes: &[ActorPush]) -> DVec3 {
     pushes.iter().fold(DVec3::ZERO, |total, push| {
         total + displacement(&actor.offset(total), push, false)
+    })
+}
+
+/// How far the moves `pushes` of one tick take what sticks at `at` in the top of a block
+/// along with it. BDS 1.26.51 (`data/measured/contraptions.json`, `a trident in a pushed
+/// block`, 56 throws) carries it as anybody who stands there, with two differences: the
+/// point it sticks at counts and not its box, and a move east or south carries it in the
+/// first tick alone. So it goes a block or a half one east and south, a block or one and
+/// a half west and north. A pull is not measured.
+pub(crate) fn stuck_along(at: DVec3, pushes: &[ActorPush]) -> DVec3 {
+    pushes.iter().fold(DVec3::ZERO, |total, push| {
+        if push.carry_once && push.dir.element_sum() > 0 {
+            return total;
+        }
+        let point = Aabb::from_feet(at + total, 0.0, 0.0);
+        total + displacement(&point, push, false)
     })
 }
 

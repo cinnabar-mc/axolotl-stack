@@ -6626,6 +6626,69 @@
     }
    ]
   },
+  "contraption_leads": {
+   "bds_version": "1.26.51",
+   "files": [
+    {
+     "path": "contraptions.json",
+     "rows": 109,
+     "sha256": "197274af621f0d4e05fa43699ac1aa14c33eebe99547a5d3983dbe1d073abc80"
+    }
+   ],
+   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 9f6b2f24deba0b6f5a2766f2ce0fdb95ed72f6ea",
+   "method": "order: eight things made one after the other (0 to 7) that hit the ground or blow up in one tick, by the order they did, round by round. pulled out: an actor that a piston takes from a loaded chunk that does not tick at tick 5, the ground under it gone at 20, what the name says at 90: the tick it falls. hopper: the item lies so many sixteenths of a block from the middle of the hopper along x; null is never in 55 ticks. where an item ends, TNT ends at: x, y, z from the cell of the stairs or the cube. composter: [tick, what, value], set at tick 5. a trident in a pushed block: by the way of the push [where it stood along the push, 0 to 1 on the block, [[tick after the power, how far it has gone]], the tick it falls]; the block it then stands on becomes glass at 20 and air at 35; null: it hangs on",
+   "source": "bds_sweep",
+   "sweeps": [
+    {
+     "dir": "leads_order-20261225T213804Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_order-20261225T214020Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_order_near-20261225T214832Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_order_near-20261225T215127Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_reload-20261225T214623Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_reload-20261225T214801Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_frozen-20261225T220818Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_frozen-20261225T220941Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_cells-20261225T221809Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_cells-20261225T221819Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_trident-20261226T001620Z",
+     "items": 109
+    },
+    {
+     "dir": "leads_trident-20261226T001910Z",
+     "items": 109
+    }
+   ]
+  },
   "creative_inventory": {
    "bds_version": "1.26.51",
    "files": [

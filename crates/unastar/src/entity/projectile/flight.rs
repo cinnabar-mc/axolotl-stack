@@ -31,7 +31,7 @@ use crate::entity::mob::net::sound::queue_synced_sound;
 use crate::entity::mob::state::Dead;
 use crate::entity::painting;
 use crate::entity::systems::OUT_OF_WORLD_DEPTH;
-use crate::entity::systems::physics::{collect_block_boxes, living_liquid};
+use crate::entity::systems::physics::{collect_block_boxes, holds_what_sticks, living_liquid};
 use crate::registry::block::LiquidKind;
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::may_hurt;
@@ -173,7 +173,11 @@ fn step(
         world.despawn(projectile);
         return;
     }
-    if !loaded || world.get::<super::Stuck>(projectile).is_some() {
+    if !loaded {
+        return;
+    }
+    if world.get::<super::Stuck>(projectile).is_some() {
+        hold_on(world, projectile, from);
         return;
     }
     let now = world.resource::<TickCounter>().current;
@@ -436,6 +440,28 @@ fn step(
         super::homing::moved(world, projectile, flight.owner, to);
     }
     show_from_visible_tick(world, projectile, ticks);
+}
+
+/// A stuck projectile with its feet at `feet` stays while it touches a block, whichever
+/// comes there instead of the one it stuck in, and falls once there is none. BDS 1.26.51:
+/// glass in place of the stone under a trident holds it, and so does the block behind
+/// when its box still touches that; with air there it moves in the third tick after
+/// (`data/measured/contraptions.json`). That an arrow does the same is not measured.
+fn hold_on(world: &mut World, projectile: Entity, feet: DVec3) {
+    use crate::entity::components::OnGround;
+    let (width, height) = world
+        .get::<RawCollisionBox>(projectile)
+        .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
+    let held = holds_what_sticks(world, Aabb::from_feet(feet, width, height));
+    let known = world.get::<super::HoldsOn>(projectile).is_some();
+    if held && !known {
+        world.entity_mut(projectile).insert(super::HoldsOn);
+    } else if known && !held {
+        world
+            .entity_mut(projectile)
+            .insert((OnGround(false), Velocity(DVec3::ZERO)))
+            .remove::<(super::Stuck, super::HoldsOn)>();
+    }
 }
 
 /// Whether a projectile at height `y` never comes back: it fell out of the

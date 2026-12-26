@@ -386,3 +386,83 @@ fn what_sticks_in_a_block_ends_clear_of_it_as_on_bds() {
         }
     }
 }
+
+/// A trident that stands in the top of a block goes along when a piston pushes the block,
+/// east and south otherwise than west and north, and sticks on: glass in place of the
+/// block holds it, air lets it fall, unless it still touches the block behind.
+#[test]
+fn a_trident_goes_along_with_the_block_it_stands_in_as_on_bds() {
+    let table: Value = serde_json::from_str(include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../unastar-data/data/measured/contraptions.json"
+    )))
+    .unwrap();
+    let throws = &table["a trident in a pushed block"];
+    let mut compared = 0;
+    for (name, facing, way) in [
+        ("east", 4, IVec3::X),
+        ("west", 5, IVec3::NEG_X),
+        ("south", 2, IVec3::Z),
+        ("north", 3, IVec3::NEG_Z),
+    ] {
+        for throw in throws[name].as_array().unwrap() {
+            // One was gone in the tick of the push, nobody knows why.
+            let Some(bds) = throw[1].as_array() else {
+                continue;
+            };
+            let place = throw[0].as_f64().unwrap();
+            let what = format!("{name}, {place}");
+            let mut a = floor(512, Difficulty::Normal, GameMode::Creative);
+            let entry = BlockRegistry::vanilla()
+                .get_by_name("minecraft:piston")
+                .unwrap();
+            let facing = StateValue::Int(facing);
+            let piston = entry
+                .with_state_value(entry.default_state_id, "facing_direction", facing)
+                .unwrap();
+            change(&mut a, HEAD, "minecraft:stone");
+            set_block(a.world(), HEAD - way, piston, false);
+            a.ticks(4);
+            let along = way.abs().as_dvec3();
+            let across = (DVec3::ONE - DVec3::Y - along) * 0.5;
+            let feet = HEAD.as_dvec3() + DVec3::Y + along * place + across;
+            let trident = stuck(&mut a, "thrown_trident", feet);
+            a.ticks(2);
+            assert_eq!(a.feet(trident), feet, "{what}: it stands there");
+
+            change(&mut a, HEAD - way * 2, "minecraft:redstone_block");
+            let mut gone = Vec::new();
+            for tick in 1..=20 {
+                a.ticks(1);
+                let far = (a.feet(trident) - feet).dot(along);
+                assert_eq!(a.feet(trident).y, feet.y, "{what}: it sticks on");
+                if gone.last().map_or(0.0, |(_, last)| *last) != far {
+                    gone.push((tick, far));
+                }
+            }
+            assert_eq!(gone.len(), bds.len(), "{what}: {gone:?}, BDS {bds:?}");
+            for (ours, bds) in gone.iter().zip(bds) {
+                let off = ours.1 - bds[1].as_f64().unwrap();
+                assert!(off.abs() < 1e-6, "{what}: {gone:?}, BDS {bds:?}");
+                // From the first tick of the move on.
+                let later = bds[0].as_i64().unwrap() - 4;
+                assert_eq!(ours.0 - gone[0].0, later, "{what}: {gone:?}");
+            }
+            assert!(a.world().get::<Stuck>(trident).is_some(), "{what}");
+
+            change(&mut a, HEAD + way, "minecraft:glass");
+            a.ticks(15);
+            assert_eq!(a.feet(trident).y, feet.y, "{what}: glass holds it");
+            change(&mut a, HEAD + way, "minecraft:air");
+            let falls = (1..=20).find(|_| {
+                a.ticks(1);
+                a.feet(trident).y < feet.y
+            });
+            // The air came at 35.
+            let bds = throw[2].as_i64().map(|tick| tick - 35);
+            assert_eq!(falls, bds, "{what}: when it falls");
+            compared += 1;
+        }
+    }
+    assert_eq!(compared, 55);
+}

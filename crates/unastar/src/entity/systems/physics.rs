@@ -222,6 +222,24 @@ pub fn collides_with_blocks(blocks: &impl BlockSource, area: Aabb) -> bool {
     any_block_box(blocks, area, false, |_| true)
 }
 
+/// Whether what sticks somewhere with its box `area` has a block to stick in: any it
+/// touches, piston heads and blocks a piston is moving included.
+pub(crate) fn holds_what_sticks(blocks: &impl BlockSource, area: Aabb) -> bool {
+    let area = area.inflate(DVec3::splat(TOUCHES));
+    let moving = |x, y, z| {
+        blocks
+            .block_at(IVec3::new(x, y, z))
+            .is_some_and(|state| blocks.registry().is(state, BlockId::MOVING_BLOCK))
+    };
+    let (min, max) = (area.min.floor().as_ivec3(), area.max.floor().as_ivec3());
+    any_block_box(blocks, area, true, |_| true)
+        || (min.x..=max.x)
+            .any(|x| (min.y..=max.y).any(|y| (min.z..=max.z).any(|z| moving(x, y, z))))
+}
+
+/// How near a block is that something touches: it stands on it, or on its side.
+const TOUCHES: f64 = 1.0e-3;
+
 /// Outcome of one collision-resolved move.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MoveResult {
