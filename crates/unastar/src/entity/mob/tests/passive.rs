@@ -210,7 +210,7 @@ fn color_index(world: &World, mob: Entity) -> Option<i8> {
 
 fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
-    let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
+    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());

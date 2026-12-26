@@ -727,7 +727,7 @@ fn a_dragons_killer_is_told_of_it() {
     assert!(a.world().get::<Dead>(dragon).is_some());
     a.ticks(5);
     let told = crate::server::game::telemetry::tests::told_as_bds(&a.packets());
-    assert_eq!(told, ["Mobkilled", "Bosskilled"]);
+    assert_eq!(told, ["MobKilled", "BossKilled"]);
 }
 
 /// One that is struck down flies to its centre first, with a last point of health,

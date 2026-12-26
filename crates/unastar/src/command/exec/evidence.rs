@@ -116,7 +116,11 @@ fn decode_hex(hex: &str) -> Vec<u8> {
 /// Decodes one packet (header and payload, as the capture stores it).
 pub fn decode(bytes: &[u8]) -> McpePacketData {
     // Recorded in protocol 2193.
-    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
+    decode_current(&bedrock_recordings::upgrade(bytes).unwrap())
+}
+
+/// [`decode`] for a packet recorded in the protocol Valentine speaks.
+pub fn decode_current(bytes: &[u8]) -> McpePacketData {
     let mut framed = Vec::with_capacity(bytes.len() + 5);
     let mut length = bytes.len() as u32;
     while length >= 0x80 {
@@ -124,7 +128,7 @@ pub fn decode(bytes: &[u8]) -> McpePacketData {
         length >>= 7;
     }
     framed.push(length as u8);
-    framed.extend_from_slice(&bytes);
+    framed.extend_from_slice(bytes);
     let mut buf = bytes::Bytes::from(framed);
     McpePacketData::decode_inner_bytes(&mut buf, McpePacketArgs)
         .expect("capture packets decode")

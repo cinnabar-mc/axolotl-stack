@@ -135,7 +135,6 @@ pub fn restart_on_attack(world: &mut World, mob: Entity) {
 /// Set or clear `ANGRY`, mirroring the flag words into the actor data the
 /// viewers receive.
 fn set_angry_flag(entity: &mut EntityWorldMut<'_>, on: bool) {
-    use jolyne::valentine::actor_data_i_ds as ids;
     let Some(mut flags) = entity.get_mut::<ActorFlags>() else {
         return;
     };

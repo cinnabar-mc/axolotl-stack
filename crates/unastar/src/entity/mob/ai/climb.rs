@@ -7,7 +7,7 @@
 //! spider's flag changes.
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
+use jolyne::valentine::actor_flags;
 
 use crate::entity::components::WallClimbing;
 use crate::entity::definition::flags::ActorFlags;
