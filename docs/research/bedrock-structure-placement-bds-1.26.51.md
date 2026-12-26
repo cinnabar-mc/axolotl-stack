@@ -78,10 +78,20 @@ the place, then number 5 and so on). BDS's templates are those of Java 1.14: a j
 Weights are Java's divided by 50, without the zombie villages: plains 1, 1, 1, 1 (fountain first), snowy 2, 1, 3, savanna 2, 1, 3, 3, taiga 2, 2. For
 desert 3 villages are too few.
 
-**Not found:** how streets and houses are drawn. The lists of BDS are not Java's: `plains_animal_pen_1`, weight 1 in Java, stands five times in one
-village. Straight streets around one centre nearly always hang on the same end (43 pairs against 8), but which end follows none of about 480 seeds
-tried with three shuffles, neither as a shuffle of the rotations nor of the street's own jigsaws. An order of draws that gave 6 of 7 streets at
-two centres was chance: it needs the sixth draw to be the centre's.
+From the eighth draw on the pieces are drawn, checked at the plains villages (`tools/bds-sweep/code_structures.py save --every village`):
+
+- Every list is shuffled forward: for i from 1 up, swap i with `draw % (i + 1)`. First the connectors of a piece, as they stand in its template.
+- At a connector the list of the pool, each piece as often as it weighs. For streets it is Java's (49 entries): the first street is BDS's in 44
+  of 46 villages. BDS has one cat in the list where Java has ten and three times nothing.
+- Then the rotations, from the list 90, 180, 270, 0 degrees; then for each rotation tried the connectors of the new piece. With that the first
+  street has BDS's name and rotation in 39 of 45 villages, and in 28 of 29 where no cat was drawn before it.
+- Java's list of fallbacks is not drawn before the rotations.
+- **Branch first:** a piece placed gets its own children at once, before the next connector of its parent. So the street after the first one is
+  right in 5 of 7 villages.
+
+**Not found:** the list of houses. With Java's list the first house is never BDS's (0 of 13). Of the 711 houses found in the 46 plains villages the small
+ones are far more frequent than they weigh, `plains_animal_pen_1` most of all (121, weight 1), and `plains_accessory_1`, the smallest, does not
+stand once. So BDS seems to try the list until something fits, an empty entry seems not to end that, and the accessory seems not to be in the list.
 
 ## Outposts
 
