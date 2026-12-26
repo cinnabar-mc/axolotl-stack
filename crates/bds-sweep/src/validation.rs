@@ -333,9 +333,9 @@ fn check_input(
         ));
     }
     for (flag, held) in [
-        (Flag::Jumpdown, controls.jump),
-        (Flag::Sneakdown, controls.sneak),
-        (Flag::Sprintdown, controls.sprint),
+        (Flag::JumpDown, controls.jump),
+        (Flag::SneakDown, controls.sneak),
+        (Flag::SprintDown, controls.sprint),
         (Flag::Up, controls.forward > 0.0),
         (Flag::Down, controls.forward < 0.0),
         (Flag::Left, controls.strafe > 0.0),
@@ -364,7 +364,7 @@ fn check_input(
         }
     }
     let claims_glide = |name: &&str| name.eq_ignore_ascii_case("startgliding");
-    if has(Flag::Startgliding) && !expected.glide && !pressed.iter().any(claims_glide) {
+    if has(Flag::StartGliding) && !expected.glide && !pressed.iter().any(claims_glide) {
         out.push(format!("tick {number}: StartGliding without the glide key"));
     }
     out
@@ -507,7 +507,7 @@ mod tests {
             failures(&sent, &["startcrawling"]),
             ["tick 13: the pressed flag startcrawling was not sent"]
         );
-        sent.input_data = vec![Flag::Startcrawling];
+        sent.input_data = vec![Flag::StartCrawling];
         assert!(failures(&sent, &["startcrawling"]).is_empty());
         // A direction key counts as held where the corpus presses it, and
         // only there.

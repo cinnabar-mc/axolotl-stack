@@ -611,6 +611,7 @@ fn each_packet_edits_its_own_block() {
         },
         trigger: true,
         is_waterlogged: false,
+        keep_structure_void: false,
     };
     let answer = crate::server::game::operator_blocks::structure_block_update(
         bench.world(),

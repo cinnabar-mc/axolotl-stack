@@ -141,7 +141,7 @@ impl EntityMetadata {
         m.set_int(id::AIM_ASSIST_PRIORITY_PRESET_ID, -1);
         m.set_int(id::AIM_ASSIST_PRIORITY_CATEGORY_ID, -1);
         m.set_int(id::AIM_ASSIST_PRIORITY_ACTOR_ID, -1);
-        m.set_long(id::RESERVED_139, 0);
+        m.set_long(id::FLAGS_FROM_128, 0);
         m.set_float(id::NAMEPLATE_RENDER_DISTANCE_MAX, 64.0);
         m.mark_clean();
         m
@@ -364,6 +364,16 @@ impl EntityMetadata {
                 value: value.into(),
             }),
         )
+    }
+
+    /// All flag words as BDS puts them: flags 0-63, 64-127 and from 128 on. Only mobs
+    /// and players have the last one while none of its flags is set.
+    pub fn set_flags(&mut self, words: &[u64; super::flags::WORDS]) {
+        self.set_long(actor_data_ids::RESERVED_0, words[0] as i64);
+        self.set_long(actor_data_ids::RESERVED_092, words[1] as i64);
+        if words[2] != 0 || self.get(actor_data_ids::FLAGS_FROM_128).is_some() {
+            self.set_long(actor_data_ids::FLAGS_FROM_128, words[2] as i64);
+        }
     }
 
     pub fn set_long(&mut self, key: u32, value: i64) -> bool {

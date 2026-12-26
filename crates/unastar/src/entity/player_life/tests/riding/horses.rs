@@ -109,10 +109,10 @@ fn a_horse_goes_at_its_own_speed_whatever_the_client_sends() {
     for _ in 0..20 {
         let at = feet_of(&mut h, horse) + DVec3::new(40.0, 30.0, 40.0);
         let lies = [
-            Flag::Startflying,
-            Flag::Startsprinting,
-            Flag::Startgliding,
-            Flag::Isinclientpredictedvehicle,
+            Flag::StartFlying,
+            Flag::StartSprinting,
+            Flag::StartGliding,
+            Flag::IsInClientPredictedVehicle,
         ];
         let lie = PlayerAuthInputPacket {
             move_vector: Vec2 { x: 1e30, y: 1e30 },
@@ -216,7 +216,7 @@ fn a_driven_horse_steps_up_one_block_and_not_two() {
 /// Hold the jump key for `ticks`, let go, and wait for the landing. With
 /// `mash`, press and let go again all the way. How high the horse got.
 fn jump(h: &mut Harness, horse: Entity, ticks: usize, mash: bool) -> f64 {
-    let pressed = [Flag::Jumpdown, Flag::Jumping];
+    let pressed = [Flag::JumpDown, Flag::Jumping];
     for _ in 0..ticks {
         drive(h, horse, keys((0.0, 0.0), &pressed));
         assert!(
@@ -329,9 +329,9 @@ fn content(packets: &[McpePacketData], window: u8) -> Option<Vec<i16>> {
 /// A container, a slot of it and the stack id it holds (0 for none).
 type Place = (Container, u8, i32);
 
-const EQUIPMENT: Container = Container::Horseequipcontainer;
-const CHEST: Container = Container::Levelentitycontainer;
-const HOTBAR: Container = Container::Hotbarcontainer;
+const EQUIPMENT: Container = Container::HorseEquipContainer;
+const CHEST: Container = Container::LevelEntityContainer;
+const HOTBAR: Container = Container::HotbarContainer;
 
 fn take_request(count: u8, from: Place, to: Place) -> ItemStackRequestPacket {
     let slot = |(container_name, slot, net_id_variant): Place| ItemStackRequestCerealSlotInfoData {
@@ -431,9 +431,9 @@ fn saddles(h: &mut Harness) -> usize {
 /// The player of `session` starts or stops sneaking at `at`.
 fn sneak(h: &mut Harness, session: u64, at: DVec3, start: bool) {
     let flags: &[Flag] = if start {
-        &[Flag::Startsneaking, Flag::Sneaking]
+        &[Flag::StartSneaking, Flag::Sneaking]
     } else {
-        &[Flag::Stopsneaking]
+        &[Flag::StopSneaking]
     };
     h.route_as(session, input(at, 0.0, flags));
     h.tick();
@@ -446,7 +446,7 @@ fn a_rider_takes_the_saddle_off_and_puts_it_on_in_the_mounts_screen() {
     let horse_id = id(&mut h, horse);
     mounted(&mut h, horse);
     h.drain();
-    interact(&mut h, Interact::Openinventory, 0);
+    interact(&mut h, Interact::OpenInventory, 0);
     h.tick();
     let (window, items) = opened(&h.drain(), horse_id).expect("the screen opens");
     assert_eq!(items.len(), 2);
@@ -473,7 +473,7 @@ fn a_rider_takes_the_saddle_off_and_puts_it_on_in_the_mounts_screen() {
         ((HOTBAR, 4, dirt), 200),
     ] {
         let refused = take(&mut h, 1, from, (EQUIPMENT, slot, 0));
-        assert_eq!(refused, Status::Cannotplaceitem, "slot {slot}");
+        assert_eq!(refused, Status::CannotPlaceItem, "slot {slot}");
     }
     assert_eq!(in_hotbar(&mut h, 4).1, 5);
 
@@ -521,7 +521,7 @@ fn a_chested_donkey_carries_fifteen_stacks() {
     let window = open(&mut h);
     let dirt = give(&mut h, 4, "minecraft:dirt", 10);
     let refused = take(&mut h, 1, (HOTBAR, 4, dirt), (CHEST, 1, 0));
-    assert_eq!(refused, Status::Cannotplaceitem);
+    assert_eq!(refused, Status::CannotPlaceItem);
     h.route(ContainerClosePacket {
         container_id: window,
         ..Default::default()
@@ -537,8 +537,8 @@ fn a_chested_donkey_carries_fifteen_stacks() {
     for (count, slot, answer) in [
         (4, 1, Status::Success),
         (5, 15, Status::Success),
-        (1, 0, Status::Cannotplaceitem),
-        (1, 16, Status::Cannotplaceitem),
+        (1, 0, Status::CannotPlaceItem),
+        (1, 16, Status::CannotPlaceItem),
     ] {
         let (_, _, dirt) = in_hotbar(&mut h, 4);
         let put = take(&mut h, count, (HOTBAR, 4, dirt), (CHEST, slot, 0));
@@ -588,7 +588,7 @@ fn two_players_share_a_horse_but_no_item() {
     assert_eq!(riders_of(h.world(), horse), [steve]);
 
     h.drain();
-    interact(&mut h, Interact::Openinventory, 0);
+    interact(&mut h, Interact::OpenInventory, 0);
     h.tick();
     assert!(opened(&h.drain(), horse_id).is_some());
     sneak(&mut h, VIEWER, beside, true);
@@ -670,7 +670,7 @@ fn predicting(vehicle: i64, at: DVec3, tick: u64) -> PlayerAuthInputPacket {
             actor_unique_id: vehicle,
         }),
         client_tick: PlayerInputTick { inputtick: tick },
-        ..keys((0.0, 1.0), &[Flag::Isinclientpredictedvehicle])
+        ..keys((0.0, 1.0), &[Flag::IsInClientPredictedVehicle])
     }
 }
 
@@ -750,7 +750,7 @@ fn a_driver_that_gets_off_is_told_where_its_horse_is() {
     }
     assert_eq!(moves(&h.drain(), horse_id), 0);
     assert!(moves(&sent(&mut alex), horse_id) > 1, "Alex was told of it");
-    interact(&mut h, Interact::Stopriding, horse_id as u64);
+    interact(&mut h, Interact::StopRiding, horse_id as u64);
     h.ticks(3);
     let first = h.drain().into_iter().find_map(|packet| match packet {
         McpePacketData::MoveActorDeltaPacket(moved)

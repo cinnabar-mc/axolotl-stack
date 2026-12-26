@@ -1230,7 +1230,7 @@ mod regressions {
     }
 
     fn main(slot_index: u8, id: i32) -> ItemStackRequestCerealSlotInfoData {
-        slot(Name::Combinedhotbarandinventorycontainer, slot_index, id)
+        slot(Name::CombinedHotbarAndInventoryContainer, slot_index, id)
     }
 
     fn take(
@@ -1320,13 +1320,13 @@ mod regressions {
                 -1,
                 main(0, original),
                 main(3, 0),
-                Status::Failedtovalidatedstslot,
+                Status::FailedToValidateDstSlot,
             ),
             (
                 -3,
                 main(3, 0),
                 main(0, original),
-                Status::Failedtovalidatesrcslot,
+                Status::FailedToValidateSrcSlot,
             ),
         ] {
             let swap = Action::SwapActionData(ItemStackRequestCerealSwapActionData {
@@ -1352,7 +1352,7 @@ mod regressions {
                 take(0, main(1, -1), main(2, 0)),
             ],
         );
-        assert_eq!(status(&outcome), Status::Invalidadjustedamount);
+        assert_eq!(status(&outcome), Status::InvalidAdjustedAmount);
         assert!(outcome.response.unwrap().containers.is_none());
         assert!(outcome.drops.is_empty());
         assert_eq!(outcome.equipment, EquipmentChanges::default());
@@ -1370,15 +1370,15 @@ mod regressions {
     #[test]
     fn valid_hotbar_inventory_and_whole_stack_drops_are_staged_once() {
         for (screen, name, amount) in [
-            (ScreenKind::None, Name::Hotbarcontainer, 1),
+            (ScreenKind::None, Name::HotbarContainer, 1),
             (
                 ScreenKind::Inventory,
-                Name::Combinedhotbarandinventorycontainer,
+                Name::CombinedHotbarAndInventoryContainer,
                 2,
             ),
             (
                 ScreenKind::Inventory,
-                Name::Combinedhotbarandinventorycontainer,
+                Name::CombinedHotbarAndInventoryContainer,
                 8,
             ),
         ] {
@@ -1413,7 +1413,7 @@ mod regressions {
                 original
             };
             let outcome = h.run(-1, vec![drop_action(1, main(0, supplied))]);
-            assert_eq!(status(&outcome), Status::Cannotdropitem);
+            assert_eq!(status(&outcome), Status::CannotDropItem);
             assert!(outcome.drops.is_empty());
             assert_eq!(h.main.item(0).unwrap().count, 8);
         }
@@ -1432,10 +1432,10 @@ mod regressions {
             Status::Success
         );
         let stale = h.run(-5, vec![take(1, main(2, -1), main(3, 0))]);
-        assert_eq!(status(&stale), Status::Failedtovalidatesrcslot);
+        assert_eq!(status(&stale), Status::FailedToValidateSrcSlot);
         h.now += REQUEST_ID_LIFETIME + Duration::from_nanos(1);
         let expired = h.run(-7, vec![take(1, main(2, -3), main(3, 0))]);
-        assert_eq!(status(&expired), Status::Failedtovalidatesrcslot);
+        assert_eq!(status(&expired), Status::FailedToValidateSrcSlot);
         assert_eq!(h.main.item(2).unwrap().count, 3);
     }
 
@@ -1448,11 +1448,11 @@ mod regressions {
             vec![
                 take(
                     2,
-                    slot(Name::Hotbarcontainer, 0, original),
-                    slot(Name::Cursorcontainer, 0, 0),
+                    slot(Name::HotbarContainer, 0, original),
+                    slot(Name::CursorContainer, 0, 0),
                 ),
-                take(2, slot(Name::Cursorcontainer, 0, -1), main(9, 0)),
-                take(1, main(9, -1), slot(Name::Hotbarcontainer, 0, original)),
+                take(2, slot(Name::CursorContainer, 0, -1), main(9, 0)),
+                take(1, main(9, -1), slot(Name::HotbarContainer, 0, original)),
             ],
         );
         assert_eq!(status(&outcome), Status::Success);
@@ -1463,9 +1463,9 @@ mod regressions {
                 .map(|c| c.full_container_name.container_name)
                 .collect::<Vec<_>>(),
             [
-                Name::Hotbarcontainer,
-                Name::Cursorcontainer,
-                Name::Combinedhotbarandinventorycontainer,
+                Name::HotbarContainer,
+                Name::CursorContainer,
+                Name::CombinedHotbarAndInventoryContainer,
             ]
         );
         assert_eq!(containers[0].slots.len(), 1);
@@ -1485,29 +1485,29 @@ mod regressions {
                 vec![take(
                     0,
                     main(0, 999),
-                    slot(Name::Createdoutputcontainer, 50, 0)
+                    slot(Name::CreatedOutputContainer, 50, 0)
                 )]
             )),
-            Status::Dstcontainerequaltocreatedoutputcontainer
+            Status::DstContainerEqualToCreatedOutputContainer
         );
         assert_eq!(
             status(&h.run(
                 -3,
-                vec![take(0, main(0, 999), slot(Name::Hotbarcontainer, 0, 0))]
+                vec![take(0, main(0, 999), slot(Name::HotbarContainer, 0, 0))]
             )),
-            Status::Dstcontainerandslotequaltosrccontainerandslot
+            Status::DstContainerAndSlotEqualToSrcContainerAndSlot
         );
         assert_eq!(
             status(&h.run(-5, vec![take(0, main(0, 999), main(1, 0))])),
-            Status::Failedtovalidatesrcslot
+            Status::FailedToValidateSrcSlot
         );
         assert_eq!(
             status(&h.run(-7, vec![take(0, main(0, original), main(99, 0))])),
-            Status::Invalidadjustedamount
+            Status::InvalidAdjustedAmount
         );
         assert_eq!(
             status(&h.run(-9, vec![take(1, main(0, original), main(99, 0))])),
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
         h.screen = ScreenKind::None;
         assert_eq!(
@@ -1515,20 +1515,20 @@ mod regressions {
                 -11,
                 vec![take(
                     1,
-                    slot(Name::Hotbarcontainer, 0, original),
+                    slot(Name::HotbarContainer, 0, original),
                     main(1, 0)
                 )]
             )),
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
-        let mut dynamic = slot(Name::Hotbarcontainer, 1, 0);
+        let mut dynamic = slot(Name::HotbarContainer, 1, 0);
         dynamic.fullcontainername.dynamic_id = Some(1);
         assert_eq!(
             status(&h.run(
                 -13,
-                vec![take(1, slot(Name::Hotbarcontainer, 0, original), dynamic)]
+                vec![take(1, slot(Name::HotbarContainer, 0, original), dynamic)]
             )),
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
         assert_eq!(h.main.item(0).unwrap().count, 8);
     }
@@ -1546,13 +1546,13 @@ mod regressions {
         };
         assert_eq!(
             status(&h.run(-1, vec![destroy()])),
-            Status::Cannotdestroyitem
+            Status::CannotDestroyItem
         );
         h.creative = true;
         h.screen = ScreenKind::None;
         assert_eq!(
             status(&h.run(-3, vec![destroy()])),
-            Status::Cannotdestroyitem
+            Status::CannotDestroyItem
         );
         h.screen = ScreenKind::Inventory;
         let consume = Action::ConsumeActionData(ItemStackRequestCerealConsumeActionData {
@@ -1562,7 +1562,7 @@ mod regressions {
         });
         assert_eq!(
             status(&h.run(-5, vec![destroy(), consume])),
-            Status::Actionrequestnotallowed
+            Status::ActionRequestNotAllowed
         );
         assert_eq!(h.main.item(0).unwrap().count, 8);
         assert_eq!(status(&h.run(-7, vec![destroy()])), Status::Success);
@@ -1632,14 +1632,14 @@ mod regressions {
                     main(2, destination_id + 10_000)
                 )]
             )),
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
         assert_eq!(
             status(&h.run(
                 -7,
                 vec![take(1, main(1, split.net_id), main(2, destination_id))]
             )),
-            Status::Cannotplaceitem
+            Status::CannotPlaceItem
         );
         assert_eq!(h.main.item(1).unwrap().count, 2);
     }
@@ -1654,7 +1654,7 @@ mod regressions {
         let id = h.armor.slot(0).unwrap().net_id;
         let outcome = h.run(
             -1,
-            vec![take(1, slot(Name::Armorcontainer, 0, id), main(0, 0))],
+            vec![take(1, slot(Name::ArmorContainer, 0, id), main(0, 0))],
         );
         assert_eq!(status(&outcome), Status::Success);
         assert!(h.armor.slot(0).unwrap().is_empty());
@@ -1674,7 +1674,7 @@ mod regressions {
         let mut h = Harness::new();
         h.main.set_item(0, cursed).unwrap();
         let id = h.main.item(0).unwrap().net_id;
-        let head = |id| slot(Name::Armorcontainer, 0, id);
+        let head = |id| slot(Name::ArmorContainer, 0, id);
         let put_on = h.run(-1, vec![take(1, main(0, id), head(0))]);
         assert_eq!(status(&put_on), Status::Success);
 
@@ -1690,10 +1690,10 @@ mod regressions {
             })
         };
         for (request, action, refusal) in [
-            (-3, take(1, head(id), main(0, 0)), Status::Cannotremoveitem),
-            (-5, swap(main(1, other), head(id)), Status::Cannotswapitem),
-            (-7, swap(head(id), main(1, other)), Status::Cannotswapitem),
-            (-9, drop_action(1, head(id)), Status::Cannotdropitem),
+            (-3, take(1, head(id), main(0, 0)), Status::CannotRemoveItem),
+            (-5, swap(main(1, other), head(id)), Status::CannotSwapItem),
+            (-7, swap(head(id), main(1, other)), Status::CannotSwapItem),
+            (-9, drop_action(1, head(id)), Status::CannotDropItem),
         ] {
             let outcome = h.run(request, vec![action]);
             assert_eq!(status(&outcome), refusal, "request {request}");
@@ -1718,7 +1718,7 @@ mod regressions {
                 Action::CraftRecipeActionData(Default::default()),
             ],
         );
-        assert_eq!(status(&outcome), Status::Failedtofindrecipebynetid);
+        assert_eq!(status(&outcome), Status::FailedToFindRecipeByNetId);
         assert!(outcome.response.unwrap().containers.is_none());
         assert_eq!(h.main.item(0).unwrap().count, 8);
         assert!(h.main.item(1).unwrap().is_empty());
@@ -1757,14 +1757,14 @@ mod regressions {
             at: glam::IVec3::ZERO,
             size: 27,
         });
-        let chest = || slot(Name::Levelentitycontainer, 0, 0);
+        let chest = || slot(Name::LevelEntityContainer, 0, 0);
         assert_eq!(
             status(&h.run(-1, vec![take(8, main(0, original), chest())])),
-            Status::Failedtovalidatedstslot
+            Status::FailedToValidateDstSlot
         );
         assert_eq!(
             status(&h.run(-3, vec![take(1, chest(), main(1, 0))])),
-            Status::Failedtovalidatesrcslot
+            Status::FailedToValidateSrcSlot
         );
         assert_eq!(h.main.item(0).unwrap().count, 8);
         h.block = Some(Inventory::new(27));
@@ -1812,7 +1812,7 @@ mod regressions {
         fn consume(count: u8, index: u8, net_id: i32) -> Action {
             Action::ConsumeActionData(ItemStackRequestCerealConsumeActionData {
                 amount: count,
-                source: slot(Name::Craftinginputcontainer, index, net_id),
+                source: slot(Name::CraftingInputContainer, index, net_id),
                 ..Default::default()
             })
         }
@@ -1820,7 +1820,7 @@ mod regressions {
         fn output(count: u8, request_id: i32, destination: u8) -> Action {
             take(
                 count,
-                slot(Name::Createdoutputcontainer, 50, request_id),
+                slot(Name::CreatedOutputContainer, 50, request_id),
                 main(destination, 0),
             )
         }
@@ -1855,7 +1855,7 @@ mod regressions {
                 match action {
                     Action::CraftRecipeActionData(action) => action.recipe_net_id.raw_id = planks(),
                     Action::ConsumeActionData(action) => {
-                        action.source = slot(Name::Craftinginputcontainer, 28, input_id);
+                        action.source = slot(Name::CraftingInputContainer, 28, input_id);
                     }
                     _ => {}
                 }
@@ -1878,7 +1878,7 @@ mod regressions {
             assert_eq!(containers.len(), 2);
             assert_eq!(
                 containers[0].full_container_name.container_name,
-                Name::Craftinginputcontainer
+                Name::CraftingInputContainer
             );
             assert_eq!(containers[0].slots[0].slot, 28);
             // The recorded destination addresses InventoryContainer slot 13; BDS
@@ -1886,7 +1886,7 @@ mod regressions {
             // normalise to the combined container.
             assert_eq!(
                 containers[1].full_container_name.container_name,
-                Name::Inventorycontainer
+                Name::InventoryContainer
             );
             assert_eq!(containers[1].slots[0].slot, 13);
         }
@@ -1936,21 +1936,21 @@ mod regressions {
                     "minecraft:oak_log",
                     2,
                     1,
-                    Status::Failedtofindrecipebynetid,
+                    Status::FailedToFindRecipeByNetId,
                 ),
                 (
                     planks(),
                     "minecraft:stone",
                     2,
                     1,
-                    Status::Mismatchedrecipeforinputgriditems,
+                    Status::MismatchedRecipeForInputGridItems,
                 ),
                 (
                     planks(),
                     "minecraft:oak_log",
                     1,
                     2,
-                    Status::Mismatchedrecipeforinputgriditems,
+                    Status::MismatchedRecipeForInputGridItems,
                 ),
             ] {
                 let mut h = Harness::new();
@@ -1972,7 +1972,7 @@ mod regressions {
             let mut h = Harness::new();
             assert_eq!(
                 status(&h.run(-1, vec![craft(large.net_id.raw_id, 1)])),
-                Status::Mismatchedcraftingsize
+                Status::MismatchedCraftingSize
             );
             // Of the multi recipes the maps' are not crafted.
             let map_cloning = packet
@@ -1983,11 +1983,11 @@ mod regressions {
                 .unwrap();
             assert_eq!(
                 status(&h.run(-3, vec![craft(map_cloning, 1)])),
-                Status::Invalidrequestcraftactiontype
+                Status::InvalidRequestCraftActionType
             );
             assert_eq!(
                 status(&h.run(-5, vec![craft(planks(), 0)])),
-                Status::Invalidnumcrafts
+                Status::InvalidNumCrafts
             );
         }
 
@@ -1999,18 +1999,18 @@ mod regressions {
                 let unrelated = h.seed(0, 3);
                 let mut actions = vec![craft(planks(), 2)];
                 let expected = match mode {
-                    0 => Status::Expecteditemslotnotfullyconsumed,
+                    0 => Status::ExpectedItemSlotNotFullyConsumed,
                     1 => {
                         actions.push(consume(1, 28, id));
-                        Status::Expecteditemslotnotfullyconsumed
+                        Status::ExpectedItemSlotNotFullyConsumed
                     }
                     2 => {
                         actions.extend([consume(2, 28, id), consume(1, 28, -1)]);
-                        Status::Itemalreadyconsumedfromslot
+                        Status::ItemAlreadyConsumedFromSlot
                     }
                     3 => {
                         actions.push(consume(3, 28, id));
-                        Status::Consumedtoomuchfromslot
+                        Status::ConsumedTooMuchFromSlot
                     }
                     _ => {
                         actions.push(Action::ConsumeActionData(
@@ -2020,7 +2020,7 @@ mod regressions {
                                 ..Default::default()
                             },
                         ));
-                        Status::Consumeditemoutofallowedslotrange
+                        Status::ConsumedItemOutOfAllowedSlotRange
                     }
                 };
                 actions.push(output(8, -1, 1));
@@ -2068,13 +2068,13 @@ mod regressions {
                     "two packets, not paid",
                     0,
                     18,
-                    Status::Expecteditemslotnotfullyconsumed,
+                    Status::ExpectedItemSlotNotFullyConsumed,
                 ),
                 (
                     "two packets, paid half",
                     1,
                     18,
-                    Status::Expecteditemslotnotfullyconsumed,
+                    Status::ExpectedItemSlotNotFullyConsumed,
                 ),
             ] {
                 let mut h = Harness::new();
@@ -2095,7 +2095,7 @@ mod regressions {
                 let wasted = outcome.wasted.map_or(0, |stack| stack.count);
                 assert_eq!(wasted, if done { 18 - nuggets } else { 0 }, "{case}");
                 let next = h.run(-3, vec![output(9, -1, 6)]);
-                assert_eq!(status(&next), Status::Failedtovalidatesrcslot, "{case}");
+                assert_eq!(status(&next), Status::FailedToValidateSrcSlot, "{case}");
                 assert!(h.main.item(6).unwrap().is_empty());
             }
         }
@@ -2113,7 +2113,7 @@ mod regressions {
                 h.main.set_item(0, onto).unwrap();
                 let id = h.main.item(0).unwrap().net_id;
                 let craft_onto = |amount, request| {
-                    let made = slot(Name::Createdoutputcontainer, 50, request);
+                    let made = slot(Name::CreatedOutputContainer, 50, request);
                     vec![
                         craft(planks(), 1),
                         consume(1, 28, log),
@@ -2124,7 +2124,7 @@ mod regressions {
                 let expected = if left == 0 {
                     Status::Success
                 } else {
-                    Status::Cannotplaceitem
+                    Status::CannotPlaceItem
                 };
                 assert_eq!(status(&outcome), expected, "{there}");
                 assert!(outcome.wasted.is_none(), "{there}");
@@ -2185,7 +2185,7 @@ mod regressions {
             let outcome = h.run(
                 -1,
                 vec![
-                    take(1, main(0, first), slot(Name::Cursorcontainer, 0, 0)),
+                    take(1, main(0, first), slot(Name::CursorContainer, 0, 0)),
                     craft(planks(), 2),
                     consume(2, 29, input),
                     output(8, -1, 2),
@@ -2201,9 +2201,9 @@ mod regressions {
                     .map(|container| container.full_container_name.container_name)
                     .collect::<Vec<_>>(),
                 [
-                    Name::Combinedhotbarandinventorycontainer,
-                    Name::Cursorcontainer,
-                    Name::Craftinginputcontainer
+                    Name::CombinedHotbarAndInventoryContainer,
+                    Name::CursorContainer,
+                    Name::CraftingInputContainer
                 ]
             );
             assert_eq!(
@@ -2232,7 +2232,7 @@ mod regressions {
                     take(0, main(1, -1), main(2, 0)),
                 ],
             );
-            assert_eq!(status(&outcome), Status::Invalidadjustedamount);
+            assert_eq!(status(&outcome), Status::InvalidAdjustedAmount);
             assert!(outcome.drops.is_empty());
             assert!(h.cache.entries.is_empty());
             assert_eq!(h.main.item(0).unwrap().count, 5);
@@ -2240,11 +2240,11 @@ mod regressions {
             assert_eq!(h.ui.item(28).unwrap().count, 3);
             assert_eq!(
                 status(&h.run(-3, vec![craft(planks(), 1), consume(1, 28, input + 10_000)])),
-                Status::Mismatchslotexpectedconsumeditemnetidvariant
+                Status::MismatchSlotExpectedConsumedItemNetIdVariant
             );
             assert_eq!(
                 status(&h.run(-5, vec![craft(planks(), 1), craft(planks(), 1)])),
-                Status::Actionrequestnotallowed
+                Status::ActionRequestNotAllowed
             );
             assert_eq!(
                 status(&h.run(
@@ -2254,7 +2254,7 @@ mod regressions {
                         Action::SwapActionData(Default::default())
                     ]
                 )),
-                Status::Actionrequestnotallowed
+                Status::ActionRequestNotAllowed
             );
         }
 
@@ -2333,7 +2333,7 @@ mod regressions {
                     -3,
                     vec![Action::CraftRecipeAutoActionData(Default::default())]
                 )),
-                Status::Failedtofindrecipebynetid
+                Status::FailedToFindRecipeByNetId
             );
             assert_eq!(
                 status(&h.run(
@@ -2343,7 +2343,7 @@ mod regressions {
                         Action::CreateActionData(Default::default())
                     ]
                 )),
-                Status::Invalidcraftresultindex
+                Status::InvalidCraftResultIndex
             );
             assert_eq!(h.ui.item(28).unwrap().count, 64);
         }

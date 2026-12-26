@@ -112,9 +112,9 @@ fn rowed(h: &mut Harness, boat: Entity, feet: DVec3, tick: u64) -> PlayerAuthInp
         },
         move_vector: Vec2 { x: 0.0, y: 1.0 },
         input_data: vec![
-            Flag::Isinclientpredictedvehicle,
-            Flag::Paddlingleft,
-            Flag::Paddlingright,
+            Flag::IsInClientPredictedVehicle,
+            Flag::PaddlingLeft,
+            Flag::PaddlingRight,
         ],
         client_tick: PlayerInputTick { inputtick: tick },
         vehicle_rotation: Some(Vec2 { x: 0.0, y: NORTH }),

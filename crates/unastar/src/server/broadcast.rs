@@ -889,6 +889,7 @@ mod swing_tests {
             },
             data: 0.0,
             swing_source: Some("attack".into()),
+            hand: jolyne::valentine::types::EnumsHandSlot::Mainhand,
         }
     }
 
