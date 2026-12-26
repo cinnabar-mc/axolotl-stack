@@ -420,6 +420,10 @@ impl Harness {
             (body.vertical_collision, Flag::Verticalcollision),
         ];
         let [x, y, z] = body.network_position();
+        let keys = jolyne::valentine::types::Vec2 {
+            x: controls.strafe,
+            y: controls.forward,
+        };
         PlayerAuthInputPacket {
             position: Vec3 { x, y, z },
             pos_delta: Vec3 {
@@ -427,10 +431,8 @@ impl Harness {
                 y: body.velocity[1],
                 z: body.velocity[2],
             },
-            move_vector: jolyne::valentine::types::Vec2 {
-                x: controls.strafe,
-                y: controls.forward,
-            },
+            move_vector: keys.clone(),
+            analog_move_vector: keys,
             player_rotation: jolyne::valentine::types::Vec2 {
                 x: controls.pitch,
                 y: controls.yaw,

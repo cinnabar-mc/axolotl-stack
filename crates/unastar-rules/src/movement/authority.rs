@@ -8,16 +8,15 @@
 //!   exceeds the threshold (0.5, so about 0.71 blocks) is corrected:
 //!   `CorrectPlayerMovePrediction` with BDS's state after that input. At most
 //!   one correction every [`COOLDOWN`] inputs; the copy is not pulled towards
-//!   such a position. Its horizontal position is still taken when x and z are
-//!   each within [`ACCEPT`] of the copy, however far off the height is: the
-//!   copy keeps its own height and velocity, and a correction carries the
-//!   taken x and z.
-//! - **Close:** when every axis is within [`ACCEPT`] of the copy (and the
-//!   distance is more than [`TINY`]), the copy takes the client's position,
-//!   keeping its own velocity. Not into a block, not right after such a take
-//!   while the copy moves horizontally, and not after a teleport until a
-//!   correction was sent.
-//! - **In between, and tiny differences:** the copy is pulled towards the
+//!   such a position.
+//! - **Taken:** from a client that says it stands ([`Ground`]), where x and z are each
+//!   within [`ACCEPT`] of the copy. The copy goes to the client's place on every axis
+//!   that is more than [`LEAST`] off, and keeps its velocity: on x and z however far off
+//!   the height is, on y up to the threshold and only while the copy itself does not
+//!   fall; there it stands. Not into a block, and only as far as its allowance goes: that
+//!   is at most [`MOST`], grows by [`GROWS`] an input and pays for the ways taken, those
+//!   along the axes added up. What a client in the air says of its place moves nothing.
+//! - **What is left of a difference** pulls the copy towards the
 //!   client: the difference, at most [`PULL`] long, is added to its velocity
 //!   before the next input's move. A disagreement of more than [`TINY`]
 //!   counts; the eleventh in a row (ten pulls that did not bring the copy
@@ -32,11 +31,18 @@
 //! Positions here are the feet; every pose puts the reported position the
 //! same height above them, so the distances are those of the wire.
 
-use super::{Aabb, Body, Changes, Controls, Terrain, Unconfirmed};
+use super::{Aabb, Body, Changes, Controls, GRAVITY, Terrain, Unconfirmed, VERTICAL_DRAG};
 
-/// Each axis this close to the copy lets the copy take the client's
-/// position.
+/// The copy takes nothing from a client that is this far off on x or z.
 pub const ACCEPT: f32 = 0.1;
+/// Nor on an axis on which it is no farther off than this: BDS takes a drift of
+/// 0.05000001 an input and leaves one of 0.04999996 (`drift_z_0_05`).
+pub const LEAST: f32 = 0.05;
+/// The farthest a client's word moves the copy at once, and how much of that comes
+/// back with every input: of 0.497 to 0.5 and 0.03495 to 0.035, which give every take of
+/// `offset_y_0_09`, `split_x_up_0_3` and `drift_z_0_095`, the round numbers.
+pub const MOST: f32 = 0.5;
+pub const GROWS: f32 = 0.035;
 /// Differences up to this are only pulled and never counted.
 pub const TINY: f32 = 0.005;
 /// The longest pull per input.
@@ -48,6 +54,23 @@ pub const CORRECT_AFTER: u8 = 11;
 pub const QUIET: u8 = 6;
 /// Inputs between two threshold corrections.
 pub const COOLDOWN: u8 = 6;
+
+/// The vertical velocity of a body at rest on the ground, and of one that fell from there
+/// for an input, with a little for the rounding.
+const RESTING: f32 = -GRAVITY * VERTICAL_DRAG;
+const ONE_FALL: f32 = (RESTING - GRAVITY) * VERTICAL_DRAG - 1.0e-4;
+
+/// What there is to a client's word that it stands (`VerticalCollision`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Ground {
+    /// It does not say so.
+    None,
+    /// It does, with no ground near under it.
+    Claimed,
+    /// It does, less than [`MOST`] over some. Only then its height is taken: BDS was
+    /// only recorded there, and a word in mid-air would let it jump again.
+    Near,
+}
 
 /// BDS's default `player-position-acceptance-threshold`, compared with the
 /// squared distance.
@@ -77,8 +100,8 @@ pub struct Authority {
     count: u8,
     quiet: u8,
     cooldown: u8,
-    accepted: bool,
-    distrust: bool,
+    /// How far the client's word may still move the copy ([`MOST`]).
+    allowance: f32,
     rest: bool,
 }
 
@@ -96,19 +119,15 @@ impl Authority {
             count: 0,
             quiet: 0,
             cooldown: 0,
-            accepted: false,
-            distrust: false,
+            allowance: MOST,
             rest: false,
         }
     }
 
     /// The server moved the player (a teleport): the next input rests at
-    /// the destination, and the client's position is not taken until a
-    /// correction was sent.
+    /// the destination.
     pub fn teleported(&mut self) {
         self.pull = [0.0; 3];
-        self.accepted = false;
-        self.distrust = true;
         self.rest = true;
     }
 
@@ -117,19 +136,13 @@ impl Authority {
         self.rest
     }
 
-    /// Whether the client's position may be taken: not after a teleport
-    /// until a correction was sent.
-    pub fn trusting(&self) -> bool {
-        !self.distrust
-    }
-
     /// An input that was not judged: the copy took the client's state, so
     /// nothing is left to pull and no disagreement is counted. The inputs
     /// still count towards the quiet and cooldown periods.
     pub fn synced(&mut self) {
         self.pull = [0.0; 3];
         self.count = 0;
-        self.accepted = false;
+        self.grow();
         self.quiet = self.quiet.saturating_sub(1);
         self.cooldown = self.cooldown.saturating_sub(1);
     }
@@ -166,55 +179,88 @@ impl Authority {
     }
 
     /// Judge `claim` (the client's feet) against `copy`, BDS's body after
-    /// simulating the input; `moved` is whether the copy moved horizontally
-    /// this input, `free(feet)` whether a box standing at `feet` is clear of
-    /// blocks. A taken position is written to `copy`, keeping its velocity.
+    /// simulating the input; `ground` is what there is to the client's word that it
+    /// stands, `free(feet)` whether a box standing at `feet` is clear of blocks. What is
+    /// taken of the position is written to `copy`.
     pub fn judge(
         &mut self,
         copy: &mut Body,
         claim: [f32; 3],
-        moved: bool,
+        ground: Ground,
         free: impl Fn([f32; 3]) -> bool,
     ) -> Verdict {
         self.cooldown = self.cooldown.saturating_sub(1);
+        self.grow();
         let d = sub(claim, copy.feet);
-        let distance_sq = length_sq(d);
-        if distance_sq > self.threshold {
+        if length_sq(d) == 0.0 {
             self.count = 0;
-            self.accepted = false;
-            // The horizontal position alone, at the copy's own height: the
-            // height is what is far off.
-            let beside = [claim[0], copy.feet[1], claim[2]];
-            if d[0].abs() < ACCEPT && d[2].abs() < ACCEPT && !self.distrust && free(beside) {
-                copy.feet = beside;
-            }
+            return Verdict::InSync;
+        }
+        let far = length_sq(d) > self.threshold;
+        let taken = self.take(copy, claim, ground, far, free);
+        if far {
+            self.count = 0;
             if self.cooldown == 0 {
                 return self.correct();
             }
             return Verdict::Rejected;
         }
-        if distance_sq == 0.0 {
-            self.count = 0;
-            self.accepted = false;
-            return Verdict::InSync;
-        }
-        let distance = distance_sq.sqrt();
-        let close = d.iter().all(|axis| axis.abs() < ACCEPT) && distance > TINY && free(claim);
-        let take = close && !self.distrust && !(self.accepted && moved);
-        self.accepted = take;
-        if take {
-            copy.feet = claim;
+        let d = sub(claim, copy.feet);
+        let distance = length(d);
+        if taken && distance <= TINY {
             self.count = 0;
             return Verdict::Accepted;
         }
         self.schedule(d);
-        if distance > TINY && self.quiet == 0 {
+        if distance <= TINY {
+            self.count = 0;
+        } else if self.quiet == 0 {
             self.count += 1;
             if self.count >= CORRECT_AFTER {
                 return self.correct();
             }
         }
         Verdict::Pulled
+    }
+
+    /// Moves `copy` to `claim` on the axes that are to be taken and that the allowance is
+    /// enough for, x and z before the height, which is not taken from `far` off. Whether
+    /// it took any.
+    fn take(
+        &mut self,
+        copy: &mut Body,
+        claim: [f32; 3],
+        ground: Ground,
+        far: bool,
+        free: impl Fn([f32; 3]) -> bool,
+    ) -> bool {
+        let d = sub(claim, copy.feet);
+        if ground == Ground::None || d[0].abs() >= ACCEPT || d[2].abs() >= ACCEPT {
+            return false;
+        }
+        // Nor a height while the copy falls: from the second input on (`bed_10`, 832).
+        let height = ground == Ground::Near && !far && copy.velocity[1] >= ONE_FALL;
+        let mut taken = [false; 3];
+        for axis in [0, 2, 1] {
+            let way = d[axis].abs();
+            let mut to = copy.feet;
+            to[axis] = claim[axis];
+            if way > LEAST && way <= self.allowance && (axis != 1 || height) && free(to) {
+                self.allowance -= way;
+                copy.feet = to;
+                taken[axis] = true;
+            }
+        }
+        if taken[1] {
+            // It stands there.
+            copy.velocity[1] = RESTING;
+            copy.on_ground = true;
+        }
+        taken.contains(&true)
+    }
+
+    fn grow(&mut self) {
+        self.allowance = (self.allowance + GROWS).min(MOST);
     }
 
     /// An input the server does not simulate ([`super::pace`], ours, not BDS's):
@@ -248,8 +294,6 @@ impl Authority {
         self.quiet = QUIET;
         self.cooldown = COOLDOWN;
         self.pull = [0.0; 3];
-        self.accepted = false;
-        self.distrust = false;
         Verdict::Correct
     }
 }

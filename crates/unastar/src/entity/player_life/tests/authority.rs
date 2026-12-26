@@ -99,6 +99,10 @@ fn replay(h: &mut Harness, phase: &str, shift: DVec3) -> Replayed {
                 other => panic!("flag {other}"),
             })
             .collect();
+        let keys = jolyne::valentine::types::Vec2 {
+            x: f(&row[6]) as f32,
+            y: f(&row[7]) as f32,
+        };
         h.route(PlayerAuthInputPacket {
             position: Vec3 {
                 x: claim.x as f32,
@@ -110,10 +114,8 @@ fn replay(h: &mut Harness, phase: &str, shift: DVec3) -> Replayed {
                 y: f(&row[5]) as f32,
             },
             player_head_rotation: f(&row[5]) as f32,
-            move_vector: jolyne::valentine::types::Vec2 {
-                x: f(&row[6]) as f32,
-                y: f(&row[7]) as f32,
-            },
+            move_vector: keys.clone(),
+            analog_move_vector: keys,
             input_data: flags,
             client_tick: jolyne::valentine::types::PlayerInputTick { inputtick: tick },
             ..Default::default()
@@ -239,17 +241,18 @@ fn arena(shift: DVec3) -> Harness {
     h
 }
 
-/// The phases whose every input the server's copy follows as BDS's did,
+/// All phases of the probes: every input the server's copy follows as BDS's did,
 /// with BDS's corrections: teleports followed, late, ignored; respawns
 /// followed and ignored (the input after one is simulated from the spawn
 /// point, so its correction carries that input's gravity); positions
 /// reported inside and outside the threshold, corrections followed and
-/// ignored; too fast, through a wall, hovering, a no-fall; the horizontal
-/// position and the height off independently (a close horizontal position
-/// is taken however far off the height is).
+/// ignored; too fast, through a wall, stopped on a step, hovering, a no-fall; drifting
+/// a little farther with every input; the horizontal position and the height off
+/// independently (a close horizontal position is taken however far off the height is).
 #[test]
 fn the_copy_moves_and_corrects_like_bds() {
-    let shift = DVec3::new(4.0, 0.0, 4.0);
+    // Where BDS played them: elsewhere a place rounds to the other side of what is taken.
+    let shift = DVec3::ZERO;
     for phase in [
         "tp_follow",
         "tp_late_5_walking",
@@ -262,22 +265,29 @@ fn the_copy_moves_and_corrects_like_bds() {
         "offset_0_3_uncorrected",
         "speed",
         "phase_wall",
+        "step_hack",
         "fly",
         "nofall",
         "slow_descent_uncorrected",
         "offset_z_0_09",
         "offset_z_0_11",
         "offset_xz_0_08",
+        "offset_y_0_09",
         "offset_y_minus_0_09",
+        "drift_z_0_05",
+        "drift_z_0_095",
         "tp_0_05",
         "tp_0_05_ignored",
         "tp_0_3_ignored",
         "split_x_up_3",
+        "split_x_up_0_3",
+        "split_x_0_3_up_0_05",
         "split_xz_up_3",
         "split_x_0_11_up_3",
         "split_x_down_3",
         "split_x_0_3_up_3",
         "split_walking_x_up_3",
+        "split_walking_x_up_0_3",
     ] {
         let mut h = arena(shift);
         let replayed = replay(&mut h, phase, shift);
@@ -292,33 +302,6 @@ fn the_copy_moves_and_corrects_like_bds() {
             "{phase}: corrected {:?}, BDS {theirs:?}",
             replayed.corrections
         );
-    }
-}
-
-/// Where BDS keeps its own copy although the client is inside a tenth of a
-/// block, this server takes the client's position (the rule BDS follows
-/// there is not known): after a walk the client reported stopped on a step
-/// (`step_hack`, inputs 519 to 521), a client hovering 0.09 above the floor
-/// (`offset_y_0_09`: BDS took ten inputs, then about one in two) and
-/// positions drifting 0.05 or 0.095 a tick ahead (BDS took about one input
-/// in two, and stopped after seven at 0.095). The corrections are BDS's but
-/// for the 0.095 drift, which this server corrects three inputs later, once
-/// it is out of the threshold.
-#[test]
-fn close_positions_bds_keeps_are_taken() {
-    let shift = DVec3::new(4.0, 0.0, 4.0);
-    for (phase, apart, corrected) in [
-        ("step_hack", &[519, 520, 521][..], &[523, 530, 536][..]),
-        ("offset_y_0_09", &[550, 551, 553, 555, 556][..], &[][..]),
-        ("drift_z_0_05", &[703, 705, 707, 709][..], &[][..]),
-        ("drift_z_0_095", &[818, 819, 820, 821][..], &[829][..]),
-    ] {
-        let mut h = arena(shift);
-        let replayed = replay(&mut h, phase, shift);
-        let ticks: Vec<u64> = replayed.apart.iter().map(|(tick, ..)| *tick).collect();
-        assert_eq!(&ticks[..apart.len()], apart, "{phase}");
-        let ours: Vec<u64> = replayed.corrections.iter().map(|c| c.0).collect();
-        assert_eq!(ours, corrected, "{phase}");
     }
 }
 
@@ -561,7 +544,7 @@ fn a_sprint_goes_on_after_trusted_inputs() {
     );
 }
 
-/// A client only slower than the copy's simulation is taken: one eating
+/// A client that moves by only a part of its keys' push is taken: one eating
 /// while it walks (it scales its move, the copy, which does not model that,
 /// does not). One holding the sprint key at 6 food does not say it sprints, so its
 /// copy does not either. Neither is corrected, and the copy ends where it does.
@@ -582,6 +565,7 @@ fn a_slower_client_is_taken() {
             let mut input = h.predict(&mut client, &controls, tick);
             // The keys as pressed: the slowdown is the client's own.
             input.move_vector.y = 1.0;
+            input.analog_move_vector.y = 1.0;
             if sprint_key {
                 input.input_data.push(Flag::Sprintdown);
             }
@@ -1301,12 +1285,12 @@ fn situations_the_simulation_does_not_cover_are_trusted() {
             None,
         ),
         (
-            "a block at eye height",
+            "a block at eye height (judged: it crawls)",
             |h| {
                 h.set_block(HOME.floor().as_ivec3() + IVec3::Y, *blocks::STONE);
                 Vec::new()
             },
-            Some(Trust::Crawl),
+            None,
         ),
         (
             "scaffolding beside (judged)",
@@ -1473,12 +1457,11 @@ fn a_floor_the_wire_rounds_into_does_not_end_a_near_trust() {
     }
 }
 
-/// The copy reads both block layers: the water of a waterlogged block (in
-/// the second layer) is water to it, as to the sweep client; flowing water
-/// and flowing lava are not supported (a current pushes), sources of water
-/// and lava are (the movement differential's `lava_*` scenarios).
+/// The copy reads both block layers: the water of a waterlogged block (in the second
+/// layer) is water to it, as to the sweep client. Every liquid is judged, falling water
+/// and flowing lava too; powder snow is not.
 #[test]
-fn waterlogged_blocks_are_water_and_falling_water_is_trusted() {
+fn waterlogged_blocks_are_water_and_every_liquid_is_judged() {
     use crate::entity::player_life::authority::{MotionTable, WorldTerrain};
     use crate::server::game::types::BlockRegistryResource;
     use unastar_rules::movement::Terrain;
@@ -1487,22 +1470,16 @@ fn waterlogged_blocks_are_water_and_falling_water_is_trusted() {
     let seagrass = registry
         .default_state_id_by_name("minecraft:seagrass")
         .unwrap();
-    let water = registry.get_by_name("minecraft:water").unwrap();
-    let water_at = |depth: std::ops::RangeInclusive<u8>| {
-        (water.min_state_id..=water.max_state_id)
-            .find(|&id| {
-                registry
-                    .liquid_state(id)
-                    .is_some_and(|liquid| depth.contains(&liquid.depth))
-            })
-            .unwrap()
-    };
-    let (flowing, falling) = (water_at(1..=7), water_at(8..=15));
-    let lava = registry.default_state_id_by_name("minecraft:lava").unwrap();
-    let flowing_lava = registry
-        .get_by_name("minecraft:flowing_lava")
-        .map(|lava| lava.max_state_id)
+    let snow = registry
+        .default_state_id_by_name("minecraft:powder_snow")
         .unwrap();
+    let liquids: Vec<u32> = ["water", "flowing_water", "lava", "flowing_lava"]
+        .into_iter()
+        .flat_map(|name| {
+            let liquid = registry.get_by_name(&format!("minecraft:{name}")).unwrap();
+            liquid.min_state_id..=liquid.max_state_id
+        })
+        .collect();
     let pos = HOME.floor().as_ivec3() + IVec3::new(3, 0, 0);
     let chunk = h
         .world()
@@ -1531,12 +1508,9 @@ fn waterlogged_blocks_are_water_and_falling_water_is_trusted() {
         "waterlogged seagrass"
     );
     assert!(!terrain.block((pos + IVec3::X).to_array()).water(), "air");
-    assert!(table.reproduces(*blocks::WATER), "still water");
-    assert!(table.reproduces(flowing), "flowing water");
-    assert!(!table.reproduces(falling), "falling water");
-    assert!(table.reproduces(lava), "a lava source");
-    assert!(!table.reproduces(flowing_lava), "flowing lava");
+    assert!(liquids.into_iter().all(|liquid| table.reproduces(liquid)));
     assert!(table.reproduces(*blocks::STONE), "stone");
+    assert!(!table.reproduces(snow), "powder snow");
 }
 
 /// A position 100 blocks from the copy is not taken: the copy moves as the
@@ -1567,37 +1541,4 @@ fn a_teleport_sized_jump_is_corrected() {
         [(at.x as f32, at.y as f32, at.z as f32)]
     );
     assert!(h.feet().distance(start) < 1.0e-4, "at {}", h.feet());
-}
-
-/// Inside the threshold BDS judges the height in a way this server does not
-/// model yet. Horizontally close, it takes a position 0.3 above and lets its
-/// copy fall back to the floor, again and again (never correcting a
-/// standing client, correcting a walking one every 16 inputs from 1022);
-/// and once the pulls bring x within reach, it takes x but never the
-/// height 0.05 above, correcting every 16 inputs. This server takes a
-/// height within a tenth with the rest of the position and pulls a farther
-/// one: it corrects the 0.3 hover every 16 inputs (earlier than BDS, or
-/// where BDS does not), and takes the 0.05 one.
-#[test]
-fn heights_off_inside_the_threshold_are_judged_unlike_bds() {
-    let shift = DVec3::new(4.0, 0.0, 4.0);
-    for (phase, first_apart, ours) in [
-        ("split_x_up_0_3", 309, &[319, 335, 351][..]),
-        (
-            "split_walking_x_up_0_3",
-            1008,
-            &[1018, 1034, 1050, 1066][..],
-        ),
-        ("split_x_0_3_up_0_05", 434, &[418][..]),
-    ] {
-        let mut h = arena(shift);
-        let replayed = replay(&mut h, phase, shift);
-        assert_eq!(
-            replayed.apart.first().map(|(tick, ..)| *tick),
-            Some(first_apart),
-            "{phase}"
-        );
-        let corrected: Vec<u64> = replayed.corrections.iter().map(|c| c.0).collect();
-        assert_eq!(corrected, ours, "{phase}");
-    }
 }

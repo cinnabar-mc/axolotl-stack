@@ -19,6 +19,7 @@ use crate::entity::components::{ArmourInventory, Hunger, PlayerState};
 use crate::entity::player_life::authority::{Judgement, PlayerMotion};
 use crate::entity::player_life::environment::PlayerFall;
 use crate::item::test_support::stack;
+use unastar_rules::movement::authority::Verdict;
 
 /// BDS's floor top is y -60, the platform's 16.
 const DY: f64 = GROUND + 60.0;
@@ -109,9 +110,17 @@ fn map(dx: f64, dz: f64) -> Map {
 }
 
 /// Put the player (and the server's copy of it) where `input` says, at
-/// rest and not falling: the start of a phase.
+/// rest and not falling: the start of a phase. In the water it sinks already (`swim`), as
+/// fast before the input as after it.
 fn place(h: &mut Harness, input: &PlayerAuthInputPacket, map: Map) {
-    put(h, map.eyes(input), false);
+    let sinks = Some(input.pos_delta.y).filter(|sink| (-0.03..-0.01).contains(sink));
+    let sink = sinks.unwrap_or_default();
+    put(h, map.eyes(input) - DVec3::Y * f64::from(sink), false);
+    let player = h.player;
+    if let (Some(_), Some(mut motion)) = (sinks, h.world().get_mut::<PlayerMotion>(player)) {
+        motion.body.velocity[1] = sink;
+        motion.body.on_ground = false;
+    }
 }
 
 /// BDS's teleports in `phase`: the input tick each followed and the eyes
@@ -223,7 +232,7 @@ fn assert_corrections_like_bds(
             continue;
         }
         assert!(
-            within(trusted, *tick) || BDS_KEPT_ITS_COPY.contains(&(phase, *tick)),
+            within(trusted, *tick),
             "{phase}: BDS corrected input {tick} where the copy judged and did not"
         );
         missed.push(*tick);
@@ -248,19 +257,6 @@ fn assert_corrections_like_bds(
 /// bounce's velocity, say) before its own simulation would differ.
 const TRUST_CARRIES: u64 = 20;
 
-/// Corrections BDS sent a recording client this server's copy does not:
-/// the copy takes a position within a tenth of a block where BDS kept its
-/// own (`docs/quirks/bds.md`, Entities / player movement pull: the rule is
-/// not known). In `slime_10` the round-3 client bounced off slime a little
-/// higher than BDS (its slime physics was fixed since); the copy, which
-/// bounces as BDS does, took each of its positions, BDS kept its copy and
-/// corrected the eleventh disagreement. The same in `bed_10`: from the second
-/// landing (input 821) on the client falls 0.07 an input behind BDS's copy,
-/// and BDS corrects the eleventh, input 832. The bounce itself is BDS's there:
-/// from the state it corrected input 807 to, pulled as BDS pulls, it reaches
-/// the corrected state of 832 within 0.0001.
-const BDS_KEPT_ITS_COPY: [(&str, u64); 2] = [("slime_10", 713), ("bed_10", 832)];
-
 /// [`replay`], calling `after` with each input's tick once the server has
 /// ticked with it. Asserts the corrections match BDS's
 /// ([`assert_corrections_like_bds`]).
@@ -273,6 +269,7 @@ fn replay_with(
 ) -> (Vec<McpePacketData>, Vec<McpePacketData>) {
     let inputs = inputs(phase);
     let teleports = teleports(phase);
+    let corrections = bds_corrections(phase);
     place(h, &inputs[0], map);
     h.tick();
     h.drain();
@@ -298,6 +295,17 @@ fn replay_with(
             Some(Judgement::Trusted(_))
         ) {
             trusted.push(tick);
+        }
+        // The recorded client went on from where BDS put it. So does the copy, or the
+        // rounding would add up from one correction to the next.
+        if let Some((_, to, velocity)) = corrections.iter().find(|(at, ..)| *at == tick) {
+            let mut motion = h.world().get_mut::<PlayerMotion>(player).unwrap();
+            if motion.last == Some(Judgement::Judged(Verdict::Correct)) {
+                let feet =
+                    *to + map.0 - DVec3::Y * f64::from(unastar_rules::movement::NETWORK_OFFSET);
+                motion.body.feet = feet.as_vec3().to_array();
+                motion.body.velocity = velocity.as_vec3().to_array();
+            }
         }
         // BDS's teleports after this input (the inputs the client had sent
         // before it saw one rest at the destination).
@@ -661,12 +669,11 @@ fn a_swim_starts_in_water_and_ends_in_two_steps() {
         updates(&bds, BDS_SUBJECT, &keys),
     );
     assert_eq!(without_moving(&ours), without_moving(&theirs));
-    // `MOVING`: the same edges, but the last off comes a tick late: the
-    // client's move at 861 is 0.001022, just over the limit, where BDS's own
-    // simulation of it (which it nudges toward the client) was under it.
+    // `MOVING` goes by the copy: the client's own move at 861 is 0.001022, just over the
+    // limit.
     let (ours, theirs) = (moving_edges(&ours), moving_edges(&theirs));
     assert_eq!(theirs, [(814, true), (861, false)]);
-    assert_eq!(ours, [(814, true), (862, false)]);
+    assert_eq!(ours, theirs);
     let values = |packets: &[McpePacketData], runtime_id| -> Vec<(u64, f32)> {
         movement(packets, runtime_id)
             .into_iter()
@@ -911,17 +918,9 @@ fn steps(series: &[(u64, f32)], base: f32) -> Vec<(u64, f32)> {
         .collect()
 }
 
-/// Ticks of the exhaustion phases the replay cannot charge as BDS did:
-/// - after the sprint-swim stop the client kept the sprint's water drag a
-///   tick longer than BDS's copy (608 to the swim's end at 619, up to 0.016
-///   apart); the server's copy takes the client's position that close where
-///   BDS kept its own, so it charges the client's moves;
-/// - the water walk's window starts mid-walk (619), where the replay's copy
-///   starts at rest.
-const BDS_OWN_MOVES: [(&str, std::ops::RangeInclusive<u64>); 2] = [
-    ("swim_exhaustion", 608..=619),
-    ("water_walk_exhaustion", 619..=619),
-];
+/// The tick of an exhaustion phase the replay cannot charge as BDS did: the water walk's
+/// window starts mid-walk, where the replay's copy starts at rest.
+const MID_WALK: (&str, u64) = ("water_walk_exhaustion", 619);
 
 /// Exhaustion of each kind of move, tick by tick: none walking or
 /// sneak-walking, 0.1 per horizontal block sprinting on the ground, 0.05 a
@@ -948,11 +947,7 @@ fn exhaustion_matches_bds_tick_by_tick() {
         let compared = |series: &[(u64, f32)]| -> Vec<(u64, f32)> {
             steps(series, base)
                 .into_iter()
-                .filter(|(tick, _)| {
-                    !BDS_OWN_MOVES
-                        .iter()
-                        .any(|(name, ticks)| *name == phase && ticks.contains(tick))
-                })
+                .filter(|(tick, _)| (phase, *tick) != MID_WALK)
                 .collect()
         };
         let expected = compared(&exhaustion(&bds, BDS_SUBJECT));
@@ -1002,13 +997,9 @@ fn a_pushed_player_is_moving() {
     );
     // The server's copy flies, lands and is pulled towards the client (a
     // tick late with each push) exactly as BDS's, and corrects it at 1301
-    // and 1341 as BDS did (the replay checks the corrections). On the input
-    // after the second correction BDS kept its own copy where this server
-    // takes the client's position (inside a tenth of a block), so the
-    // copy's slide stops a tick later.
+    // and 1341 as BDS did (the replay checks the corrections).
     let ours = moving_edges(&updates(&seen, SESSION, &keys));
-    assert_eq!(ours[..3], theirs[..3]);
-    assert_eq!(ours[3], (1345, false));
+    assert_eq!(ours, theirs);
 }
 
 /// Each hurt about `runtime_id`: the tick of the health update that

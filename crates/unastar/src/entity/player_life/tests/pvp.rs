@@ -592,16 +592,18 @@ pub(super) fn input(
     flags: &[EnumsPlayerAuthInputPacketPayloadInputData],
 ) -> PlayerAuthInputPacket {
     let eye = eyes(feet);
+    let keys = jolyne::valentine::types::Vec2 {
+        x: 0.0,
+        y: if forward { 1.0 } else { 0.0 },
+    };
     PlayerAuthInputPacket {
         position: Vec3 {
             x: eye.x as f32,
             y: eye.y as f32,
             z: eye.z as f32,
         },
-        move_vector: jolyne::valentine::types::Vec2 {
-            x: 0.0,
-            y: if forward { 1.0 } else { 0.0 },
-        },
+        move_vector: keys.clone(),
+        analog_move_vector: keys,
         pos_delta: Vec3 {
             x: 0.0,
             y: -0.0784,
