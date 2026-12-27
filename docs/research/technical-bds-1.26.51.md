@@ -216,6 +216,61 @@ places (in one row the first record is a step later).
 
 Not tried: a knockback, a jump, a glide or an item thrown while a speed is claimed.
 
+## Bundles and droppers (D27)
+
+[`bundle_dropper`: one player, 27 scenes; `bundle_dropper_late`: nine; `dupes_bundles`: 140 machines without a player; `dupes_dyes`: 20 crafters. Two sessions each]
+
+A player has a dropper open that holds a bundle with 7 and 3 items. The dropper fires into a chest or a hopper: the bundle lies there, whole. **From then on
+the player can take each stack out of the bundle that was in the dropper once more**, by a request into the bundle's own container as a client sends it.
+
+| After the shot | BDS |
+|---|---|
+| one stack taken, or both | `Success`: they are there twice |
+| 80 ticks later, also when the window was closed and opened again | the same |
+| a stack swapped with one of the player's | the player has the bundle's stack, the player's lies in the bundle that is nowhere. It can be taken out of it, minutes later too |
+| a stack dropped from it | it lies on the ground, a second time |
+| the bundle itself taken out of the dropper | refused: its slot is empty |
+| the bundle fell to the ground, no container before the dropper | refused |
+| a hopper took the bundle, out of a dropper or a chest | refused |
+| the request came before the shot | the bundle goes on without what was taken |
+
+It is no race: a client that has not heard of the shot asks so by itself, and BDS answers a later request as well. The requests came from a scripted client; whether
+the real one's screen shows such a bundle after the shot was not seen. BDS numbers a bundle's container by counting from 0, a new number each time it shows one
+or a script looks into one, not by the stack's id ([0143](../decisions/0143-name-a-bundles-container-by-its-stack-id.md) guessed).
+
+**What doubles nothing**: droppers and dispensers with empty, half full, full, mixed and nested bundles before air and 13 kinds of containers; in one session each also a
+dropper broken, replaced, blown up, pushed by a piston, or whose bundle moved or target broke, in each of seven ticks about the shot; a hopper that takes from the dropper at that moment;
+two droppers into one last slot; loops of a dropper and a hopper with a clock or a comparator. **Not tried**: a dropper whose chunk unloads as it fires, two players, dispensers and
+crafters with a player in their window.
+
+A script that reads `getItem(0).getComponent('minecraft:inventory').container` of a container in one expression stops BDS (exit code 0xC0000409, four times of four); with the stack kept in a variable it does not.
+
+Ours: `bundle_dropper_duplication`, closed but for `protection = "vanilla"` (`inventory/bundles.rs`, `ShownBundles::leave`). Of several players at the dropper one can go on taking, as two were not tried on BDS.
+
+## Shears across the border (D28)
+
+[`border_shears`: four mobs, twice each, with the chunk beside the dispenser loaded and not ticking; `border_shears_inside`: with both ticking]
+
+A dispenser with shears in the last chunk that ticks shears a mob in the loaded chunk beside it **at every shot**: 2 or 3 wool, 5 mushrooms of a mooshroom, a snow golem's pumpkin,
+2 mushrooms of a bogged. The shears wear by 1 each time (a pair with 3 uses left broke at the fourth). The mob looks unsheared until its chunk ticks again, and is sheared once then; a mooshroom turns into a cow.
+With both chunks ticking the first shot shears it and the next five do nothing.
+
+Ours: chunks between the simulation and the view distance are loaded and do not tick, as on BDS; which others BDS keeps loaded is measured elsewhere. `border_shearing`, closed but for `protection = "vanilla"`:
+the first shot shears the mob at once, whether its chunk ticks or not.
+
+## Moving what holds something (D29)
+
+[`dupes_clone`: six blocks, moved with `masked` and `replace`, copied, and left alone; two sessions, alike]
+
+| `/clone ... move` of | On the ground at once | Both places broken after it |
+|---|---|---|
+| a campfire with one beef | 1 | 2: **doubled** |
+| a decorated pot with one item, `masked` | 1 | 2: **doubled** |
+| the same, `replace` | 1 | 1: the copy is empty |
+| a chest, jukebox or chiseled bookshelf | 0 | as many as before |
+
+A shulker box keeps its items inside, so the scene says nothing about it. Only operators run `/clone`. Ours: `clone_duplication`, closed but for `protection = "vanilla"`: then nothing drops and the copy has it.
+
 ## Asking for a craft (D15)
 
 [`crafts`: one player asks for the same craft, two gold ingots into 18 nuggets, in 28 ways; two sessions, alike in every answer]

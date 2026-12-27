@@ -407,6 +407,7 @@ SentByTheWorld
 Settled
 ShareItemsGoal
 ShareablesConfig
+ShearedAsleep
 Shell
 Shielded
 ShooterConfig
