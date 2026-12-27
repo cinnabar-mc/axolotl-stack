@@ -250,6 +250,69 @@ impl Database {
     }
 }
 
+/// Every write in the logs of the database in `path`, in order: its key and the length of
+/// its value, `None` for a deletion. LevelDB appends each batch to its log before a table
+/// has it.
+#[cfg(test)]
+pub(crate) fn logged_writes(path: &Path) -> Vec<(Vec<u8>, Option<usize>)> {
+    /// A log is made of blocks of this size, and a record never starts in the last six
+    /// bytes of one.
+    const BLOCK: usize = 32 * 1024;
+    const HEADER: usize = 7;
+    fn length(bytes: &mut &[u8]) -> usize {
+        let mut value = 0;
+        for shift in (0..).step_by(7) {
+            let byte = bytes[0];
+            *bytes = &bytes[1..];
+            value |= usize::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                break;
+            }
+        }
+        value
+    }
+    fn slice<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
+        let length = length(bytes);
+        let (slice, rest) = bytes.split_at(length);
+        *bytes = rest;
+        slice
+    }
+    let entries = std::fs::read_dir(path).unwrap().map(Result::unwrap);
+    let mut logs: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    logs.retain(|file| file.extension().is_some_and(|kind| kind == "log"));
+    logs.sort();
+    let mut writes = Vec::new();
+    for log in logs {
+        let mut batch = Vec::new();
+        for block in std::fs::read(log).unwrap().chunks(BLOCK) {
+            let mut rest = block;
+            while rest.len() >= HEADER {
+                let size = usize::from(u16::from_le_bytes([rest[4], rest[5]]));
+                // A whole batch, or the first, a middle or the last part of one.
+                let kind = rest[6];
+                if kind == 0 {
+                    break;
+                }
+                batch.extend_from_slice(&rest[HEADER..HEADER + size]);
+                rest = &rest[HEADER + size..];
+                if !matches!(kind, 1 | 4) {
+                    continue;
+                }
+                // The sequence number and the count come first.
+                let mut operations = &batch[12..];
+                while let Some((&put, after)) = operations.split_first() {
+                    operations = after;
+                    let key = slice(&mut operations).to_vec();
+                    let value = (put == 1).then(|| slice(&mut operations).len());
+                    writes.push((key, value));
+                }
+                batch.clear();
+            }
+        }
+    }
+    writes
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

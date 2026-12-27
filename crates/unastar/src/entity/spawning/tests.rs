@@ -158,6 +158,7 @@ fn build_server_with(
                 chunk,
                 actors: Vec::new(),
                 removed_actors: Default::default(),
+                terrain_stored: false,
             };
             let pos = ChunkPosition::new(x, z);
             let (mut components, _) = chunk_entity_components(pos, column, !terrain.generated);

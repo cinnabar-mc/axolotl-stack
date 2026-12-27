@@ -65,6 +65,19 @@ Each joined session SHALL have an outbound queue of 1024 packets. `PlayerSession
 
 Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send`, `packets_dropped`), crates/unastar/src/server/runtime.rs (`OUTBOUND_CHANNEL_CAPACITY`), crates/unastar/src/network/mod.rs (`run_network_loop`, `terminates_connection`), crates/unastar/src/server/game/mod.rs (test `player_spawn_sets_join_chunk_gate_without_network_io`)
 
+### Requirement: A full outbound queue leaves no stale actor
+A `RemoveActor` the outbound queue has no room for SHALL be kept, once per actor, and MUST go out before any later packet, in the first tick with room. A viewer that missed an update of a mob MUST be told the mob's whole state once there is room; the viewers that got the update MUST NOT be told again.
+
+#### Scenario: An actor goes while the queue is full
+- **WHEN** an actor leaves a viewer's send range or despawns while the viewer's queue is full
+- **THEN** the viewer gets its `RemoveActor` once the queue drained, and before an `AddActor` that shows it again
+
+#### Scenario: A mob changes while the queue is full
+- **WHEN** a mob's actor data, attributes, equipment or position change while one viewer's queue is full
+- **THEN** that viewer gets them all once its queue drained, and no other viewer gets them twice
+
+Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send_owed`, test `a_removal_waits_for_room_and_goes_first`), crates/unastar/src/server/player_view.rs (test `a_full_queue_leaves_no_ghost`), crates/unastar/src/entity/mob/net/network.rs (`MobNetState::missed_by`, test `a_viewer_with_a_full_queue_catches_up`)
+
 ### Requirement: Player movement is simulated and judged by the server
 The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it unless the player rides, and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with a `CorrectPlayerMovePrediction` of the copy's state. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
 
@@ -637,13 +650,17 @@ Chunk streaming SHALL keep the bytes the transport reports queued towards a play
 Evidence: crates/unastar/src/world/ecs/streaming.rs (`SendWindow::may_answer`, `SendWindow::may_send`, tests `answers_wait_while_the_transport_holds_the_byte_budget`, `no_new_columns_while_the_transport_is_full`), crates/unastar/tests/stream_respawn.rs (`respawn_and_teleport_into_a_stored_view_stay_under_the_session_queue_limit`), [docs/quirks/bds.md](../../../docs/quirks/bds.md) (World / chunk streaming)
 
 ### Requirement: Sub-chunk requests are bounded per player
-A sub-chunk in the player's view SHALL wait at most once however often it is named, and sub-chunks outside the view or the world MUST NOT wait. A tick MUST answer at most 16,384 waiting or new sub-chunks per player, and at most 16,384 repeats and refusals, dropping the rest of those.
+A sub-chunk in the player's view SHALL wait at most once however often it is named, and sub-chunks outside the view or the world MUST NOT wait. A tick MUST answer at most 16,384 waiting or new sub-chunks per player, and at most 16,384 repeats and refusals, dropping the rest of those. A sub-chunk in the view whose answer the player's outbound queue has no room for MUST wait for a later tick, and its column MUST NOT count as acknowledged before it is answered.
 
 #### Scenario: A flood of sub-chunk requests
 - **WHEN** one request names a sub-chunk 131,072 times, in the player's view or outside it
 - **THEN** the tick answers at most 16,384 of the copies, none of them waits, and the player's next request is still answered
 
-Evidence: crates/unastar/src/server/game/chunks.rs (`take_wanted`, `handle_subchunk_request`, tests `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`)
+#### Scenario: Sub-chunks asked for while the outbound queue is full
+- **WHEN** a player asks for the sub-chunks of its view while its outbound queue has no room, or room for one packet
+- **THEN** each is answered once, as room comes, and a column is acknowledged when all of it was answered
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`take_wanted`, `send_answer`, `handle_subchunk_request`, tests `answers_a_full_queue_refused_are_given_later`, `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`)
 
 ### Requirement: Chunk sends are clocked by acknowledgements
 Chunk streaming SHALL apply no per-tick count. Each player MUST have a send window of `LevelChunk`s not yet acknowledged by an answered `SubChunkRequest`: it starts at 128, grows by one per acknowledgement within 400 ms up to 256, halves (at most once per 400 ms, never below 8) when acknowledgements come later, and stops counting a column after 3 s. A single `SubChunk` packet MUST carry about 128 KiB of answers at most.

@@ -6,7 +6,7 @@ use async_trait::async_trait;
 use bleveldb::options::Compression;
 use bleveldb::{DB, Options, ReadOptions, WriteBatch};
 use parking_lot::Mutex;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
@@ -494,12 +494,33 @@ fn new_bds_record(
     changed.then(|| record.unwrap_or_else(|| bds_structures::NOTHING.to_vec()))
 }
 
-/// Puts the structures `known` of the chunk at `pos` into `batch`: those BDS lists into
+/// What the database is to have under some keys: a value, or no record.
+type Records = BTreeMap<Vec<u8>, Option<Vec<u8>>>;
+
+/// Writes those of `records` the database does not have so yet, all or none of them. So an
+/// actor's step or a placed block does not write its whole chunk again.
+fn write_changed(db: &Database, records: Records) -> StorageResult<()> {
+    let mut batch = WriteBatch::new();
+    let mut changed = false;
+    for (key, value) in records {
+        if db.get(&key)? == value {
+            continue;
+        }
+        changed = true;
+        match value {
+            Some(value) => batch.put(&key, &value),
+            None => batch.delete(&key),
+        }
+    }
+    if changed { db.write(&batch) } else { Ok(()) }
+}
+
+/// Puts the structures `known` of the chunk at `pos` into `records`: those BDS lists into
 /// BDS's record, the others into ours. A record of BDS that cannot be read stays for
 /// who can read it, and ours has them all.
 fn put_structures(
     db: &Database,
-    batch: &mut WriteBatch,
+    records: &mut Records,
     pos: ChunkPos,
     dim: i32,
     known: &[KnownStructure],
@@ -515,9 +536,9 @@ fn put_structures(
         .filter(|structure| !readable || !bds_structures::lists(structure))
         .cloned()
         .collect();
-    batch.put(
-        &keys::structures_key(pos, dim),
-        &known_structures::encode(&ours),
+    records.insert(
+        keys::structures_key(pos, dim),
+        Some(known_structures::encode(&ours)),
     );
     if !readable {
         return Ok(());
@@ -529,11 +550,11 @@ fn put_structures(
         && !has_key_of_bds(get, pos, dim)?;
     if hold_back && has_version_of_bds(get, pos, dim)? {
         // This save takes the version away.
-        batch.put(&keys::of_bds_key(pos, dim), &[1]);
+        records.insert(keys::of_bds_key(pos, dim), Some(vec![1]));
         hold_back = false;
     }
     if let Some(record) = new_bds_record(pos, stored.as_deref(), known, hold_back) {
-        batch.put(&key, &record);
+        records.insert(key, Some(record));
     }
     Ok(())
 }
@@ -710,35 +731,32 @@ impl WorldProvider for LevelDBWorldProvider {
                 pos.x, pos.z
             )));
         }
-        // Build all key-value pairs to write
-        let version_key = keys::version_key(pos, dim);
-        let finalisation_key = keys::finalisation_key(pos, dim);
-
-        // Encode chunk data
-        let biome_data = col.chunk.encode_biomes_disk_of(&height_of(dim));
-        let biome_key = keys::biome_key(pos, dim);
-        let block_entities_key = keys::block_entities_key(pos, dim);
-        let actor_digest_key = keys::entity_ids_key(pos, dim);
-        let mut actor_digest = Vec::with_capacity(col.actors.len() * 8);
-        let mut actor_records = Vec::with_capacity(col.actors.len());
-        for actor in &col.actors {
-            let key = keys::actor_key(actor.unique_id);
-            actor_digest.extend_from_slice(&key);
-            actor_records.push((keys::entity_data_key(key), actor.nbt.clone()));
+        let mut records = Records::new();
+        // What the chunk had where older versions keep it is in the records of
+        // today now; left behind, an actor would be there twice.
+        for old in [
+            keys::KEY_OLD_VERSION,
+            keys::KEY_2D_DATA,
+            keys::KEY_OLD_ACTORS,
+        ] {
+            records.insert(keys::chunk_key(pos, dim, &[old]), None);
         }
-        let removed_actor_keys: Vec<Vec<u8>> = col
-            .removed_actors
-            .iter()
-            .map(|&id| keys::entity_data_key(keys::actor_key(id)))
-            .collect();
-        // Their records under another key go with this write.
-        let written: Vec<i64> = col
-            .actors
-            .iter()
-            .map(|actor| actor.unique_id)
-            .chain(col.removed_actors.iter().copied())
-            .collect();
-        let other_keys = self.other_keys.clone();
+        records.insert(keys::version_key(pos, dim), Some(vec![keys::CHUNK_VERSION]));
+        // Finalisation (2 = populated)
+        let populated = 2u32.to_le_bytes().to_vec();
+        records.insert(keys::finalisation_key(pos, dim), Some(populated));
+
+        if !col.terrain_stored {
+            let biomes = col.chunk.encode_biomes_disk_of(&height_of(dim));
+            records.insert(keys::biome_key(pos, dim), Some(biomes));
+            // Every section of the column: its record as BDS saves it, or none for
+            // a section of air (BDS keeps no record for one, so an older record of
+            // a section cleared since is deleted).
+            for (y_index, record) in col.chunk.stored_sections() {
+                records.insert(keys::subchunk_key(pos, dim, y_index), record);
+            }
+        }
+
         let mut block_entities = Vec::new();
         for entity in col.chunk.stored_block_entities() {
             let [x, _, z] = entity.position();
@@ -754,102 +772,55 @@ impl WorldProvider for LevelDBWorldProvider {
                 .write_disk_nbt(&mut block_entities)
                 .map_err(|e| StorageError::Serialization(format!("block entity: {e}")))?;
         }
+        let some = |list: Vec<u8>| Some(list).filter(|list| !list.is_empty());
+        records.insert(keys::block_entities_key(pos, dim), some(block_entities));
 
-        // Every section of the column: its record as BDS saves it, or none for
-        // a section of air (BDS keeps no record for one, so an older record of
-        // a section cleared since is deleted).
-        let subchunk_entries: Vec<(Vec<u8>, Option<Vec<u8>>)> = col
-            .chunk
-            .stored_sections()
-            .map(|(y_index, record)| (keys::subchunk_key(pos, dim, y_index), record))
-            .collect();
+        let unshaped = col.chunk.unshaped_mark().map(|mark| vec![mark]);
+        records.insert(keys::unshaped_key(pos, dim), unshaped);
 
-        let known = col.chunk.known_structures().map(<[_]>::to_vec);
-        let unshaped = col.chunk.unshaped_mark();
+        // What waits now is all that waits.
         let waits = col.chunk.pending_ticks();
         let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
-        let waits_keys = keys::pending_ticks_keys(pos, dim);
+        records.extend(keys::pending_ticks_keys(pos, dim).into_iter().zip(waits));
+
+        // The digest replaces the chunk's actor list; records of actors
+        // that are gone for good are deleted.
+        let mut actor_digest = Vec::with_capacity(col.actors.len() * 8);
+        let mut actor_records = Vec::with_capacity(col.actors.len());
+        for actor in &col.actors {
+            let key = keys::actor_key(actor.unique_id);
+            actor_digest.extend_from_slice(&key);
+            actor_records.push((keys::entity_data_key(key), Some(actor.nbt.clone())));
+        }
+        records.insert(keys::entity_ids_key(pos, dim), some(actor_digest));
+        for &id in &col.removed_actors {
+            records.insert(keys::entity_data_key(keys::actor_key(id)), None);
+        }
+
+        // Their records under another key go with this write.
+        let written: Vec<i64> = col
+            .actors
+            .iter()
+            .map(|actor| actor.unique_id)
+            .chain(col.removed_actors.iter().copied())
+            .collect();
+        let other_keys = self.other_keys.clone();
+        let known = col.chunk.known_structures().map(<[_]>::to_vec);
 
         self.blocking(move |db| {
-            let mut batch = WriteBatch::new();
-
-            // What the chunk had where older versions keep it is in the records of
-            // today now; left behind, an actor would be there twice.
-            for old in [
-                keys::KEY_OLD_VERSION,
-                keys::KEY_2D_DATA,
-                keys::KEY_OLD_ACTORS,
-            ] {
-                let key = keys::chunk_key(pos, dim, &[old]);
-                if db.get(&key)?.is_some() {
-                    batch.delete(&key);
-                }
-            }
-
-            // Finalisation (2 = populated)
-            batch.put(&finalisation_key, &2u32.to_le_bytes());
-
-            // Biomes
-            batch.put(&biome_key, &biome_data);
-
             if let Some(known) = known {
-                put_structures(db, &mut batch, pos, dim, &known)?;
-            }
-
-            let unshaped_key = keys::unshaped_key(pos, dim);
-            if let Some(mark) = unshaped {
-                batch.put(&unshaped_key, &[mark]);
-            } else if db.get(&unshaped_key)?.is_some() {
-                batch.delete(&unshaped_key);
-            }
-
-            // Version
-            batch.put(&version_key, &[keys::CHUNK_VERSION]);
-
-            // Subchunks
-            for (key, data) in subchunk_entries {
-                match data {
-                    Some(data) => batch.put(&key, &data),
-                    None => batch.delete(&key),
-                }
-            }
-
-            // Overwrites must remove the previous sparse metadata as well.
-            if block_entities.is_empty() {
-                batch.delete(&block_entities_key);
-            } else {
-                batch.put(&block_entities_key, &block_entities);
-            }
-
-            // What waits now is all that waits.
-            for (key, record) in waits_keys.iter().zip(&waits) {
-                match record {
-                    Some(record) => batch.put(key, record),
-                    None => batch.delete(key),
-                }
-            }
-
-            // The digest replaces the chunk's actor list; records of actors
-            // that are gone for good are deleted.
-            for key in &removed_actor_keys {
-                batch.delete(key);
+                put_structures(db, &mut records, pos, dim, &known)?;
             }
             for (unique_id, key) in keys_to_leave(&other_keys, &written) {
                 // Another actor may have its record there since.
                 if is_of(|key| db.get(&key), key, unique_id)? {
-                    batch.delete(&keys::entity_data_key(key));
+                    records.insert(keys::entity_data_key(key), None);
                 }
             }
-            if actor_digest.is_empty() {
-                batch.delete(&actor_digest_key);
-            } else {
-                batch.put(&actor_digest_key, &actor_digest);
-            }
-            for (key, nbt) in &actor_records {
-                batch.put(key, nbt);
-            }
+            // After the deletions, whose keys one of them may have now.
+            records.extend(actor_records);
 
-            db.write(&batch)?;
+            write_changed(db, records)?;
             let mut other_keys = other_keys.lock();
             for unique_id in &written {
                 other_keys.remove(unique_id);
@@ -890,6 +861,8 @@ impl WorldProvider for LevelDBWorldProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::storage::leveldb::logged_writes;
+    use crate::world::chunk::blocks;
     use crate::world::generator::QuartBiomes;
 
     fn put(provider: &LevelDBWorldProvider, key: &[u8], value: &[u8]) {
@@ -998,6 +971,92 @@ mod tests {
         );
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A new chunk is written whole. After that a save writes only what changed: the actor
+    /// that moved, or the section a block was placed in.
+    #[tokio::test]
+    async fn a_save_writes_only_the_records_that_changed() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let pos = ChunkPos::new(5, -6);
+        let section = |y| keys::subchunk_key(pos, 0, y);
+        let record = |id| keys::entity_data_key(keys::actor_key(id));
+        let writes = async |column: &ChunkColumn| {
+            let before = logged_writes(directory.path()).len();
+            provider.save_column(pos, 0, column).await.unwrap();
+            let mut written = logged_writes(directory.path()).split_off(before);
+            written.sort();
+            written
+                .into_iter()
+                .map(|(key, value)| (key, value.is_some()))
+                .collect::<Vec<_>>()
+        };
+        let sorted = |mut keys: Vec<(Vec<u8>, bool)>| {
+            keys.sort();
+            keys
+        };
+
+        let mut quarts = QuartBiomes::filled(1);
+        quarts.set(2, 40, 3, 2);
+        let mut column = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        column.chunk.fill_layers(-64..200, *blocks::STONE);
+        column.chunk.set_biomes_from_quarts(&quarts, u32::from);
+        column.actors = vec![cow(1), cow(2)];
+        let mut whole: Vec<_> = (-4..=12).map(|y| (section(y), true)).collect();
+        whole.extend([
+            (keys::version_key(pos, 0), true),
+            (keys::finalisation_key(pos, 0), true),
+            (keys::biome_key(pos, 0), true),
+            (keys::entity_ids_key(pos, 0), true),
+            (record(1), true),
+            (record(2), true),
+        ]);
+        let first = writes(&column).await;
+        for written in whole {
+            assert!(first.contains(&written), "{written:?} is not written");
+        }
+
+        let moved: NBTTag = zuri_nbt::tag::Compound::builder()
+            .with_string("identifier", "minecraft:cow")
+            .with_long("UniqueID", 1)
+            .with_long("moved", 1)
+            .build()
+            .into();
+        column.actors[0].nbt.clear();
+        moved.write(&mut column.actors[0].nbt, DiskNbt).unwrap();
+        assert_eq!(writes(&column).await, [(record(1), true)]);
+        assert_eq!(writes(&column).await, []);
+
+        // Below the surface, so the height map in the biomes' record stays.
+        column.chunk.set_block(3, 70, 5, *blocks::DIRT);
+        assert_eq!(writes(&column).await, [(section(4), true)]);
+
+        // A section cleared to air has no record, and the surface is lower.
+        for cell in 0..16 * 16 * 8 {
+            let (x, y, z) = (cell & 15, 192 + (cell >> 8), cell >> 4 & 15);
+            let (x, y, z) = (x as u8, y as i16, z as u8);
+            column.chunk.set_block(x, y, z, *blocks::AIR);
+        }
+        let cleared = vec![(section(12), false), (keys::biome_key(pos, 0), true)];
+        assert_eq!(writes(&column).await, sorted(cleared));
+
+        drop(provider);
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let loaded = provider.load_column(pos, 0).await?.unwrap();
+        assert!(
+            loaded
+                .chunk
+                .stored_sections()
+                .eq(column.chunk.stored_sections())
+        );
+        assert_eq!(
+            loaded.chunk.encode_biomes_disk(),
+            column.chunk.encode_biomes_disk()
+        );
+        assert_eq!(loaded.chunk.get_block(3, 70, 5), *blocks::DIRT);
+        assert_eq!(loaded.actors, column.actors);
+        Ok(())
     }
 
     /// The record of a cow with the unique ID `unique_id`.

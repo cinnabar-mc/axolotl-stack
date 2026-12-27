@@ -15,6 +15,10 @@
 //! also gets its equipment after the `AddActor` (`mob::gear::replicate`). A
 //! viewer out of range gets `RemoveActor` one tick later.
 //!
+//! What changed is sent once. A viewer whose full queue had no room for it is
+//! remembered (`MobNetState::behind`) and told the mob's whole state when it
+//! has some; the others are not told again.
+//!
 //! Movement follows BDS 1.26.51 (`docs/quirks/bds.md`, "Entities / movement
 //! replication"). One movement state per mob is "last sent": a
 //! `MoveActorDelta` is due when the mob moved or turned enough since it, or
@@ -84,6 +88,8 @@ pub struct MobNetState {
     /// One of them stopped: the next update goes to every viewer at once and
     /// says everything, whatever changed since the last one.
     whole: bool,
+    /// The viewers that missed an update, until they are told the whole state.
+    behind: Vec<Entity>,
 }
 
 /// What a mob's `AddActor` carries in the tick it spawned.
@@ -195,6 +201,41 @@ impl MobNetState {
         for lost in lost {
             self.deliveries.retain(|(viewer, _)| viewer != lost);
         }
+    }
+
+    /// `viewers` missed an update.
+    fn missed_by(&mut self, viewers: Vec<Entity>) {
+        for viewer in viewers {
+            if !self.behind.contains(&viewer) {
+                self.behind.push(viewer);
+            }
+        }
+    }
+
+    /// The movement state last sent, all of it: what the next changes start from.
+    fn whole_movement(&self, runtime_id: &ActorRuntimeId) -> [McpePacket; 2] {
+        let [pitch, yaw, head_yaw] = self.rotation.map(|byte| Some(byte as i8));
+        let place = wire(self.position);
+        [
+            McpePacket::from(MoveActorDeltaPacket {
+                move_data: MoveActorDeltaData {
+                    actor_runtime_id: runtime_id.clone(),
+                    new_position_x: Some(place.x),
+                    new_position_y: Some(place.y),
+                    new_position_z: Some(place.z),
+                    rotation_x: pitch,
+                    rotation_y: yaw,
+                    rotation_y_head: head_yaw,
+                    is_on_ground: self.on_ground,
+                    ..Default::default()
+                },
+            }),
+            McpePacket::from(SetActorMotionPacket {
+                target_runtime_id: runtime_id.clone(),
+                motion: wire(self.velocity),
+                tick: PlayerInputTick { inputtick: 0 },
+            }),
+        ]
     }
 }
 
@@ -536,10 +577,9 @@ pub fn sync_mob_viewers(
             .ok()
             .and_then(|(_, _, position)| position.map(|position| position.0))
     };
+    let session_of = |viewer: Entity| sessions.get(viewer).ok().map(|(_, session, _)| session);
     let send = |viewer: Entity, packet: &McpePacket| {
-        if let Ok((_, session, _)) = sessions.get(viewer) {
-            let _ = session.send(packet.clone());
-        }
+        session_of(viewer).is_some_and(|session| session.send(packet.clone()))
     };
     for (
         mob,
@@ -611,10 +651,47 @@ pub fn sync_mob_viewers(
         {
             replicate::changed_packets(runtime_id.0, gear, &items.0, block_ids, &mut updates);
         }
+        let mut missed = Vec::new();
+        net.behind.retain(|viewer| viewers.viewers.contains(viewer));
         for viewer in &viewers.viewers {
-            for packet in &updates {
-                send(*viewer, packet);
+            if !net.behind.contains(viewer) && !updates.iter().all(|packet| send(*viewer, packet)) {
+                missed.push(*viewer);
             }
+        }
+        // The whole state instead, for those who missed an earlier one.
+        let has_room = |viewer: &Entity| session_of(*viewer).is_some_and(PlayerSession::has_room);
+        if net.behind.iter().any(has_room) {
+            let mut state = vec![
+                McpePacket::from(SetActorDataPacket {
+                    target_runtime_id: rid.clone(),
+                    actor_data: metadata.snapshot(),
+                    synched_properties: properties_snapshot(properties),
+                    tick: PlayerInputTick { inputtick: 0 },
+                }),
+                McpePacket::from(UpdateAttributesPacket {
+                    target_runtime_id: rid.clone(),
+                    attribute_list: attributes.all_entries(),
+                    tick: PlayerInputTick { inputtick: 0 },
+                }),
+            ];
+            if let (Some(gear), Some(items)) = (gear.as_deref(), items.as_ref()) {
+                let equipment =
+                    replicate::inventory_packets(runtime_id.0, gear, &items.0, block_ids);
+                state.extend(equipment);
+            }
+            let movement = net.whole_movement(&rid);
+            let mut behind = std::mem::take(&mut net.behind);
+            behind.retain(|viewer| {
+                // One that predicts the mob knows better where it is.
+                let movement: &[McpePacket] = if net.predicting.contains(viewer) {
+                    &[]
+                } else {
+                    &movement
+                };
+                let mut packets = state.iter().chain(movement);
+                !packets.all(|packet| send(*viewer, packet))
+            });
+            net.behind = behind;
         }
 
         // New viewers get the full current state, or in the spawn tick the
@@ -660,8 +737,9 @@ pub fn sync_mob_viewers(
                     && session.send(spawn.clone())
                 {
                     viewers.viewers.push(viewer);
-                    for packet in equipment.iter().flatten() {
-                        let _ = session.send(packet.clone());
+                    let mut equipment = equipment.iter().flatten();
+                    if !equipment.all(|packet| session.send(packet.clone())) {
+                        missed.push(viewer);
                     }
                     if spawn_tick {
                         movers.push(viewer);
@@ -684,7 +762,104 @@ pub fn sync_mob_viewers(
             &movers,
             now,
             eye,
-            send,
+            |viewer, packet| {
+                if !send(viewer, packet) {
+                    missed.push(viewer);
+                }
+            },
         );
+        net.missed_by(missed);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::system::RunSystemOnce;
+    use jolyne::valentine::actor_data_i_ds::AIR_SUPPLY;
+    use jolyne::valentine::types::DataItemEntryPayload;
+    use jolyne::valentine::{ChunkRadiusUpdatedPacket, McpePacketData};
+    use tokio::sync::mpsc;
+
+    use super::*;
+    use crate::entity::components::Player;
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    use crate::server::{GameServer, ServerConfig};
+
+    fn air(packet: &McpePacketData) -> Option<i16> {
+        let McpePacketData::SetActorDataPacket(data) = packet else {
+            return None;
+        };
+        let mut entries = data.actor_data.data.iter();
+        match &entries.find(|entry| entry.id == AIR_SUPPLY)?.payload {
+            DataItemEntryPayload::DataItemShortPayload(air) => Some(air.value),
+            payload => panic!("{payload:?}"),
+        }
+    }
+
+    /// What changed while a viewer's queue was full reaches it once there is room: the
+    /// mob's data, attributes and place. A viewer that got it is not told again.
+    #[test]
+    fn a_viewer_with_a_full_queue_catches_up() {
+        let mut server = GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        });
+        let world = server.ecs.world_mut();
+        let feet = DVec3::new(8.5, 64.0, 8.5);
+        let mut viewer = |id: u64| {
+            let (tx, rx) = mpsc::channel(16);
+            let session = PlayerSession::new(id, format!("viewer{id}"), None, None, tx);
+            (world.spawn((Player, Position(feet), session)).id(), rx)
+        };
+        let ((slow, mut slow_rx), (_, mut quick_rx)) = (viewer(1), viewer(2));
+        let cow = spawn_mob(world, "minecraft:cow", feet, 0.0, SpawnCause::Spawned).unwrap();
+        let sync = |world: &mut World| world.run_system_once(sync_mob_viewers).unwrap();
+        let drain = |rx: &mut mpsc::Receiver<McpePacket>| -> Vec<McpePacketData> {
+            std::iter::from_fn(|| Some(rx.try_recv().ok()?.data)).collect()
+        };
+        sync(world);
+        sync(world);
+        for rx in [&mut slow_rx, &mut quick_rx] {
+            let packets = drain(rx);
+            assert!(matches!(packets[0], McpePacketData::AddActorPacket(_)));
+        }
+
+        let queue = &world.get::<PlayerSession>(slow).unwrap().outbound_tx;
+        let filler = McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
+        while queue.try_send(filler.clone()).is_ok() {}
+        let mut mob = world.entity_mut(cow);
+        mob.get_mut::<EntityMetadata>()
+            .unwrap()
+            .set_short(AIR_SUPPLY, 123);
+        mob.get_mut::<ActorAttributes>().unwrap().mark_all_changed();
+        mob.get_mut::<Position>().unwrap().0.y += 2.0;
+        sync(world);
+        let told = drain(&mut quick_rx);
+        assert_eq!(told.iter().find_map(air), Some(123));
+        let missed = drain(&mut slow_rx);
+        assert!(
+            missed
+                .iter()
+                .all(|p| matches!(p, McpePacketData::ChunkRadiusUpdatedPacket(_)))
+        );
+
+        sync(world);
+        let caught_up = drain(&mut slow_rx);
+        assert_eq!(caught_up.iter().find_map(air), Some(123));
+        let attributes = |packets: &[McpePacketData]| {
+            packets.iter().find_map(|packet| match packet {
+                McpePacketData::UpdateAttributesPacket(all) => Some(all.attribute_list.clone()),
+                _ => None,
+            })
+        };
+        assert!(attributes(&told).is_some());
+        assert_eq!(attributes(&caught_up), attributes(&told));
+        assert!(caught_up.iter().any(|packet| matches!(packet,
+            McpePacketData::MoveActorDeltaPacket(moved)
+                if moved.move_data.new_position_y == Some(66.0))));
+        assert!(drain(&mut quick_rx).is_empty());
+
+        sync(world);
+        assert!(drain(&mut slow_rx).is_empty(), "told once");
     }
 }
