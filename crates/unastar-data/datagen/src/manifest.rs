@@ -58,7 +58,6 @@ pub struct ManifestInputs<'a> {
     pub block_loot_path: &'a Path,
     pub overrides_path: &'a Path,
     pub upstream_path: &'a Path,
-    pub pmmp_path: &'a Path,
     pub native_path: &'a Path,
     pub bds_extraction_path: Option<&'a Path>,
 }
@@ -110,14 +109,6 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
             "schema_metadata",
             inputs.upstream_path,
             upstream_version(inputs.upstream_path)?,
-            "medium",
-            false,
-        )?,
-        source_from_path(
-            "pmmp_bedrock_data",
-            "external_json",
-            inputs.pmmp_path,
-            Some("pmmp-bedrockdata-embedded-v1".to_string()),
             "medium",
             false,
         )?,
