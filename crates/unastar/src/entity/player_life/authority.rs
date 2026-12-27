@@ -380,16 +380,19 @@ fn feet_of_reported(position: &Vec3) -> [f32; 3] {
     [position.x, position.y - NETWORK_OFFSET, position.z]
 }
 
-/// The controls an input reports: move vector as pressed (x strafe, y
-/// forward), rotation, and the jump, sneak and sprint keys. The sprint is what the
+/// The controls an input reports: the vector BDS moves a player by
+/// ([`Controls::vector`]), rotation, and the jump, sneak and sprint keys. The sprint is what the
 /// client says it does (`Sprinting`): BDS starts one by that flag, and neither by
 /// the held key nor by `StartSprinting` alone (1.26.51, `sprint_never_claimed`,
 /// `diagonal_key_only_*`).
 pub fn controls(input: &PlayerAuthInputPacket) -> Controls {
     let has = |flag| input.input_data.contains(&flag);
+    let analog = &input.analog_move_vector;
+    let pressed = [Flag::Up, Flag::Down, Flag::Left, Flag::Right].map(has);
+    let [strafe, forward] = Controls::vector([analog.x, analog.y], pressed);
     Controls {
-        forward: input.move_vector.y,
-        strafe: input.move_vector.x,
+        forward,
+        strafe,
         yaw: input.player_rotation.y,
         pitch: input.player_rotation.x,
         jump: has(Flag::Jumping),
