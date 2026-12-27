@@ -3,8 +3,8 @@
 //! shulker's bullet a player hits breaks (`destroy_on_hurt`,
 //! [`super::homing::shatter`]).
 //!
-//! `reflect_on_hurt`: a player hits a fireball back, by hand or with an arrow
-//! ([`shoot_back`]).
+//! `reflect_on_hurt`: a player hits a fireball back, by hand or with an arrow,
+//! a snowball or an egg ([`shoot_back`]).
 //!
 //! The fireball flies where the player looks, at [`REFLECTED_SPEED`] whatever its
 //! speed was, and the player becomes its owner: it can now hit its first shooter,
@@ -103,28 +103,24 @@ pub(super) fn meets_balls(world: &World, shot: Entity) -> bool {
     )
 }
 
-/// `shot` met the projectile `ball`. A player's arrow sends a fireball where its
-/// archer looks and bounces off; a snowball and an egg break on it and change
-/// nothing (BDS 1.26.71). Whether `shot` is gone. Provisional: a mob's arrow does
-/// nothing to it.
+/// `shot` met the projectile `ball`: a player's sends a fireball where the player looks.
+/// The arrow bounces off, a snowball and an egg break. Whether `shot` is gone.
+/// Provisional: what a mob or nobody shot does nothing to it.
 pub(super) fn shoot_back(world: &mut World, shot: Entity, ball: Entity) -> bool {
     let kind = world
         .get::<MobKind>(shot)
         .and_then(|kind| kind.0.actor_type);
-    if kind != Some(ActorType::Arrow) {
-        return true;
-    }
-    let archer = world
+    let shooter = world
         .get::<ProjectileFlight>(shot)
         .and_then(|flight| flight.owner)
         .filter(|&owner| world.get::<Player>(owner).is_some());
-    if let Some(archer) = archer
+    if let Some(shooter) = shooter
         && reflects(world, ball)
-        && may(world, archer, Ability::AttackMobs)
+        && may(world, shooter, Ability::AttackMobs)
     {
-        send_back(world, ball, archer);
+        send_back(world, ball, shooter);
     }
-    false
+    kind != Some(ActorType::Arrow)
 }
 
 /// `player` attacks `projectile`; returns whether it was reflected or broke. The

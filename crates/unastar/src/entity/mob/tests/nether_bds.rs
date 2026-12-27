@@ -227,17 +227,14 @@ fn hit_balls_fly_as_on_bds() {
     }
 }
 
-/// Arrows, snowballs and eggs that meet a fireball: the arrow of a player sends
-/// it where the archer looks (along +z here and there), the others break on it.
+/// A player's arrows, snowballs and eggs that meet a fireball send it where the player
+/// looks; a small fireball they fly through.
 #[test]
 fn balls_that_are_shot_at_do_as_on_bds() {
     for row in rows("balls_met") {
-        if row["met"] == false {
-            continue;
-        }
         let mut a = quiet(4, 1, |_| None);
         let player = a.player;
-        *a.world().get_mut::<Rotation>(player).unwrap() = Rotation::new(0.0, 0.0);
+        *a.world().get_mut::<Rotation>(player).unwrap() = turned_to(vector(&row["view"]));
         let shooter = still(&mut a, "minecraft:cow", GROUND + DVec3::X * 12.0);
         let before = vector(&row["before"]);
         let at = GROUND + DVec3::new(2.0, 5.0, 0.0);
@@ -259,7 +256,7 @@ fn balls_that_are_shot_at_do_as_on_bds() {
         assert_eq!(owner, Some(wanted), "{row}");
         assert_eq!(
             a.world().get_entity(arrow).is_ok(),
-            row["shot_left"] == true,
+            row["met"] == false || row["by"] == "arrow",
             "{row}"
         );
     }
@@ -1151,13 +1148,13 @@ fn hunting_parties_dance_together_as_on_bds() {
 }
 
 /// Whose hits give a blaze its attacks (`on_hurt` and `on_hurt_by_player` name one
-/// event): the player's, by hand and by arrow, and nobody else's.
+/// event): the player's, by hand, arrow, snowball and egg, and nobody else's.
 #[test]
 fn hits_tell_a_blaze_as_on_bds() {
     use crate::entity::mob::components::TargetNearbySensorConfig;
     for (case, row) in bds()["blaze_hurt"].as_object().unwrap() {
         if row["damage"].as_array().unwrap().is_empty() || case == "golem hits" {
-            continue; // The snowball missed; a fall does nothing to it.
+            continue; // A fall does nothing to it.
         }
         let mut a = quiet(21, 1, |_| None);
         let player = a.player;

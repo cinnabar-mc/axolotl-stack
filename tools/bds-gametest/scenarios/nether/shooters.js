@@ -274,4 +274,40 @@ scenarios['blaze follows'] = {
     }
   },
 };
+// Snowballs and eggs as a player throws them. (Sent off by a script as in `blaze hurt` they are put down to
+// themselves and not to their owner, and tell nothing of a throw.)
+for (const mob of ['blaze', 'pillager'])
+  for (const thrown of ['snowball', 'egg'])
+    for (const mode of ['Survival', 'Creative'])
+      scenarios[`${mob} pelted ${thrown} ${mode}`] = {
+        ...NIGHT, repeat: 2, ticks: 130, size: [16, 8, 9],
+        run: async (a) => {
+          const player = a.player([3, 0, 4], { mode });
+          player.addEffect('minecraft:resistance', 20000, { amplifier: 255 });
+          const it = a.spawn(mob, [6, 0, 4], { label: 'mob', spawnEvent: mob === 'blaze' ? 'nether:none' : 'minecraft:spawn_as_patrol_follower' });
+          it.addEffect('minecraft:slowness', 20000, { amplifier: 255 });
+          a.hold(player, a.item(thrown, 16)); await a.wait(5);
+          for (let n = 0; n < 3; n++) {
+            player.lookAtLocation({ x: it.location.x, y: it.location.y + 1.3, z: it.location.z }); await a.wait(2);
+            a.note('throws', player.useItemInSlot(0)); await a.wait(30);
+          }
+        },
+      };
+// The same at a ball that hangs in the air before the player, or comes at him.
+for (const name of BALLS)
+  for (const thrown of ['snowball', 'egg'])
+    for (const speed of [0, 0.2])
+      scenarios[`${name} pelted by ${thrown} at ${speed}`] = {
+        ...NIGHT, repeat: 2, size: [32, 16, 32],
+        run: async (a) => {
+          const { ball, shooter } = await borrow(a, name);
+          const player = a.player([4, 0, 8]); a.hold(player, a.item(thrown, 16));
+          await a.wait(3);
+          resend(a, ball, [speed ? 11 : 8, 1.2, 8.5], { x: -speed, y: 0, z: 0 }, shooter);
+          player.lookAtLocation(a.at([9, name === 'fireball' ? 1.75 : 1.5, 8.5])); await a.wait(2);
+          a.note('view', player.getViewDirection()); a.note('throws', player.useItemInSlot(0));
+          await a.wait(12);
+          a.note('owner', ball.isValid ? a.labels.get(ball.getComponent('minecraft:projectile').owner?.id) ?? 'none' : 'gone');
+        },
+      };
 export { scenarios };

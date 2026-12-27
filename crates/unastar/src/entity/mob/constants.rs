@@ -1035,9 +1035,8 @@ pub const RANGED_SHOT_SOUND: &str = "undefined";
 pub const RANGED_SHOT_MIDDLE_RATIO: f64 = 0.5;
 /// The actor sound events of a mob whose `minecraft:shooter` names no sound:
 /// as it shoots (the blaze, the ghast and the snow golem), and as the ghast
-/// starts showing its charge. A crossbow's shot has the first too, whatever its
-/// shooter names (BDS 1.26.71 sent them for the blaze, the ghast, the piglin and the
-/// pillager, `mob/testdata/bds-1.26.71-nether.json`; the snow golem's is provisional).
+/// starts showing its charge (BDS 1.26.71 sent them for the blaze and the ghast,
+/// `mob/testdata/bds-1.26.71-nether.json`; the snow golem's is provisional).
 pub const MOB_SHOOT_SOUND: &str = "shoot";
 pub const MOB_CHARGE_SOUND: &str = "warn";
 /// The actor sound event of the iron golem as it hits; provisional as
@@ -1096,6 +1095,9 @@ pub const WITCH_MAGIC_DAMAGE_SHARE: f32 = 0.15;
 /// How fast a caster turns its head to its target, degrees a tick (the
 /// published `y_max_head_rotation` of the attack goals).
 pub const SPELL_HEAD_TURN: f32 = 30.0;
+/// A mob's crossbow shot, in place of the shooter's own sound (BDS 1.26.71: piglin and
+/// pillager, `mob/testdata/bds-1.26.71-nether.json`).
+pub const CROSSBOW_SHOT_SOUND: &str = "shoot";
 
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 

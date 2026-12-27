@@ -17,9 +17,9 @@ Velocities are blocks a tick.
   533 draws over cows and chickens have mean 0.71 and deviation 2.8. A gaussian fits; so does a triangular draw but for
   its end (7.4; 8.2 was drawn).
 - Without a target it falls at `(v + 0.08) × 0.98 × 0.6` a tick, 0.1142 in the end.
-- `on_hurt` and `on_hurt_by_player` both fire for a player's fist and arrow, and neither for an iron golem's blows and
-  arrow, magic, a hit without attacker, or an egg or snowball that is a player's. A pillager's do the same for a golem, for
-  nobody and for a player.
+- `on_hurt` and `on_hurt_by_player` both fire for a player's fist, arrow, snowball and egg (which costs it nothing), in
+  survival and creative, and neither for an iron golem's blows and arrow, magic or a hit without attacker. The pillager's do the
+  same.
 - One hurt by a ghast takes no revenge (`cannot_be_attacked`), and an iron golem ignores a ghast and takes the blaze.
 
 ## Ghast
@@ -37,8 +37,10 @@ Velocities are blocks a tick.
 BDS lets nobody summon them; one that a mob shot was taken and sent off again.
 
 - A player's hit sends a fireball along the view at 1.0, whatever its speed (0.8 and 1.6 tried), and makes it the
-  player's. So does a player's arrow, along the archer's view; the arrow drops. Snowballs and eggs break on it and change
-  nothing. Neither hits nor shots do anything to a small fireball, though it authors `reflect_on_hurt` as well.
+  player's. So does a player's arrow, snowball or egg that meets it; the arrow drops, the others break. A small fireball is
+  not impressed by a hit, and all of them fly through it, though it authors `reflect_on_hurt` as well.
+- A trap of these measurements: a snowball or an egg that a script sends off is put down to itself, whatever `owner` the script
+  set, and fires no `on_hurt` and turns no fireball. An arrow keeps its owner. Only throws of a simulated player count here.
 - A player's fireball does 1000 damage to a ghast. Any other pair does the authored 6. It explodes in the tick after the
   hit.
 - A small fireball that hits somebody fire cannot hurt (ghast, vex, zombified piglin) is gone and hurts nobody.

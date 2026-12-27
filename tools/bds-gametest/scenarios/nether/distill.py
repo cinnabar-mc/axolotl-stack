@@ -128,6 +128,15 @@ def main(folder: Path, out: Path, *captures: str) -> None:
             hurt.setdefault(what, {'on_hurt_events': set(), 'damage': set()})
             hurt[what]['on_hurt_events'].add(fired)
             hurt[what]['damage'].update(damage)
+    # A script's snowball or egg is put down to itself, whoever `owner` says: only what a player threw tells.
+    for what in [w for w in hurt if w.split()[0] in ('snowball', 'egg') and not w.endswith('nobody')]:
+        del hurt[what]
+    for a, m in named('blaze pelted (snowball|egg) (.*)'):
+        for n, (t, e) in enumerate(a.hurts('mob')):
+            fired = sum(x['event'] == 'minecraft:on_hurt_event' for k, _, x in a.events('dataDrivenEntityTrigger') if k == t)
+            row = hurt.setdefault(m[1] + ' of player', {'on_hurt_events': set(), 'damage': set()})
+            row['on_hurt_events'].add(fired)
+            row['damage'].add(e['damage'])
     table['blaze_hurt'] = {what: {k: sorted(v) for k, v in row.items()} for what, row in hurt.items()}
 
     # --- ghast and fireballs
@@ -165,10 +174,14 @@ def main(folder: Path, out: Path, *captures: str) -> None:
                     rows.append({'ball': 'fireball', 'shot_by': 'ghast', 'before_speed': round(math.hypot(*(at(track['vel'], t))), 3), 'after_speed': round(math.hypot(*after), 3)})
     table['hit_back'] = rows
     rows = []
-    for a, m in named('(fireball|small_fireball) met by (.*)'):
+    for a, m in named('(fireball|small_fireball) pelted by (snowball|egg) at .*'):
+        met = [e for _, _, e in a.events('projectileHitEntity') if e['who'].startswith(m[2]) and 'fireball' in e['hits']]
+        track, start, view = a.of_type(m[1])[0][1], a.noted('throws'), a.note('view')
+        rows.append({'ball': m[1], 'by': m[2], 'met': bool(met), 'view': [round(view[k], 4) for k in 'xyz'], 'before': at(track['vel'], start), 'after': at(track['vel'], start + 8), 'owner': a.note('owner')})
+    for a, m in named('(fireball|small_fireball) met by (arrow)'):
         met = [e for _, _, e in a.events('projectileHitEntity') if e['who'].startswith(m[2]) and 'fireball' in e['hits']]
         track, start = a.of_type(m[1])[0][1], a.noted('resent')
-        rows.append({'ball': m[1], 'by': m[2], 'met': bool(met), 'before': at(track['vel'], start + 1), 'after': at(track['vel'], start + 15), 'owner': a.note('owner'), 'shot_left': not any(e['who'] == m[2] for _, _, e in a.events('entityDie'))})
+        rows.append({'ball': m[1], 'by': m[2], 'met': bool(met), 'view': [0, 0, 1], 'before': at(track['vel'], start + 1), 'after': at(track['vel'], start + 15), 'owner': a.note('owner')})
     table['balls_met'] = rows
     rows = []
     for a, m in named('(fireball|small_fireball) of (player|shooter|nobody) on (.*)'):
@@ -185,7 +198,10 @@ def main(folder: Path, out: Path, *captures: str) -> None:
 
     table['player_in_stone'] = [[[t - a.noted('buried'), e['damage']] for t, e in a.hurts('player')] for a, _ in named('player in stone')]
     a = named('pillager told')[0][0]
-    table['pillager_told'] = {what: sum(e['event'] == 'minecraft:ranged_mode' and a.noted(what) <= t < a.noted(what) + 30 for t, _, e in a.events('dataDrivenEntityTrigger')) for what in ('golem', 'nobody', 'player')}
+    told = {what: sum(e['event'] == 'minecraft:ranged_mode' and a.noted(what) <= t < a.noted(what) + 30 for t, _, e in a.events('dataDrivenEntityTrigger')) for what in ('golem', 'nobody', 'player')}
+    for a, m in named('pillager pelted (snowball|egg) .*'):
+        told[m[1] + ' of player'] = sum(e['event'] == 'minecraft:ranged_mode' for _, _, e in a.events('dataDrivenEntityTrigger')) // len(a.hurts('mob'))
+    table['pillager_told'] = told
 
     # --- piglins and hoglins
     rows = []

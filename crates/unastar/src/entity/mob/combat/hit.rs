@@ -457,7 +457,10 @@ fn hurt_mob_with(
         damage_sensor::after_hurt(world, target, index, hit.attacker);
     }
     if !dead {
-        super::on_hurt::fire_on_mob(world, target, &hit);
+        // Neither event comes of a blow that is not a player's.
+        if hit.by_player {
+            super::on_hurt::fire(world, target, &hit);
+        }
     }
     // A hurt player's armour wears and the player pays food for it.
     if world.get::<Player>(target).is_some() && applied > 0.0 {
