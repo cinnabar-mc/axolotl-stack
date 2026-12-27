@@ -226,14 +226,16 @@ impl<'db> DBIterator<'db> {
         }
     }
 
-    /// Move to the previous key and return the current key-value pair.
+    /// Return the current key-value pair and move the iterator backward.
     ///
-    /// This is a convenience method that combines moving backward with data retrieval.
+    /// If the iterator has not yet been positioned (no prior `seek*`, `next`, or
+    /// `prev` call), this seeks to the last key first before yielding it and
+    /// stepping backward.
     ///
     /// # Returns
     ///
-    /// * `Some((key, value))` - If the iterator was valid before moving and is still valid after moving
-    /// * `None` - If the iterator was not valid or reached the beginning
+    /// * `Some((key, value))` - The entry at the current position before stepping backward
+    /// * `None` - If the iterator is exhausted or the database is empty
     ///
     /// # Examples
     ///

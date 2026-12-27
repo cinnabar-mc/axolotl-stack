@@ -689,11 +689,12 @@ impl WorldProvider for LevelDBWorldProvider {
             entries.seek_to_first();
             let mut found = Vec::new();
             while found.len() < most && entries.valid() {
-                let key = entries.key();
-                let chunk = key.and_then(|key| keys::chunk_of_version_key(&key, dim));
+                let key = entries.key_bytes();
+                let chunk = key.and_then(|key| keys::chunk_of_version_key(key, dim));
                 found.extend(chunk.filter(|pos| bounds.contains(*pos)));
                 entries.next_native();
             }
+            entries.status().map_err(StorageError::Database)?;
             Ok(found)
         };
         let db = self.db.clone();

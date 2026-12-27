@@ -100,11 +100,16 @@ impl Database {
         self.try_write(batch).inspect_err(|_| writes.failed = true)
     }
 
-    /// Syncs the current write-ahead log to disk without compacting the database.
+    /// Syncs all acknowledged writes to disk without compacting the whole database.
+    ///
+    /// Drains any in-flight immutable memtable compaction (whose L0 table and
+    /// manifest are synced before clearing) and suspends compaction across the
+    /// synchronous empty write so `MakeRoomForWrite` cannot rotate the active
+    /// WAL without syncing it when the memtable is full.
     pub fn sync(&self) -> StorageResult<()> {
         let mut writes = self.writes.lock();
         if !writes.failed {
-            let Err(error) = self.try_sync() else {
+            let Err(error) = self.try_sync(writes.held) else {
                 return Ok(());
             };
             writes.failed = true;
@@ -115,15 +120,25 @@ impl Database {
             );
         }
         self.reopen(&mut writes)?;
-        self.try_sync().inspect_err(|_| writes.failed = true)
+        self.try_sync(writes.held)
+            .inspect_err(|_| writes.failed = true)
     }
 
-    fn try_sync(&self) -> StorageResult<()> {
+    fn try_sync(&self, held: bool) -> StorageResult<()> {
         let batch = WriteBatch::new();
         let options = WriteOptions::new();
         options.sync(true);
         match &*self.db.read() {
-            Some(db) => batch.write(db, &options).map_err(StorageError::Database),
+            Some(db) => {
+                if !held {
+                    db.suspend_compaction();
+                }
+                let result = batch.write(db, &options).map_err(StorageError::Database);
+                if !held {
+                    db.resume_compaction();
+                }
+                result
+            }
             None => Err(StorageError::Database("the database is closed".into())),
         }
     }
@@ -377,6 +392,78 @@ mod tests {
         db.compact().unwrap();
         for n in 0..200 {
             assert!(db.get(&key(n)).unwrap() == Some(value(n)), "{n}");
+        }
+    }
+
+    /// When `mem_` exceeds `write_buffer_size` right before `sync()`, syncing
+    /// must fsync the current WAL in place rather than rotating `logfile_`
+    /// without syncing the outgoing WAL, and any prior `imm_` must finish
+    /// flushing before `sync()` returns.
+    #[test]
+    fn sync_does_not_rotate_full_memtable_wal_without_syncing() {
+        let log_files = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(Result::unwrap)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.ends_with(".log"))
+                .collect();
+            names.sort();
+            names
+        };
+
+        // Case 1: Fill `mem_` just past LevelDB'''s 4 MiB default write_buffer_size
+        // (64 * 64 KiB + skip-list overhead > 4 MiB, without having rotated yet).
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path(), options).unwrap();
+        for n in 0..64 {
+            write(&db, n).unwrap();
+        }
+        let logs_before = log_files(dir.path());
+        assert_eq!(
+            logs_before.len(),
+            1,
+            "expected a single active WAL before sync"
+        );
+
+        db.sync().unwrap();
+
+        let logs_after = log_files(dir.path());
+        assert_eq!(
+            logs_after, logs_before,
+            "sync() must not trigger WAL rotation (which closes the outgoing WAL without fsync)"
+        );
+
+        // Simulate instant power loss right after sync(): hold & copy files,
+        // then reopen and verify every single record is present.
+        db.hold().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        for entry in std::fs::read_dir(dir.path()).unwrap().map(Result::unwrap) {
+            if entry.file_name() != "LOCK" {
+                std::fs::copy(entry.path(), copy.path().join(entry.file_name())).unwrap();
+            }
+        }
+        db.release();
+        drop(db);
+
+        let reopened = Database::open(copy.path(), options).unwrap();
+        for n in 0..64 {
+            assert_eq!(reopened.get(&key(n)).unwrap(), Some(value(n)), "key {n}");
+        }
+
+        // Case 2: Write well past `write_buffer_size` (triggering at least one
+        // `imm_` rotation) and immediately sync; every record survives reopen.
+        let dir2 = tempfile::tempdir().unwrap();
+        let db2 = Database::open(dir2.path(), options).unwrap();
+        for n in 0..140 {
+            write(&db2, n).unwrap();
+        }
+        db2.sync().unwrap();
+        drop(db2);
+
+        let reopened2 = Database::open(dir2.path(), options).unwrap();
+        for n in 0..140 {
+            assert_eq!(reopened2.get(&key(n)).unwrap(), Some(value(n)), "key {n}");
         }
     }
 }
