@@ -10,8 +10,8 @@
 //! 1. runs closer at `run_speed` while its target is beyond `ram_distance`;
 //! 2. stands with its head down (`RAM_ATTACK`) for [`RAM_WINDUP_TICKS`],
 //!    having played `pre_ram_sound`;
-//! 3. charges, over [`RAM_GATHERS_TICKS`] up to `ram_speed` (BDS 1.26.71,
-//!    tick by tick), along the straight line to where the target
+//! 3. charges at `ram_speed`, which it gains a tenth of a tick as every
+//!    walking mob does (BDS 1.26.71, tick by tick), along the straight line to where the target
 //!    stands at that moment, hopping blocks it can jump, until its box
 //!    touches the target's (`mob::combat::ram` deals the hit), it runs into
 //!    a wall (which can cost it a horn) or it is [`RAM_OVERRUN`] past that
@@ -35,8 +35,8 @@ use crate::entity::components::Velocity;
 use crate::entity::mob::combat::ram::RamWork;
 use crate::entity::mob::components::RamAttackGoal;
 use crate::entity::mob::constants::{
-    LOOK_AT_PLAYER_HEAD_TURN, RAM_GATHERS_TICKS, RAM_HOP_TICKS, RAM_MAX_CHARGE_TICKS, RAM_OVERRUN,
-    RAM_REPATH_TICKS, RAM_WALL_PROBE, RAM_WINDUP_TICKS,
+    LOOK_AT_PLAYER_HEAD_TURN, RAM_HOP_TICKS, RAM_MAX_CHARGE_TICKS, RAM_OVERRUN, RAM_REPATH_TICKS,
+    RAM_WALL_PROBE, RAM_WINDUP_TICKS,
 };
 use crate::entity::systems::physics::collides_with_blocks;
 
@@ -235,14 +235,11 @@ impl GoalContext<'_> {
         }
         // Level with the feet, so neither a step nor a drop slows the charge.
         let course = (end + direction * COURSE_LENGTH).with_y(self.body.feet.y);
-        let run = run + 1;
-        let share = run.min(RAM_GATHERS_TICKS) as f32 / RAM_GATHERS_TICKS as f32;
-        self.movement
-            .set_wanted(course, goal.ram_speed * share, false);
+        self.movement.set_wanted(course, goal.ram_speed, false);
         Phase::Charge {
             direction,
             end,
-            run,
+            run: run + 1,
         }
     }
 

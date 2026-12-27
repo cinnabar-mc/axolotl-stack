@@ -1746,7 +1746,8 @@ fn ambient_sounds_follow_their_conditions() {
     for identifier in [POLAR_BEAR, WOLF, CAT, HORSE] {
         for (baby, name) in [(false, "ambient"), (true, "ambient.baby")] {
             let mob = a.spawn(identifier, GROUND + DVec3::X * 6.0, baby);
-            a.ticks(90);
+            // A foal's interval is 12 seconds, so it is told after 120 ticks.
+            a.ticks(130);
             assert_eq!(
                 ambient_sound(a.world(), mob),
                 name,

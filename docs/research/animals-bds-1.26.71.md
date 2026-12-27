@@ -103,9 +103,9 @@ A baby pig, panda, chicken, bear, cat or wolf is given its voice (`ambient.baby`
 
 - **Rabbit**: a hop moves by movement x `distance_scale` x 1.5, whatever the goal's speed. Setting out it takes the fast one if the
   goal's multiplier is over 0.6 (0.75 yes, 0.6 no), then regular ones with one tick on the ground. Onto a block it jumps with 0.4. Two on
-  their way to each other rested 15 ticks instead. A ladder did not get one up. Kits from an egg on a golden rabbit: 134 of 168
+  their way to each other rested 15 ticks instead. In the last ticks of a hop it does not push itself on; ours does and gets a twentieth farther. A ladder did not get one up. Kits from an egg on a golden rabbit: 134 of 168
   were golden, as with one in five drawing its own coat.
-- **Goat, ram**: its target is gone when it sets out. It stands, then gains speed over ten ticks: 0.508 (k/10)² blocks a tick more each tick.
+- **Goat, ram**: its target is gone when it sets out. It stands, then gains speed over ten ticks as any walking mob: 0.508 (k/10)² blocks a tick more each tick.
   Hit in the 14th; the target leaves at 1.975 across, 0.41 up.
 - **Goat, jump**: stands 46 ticks, then leaves at 80 degrees (4 of 4) and flies without drag, 0.08 a tick down. The box, shrunk to 0.6,
   hangs in the middle of the body: it starts 0.26 higher.
@@ -122,12 +122,17 @@ With a block in it, for each of the twelve kinds, to four digits:
 - air: keeps 1 - 0.09 x `air_drag_modifier` a tick, on all axes; gravity 0.08.
 - ground: times 1 - (1 - block friction) x `friction_modifier` (grass 0.6, packed ice 0.98).
 - **bounce**: speed x `bounciness`, less gravity for what was left of the tick after the impact, found from
-  distance = speed x t + 0.04 t². No least speed. 65 bounces to 0.0001. Walls: speed x `bounciness`.
-- **push**: a player who moves within 1 block, centre to centre, adds every tick 2 x 0.3 of their speed x `push_scale_self`, straight away from
+  distance = speed x t + 0.04 t². 65 bounces to 0.0001. A fall no faster than one tick of gravity does not
+  bounce: none of 0.050 or less did, all of 0.081 or more. Walls: speed x `bounciness`, however slow.
+- **push**: a player who moves within 1 block, centre to centre (0.987 pushes, 0.993 does not), adds every tick 2 x 0.3 of their speed x `push_scale_self`, straight away from
   them, and 0.3 of that upwards from the ground. Behind a slow one they make it faster; past it they push it back.
 - water: planks, clay, wool, TNT, magma bob between 0.43 and 0.90 under the surface, 20 ticks a turn, all in step; the others sink. Ours rests.
-- a fist two blocks off, aimed at its foot, moves it by 0.385 x `horizontal_power` along and 1.2 x `vertical_power` up, times
-  1 - `knockback_resistance`; an iron sword 2.65 times as far, the root of its 7. Without harm; so for anvil, explosions, contact, fall, falling block,
+- **hits** add to its motion `horizontal_power` along and `vertical_power` up, times the root of the damage (fist 1, iron sword 7) and
+  1 - `knockback_resistance`, times two factors that hang on the aim (`aims.js`, 28 looks): along at most 1 and at least 1/3, up at most 1.2.
+  Looking at its side lower down makes it steeper: aimed at the foot from two blocks off 0.33 and 1.2, at the middle 0.49 and 1.2, at 0.7 high 0.81 and 1.2, at
+  0.85 1 and 0.99, at 0.97 1 and 0.68; from above 1 and 0.14; missing it 1 and 0.4. The nearer the player, the steeper. Aimed 0.4 beside its middle it goes 0.44 of
+  its way to the other side. Not copied: every hit also goes 0.17 blocks' worth to the player's left, and one from a player who looks away goes anywhere.
+  Without harm; so for anvil, explosions, contact, fall, falling block,
   cold, piston, stalactite, stalagmite, magma, ram, mace, temperature. Thorns, fire, lava, magic, drowning and the rest hurt it.
 - TNT: 120 ticks after flint and steel, redstone under or beside it, fire or a burning arrow; not with `tntExplodes` off. Fire Aspect lights it too (3 of 3). After
   another explosion 19 to 57 ticks (12, creepers and TNT).

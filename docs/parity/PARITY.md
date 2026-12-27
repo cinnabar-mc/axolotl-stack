@@ -1000,6 +1000,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - what blocks_to_avoid names is neither walked on nor through: `minecraft:breeze/navigation.walk`
 - what hides it from a camera is any collision box: `minecraft:creaking/looked_at`
 - what it holds falls when it breaks, in creative too: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
+- what sprinting and Knockback add: half of the extra knockback: `minecraft:sulfur_cube/knockback_resistance`
 - when a baby's ambient.baby is sent: here 80 ticks after its spawn, as the drowned's name under water (measured): `minecraft:frog/ambient_sound_interval`
 - when and how many phantoms come to a player awake that long is Java Edition's rule (mobs.patrols_and_phantoms): `minecraft:player/insomnia`
 - where a painting hangs around the clicked block and its place and direction on the wire are those of public server software (two agree): `minecraft:painting`

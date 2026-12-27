@@ -30,8 +30,14 @@ impl Way {
         DVec3::new(on(&self.x), on(&self.y), 0.0)
     }
 
-    fn ticks(&self) -> usize {
-        self.x.len().max(self.y.len())
+    /// The ticks up to the wall of BDS's arena, 32 blocks across, or to where its
+    /// player brakes (BDS pushes with the speed of two ticks before then).
+    fn undisturbed(&self) -> usize {
+        let ticks = self.x.len().max(self.y.len());
+        let wall = self.x.iter().position(|x| *x > ARENA_END);
+        let steps: Vec<f64> = self.player.windows(2).map(|at| at[1] - at[0]).collect();
+        let brakes = steps.windows(2).position(|step| step[1] < step[0] - 0.01);
+        wall.unwrap_or(ticks).min(brakes.map_or(ticks, |at| at + 2))
     }
 }
 
@@ -42,6 +48,9 @@ fn ways(scene: &str) -> BTreeMap<String, Way> {
     assert_eq!(ways.len(), BLOCKS.len(), "{scene}: a cube of every kind");
     ways
 }
+
+/// How far east a cube gets in 32 blocks.
+const ARENA_END: f64 = 31.4;
 
 /// BDS's places are written to four decimals, so a step is off by up to 1e-4;
 /// what the way adds up to may be off by this much.
@@ -58,11 +67,18 @@ fn replay(scene: &str, build: impl Fn(IVec3) -> Option<u32>) {
         // BDS's cubes went east from wherever they stood.
         let start = DVec3::new(0.5, SURFACE + from.y, 0.5);
         let cube = filled(&mut a, start.with_y(SURFACE), item);
+        // It lies on the ground.
+        a.ticks(2);
         let world = a.world();
         world.get_mut::<Position>(cube).unwrap().0 = start;
-        world.get_mut::<Velocity>(cube).unwrap().0 = way.at(1) - from;
+        let resting = world.get::<Velocity>(cube).unwrap().0.y;
+        let mut motion = way.at(1) - from;
+        if from.y == 0.0 && motion.y == 0.0 {
+            motion.y = resting;
+        }
+        world.get_mut::<Velocity>(cube).unwrap().0 = motion;
         let mut worst = (0.0, 0);
-        for tick in 1..way.ticks() {
+        for tick in 1..way.undisturbed() {
             step(&mut a, &way, tick, start.x - from.x);
             let gap = (a.feet(cube) - start - (way.at(tick) - from)).length();
             if gap > worst.0 {
@@ -143,8 +159,12 @@ fn a_fist_launches_cubes_as_on_bds() {
     for (kind, way) in ways("hit") {
         let item = BLOCKS.iter().find(|(name, _)| *name == kind).unwrap().1;
         let cube = filled(&mut a, DVec3::new(0.5, SURFACE, 0.5), item);
+        a.ticks(2);
+        let resting = a.world().get::<Velocity>(cube).unwrap().0;
         let before = a.feet(cube);
-        hit_from_the_west(&mut a, cube, "", 39.0);
+        let launched = hit_from_the_west(&mut a, cube, "", 39.0);
+        // The hit adds to how a cube lies there, which the helper takes away.
+        a.world().get_mut::<Velocity>(cube).unwrap().0 = launched + resting;
         a.ticks(1);
         let went = a.feet(cube) - before;
         let bds = way.at(1) - way.at(0);

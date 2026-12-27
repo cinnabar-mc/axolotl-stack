@@ -216,28 +216,31 @@ fn fire_aspect_burns_and_the_kill_stays_the_players() {
     assert!(h.world().get_entity(cow).is_err(), "burned to death");
 }
 
-/// A burn that kills 80 ticks after the hit is the player's kill, and still
-/// is when the experience comes 20 ticks later: by then the hit is 100 ticks
-/// old and would no longer count.
+/// A kill in the last ticks a player's hit counts is the player's, and still is
+/// when the experience comes 20 ticks later: by then the hit no longer counts.
 #[test]
-fn a_late_burns_kill_still_pays_experience() {
-    let mut h = harness(48);
-    let sword = "minecraft:wooden_sword";
-    let cow = h.paying_cow(base(sword) + 4.0);
-    h.hold_stack(enchanted(sword, &[(Enchantment::FireAspect, 2)]));
-    h.attack(cow);
-    let died = (1..=100u64)
-        .find(|_| {
-            h.server.tick();
-            h.world().get::<Dead>(cow).is_some()
-        })
-        .expect("burned to death");
-    let late = constants::LAST_HIT_BY_PLAYER_TICKS - u64::from(constants::DEATH_TICKS);
-    assert!(
-        died >= late,
-        "died after {died} ticks, before the credit runs out"
-    );
-    assert!(h.pays_experience(40), "no experience for a player's kill");
+fn a_late_kill_still_pays_experience() {
+    for (left, pays) in [(5, true), (0, false)] {
+        let mut h = harness(48);
+        let sword = "minecraft:wooden_sword";
+        let cow = h.paying_cow(base(sword) + 4.0);
+        h.hold_stack(enchanted(sword, &[(Enchantment::FireAspect, 2)]));
+        h.attack(cow);
+        assert!(h.world().get::<Dead>(cow).is_none());
+        let world = h.world();
+        world.resource_mut::<TickCounter>().current += constants::LAST_HIT_BY_PLAYER_TICKS - left;
+        let drowned = Hit {
+            damage: 100.0,
+            cause: ActorDamageCause::Drowning,
+            attacker: None,
+            by_player: false,
+            knockback_from: None,
+            knockback_power: KnockbackPower::DEFAULT,
+        };
+        hurt_mob(world, cow, drowned);
+        assert!(world.get::<Dead>(cow).is_some(), "it drowned");
+        assert_eq!(h.pays_experience(40), pays, "{left} ticks left");
+    }
 }
 
 /// An enchanted book only stores its enchantments: it hits like the hand.

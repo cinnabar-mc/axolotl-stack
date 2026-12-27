@@ -12,6 +12,7 @@ use crate::entity::components::GameMode;
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::panda::{LayDownGoal, RandomSittingGoal, RollGoal};
 use crate::entity::mob::gear::{GearSlot, mainhand, put_in_slot};
+use crate::entity::mob::state::Persistent;
 use crate::server::game::world_stack;
 
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
@@ -129,6 +130,8 @@ fn pandas_first_sit_down_when_bdss_did() {
             let feet = GROUND + DVec3::new(f64::from(n % 6) * 3.0, 0.0, f64::from(n / 6) * 3.0);
             let mob = super::rabbit::adult_with_variant(&mut a, "minecraft:panda", feet, NORMAL);
             assert!(a.world().get::<RandomSittingGoal>(mob).is_some());
+            // The player is too far off for others to stay.
+            a.world().entity_mut(mob).insert(Persistent);
             mob
         })
         .collect();

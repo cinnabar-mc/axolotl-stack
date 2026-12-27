@@ -142,10 +142,12 @@ impl MotionModifiers {
 
     /// The upward speed, before this tick's `gravity`, of a body that fell at
     /// `speed` onto ground `gap` below it. Only the rest of the tick after the
-    /// impact slows it; too slow for that, it stays down. BDS 1.26.71: 65
-    /// bounces of filled sulfur cubes to 0.0001.
+    /// impact slows it; too slow for that, it stays down, and so does one that
+    /// falls no faster than one tick's `gravity`. BDS 1.26.71: 65 bounces of
+    /// filled sulfur cubes to 0.0001; none came back from 0.050 a tick or less,
+    /// all from 0.081 or more.
     pub fn bounce(&self, speed: f64, gap: f64, gravity: f64) -> f64 {
-        if self.bounciness == 0.0 {
+        if self.bounciness == 0.0 || speed <= gravity {
             return 0.0;
         }
         let spent = if gravity > 0.0 {

@@ -1161,10 +1161,6 @@ pub const RAID_HEAD_TURN: f32 = 10.0;
 /// distance (7 blocks) takes the other 14 (research note
 /// `tadpole-and-vex-bds-1.26.51.md`; BDS 1.26.71's stand as long).
 pub const RAM_WINDUP_TICKS: u32 = 20;
-/// Ticks a charge takes to reach its speed, a tenth more each: BDS 1.26.71's
-/// goats gained 0.0051, 0.0203, 0.0454 ... a tick, the squares of 1/10, 2/10,
-/// 3/10 ... of the 0.508 they gained from the tenth on.
-pub const RAM_GATHERS_TICKS: u32 = 10;
 /// A charge runs this far past the point its target stood at when it began.
 /// Provisional: not measured.
 pub const RAM_OVERRUN: f64 = 1.0;

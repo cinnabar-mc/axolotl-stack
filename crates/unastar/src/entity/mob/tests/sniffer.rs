@@ -181,7 +181,8 @@ fn a_sniffer_searches_twenty_blocks_each_way() {
         let off = block.x.abs().max(block.z.abs());
         assert!(off <= 20, "search {search}: {block}");
         far += u32::from(off > 15);
-        a.world().entity_mut(sniffer).remove::<SearchAndDigGoal>();
+        let gives_up = SelfEvent("on_fail_during_searching".into());
+        fire_named(a.world(), sniffer, &gives_up, None, "test");
         a.ticks(2);
     }
     assert!((12..=40).contains(&far), "{far} of 60 are far away");

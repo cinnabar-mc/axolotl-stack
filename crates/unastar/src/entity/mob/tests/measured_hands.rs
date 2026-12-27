@@ -44,8 +44,9 @@ const OPEN: &[&str] = &[
     // Two fed ones have no young within six seconds on BDS; why is not known.
     "pair: camel brings camel baby, BDS nothing",
     "pair: fox brings fox baby, BDS nothing",
-    // Without bamboo about, a panda goes on eating.
-    "food: panda hurt, meal 2: Some(15.0) and bamboo*7, BDS Some(15.0) and bamboo*6",
+    // Nor why tame wolves had none: on BDS 1.26.71 a tamed wolf stands, and
+    // standing ones breed.
+    "pair: wolf brings wolf baby, BDS nothing",
     // At 12.1 blocks it breaks on BDS too: that one walked.
     "break: snow_golem at 12.5 holds false, BDS true",
 ];

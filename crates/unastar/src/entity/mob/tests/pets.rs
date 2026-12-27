@@ -945,6 +945,7 @@ fn a_pup_has_its_parents_owner_coat_and_mixed_collar() {
         let wolf = adult_of(&mut a, WOLF, "minecraft:spawn_wild_ashen", feet);
         settle(&mut a, wolf);
         tame(&mut a, wolf, "minecraft:bone");
+        pets::set_sitting(a.world(), wolf, true);
         wolf
     });
     a.ticks(5);
@@ -1097,7 +1098,7 @@ fn the_biome_picks_a_wolfs_coat() {
     }
 }
 
-/// `experience_reward`, `killed_by_player`: the owner's hit counts for five
+/// `experience_reward`, `killed_by_player`: the owner's hit counts for twenty
 /// seconds, whoever bites last. A pet's kill gives the experience by itself,
 /// but not what the spider's table keeps for players; a wild wolf's gives
 /// neither.
@@ -1107,7 +1108,8 @@ fn an_owners_hit_counts_although_the_pet_bites_last() {
     for (owner_hits, ticks, tamed, eyes, points) in [
         (true, 1, true, true, 5),
         (true, 1, false, true, 5),
-        (true, 101, false, false, 0),
+        (true, 390, false, true, 5),
+        (true, 401, false, false, 0),
         (false, 1, true, false, 5),
         (false, 1, false, false, 0),
     ] {

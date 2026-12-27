@@ -122,11 +122,12 @@ fn a_wolf_fights_for_its_owner_whom_bdss_wolf_fought() {
             };
             a.ticks(3);
             assert_eq!(target(&mut a, wolf), None, "{name} before the hit");
+            // In creative mode a fist takes an armour stand away at once.
             let player = a.player;
+            a.world().entity_mut(player).insert(GameMode::Survival);
             if way == "owner hits" {
                 punch(&mut a, foe);
             } else {
-                a.world().entity_mut(player).insert(GameMode::Survival);
                 hurt_player(a.world(), player, &hit(foe, 1.0));
             }
             let mut took = false;

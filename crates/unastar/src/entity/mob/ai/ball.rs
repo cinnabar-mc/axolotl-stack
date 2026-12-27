@@ -47,6 +47,11 @@ pub struct Kicker {
     motion: DVec3,
 }
 
+/// A pusher reaches this much less far than the preset's `max_distance` of 1:
+/// on BDS 1.26.71 one 0.987 blocks off pushed and one 0.993 off did not,
+/// walking or sprinting.
+const FALLS_SHORT: f64 = 0.01;
+
 /// How many times the authored share of its speed a pusher gives.
 const PUSH: f64 = 2.0;
 
@@ -57,7 +62,7 @@ fn push(preset: &BallPreset, ball: &Aabb, kicker: &Kicker) -> Option<DVec3> {
     let distance = apart.length();
     let level = ball.min.y < kicker.aabb.max.y && kicker.aabb.min.y < ball.max.y;
     if !level
-        || !(preset.min_distance..=preset.max_distance).contains(&distance)
+        || !(preset.min_distance..=preset.max_distance - FALLS_SHORT).contains(&distance)
         || preset.overlap && !ball.intersects(&kicker.aabb)
     {
         return None;

@@ -11,7 +11,7 @@ use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{flag, held_count, target, wait};
 use super::rabbit::{adult_with_variant, field, variant};
 use crate::ecs::TickCounter;
-use crate::entity::components::{GameMode, Health, Velocity};
+use crate::entity::components::{GameMode, Health, PickupDelay, Velocity};
 use crate::entity::definition::components::MovementConfig;
 use crate::entity::mob::components::panda::{LayDownGoal, RandomSittingGoal, RollGoal, SneezeGoal};
 use crate::entity::mob::components::{LookAtPlayerGoal, RandomLookAroundGoal, RandomStrollGoal};
@@ -197,7 +197,9 @@ fn a_panda_fetches_a_snack_and_eats_it() {
     // The next one near it takes as soon as it stands.
     let stack = world_stack(a.world(), BAMBOO, 1).unwrap();
     let feet = a.feet(panda);
-    spawn_item_drop(a.world(), feet + DVec3::X * 0.8, stack, None);
+    let next = spawn_item_drop(a.world(), feet + DVec3::X * 0.8, stack, None).unwrap();
+    // It has lain there for a while.
+    a.world().entity_mut(next).insert(PickupDelay(0));
     wait(&mut a, 30, "another one", |a| {
         mainhand(a.world(), panda).is_some()
     });
@@ -273,17 +275,11 @@ fn pandas_have_a_cub_only_near_eight_bamboo() {
     let mut a = field(5, GameMode::Survival, 2, |_| None);
     a.move_player(GROUND + DVec3::X * 2.0);
     let panda = panda(&mut a, GROUND, NORMAL);
-    for left in [4, 3, 3] {
-        a.hold(BAMBOO, if left == 4 { 5 } else { 4 });
+    for (what, left, holds) in [("love", 4, false), ("a snack", 3, true), ("full", 4, true)] {
+        a.hold(BAMBOO, if what == "love" { 5 } else { 4 });
         a.interact(panda);
-        assert_eq!(
-            held_count(&mut a),
-            if left == 3 && mainhand(a.world(), panda).is_some() {
-                left
-            } else {
-                4
-            }
-        );
+        assert_eq!(held_count(&mut a), left, "{what}");
+        assert_eq!(mainhand(a.world(), panda).is_some(), holds, "{what}");
     }
 }
 
@@ -298,7 +294,8 @@ fn a_worried_panda_is_scared_of_thunder() {
     a.ticks(20);
     assert!(!flag(&mut a, worried, actor_flags::SCARED));
     weather(&mut a, 1.0);
-    a.ticks(5);
+    // Seven ticks to sit down.
+    a.ticks(9);
     for trembles in [actor_flags::SCARED, actor_flags::SITTING] {
         assert!(flag(&mut a, worried, trembles));
         assert!(!flag(&mut a, calm, trembles));
