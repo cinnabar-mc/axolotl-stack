@@ -13,7 +13,12 @@ Evidence: crates/unastar/src/main.rs, crates/unastar/tests/capabilities.rs
 ## MODIFIED Requirements
 
 ### Requirement: Validation runs after parsing
-After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` and return `ConfigError::Validation` on failure. Validation MUST require at least one `[[spawn_rules]]` entry, `server.max_chunk_radius >= 1`, `server.compression_level` in `1..=9`, a non-empty `rect` bound and every spawn rule `location` inside `world.bounds`, and MUST refuse generators the build cannot run (see `worldgen-pipeline`). The unused `server.default_chunk_radius` MUST still load.
+After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` and return `ConfigError::Validation` on failure. Validation MUST require at least one `[[spawn_rules]]` entry, `server.max_chunk_radius >= 1`, `server.compression_level` in `0..=9`, a non-empty `rect` bound and every spawn rule `location` inside `world.bounds`, and MUST refuse generators the build cannot run (see `worldgen-pipeline`). The unused `server.default_chunk_radius` MUST still load.
+
+#### Scenario: Uncompressed outbound batches
+- **WHEN** `compression_level = 0` is configured
+- **THEN** validation succeeds and outbound batches use the uncompressed marker after negotiation
+- **AND** levels above 9 fail validation
 
 #### Scenario: Radius above the maximum
 - **WHEN** a file written before the view distance grant sets `default_chunk_radius = 4` and `max_chunk_radius = 12` (or a default above the maximum)
@@ -35,4 +40,4 @@ After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` a
 - **WHEN** a config with `world.generator.kind = 'java'` is loaded by a build without `java-worldgen`
 - **THEN** loading returns `ConfigError::Validation` whose message names `java-worldgen`, `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_JAVA_SERVER_JAR`
 
-Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`legacy_default_chunk_radius_still_loads`, `java_world_requires_the_java_worldgen_feature`, `bedrock_without_packs_requires_the_build_time_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)
+Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`compression_level_accepts_zero_and_rejects_ten`, `legacy_default_chunk_radius_still_loads`, `java_world_requires_the_java_worldgen_feature`, `bedrock_without_packs_requires_the_build_time_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)

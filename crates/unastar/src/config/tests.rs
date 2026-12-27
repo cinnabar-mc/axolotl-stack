@@ -30,6 +30,12 @@ fn generated_and_shipped_configs_load_with_the_same_safe_defaults() {
     let defaults = toml_edit::ser::to_string(&UnastarConfig::default()).unwrap();
     assert_eq!(toml_edit::ser::to_string(&generated).unwrap(), defaults);
     assert!(generated.server.online_mode);
+    assert_eq!(generated.server.compression_level, 4);
+    assert_eq!(generated.server.compression_threshold, 1);
+    assert_eq!(
+        generated.server.compression_algorithm,
+        CompressionAlgorithm::Snappy
+    );
 
     for sample in [
         include_str!("../../../../unastar.toml"),
@@ -43,6 +49,31 @@ fn generated_and_shipped_configs_load_with_the_same_safe_defaults() {
         assert_eq!(
             config.server_config().world,
             generated.server_config().world
+        );
+    }
+}
+
+#[test]
+fn compression_level_accepts_zero_and_rejects_ten() {
+    let mut config = UnastarConfig::default();
+    config.server.compression_level = 0;
+    config.server.compression_threshold = 0;
+    config.validate().unwrap();
+    config.server.compression_level = 10;
+    assert!(config.validate().unwrap_err().contains("compression_level"));
+}
+
+#[test]
+fn explicit_zlib_selects_raw_deflate() {
+    use jolyne::proto::batch::BatchCompression;
+
+    for name in ["zlib", "deflate"] {
+        let config: UnastarConfig =
+            toml_edit::de::from_str(&format!("[server]\ncompression_algorithm = '{name}'"))
+                .unwrap();
+        assert_eq!(
+            BatchCompression::from(config.server.compression_algorithm),
+            BatchCompression::Deflate
         );
     }
 }

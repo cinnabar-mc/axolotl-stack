@@ -328,6 +328,10 @@ fn the_file_bds_ships_loads_and_says_what_has_no_effect() {
         })
         .collect();
     let config = load(VOID, &shipped).unwrap();
+    assert_eq!(
+        config.server.compression_algorithm,
+        CompressionAlgorithm::Zlib
+    );
     assert_eq!(config.level_seed, Some(LevelSeed::Drawn));
     // It forbids cheats, and nothing else ours do not.
     let house = HouseRules {
