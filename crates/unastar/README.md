@@ -310,7 +310,9 @@ Chunk streaming (`world::ecs::streaming`) reads, generates and encodes columns i
 the background and never on the tick. Each column is encoded once per revision and
 the encoding is shared by every player and sub-chunk answer. Each player's view is
 the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
-reaches within two seconds are loaded before they enter it. Sending is not capped
+reaches within two seconds are loaded before they enter it. The loader indexes
+unscheduled columns, storage misses and resident columns in the same view order.
+A stationary view updates only changed entries. Sending is not capped
 per tick: a send window of unacknowledged columns and a 512 KiB budget on what the
 RakNet session still holds bound it. That is an intended deviation from BDS's
 bursts of 20 `LevelChunk`s (see `docs/quirks/bds.md`). Unloaded chunks are written

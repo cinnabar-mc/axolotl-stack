@@ -14,6 +14,8 @@
 //! that when a player entity is despawned, they are removed from all
 //! `ChunkViewers` components without needing a separate cleanup system.
 
+mod queue;
+
 use bevy_ecs::component::{Mutable, StorageType};
 use bevy_ecs::lifecycle::{ComponentHook, HookContext};
 use bevy_ecs::prelude::*;
@@ -59,7 +61,7 @@ pub struct ChunkLoader {
     /// View radius in chunks.
     radius: i32,
     /// Chunks of the view not sent yet, highest priority first.
-    load_queue: Vec<(i32, i32)>,
+    pub(super) load_queue: queue::LoadQueue,
     /// Chunks sent to this viewer.
     loaded: HashSet<(i32, i32)>,
     /// Columns sent and not yet acknowledged.
@@ -82,7 +84,7 @@ impl ChunkLoader {
         Self {
             position: (0, 0),
             radius: radius.max(1),
-            load_queue: Vec::new(),
+            load_queue: queue::LoadQueue::default(),
             loaded: HashSet::new(),
             window: SendWindow::default(),
             last_block_position: None,
@@ -135,40 +137,18 @@ impl ChunkLoader {
 
     /// Get the number of chunks in the load queue.
     pub fn queue_len(&self) -> usize {
-        self.load_queue.len()
+        self.load_queue.len
     }
 
     /// Check if there are chunks waiting to be loaded.
     pub fn has_pending(&self) -> bool {
-        !self.load_queue.is_empty()
-    }
-
-    /// Chunks of the view not sent yet, highest priority first.
-    pub fn queue(&self) -> &[(i32, i32)] {
-        &self.load_queue
-    }
-
-    /// Whether `pos` is still waiting to be sent.
-    pub fn wants(&self, pos: (i32, i32)) -> bool {
-        self.load_queue.contains(&pos)
-    }
-
-    /// Drops queued chunks for which `keep` is false (sent, or failed to load).
-    pub(super) fn retain_queue(&mut self, keep: impl FnMut(&(i32, i32)) -> bool) {
-        self.load_queue.retain(keep);
-    }
-
-    /// Queues a column that failed to load again, behind the others, if it is
-    /// still in view and missing.
-    pub(super) fn requeue(&mut self, pos: (i32, i32)) {
-        if self.in_view(pos) && !self.loaded.contains(&pos) && !self.wants(pos) {
-            self.load_queue.push(pos);
-        }
+        self.queue_len() != 0
     }
 
     /// Mark a chunk as loaded.
     pub fn mark_loaded(&mut self, x: i32, z: i32) {
         self.loaded.insert((x, z));
+        self.dequeue((x, z));
     }
 
     pub fn window(&self) -> &SendWindow {
@@ -287,6 +267,15 @@ impl ChunkLoader {
         columns.into_iter().map(|(_, column)| column).collect()
     }
 
+    /// Whether a load belongs to the queue or to the moving view's prefetch.
+    pub(super) fn wants_load(&self, pos: (i32, i32)) -> bool {
+        self.wants(pos)
+            || (!self.in_view(pos)
+                && self
+                    .future()
+                    .is_some_and(|future| self.in_future_view(pos, future)))
+    }
+
     /// Update position, evicting out-of-range chunks and repopulating queue.
     /// Returns chunks that were evicted (no longer in range).
     pub fn move_to(&mut self, x: i32, z: i32) -> Vec<(i32, i32)> {
@@ -347,7 +336,7 @@ impl ChunkLoader {
             }
         }
         to_load.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
-        self.load_queue = to_load.into_iter().map(|(_, chunk)| chunk).collect();
+        self.reset_queue(to_load.iter().map(|&(_, chunk)| chunk).collect());
 
         evicted
     }
@@ -436,7 +425,6 @@ mod tests {
         for (x, z) in loader.queue().to_vec() {
             loader.mark_loaded(x, z);
         }
-        loader.retain_queue(|_| false);
     }
 
     /// The ranking agrees with the queue and the prefetch it is to reorder, and

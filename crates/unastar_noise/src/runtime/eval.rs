@@ -105,11 +105,17 @@ impl Graph {
                 (r[a].simd_ge(s(lo)) & r[a].simd_lt(s(hi))).select(r[yes], r[no])
             }
             Gradient(lo, hi, a, b) => {
+                #[cfg(test)]
+                super::tests::GRADIENT_LANES.with(|n| n.set(n.get() + 4));
                 let t = (y - s(lo)) / s(hi - lo);
                 y.simd_le(s(lo))
                     .select(s(a), y.simd_ge(s(hi)).select(s(b), s(a) + t * s(b - a)))
             }
-            Noise(n, xz, ys) => sample(n, x * s(xz), y * s(ys), z * s(xz)),
+            Noise(n, xz, ys) => {
+                #[cfg(test)]
+                super::tests::NOISE_BATCHES.with(|n| n.set(n.get() + 1));
+                sample(n, x * s(xz), y * s(ys), z * s(xz))
+            }
             Shifted(n, xz, ys, [a, b, c]) => {
                 sample(n, x * s(xz) + r[a], y * s(ys) + r[b], z * s(xz) + r[c])
             }
