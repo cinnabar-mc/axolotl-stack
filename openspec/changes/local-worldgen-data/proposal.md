@@ -12,7 +12,7 @@ Remove the extracted inputs, keep mappings and measurements, and compile shared 
 
 ### Modified Capabilities
 - `worldgen-pipeline` uses local data and starts a flat world by default.
-- `server-config` validates the inputs for explicitly requested generators.
+- `server-config` validates explicitly requested generators and exposes the build's supported choices through `--capabilities`.
 
 ## Impact
 

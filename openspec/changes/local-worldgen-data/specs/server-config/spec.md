@@ -1,3 +1,15 @@
+## ADDED Requirements
+
+### Requirement: Query compiled server capabilities
+`unastar --capabilities` SHALL print one compact JSON object to stdout and exit with status 0 before loading configuration or starting the server. It MUST report the protocol number, game version and the generator and transport names accepted by this build.
+
+#### Scenario: Probe an unconfigured server
+- **WHEN** `UNASTAR_CONFIG` points into a missing directory and the binary receives `--capabilities`
+- **THEN** it creates no files and reports `protocol`, `game_version`, `generators` and `transports`
+- **AND** the generators are `super_flat` and `void_spawn_platform`, plus `java` with `java-worldgen` and `bedrock` with `bedrock-worldgen`
+
+Evidence: crates/unastar/src/main.rs, crates/unastar/tests/capabilities.rs
+
 ## MODIFIED Requirements
 
 ### Requirement: Validation runs after parsing

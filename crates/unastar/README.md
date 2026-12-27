@@ -29,6 +29,13 @@ Unastar aims to be more than just "another server software." It is designed to b
 
 ## Configuration
 
+`unastar --capabilities` prints one JSON line and exits before reading
+`UNASTAR_CONFIG` or opening a world. It reports `protocol`, `game_version`,
+`generators` (the available `world.generator.kind` values) and `transports`
+(the accepted `server.transport` values). Default builds offer `super_flat`
+and `void_spawn_platform`. The `java-worldgen` and `bedrock-worldgen` features
+add `java` and `bedrock` respectively.
+
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
 template embedded in the binary; the workspace-root sample is an exact copy of it
@@ -754,7 +761,7 @@ and all tracked decoration counts with `cargo test -p unastar --all-features
 
 ## Compatibility Evidence
 
-The server targets Bedrock 1.26.51 (protocol 2193). Game packet handlers use the
+Run `unastar --capabilities` for this build's Bedrock version and protocol. Game packet handlers use the
 canonical protocolgen enum names and required transaction/input collections.
 Subchunk heightmaps retain 16 columns per row in the generated `[Vec<i8>; 16]`
 representation; item-stack responses omit the optional redacted name when unused.
