@@ -1,9 +1,11 @@
 use bleveldb_sys as sys;
 use std::marker::PhantomData;
+use std::ptr;
 use std::slice;
 
 use crate::DB;
 use crate::options::ReadOptions;
+use crate::util::error_message;
 
 /// A safe iterator over key-value pairs in a LevelDB database.
 ///
@@ -52,6 +54,7 @@ use crate::options::ReadOptions;
 /// - The iterator maintains internal resources that are automatically cleaned up when dropped
 pub struct DBIterator<'db> {
     raw: *mut sys::leveldb_iterator_t,
+    positioned: bool,
     _db: PhantomData<&'db DB>,
 }
 
@@ -73,6 +76,7 @@ impl<'db> DBIterator<'db> {
         let iter = unsafe { sys::leveldb_create_iterator(db.raw(), options.raw()) };
         Self {
             raw: iter,
+            positioned: false,
             _db: PhantomData,
         }
     }
@@ -96,6 +100,7 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn seek_to_first(&mut self) {
+        self.positioned = true;
         unsafe { sys::leveldb_iter_seek_to_first(self.raw) };
     }
 
@@ -118,6 +123,7 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn seek_to_last(&mut self) {
+        self.positioned = true;
         unsafe { sys::leveldb_iter_seek_to_last(self.raw) };
     }
 
@@ -151,6 +157,7 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn seek(&mut self, key: &[u8]) {
+        self.positioned = true;
         unsafe {
             sys::leveldb_iter_seek(self.raw, key.as_ptr() as *const _, key.len());
         }
@@ -183,7 +190,9 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn next_native(&mut self) {
-        unsafe { sys::leveldb_iter_next(self.raw) };
+        if self.valid() {
+            unsafe { sys::leveldb_iter_next(self.raw) };
+        }
     }
 
     /// Move to the previous key in the database.
@@ -212,7 +221,9 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn prev_native(&mut self) {
-        unsafe { sys::leveldb_iter_prev(self.raw) };
+        if self.valid() {
+            unsafe { sys::leveldb_iter_prev(self.raw) };
+        }
     }
 
     /// Move to the previous key and return the current key-value pair.
@@ -239,15 +250,17 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn prev(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
-        if !self.valid() {
-            None
-        } else {
-            self.prev_native();
-
-            let key = self.key()?;
-            let value = self.value()?;
-            Some((key, value))
+        if !self.positioned {
+            self.seek_to_last();
         }
+        if !self.valid() {
+            return None;
+        }
+
+        let key = self.key()?;
+        let value = self.value()?;
+        self.prev_native();
+        Some((key, value))
     }
 
     /// Check if the iterator is currently positioned at a valid key-value pair.
@@ -278,6 +291,25 @@ impl<'db> DBIterator<'db> {
         unsafe { sys::leveldb_iter_valid(self.raw) != 0 }
     }
 
+    /// Borrow the current key slice at the iterator position without copying.
+    ///
+    /// Returns `None` if the iterator is not positioned at a valid entry.
+    pub fn key_bytes(&self) -> Option<&[u8]> {
+        unsafe {
+            if self.valid() {
+                let mut klen: usize = 0;
+                let ptr = sys::leveldb_iter_key(self.raw, &mut klen);
+                if klen == 0 {
+                    Some(&[])
+                } else {
+                    Some(slice::from_raw_parts(ptr as *const u8, klen))
+                }
+            } else {
+                None
+            }
+        }
+    }
+
     /// Get the current key at the iterator position.
     ///
     /// # Returns
@@ -288,7 +320,7 @@ impl<'db> DBIterator<'db> {
     /// # Note
     ///
     /// The returned vector is a copy of the key data. For performance-sensitive code,
-    /// consider whether you need to copy the data or can work with references.
+    /// consider whether you need to copy the data or can work with [`Self::key_bytes`].
     ///
     /// # Examples
     ///
@@ -304,11 +336,22 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn key(&self) -> Option<Vec<u8>> {
+        self.key_bytes().map(<[u8]>::to_vec)
+    }
+
+    /// Borrow the current value slice at the iterator position without copying.
+    ///
+    /// Returns `None` if the iterator is not positioned at a valid entry.
+    pub fn value_bytes(&self) -> Option<&[u8]> {
         unsafe {
             if self.valid() {
-                let mut klen: usize = 0;
-                let ptr = sys::leveldb_iter_key(self.raw, &mut klen);
-                Some(slice::from_raw_parts(ptr as *const u8, klen).to_vec())
+                let mut vlen: usize = 0;
+                let ptr = sys::leveldb_iter_value(self.raw, &mut vlen);
+                if vlen == 0 {
+                    Some(&[])
+                } else {
+                    Some(slice::from_raw_parts(ptr as *const u8, vlen))
+                }
             } else {
                 None
             }
@@ -325,7 +368,7 @@ impl<'db> DBIterator<'db> {
     /// # Note
     ///
     /// The returned vector is a copy of the value data. For performance-sensitive code,
-    /// consider whether you need to copy the data or can work with references.
+    /// consider whether you need to copy the data or can work with [`Self::value_bytes`].
     ///
     /// # Examples
     ///
@@ -341,14 +384,19 @@ impl<'db> DBIterator<'db> {
     /// }
     /// ```
     pub fn value(&self) -> Option<Vec<u8>> {
+        self.value_bytes().map(<[u8]>::to_vec)
+    }
+
+    /// Return any I/O or corruption error encountered by the iterator.
+    pub fn status(&self) -> Result<(), String> {
+        let mut err = ptr::null_mut();
         unsafe {
-            if self.valid() {
-                let mut vlen: usize = 0;
-                let ptr = sys::leveldb_iter_value(self.raw, &mut vlen);
-                Some(slice::from_raw_parts(ptr as *const u8, vlen).to_vec())
-            } else {
-                None
-            }
+            sys::leveldb_iter_get_error(self.raw, &mut err);
+        }
+        if !err.is_null() {
+            Err(error_message(err as *mut _))
+        } else {
+            Ok(())
         }
     }
 }
@@ -391,6 +439,9 @@ impl<'db> Iterator for DBIterator<'db> {
     /// let all_data: Vec<(Vec<u8>, Vec<u8>)> = iter2.collect();
     /// ```
     fn next(&mut self) -> Option<Self::Item> {
+        if !self.positioned {
+            self.seek_to_first();
+        }
         if !self.valid() {
             return None;
         }

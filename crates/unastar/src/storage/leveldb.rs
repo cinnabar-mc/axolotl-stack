@@ -100,6 +100,34 @@ impl Database {
         self.try_write(batch).inspect_err(|_| writes.failed = true)
     }
 
+    /// Syncs the current write-ahead log to disk without compacting the database.
+    pub fn sync(&self) -> StorageResult<()> {
+        let mut writes = self.writes.lock();
+        if !writes.failed {
+            let Err(error) = self.try_sync() else {
+                return Ok(());
+            };
+            writes.failed = true;
+            warn!(
+                path = %self.path.display(),
+                %error,
+                "A database sync failed; the database is opened again before the next write"
+            );
+        }
+        self.reopen(&mut writes)?;
+        self.try_sync().inspect_err(|_| writes.failed = true)
+    }
+
+    fn try_sync(&self) -> StorageResult<()> {
+        let batch = WriteBatch::new();
+        let options = WriteOptions::new();
+        options.sync(true);
+        match &*self.db.read() {
+            Some(db) => batch.write(db, &options).map_err(StorageError::Database),
+            None => Err(StorageError::Database("the database is closed".into())),
+        }
+    }
+
     fn try_write(&self, batch: &WriteBatch) -> StorageResult<()> {
         match &*self.db.read() {
             Some(db) => batch
