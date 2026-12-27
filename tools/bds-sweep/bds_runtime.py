@@ -93,6 +93,20 @@ def tcp_port_listening(port: int) -> bool:
                for parts in map(str.split, out.splitlines()))
 
 
+class Busy(RuntimeError):
+    """Another server has this runtime or its port."""
+
+
+def require_free(port: int) -> None:
+    """Raises `Busy` unless a BDS can start here on `port`. Changes nothing."""
+    if bds_processes():
+        raise Busy(f'a bedrock_server process from {SERVER} is already running; one BDS per runtime')
+    if udp_port_bound(port):
+        raise Busy(f'UDP port {port} is bound by another process')
+    if TRANSPORT == 'nethernet' and tcp_port_listening(port):
+        raise Busy(f'TCP port {port} is bound by another process')
+
+
 def restore_properties() -> None:
     """Puts back the properties a crashed session left replaced."""
     if BACKUP.exists():
@@ -128,12 +142,7 @@ class Bds:
         version = (SERVER / 'version.txt').read_text(encoding='utf-8').strip()
         if version != EXPECTED_VERSION:
             raise RuntimeError(f'shared runtime is BDS {version}, expected {EXPECTED_VERSION}')
-        if bds_processes():
-            raise RuntimeError(f'a bedrock_server process from {SERVER} is already running; one BDS per runtime')
-        if udp_port_bound(self.port):
-            raise RuntimeError(f'UDP port {self.port} is bound by another process')
-        if TRANSPORT == 'nethernet' and tcp_port_listening(self.port):
-            raise RuntimeError(f'TCP port {self.port} is bound by another process')
+        require_free(self.port)
         restore_properties()
         shutil.copyfile(PROPERTIES, BACKUP)
         PROPERTIES.write_text(render_properties(self.properties), encoding='utf-8')

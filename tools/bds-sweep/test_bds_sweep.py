@@ -591,6 +591,15 @@ class PairCaptureTest(unittest.TestCase):
         self.assertEqual(command[command.index('--settle') + 1], '4')
         self.assertNotIn('--commands', command)
 
+    def test_a_session_does_not_tell_the_folders_of_who_recorded_it(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp).resolve() / 'member'
+            out.mkdir()
+            capture.describe(out, {}, capture.extractor_command(Path('x.exe'), out))
+            told = json.loads((out / 'session.json').read_text(encoding='utf-8'))['extractor_command']
+        self.assertEqual(told[told.index('--capture-dir') + 1], 'member')
+        self.assertEqual(told[told.index('--addr') + 1], bds_runtime.ADDR)
+
 
 class ProtocolProbeTest(unittest.TestCase):
     def test_client_data_images_match_their_dimensions(self):

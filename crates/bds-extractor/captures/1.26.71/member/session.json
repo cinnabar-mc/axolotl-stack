@@ -29,7 +29,7 @@
     "--timeout",
     "120",
     "--capture-dir",
-    "C:\\Users\\jvigu\\AppData\\Local\\Temp\\claude\\4a35b8680180ca86\\535a68d0-a6eb-47ca-a403-94b641910c1b\\scratchpad\\full71\\member",
+    "member",
     "--log",
     "info"
   ],

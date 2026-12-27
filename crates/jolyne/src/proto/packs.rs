@@ -438,7 +438,8 @@ impl ServerPackExchange {
                     sub_pack_name: pack.sub_pack_name.clone().into(),
                 })
                 .collect(),
-            base_game_version: crate::valentine::GAME_VERSION.into(),
+            // As BDS sends it: whatever version the client has.
+            base_game_version: "*".into(),
             experiments: Experiments {
                 toggles: vec![],
                 experiments_ever_toggled: false,
