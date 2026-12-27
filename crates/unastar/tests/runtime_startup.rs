@@ -142,6 +142,18 @@ async fn bedrock_starts_with_base_packs_and_java_terrain() {
     )
     .unwrap();
 
+    let entities = root.join("behavior_packs/vanilla_1.26.70/entities");
+    fs::create_dir_all(&entities).unwrap();
+    fs::write(
+        entities.join("frostbite.json"),
+        json!({"format_version":"1.26.70","minecraft:entity":{
+            "description":{"identifier":"minecraft:frostbite"},
+            "components":{"minecraft:can_stand_on_brittle_ice":{}, "minecraft:health":{"value":21}}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+
     let output = launch(root, "", "kind = 'bedrock'").await;
     assert!(output.status.success(), "{output:?}");
     assert!(
@@ -149,4 +161,13 @@ async fn bedrock_starts_with_base_packs_and_java_terrain() {
         "{output:?}"
     );
     assert!(root.join("worlds/default/level.dat").exists());
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        stderr.lines().any(|line| {
+            line.contains("warning:")
+                && line.contains("vanilla_1.26.70/entities:frostbite.json")
+                && line.contains("minecraft:can_stand_on_brittle_ice")
+        }),
+        "{stderr}"
+    );
 }

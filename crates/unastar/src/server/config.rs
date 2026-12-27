@@ -25,6 +25,8 @@ pub struct ServerConfig {
     pub difficulty: crate::world::rules::Difficulty,
     /// Block state numbering on the wire (`StartGame.block_network_ids_are_hashes`).
     pub block_network_ids: crate::registry::block::BlockNetworkIds,
+    /// Outbound batch codec, which can be off despite the negotiated algorithm.
+    pub batch_compression: jolyne::proto::batch::BatchCompression,
     /// What of the register of glitches and anticheat checks is open.
     pub protection: Protection,
     /// XUIDs of the players given operator permission on join.
@@ -67,6 +69,7 @@ impl Default for ServerConfig {
             default_gamemode: GameMode::Survival,
             difficulty: crate::world::rules::Difficulty::Easy,
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
+            batch_compression: jolyne::config::CompressionConfig::default().algorithm,
             protection: Protection::default(),
             operators: Vec::new(),
             default_player_permission_level: PermissionLevel::Member,

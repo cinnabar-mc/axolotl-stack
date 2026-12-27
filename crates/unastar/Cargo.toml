@@ -24,6 +24,7 @@ unastar_bedrock_codegen = { path = "../unastar_bedrock_codegen" }
 bytes.workspace = true
 # Estimates the compressed size of chunk answers (chunk streaming pacing).
 flate2.workspace = true
+snap.workspace = true
 jolyne = { workspace = true, features = ["server", "raknet", "endpoint", "discovery"] }
 unastar_noise.workspace = true
 unastar-packs = { path = "../unastar-packs" }

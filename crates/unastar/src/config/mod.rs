@@ -163,6 +163,11 @@ impl UnastarConfig {
             default_gamemode: self.server.default_gamemode,
             difficulty: self.server.difficulty,
             block_network_ids: self.server.block_network_ids,
+            batch_compression: if self.server.compression_level == 0 {
+                jolyne::proto::batch::BatchCompression::None
+            } else {
+                self.server.compression_algorithm.into()
+            },
             protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
             default_player_permission_level: self.server.default_player_permission_level,
@@ -246,8 +251,8 @@ impl UnastarConfig {
             );
         }
         self.gameplay.validate()?;
-        if !(1..=9).contains(&self.server.compression_level) {
-            return Err("`server.compression_level` must be 1..=9".into());
+        if !(0..=9).contains(&self.server.compression_level) {
+            return Err("`server.compression_level` must be 0..=9".into());
         }
         crate::dimension::Dimension::try_from(self.world.dimension)
             .map_err(|error| format!("`world.dimension`: {error}"))?;
@@ -364,6 +369,7 @@ pub(crate) fn java_build_requirement(of: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompressionAlgorithm {
+    #[serde(alias = "deflate")]
     Zlib,
     Snappy,
 }
@@ -448,11 +454,9 @@ pub struct ServerConfigFile {
     pub disable_client_vibrant_visuals: bool,
     /// Block state numbering on the wire: "hashed" (BDS default) or "sequential".
     pub block_network_ids: crate::registry::block::BlockNetworkIds,
-    /// Deflate level (1-9) of outgoing batches. Lower levels compress
-    /// faster (terrain streams sooner) and send more bytes.
+    /// Zero sends uncompressed batches. Levels 1-9 tune Deflate and enable Snappy.
     pub compression_level: u32,
-    /// How outgoing batches are compressed (BDS `compression-algorithm`):
-    /// "zlib" or "snappy".
+    /// Snappy by default. "zlib" and "deflate" select raw DEFLATE.
     pub compression_algorithm: CompressionAlgorithm,
     /// Bytes from which a batch is compressed (BDS `compression-threshold`).
     pub compression_threshold: u16,
@@ -537,7 +541,7 @@ impl Default for ServerConfigFile {
             disable_client_vibrant_visuals: false,
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
             compression_level: 4,
-            compression_algorithm: CompressionAlgorithm::Zlib,
+            compression_algorithm: CompressionAlgorithm::Snappy,
             compression_threshold: 1,
             operators: Vec::new(),
             default_player_permission_level: PermissionLevel::Member,

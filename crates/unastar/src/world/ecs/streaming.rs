@@ -27,6 +27,8 @@ use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use bytes::Bytes;
+use jolyne::config::CompressionConfig;
+use jolyne::proto::batch::BatchCompression;
 use jolyne::valentine::LevelChunkPacket;
 use jolyne::valentine::types::{
     ChunkPos as WireChunkPos, DimensionType, EnumsSubChunkPacketPayloadHeightMapDataType,
@@ -75,15 +77,33 @@ struct EncodedSubChunk {
     wire_bytes: usize,
 }
 
+/// Wire settings copied into each background encoding job.
+#[derive(Clone, Copy)]
+pub(crate) struct ColumnEncoding {
+    ids: BlockNetworkIds,
+    compression: BatchCompression,
+}
+
+impl ColumnEncoding {
+    /// Encode the current revision with this world's wire settings.
+    pub(crate) fn encode(self, chunk: &Chunk) -> EncodedColumn {
+        EncodedColumn::encode_as(chunk, self, chunk.revision())
+    }
+}
+
 impl EncodedColumn {
-    /// Encode `chunk`'s current contents.
+    /// Encode with the default listener compression.
     pub fn encode(chunk: &Chunk, ids: BlockNetworkIds) -> Self {
-        Self::encode_as(chunk, ids, chunk.revision())
+        ColumnEncoding {
+            ids,
+            compression: CompressionConfig::default().algorithm,
+        }
+        .encode(chunk)
     }
 
     /// Encode `chunk` as the contents of `revision` (a copy of the chunk at
     /// that revision, encoded away from the original).
-    pub(crate) fn encode_as(chunk: &Chunk, ids: BlockNetworkIds, revision: ChunkRevision) -> Self {
+    fn encode_as(chunk: &Chunk, encoding: ColumnEncoding, revision: ChunkRevision) -> Self {
         // What the client counts and is sent starts at the lowest block of
         // the dimension, not at the lowest there is memory for.
         let bounds = chunk.block_bounds();
@@ -93,19 +113,29 @@ impl EncodedColumn {
                 let empty =
                     chunk.is_subchunk_empty(sub_y) && !chunk.has_block_entities_in_subchunk(sub_y);
                 let payload = (!empty).then(|| {
-                    Blob::new(chunk.encode_subchunk(sub_y, ids).unwrap_or_default().into())
+                    Blob::new(
+                        chunk
+                            .encode_subchunk(sub_y, encoding.ids)
+                            .unwrap_or_default()
+                            .into(),
+                    )
                 });
+                let height = chunk.get_subchunk_heightmap(sub_y);
+                // The same map is sent for terrain and rendering.
+                let wire_bytes = ENTRY_OVERHEAD
+                    + payload.as_ref().map_or(0, |blob| blob.data.len())
+                    + height.1.as_ref().map_or(0, |map| 2 * map.len());
                 EncodedSubChunk {
                     payload,
-                    height_map: height_map_data(chunk.get_subchunk_heightmap(sub_y)),
-                    wire_bytes: ENTRY_OVERHEAD,
+                    height_map: height_map_data(height),
+                    wire_bytes,
                 }
             })
             .collect();
         let below = (lowest - (Chunk::STORAGE.start >> 4)) as u16;
         let highest_subchunk = chunk.highest_subchunk().saturating_sub(below);
         let requested = usize::from(highest_subchunk).min(subchunks.len());
-        estimate_wire_bytes(&mut subchunks[..requested]);
+        estimate_wire_bytes(&mut subchunks[..requested], encoding.compression);
         let biomes = Bytes::from(chunk.encode_own_biomes());
         Self {
             revision,
@@ -122,8 +152,7 @@ impl EncodedColumn {
         self.revision == chunk.revision()
     }
 
-    /// Estimated bytes on the wire (compressed) of the answer for sub-chunk
-    /// `sub_y`: its share of the column's answers compressed together.
+    /// Raw answer size or this sub-chunk's share of the compressed column.
     pub fn subchunk_wire_bytes(&self, sub_y: i32) -> usize {
         usize::try_from(sub_y - self.lowest)
             .ok()
@@ -229,19 +258,24 @@ const BORDER_BLOCKS: usize = 1;
 /// height map types) before compression.
 pub(crate) const ENTRY_OVERHEAD: usize = 8;
 
-/// Estimates the compressed size of the answers to a column's requested
-/// sub-chunks: their payloads and height maps deflated together at the
-/// fastest level, which compresses no better than the session's level and
-/// batching do. Each sub-chunk gets a share by its size before compression.
-fn estimate_wire_bytes(subchunks: &mut [EncodedSubChunk]) {
+/// Apportion a compressed column by payload size, keeping entry overhead per answer.
+fn estimate_wire_bytes(subchunks: &mut [EncodedSubChunk], compression: BatchCompression) {
     use std::io::Write as _;
-    let mut encoder = flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-    let mut sizes = Vec::with_capacity(subchunks.len());
+
+    if compression == BatchCompression::None {
+        return;
+    }
+    let total: usize = subchunks
+        .iter()
+        .map(|sub| sub.wire_bytes - ENTRY_OVERHEAD)
+        .sum();
+    if total == 0 {
+        return;
+    }
+    let mut bytes = Vec::with_capacity(total);
     for sub in &*subchunks {
-        let mut size = 0;
         if let Some(payload) = &sub.payload {
-            encoder.write_all(&payload.data).expect("in-memory write");
-            size += payload.data.len();
+            bytes.extend_from_slice(&payload.data);
         }
         for rows in [
             &sub.height_map.subchunk_height_map,
@@ -250,17 +284,24 @@ fn estimate_wire_bytes(subchunks: &mut [EncodedSubChunk]) {
         .into_iter()
         .flatten()
         {
-            for row in rows {
-                let bytes: Vec<u8> = row.iter().map(|&h| h as u8).collect();
-                encoder.write_all(&bytes).expect("in-memory write");
-                size += bytes.len();
-            }
+            bytes.extend(rows.iter().flatten().map(|&h| h as u8));
         }
-        sizes.push(size);
     }
-    let compressed = encoder.finish().expect("in-memory deflate").len();
-    let total = sizes.iter().sum::<usize>().max(1);
-    for (sub, size) in subchunks.iter_mut().zip(sizes) {
+    let compressed = match compression {
+        BatchCompression::None => return,
+        BatchCompression::Snappy => snap::raw::Encoder::new()
+            .compress_vec(&bytes)
+            .expect("in-memory snappy")
+            .len(),
+        BatchCompression::Deflate => {
+            let mut encoder =
+                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+            encoder.write_all(&bytes).expect("in-memory write");
+            encoder.finish().expect("in-memory deflate").len()
+        }
+    };
+    for sub in subchunks {
+        let size = sub.wire_bytes - ENTRY_OVERHEAD;
         sub.wire_bytes = ENTRY_OVERHEAD + (compressed * size).div_ceil(total);
     }
 }
@@ -323,7 +364,7 @@ impl ChunkNetCache {
         }
         if self.landed {
             let started = Instant::now();
-            let encoded = Arc::new(EncodedColumn::encode(chunk, ids));
+            let encoded = Arc::new(loads.encoding(ids).encode(chunk));
             stats.reencoded.record(started.elapsed());
             self.encoded = Some(encoded.clone());
             self.encoding = None;
@@ -676,6 +717,7 @@ struct LoadRetry {
 /// Columns being read, waiting for generation, or generating.
 #[derive(Resource)]
 pub struct ColumnLoads {
+    compression: BatchCompression,
     tx: mpsc::UnboundedSender<LoadEvent>,
     rx: mpsc::UnboundedReceiver<LoadEvent>,
     /// Load events received while waiting for a save, handled by the next drain.
@@ -701,8 +743,16 @@ pub struct ColumnLoads {
 
 impl Default for ColumnLoads {
     fn default() -> Self {
+        Self::with_compression(CompressionConfig::default().algorithm)
+    }
+}
+
+impl ColumnLoads {
+    /// All players in this world share the same encoding for each revision.
+    pub(crate) fn with_compression(compression: BatchCompression) -> Self {
         let (tx, rx) = mpsc::unbounded_channel();
         Self {
+            compression,
             tx,
             rx,
             deferred: Vec::new(),
@@ -718,9 +768,15 @@ impl Default for ColumnLoads {
             waits: tick_waits::TickWaits::default(),
         }
     }
-}
 
-impl ColumnLoads {
+    /// Pair the block numbering with the listener's outbound codec.
+    pub(crate) fn encoding(&self, ids: BlockNetworkIds) -> ColumnEncoding {
+        ColumnEncoding {
+            ids,
+            compression: self.compression,
+        }
+    }
+
     pub fn state(&self, pos: (i32, i32)) -> Option<LoadState> {
         self.state.get(&pos).copied()
     }
@@ -856,12 +912,13 @@ impl ColumnLoads {
     ) {
         #[cfg(test)]
         self.waits.reencoding();
+        let encoding = self.encoding(ids);
         let tx = self.tx.clone();
         let stats = stats.clone();
         spawn_job(runtime, async move {
             let encoded = tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
-                let encoded = EncodedColumn::encode_as(&chunk, ids, revision);
+                let encoded = EncodedColumn::encode_as(&chunk, encoding, revision);
                 stats.reencoded.record(started.elapsed());
                 encoded
             })
@@ -1018,6 +1075,7 @@ impl ColumnLoads {
         };
         let dimension = manager.dimension();
         let build = manager.build_range();
+        let encoding = self.encoding(ids);
         let tx = self.tx.clone();
         let stats = stats.clone();
         self.state.insert(pos, LoadState::Reading);
@@ -1035,7 +1093,7 @@ impl ColumnLoads {
             let event = match stored {
                 Ok(Some(column)) => {
                     stats.read.record(started.elapsed());
-                    ready(pos, column, true, build, ids, stats).await
+                    ready(pos, column, true, build, encoding, stats).await
                 }
                 Ok(None) => {
                     stats.missed.record(started.elapsed());
@@ -1043,7 +1101,9 @@ impl ColumnLoads {
                         provider,
                         dimension,
                     };
-                    on_miss.generate(pos, &storage, build, ids, stats).await
+                    on_miss
+                        .generate(pos, &storage, build, encoding, stats)
+                        .await
                 }
                 Err(error) => LoadEvent::Failed(pos, error.into()),
             };
@@ -1065,6 +1125,7 @@ impl ColumnLoads {
             return false;
         };
         let build = manager.build_range();
+        let encoding = self.encoding(ids);
         let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.column_source()) else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
             return false;
@@ -1079,7 +1140,7 @@ impl ColumnLoads {
             dimension: manager.dimension(),
         };
         spawn_job(manager.runtime(), async move {
-            let event = pool_column(pos, receiver, &storage, &slots, build, ids, stats).await;
+            let event = pool_column(pos, receiver, &storage, &slots, build, encoding, stats).await;
             let _ = tx.send(event);
         });
         true
@@ -1142,7 +1203,7 @@ impl OnMiss {
         pos: (i32, i32),
         storage: &Storage,
         build: Range<i32>,
-        ids: BlockNetworkIds,
+        encoding: ColumnEncoding,
         stats: StreamStats,
     ) -> LoadEvent {
         match self {
@@ -1156,7 +1217,7 @@ impl OnMiss {
                         if let Err(error) = storage.people(&mut column).await {
                             return LoadEvent::Failed(pos, error.into());
                         }
-                        ready(pos, column, false, build, ids, stats).await
+                        ready(pos, column, false, build, encoding, stats).await
                     }
                     Ok(Err(failure)) => LoadEvent::Failed(pos, failure),
                     Err(error) => {
@@ -1185,7 +1246,7 @@ impl OnMiss {
                         LoadFailure::Generation("the generation pool shut down".into()),
                     );
                 };
-                pool_column(pos, receiver, storage, &slots, build, ids, stats).await
+                pool_column(pos, receiver, storage, &slots, build, encoding, stats).await
             }
         }
     }
@@ -1214,7 +1275,7 @@ async fn pool_column(
     storage: &Storage,
     slots: &AtomicUsize,
     build: Range<i32>,
-    ids: BlockNetworkIds,
+    encoding: ColumnEncoding,
     stats: StreamStats,
 ) -> LoadEvent {
     let started = Instant::now();
@@ -1226,7 +1287,7 @@ async fn pool_column(
             if !stored && let Err(error) = storage.people(&mut column).await {
                 return LoadEvent::Failed(pos, error.into());
             }
-            ready(pos, column, stored, build, ids, stats).await
+            ready(pos, column, stored, build, encoding, stats).await
         }
         Ok(Err(error)) => LoadEvent::Failed(pos, LoadFailure::Generation(error.to_string())),
         Err(_) => LoadEvent::Failed(
@@ -1270,7 +1331,7 @@ async fn ready(
     mut column: ChunkColumn,
     stored: bool,
     build: Range<i32>,
-    ids: BlockNetworkIds,
+    encoding: ColumnEncoding,
     stats: StreamStats,
 ) -> LoadEvent {
     let encoded = tokio::task::spawn_blocking(move || {
@@ -1280,7 +1341,7 @@ async fn ready(
         } else {
             column.chunk.confine(&build);
         }
-        let encoded = EncodedColumn::encode(&column.chunk, ids);
+        let encoded = encoding.encode(&column.chunk);
         stats.encoded.record(started.elapsed());
         (column, encoded)
     })
@@ -1611,6 +1672,50 @@ mod tests {
                 .subchunk_entry(LOWEST_SUBCHUNK - 1, Default::default())
                 .is_none()
         );
+    }
+
+    #[test]
+    fn terrain_budget_uses_the_configured_batch_compression() {
+        use crate::config::{CompressionAlgorithm, UnastarConfig};
+        use std::io::Write as _;
+
+        let mut chunk = Chunk::new(0, 0);
+        chunk.fill_layers(-64..-60, *blocks::STONE);
+        let ids = BlockNetworkIds::Hashed;
+        let mut bytes = chunk.encode_subchunk(-4, ids).unwrap();
+        let map = chunk.get_subchunk_heightmap(-4).1.unwrap();
+        bytes.extend_from_slice(&map);
+        bytes.extend_from_slice(&map);
+
+        let estimate = |algorithm, level| {
+            let mut config = UnastarConfig::default();
+            config.server.compression_algorithm = algorithm;
+            config.server.compression_level = level;
+            let server = crate::GameServer::with_config(config.server_config());
+            let loads = server.ecs.world().resource::<ColumnLoads>();
+            loads.encoding(ids).encode(&chunk).subchunk_wire_bytes(-4)
+        };
+        let snappy = snap::raw::Encoder::new().compress_vec(&bytes).unwrap();
+        let mut deflate =
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        deflate.write_all(&bytes).unwrap();
+        let deflated = deflate.finish().unwrap();
+        let raw = estimate(CompressionAlgorithm::Snappy, 0);
+        assert_eq!(raw, ENTRY_OVERHEAD + bytes.len());
+        assert_eq!(estimate(CompressionAlgorithm::Zlib, 0), raw);
+        assert_eq!(
+            estimate(CompressionAlgorithm::Snappy, 4),
+            ENTRY_OVERHEAD + snappy.len()
+        );
+        let compressed = estimate(CompressionAlgorithm::Zlib, 4);
+        assert_eq!(compressed, ENTRY_OVERHEAD + deflated.len());
+        assert!(raw > compressed);
+
+        let mut window = SendWindow::default();
+        let queued = SendWindow::BYTE_BUDGET - raw + 1;
+        let now = Instant::now();
+        assert!(window.may_answer(compressed, queued, now));
+        assert!(!window.may_answer(raw, queued, now));
     }
 
     /// The byte budget is charged per sub-chunk: one with blocks costs its

@@ -15,6 +15,8 @@ The crate is the boundary between raw Bedrock data sources and the server runtim
    (`behavior_packs/vanilla*`, loose files or `__brarchive`). Layers through
    1.26.70 override earlier ones in version order. The loader reports opaque
    MCB items and trades and newer entries missing from the native registry.
+   Base packs warn and skip unregistered actor components. Newer BDS layers
+   can use old recipe formats, so their results also need native IDs.
    Component defaults follow the installed schema by component and field.
    Without metadata, actor and spawn bindings use engine defaults checked
    against the pinned schemas. Empty values use their Rust defaults.
