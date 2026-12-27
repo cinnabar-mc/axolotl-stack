@@ -314,7 +314,9 @@ impl ChunkLoader {
         // Evict chunks that left the view.
         let mut evicted = Vec::new();
         self.loaded.retain(|&(lx, lz)| {
-            let in_range = Self::is_in_view_range(lx - cx, lz - cz, r);
+            let dx = i64::from(lx) - i64::from(cx);
+            let dz = i64::from(lz) - i64::from(cz);
+            let in_range = Self::is_in_view_range(dx, dz, r);
             if !in_range {
                 evicted.push((lx, lz));
             }
@@ -328,8 +330,14 @@ impl ChunkLoader {
         let reach = r;
         let mut to_load = Vec::with_capacity(((2 * reach + 1) * (2 * reach + 1)) as usize);
         for dx in -reach..=reach {
+            let Some(x) = cx.checked_add(dx) else {
+                continue;
+            };
             for dz in -reach..=reach {
-                let chunk = (cx + dx, cz + dz);
+                let Some(z) = cz.checked_add(dz) else {
+                    continue;
+                };
+                let chunk = (x, z);
                 if Self::is_in_view_range(dx, dz, r) && !self.loaded.contains(&chunk) {
                     to_load.push((Self::priority(dx, dz, lookahead), chunk));
                 }
@@ -465,6 +473,22 @@ mod tests {
         // The corners of so small a view are near enough.
         assert_eq!(loader.queue_len(), 25);
         assert_eq!(loader.loaded_count(), 0);
+    }
+
+    /// Crossing the coordinate limits evicts the old view without wrapping new columns.
+    #[test]
+    fn view_at_coordinate_limits() {
+        let mut loader = ChunkLoader::new(1);
+        for center in [(i32::MAX, 0), (i32::MIN, 0), (0, i32::MAX), (0, i32::MIN)] {
+            let old = loader.position();
+            loader.mark_loaded(old.0, old.1);
+            assert_eq!(loader.move_to(center.0, center.1), [old]);
+            assert_eq!(loader.queue_len(), 6);
+            assert_eq!(loader.queue()[0], center);
+            for &pos in loader.queue() {
+                assert!(loader.in_view(pos) && loader.wants(pos));
+            }
+        }
     }
 
     /// Client input names columns at any distance: none far away wraps into

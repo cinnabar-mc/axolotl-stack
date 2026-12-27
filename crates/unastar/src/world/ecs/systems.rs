@@ -677,7 +677,10 @@ impl Wish {
             }
         } else {
             Self {
-                generations: queue.unasked().take(budget.generations).collect(),
+                generations: queue
+                    .unasked_or_missing()
+                    .take(budget.generations)
+                    .collect(),
                 ..Self::default()
             }
         }
@@ -1418,6 +1421,34 @@ mod tests {
         wish.want((0, 0), None, &pool_only);
         assert_eq!(wish.generations, [(0, 0)]);
         assert!(wish.reads.is_empty());
+    }
+
+    /// A read refused by a full pool keeps its place among unasked columns.
+    #[tokio::test]
+    async fn pool_only_view_keeps_misses_in_order() {
+        let (mut world, generator) = gated_world(1);
+        generator.open();
+        set_areas(
+            &mut world,
+            (0..MAX_GENERATIONS_AHEAD as i32).map(|x| (x, 100)),
+        );
+        world.run_system_cached(stream_chunks).unwrap();
+        let mut loader = ChunkLoader::new_at(1, (0, 0));
+        let missed = loader.queue()[1];
+        request_column(&mut world, missed);
+        assert!(finish_generations(&mut world).failed.is_empty());
+        let loads = world.resource::<ColumnLoads>();
+        assert_eq!(loads.state(missed), Some(LoadState::Missing));
+        loader.index_work(world.resource::<ChunkManager>(), loads);
+        let budget = LoadBudget {
+            reads: 0,
+            generations: 3,
+            loads_first: false,
+        };
+        assert_eq!(
+            Wish::for_view(&loader, &budget).generations,
+            loader.queue()[..3]
+        );
     }
 
     #[test]

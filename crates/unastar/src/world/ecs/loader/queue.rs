@@ -235,6 +235,20 @@ impl LoadQueue {
         self.new.from(0).map(|i| self.column(i))
     }
 
+    /// Without storage, new columns and reads that missed share one generation budget.
+    pub(in crate::world::ecs) fn unasked_or_missing(&self) -> impl Iterator<Item = Column> + '_ {
+        let mut new = self.new.from(0).peekable();
+        let mut missing = self.missing.from(0).peekable();
+        std::iter::from_fn(move || {
+            let slot = match (new.peek(), missing.peek()) {
+                (Some(a), Some(b)) if b < a => missing.next(),
+                (Some(_), _) => new.next(),
+                (None, _) => missing.next(),
+            }?;
+            Some(self.column(slot))
+        })
+    }
+
     /// Storage misses waiting for generation.
     pub(in crate::world::ecs) fn misses(&self) -> impl Iterator<Item = Column> + '_ {
         self.missing.from(0).map(|i| self.column(i))
