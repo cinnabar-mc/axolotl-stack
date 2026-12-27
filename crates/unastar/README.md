@@ -133,14 +133,21 @@ tick loop gives it back once the leaving player is despawned and its record kept
 is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
 ([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
 
+A connection takes a player's place only when its login is proven. Until then it is a newcomer (`tokio_nethernet::newcomers`),
+with 5 s for its first packet and 30 s for the whole login. One address (an IPv6 /64) has 8 of the newcomers' places,
+an IPv6 /48 has 24, and if all are taken the next one gets the oldest place of the address that holds the most. An
+account holds one player's place from then on. Without `online_mode` a login proves nothing but that it is complete:
+anybody can invent players and fill the server with them, as many as their addresses may offer in the time. Use
+`online_mode` or the allow list on a server strangers can reach.
+
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
 wire byte), and the charge is held until the game tick that applied it is over. A session
 has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
 and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
-session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
-server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + newcomers × 17 MiB + 438 MiB` for the
+server, where newcomers are `max_players`, at least 32. Outbound queues and what a handler allocates are not counted. The limits are constants,
 not settings.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays

@@ -127,13 +127,7 @@ pub(super) async fn bind(
     match server.transport {
         ServerTransport::RakNet => bind_raknet(server, first, config).await,
         ServerTransport::NetherNet => {
-            let lan = server.lan_visibility && reaches_out(first.ip());
-            let nethernet = NetherNet {
-                first,
-                lan: lan.then_some(NETHERNET_LAN_PORT),
-                udp: udp_addresses(server, first),
-            };
-            bind_nethernet(server, nethernet, key, config).await
+            bind_nethernet(server, NetherNet::new(server, first), key, config).await
         }
     }
 }
@@ -183,7 +177,17 @@ async fn bind_raknet(
 /// The port at which clients look for NetherNet servers on the local network.
 const NETHERNET_LAN_PORT: u16 = tokio_nethernet::discovery::DEFAULT_PORT;
 
-/// Where a NetherNet server is.
+/// The largest offer: many times what clients send.
+const MAX_OFFER_BYTES: usize = 64 * 1024;
+
+fn http() -> HandlerConfig {
+    HandlerConfig {
+        max_offer_size: MAX_OFFER_BYTES,
+        ..HandlerConfig::default()
+    }
+}
+
+/// Where a NetherNet server is, and for whom.
 pub(super) struct NetherNet {
     /// The HTTP port.
     pub first: SocketAddr,
@@ -191,18 +195,29 @@ pub(super) struct NetherNet {
     pub lan: Option<u16>,
     /// The addresses its players' UDP ports are on.
     pub udp: TransportConfig,
+    /// Whether those ports hear this machine alone.
+    pub here_only: bool,
 }
 
-/// Every address of the machine, whatever the one of the HTTP port, as on BDS.
-fn udp_addresses(server: &ServerConfigFile, first: SocketAddr) -> TransportConfig {
-    TransportConfig {
-        // Tools of ours do come by 127.0.0.1.
-        include_loopback: !reaches_out(first.ip()),
-        udp4: true,
-        udp6: first.is_ipv6() || !server.bind_address_v6.is_empty(),
-        // Clients send no names to look up, and this would open a port for them.
-        resolve_mdns: false,
-        ..TransportConfig::default()
+impl NetherNet {
+    /// What `server` says, with HTTP at `first`.
+    fn new(server: &ServerConfigFile, first: SocketAddr) -> Self {
+        let out = reaches_out(first.ip());
+        Self {
+            first,
+            lan: (server.lan_visibility && out).then_some(NETHERNET_LAN_PORT),
+            // Every address of the machine, whatever the one of the HTTP port, as on BDS.
+            udp: TransportConfig {
+                // Tools of ours do come by 127.0.0.1.
+                include_loopback: !out,
+                udp4: true,
+                udp6: first.is_ipv6() || !server.bind_address_v6.is_empty(),
+                // Clients send no names to look up, and this would open a port for them.
+                resolve_mdns: false,
+                ..TransportConfig::default()
+            },
+            here_only: !out,
+        }
     }
 }
 
@@ -210,7 +225,12 @@ fn udp_addresses(server: &ServerConfigFile, first: SocketAddr) -> TransportConfi
 /// is to be found on the local network, the one for that.
 pub(super) async fn bind_nethernet(
     server: &ServerConfigFile,
-    NetherNet { first, lan, udp }: NetherNet,
+    NetherNet {
+        first,
+        lan,
+        udp,
+        here_only,
+    }: NetherNet,
     key: &SecretKey,
     mut config: BedrockListenerConfig,
 ) -> Result<Doors, Box<dyn std::error::Error>> {
@@ -218,7 +238,7 @@ pub(super) async fn bind_nethernet(
     let every = first.ip() == IpAddr::V4(Ipv4Addr::UNSPECIFIED);
     let both = SocketAddr::from((Ipv6Addr::UNSPECIFIED, first.port()));
     let both = if every && !server.bind_address_v6.is_empty() {
-        let opened = HandlerConfig::default().serve_at(both).await;
+        let opened = http().serve_at(both).await;
         opened
             .inspect_err(|error| warn!(%error, "Not listening for {V6}"))
             .ok()
@@ -228,28 +248,25 @@ pub(super) async fn bind_nethernet(
     let takes_v6 = both.is_some() || first.is_ipv6();
     let handler = match both {
         Some(handler) => handler,
-        None => HandlerConfig::default().serve_at(first).await?,
+        None => http().serve_at(first).await?,
     };
     let address = handler.local_addr().ok_or("the HTTP port has no address")?;
 
     // Both were checked when the configuration was read.
     let ports = server.udp_ports()?;
     let ports = ports.unwrap_or_else(|| UdpPorts::single(address.port()));
-    let here_only = !reaches_out(first.ip());
     let shared = SharedPorts::bind(ports, server.public_address()?, udp.clone(), here_only)?;
-    let ports = match ports.count {
-        1 => ports.local.to_string(),
-        count => format!("{}-{}", ports.local, ports.local + (count - 1)),
-    };
+    let udp_ports = shared.local_addrs();
     if here_only {
         info!(
-            "Only this machine can join. Its players' UDP port {ports} is open on the machine's \
-             own addresses all the same, because clients never use {}, and drops what comes from \
+            ?udp_ports,
+            "Only this machine can join. Its players' UDP ports are open on the machine's own \
+             addresses all the same, because clients never use {}, and drop what comes from \
              elsewhere. If a firewall asks, joining from this machine works whatever the answer",
             first.ip()
         );
     } else {
-        info!("Players' UDP port {ports} is open on every address of this machine");
+        info!(?udp_ports, "Listening for players");
     }
     let nethernet = NetherNetListenerConfig {
         stream_config: inbound::nethernet_config(),

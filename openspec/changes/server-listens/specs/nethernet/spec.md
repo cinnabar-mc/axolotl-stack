@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: HTTP endpoint signaling
-The `endpoint` feature SHALL implement go-nethernet's HTTP signaling: `GET`/`HEAD /v1/join` returns status JSON, and `POST /v1/join/<u64>` with an SDP body returns the answer as `200 application/sdp`. Bodies MUST be capped at 1 MiB and pending negotiations at 1024. The client MUST accept any 2xx answer, MUST treat an empty or all-digit body as a failure, and MUST reject endpoint URLs without an explicit port or with a path. Trickle ICE is disabled.
+The `endpoint` feature SHALL implement go-nethernet's HTTP signaling: `GET`/`HEAD /v1/join` returns status JSON, and `POST /v1/join/<u64>` with an SDP body returns the answer as `200 application/sdp`. Bodies MUST be capped at `max_offer_size` (1 MiB) and pending negotiations at 1024. The client MUST accept any 2xx answer, MUST treat an empty or all-digit body as a failure, and MUST reject endpoint URLs without an explicit port or with a path. Trickle ICE is disabled.
 
 #### Scenario: Handler status codes
 - **WHEN** an offer is over 1 MiB, empty, or addressed to a non-`u64` network ID, or the offer queue is full, or no answer arrives within 15 s
@@ -15,6 +15,10 @@ The `endpoint` feature SHALL implement go-nethernet's HTTP signaling: `GET`/`HEA
 #### Scenario: Per-negotiation credentials
 - **WHEN** a credential provider is configured
 - **THEN** it is called for each negotiation and its errors fail that negotiation
+
+#### Scenario: No status
+- **WHEN** a client asks `GET /v1/join` and no status is set
+- **THEN** it gets 200 with an empty body and `application/json`, as from the dedicated server
 
 #### Scenario: Offers of one address
 - **WHEN** a handler that serves by itself gets a 17th offer from one IPv4 address or IPv6 /64, or a 49th from one IPv6 /48, within 30 s (`max_offers_per_address` and three times that)

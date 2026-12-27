@@ -2279,6 +2279,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
+- a client from the local network whose offer has no identity is let in without online-mode only; with it, it is told to join by address: `platform.server_config`
 - a client that asks for a map in the hand of another player it sees is sent it: `player.maps`
 - a client's own sounds are not passed on: `interface.sounds_particles`
 - a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
@@ -2496,6 +2497,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - of the block actions BDS cannot read in an input only CreativeDestroyBlock was measured: `player.block_breaking`
 - of the client's two respawn requests the first is answered, once, whichever it is (the captured client sends both at once): `player.death_respawn`
 - of the mobs only the husk has armour points of its own (2): `world.explosions`
+- of those who connect, one address has 8 places and an IPv6 /48 24 until they have logged in, and 5 s for the first packet: `platform.server_config`
 - of two packs with a document of one name the first of the world's list counts, whole: `platform.addons`
 - only a new village keeps that distance: villages that grow, or lose places and shrink, may come nearer and overlap: `mobs.villages`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
@@ -2615,7 +2617,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with its nodes at block edges a body 1.2 to 1.7 blocks wide finds no way between fence posts with one column between them, nor one exactly 1 block wide through a corridor of that width, though both fit; whether they pass on BDS is not measured: `mobs.pathfinding`
 - with players and ticking areas at once all chunks share one random order: `world.chunk_ticking`
 - with tntExplodes off TNT blocks stay and a lit TNT still explodes; with respawnBlocksExplode off an anchor and a bed do nothing: `world.explosions`
-- with transport=nethernet a client from the local network whose offer has no identity proves its sign-in in the game's encryption: `platform.server_config`
 - without a sky it is never day: `world.lighting`
 - without allow-cheats an operator, a command block and a function are refused every command BDS does not mark as no cheat, with commands.generic.disabled; the console is not: `platform.server_config`
 - wool stops a vibration only on all six lines drawn to the listener (Java Edition): `mobs.game_events`
@@ -2670,7 +2671,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - plugins get no event when something grows: `world.random_ticks`
 - random ticks are off when the block registry is not the vanilla one: `world.random_ticks`
 - random ticks try to grow at most 4 trees in a game tick, all chunks together, as a safety limit; the other saplings try again later: `world.random_ticks`
-- server-port changes only the port: the address stays 127.0.0.1 until unastar.toml names another, where BDS listens on every address (docs/guides/server-properties.md): `platform.server_config`
 - spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending is paced by acknowledgements and the queue of the transport: `world.chunk_ticking`
 - the autosave budget (4 chunks copied per tick, every player and up to 64 changed chunks in the last tick of a save, 32 writes at once) is ours: `world.persistence`
 - the autosave interval (60 s from the end of one save to the start of the next) is ours: `world.persistence`
@@ -2678,5 +2678,5 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - the strict and threshold settings of the authority are the protection levels of unastar.toml (docs/guides/protection.md): `platform.server_config`
 - ticks due in one game tick run in the order scheduled: BDS repeats an order at one place and has another for the same scene elsewhere, so receding spreads and sources made between two sources can differ: `world.liquids`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
-- without server-ip the server is on 127.0.0.1, where BDS is on every address; its list entry for the local network cannot be joined in online mode: `platform.server_config`
+- without server-ip and an address in unastar.toml the server is on 127.0.0.1, where BDS is on every address (docs/guides/server-properties.md); its list entry for the local network cannot be joined in online mode: `platform.server_config`
 

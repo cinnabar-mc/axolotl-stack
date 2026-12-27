@@ -413,7 +413,7 @@ impl NetherNetBuilder {
         #[cfg(feature = "discovery")]
         let lan: Option<Arc<tokio_nethernet::discovery::DiscoveryListener>>;
         #[cfg(feature = "endpoint")]
-        let mut endpoint = None;
+        let endpoint: Option<Arc<tokio_nethernet::endpoint::Handler>>;
         let inner = match self.signaling {
             NetherNetSignaling::None => {
                 return Err(JolyneError::Io(std::io::Error::new(
@@ -433,6 +433,10 @@ impl NetherNetBuilder {
                     .await
                     .map_err(JolyneError::Io)?;
                 lan = Some(discovery.clone());
+                #[cfg(feature = "endpoint")]
+                {
+                    endpoint = None;
+                }
                 NetherNetListener::bind_with_signaling(
                     discovery,
                     NetherNetListenerConfig {
@@ -467,6 +471,10 @@ impl NetherNetBuilder {
                 #[cfg(feature = "discovery")]
                 {
                     lan = None;
+                }
+                #[cfg(feature = "endpoint")]
+                {
+                    endpoint = None;
                 }
                 let xbox = XboxSignaling::connect_with_url(
                     signaling_url,
