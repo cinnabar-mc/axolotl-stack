@@ -1,5 +1,6 @@
 //! `minecraft:behavior.random_look_around_and_sit`: with its chance a tick a
-//! mob on dry ground sits down, looks to a few random sides and stands up.
+//! mob on the ground sits down, looks to a few random sides and stands up. One
+//! that stands in water is up again at once.
 //!
 //! Sitting is the `SITTING` flag, which the client draws and the `is_sitting`
 //! filter reads, and the events `minecraft:start_sitting` and
@@ -8,8 +9,9 @@
 //! two. Any goal of a better priority that moves the mob (panic, food, a
 //! rider that steers) makes it stand up, and so does a target.
 //!
-//! Provisional: that this goal fires the two events, and that a mob sits down
-//! only without a rider.
+//! That this goal fires the two events, that a rider who does not steer keeps
+//! no camel from it and that one in water does not stay down is as on BDS
+//! 1.26.71 (docs/research/mounts-bds-1.26.71.md).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -22,7 +24,6 @@ use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::{LookAroundAndSitGoal, SelfEvent};
 use crate::entity::mob::constants::LOOK_IDLE_HEAD_TURN;
 use crate::entity::mob::leash::Leashed;
-use crate::entity::riding::riders_of;
 
 const START: &str = "minecraft:start_sitting";
 const STOP: &str = "minecraft:stop_sitting";
@@ -69,10 +70,9 @@ pub(super) fn goal_specs(entity: EntityRef<'_>, out: &mut Vec<GoalSpec>) {
 }
 
 impl GoalContext<'_> {
-    /// Whether the mob may sit where and as it is.
-    fn seat_is_good(&self, goal: &LookAroundAndSitGoal) -> bool {
-        self.body.liquid.is_none()
-            && self.states.targets.target.is_none()
+    /// Whether the mob has nothing better to do than to sit.
+    fn may_sit(&self, goal: &LookAroundAndSitGoal) -> bool {
+        self.states.targets.target.is_none()
             && (goal.while_leashed || self.config::<Leashed>().is_none())
     }
 
@@ -97,14 +97,13 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<LookAroundAndSitGoal>() else {
             return false;
         };
-        if !self.seat_is_good(goal) {
+        if !self.may_sit(goal) {
             return false;
         }
         // One that was saved sitting goes on.
-        self.sits_since_its_save()
+        (self.sits_since_its_save() && self.body.liquid.is_none())
             || (self.tick >= self.states.sit.next
                 && self.body.on_ground
-                && riders_of(self.world, self.entity).is_empty()
                 && self.rng.r#gen::<f32>() < goal.probability)
     }
 
@@ -112,7 +111,8 @@ impl GoalContext<'_> {
         self.states.sit.looks > 0
             && self
                 .config::<LookAroundAndSitGoal>()
-                .is_some_and(|goal| self.seat_is_good(goal))
+                .is_some_and(|goal| self.may_sit(goal))
+            && self.body.liquid.is_none()
     }
 
     pub(super) fn sit_start(&mut self) {

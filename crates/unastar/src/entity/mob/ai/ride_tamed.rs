@@ -1,30 +1,31 @@
 //! The goals of a mount with a player on it.
 //!
 //! - `minecraft:behavior.run_around_like_crazy`: a wild mount
-//!   (`minecraft:tamemount`) runs about with a player on it and now and then
-//!   makes up its mind: it is tamed or throws its riders off
+//!   (`minecraft:tamemount`) runs about with a player on it for three seconds
+//!   and makes up its mind: it is tamed or throws its riders off
 //!   (`mob::mounts::temper`). A mob rider does not set it off, or a zombie
 //!   horseman would be on foot within seconds (provisional).
 //! - `minecraft:behavior.player_ride_tamed`: the driver's keys move the mount
 //!   (`mob::mounts::steer`): ahead and back, to both sides, and a jump that
-//!   was charged. The mount turns with the driver's view at once. A mount that
+//!   was charged. The mount turns to the driver's view little by little
+//!   (`super::soar::turned`). A mount that
 //!   floats is driven by `super::soar` instead.
 //!
 //! A mount with `minecraft:free_camera_controlled` (the nautilus under water)
 //! goes where its driver looks, up and down too, by its underwater speed.
 //!
-//! A driven mount is accelerated like a walking player, not like a walking
-//! mob: 0.98 of its speed on normal ground, less sideways and backwards. That
-//! gives the published speeds (Minecraft Wiki "Horse": 4.86 to 14.57 blocks a
-//! second for the authored 0.1125 to 0.3375). The shares and the push of a
-//! jump are Java Edition's: provisional.
+//! A driven mount is accelerated by its whole speed on normal ground, not by
+//! 0.98 of it as a walking player, half as much sideways and a quarter
+//! backwards, two keys together as much as one; in the air by a tenth, in
+//! water by its underwater and in lava by its lava speed. All of it tick by tick as BDS 1.26.71 moved
+//! seven kinds of mounts (docs/research/mounts-bds-1.26.71.md).
 
 use bevy_ecs::prelude::{Entity, EntityRef};
 use glam::DVec3;
-use rand::Rng;
 
 use super::control::{Body, MoveControl, forward};
 use super::goals::{Goal, GoalContext};
+use super::soar::{nod, turned};
 use crate::entity::components::{Player, Rotation};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::{
@@ -35,13 +36,15 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::life::pets::is_tamed;
 use crate::entity::mob::mounts::stats::JumpStrength;
-use crate::entity::mob::mounts::steer::{Driving, driver, keys};
+use crate::entity::mob::mounts::steer::{Driving, driver, is_silent, keys};
 use crate::entity::riding::riders_of;
+use crate::registry::block::LiquidKind;
 
-/// The chance a tick that a wild mount makes up its mind about its rider.
-/// Provisional: Java Edition's.
-const DECIDE_CHANCE: f64 = 1.0 / 50.0;
-/// How far a wild mount runs for one turn. Provisional: Java Edition's.
+/// The ticks a wild mount runs with a player before it makes up its mind: in
+/// each of 535 rides on BDS 1.26.71 as many, whatever the mount.
+const DECIDE_TICKS: u32 = 60;
+/// How far a wild mount runs for one turn (BDS 1.26.71: the turns of 131
+/// rides lie within these).
 const RUN_XZ: i32 = 5;
 const RUN_Y: i32 = 4;
 /// What the sideways and the backward key count for.
@@ -51,8 +54,6 @@ const BACKWARDS: f64 = 0.25;
 const AIR_SHARE: f64 = 0.1;
 /// The push ahead of a full jump with the forward key held.
 const JUMP_PUSH: f64 = 0.4;
-/// The share of the driver's pitch the mount's head takes.
-const PITCH_SHARE: f32 = 0.5;
 
 /// One tick of driving.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -112,8 +113,8 @@ impl Drive {
         if let Some(dive) = self.dive
             && body.liquid.is_some()
         {
-            let push = f64::from(body.underwater) * f64::from(MOVE_INPUT_DECAY);
-            return velocity + self.stroke(dive) * push;
+            return velocity
+                + self.stroke(dive) * f64::from(body.underwater) * f64::from(MOVE_INPUT_DECAY);
         }
         let along = forward(self.yaw);
         let left = DVec3::new(along.z, 0.0, -along.x);
@@ -128,7 +129,9 @@ impl Drive {
             }
         }
         let speed = f64::from(body.movement);
-        let amount = if body.liquid.is_some() {
+        let amount = if body.liquid == Some(LiquidKind::Lava) {
+            f64::from(body.lava)
+        } else if body.liquid.is_some() {
             f64::from(body.underwater)
         } else if body.on_ground {
             speed * (NORMAL_GROUND_FRICTION / (block_friction * LIVING_FRICTION_FACTOR)).powi(3)
@@ -141,7 +144,7 @@ impl Drive {
             self.ahead
         };
         let push = along * ahead + left * (self.strafe * SIDEWAYS);
-        velocity + push * (amount * f64::from(MOVE_INPUT_DECAY))
+        velocity + push * amount
     }
 }
 
@@ -182,9 +185,10 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<RunAroundGoal>() else {
             return;
         };
-        if self.rng.gen_bool(DECIDE_CHANCE) {
-            self.effects.decided = true;
-        }
+        let (last, ticks) = self.states.mount.ran;
+        let ticks = if last + 1 == self.tick { ticks + 1 } else { 1 };
+        self.states.mount.ran = (self.tick, ticks);
+        self.effects.decided = ticks.is_multiple_of(DECIDE_TICKS);
         if self.nav.is_done() && self.prepare_random_path(RUN_XZ, RUN_Y, None).is_some() {
             self.follow_staged(goal.speed_multiplier);
         }
@@ -212,18 +216,26 @@ impl GoalContext<'_> {
         if self.soar_tick(player, view) {
             return;
         }
-        let (strafe, ahead) = keys(self.world, player, self.tick);
+        if is_silent(self.world, player, self.tick) {
+            self.states.mount.waits = true;
+            return;
+        }
+        let (strafe, ahead) = keys(self.world, player);
         let jump = self.charged_jump(player);
         let dive = self.config::<FreeCameraControlled>().map(|&config| Dive {
             pitch: view.pitch,
             config,
         });
         self.states.mount.drive = Some(Drive {
-            yaw: view.yaw,
+            yaw: if dive.is_some() {
+                view.yaw
+            } else {
+                turned(self.yaw, view.yaw)
+            },
             pitch: if dive.is_some() {
                 view.pitch
             } else {
-                view.pitch * PITCH_SHARE
+                nod(view.pitch)
             },
             strafe: f64::from(strafe),
             ahead: f64::from(ahead),
@@ -232,8 +244,8 @@ impl GoalContext<'_> {
         });
     }
 
-    /// The jump the driver let go of, once the mount can jump: every charge
-    /// gives one jump, at the latest when the mount lands.
+    /// The jump the driver lets go of this tick. One let go of in the air is
+    /// lost; a key pressed there and held on charges all the while (BDS 1.26.71).
     fn charged_jump(&mut self, player: Entity) -> Option<(f64, f64)> {
         if !(self.body.on_ground || self.body.liquid.is_some()) {
             return None;
@@ -245,10 +257,9 @@ impl GoalContext<'_> {
             .get(jolyne::valentine::actor_flags::CAN_POWER_JUMP)
             .unwrap_or(false);
         let (released, share) = self.world.get::<Driving>(player)?.released?;
-        if !powered || self.states.mount.jumped_for == Some((player, released)) {
+        if !powered || released != self.tick {
             return None;
         }
-        self.states.mount.jumped_for = Some((player, released));
         self.effects.leapt = self.body.on_ground;
         Some((f64::from(strength * share), f64::from(share)))
     }

@@ -307,11 +307,11 @@ fn every_horse_draws_its_own_stats_and_look() {
 
 // ----- taming -----
 
-/// `tamemount` `feed_items`, `healable`: food raises a wild mount's temper by
-/// what the definition says, up to its highest, and heals it; at full temper
-/// and health it takes nothing.
+/// `tamemount` `feed_items`, `healable`: a wild mount eats to get well first and
+/// only then to get calmer, without an end
+/// (`mounts_measured::wild_mounts_eat_as_on_bds` compares each food).
 #[test]
-fn wild_mounts_eat_until_they_are_calm_and_well() {
+fn wild_mounts_eat_until_they_are_well_and_then_get_calmer() {
     for (identifier, food, gain, heals) in [
         (HORSE, "minecraft:apple", 3, 3.0),
         (DONKEY, "minecraft:wheat", 3, 2.0),
@@ -321,7 +321,7 @@ fn wild_mounts_eat_until_they_are_calm_and_well() {
         let mut a = field(3, GameMode::Survival);
         let mount = a.adult(identifier, HERE);
         let world = a.world();
-        world.entity_mut(mount).insert(Temper(99 - 2 * gain));
+        world.entity_mut(mount).insert(Temper(99));
         let mut health = world.get_mut::<Health>(mount).unwrap();
         let full = health.max;
         health.current = full - heals - 1.0;
@@ -331,15 +331,16 @@ fn wild_mounts_eat_until_they_are_calm_and_well() {
             (temper, world.get::<Health>(mount).unwrap().current)
         };
         a.hold(food, 6);
-        a.interact(mount);
-        assert_eq!(state(&mut a), (99 - gain, full - 1.0), "{identifier}");
-        a.interact(mount);
-        assert_eq!(state(&mut a), (99, full), "{identifier}");
-        a.interact(mount);
-        assert_eq!(state(&mut a), (100, full), "no more than its highest");
-        assert_eq!(held(&mut a).1, 3);
-        a.interact(mount);
-        assert_eq!(held(&mut a).1, 3, "nothing left to feed for");
+        for expected in [
+            (99, full - 1.0),
+            (99, full),
+            (99 + gain, full),
+            (99 + 2 * gain, full),
+        ] {
+            a.interact(mount);
+            assert_eq!(state(&mut a), expected, "{identifier}");
+        }
+        assert_eq!(held(&mut a).1, 2);
     }
 }
 
@@ -1104,7 +1105,8 @@ fn horsemen(a: &mut Arena) -> Vec<Entity> {
 }
 
 /// `behavior.skeleton_horse_trap`: nothing happens until a player is within
-/// ten blocks; then a flash, and four skeletons on horses, once.
+/// ten blocks; then a flash, and four skeletons on horses in the trap's place,
+/// once.
 #[test]
 fn a_skeleton_trap_springs_once_when_a_player_comes_near() {
     let mut a = field(17, GameMode::Survival);
@@ -1129,6 +1131,8 @@ fn a_skeleton_trap_springs_once_when_a_player_comes_near() {
     assert_eq!(bolts, 1);
     let horses = horsemen(&mut a);
     assert_eq!(horses.len(), 4);
+    assert!(!horses.contains(&trap));
+    let trap = horses[0];
     for horse in &horses {
         let riders = riders_of(a.world(), *horse).to_vec();
         assert_eq!(riders.len(), 1);
@@ -1145,7 +1149,7 @@ fn a_skeleton_trap_springs_once_when_a_player_comes_near() {
     crate::world::weather::lightning::summon(a.world(), at);
     let health = a.world().get::<Health>(trap).unwrap().current;
     assert_eq!(health, 15.0);
-    // Nor does it come back with the horse from storage.
+    // Nor is any of them a trap again when it comes from storage.
     let world = a.world();
     let saved = encode_for_tests(world, trap);
     world.despawn(trap);
@@ -1167,16 +1171,27 @@ fn a_skeleton_trap_nobody_springs_is_gone_after_its_time() {
     assert!(a.world().get_entity(trap).is_err());
 }
 
-/// A storm leaves a trap about once in a hundred strikes per point of
-/// regional difficulty, and none without `doMobSpawning`.
+/// A storm leaves a trap about once in two hundred strikes per point of
+/// regional difficulty (BDS 1.26.71: 32 of 1,152 on hard, 16 of 1,168 on
+/// normal, each at noon of the first day), and none without `doMobSpawning`.
 #[test]
 fn storms_now_and_then_leave_a_trap() {
     let mut a = field(19, GameMode::Survival);
     a.move_player(AWAY);
     let world = a.world();
     world.resource_mut::<GameRules>().do_mob_spawning = true;
-    let share = f64::from(regional_difficulty(world)) * 0.01;
-    assert!(share > 0.01);
+    for (difficulty, traps, strikes) in [
+        (Difficulty::Hard, 32.0, 1152.0),
+        (Difficulty::Normal, 16.0, 1168.0),
+    ] {
+        let regional = crate::world::regional_difficulty::regional_difficulty_at(difficulty, 6_000);
+        let share = f64::from(regional) * 0.005;
+        let deviation = f64::sqrt(strikes * share * (1.0 - share));
+        let off = |share: f64| (traps - strikes * share).abs() / deviation;
+        assert!(off(share) < 2.0 && off(2.0 * share) > 4.0, "{difficulty:?}");
+    }
+    let share = f64::from(regional_difficulty(world)) * 0.005;
+    assert!(share > 0.005);
     let mut rng = rand::rngs::StdRng::seed_from_u64(4);
     let strikes = 6_000_i32;
     let mut left = 0_i32;

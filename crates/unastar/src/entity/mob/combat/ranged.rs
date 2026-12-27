@@ -394,7 +394,7 @@ pub(crate) fn aim_direction(
 }
 
 /// A standard normal sample (Box-Muller).
-fn gaussian(rng: &mut impl rand::Rng) -> f64 {
+pub(in crate::entity::mob) fn gaussian(rng: &mut impl rand::Rng) -> f64 {
     let u: f64 = rng.r#gen::<f64>().max(f64::MIN_POSITIVE);
     let v: f64 = rng.r#gen();
     (-2.0 * u.ln()).sqrt() * (std::f64::consts::TAU * v).cos()

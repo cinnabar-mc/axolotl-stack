@@ -11,15 +11,15 @@ use crate::entity::mob::gear::body::put_on;
 /// takes, 1 - 0.91.
 const PACE: f64 = 0.016 / 0.09;
 /// Above the ground, out of the way of everything.
-const ALOFT: DVec3 = DVec3::new(HOME.x, GROUND + 12.0, HOME.z);
+pub(super) const ALOFT: DVec3 = DVec3::new(HOME.x, GROUND + 12.0, HOME.z);
 
 /// Room to fly: 47 blocks around the player.
-fn sky() -> Harness {
+pub(super) fn sky() -> Harness {
     harness_sized(Difficulty::Peaceful, 3, 3)
 }
 
 /// A harnessed happy ghast at `feet` that only goes where it is driven.
-fn harnessed(h: &mut Harness, feet: DVec3) -> Entity {
+pub(super) fn harnessed(h: &mut Harness, feet: DVec3) -> Entity {
     let reference = "minecraft:happy_ghast<minecraft:spawn_adult>";
     let reference = reference.parse().unwrap();
     let world = h.world();
@@ -36,13 +36,13 @@ fn harnessed(h: &mut Harness, feet: DVec3) -> Entity {
     ghast
 }
 
-fn board(h: &mut Harness, rider: Entity, ghast: Entity) {
+pub(super) fn board(h: &mut Harness, rider: Entity, ghast: Entity) {
     riding::mount(h.world(), rider, ghast, Boarding::Asked).unwrap();
 }
 
 /// One input with the keys `(left, ahead)` held, looking to +z and down by
 /// `pitch` degrees.
-fn keys((left, ahead): (f32, f32), pitch: f32, flags: &[Flag]) -> PlayerAuthInputPacket {
+pub(super) fn keys((left, ahead): (f32, f32), pitch: f32, flags: &[Flag]) -> PlayerAuthInputPacket {
     PlayerAuthInputPacket {
         move_vector: Vec2 { x: left, y: ahead },
         player_rotation: Vec2 { x: pitch, y: 0.0 },

@@ -25,12 +25,11 @@ const SKELETON_HORSE: &str = "minecraft:skeleton_horse";
 /// leaves the ground with.
 const SPEED: f32 = 0.3;
 const JUMP: f32 = 1.0;
-/// Steady pace on normal ground: the push 0.3 × 0.98 over the friction loss
-/// 1 - 0.546.
-const PACE: f64 = 0.3 * 0.98 / (1.0 - 0.546);
+/// Steady pace on normal ground: the push 0.3 over the friction loss 1 - 0.546.
+const PACE: f64 = 0.3 / (1.0 - 0.546);
 
 /// Room to ride: 47 blocks around the player.
-fn field() -> Harness {
+pub(super) fn field() -> Harness {
     harness_sized(Difficulty::Peaceful, 3, 3)
 }
 
@@ -61,7 +60,7 @@ fn saddled_horse(h: &mut Harness, feet: DVec3) -> Entity {
     horse
 }
 
-fn saddle(h: &mut Harness, mount: Entity) {
+pub(super) fn saddle(h: &mut Harness, mount: Entity) {
     let world = h.world();
     let saddle = world_stack(world, SADDLE, 1).unwrap();
     assert!(storage::equip(world, mount, 0, saddle));
@@ -75,7 +74,7 @@ fn shows(h: &mut Harness, mob: Entity, flag: u32) -> bool {
 }
 
 /// One input with the key vector `(left, ahead)`, looking to +z.
-fn keys((left, ahead): (f32, f32), flags: &[Flag]) -> PlayerAuthInputPacket {
+pub(super) fn keys((left, ahead): (f32, f32), flags: &[Flag]) -> PlayerAuthInputPacket {
     PlayerAuthInputPacket {
         move_vector: Vec2 { x: left, y: ahead },
         ..input(HOME, 0.0, flags)
@@ -144,7 +143,8 @@ fn a_horse_is_slower_sideways_and_backwards() {
     }
 }
 
-/// A driver whose client falls silent lets go of the keys after a second.
+/// The horse of a driver whose client falls silent soon stands still
+/// (`measured::a_silent_drivers_mount_waits_for_it` has the rest).
 #[test]
 fn a_silent_drivers_horse_stops() {
     let mut h = field();
@@ -159,7 +159,8 @@ fn a_silent_drivers_horse_stops() {
         h.tick();
         moved.push((feet_of(&mut h, horse) - before).z);
     }
-    assert!(moved[4] > 0.9 * PACE, "{moved:?}");
+    assert!(moved[2] > 0.9 * PACE, "{moved:?}");
+    assert_eq!(moved[4], 0.0, "{moved:?}");
     assert!(moved[44].abs() < 1e-3, "{moved:?}");
 }
 
@@ -687,7 +688,7 @@ fn moves(packets: &[McpePacketData], runtime_id: i64) -> usize {
 
 /// A client whose horse is where the server has it is left alone and gets no
 /// moves of its own mount, which every other client does. One whose horse is
-/// elsewhere is corrected, not once per input but every ten ticks.
+/// elsewhere is corrected, not once per input but every six ticks, as on BDS.
 #[test]
 fn a_predicting_client_is_corrected_when_its_horse_is_elsewhere() {
     let mut h = field();
@@ -725,7 +726,7 @@ fn a_predicting_client_is_corrected_when_its_horse_is_elsewhere() {
     assert!(moves(&sent(&mut alex), horse_id) > 3);
 
     let (corrections, _) = run(&mut h, horse_id, DVec3::X * 30.0, 25);
-    assert_eq!(corrections, [0, 10, 20]);
+    assert_eq!(corrections, [0, 6, 12, 18, 24]);
     // One that names another actor predicts nothing: it is told of the moves.
     let (corrections, own_moves) = run(&mut h, VIEWER as i64, DVec3::X * 30.0, 15);
     assert!(corrections.is_empty(), "{corrections:?}");

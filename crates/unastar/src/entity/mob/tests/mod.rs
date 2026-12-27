@@ -82,6 +82,7 @@ mod illagers;
 mod interaction;
 mod items_kept;
 mod leads;
+mod mounts_measured;
 mod loose;
 mod measured_census;
 mod measured_despawns;

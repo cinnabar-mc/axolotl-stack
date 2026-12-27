@@ -6,7 +6,9 @@
 //! below, no lava, and a way to it from the mount's own space, so a ride
 //! never carries anyone through a wall or a roof. Which side is tried first
 //! is ours. With `on_top_center` the rider stands on the middle of the mount's
-//! box, or beside it where a ceiling leaves no room (ours).
+//! box, also where a ceiling leaves no room for its head
+//! (docs/quirks/bds.md); with less than [`LOW_ROOM`] there, which was not asked,
+//! beside it.
 
 use glam::DVec3;
 
@@ -18,6 +20,9 @@ use crate::registry::collision::Aabb;
 
 /// Farthest down the ground may be.
 const MAX_DROP: f64 = 3.0;
+/// The room over a mount that is enough to get off onto it: BDS 1.26.71 put
+/// riders into 1.13 blocks.
+const LOW_ROOM: f64 = 1.0;
 /// Between the mount's box and the rider's.
 const GAP: f64 = 0.05;
 /// How far above the mount's feet the rider may leave it: level, or up a
@@ -61,7 +66,7 @@ pub(crate) fn facing(yaw: f32) -> DVec3 {
 pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, height: f64) -> Spot {
     if mount.top {
         let top = mount.feet + DVec3::Y * mount.height;
-        if !collides_with_blocks(blocks, Aabb::from_feet(top, width, height)) {
+        if !collides_with_blocks(blocks, Aabb::from_feet(top, width, height.min(LOW_ROOM))) {
             return Spot {
                 feet: top,
                 on_ground: true,
@@ -257,6 +262,30 @@ mod tests {
         (1, 0),
         (1, 1),
     ];
+
+    /// 1.13 blocks over a happy ghast, as recorded, are room enough; none is not.
+    #[test]
+    fn a_rider_gets_off_onto_the_top_under_a_low_ceiling() {
+        let mount = MountPlace {
+            feet: DVec3::new(0.5, 65.866, 0.5),
+            yaw: 0.0,
+            width: 4.0,
+            height: 4.0,
+            seat_rise: 0.0,
+            top: true,
+        };
+        for (ceiling, onto_it) in [(71, true), (70, false)] {
+            let mut blocks = TestBlocks::floor("minecraft:stone", 64);
+            for z in -8..=8 {
+                for x in -8..=8 {
+                    blocks.set(IVec3::new(x, ceiling, z), "minecraft:stone");
+                }
+            }
+            let spot = beside(&blocks, &mount, 0.6, 1.8);
+            let top = mount.feet + DVec3::Y * 4.0;
+            assert_eq!(spot.feet == top, onto_it, "ceiling at {ceiling}: {spot:?}");
+        }
+    }
 
     #[test]
     fn a_rider_is_not_put_into_lava() {

@@ -844,6 +844,17 @@ fn think(
         });
     }
 
+    let (velocity, waits) = states.mount.heeds(velocity, tick, body.on_ground);
+    if waits {
+        return Some(Output {
+            yaw: rotation.yaw,
+            head_yaw: rotation.head_yaw,
+            velocity,
+            swimming: false,
+            effects,
+        });
+    }
+
     if let Some(soar) = states.mount.soar.take() {
         effects.pitch = Some(soar.pitch);
         let (yaw, head_yaw) = soar::settled(mob, rotation.yaw, soar.yaw, soar.yaw);

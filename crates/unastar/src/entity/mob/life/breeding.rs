@@ -226,7 +226,6 @@ fn bear(world: &mut World, [a, b]: [Entity; 2], baby_id: &str, position: DVec3) 
             crate::server::game::telemetry::born(world, player, baby);
         }
         trust::born_to(world, baby, &feeders);
-        crate::entity::mob::mounts::stats::inherit(world, [a, b], baby);
     }
     true
 }
@@ -341,21 +340,21 @@ fn denied_look(
 /// More variants than any mob has.
 const MAX_VARIANTS: i32 = 1 << 16;
 
-/// The chance that a baby may be one stronger than its roll.
+/// The chance that a baby is one stronger than the parent it takes after (5 of
+/// 168 crias of BDS 1.26.71).
 const STRONGER_THAN_PARENTS: f64 = 0.03;
 
-/// The component group that gives a baby its `minecraft:strength`: a roll up to
-/// the stronger parent's, and now and then one more. Java Edition's rule:
-/// provisional.
+/// The component group that gives a baby its `minecraft:strength`: that of one
+/// of its parents, and now and then one more, as BDS 1.26.71 bears crias
+/// (docs/research/mounts-bds-1.26.71.md).
 fn inherited_strength(world: &mut World, parents: [Entity; 2], baby_id: &str) -> Option<Arc<str>> {
     let [a, b] = parents.map(|parent| strength_of(world, parent));
-    let most = a.max(b);
-    if most <= 0 {
+    if a.max(b) <= 0 {
         return None;
     }
     let mut random = world.resource_mut::<EntityRandom>();
     let extra = i32::from(random.0.gen_bool(STRONGER_THAN_PARENTS));
-    let value = random.0.gen_range(1..=most) + extra;
+    let value = if random.0.gen_bool(0.5) { a } else { b } + extra;
     let baby = world.resource::<MobRegistry>().get(baby_id)?;
     let group = |value| look_group(&baby.source, ActorComponent::Strength, value);
     // Nothing is stronger than the strongest group.

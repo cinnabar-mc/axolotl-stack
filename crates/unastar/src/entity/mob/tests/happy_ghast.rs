@@ -243,7 +243,8 @@ fn happy_ghasts_push_each_other_apart() {
 }
 
 /// A hurt happy ghast heals 1 health every 30 seconds, and every second up
-/// among the clouds, but not there under a roof.
+/// among the clouds, under a roof too
+/// (`mounts_measured::hurt_happy_ghasts_heal_as_on_bds` has the heights).
 #[test]
 fn a_hurt_happy_ghast_heals() {
     let mut a = yard(808, GameMode::Creative);
@@ -260,7 +261,7 @@ fn a_hurt_happy_ghast_heals() {
     let clouds = GROUND.with_y(190.0);
     assert_eq!(heals(&mut a, clouds, 100), 5.0);
     a.set_block(IVec3::new(0, 210, 0), "minecraft:stone");
-    assert!(heals(&mut a, clouds, 100) <= 1.0);
+    assert_eq!(heals(&mut a, clouds, 100), 5.0);
 }
 
 /// `ageable`, `follow_mob`, `scale`: a ghastling keeps to players before other
