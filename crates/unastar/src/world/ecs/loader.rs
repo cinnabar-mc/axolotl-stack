@@ -20,6 +20,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use std::collections::HashSet;
 
+use crate::world::ecs::generation_worker::{Need, Rank};
 use crate::world::ecs::streaming::SendWindow;
 use crate::world::ecs::{ChunkManager, ChunkViewers};
 
@@ -223,22 +224,50 @@ impl ChunkLoader {
         (here.min(ahead), ahead)
     }
 
+    /// The chunk position the player reaches in [`PREFETCH_TICKS`] at its current
+    /// velocity, or `None` while standing still.
+    fn future(&self) -> Option<(f32, f32)> {
+        let ahead = (
+            self.velocity.0 * PREFETCH_TICKS / 16.0,
+            self.velocity.1 * PREFETCH_TICKS / 16.0,
+        );
+        let (x, z) = self.position;
+        (ahead.0.hypot(ahead.1) >= 0.5).then_some((x as f32 + ahead.0, z as f32 + ahead.1))
+    }
+
+    /// Whether `column` is in the view around `future`.
+    fn in_future_view(&self, (x, z): (i32, i32), future: (f32, f32)) -> bool {
+        let reach = self.radius as f32;
+        let (fx, fz) = (x as f32 - future.0, z as f32 - future.1);
+        fx.abs().max(fz.abs()) <= reach && fx.hypot(fz) <= reach + CORNERS
+    }
+
+    /// Where a column that is still to be generated comes among those this player
+    /// wants, or `None` once it is neither in view nor about to be.
+    pub(super) fn rank(&self, column: (i32, i32)) -> Option<Rank> {
+        let need = if self.in_view(column) {
+            Need::InView
+        } else if self.in_future_view(column, self.future()?) {
+            Need::Ahead
+        } else {
+            return None;
+        };
+        let (dx, dz) = (column.0 - self.position.0, column.1 - self.position.1);
+        let distance = Self::priority(dx, dz, self.lookahead());
+        Some(Rank::new(need, distance, column))
+    }
+
     /// Columns to load before they enter the view: the view around the point
     /// the player reaches in [`PREFETCH_TICKS`] at its current velocity,
     /// minus the current view, nearest to the player first (roughly the order
     /// they enter the view in). Empty while standing still. These are only
     /// loaded, never sent, until they are in the view.
     pub fn prefetch(&self) -> Vec<(i32, i32)> {
-        let ahead = (
-            self.velocity.0 * PREFETCH_TICKS / 16.0,
-            self.velocity.1 * PREFETCH_TICKS / 16.0,
-        );
-        if ahead.0.hypot(ahead.1) < 0.5 {
+        let Some(future) = self.future() else {
             return Vec::new();
-        }
+        };
         let (cx, cz) = self.position;
         let reach = self.radius;
-        let future = (cx as f32 + ahead.0, cz as f32 + ahead.1);
         let mut columns = Vec::new();
         for x in (future.0 - reach as f32).floor() as i32..=(future.0 + reach as f32).ceil() as i32
         {
@@ -249,9 +278,7 @@ impl ChunkLoader {
                 if Self::is_in_view_range(dx, dz, self.radius) {
                     continue;
                 }
-                let (fx, fz) = (x as f32 - future.0, z as f32 - future.1);
-                let near = fx.abs().max(fz.abs()) <= reach as f32;
-                if near && fx.hypot(fz) <= reach as f32 + CORNERS {
+                if self.in_future_view((x, z), future) {
                     columns.push((dx * dx + dz * dz, (x, z)));
                 }
             }
@@ -410,6 +437,37 @@ mod tests {
             loader.mark_loaded(x, z);
         }
         loader.retain_queue(|_| false);
+    }
+
+    /// The ranking agrees with the queue and the prefetch it is to reorder, and
+    /// lets go of what is in neither.
+    #[test]
+    fn ranks_follow_the_view_then_the_way_ahead() {
+        let mut loader = ChunkLoader::new_at(6, (0, 0));
+        for step in 0..60 {
+            loader.observe_position(f64::from(step) * 1.5, 0.0);
+        }
+        // The queue is as old as the last move; one makes it look ahead.
+        loader.move_to(5, 0);
+        let ranks = |columns: &[(i32, i32)]| -> Vec<Rank> {
+            columns.iter().map(|&at| loader.rank(at).unwrap()).collect()
+        };
+        let view = ranks(loader.queue());
+        assert!(view.is_sorted_by_key(|rank| rank.distance()));
+        let ahead = ranks(&loader.prefetch());
+        assert!(!ahead.is_empty());
+        assert!(view.iter().max() < ahead.iter().min());
+        let wanted: HashSet<_> = loader
+            .queue()
+            .iter()
+            .copied()
+            .chain(loader.prefetch())
+            .collect();
+        for x in -40..40 {
+            for z in -40..40 {
+                assert_eq!(loader.rank((x, z)).is_some(), wanted.contains(&(x, z)));
+            }
+        }
     }
 
     #[test]

@@ -30,10 +30,11 @@ use crate::entity::mob::persistence::{
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::waits::Waits;
 use crate::storage::ChunkColumn;
+use crate::world::ecs::generation_worker::{Need, Rank};
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
 use crate::world::ecs::streaming::{
-    ChunkNetCache, ColumnLoads, EncodedColumn, LoadState, MAX_STORAGE_READS,
-    PENDING_GENERATIONS_PER_WORKER, StreamStats, log_stream_stats,
+    ChunkNetCache, ColumnLoads, EncodedColumn, LoadState, MAX_GENERATIONS_AHEAD, MAX_STORAGE_READS,
+    StreamStats, log_stream_stats,
 };
 use crate::world::ecs::{
     BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
@@ -440,10 +441,12 @@ fn send_column(
 /// reads, or generation for worlds without storage) and generation requests,
 /// and the players' wishes are then started in turns (one per player per
 /// round, nearest first), up to [`MAX_STORAGE_READS`] loads and
-/// [`PENDING_GENERATIONS_PER_WORKER`] per pool worker in flight. What the
+/// [`MAX_GENERATIONS_AHEAD`] generated columns. What the
 /// views leave of those budgets loads the columns each moving player reaches
 /// next ([`ChunkLoader::prefetch`]), so they are in memory when they enter
 /// the view, and what the players leave loads the ticking areas' chunks.
+/// The columns that still wait for a generation worker are then ranked again,
+/// and those that left every view are given up ([`ColumnLoads::rank`]).
 /// Nothing is read, generated or encoded on the tick: an edited chunk is
 /// copied and encoded in the background, and sent once that finished.
 #[allow(clippy::type_complexity, clippy::too_many_arguments)]
@@ -480,8 +483,11 @@ pub fn stream_chunks(
         } else {
             0
         },
-        generations: (manager.generation_threads() * PENDING_GENERATIONS_PER_WORKER)
-            .saturating_sub(loads.generations_in_flight()),
+        generations: if has_pool {
+            MAX_GENERATIONS_AHEAD.saturating_sub(loads.generations_ahead())
+        } else {
+            0
+        },
         loads_first,
     };
     // Per player, nearest first: columns to load and columns to generate, for
@@ -578,6 +584,14 @@ pub fn stream_chunks(
     let left = start_loads(&manager, &mut loads, &stats, ids, &prefetches, left);
     let areas = area_wish(&manager, &loads, &left);
     start_loads(&manager, &mut loads, &stats, ids, &[areas], left);
+    loads.rank(&manager, |pos| {
+        let loaders = players.iter().map(|(_, _, loader, ..)| loader);
+        let nearest = loaders.filter_map(|loader| loader.rank(pos)).min();
+        nearest.or_else(|| {
+            let kept = manager.keeps(pos);
+            kept.then(|| Rank::new(Need::Kept, (0.0, 0.0), pos))
+        })
+    });
 
     // Now and then, forget storage misses and failed loads no player and no
     // ticking area wants.
@@ -746,6 +760,7 @@ pub fn request_column(world: &mut World, pos: (i32, i32)) -> ColumnRequest {
     let stats = world.resource::<StreamStats>().clone();
     world.resource_scope(|world, mut loads: Mut<ColumnLoads>| {
         let manager = world.resource::<ChunkManager>();
+        loads.request(pos);
         match loads.state(pos) {
             None => loads.start_read(pos, manager, ids, &stats),
             Some(LoadState::Missing) => {
@@ -1333,6 +1348,7 @@ mod tests {
     }
 
     use super::*;
+    use crate::world::ecs::generation_worker::test_support::GatedGenerator;
 
     #[test]
     fn who_left_before_the_flush_views_nothing() {
@@ -1399,6 +1415,112 @@ mod tests {
         assert!(none.reads.is_empty(), "the players took every read");
         let two = area_wish(&manager, &loads, &budget(2));
         assert_eq!(two.reads, [(1, 0), (2, 0)], "(0, 0) is in memory");
+    }
+
+    /// A world of [`GatedGenerator`] terrain without storage or players: ticking
+    /// areas ask for its chunks.
+    fn gated_world(threads: usize) -> (World, Arc<GatedGenerator>) {
+        let generator = Arc::new(GatedGenerator::default());
+        let config = crate::world::WorldConfig {
+            // Only decides that the pool generates.
+            generator: crate::world::WorldGenerator::RuntimeOverworld { seed: 0 },
+            generation_threads: threads,
+            ..Default::default()
+        };
+        let mut world = World::new();
+        world.insert_resource(ChunkManager::with_generator(config, generator.clone()));
+        world.insert_resource(ChunkLoadConfig::default());
+        world.insert_resource(ColumnLoads::default());
+        world.insert_resource(StreamStats::default());
+        (world, generator)
+    }
+
+    fn set_areas(world: &mut World, chunks: impl IntoIterator<Item = (i32, i32)>) {
+        let chunks = chunks.into_iter().collect();
+        world.resource_mut::<ChunkManager>().set_area_chunks(chunks);
+    }
+
+    /// Waits for the generations under way, without a tick, and takes them in.
+    fn finish_generations(world: &mut World) -> crate::world::ecs::streaming::DrainedLoads {
+        let mut loads = world.resource_mut::<ColumnLoads>();
+        loads.wait_for_terrain(false);
+        loads.drain(0)
+    }
+
+    /// Workers used to run dry after three chunks each and wait for the next tick.
+    #[tokio::test]
+    async fn one_tick_keeps_the_generation_pool_busy_for_hundreds_of_chunks() {
+        let (mut world, generator) = gated_world(2);
+        generator.open();
+        set_areas(
+            &mut world,
+            (0..20).flat_map(|x| (0..20).map(move |z| (x, z))),
+        );
+        world.run_system_cached(stream_chunks).unwrap();
+        assert!(finish_generations(&mut world).failed.is_empty());
+        assert_eq!(generator.made().len(), MAX_GENERATIONS_AHEAD);
+
+        // Nothing more is made while the finished columns wait to be spawned.
+        world.run_system_cached(stream_chunks).unwrap();
+        finish_generations(&mut world);
+        assert_eq!(generator.made().len(), MAX_GENERATIONS_AHEAD);
+        let mut loads = world.resource_mut::<ColumnLoads>();
+        while loads.next_ready().is_some() {}
+        world.run_system_cached(stream_chunks).unwrap();
+        finish_generations(&mut world);
+        assert!(generator.made().len() > MAX_GENERATIONS_AHEAD);
+    }
+
+    /// What nobody wants any more is given up before a worker takes it, except a
+    /// column the game asked for, and can be asked for again.
+    #[tokio::test]
+    async fn columns_that_left_every_view_are_not_generated() {
+        let (mut world, generator) = gated_world(1);
+        let old: Vec<_> = (0..100).map(|x| (x, 0)).collect();
+        let new: Vec<_> = (0..10).map(|x| (x, 50)).collect();
+        set_areas(&mut world, old.clone());
+        world.run_system_cached(stream_chunks).unwrap();
+        generator.wait_for_start();
+        let started = generator.made();
+        assert_eq!(started, [(0, 0)]);
+
+        // The queue is full, so the read only finds that the column is missing and
+        // the next request queues it.
+        let requested = (500, 500);
+        let deadline = Instant::now() + Duration::from_secs(60);
+        while world.resource::<ColumnLoads>().state(requested) != Some(LoadState::Missing) {
+            assert!(Instant::now() < deadline, "the read never ended");
+            request_column(&mut world, requested);
+            world.resource_mut::<ColumnLoads>().drain(0);
+            std::thread::yield_now();
+        }
+        let loading = request_column(&mut world, requested);
+        assert_eq!(loading, ColumnRequest::Loading);
+        let pool = world.resource::<ChunkManager>().generation_pool().unwrap();
+        assert_eq!(pool.waiting(), old.len());
+
+        set_areas(&mut world, new.clone());
+        world.run_system_cached(stream_chunks).unwrap();
+        assert_eq!(pool.waiting(), 1 + new.len());
+        generator.open();
+        let drained = finish_generations(&mut world);
+        let expected: Vec<_> = started
+            .iter()
+            .chain([&requested])
+            .chain(&new)
+            .copied()
+            .collect();
+        assert_eq!(generator.made(), expected);
+
+        assert!(drained.failed.is_empty(), "{:?}", drained.failed);
+        let mut loads = world.resource_mut::<ColumnLoads>();
+        assert_eq!((loads.state((50, 0)), loads.reads_in_flight()), (None, 0));
+        assert_eq!(loads.generations_ahead(), expected.len());
+        while loads.next_ready().is_some() {}
+        set_areas(&mut world, [(50, 0)]);
+        world.run_system_cached(stream_chunks).unwrap();
+        finish_generations(&mut world);
+        assert_eq!(generator.made().last(), Some(&(50, 0)));
     }
 
     #[test]
