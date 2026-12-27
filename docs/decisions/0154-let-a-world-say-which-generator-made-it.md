@@ -26,6 +26,9 @@ Chosen option: a record, `unastar_generators`, beside the level data in the worl
 - It is written at the first start, before the first chunk, and counts before the config. A start whose config asks for something else
   says so in the log.
 - The version goes up when the output changes on purpose. The code keeps what older versions made for as long as it can.
+  The Bedrock-style one is at 3 since 2026-12-26: BDS's own biome borders, caves and ravines in the Overworld
+  (`docs/research/bedrock-same-seed-overworld.md`). Worlds of version 1 and 2 keep biomes of 4 x 4 x 4 blocks and the first
+  carvers, checked by the hashes of `worldgen_output_hash_bedrock_version_2.json`.
 - A world without the record is new (no `level.dat`), BDS's (it has the record `AutonomousEntities`, as all 68 worlds recorded of BDS
   1.26.51 in the captures of `tools/bds-sweep/dimensions.py`, and unastar writes none) or from before the record. New worlds get the newest versions. Worlds of BDS get the Bedrock-style generators with the seed of
   their `level.dat`, a flat one keeps its flat Overworld. Old worlds keep what they had: version 1 of the Bedrock-style Overworld, and

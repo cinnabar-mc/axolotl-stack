@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use unastar_noise::block_class;
 
-use super::proto::{NativeBiome, ProtoChunk, WORLD_HEIGHT};
+use super::proto::{NativeBiome, ProtoChunk, QuartBiomes, WORLD_HEIGHT};
 use crate::world::ChunkPos;
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::{BlockStateSpace, Chunk, MIN_Y, SUBCHUNK_COUNT, SubChunk};
@@ -110,6 +110,11 @@ pub trait WorldGenRegion {
     fn heightmap(&self, kind: HeightmapKind, x: i32, z: i32) -> i32;
     /// Generator-native biome at an absolute quart position (y clamped to the world).
     fn biome_at(&self, quart_x: i32, quart_y: i32, quart_z: i32) -> NativeBiome;
+
+    /// Biome of an absolute block, from a generator that knows it finer than by quarts.
+    fn block_biome_at(&self, x: i32, y: i32, z: i32) -> NativeBiome {
+        self.biome_at(x >> 2, y >> 2, z >> 2)
+    }
 }
 
 /// One block write recorded by a decoration run, in the target chunk's local coordinates.
@@ -511,6 +516,11 @@ impl<'a> DecorationRegion<'a> {
 
     /// Slot and local coordinates of an absolute block column, if inside the 3x3 area.
     #[inline]
+    /// The biomes of the chunk that is decorated.
+    pub(super) fn origin_biomes(&self) -> &QuartBiomes {
+        &self.protos.get(slot_of(0, 0)).biomes
+    }
+
     fn locate(&self, x: i32, z: i32) -> Option<(usize, u8, u8)> {
         let dx = (x >> 4) - self.origin.x;
         let dz = (z >> 4) - self.origin.z;
@@ -801,6 +811,16 @@ impl WorldGenRegion for DecorationRegion<'_> {
             .get(slot)
             .biomes
             .get(lx as usize >> 2, qy, lz as usize >> 2)
+    }
+
+    fn block_biome_at(&self, x: i32, y: i32, z: i32) -> NativeBiome {
+        let Some((slot, lx, lz)) = self.locate(x, z) else {
+            panic!(
+                "decoration of chunk {:?} read the biome of block ({x}, {y}, {z}) outside its 3x3 region",
+                self.origin
+            );
+        };
+        self.protos.get(slot).biomes.at_block(lx, y, lz)
     }
 }
 

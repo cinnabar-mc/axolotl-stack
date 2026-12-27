@@ -1354,7 +1354,7 @@ impl Chunk {
         Some(section.get_block(x as usize & 15, adjusted_y as usize & 15, z as usize & 15))
     }
 
-    /// Set every block's biome from quart-resolution (4x4x4) generator biomes.
+    /// Set every block's biome from generator biomes, of quarts (4x4x4) or of blocks.
     pub fn set_biomes_from_quarts(
         &mut self,
         quarts: &QuartBiomes,
@@ -1362,6 +1362,14 @@ impl Chunk {
     ) {
         self.revision.touch();
         for (index, section) in self.biomes.iter_mut().enumerate() {
+            if let Some(blocks) = quarts.finer(index) {
+                let mut dense = [0u32; BLOCKS_PER_SUBCHUNK];
+                for (slot, id) in dense.iter_mut().zip(blocks.iter()) {
+                    *slot = to_bedrock(id);
+                }
+                *section = PalettedStorage::from_dense_yzx(&dense);
+                continue;
+            }
             let mut ids = [0u32; 64];
             for qy in 0..4 {
                 for qz in 0..4 {

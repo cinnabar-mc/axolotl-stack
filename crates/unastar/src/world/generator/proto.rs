@@ -142,10 +142,42 @@ impl Drop for DenseBlocks {
 /// biome ids. [`super::Generator::bedrock_biome`] converts it for the network and disk.
 pub type NativeBiome = u16;
 
-/// 3D biomes of one chunk at quart resolution, like Java's biome storage.
+/// The biome of every block of a section, for a generator whose biomes are finer than
+/// quarts. Bedrock biome ids fit a byte.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SectionBiomes(Box<[u8; 4096]>);
+
+impl SectionBiomes {
+    pub fn filled(biome: NativeBiome) -> Self {
+        Self(Box::new([Self::byte(biome); 4096]))
+    }
+
+    fn byte(biome: NativeBiome) -> u8 {
+        u8::try_from(biome).expect("biome ids per block fit a byte")
+    }
+
+    /// At local `[x, y, z]`.
+    pub fn set(&mut self, [x, y, z]: [usize; 3], biome: NativeBiome) {
+        self.0[y << 8 | z << 4 | x] = Self::byte(biome);
+    }
+
+    fn get(&self, [x, y, z]: [usize; 3]) -> NativeBiome {
+        self.0[y << 8 | z << 4 | x].into()
+    }
+
+    /// In `y << 8 | z << 4 | x` order.
+    pub fn iter(&self) -> impl Iterator<Item = NativeBiome> + '_ {
+        self.0.iter().map(|&id| id.into())
+    }
+}
+
+/// 3D biomes of one chunk at quart resolution, like Java's biome storage, with those of
+/// single blocks in the sections that have finer borders.
 #[derive(Clone, PartialEq, Eq)]
 pub struct QuartBiomes {
     ids: Box<[NativeBiome; QUARTS_PER_CHUNK]>,
+    /// By section from `MIN_Y`; empty where every section is as its quarts say.
+    finer: Vec<Option<SectionBiomes>>,
     bounds: Range<i32>,
 }
 
@@ -160,6 +192,7 @@ impl QuartBiomes {
     pub fn filled(biome: NativeBiome) -> Self {
         Self {
             ids: Box::new([biome; QUARTS_PER_CHUNK]),
+            finer: Vec::new(),
             bounds: MIN_Y..MIN_Y + WORLD_HEIGHT,
         }
     }
@@ -189,10 +222,50 @@ impl QuartBiomes {
         self.ids[Self::index(qx, qy, qz)] = biome;
     }
 
-    /// Biome of the quart cell containing a block (local x/z, absolute y clamped to the world).
+    /// Give a section one biome.
+    pub fn fill_section(&mut self, section: usize, biome: NativeBiome) {
+        self.ids[section * 64..(section + 1) * 64].fill(biome);
+    }
+
+    /// Give every block of a section its biome, and each quart that of its lowest corner.
+    pub fn set_section(&mut self, section: usize, blocks: SectionBiomes) {
+        for (quart, id) in self.ids[section * 64..(section + 1) * 64]
+            .iter_mut()
+            .enumerate()
+        {
+            let corner = [quart & 3, quart >> 4, quart >> 2 & 3];
+            *id = blocks.get(corner.map(|quart| quart * 4));
+        }
+        self.finer.resize(QUARTS_Y / 4, None);
+        self.finer[section] = Some(blocks);
+    }
+
+    /// The biomes of a section's blocks, where they are finer than its quarts.
+    pub fn finer(&self, section: usize) -> Option<&SectionBiomes> {
+        self.finer.get(section)?.as_ref()
+    }
+
+    /// The biome of every block, or of every quart where a section has no finer ones.
+    pub fn present(&self) -> impl Iterator<Item = NativeBiome> + '_ {
+        (0..QUARTS_Y / 4).flat_map(|section| {
+            let finer = self.finer(section);
+            let quarts = finer
+                .is_none()
+                .then(|| &self.ids[section * 64..(section + 1) * 64]);
+            let quarts = quarts.into_iter().flatten().copied();
+            quarts.chain(finer.into_iter().flat_map(SectionBiomes::iter))
+        })
+    }
+
+    /// Biome of a block (local x/z, absolute y clamped to the world): its own where it is
+    /// known, else that of the quart cell around it.
     #[inline]
     pub fn at_block(&self, local_x: u8, y: i32, local_z: u8) -> NativeBiome {
         let y = y.clamp(self.bounds.start, self.bounds.end - 1);
+        let height = (y - MIN_Y) as usize;
+        if let Some(blocks) = self.finer(height >> 4) {
+            return blocks.get([local_x.into(), height & 15, local_z.into()]);
+        }
         let qy = ((y - MIN_Y) >> 2) as usize;
         self.get(local_x as usize >> 2, qy, local_z as usize >> 2)
     }

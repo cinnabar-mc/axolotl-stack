@@ -3,6 +3,7 @@ docs/research/verification-backlog.md):
 
     overworld.py run PLACES --seed 12345 [--only TEXT]   # locate, generate, save the world
     overworld.py fixtures RUN [RUN]                      # cut the fixtures; two runs are compared
+    overworld.py carved RUN -- X,Z X,Z ...               # what noise, aquifers and carvers left of some chunks
 
 PLACES is docs/research/bedrock-overworld-places.json (`overworld_sites.py`): per
 seed one place a biome and the first starts of each structure. The run asks
@@ -20,6 +21,10 @@ of `/locate` are in RUN/sites.json.
   (the format of `region_fixture.py`, from y -64, `liquid` for the second layer);
 * `bds_1_26_51_seed_S_camps.json`: the chunks a structure stands in, from `y0` on, with
   their block entities.
+
+`carved RUN X,Z...` writes `bds_1_26_51_seed_S_carved.json`: of each chunk named what every block is (`cells`, x, z, y order: 1
+bare rock, 2 air, 3 water, 4 lava, 0 anything else) and its biome up to y 59 (`biomes`, the same order). Above the topmost
+sub-chunk with a block BDS saves the biomes of the one below again, so what it calculated there is not in a world.
 
 BDS does not build the same world twice: `two_runs_differ` counts, by place, the blocks (`first | second`) that two runs
 of one seed saved differently (glow lichen, sculk, moss, cave vines, dripstone, coral, now and then cinnabar and sulfur).
@@ -251,6 +256,36 @@ def fixtures(args: argparse.Namespace) -> None:
         write(f'bds_1_26_51_seed_{seed}_camps.json', {**head, 'wide': True, 'two_runs_differ': {name: vary[name] for name in sites['structures'] if name in vary}, 'palette': list(palette), 'locate': sites['answers']}, {'structures': camps})
 
 
+ROCK = ('stone', 'deepslate', 'granite', 'diorite', 'andesite', 'tuff')
+CELLS = {**{f'minecraft:{name}': 1 for name in ROCK}, 'minecraft:air': 2, 'minecraft:water': 3, 'minecraft:lava': 4}
+BIOMES_TO = 60
+
+
+def carved(args: argparse.Namespace) -> None:
+    seed = json.loads((args.run / 'sites.json').read_text(encoding='utf-8'))['seed']
+    world, chunks = saved_world.SavedWorld(args.run / 'world'), []
+
+    def packed(values: bytes) -> str:
+        return base64.b64encode(zlib.compress(values, 9)).decode()
+
+    for place in args.chunks:
+        cx, cz = map(int, place.split(','))
+        cells = bytearray([2]) * (256 * HEIGHT)
+        for cy in range(HEIGHT // 16):
+            layers = world.layers(0, cx, cz, cy + (MIN_Y >> 4))
+            if not layers:
+                continue
+            palette, indices = layers[0]
+            kinds = [CELLS.get(block[0], 0) for block in palette]
+            for i, index in enumerate(indices):
+                cells[(i >> 4) * HEIGHT + cy * 16 + (i & 15)] = kinds[index]
+        sections = world.biomes(0, cx, cz)
+        biomes = [sections[y >> 4][column << 4 | y & 15] for column in range(256) for y in range(BIOMES_TO - MIN_Y)]
+        chunks.append({'x': cx, 'z': cz, 'cells': packed(bytes(cells)), 'biomes': packed(bytes(biomes))})
+    head = {'source': 'BDS 1.26.51, tools/bds-sweep/overworld.py carved', 'seed': seed, 'y0': MIN_Y, 'height': HEIGHT, 'biomes_to': BIOMES_TO}
+    write(f'bds_1_26_51_seed_{seed}_carved.json', head, {'chunks': chunks})
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest='action', required=True)
@@ -264,6 +299,10 @@ def main() -> int:
     p.add_argument('--biomes-only', action='store_true')
     p.add_argument('--structures-only', action='store_true')
     p.set_defaults(do=fixtures)
+    p = sub.add_parser('carved')
+    p.add_argument('run', type=Path)
+    p.add_argument('chunks', nargs='+', metavar='X,Z')
+    p.set_defaults(do=carved)
     args = parser.parse_args()
     args.do(args)
     return 0

@@ -8,6 +8,7 @@
 use crate::emit::Emitter;
 use crate::error::{Error, Result};
 use crate::ir::{Obj, block, expr, num};
+use crate::model::Dimension;
 use proc_macro2::TokenStream;
 use quote::quote;
 use serde_json::Value;
@@ -24,6 +25,35 @@ pub enum Kind {
 }
 
 pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>, kind: Kind) -> Result<TokenStream> {
+    let params = params(em, o, kind)?;
+    Ok(quote! {{
+        static PARAMS: features::carver::Params = #params;
+        features::carver::place(ctx, pos, &PARAMS)
+    }})
+}
+
+/// `CAVE_CARVERS`: the cave carvers the Overworld's rules place, by rule.
+pub fn overworld_caves(em: &mut Emitter<'_>) -> Result<TokenStream> {
+    let model = em.model;
+    let mut caves = Vec::new();
+    for rule in model.active_rules_in(Dimension::Overworld) {
+        let Some(feature) = model.features.get(&rule.places_feature) else {
+            continue;
+        };
+        if feature.kind == "minecraft:cave_carver_feature" {
+            let o = Obj::new(&feature.source, &feature.body)?;
+            caves.push(params(em, &o, Kind::Cave)?);
+        }
+    }
+    let count = caves.len();
+    Ok(quote! {
+        /// The cave carvers the Overworld's rules place, by rule.
+        pub static CAVE_CARVERS: [features::carver::Params; #count] = [#(#caves),*];
+    })
+}
+
+/// The `features::carver::Params` literal of a carver.
+fn params(em: &mut Emitter<'_>, o: &Obj<'_>, kind: Kind) -> Result<TokenStream> {
     let origin = o.origin;
     let model = em.model;
     let fill_with = block(&model.palette, origin, o.req("fill_with")?)?;
@@ -70,8 +100,8 @@ pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>, kind: Kind) -> Result<TokenStream
         }
         None => quote!(None),
     };
-    Ok(quote! {{
-        static PARAMS: features::carver::Params = features::carver::Params {
+    Ok(quote! {
+        features::carver::Params {
             kind: #kind,
             fill_with: #fill_with,
             replace_air_with: #replace_air_with,
@@ -82,9 +112,8 @@ pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>, kind: Kind) -> Result<TokenStream
             horizontal_radius_multiplier: #horizontal,
             vertical_radius_multiplier: #vertical,
             floor_level: #floor_level,
-        };
-        features::carver::place(ctx, pos, &PARAMS)
-    }})
+        }
+    })
 }
 
 /// `[min, max]` (or a single number) as a `features::carver::FloatRange`.

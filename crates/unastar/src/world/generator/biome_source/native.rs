@@ -210,6 +210,48 @@ pub(crate) fn fill_overworld_native_with<N: NoiseSource>(
     )
 }
 
+/// The biomes `lookup` gives every `cell` blocks of a chunk, its far edges included, by x, z and
+/// then height from `MIN_Y`: for a generator that makes the biomes between them itself.
+#[cfg_attr(not(feature = "bedrock-worldgen"), allow(dead_code))]
+pub(crate) fn overworld_columns_native<N: NoiseSource, const SIDE: usize, const HEIGHT: usize>(
+    noises: &N,
+    pos: ChunkPos,
+    flat: &noise::FlatCacheGrid,
+    columns: &noise::ColumnContextGrid,
+    cell: i32,
+    lookup: impl Fn(&[i64; 7]) -> NativeBiome,
+) -> [[[NativeBiome; HEIGHT]; SIDE]; SIDE] {
+    let edge = |index: usize| index as i32 * cell;
+    std::array::from_fn(|x| {
+        std::array::from_fn(|z| {
+            let (x, z) = (edge(x), edge(z));
+            let column = columns.get(x as usize, z as usize).as_scalar();
+            let at = |y: i32| noise::FunctionContext::new(pos.x * 16 + x, y, pos.z * 16 + z);
+            let ctx = at(0);
+            let climate = [
+                noise::compute_temperature_native(&ctx, noises, flat, &column),
+                noise::compute_vegetation_native(&ctx, noises, flat, &column),
+                noise::compute_continents_native(&ctx, noises, flat, &column),
+                noise::compute_erosion_native(&ctx, noises, flat, &column),
+                noise::compute_ridges_native(&ctx, noises, flat, &column),
+            ];
+            std::array::from_fn(|y| {
+                let depth =
+                    noise::compute_depth_native(&at(MIN_Y + edge(y)), noises, flat, &column);
+                let [temperature, vegetation, continents, erosion, ridges] = climate;
+                lookup(&noise::overworld_biome_source::target(
+                    temperature,
+                    vegetation,
+                    continents,
+                    erosion,
+                    depth,
+                    ridges,
+                ))
+            })
+        })
+    })
+}
+
 /// Nether's native climate has no Y dependency. Reuse arithmetic, not search
 /// results: section traversal still updates the native tree at every distinct target.
 pub fn fill_nether_native<N: NoiseSource>(noises: &N, pos: ChunkPos) -> NativeFill {

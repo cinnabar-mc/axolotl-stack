@@ -171,7 +171,7 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
         {
             return biomes[(z * 16 + x) as usize];
         }
-        self.region.biome_at(p.x >> 2, p.y >> 2, p.z >> 2)
+        self.region.block_biome_at(p.x, p.y, p.z)
     }
 
     fn heightmap(&mut self, x: i32, z: i32) -> i32 {

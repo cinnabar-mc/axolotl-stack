@@ -247,7 +247,7 @@ pub fn can_reach(
 
 /// Ground the overworld carvers may replace.
 #[inline]
-fn overworld_carvable(id: u32) -> bool {
+pub fn overworld_carvable(id: u32) -> bool {
     bb::carver_replaceable(id) || bb::terracotta(id)
 }
 

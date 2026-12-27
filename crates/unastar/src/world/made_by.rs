@@ -44,8 +44,9 @@ use crate::storage::level::{LevelFiles, LevelRecordStore};
 use crate::storage::{StorageResult, WorldProvider};
 
 /// Goes up when the output of the Bedrock-style generators changes on purpose. 2:
-/// BDS's random starts from the low half of the world seed, not from both.
-pub const BEDROCK_VERSION: u32 = 2;
+/// BDS's random starts from the low half of the world seed, not from both. 3: the
+/// Overworld's biomes, caves and ravines are BDS's block for block.
+pub const BEDROCK_VERSION: u32 = 3;
 /// The same for the Java-style ones.
 pub const JAVA_VERSION: u32 = 1;
 /// The same for the flat one. 2: it lies where BDS's does, with the grass at y -61;

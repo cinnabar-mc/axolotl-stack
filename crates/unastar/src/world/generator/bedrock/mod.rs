@@ -35,6 +35,7 @@
 //! the measurement categories and the reference controls needed for each.
 
 pub mod adapter;
+mod biome_zoom;
 pub mod builtin;
 mod cells;
 pub mod decorate;
@@ -49,6 +50,7 @@ pub mod molang_noise;
 mod nether;
 mod nether_noise;
 mod nether_ores;
+mod overworld_carvers;
 mod placement;
 pub use crate::world::bedrock_random as rng;
 pub mod scatter;

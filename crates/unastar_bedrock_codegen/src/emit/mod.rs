@@ -15,6 +15,7 @@
 //!   their runtime algorithm with a `static` parameter literal;
 //! - `FEATURES` / `place_feature` and `RULES` / `run_rule`: every feature and
 //!   active rule by identifier;
+//! - `CAVE_CARVERS`: the cave carvers of the Overworld's rules;
 //! - `pub static BIOMES`: per-biome surface builder parameters;
 //! - `NETHER_CLIMATE`: the Nether's biomes in its climate noises.
 //!

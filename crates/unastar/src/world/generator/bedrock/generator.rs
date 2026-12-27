@@ -6,21 +6,26 @@
 
 use super::BiomeSet;
 use super::adapter::RegionWorld;
+use super::biome_zoom::{self, BiomeZoom};
 use super::decorate::Decorator;
+use super::features::carver;
 use super::generated::{self, bb, props};
+use super::overworld_carvers::{Carvers, Openings};
 use super::rng::BedrockRandom;
 use super::surface::{self, ColumnInput, SurfaceColumn, SurfaceNoises};
 use crate::world::ChunkPos;
 use crate::world::chunk::{Chunk, MIN_Y};
 use crate::world::generator::biome_source;
 use crate::world::generator::pipeline::ChunkCache;
-use crate::world::generator::proto::{DenseBlocks, QUARTS_Y, WORLD_HEIGHT};
+use crate::world::generator::proto::{DenseBlocks, WORLD_HEIGHT};
 use crate::world::generator::{
     DecorationRegion, Generator, JavaDimension, JavaGenerator, NativeBiome, ProtoChunk,
     QuartBiomes, SpawnPoint, WorldGenRegion,
 };
+use crate::world::java_states::as_bedrock;
 use crate::world::known_structures::KnownStructure;
 use std::ops::Range;
+use unastar_noise::features::java_blocks::JavaState;
 use unastar_noise::overworld_biome_source::find_bedrock;
 
 mod known;
@@ -29,6 +34,8 @@ mod locate;
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
 pub struct BedrockGenerator {
     core: JavaGenerator,
+    /// Since version 3.
+    exact: Option<Exact>,
     surface_noises: SurfaceNoises,
     decorator: Decorator,
     // Height arrays, not full raw chunks: bounded memory while allowing distant
@@ -39,15 +46,38 @@ pub struct BedrockGenerator {
     starts: ChunkCache<Vec<known::Start>>,
 }
 
+/// What makes a world the one BDS makes of its seed. Worlds that began before it go on with
+/// biomes of 4 x 4 x 4 blocks and the first carvers (decision 0154).
+struct Exact {
+    zoom: BiomeZoom,
+    carvers: Carvers,
+}
+
+/// A chunk under its surfaces, before anything is carved.
+struct Ground {
+    blocks: DenseBlocks,
+    biomes: QuartBiomes,
+    /// The blocks carvers open, and what the aquifer makes of each.
+    opened: Option<(Openings, Vec<Option<u32>>)>,
+}
+
 impl BedrockGenerator {
     pub fn new(seed: i64) -> Self {
-        Self::with_level_seed(seed, super::level_seed(seed))
+        let level_seed = super::level_seed(seed);
+        Self {
+            exact: Some(Exact {
+                zoom: BiomeZoom::new(seed),
+                carvers: Carvers::new(level_seed, &generated::CAVE_CARVERS),
+            }),
+            ..Self::with_level_seed(seed, level_seed)
+        }
     }
 
     /// The generator as `version` of it was (`world::made_by`).
     pub fn of_version(seed: i64, version: u32) -> Self {
         match version {
             1 => Self::with_level_seed(seed, super::mixed_level_seed(seed)),
+            2 => Self::with_level_seed(seed, super::level_seed(seed)),
             _ => Self::new(seed),
         }
     }
@@ -55,6 +85,7 @@ impl BedrockGenerator {
     fn with_level_seed(seed: i64, level_seed: u32) -> Self {
         Self {
             core: JavaGenerator::for_bedrock_shared_terrain(seed),
+            exact: None,
             surface_noises: SurfaceNoises::new(seed),
             decorator: Decorator::with_level_seed(seed, JavaDimension::Overworld, level_seed),
             noise_heights: ChunkCache::new(128),
@@ -64,6 +95,10 @@ impl BedrockGenerator {
     }
 
     fn sample_biome(&self, x: i32, y: i32, z: i32) -> u16 {
+        let [x, y, z] = self
+            .exact
+            .as_ref()
+            .map_or([x, y, z], |exact| exact.zoom.source(x, y, z));
         find_bedrock(&self.core.sample_climate(x, y, z))
     }
 
@@ -77,30 +112,50 @@ impl BedrockGenerator {
     fn surface_height(&self, x: i32, z: i32) -> i32 {
         let pos = ChunkPos::new(x >> 4, z >> 4);
         self.surface_heights.get_or_compute(pos, || {
-            let (blocks, _) = self.surface_blocks(pos);
-            column_heights(&blocks, |id| id != bb::AIR)
+            let ground = self.surface_blocks(pos, false);
+            column_heights(&ground.blocks, |id| id != bb::AIR)
         })[((z & 15) * 16 + (x & 15)) as usize]
     }
 
-    fn surface_blocks(&self, pos: ChunkPos) -> (DenseBlocks, QuartBiomes) {
-        let (mut blocks, biomes) =
-            self.core
-                .generate_noise_with(pos, |noises, pos, grid, columns| {
-                    let _biomes =
-                        unastar_noise::profile::scope(unastar_noise::profile::Stage::Biomes);
-                    biome_source::fill_overworld_native_with(
+    fn surface_blocks(&self, pos: ChunkPos, carve: bool) -> Ground {
+        use unastar_noise::profile::{self, Stage};
+        let exact = self.exact.as_ref();
+        let openings = exact.filter(|_| carve).map(|exact| {
+            let _carvers = profile::scope(Stage::Carvers);
+            exact.carvers.openings(pos)
+        });
+        let (mut blocks, biomes, substances) = self.core.generate_noise_and_open(
+            pos,
+            |noises, pos, grid, columns| {
+                let _biomes = profile::scope(Stage::Biomes);
+                match exact {
+                    Some(exact) => {
+                        let corners = biome_source::overworld_columns_native(
+                            noises,
+                            pos,
+                            grid,
+                            columns,
+                            biome_zoom::CELL,
+                            find_bedrock,
+                        );
+                        exact.zoom.chunk(pos, &corners)
+                    }
+                    None => biome_source::fill_overworld_native_with(
                         noises,
                         pos,
                         grid,
                         columns,
                         find_bedrock,
-                    )
-                });
+                    ),
+                }
+            },
+            openings.iter().flat_map(Openings::iter),
+        );
         {
-            let _noise = unastar_noise::profile::scope(unastar_noise::profile::Stage::Noise);
+            let _noise = profile::scope(Stage::Noise);
             blocks.convert_to_bedrock();
         }
-        let _surface = unastar_noise::profile::scope(unastar_noise::profile::Stage::Surface);
+        let _surface = profile::scope(Stage::Surface);
         let heights = self
             .noise_heights
             .get_or_compute(pos, || column_heights(&blocks, props::blocks_motion));
@@ -147,15 +202,15 @@ impl BedrockGenerator {
                 };
                 let mut col = Column::new(&mut blocks, x, z, MIN_Y..MIN_Y + WORLD_HEIGHT);
                 surface::build_column(&mut col, &input, &self.surface_noises, &mut rng);
-                // Cave biome subsurface builders operate on their own quart
+                // Cave biome subsurface builders operate on their own height
                 // ranges; a surface biome must not erase 3D cave identity.
-                let mut qy = 0;
-                while qy < QUARTS_Y && MIN_Y + (qy as i32) * 4 < top - 1 {
-                    let id = biomes.get(x as usize >> 2, qy, z as usize >> 2);
-                    let start = qy;
-                    qy += 1;
-                    while qy < QUARTS_Y && biomes.get(x as usize >> 2, qy, z as usize >> 2) == id {
-                        qy += 1;
+                let mut y = MIN_Y;
+                while y < top - 1 {
+                    let id = biomes.at_block(x, y, z);
+                    let start = y;
+                    y += 1;
+                    while y < top - 1 && biomes.at_block(x, y, z) == id {
+                        y += 1;
                     }
                     if id != surface_id {
                         let cave =
@@ -169,14 +224,43 @@ impl BedrockGenerator {
                             &cave_input,
                             &self.surface_noises,
                             &mut rng,
-                            MIN_Y + start as i32 * 4,
-                            (MIN_Y + qy as i32 * 4).min(top - 1),
+                            start,
+                            y,
                         );
                     }
                 }
             }
         }
-        (blocks, biomes)
+        Ground {
+            blocks,
+            biomes,
+            opened: openings.map(|openings| (openings, substances)),
+        }
+    }
+}
+
+/// Opens the blocks carvers reach, where there is rock.
+fn open(blocks: &mut DenseBlocks, openings: &Openings, substances: &[Option<u32>]) {
+    for ((x, y, z), substance) in openings.iter().zip(substances) {
+        let Some(substance) = *substance else {
+            continue;
+        };
+        let id = blocks.get_block(x, y as i16, z);
+        if !carver::overworld_carvable(id) {
+            continue;
+        }
+        let fluid = as_bedrock(JavaState(substance as u16));
+        blocks.set_block(x, y as i16, z, fluid);
+        // Dirt under grass that is gone becomes grass.
+        if bb::carver_surface_top(id)
+            && fluid == bb::AIR
+            && let Some(below) = (MIN_Y..y)
+                .rev()
+                .find(|&below| blocks.get_block(x, below as i16, z) != bb::AIR)
+            && blocks.get_block(x, below as i16, z) == bb::DIRT
+        {
+            blocks.set_block(x, below as i16, z, id);
+        }
     }
 }
 
@@ -228,19 +312,29 @@ impl Generator for BedrockGenerator {
     }
 
     fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
-        let (blocks, biomes) = self.surface_blocks(pos);
+        let Ground {
+            mut blocks,
+            biomes,
+            opened,
+        } = self.surface_blocks(pos, true);
         self.surface_heights
             .get_or_compute(pos, || column_heights(&blocks, |id| id != bb::AIR));
+        if let Some((openings, substances)) = &opened {
+            let _carvers = unastar_noise::profile::scope(unastar_noise::profile::Stage::Carvers);
+            open(&mut blocks, openings, substances);
+        }
         let chunk = {
             let _packing = unastar_noise::profile::scope(unastar_noise::profile::Stage::Packing);
             blocks.to_chunk(pos)
         };
-        let mut set = BiomeSet::default();
-        for &id in biomes.as_slice() {
-            set.insert(id);
-        }
         let mut proto = ProtoChunk { pos, chunk, biomes };
-        self.decorator.carve(&mut proto, pos.x, pos.z, &set);
+        if self.exact.is_none() {
+            let mut set = BiomeSet::default();
+            for &id in proto.biomes.as_slice() {
+                set.insert(id);
+            }
+            self.decorator.carve(&mut proto, pos.x, pos.z, &set);
+        }
         proto
     }
 
@@ -251,16 +345,8 @@ impl Generator for BedrockGenerator {
     fn decorate(&self, region: &mut DecorationRegion<'_>) {
         let origin = region.origin();
         let mut set = BiomeSet::default();
-        for qy in 0..QUARTS_Y {
-            for qz in 0..4 {
-                for qx in 0..4 {
-                    set.insert(region.biome_at(
-                        origin.x * 4 + qx,
-                        (MIN_Y >> 2) + qy as i32,
-                        origin.z * 4 + qz,
-                    ));
-                }
-            }
+        for id in region.origin_biomes().present() {
+            set.insert(id);
         }
         let mut world = RegionWorld::new(region);
         self.decorator.structures(

@@ -2098,8 +2098,11 @@ are not BDS's. `/locate structure` answers there as BDS did all 548 times it was
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
 Native Java retains chronological source-world decoration; Bedrock retains
 independent cached decoration replay. Bedrock's proto stage uses shared
-noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
-surface builders and cave subsurface ranges, then runs compiled carver rules.
+noise/aquifers/veins, zooms the climate's biomes to blocks as BDS does (`biome_zoom.rs`),
+applies BDS-data surface builders and cave subsurface ranges, then opens the caves and
+ravines of `overworld_carvers.rs`. Both are BDS's block for block at the same seed
+([how it was measured](../../docs/research/bedrock-same-seed-overworld.md)). Worlds that began
+with version 1 or 2 of the generator keep quart biomes and the compiled carver rules.
 Decoration places data-driven structure sets before feature passes. Height
 oracles use two bounded 128-entry single-flight caches of column heights.
 

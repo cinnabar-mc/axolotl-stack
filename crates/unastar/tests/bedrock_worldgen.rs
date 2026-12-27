@@ -860,7 +860,8 @@ fn cave_biomes_are_those_of_bds() {
                 assert_eq!(ids.len(), 4 * 4 * 96);
                 let proto = generator.generate_proto(ChunkPos::new(axis("x"), axis("z")));
                 for (i, theirs) in ids.into_iter().enumerate() {
-                    let (x, z, y) = (i / 384 * 4, i / 96 % 4 * 4, i as i32 % 96 * 4 - 64);
+                    // The fixture took the third block of every four, on each axis.
+                    let (x, z, y) = (i / 384 * 4 + 2, i / 96 % 4 * 4 + 2, i as i32 % 96 * 4 - 62);
                     let here = proto.biomes.at_block(x as u8, y, z as u8);
                     let theirs = u16::from(theirs);
                     bds += u32::from(theirs == id);
@@ -875,6 +876,71 @@ fn cave_biomes_are_those_of_bds() {
             assert!(f64::from(ours) <= f64::from(bds) * 1.1, "{biome}: {ours}");
             assert!(alike >= 13_100, "{biome}: {alike}");
         }
+    }
+}
+
+/// 54 chunks with many caves and ravines BDS saved at two seeds, chosen among those without
+/// structures: where the noise, the aquifers and the carvers leave rock, air, water and lava, before
+/// any feature, and the biome of every block up to y 59.
+#[test]
+fn caves_ravines_and_biomes_are_those_of_bds() {
+    use base64::Engine;
+    use unastar::registry::BlockRegistry;
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+    let kinds: Vec<u8> = (0..65_536u32)
+        .map(|id| {
+            let block = BlockRegistry::vanilla().get_by_runtime_id(id);
+            match block.map_or("", |block| block.string_id.as_str()) {
+                "minecraft:air" => 2,
+                "minecraft:water" => 3,
+                "minecraft:lava" => 4,
+                _ => 1,
+            }
+        })
+        .collect();
+    // The most blocks that may be open here and rock in BDS, and the other way round: the latter
+    // are what features open.
+    for (seed, too_open, too_shut) in [(12345, 200, 110), (1, 10, 310)] {
+        let name = format!("bds_1_26_51_seed_{seed}_carved.json");
+        let raw: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(root.join(name)).unwrap()).unwrap();
+        let unpack = |text: &serde_json::Value| {
+            let packed = base64::engine::general_purpose::STANDARD
+                .decode(text.as_str().unwrap())
+                .unwrap();
+            let mut bytes = Vec::new();
+            let mut inflate = flate2::read::ZlibDecoder::new(packed.as_slice());
+            std::io::Read::read_to_end(&mut inflate, &mut bytes).unwrap();
+            bytes
+        };
+        let generator = BedrockGenerator::new(seed);
+        let (mut open, mut shut, mut other, mut biomes) = (0, 0, 0, 0);
+        let chunks = raw["chunks"].as_array().unwrap();
+        assert_eq!(chunks.len(), 27);
+        for chunk in chunks {
+            let axis = |axis: &str| chunk[axis].as_i64().unwrap() as i32;
+            let proto = generator.generate_proto(ChunkPos::new(axis("x"), axis("z")));
+            for (i, theirs) in unpack(&chunk["cells"]).into_iter().enumerate() {
+                let (x, y, z) = (i / 6144, (i % 384) as i16 - 64, i / 384 % 16);
+                let ours = kinds[proto.chunk.get_block(x as u8, y, z as u8) as usize];
+                open += u32::from(ours > 1 && theirs == 1);
+                shut += u32::from(ours == 1 && theirs > 1);
+                // Water flows into caves and springs run out of walls later.
+                other += u32::from(ours > 1 && theirs > 1 && ours != theirs);
+            }
+            for (i, theirs) in unpack(&chunk["biomes"]).into_iter().enumerate() {
+                let (x, y, z) = (i / 1984, (i % 124) as i32 - 64, i / 124 % 16);
+                let ours = proto.biomes.at_block(x as u8, y, z as u8);
+                biomes += u32::from(ours != u16::from(theirs));
+            }
+        }
+        println!(
+            "seed {seed}: open for rock {open}, rock for open {shut}, other {other}, biomes {biomes}"
+        );
+        assert!(open <= too_open, "seed {seed}: {open} blocks are open");
+        assert!(shut <= too_shut, "seed {seed}: {shut} blocks are rock");
+        assert!(other <= 1_200, "seed {seed}: {other} blocks hold others");
+        assert_eq!(biomes, 0, "seed {seed}: blocks with another biome");
     }
 }
 

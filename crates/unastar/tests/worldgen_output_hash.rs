@@ -143,6 +143,16 @@ fn bedrock_fixture_chunk_bytes_are_unchanged() {
     });
 }
 
+/// A world that began with version 2 goes on with the biomes, caves and all else it had
+/// (decision 0154): the bytes are those of before version 3.
+#[cfg(feature = "bedrock-worldgen")]
+#[test]
+fn version_2_of_the_bedrock_generator_is_kept() {
+    verify("bedrock_version_2", |seed| {
+        Arc::new(unastar::world::generator::bedrock::BedrockGenerator::of_version(seed, 2))
+    });
+}
+
 /// Whether #158, which puts water into the liquid layer under the plants that
 /// stand in it, explains every chunk that differs from the golden: without that
 /// water the bytes must be the old ones. The golden has only hashes, so for a
