@@ -11,16 +11,22 @@
 use super::goals::GoalContext;
 use crate::entity::goal_selector::GoalSpec;
 
-/// The goal keeps no state.
+/// What the goal keeps: nothing. The goal list still has a place for it.
 #[derive(Debug, Default)]
 pub struct BlockSeatState;
+
+impl BlockSeatState {
+    fn finds_a_seat(&self) -> bool {
+        false
+    }
+}
 
 /// The goal never starts, so it is not among those of `entity`.
 pub(super) fn goal_specs(_entity: bevy_ecs::prelude::EntityRef<'_>, _out: &mut Vec<GoalSpec>) {}
 
 impl GoalContext<'_> {
     pub(super) fn seat_can_start(&mut self) -> bool {
-        false
+        self.states.block_seat.finds_a_seat()
     }
 
     pub(super) fn seat_start(&mut self) {}
