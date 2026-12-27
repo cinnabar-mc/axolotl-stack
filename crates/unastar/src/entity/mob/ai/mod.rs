@@ -196,12 +196,6 @@ impl MobBrain {
         self.selector.is_running(Goal::AvoidMobType.id())
     }
 
-    /// Whether the mob goes to a block to sit on, or sits on it (tests).
-    #[cfg(test)]
-    pub fn seeks_a_seat(&self) -> bool {
-        self.selector.is_running(Goal::SitOnBlock.id())
-    }
-
     /// Whether the mob's `behavior.swim_idle` runs (tests).
     #[cfg(test)]
     pub fn idles_in_water(&self) -> bool {

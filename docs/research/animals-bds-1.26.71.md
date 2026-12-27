@@ -46,7 +46,8 @@ piston, mace, temperature and `none` too, weakened by 11 points of armour (1.525
 
 **Leaps**: 0.4 towards the prey plus 1.2 times the mob's own motion (wolf 14 leaps, cat and ocelot 23; those do not rise).
 
-**Kills**: KILLWINDOW
+**Kills**: a cow that dies of something else pays experience for 400 ticks after the last hit of a player or a pet (90 to 360 yes, 50 of 50;
+400 no, 4 of 4; without a hit never, 12 of 12). Ours: 100.
 
 ## A cat's night
 
@@ -55,7 +56,9 @@ piston, mace, temperature and `none` too, weakened by 11 points of armour (1.525
 one after that and has `cat_gifted_owner` one later. 25 of 30 dropped something (chance 0.7: 21 give or take 2.5): rabbit's foot 5, rotten
 flesh 5, chicken 5, phantom membrane 3, rabbit hide 3, feather 2, string 2. All landed 2 and 4 blocks from the owner; the rule is not known.
 
-Seats: SEATS
+**A free cat never sits on a chest, burning furnace or bed.** 32 cats alone with six chests and furnaces and two beds for 5,950 ticks
+(`seats_long.js`): the longest rest on one was 528 ticks, off its middle. 36 cats, one to a pen with a chest, two furnaces and a
+bed, watched by a client for 5,900 ticks (`seats_wire.js`): not one `SITTING` flag after they were told to get up.
 
 A tempted wild cat is heard at once and then after 0 to 100 **seconds**.
 
@@ -91,6 +94,11 @@ ticks at the bush, a rabbit bites every 41, six times.
 - Aggressive ones bite for 6 again and again, the others for 2 and once. The worried run from cows, players and zombies within 16 blocks,
   not from pandas. A held snack is not dropped at death.
 
+## Young animals
+
+A baby pig, panda, chicken, bear, cat or wolf is given its voice (`ambient.baby`) 60 ticks after its birth, 54 of 54: ten ticks for each second of its
+`ambient_sound_interval`, as the drowned's 80 are of its 8.
+
 ## Rabbits, goats, armadillos, bears
 
 - **Rabbit**: a hop moves by movement x `distance_scale` x 1.5, whatever the goal's speed. Setting out it takes the fast one if the
@@ -102,8 +110,9 @@ ticks at the bush, a rabbit bites every 41, six times.
 - **Goat, jump**: stands 46 ticks, then leaves at 80 degrees (4 of 4) and flies without drag, 0.08 a tick down. The box, shrunk to 0.6,
   hangs in the middle of the body: it starts 0.26 higher.
 - **Armadillo**: rolls up when a threat's box touches its own grown by 7 and 2 (zombie 7.65 off, 2.6 over it), looks every 4 ticks. A
-  player who hit it is a threat for 400 ticks; a spectator is none. Rolled up it takes (damage - 1) / 2ROLLED.
-- **Polar bear**: hits neither through glass nor stone. A target stays its own at 44 blocksBEARS. With a cub it goes for players at 10, 14 and
+  player who hit it is a threat for 400 ticks; a spectator is none. Rolled up it takes (damage - 1) / 2, but
+  at least 1 of anything over 1 (1.1 to 3 all cost 1).
+- **Polar bear**: hits neither through glass nor stone. A target stays its own at 46 blocks and not at 49. With a cub it goes for players at 10, 14 and
   18 blocks (when that one came within 16), not at 22, 30, 40.
 
 ## Sulfur cube
@@ -117,10 +126,12 @@ With a block in it, for each of the twelve kinds, to four digits:
 - **push**: a player who moves within 1 block, centre to centre, adds every tick 2 x 0.3 of their speed x `push_scale_self`, straight away from
   them, and 0.3 of that upwards from the ground. Behind a slow one they make it faster; past it they push it back.
 - water: planks, clay, wool, TNT, magma bob between 0.43 and 0.90 under the surface, 20 ticks a turn, all in step; the others sink. Ours rests.
-- a hit moves it by 0.0635 x (1 - `knockback_resistance`), without harm; so for anvil, explosions, contact, fall, falling block,
+- a fist two blocks off, aimed at its foot, moves it by 0.385 x `horizontal_power` along and 1.2 x `vertical_power` up, times
+  1 - `knockback_resistance`; an iron sword 2.65 times as far, the root of its 7. Without harm; so for anvil, explosions, contact, fall, falling block,
   cold, piston, stalactite, stalagmite, magma, ram, mace, temperature. Thorns, fire, lava, magic, drowning and the rest hurt it.
-- TNT: 120 ticks after flint and steel, redstone under or beside it, fire or a burning arrow; not with `tntExplodes` off.LIT
-- magma: 1 every 10 ticks to whom its box grown by 0.4 touches, nobody blamed, no push.
+- TNT: 120 ticks after flint and steel, redstone under or beside it, fire or a burning arrow; not with `tntExplodes` off. Fire Aspect lights it too (3 of 3). After
+  another explosion 19 to 57 ticks (12, creepers and TNT).
+- magma: 1 every 10 ticks to whom its box grown by 0.4 touches, nobody blamed, no push. Frost Walker boots did not help.
 - empty: hops 0.42 up, 0.157 (small 0.088) a tick, rests 10 to 29 ticks, 3 to 9 when tempted. Takes blocks within 8 blocks; 100 ticks after it
   was shorn again. The same block again is refused.
 
