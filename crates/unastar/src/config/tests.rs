@@ -693,3 +693,26 @@ fn the_ipv6_address_is_one() {
         }
     }
 }
+
+#[test]
+fn runtime_overworld_config_is_overworld_only() {
+    let mut config:UnastarConfig=toml_edit::de::from_str(
+        "java_data_dir = 'reports'\njava_server_jar = 'server.jar'\n[world.generator]\nkind = 'runtime_overworld'\nseed = -17\n"
+    ).unwrap();
+    config.validate().unwrap();
+    assert_eq!(config.java_data_dir.as_deref(), Some(Path::new("reports")));
+    assert_eq!(
+        config.java_server_jar.as_deref(),
+        Some(Path::new("server.jar"))
+    );
+    assert_eq!(
+        config.world.generator,
+        WorldGenerator::RuntimeOverworld { seed: -17 }
+    );
+    assert_eq!(
+        config.world.generator.of_the_others(),
+        WorldGenerator::RaisedFlat
+    );
+    config.world.dimension = 1;
+    assert!(config.validate().is_err());
+}

@@ -1,7 +1,6 @@
 //! Worldgen noise and density function library.
 //!
-//! This crate provides generated density functions and noise parameters
-//! for Minecraft worldgen. Code is generated at build time from JSON files.
+//! The default build loads local Overworld tables through [`runtime`].
 //!
 //! The `java-data` feature adds the generated biome, noise and decoration registries.
 //!
@@ -27,30 +26,27 @@
 //! # }
 //! ```
 
-#![cfg_attr(feature = "java-data", feature(portable_simd))]
+#![feature(portable_simd)]
+
+#[path = "../codegen/data/random_hash.rs"]
+mod random_hash;
+pub mod runtime;
 
 // Core types module
-#[cfg(feature = "java-data")]
 mod types;
-#[cfg(feature = "java-data")]
 pub use types::*;
 
 // Noise generation modules
 #[cfg(feature = "java-data")]
 pub mod end_islands;
-#[cfg(feature = "java-data")]
 pub mod native_density;
-#[cfg(feature = "java-data")]
 pub mod noise;
-#[cfg(feature = "java-data")]
 pub mod xoroshiro;
 
-#[cfg(feature = "java-data")]
 pub use noise::{
     BlendedNoise, DoublePerlinNoise, NativeDoublePerlinNoise, NativeOctaveNoise, OctaveNoise,
     PerlinNoise, SimplexNoise,
 };
-#[cfg(feature = "java-data")]
 pub use xoroshiro::{JavaRandom, PositionalRandomFactory, Xoroshiro128, get_seed};
 
 // Biome temperature (surface rules, snow/ice, icebergs)

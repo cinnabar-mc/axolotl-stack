@@ -288,7 +288,9 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
         WorldGenerator::SuperFlat
         | WorldGenerator::RaisedFlat
         | WorldGenerator::VoidSpawnPlatform { .. } => (2, 0),
-        WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed, .. } => (1, seed),
+        WorldGenerator::Java { seed }
+        | WorldGenerator::RuntimeOverworld { seed }
+        | WorldGenerator::Bedrock { seed, .. } => (1, seed),
     };
     NewWorld {
         level_name: config.level_name.clone(),

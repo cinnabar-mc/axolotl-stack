@@ -9,6 +9,7 @@
 //! |---|---|---|
 //! | `java` | `JavaGenerator` | Java Edition 1.21.11 reference worlds |
 //! | `bedrock` | `bedrock::BedrockGenerator` (`bedrock-worldgen` feature) | BDS 1.26.51 reference worlds; parity incomplete |
+//! | `runtime_overworld` | [`RuntimeOverworld`] | local Java terrain tables, without decoration |
 //! | `super_flat` | [`FlatGenerator`] | classic superflat layers |
 //! | `void_spawn_platform` | [`VoidGenerator`] | stone platform around the origin |
 
@@ -37,7 +38,7 @@ pub mod parity;
 pub mod pipeline;
 pub mod proto;
 pub mod region;
-#[cfg(feature = "java-data")]
+mod runtime;
 pub mod spawn;
 #[cfg(feature = "java-data")]
 pub mod structures;
@@ -53,6 +54,7 @@ pub use locate::Finder;
 pub use pipeline::{ChunkPipeline, Generator, SpawnPoint};
 pub use proto::{NativeBiome, ProtoChunk, QuartBiomes};
 pub use region::{DecorationRegion, HeightmapKind, WorldGenRegion};
+pub use runtime::RuntimeOverworld;
 #[cfg(feature = "java-data")]
 pub use terrain::{JavaGenerationOptions, JavaGenerator, JavaTerrainStage};
 

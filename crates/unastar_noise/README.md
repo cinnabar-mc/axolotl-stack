@@ -1,7 +1,48 @@
-# unastar_noise — the worldgen AOT toolchain
+# unastar_noise
 
-Default builds expose the shared geometry and actor types. The `java-data` feature
-compiles local generator inputs into Rust (decision D6). Runtime generators live in `crates/unastar/src/world/generator/`.
+## Runtime Overworld
+
+The default build loads Java 1.21.11 terrain tables at server startup. Select
+a new world with this TOML. The paths are top-level keys.
+
+```toml
+java_data_dir = "/path/to/local/data"
+# java_server_jar = "/path/to/1.21.11/server.jar"
+
+[world.generator]
+kind = "runtime_overworld"
+seed = 12345
+```
+
+Leave both keys out to use `UNASTAR_JAVA_DATA_DIR` and
+`UNASTAR_JAVA_SERVER_JAR`. Relative paths start at the working directory.
+
+- A directory can contain `worldgen_data/` (the [importer](java_data/README.md)),
+  `data/minecraft/worldgen/` (raw data), or the contents of `worldgen/` itself.
+  Supply `noise_settings/overworld.json` and its `density_function/` and `noise/` dependencies.
+- A configured JAR supplies the registries instead. The loader reads the game archive
+  directly or inside `META-INF/versions/`, verifies its pinned SHA-256 and reads
+  `data/minecraft/worldgen/` in memory. It runs no Java process and extracts no files.
+- The Overworld biome preset names a Java builder. For climate lookup supply
+  `reports/biome_parameters/minecraft/overworld.json` from a local data report or
+  `java_data/biome_parameters_overworld.json` from the importer under the directory.
+  A top-level `biome_parameters_overworld.json` also works. Without points, the
+  server warns and uses plains. A malformed report stops startup.
+
+The loader limits the archive to 128 MiB, its expanded total to 512 MiB, each
+registry JSON to 2 MiB, and the registry set and climate report to 16 MiB each.
+It drops the input after compiling the seed's SIMD instructions and search tree.
+Workers keep their own registers and interpolation grids.
+
+This generator produces base stone, bedrock, sea-level water and quart biomes.
+It omits Java aquifer placement, surface rules, carvers, structures and decoration.
+The other dimensions default to raised flat terrain. The saved generator kind
+and seed are distinct from `java`. Keep the same local tables when reopening a world.
+
+## AOT toolchain
+
+The `java-data` feature compiles local generator inputs into Rust (decision D6).
+Runtime generators live in `crates/unastar/src/world/generator/`.
 
 ## Layout
 

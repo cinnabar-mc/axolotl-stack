@@ -45,6 +45,10 @@ where
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UnastarConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_data_dir: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_server_jar: Option<PathBuf>,
     pub server: ServerConfigFile,
     pub world: WorldConfig,
     pub players: PlayerStorageConfig,
@@ -61,6 +65,8 @@ pub struct UnastarConfig {
 impl Default for UnastarConfig {
     fn default() -> Self {
         Self {
+            java_data_dir: None,
+            java_server_jar: None,
             server: ServerConfigFile::default(),
             world: WorldConfig::default(),
             players: PlayerStorageConfig::default(),
@@ -269,6 +275,9 @@ impl UnastarConfig {
                 Some(WorldGenerator::Bedrock { .. }) => {
                     return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
                 }
+                Some(WorldGenerator::RuntimeOverworld { .. }) => {
+                    return Err(format!("runtime_overworld cannot generate {name}"));
+                }
                 Some(WorldGenerator::Java { .. }) => {
                     check_java_templates(&format!("{name}.generator"))?;
                 }
@@ -285,6 +294,13 @@ impl UnastarConfig {
                 "spawn rule `{}` places players at ({}, {}, {}), outside `world.bounds`",
                 rule.name, at.x, at.y, at.z
             ));
+        }
+        if matches!(
+            self.world.generator,
+            WorldGenerator::RuntimeOverworld { .. }
+        ) && self.world.dimension != 0
+        {
+            return Err("runtime_overworld needs world.dimension = 0".into());
         }
         if matches!(self.world.generator, WorldGenerator::Java { .. }) {
             check_java_templates("world.generator")?;

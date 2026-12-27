@@ -30,12 +30,15 @@ bds-templates = ["java-data"]
 
 [dependencies]
 smallvec = "1.15"
+md5 = { package = "md-5", version = "0.10" }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
+unastar-packs = { path = "../unastar-packs" }
 
 [dev-dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
+tempfile = "3"
 walkdir = "2"
-unastar-packs = { path = "../unastar-packs" }
 syn = { version = "2", features = ["full", "extra-traits"] }
 quote = "1"
 proc-macro2 = "1"

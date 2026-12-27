@@ -47,6 +47,8 @@ pub const JAVA_VERSION: u32 = 1;
 /// The same for the flat one. 2: it lies where BDS's does, with the grass at y -61;
 /// before, it was at y 3. A Nether or an End that runs alone stays with version 1.
 const FLAT_VERSION: u32 = 2;
+/// Runtime base terrain is its own saved generator, independent of Java decoration.
+const RUNTIME_VERSION: u32 = 1;
 /// How many saved chunks are looked at for a flat floor, should the first not tell.
 const MOST_CHUNKS: usize = 64;
 /// `Generator` in the level.dat of a flat world, and of one in the void of ours.
@@ -114,6 +116,7 @@ fn entry(generator: WorldGenerator) -> Option<Tag> {
         WorldGenerator::SuperFlat => ("flat", FLAT_VERSION, 0),
         WorldGenerator::RaisedFlat => ("flat", 1, 0),
         WorldGenerator::Java { seed } => ("java", JAVA_VERSION, seed),
+        WorldGenerator::RuntimeOverworld { seed } => ("runtime_overworld", RUNTIME_VERSION, seed),
         WorldGenerator::Bedrock { seed, version } => ("bedrock", version, seed),
     };
     let fields = [
@@ -133,6 +136,7 @@ fn generator(entry: &Compound) -> Result<WorldGenerator, RecordError> {
         "flat" if version == 1 => (FLAT_VERSION, WorldGenerator::RaisedFlat),
         "flat" => (FLAT_VERSION, WorldGenerator::SuperFlat),
         "java" => (JAVA_VERSION, WorldGenerator::Java { seed }),
+        "runtime_overworld" => (RUNTIME_VERSION, WorldGenerator::RuntimeOverworld { seed }),
         "bedrock" => {
             let version = version as u32;
             (BEDROCK_VERSION, WorldGenerator::Bedrock { seed, version })
@@ -390,6 +394,16 @@ async fn settle_in(
 fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError> {
     for &(field, dimension) in fields(world) {
         let requirement = match of_config(world, dimension) {
+            WorldGenerator::RuntimeOverworld { seed } => {
+                if world.dimension != 0 || dimension != Dimension::Overworld {
+                    return Err(LevelDataError::Invalid(format!(
+                        "runtime_overworld cannot generate {field}"
+                    )));
+                }
+                super::generator::RuntimeOverworld::prepare(seed)
+                    .map_err(LevelDataError::Invalid)?;
+                continue;
+            }
             WorldGenerator::Bedrock { .. } if !build.bedrock => {
                 super::BEDROCK_BUILD_REQUIREMENT.to_owned()
             }

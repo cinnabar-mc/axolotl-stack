@@ -158,6 +158,11 @@ pub enum WorldGenerator {
         #[serde(default = "default_seed")]
         seed: i64,
     },
+    /// Base terrain from a local Java registry, independent of the AOT world format.
+    RuntimeOverworld {
+        #[serde(default = "default_seed")]
+        seed: i64,
+    },
     /// Bedrock-style worldgen from a local BDS 1.26.51 install.
     Bedrock {
         #[serde(default = "default_seed")]
@@ -201,6 +206,7 @@ impl WorldGenerator {
                 "{}",
                 crate::config::java_build_requirement("world.generator")
             ),
+            Self::RuntimeOverworld { seed } => generator::RuntimeOverworld::prepared(seed),
             Self::Bedrock { seed, version } => {
                 #[cfg(feature = "bedrock-worldgen")]
                 {
@@ -226,7 +232,7 @@ impl WorldGenerator {
             Self::SuperFlat | Self::RaisedFlat if cfg!(feature = "java-data") => {
                 Self::FLAT_SECONDARY
             }
-            Self::SuperFlat | Self::RaisedFlat => Self::RaisedFlat,
+            Self::SuperFlat | Self::RaisedFlat | Self::RuntimeOverworld { .. } => Self::RaisedFlat,
             Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => self,
         }
     }
@@ -260,7 +266,7 @@ impl WorldGenerator {
     pub fn uses_generation_pool(&self) -> bool {
         match self {
             Self::SuperFlat | Self::RaisedFlat | Self::VoidSpawnPlatform { .. } => false,
-            Self::Java { .. } | Self::Bedrock { .. } => true,
+            Self::Java { .. } | Self::Bedrock { .. } | Self::RuntimeOverworld { .. } => true,
         }
     }
 
@@ -269,7 +275,10 @@ impl WorldGenerator {
         match self {
             Self::SuperFlat => Some(generator::FlatGenerator::BDS.surface_y()),
             Self::RaisedFlat => Some(generator::FlatGenerator::RAISED.surface_y()),
-            Self::VoidSpawnPlatform { .. } | Self::Java { .. } | Self::Bedrock { .. } => None,
+            Self::VoidSpawnPlatform { .. }
+            | Self::Java { .. }
+            | Self::Bedrock { .. }
+            | Self::RuntimeOverworld { .. } => None,
         }
     }
 
