@@ -99,7 +99,7 @@ impl<T: Copy + Default> Grid<T> {
         let at = pos.wrapping_sub(self.corner).as_uvec3();
         let [x, y, z] = at.to_array().map(|along| along as usize);
         (x < GRID_SIDE && y < GRID_SIDE && z < GRID_SIDE)
-            .then_some((x * GRID_SIDE + z) * GRID_SIDE + y)
+            .then(|| (x * GRID_SIDE + z) * GRID_SIDE + y)
     }
 
     #[inline]
@@ -1018,6 +1018,8 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
             && low_y == f64::from(high)
             && whole_step(from.x, to.x)
             && whole_step(from.z, to.z)
+            && !xs.is_empty()
+            && !zs.is_empty()
             && xs
                 .clone()
                 .all(|x| zs.clone().all(|z| self.level_ground(x, z, high)))
@@ -1118,8 +1120,9 @@ fn rows_with(low: i32, high: i32, mut bits: Option<u64>) -> impl Iterator<Item =
 
 /// Whether a coordinate goes from a node to itself or the next one, exactly.
 fn whole_step(from: f64, to: f64) -> bool {
+    let within = from - f64::from(floor(from));
     let step = (to - from).abs();
-    from * 2.0 == f64::from(floor(from * 2.0)) && (step == 0.0 || step == 1.0)
+    (within == 0.0 || within == 0.5) && (step == 0.0 || step == 1.0)
 }
 
 /// Exact parameter interval for the centre line above a shape's top rectangle.
@@ -1877,6 +1880,33 @@ mod tests {
         ] {
             assert_eq!(way(at), here, "{at}");
         }
+    }
+
+    /// Half a coordinate past 2^30 a block's number still fits, twice it does not.
+    #[test]
+    fn a_search_far_out_does_not_overflow() {
+        let start = DVec3::new(-1_100_000_000.5, 1.0, 0.5);
+        let mut blocks = TestBlocks::default();
+        for x in -1..=5 {
+            for z in -2..=2 {
+                let ground = IVec3::new(-1_100_000_001 + x, 0, z);
+                blocks.set(ground, "minecraft:stone");
+            }
+        }
+        let r = request(start, start + DVec3::X * 4.0);
+        let (outcome, output) = find(&blocks, &PhysicsBody::living(0.6, 1.8), r);
+        assert_eq!(outcome, WalkPathOutcome::Found);
+        assert_eq!(output.waypoints.len(), 5);
+    }
+
+    /// A body so thin that its sides round to one coordinate far out covers no
+    /// block there: nothing carries it.
+    #[test]
+    fn a_body_over_no_block_stands_on_nothing() {
+        let feet = DVec3::new(1.0e9, 5.0, 1.0e9);
+        let r = request(feet, feet);
+        let (outcome, _) = find(&TestBlocks::default(), &PhysicsBody::living(1.0e-9, 1.0), r);
+        assert_eq!(outcome, WalkPathOutcome::Unreachable);
     }
 
     /// A search may range beyond the dense part of its grids.

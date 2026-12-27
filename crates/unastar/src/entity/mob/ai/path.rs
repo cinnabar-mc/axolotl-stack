@@ -669,6 +669,12 @@ impl WalkBudget {
         allows
     }
 
+    /// The nodes kept in the last tick somebody searched in (tests).
+    #[cfg(test)]
+    pub(in crate::entity::mob) fn kept(&self) -> usize {
+        self.kept.load(Ordering::Relaxed)
+    }
+
     pub(super) fn keep(&self, nodes: usize) {
         self.kept.fetch_add(nodes, Ordering::Relaxed);
     }

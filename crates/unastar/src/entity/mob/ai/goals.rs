@@ -1408,22 +1408,35 @@ impl<'a> GoalContext<'a> {
         let feet = self.body.feet;
         let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
             .map_or(feet, |level| feet.with_y(level));
-        // Before it asks for its share of the tick: this costs none.
         let in_water = self.in_water();
         let failed = &mut self.states.failed;
         failed.walk_as(self.physics, self.policy, in_water);
-        if failed.knows(self.world, self.tick, start, goal) {
+        let known = failed.knows(self.world, self.tick, start, goal);
+        let amphibious = self.amphibious();
+        if known && !amphibious {
+            // To know costs nothing of what the mobs of a tick share.
             #[cfg(test)]
             {
                 self.states.served += 1;
             }
             self.states.staging.clear();
-            return self.amphibious() && self.path_across_shore(goal);
+            return false;
         }
         let budget = self.world.get_resource::<WalkBudget>();
         let turn = &mut self.states.search_turn;
         if budget.is_some_and(|budget| !budget.allows(self.tick, self.entity, turn)) {
             return false;
+        }
+        #[cfg(test)]
+        {
+            self.states.served += 1;
+        }
+        if known {
+            let found = self.path_across_shore(goal);
+            if let Some(budget) = budget {
+                budget.keep(self.scratch.swim.nodes_kept());
+            }
+            return found;
         }
         let blocks = SearchedBlocks::around(self.world, start);
         let found = find_path(
@@ -1440,7 +1453,6 @@ impl<'a> GoalContext<'a> {
         );
         #[cfg(test)]
         {
-            self.states.served += 1;
             self.states.walk_searches += 1;
         }
         if let Some(budget) = budget {
@@ -1451,7 +1463,7 @@ impl<'a> GoalContext<'a> {
             let ends = (start, goal);
             self.states.failed.note(&blocks, self.tick, ends, nodes);
         }
-        found || (self.amphibious() && self.path_across_shore(goal))
+        found || (amphibious && self.path_across_shore(goal))
     }
 
     /// Whether the mob got no path search at all in this tick, because the others had
