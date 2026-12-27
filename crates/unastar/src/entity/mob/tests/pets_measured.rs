@@ -9,7 +9,7 @@ use glam::{DVec3, IVec3};
 use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE};
-use super::pets::{STRANGER, WOLF, hit, pet_wolf, punch, still, target, yard};
+use super::pets::{STRANGER, hit, pet_wolf, punch, still, target, yard};
 use crate::entity::components::{GameMode, PlayerUuid, Position};
 use crate::entity::mob::ai::owner::lands_in;
 use crate::entity::mob::life::pets;

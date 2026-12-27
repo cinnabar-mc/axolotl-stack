@@ -13,9 +13,7 @@ use super::rabbit::{adult_with_variant, field, variant};
 use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health, Velocity};
 use crate::entity::definition::components::MovementConfig;
-use crate::entity::mob::components::panda::{
-    LayDownGoal, RandomSittingGoal, RollGoal, SnackingGoal, SneezeGoal,
-};
+use crate::entity::mob::components::panda::{LayDownGoal, RandomSittingGoal, RollGoal, SneezeGoal};
 use crate::entity::mob::components::{LookAtPlayerGoal, RandomLookAroundGoal, RandomStrollGoal};
 use crate::entity::mob::gear::mainhand;
 use crate::entity::mob::life::genetics::Genes;

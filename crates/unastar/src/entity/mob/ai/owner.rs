@@ -56,7 +56,7 @@ use crate::entity::mob::life::hearing::liked_note_block;
 use crate::entity::mob::life::pets::{self, Sitting};
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::{LastAttack, LastHurt};
-use crate::entity::systems::LayeredBlocks;
+use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 use crate::world::rules::GameRules;
