@@ -11,6 +11,7 @@ mod schema;
 
 use compile::{AXES, Id, Plan, Router, Settings};
 use eval::V;
+pub use input::resolve_inputs;
 use std::path::Path;
 
 /// Immutable, seed-specific instructions and sampler tables, shared by generation workers.

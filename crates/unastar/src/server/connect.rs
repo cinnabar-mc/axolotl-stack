@@ -539,10 +539,16 @@ pub async fn resolve_join_place(
     // Final fallback: template spawn (flat/void) or the generator's spawn search
     // (terrain), computed once on a blocking thread.
     if config.world.generator.uses_generation_pool() {
-        let (generator, bounds) = (config.world.generator, config.world.bounds);
+        let world = config.world;
         let (dir, jar) = (config.java_data_dir.clone(), config.java_server_jar.clone());
         let spawn = tokio::task::spawn_blocking(move || {
-            generator.spawn_with_data(bounds, dir.as_deref(), jar.as_deref())
+            if let Some(generator) = world.standalone_bedrock().expect("validated at startup") {
+                return crate::world::generator::ChunkPipeline::new(generator)
+                    .find_spawn_within(world.bounds);
+            }
+            world
+                .generator
+                .spawn_with_data(world.bounds, dir.as_deref(), jar.as_deref())
         })
         .await
         .expect("spawn search panicked");

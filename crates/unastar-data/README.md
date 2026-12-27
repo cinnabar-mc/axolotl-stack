@@ -16,8 +16,8 @@ The crate is the boundary between raw Bedrock data sources and the server runtim
    1.26.70 override earlier ones in version order. The loader reports opaque
    MCB items and trades and newer entries missing from the native registry.
    Component defaults follow the installed schema by component and field.
-   Without metadata, core physics and AI use engine defaults. Other generated
-   fields can fall back to their Rust type defaults.
+   Without metadata, actor and spawn bindings use engine defaults checked
+   against the pinned schemas. Empty values use their Rust defaults.
 
 Pack inputs are limited to 16 MiB each, 32,768 files and 128 MiB per pass,
 including archive entries. Directory walks reject symlinks, more than 32 levels

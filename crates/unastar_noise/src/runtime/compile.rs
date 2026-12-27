@@ -258,6 +258,9 @@ impl Compiler<'_, '_> {
         // Reciprocal distinguishes opposite zero signs.
         if let Some(index) = self.graph.ops.iter().position(|&v| match (v, op) {
             (Op::Const(a), Op::Const(b)) => a.to_bits() == b.to_bits(),
+            (Op::Clamp(x, a, b), Op::Clamp(y, c, d)) => {
+                x == y && a.to_bits() == c.to_bits() && b.to_bits() == d.to_bits()
+            }
             (Op::Gradient(x, y, a, b), Op::Gradient(u, w, c, d)) => {
                 [x, y, a, b].map(f64::to_bits) == [u, w, c, d].map(f64::to_bits)
             }

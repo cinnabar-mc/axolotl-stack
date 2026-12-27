@@ -268,6 +268,34 @@ fn invert_is_a_reciprocal_in_each_lane() {
 }
 
 #[test]
+fn invert_preserves_the_sign_of_interned_clamp_bounds() {
+    let inverse = |min: f64, max: f64, input: f64| {
+        json!({"type":"minecraft:invert","argument":{
+            "type":"minecraft:clamp","input":input,"min":min,"max":max
+        }})
+    };
+    for input in [-1., 1.] {
+        let clamp = |zero| {
+            if input < 0. {
+                inverse(zero, 1., input)
+            } else {
+                inverse(-1., zero, input)
+            }
+        };
+        let dir = fixture(clamp(-0.0));
+        let mut data = settings(clamp(-0.0));
+        data["noise_router"]["erosion"] = clamp(0.0);
+        put(dir.path(), "noise_settings/overworld", data);
+        let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+        assert_eq!(world.density4(0, [0; 4], 0), [f64::NEG_INFINITY; 4]);
+        assert_eq!(
+            world.sample4("erosion", 0, [0; 4], 0),
+            Some([f64::INFINITY; 4])
+        );
+    }
+}
+
+#[test]
 fn nonlinear_material_follows_interpolation_and_ranges_are_half_open() {
     let gradient = json!({"type":"minecraft:y_clamped_gradient","from_y":0,"to_y":8,"from_value":-1.0,"to_value":1.0});
     let density = json!({"type":"minecraft:square","argument":{"type":"minecraft:interpolated","argument":gradient}});

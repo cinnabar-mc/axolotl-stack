@@ -285,24 +285,10 @@ impl ChunkPipeline {
         }
         let generator = &self.generator;
         if !generator.decorates() {
-            let ProtoChunk {
-                mut chunk,
-                mut biomes,
-                ..
-            } = generator.generate_proto(pos);
-            chunk.set_block_bounds(generator.world_bounds());
-            biomes.set_block_bounds(generator.world_bounds());
-            let java = chunk.state_space().is_java();
-            chunk.set_biomes_from_quarts(&biomes, |biome| {
-                if java {
-                    u32::from(biome)
-                } else {
-                    generator.bedrock_biome(biome)
-                }
-            });
-            chunk.x = pos.x;
-            chunk.z = pos.z;
-            return chunk;
+            let mut proto = generator.generate_proto(pos);
+            proto.chunk.set_block_bounds(generator.world_bounds());
+            proto.biomes.set_block_bounds(generator.world_bounds());
+            return self.finish(pos, proto.chunk, &proto.biomes);
         }
         let proto = self.proto(pos);
         let mut chunk = proto.chunk.clone();
@@ -313,16 +299,17 @@ impl ChunkPipeline {
             // `pos` seen from `origin` is at (-dx, -dz).
             writes.apply_merged(-dx, -dz, &mut chunk, &proto.chunk, classes);
         }
-        let java = chunk.state_space().is_java();
-        chunk.set_biomes_from_quarts(&proto.biomes, |biome| {
-            if java {
-                u32::from(biome)
-            } else {
-                generator.bedrock_biome(biome)
-            }
-        });
-        if let Some(biomes) = generator.column_biomes(pos) {
+        self.finish(pos, chunk, &proto.biomes)
+    }
+
+    /// Column biomes take precedence even when the pack has no active feature rules.
+    fn finish(&self, pos: ChunkPos, mut chunk: Chunk, quarts: &super::QuartBiomes) -> Chunk {
+        if let Some(biomes) = self.generator.column_biomes(pos) {
             chunk.set_column_biomes(&biomes);
+        } else if chunk.state_space().is_java() {
+            chunk.set_biomes_from_quarts(quarts, u32::from);
+        } else {
+            chunk.set_biomes_from_quarts(quarts, |biome| self.generator.bedrock_biome(biome));
         }
         chunk.x = pos.x;
         chunk.z = pos.z;

@@ -11,6 +11,11 @@
 # - `previous_position = true` uses `players.data_dir` to load a per-player file.
 #   If a player has never joined before (or has no UUID), it falls back.
 
+# Optional Java 1.21.11 terrain inputs for "runtime_overworld" and runtime "bedrock".
+# With neither set, the server reads UNASTAR_JAVA_DATA_DIR and UNASTAR_JAVA_SERVER_JAR.
+# java_data_dir = "worldgen-inputs"
+# java_server_jar = "server.jar"
+
 [server]
 # Optional BDS or bedrock-samples root. UNASTAR_DATA_DIR takes precedence.
 # data_dir = "data"
@@ -174,15 +179,17 @@ mode = "infinite"
 # max_z = 64
 
 [world.generator]
-# kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (the last two have a seed)
+# kinds: "super_flat" | "void_spawn_platform" | "runtime_overworld" | "bedrock" | "java"
 # "super_flat" is BDS's flat world: one stands at y -60 (at 4 in a world saved when it lay there).
-# Both terrain generators need UNASTAR_JAVA_DATA_DIR at build time.
-# "java" also needs --features java-worldgen and UNASTAR_JAVA_SERVER_JAR.
-# "bedrock" also needs --features bedrock-worldgen and UNASTAR_BDS_DIR.
+# "runtime_overworld" needs Java inputs and generates base terrain without decoration.
+# "bedrock" uses BDS packs over Java terrain when supplied, or standalone terrain otherwise.
+# bds_dir = "bedrock-server.zip"  # or a BDS directory. Default builds also read UNASTAR_BDS_DIR.
+# AOT builds need UNASTAR_JAVA_DATA_DIR and either bedrock-worldgen with UNASTAR_BDS_DIR
+# or java-worldgen with UNASTAR_JAVA_SERVER_JAR. Only java-worldgen enables "java".
 # Generator and seed count for a new world only: one that exists keeps those it was made
 # with (its record `unastar_generators`), and one BDS made gets BDS's seed.
 kind = "super_flat"
-# For "java" or "bedrock", set a seed here.
+# Set a seed for "java", "runtime_overworld" or "bedrock".
 # seed = 12345
 # For void worlds (kind = "void_spawn_platform"), generate a stone platform at chunk
 # coords [-r..r]:

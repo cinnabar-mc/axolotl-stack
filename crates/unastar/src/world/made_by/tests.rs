@@ -280,6 +280,35 @@ async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
 }
 
 #[tokio::test]
+async fn runtime_bedrock_reopens_only_with_the_original_terrain_provider() {
+    let dir = runtime_install();
+    let settings = dir.path().join("noise_settings");
+    std::fs::create_dir(&settings).unwrap();
+    std::fs::write(
+        settings.join("overworld.json"),
+        serde_json::json!({
+            "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},
+            "sea_level":63,"noise_router":{"final_density":1}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let java = Build {
+        java_data_dir: Some(dir.path()),
+        ..DEFAULT
+    };
+    let selected = asking(runtime(&dir, SEED));
+    for (first, other) in [(java, DEFAULT), (DEFAULT, java)] {
+        let saved = Saved::new();
+        saved.settle(first, selected).await.unwrap();
+        let original = saved.record().await;
+        assert!(saved.settle(other, selected).await.is_err());
+        assert_eq!(saved.record().await, original);
+        saved.settle(first, selected).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn environment_fallback_only_selects_runtime_on_an_unbaked_build() {
     let dir = runtime_install();
     for (build, name) in [
@@ -640,7 +669,7 @@ async fn a_world_of_bds_waits_for_the_build_that_can_go_on_with_it() {
 #[tokio::test]
 async fn a_generator_from_the_future_stops_the_start() {
     let world = Saved::new();
-    let mut entry = entry(FULL, JAVA).unwrap();
+    let mut entry = entry(FULL, "Overworld", JAVA).unwrap();
     let Tag::Compound(fields) = &mut entry else {
         unreachable!()
     };
@@ -796,6 +825,34 @@ async fn the_level_dat_says_where_a_flat_world_lies() {
             let air = layers.iter().find(|(block, _)| block == "minecraft:air");
             assert_eq!(air.map(|(_, count)| *count), below);
             assert_eq!(layers.len(), if below.is_some() { 4 } else { 3 });
+        }
+    }
+}
+
+#[tokio::test]
+async fn standalone_bedrock_never_switches_legacy_overworld_terrain() {
+    let dir = runtime_install();
+    for (dimension, field) in [(1, "NetherAlone"), (2, "TheEndAlone")] {
+        let saved = Saved::new();
+        let config = alone(dimension, runtime(&dir, SEED));
+        saved.settle(DEFAULT, config).await.unwrap();
+        let mut record = saved.record().await.unwrap();
+        let reopened = saved.settle(DEFAULT, config).await.unwrap();
+        assert_eq!(reopened.generator, config.generator);
+        let mut legacy = record.compound(field).unwrap().clone();
+        legacy.insert("Generator".into(), Tag::String("bedrock_runtime".into()));
+        for version in 1..=BEDROCK_VERSION {
+            legacy.insert("Version".into(), Tag::Int(version as i32));
+            record.insert(field.into(), Tag::Compound(legacy.clone()));
+            let entry = (GENERATORS_KEY.to_vec(), write_record(&record));
+            saved
+                .records
+                .save_level_records(vec![entry], Vec::new())
+                .await
+                .unwrap();
+            let error = saved.settle(DEFAULT, config).await.unwrap_err();
+            assert!(error.to_string().contains("Overworld terrain"));
+            assert_eq!(saved.record().await.as_ref(), Some(&record));
         }
     }
 }

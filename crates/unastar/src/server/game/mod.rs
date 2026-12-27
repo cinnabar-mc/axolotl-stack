@@ -502,10 +502,13 @@ impl GameServer {
         config: ServerConfig,
         mut addons: Addons,
     ) -> Result<Self, String> {
-        let generator = config.world.generator.build_with_data(
-            config.java_data_dir.as_deref(),
-            config.java_server_jar.as_deref(),
-        )?;
+        let generator = match config.world.standalone_bedrock()? {
+            Some(generator) => generator,
+            None => config.world.generator.build_with_data(
+                config.java_data_dir.as_deref(),
+                config.java_server_jar.as_deref(),
+            )?,
+        };
         let content = Content::of(&mut addons, config.block_network_ids);
         for problem in addons.problems() {
             warn!("Behaviour pack: {problem}");

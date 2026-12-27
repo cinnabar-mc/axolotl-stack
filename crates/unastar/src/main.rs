@@ -39,7 +39,6 @@ fn capabilities() -> serde_json::Value {
         "runtime_overworld",
         #[cfg(feature = "java-worldgen")]
         "java",
-        #[cfg(feature = "bedrock-worldgen")]
         "bedrock",
     ];
     serde_json::json!({
@@ -75,6 +74,20 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
 fn advertised_generators_match_config_validation() {
     use unastar::world::WorldGenerator;
 
+    let dir = tempfile::tempdir().unwrap();
+    let biomes = dir.path().join("definitions/biomes");
+    std::fs::create_dir_all(&biomes).unwrap();
+    std::fs::write(
+        biomes.join("plains.json"),
+        serde_json::json!({"minecraft:biome":{
+            "description":{"identifier":"minecraft:plains"},
+            "components":{"minecraft:tags":{"tags":["overworld"]},
+                          "minecraft:climate":{"temperature":0.5,"downfall":0.5}}
+        }})
+        .to_string(),
+    )
+    .unwrap();
+    let source = dir.path().to_owned().into();
     let mut config = UnastarConfig::default();
     let mut supported = Vec::new();
     for generator in [
@@ -87,7 +100,7 @@ fn advertised_generators_match_config_validation() {
         WorldGenerator::bedrock(0),
     ] {
         config.world.generator = generator;
-        if config.validate_with_bds(None).is_ok() {
+        if config.validate_with_bds(Some(source)).is_ok() {
             supported.push(serde_json::to_value(generator).unwrap()["kind"].clone());
         }
     }

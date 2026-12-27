@@ -62,6 +62,7 @@ fn main() {
     } else {
         build.define("LEVELDB_PLATFORM_POSIX", None);
         if os == "macos" {
+            build.define("HAVE_FULLFSYNC", "1");
             build.flag_if_supported("-stdlib=libc++");
             macos_codecs(&mut build);
         } else {
@@ -126,7 +127,7 @@ fn macos_codecs(build: &mut cc::Build) {
 /// Homebrew keeps keg-only libraries like zlib outside its shared prefix.
 fn macos_prefix(key: &str, formula: &str) -> PathBuf {
     println!("cargo:rerun-if-env-changed={key}");
-    if let Some(root) = env::var_os(key) {
+    if let Some(root) = env::var_os(key).filter(|v| !v.to_string_lossy().trim().is_empty()) {
         return PathBuf::from(root);
     }
     let output = Command::new("brew")
