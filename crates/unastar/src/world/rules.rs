@@ -326,6 +326,11 @@ impl GameRules {
         self.untyped("commandBlocksEnabled") != Some(GameRuleValue::Bool(false))
     }
 
+    /// `invisibleArmor`: whether players may have their armour not drawn.
+    pub fn hides_armor(&self) -> bool {
+        self.untyped("invisibleArmor") == Some(GameRuleValue::Bool(true))
+    }
+
     /// `commandBlockOutput`: whether operators are told what command blocks
     /// did.
     pub fn command_block_output(&self) -> bool {

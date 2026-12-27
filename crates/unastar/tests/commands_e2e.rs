@@ -289,7 +289,13 @@ async fn run_client(addr: SocketAddr, console: std::sync::mpsc::Sender<String>) 
     // /time set day: the clock moves and is synced.
     let (messages, count, _) = client.command("/time set day").await;
     assert_eq!(count, 1);
-    assert_eq!(messages, [message("commands.time.set", &["1000"])]);
+    assert_eq!(
+        messages,
+        [message(
+            "commands.time.clock.set",
+            &["minecraft:overworld", "1000"]
+        )]
+    );
     let synced = loop {
         if let McpePacketData::SyncWorldClocksPacket(packet) = client.next().await
             && let SyncWorldClocksPacketData::SyncStateData(state) = packet.data

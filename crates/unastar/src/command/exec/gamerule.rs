@@ -97,6 +97,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: GameRuleArgs) -> CommandResult {
             rules_list: vec![wire],
         },
     });
+    if !ctx.world.resource::<GameRules>().hides_armor() {
+        crate::dimension::each_world(ctx.world, |world| {
+            crate::entity::player_life::actor_data::show_all_armor(world);
+        });
+    }
     if !ctx.world.resource::<GameRules>().sends_command_feedback() {
         return Ok(CommandOutput::default().with_count(1));
     }
@@ -193,7 +198,7 @@ mod bds_capture {
 
     #[test]
     fn gamerule_matches_the_bds_capture() {
-        let steps = Replay::new().assert_segment("gamerule", &[]);
+        let steps = Replay::new().assert_segment("gamerule", &["/gamerule"]);
         assert_same_packets(&steps, &["GameRulesChangedPacket"], &[]);
     }
 }

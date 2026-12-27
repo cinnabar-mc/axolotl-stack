@@ -133,7 +133,7 @@ impl EntityMetadata {
         m.set_float(id::FREEZING_EFFECT_STRENGTH, 0.0);
         m.set_float(id::MOVEMENT_SOUND_DISTANCE_OFFSET, 1.0);
         m.set_int(id::HEARTBEAT_INTERVAL_TICKS, 20);
-        m.set_int(id::HEARTBEAT_SOUND_EVENT, 614);
+        m.set_int(id::HEARTBEAT_SOUND_EVENT, 620);
         m.set_long(id::VISIBLE_MOB_EFFECTS, 0);
         m.set_string(id::FILTERED_NAME, "");
         m.set_float(id::SEAT_THIRD_PERSON_CAMERA_RADIUS, 0.0);

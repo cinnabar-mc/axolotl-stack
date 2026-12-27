@@ -29,7 +29,7 @@ use crate::entity::mob::life::suspicion::Suspicion;
 /// what a mob without a heart carries there (BDS 1.26.51: the warden's and
 /// every other mob's summon).
 const HEARTBEAT_SOUND: i32 = 376;
-const NO_HEARTBEAT_SOUND: i32 = 614;
+const NO_HEARTBEAT_SOUND: i32 = 620;
 /// Ticks between two beats until the interval is worked out: a second (the
 /// same summon, whose definition says 2 seconds for a calm warden).
 const FIRST_HEARTBEAT: i32 = 20;
