@@ -11,7 +11,7 @@ use jolyne::valentine::McpePacketData;
 use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE, arena_of};
-use crate::entity::components::{GameMode, Health, OnGround, Velocity};
+use crate::entity::components::{ArmourInventory, GameMode, Health, OnGround, Velocity};
 use crate::entity::mob::components::explode::Explode;
 use crate::entity::mob::*;
 use crate::entity::projectile::wind::go_off;
@@ -21,6 +21,7 @@ use crate::registry::block::StateValue;
 use crate::server::game::blocks::write_block;
 use crate::server::game::explosion::ExplosionRandom;
 use crate::server::game::nature::zones::Doer;
+use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
 
 const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
@@ -128,6 +129,9 @@ struct Wind {
     works: BTreeMap<String, BTreeMap<String, (bool, bool)>>,
     /// Whose charge, how far off a lever stood, how many of them it threw, of how many.
     reach: Vec<(String, String, u32, u32)>,
+    /// Whose charge, how many blocks thick a wall of what was, and whether the lever behind
+    /// it was thrown.
+    walls: Vec<(String, i32, String, bool)>,
 }
 
 fn wind() -> Wind {
@@ -145,25 +149,65 @@ fn burst(a: &mut Arena, of: &str, centre: DVec3) {
     world.despawn(charge);
 }
 
+/// Whom the fixture has pushed and [`bursts_push_as_hard_as_on_bds`] does not compare, and
+/// why. All but the first are the gaps of `minecraft:wind_charge_projectile/explode` in
+/// `docs/parity/entities.toml`: a kind that is mended goes from both.
+const NOT_COMPARED: [(&str, &str); 11] = [
+    (
+        "zombie",
+        "each drew a knockback resistance of its own, on BDS and here",
+    ),
+    (
+        "player sneaking",
+        "BDS aims at the lowered eyes, ours at those of one who stands",
+    ),
+    (
+        "ender_crystal",
+        "nothing pushes ours: it resists all knockback",
+    ),
+    ("arrow", "nothing pushes ours: it has no `PhysicsBody`"),
+    ("breeze", "BDS aims at 0.76 of its height, ours at 0.9"),
+    ("creaking", "BDS aims at 0.85 of its height, ours at 0.9"),
+    ("tnt", "BDS aims at half its height, ours at 0.9"),
+    ("item", "BDS aims at half its height, ours at 0.9"),
+    ("xp_orb", "BDS aims at its feet, ours at 0.9 of its height"),
+    (
+        "minecart",
+        "BDS does not push it, ours is pushed as a mob of its size",
+    ),
+    (
+        "boat",
+        "BDS pushes it with 0.4 of the strength and higher up",
+    ),
+];
+
 /// Who stands on open ground beside a burst is pushed as BDS pushes them, to a hundredth
 /// of a block a tick: that tells both powers, both scalings, where a burst on the floor has
 /// its centre, and how a player's distance and a mob's are taken. BDS's first motion has a
-/// tick of gravity in it, which who stands here has not. (Four of BDS's 45 differ
-/// from the rule by more: three pigs, one player whose client was late.)
+/// tick of gravity in it, which who stands here has not. (Five of BDS's differ from the
+/// rule by more: three pigs, a chicken, one player whose client was late.)
 #[test]
 fn bursts_push_as_hard_as_on_bds() {
     const FALLS: f64 = 0.08;
     let (mut same, mut all) = (0, 0);
     let mut differ = Vec::new();
-    for (of, who, off, bds) in wind().pushes {
+    let pushes = wind().pushes;
+    for (kind, why) in NOT_COMPARED {
+        assert!(pushes.iter().any(|push| push.1 == kind), "{kind}: {why}");
+    }
+    for (of, who, off, bds) in pushes {
+        if NOT_COMPARED.iter().any(|(kind, _)| *kind == who) {
+            continue;
+        }
         let (off, bds) = (DVec3::from_array(off), DVec3::from_array(bds));
-        // Of the mobs those whose eyes are where a push takes them to be.
         let mode = match who.as_str() {
-            "player" | "player adventure" => GameMode::Survival,
-            "player creative" => GameMode::Creative,
-            "pig" | "villager_v2" => GameMode::Creative,
-            _ => continue,
+            "player" | "player netherite" => GameMode::Survival,
+            "player adventure" => GameMode::Adventure,
+            "player spectator" => GameMode::Spectator,
+            // Beside a mob the player only looks on.
+            _ => GameMode::Creative,
         };
+        // Those bursts were on a block, which is not here.
         if off.y != 0.0 {
             continue;
         }
@@ -171,6 +215,13 @@ fn bursts_push_as_hard_as_on_bds() {
         let centre = GROUND + off + DVec3::Y * 0.25;
         let ours = if who.starts_with("player") {
             a.move_player(GROUND);
+            if who == "player netherite" {
+                let player = a.player;
+                let plate = world_stack(a.world(), "minecraft:netherite_chestplate", 1).unwrap();
+                let mut armour = ArmourInventory::default();
+                armour.set_chestplate(plate).unwrap();
+                a.world().entity_mut(player).insert(armour);
+            }
             a.packets();
             burst(&mut a, &of, centre);
             let mut pushed = a.packets().into_iter().filter_map(|packet| match packet {
@@ -181,7 +232,9 @@ fn bursts_push_as_hard_as_on_bds() {
                 )),
                 _ => None,
             });
-            pushed.next().unwrap_or_default() - DVec3::Y * FALLS
+            pushed
+                .next()
+                .map_or(DVec3::ZERO, |push| push - DVec3::Y * FALLS)
         } else {
             a.move_player(GROUND - DVec3::Z * 12.0);
             let mob = a.adult(&format!("minecraft:{who}"), GROUND);
@@ -198,7 +251,75 @@ fn bursts_push_as_hard_as_on_bds() {
             differ.push(format!("{of} {who} {off}: BDS {bds}, ours {ours}"));
         }
     }
-    assert!(all >= 40 && same + 4 >= all, "{same} of {all}: {differ:#?}");
+    assert!(all >= 55 && same + 5 >= all, "{same} of {all}: {differ:#?}");
+}
+
+/// Nothing hides a lever from a burst, not even two blocks of bedrock: it is thrown behind
+/// each wall as on BDS.
+#[test]
+fn bursts_work_levers_behind_walls_as_on_bds() {
+    let lever = state_of(
+        "lever",
+        &[("lever_direction", StateValue::Str("up_north_south"))],
+    );
+    let walls = wind().walls;
+    assert_eq!(walls.len(), 30);
+    for (of, thick, wall, bds) in walls {
+        let mut a = quiet(35, GameMode::Creative);
+        // The fixture has the block's old name.
+        let wall = if wall == "wool" { "white_wool" } else { &wall };
+        for x in 1..=thick {
+            for y in 0..=4 {
+                for z in -4..=4 {
+                    a.set_state(IVec3::new(x, FLOOR + y, z), state_of(wall, &[]));
+                }
+            }
+        }
+        let at = IVec3::new(thick + 1, FLOOR, 0);
+        write_block(a.world(), at, lever, false);
+        burst(&mut a, &of, DVec3::new(0.84, SURFACE + 0.25, 0.5));
+        let thrown = a.world().block_at(at).unwrap() != lever;
+        assert_eq!(thrown, bds, "{of} behind {thick} {wall}");
+    }
+}
+
+/// A charge that meets an actor against a wall in the tick that would end in or behind it
+/// bursts in front of the wall and pushes the actor, as the burst sees it from there.
+#[test]
+fn a_burst_on_a_target_against_a_wall_stays_in_front_of_it() {
+    // The wall's face is at 4: ahead is where the tick ends, in it or behind it.
+    for ahead in [2.5, 3.9] {
+        let mut a = quiet(36, GameMode::Creative);
+        for y in 0..=4 {
+            for z in -4..=4 {
+                a.set_block(IVec3::new(4, FLOOR + y, z), "minecraft:stone");
+            }
+        }
+        let pig = a.adult("minecraft:pig", DVec3::new(3.54, SURFACE, 0.5));
+        a.world().entity_mut(pig).remove::<ai::MobBrain>();
+        a.packets();
+        let from = DVec3::new(1.8, SURFACE + 0.5, 0.5);
+        let world = a.world();
+        let charge = spawn_mob(world, WIND, from, 0.0, SpawnCause::Spawned).unwrap();
+        world.entity_mut(charge).insert(Velocity(DVec3::X * ahead));
+        a.ticks(1);
+        assert!(a.world().get_entity(charge).is_err(), "it burst");
+        let burst = a.packets().into_iter().find_map(|packet| match packet {
+            McpePacketData::LevelEventPacket(event) if event.event_id == 3614 => Some(DVec3::new(
+                f64::from(event.position.x),
+                f64::from(event.position.y),
+                f64::from(event.position.z),
+            )),
+            _ => None,
+        });
+        let burst = burst.expect("the burst is shown");
+        assert!(
+            burst.distance(DVec3::new(3.75, from.y, 0.5)) < 0.01,
+            "{burst}"
+        );
+        let pushed = a.world().get::<Velocity>(pig).unwrap().0;
+        assert!(pushed.x < -0.1, "{pushed}");
+    }
 }
 
 /// The state a burst changes, of the blocks that have one.

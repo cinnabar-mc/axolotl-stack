@@ -47,8 +47,11 @@ of the angle; the rule is not known. A rocket pushed at it flew through it. Wind
   with data 1, 3610 with data 3: the power without its fraction) and the sound are there.
 - **Push.** `(1 - distance / (2 x power)) x exposure x knockback_scaling` from there towards the eyes, 41 of 45
   on open ground to 0.01: distances and eyes as for an explosion. Players in creative are pushed, spectators
-  are not, armour's knockback resistance counts. Items, orbs, TNT, boats and arrows are pushed; armour stands,
-  iron golems, shulkers and wardens are not.
+  are not, armour's knockback resistance counts. Items, orbs, TNT, boats, arrows and end crystals (1.2) are
+  pushed; armour stands, minecarts, iron golems, shulkers and wardens are not. A push aims at 0.9 of the height
+  of most mobs, 0.76 of a breeze's, 0.85 of a creaking's; without a tick of gravity in the first motion the
+  fixture gives half the height of TNT and items and the feet of orbs, arrows and crystals. A sneaking player's
+  aims lower, a boat gets 0.4 of the strength. *We aim at 0.9 of all, push minecarts, and push no arrows and no crystals.*
 - **The fall it spares** is the one down to where the player was: 4, 6, 10 and 16 blocks over the floor cost
   1, 3, 7 and 13. Pushed in mid-air 9 blocks up, it counts from there. The breeze's spares nothing.
 - **Blocks.** Wooden and copper doors and trapdoors, gates, buttons, levers, lit candles and candle cakes
@@ -92,7 +95,9 @@ of the angle; the rule is not known. A rocket pushed at it flew through it. Wind
 ## Trial spawner and ominous item spawner
 
 - BDS saves what a placed one uses: range 14, 6 mobs and 2 more a player, 2 at once and 1 more, 20 ticks between
-  two, rest 36,000, the same reward tables (key or consumables, 1:1) ordinary and ominous.
+  two, rest 36,000, the same reward tables (key or consumables, 1:1) ordinary and ominous. Its `ominous_config` lists no mobs.
+  Those in the structure files of a chamber (read on 1.26.51) do, with the `equipment` they carry, or are only
+  the name of such settings: by that we tell whose mobs are armed.
 - First mob 40 ticks after it wakes, then one every 20 at least. *We had none and 40.* The shutter 40 after the
   last, the first reward 20 after that, 30 between two, 30 to the rest. Rewards come out 0.875 up.
 - No `detect_player` and no `charge_activate`. `spawn_mob` sounds at the mob. Events 3611, 3612, 3613 and
@@ -114,7 +119,10 @@ spawners share.
 - About once in thirty shots ours walks a step first and jumps 24 ticks after the shot, not 15.
 - A rocket from a crossbow: it was still on its way when its scene ended. Hooks bounce on BDS and not here.
 - Obstacles in the breeze's sight line (`line_of_sight_obstruction_height_ignore`), its cooldown after a hurt, `ranged_fov`.
-- The push on a flying player, and what else than standing ends the spared fall.
+- The push on a flying player (ours never took off in the scene: it was pushed and fell as one who stood), and
+  what else than standing ends the spared fall.
+- Where a charge bursts that hits an actor with a block right behind: ours bursts 0.25 before the block.
+- Whether an enderman, too, feels the look of any player and not only of the nearest.
 - Where an item hangs under a low roof, an omen during a rest, the arms of a chamber's ominous mobs.
 - Known and still different, in files of other lanes: the crumbling event (`mob/event_actions.rs`), the creaking's
   way to the edge of its range (`mob/ai/go_home.rs`), the places of the breeze's sounds (ours: `shoot` at the

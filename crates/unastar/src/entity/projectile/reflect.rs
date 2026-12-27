@@ -79,14 +79,7 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
     let (yaw, pitch) = heading(velocity);
     let mut entity = world.entity_mut(projectile);
     // A projectile's head yaw stays 0, as at its launch.
-    entity.insert((
-        Velocity(velocity),
-        Rotation::with_head_yaw(yaw, pitch, 0.0),
-        ProjectileFlight {
-            bounced_off: None,
-            ..flight
-        },
-    ));
+    entity.insert((Velocity(velocity), Rotation::with_head_yaw(yaw, pitch, 0.0)));
     super::own(world, projectile, player);
     true
 }
@@ -153,10 +146,7 @@ pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVe
     };
     let (azimuth, elevation) = (value(&config.azimuth, 0.0), value(&config.elevation, 0.0));
     let scale = value(&config.scale, 1.0);
-    let (Some(velocity), Some(flight)) = (
-        world.get::<Velocity>(projectile).map(|v| v.0),
-        world.get::<ProjectileFlight>(projectile).copied(),
-    ) else {
+    let Some(velocity) = world.get::<Velocity>(projectile).map(|v| v.0) else {
         return false;
     };
     let level = velocity.with_y(0.0).length();
@@ -170,10 +160,6 @@ pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVe
         Velocity(velocity),
         Rotation::with_head_yaw(yaw, pitch, 0.0),
         // It meets the mob again on every tick it is held.
-        ProjectileFlight {
-            bounced_off: None,
-            ..flight
-        },
         Held(mob),
     ));
     age(world, projectile);

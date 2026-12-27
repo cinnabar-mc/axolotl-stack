@@ -17,9 +17,9 @@
 //! - During an ominous fight an item hangs up over a mob or a player every
 //!   [`BETWEEN_ITEMS`] ticks of the world, for all spawners at once, and comes down on it
 //!   (`entity::projectile::ominous`).
-//! - The zombies and skeletons of an ominous one of a chamber (its actor names an
-//!   `ominous_config`) wear and wield what the pack's tables of the trial chambers give
-//!   ([`arm`]). A placed one arms nobody.
+//! - The zombies and skeletons of an ominous one of a chamber wear and wield what the
+//!   pack's tables of the trial chambers give ([`arm`]). A placed one arms nobody. Both
+//!   have an `ominous_config`; only a chamber's says what its mobs carry ([`arms_mobs`]).
 //! - The clients show the mob in the cage and what happens to it: `spawn_data` in the
 //!   actor and the `LevelEvent`s [`DETECTED`] to [`BECAME_OMINOUS`].
 //!
@@ -190,6 +190,27 @@ fn rewards(actor: &tag::Compound, ominous: bool) -> Vec<(String, u32)> {
         .into()
 }
 
+/// Whether the mobs of an ominous fight at the spawner of `actor` are armed: its
+/// `ominous_config` lists mobs with `equipment`, or is only the name of a chamber's
+/// settings. Those are the two forms the structures of the trial chambers of BDS 1.26.51
+/// have; what BDS makes of them was not recorded. A placed one has settings, saved by BDS
+/// 1.26.71, that list no mobs.
+fn arms_mobs(actor: &tag::Compound) -> bool {
+    let mobs = match actor.0.get("ominous_config") {
+        Some(NBTTag::String(_)) => return true,
+        Some(NBTTag::Compound(config)) => config.0.get("spawn_potentials"),
+        _ => None,
+    };
+    let Some(NBTTag::List(mobs)) = mobs else {
+        return false;
+    };
+    mobs.0.iter().any(|mob| {
+        matches!(mob, NBTTag::Compound(mob)
+            if matches!(mob.0.get("data"), Some(NBTTag::Compound(data))
+                if data.0.contains_key("equipment")))
+    })
+}
+
 /// What a spawner is at.
 #[derive(Debug, Default)]
 struct Trial {
@@ -280,7 +301,8 @@ impl Trial {
             return LOOK;
         }
         let due = [
-            self.next - now,
+            // It may be any number: it was read from the actor.
+            self.next.saturating_sub(now),
             BETWEEN_ITEMS - now.rem_euclid(BETWEEN_ITEMS),
         ];
         let next = due.into_iter().filter(|&ticks| ticks > 0).min();
@@ -346,10 +368,6 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
     let now = world
         .get_resource::<TickCounter>()
         .map_or(0, |ticks| i64::try_from(ticks.current).unwrap_or(i64::MAX));
-    if !is_scheduled(world, pos) {
-        let working = matches!(at, ACTIVE | WON | EJECTING);
-        schedule(world, pos, trial.waits(now, working));
-    }
     let mut ominous = entry.state_value(state, OMINOUS) == Some(StateValue::Byte(1));
     let peaceful = world.get_resource::<Difficulty>() == Some(&Difficulty::Peaceful);
     if !ominous
@@ -362,6 +380,8 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             turn_omen(world, player);
         }
         trial.begin_ominous(world, pos, now);
+        // At work from now on: an item may be due before the next look of one that waits.
+        look_again(world, pos, trial.waits(now, true));
         trial.keep(world, pos, actor);
         write_states(world, pos, entry, state, ACTIVE, true);
         return true;
@@ -387,7 +407,7 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             if ominous {
                 trial.hang_item(world, pos, now);
             }
-            let arms = ominous && config(&actor, true).is_some();
+            let arms = ominous && arms_mobs(&actor);
             trial.fight(world, pos, now, (ominous, arms)).then_some(WON)
         }
         WON => (now >= trial.next).then(|| {
@@ -413,6 +433,9 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         }),
         _ => None,
     };
+    // Before its state is written, which would have it look at once.
+    let working = matches!(next.unwrap_or(at), ACTIVE | WON | EJECTING);
+    look_again(world, pos, trial.waits(now, working));
     let idle = next.is_none() && matches!(at, WAITING | RESTING);
     if !idle {
         trial.keep(world, pos, actor);
@@ -421,6 +444,13 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         write_states(world, pos, entry, state, next, ominous);
     }
     true
+}
+
+/// The next look of the spawner at `pos`, unless one is due anyway.
+fn look_again(world: &mut World, pos: IVec3, ticks: u64) {
+    if !is_scheduled(world, pos) {
+        schedule(world, pos, ticks);
+    }
 }
 
 fn write_states(
@@ -734,4 +764,27 @@ fn reward(world: &mut World, pos: IVec3, tables: &[(String, u32)]) {
 
 fn sound(world: &World, pos: IVec3, name: &str) {
     play_level_sound(world, None, pos.as_dvec3(), name, -1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One at work looks when the next mob or the next hanging item is due, whatever its
+    /// saved record says.
+    #[test]
+    fn a_spawner_at_work_misses_no_tick_something_is_due() {
+        let waits = |next, now| {
+            let trial = Trial {
+                next,
+                ..Trial::default()
+            };
+            trial.waits(now, true)
+        };
+        assert_eq!(waits(103, 100), 3);
+        assert_eq!(waits(400, 158), 2, "an item");
+        assert_eq!(waits(400, 100), WORK);
+        assert_eq!(waits(i64::MIN, 100), WORK);
+        assert_eq!(waits(i64::MAX, -100), WORK);
+    }
 }

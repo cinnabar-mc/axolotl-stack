@@ -234,18 +234,77 @@ fn a_trial_is_won_rewarded_and_rests() {
     }
 }
 
-/// The zombies of a chamber's ominous trial wield the pack's gear, and the clients are
-/// shown what happens.
+/// A tag as the fixture has it: its kind and its value, or a compound of such.
+fn recorded_tag(recorded: &serde_json::Value) -> NBTTag {
+    use serde_json::Value;
+    if let Value::Object(fields) = recorded {
+        let fields = fields.iter();
+        let fields = fields.map(|(key, value)| (key.clone(), recorded_tag(value)));
+        return NBTTag::Compound(tag::Compound(fields.collect()));
+    }
+    let (kind, value) = (recorded[0].as_str().unwrap(), &recorded[1]);
+    match kind {
+        "int" => block_actors::int(value.as_i64().unwrap() as i32),
+        "long" => NBTTag::Long(tag::Long(value.as_i64().unwrap())),
+        "float" => NBTTag::Float(tag::Float(value.as_f64().unwrap() as f32)),
+        "string" => block_actors::string(value.as_str().unwrap()),
+        "list" => {
+            let items = value[1].as_array().unwrap();
+            assert!(items.is_empty() || value[0] == "compound", "{value}");
+            NBTTag::List(tag::List(items.iter().map(recorded_tag).collect()))
+        }
+        other => panic!("{other}"),
+    }
+}
+
+/// The settings of a chamber's ominous spawner of zombies, as the structure of BDS 1.26.51
+/// has them.
+fn chamber_config() -> NBTTag {
+    let mut mob = tag::Compound::default();
+    let mut gear = tag::Compound::default();
+    let table = block_actors::string("minecraft:equipment/trial_chamber_melee");
+    gear.0.insert("loot_table".into(), table);
+    let mut data = tag::Compound::default();
+    data.0.insert("equipment".into(), NBTTag::Compound(gear));
+    mob.0.insert("data".into(), NBTTag::Compound(data));
+    let mut config = tag::Compound::default();
+    let mobs = NBTTag::List(tag::List(vec![NBTTag::Compound(mob)]));
+    config.0.insert("spawn_potentials".into(), mobs);
+    NBTTag::Compound(config)
+}
+
+/// The zombies of a chamber's ominous trial wield the pack's gear, those of a placed
+/// spawner, as BDS 1.26.71 saved it, do not; and the clients are shown what happens.
 #[test]
-fn an_ominous_trial_arms_its_mobs() {
+fn only_an_ominous_trial_of_a_chamber_arms_its_mobs() {
+    let named = "minecraft:trial_chamber/melee/zombie/ominous";
+    for (config, armed) in [
+        (None, 0),
+        (Some(chamber_config()), 6),
+        (Some(block_actors::string(named)), 6),
+    ] {
+        ominous_trial_of_zombies(config, armed);
+    }
+}
+
+/// An ominous trial of zombies at a placed spawner, whose `ominous_config` is `config` if
+/// there is one: so many of its six have a sword.
+fn ominous_trial_of_zombies(config: Option<NBTTag>, swords: usize) {
     use crate::entity::mob::gear::{GearSlot, MobEquipment};
     use jolyne::valentine::McpePacketData;
     let (mut server, mut rx) = trial(1, 96);
     let world = server.ecs.world_mut();
-    let mut actor = block_actors::read(world, CAGE).unwrap();
-    let config = NBTTag::Compound(tag::Compound::default());
-    actor.0.insert("ominous_config".into(), config);
-    block_actors::write(world, CAGE, actor);
+    let text = include_str!("../../mob/testdata/bds-1.26.71-trial-spawner.json");
+    let recorded: Recorded = serde_json::from_str(text).unwrap();
+    let NBTTag::Compound(mut actor) = recorded_tag(&recorded.saved) else {
+        panic!("{}", recorded.saved);
+    };
+    assert!(actor.0.contains_key("ominous_config"));
+    actor.0.extend(block_actors::header("TrialSpawner", CAGE));
+    if let Some(config) = config {
+        actor.0.insert("ominous_config".into(), config);
+    }
+    block_actors::write(world, CAGE, actor).unwrap();
     hold(world, CAGE, "minecraft:zombie");
     for _ in 0..200 {
         tick(&mut server, &mut rx, 1);
@@ -302,7 +361,7 @@ fn an_ominous_trial_arms_its_mobs() {
     let world = server.ecs.world_mut();
     let effects = world.get::<Effects>(player).unwrap();
     assert!(effects.has(trial_omen) && !effects.has(bad));
-    assert_eq!((came, armed), (6, 6));
+    assert_eq!((came, armed), (6, swords));
     for event in [3616, 3612, 3613] {
         assert!(events.contains(&event), "{event} of {events:?}");
     }
@@ -510,6 +569,36 @@ fn items_hang_over_an_ominous_fight() {
     }
 }
 
+/// One that waits looks every 20 ticks. When it turns ominous within the 20 before an item
+/// is due, that hangs up all the same: over the player, for no mob has come yet, which one
+/// draw in two picks.
+#[test]
+fn a_spawner_that_just_turned_ominous_misses_no_item() {
+    let mut hung = 0;
+    for seed in 0..10 {
+        let (mut server, mut rx) = trial(1, 120 + seed);
+        give_omen(&mut server, "trial_omen", 0);
+        let world = server.ecs.world_mut();
+        let now = world.resource::<TickCounter>().current;
+        // It begins to wait with the next tick and looks again 20 later, on 150.
+        world.resource_mut::<TickCounter>().current = now.next_multiple_of(160) + 129;
+        let clock =
+            |server: &GameServer| server.ecs.world().resource::<TickCounter>().current % 160;
+        let mut turned = None;
+        while clock(&server) != 5 {
+            tick(&mut server, &mut rx, 1);
+            if turned.is_none() && is_ominous(&mut server) {
+                turned = Some(clock(&server));
+            }
+        }
+        let turned = turned.expect("ominous");
+        assert!((141..160).contains(&turned), "on {turned}");
+        let there = mobs(&mut server).into_iter();
+        hung += there.filter(|(_, name, ..)| name == ITEM_SPAWNER).count();
+    }
+    assert!((1..=10).contains(&hung), "{hung} of 10");
+}
+
 /// What a dispenser would throw is thrown down, anything else falls as an item; one of
 /// it, once.
 #[test]
@@ -684,6 +773,8 @@ struct Recorded {
     fights: Vec<(usize, String, Vec<Vec<serde_json::Value>>)>,
     /// Ticks an item hung.
     waits: Vec<u64>,
+    /// The record of a placed one, each tag with its kind.
+    saved: serde_json::Value,
 }
 
 /// What happened, with its tick: `state N`, `mob`, `reward`.

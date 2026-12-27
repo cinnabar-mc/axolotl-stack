@@ -14,8 +14,9 @@
 //! beside players and actors in `testdata/bds-1.26.71-wind.json`):
 //!
 //! - It bursts [`BACK_OFF`] in front of a block it hits, and where its tick ends when it
-//!   hits an actor. There the `LevelEvent` is, whose data is the power without its
-//!   fraction, and the sound.
+//!   hits an actor, or as far in front of a block that is on the way there (ours: no
+//!   actor stood against a wall). There the `LevelEvent` is, whose data is the power
+//!   without its fraction, and the sound.
 //! - The push is an explosion's (`server::game::explosion`: exposure and distance within
 //!   twice the power) times `knockback_scaling`, without a hurt, since `damage_scaling`
 //!   is 0. Dropped items and orbs are pushed too, and players in creative mode, but not
@@ -35,6 +36,7 @@ use unastar_data::item_components::Throwable;
 use unastar_rules::movement::{BlockKind, Terrain};
 
 use super::ProjectileConfig;
+use super::flight::segment_entry;
 use super::launch::{gaussian, heading};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
@@ -56,7 +58,7 @@ use crate::entity::player_life::authority::{MotionTable, PlayerMotion, WorldTerr
 use crate::entity::player_life::hurt;
 use crate::entity::player_life::sleep::Sleeping;
 use crate::entity::systems::BlockSource;
-use crate::entity::systems::physics::collides_with_blocks;
+use crate::entity::systems::physics::{collect_block_boxes, collides_with_blocks};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::registry::block::{BlockId, StateValue};
 use crate::registry::collision::Aabb;
@@ -149,11 +151,29 @@ pub(super) fn burst(world: &mut World, projectile: Entity, owner: Option<Entity>
         at - ahead * BACK_OFF
     } else {
         // It met an actor, and has not moved on this tick yet.
-        world.get::<Position>(projectile).map_or(at, |p| p.0) + velocity
+        let from = world.get::<Position>(projectile).map_or(at, |p| p.0);
+        end_of_flight(world, from, velocity)
     };
     announce(world, projectile);
     let doer = super::doer(world, projectile);
     go_off(world, &config, (projectile, owner, doer), (centre, centre));
+}
+
+/// Where a tick's flight from `from` ends that no actor stops: at `from + velocity`, or
+/// [`BACK_OFF`] in front of the first block on the way. A burst behind that would push
+/// nobody on this side.
+fn end_of_flight(world: &World, from: DVec3, velocity: DVec3) -> DVec3 {
+    let to = from + velocity;
+    let mut boxes = Vec::new();
+    collect_block_boxes(world, Aabb::new(from.min(to), from.max(to)), &mut boxes);
+    let met = boxes
+        .iter()
+        .filter_map(|block| segment_entry(block, from, velocity))
+        .min_by(f64::total_cmp);
+    met.map_or(to, |share| {
+        let length = velocity.length();
+        from + velocity.normalize_or_zero() * (share * length - BACK_OFF).max(0.0)
+    })
 }
 
 /// A burst of wind as `config` says, seen and heard at `at` and pushing from

@@ -103,6 +103,9 @@ def wind(folder: Path) -> None:
                     if burst is None or any(told[1] == 'hurt' for told in v['told']):
                         continue
                     who, kind, off = re.match(r'push: (.+) by (\w+) at (.+)', key).groups()
+                    if who == 'player flying':
+                        # It never took off: it was pushed and fell as the one who stood in creative.
+                        continue
                     path = {row[0]: row[1:] for row in v['path'] if len(row) > 2}
                     # The first tick it moves on: what the client or the body makes of it later is its own.
                     first = next((path[t] for t in range(burst[0], burst[0] + 3) if t in path and any(abs(n) > 1e-3 for n in path[t][3:])), None)

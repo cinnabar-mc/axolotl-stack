@@ -724,6 +724,39 @@ fn a_bounced_projectile_is_still_its_shooters() {
     assert!(feet.distance(GROUND) < 12.0 && feet.x > 1.0, "{feet}");
 }
 
+/// A projectile that bounced off a breeze flies through its shooter, who stands in its way
+/// back, and hurts another who stands there.
+#[test]
+fn a_bounced_arrow_spares_its_shooter() {
+    for own in [true, false] {
+        let mut a = quiet(14, Difficulty::Normal, GameMode::Creative);
+        let breeze = dummy(&mut a, BREEZE, GROUND);
+        let in_the_way = dummy(&mut a, COW, GROUND + DVec3::X * 1.95);
+        let elsewhere = dummy(&mut a, COW, GROUND + DVec3::new(9.0, 0.0, 6.0));
+        let world = a.world();
+        let from = GROUND + DVec3::new(1.1, 1.0, 0.0);
+        let arrow = "minecraft:arrow";
+        let arrow = spawn_mob(world, arrow, from, 0.0, SpawnCause::Spawned).unwrap();
+        world.entity_mut(arrow).insert(Velocity(DVec3::NEG_X * 1.6));
+        let shooter = if own { in_the_way } else { elsewhere };
+        world.get_mut::<ProjectileFlight>(arrow).unwrap().owner = Some(shooter);
+        a.ticks(1);
+        assert!(a.world().get::<Held>(arrow).is_some(), "it met the breeze");
+        let away = a.feet(breeze) - DVec3::X * 6.0;
+        a.world().get_mut::<Position>(breeze).unwrap().0 = away;
+        let beyond = a.feet(in_the_way).x + 0.5;
+        let passed = (0..6).any(|_| {
+            a.ticks(1);
+            a.world()
+                .get::<Position>(arrow)
+                .is_some_and(|at| at.0.x > beyond)
+        });
+        assert_eq!(passed, own);
+        let unhurt = health(&mut a, in_the_way).current == 10_000.0;
+        assert_eq!(unhurt, own, "the shooter's own: {own}");
+    }
+}
+
 fn head_off(a: &mut Arena, mob: Entity, yaw: f32) -> f32 {
     let rotation = *a.world().get::<Rotation>(mob).unwrap();
     ((rotation.head_yaw - yaw + 540.0).rem_euclid(360.0) - 180.0).abs()

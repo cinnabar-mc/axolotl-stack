@@ -8,9 +8,10 @@
 //!   without a target) looks for a player within the search radius
 //!   (its eye to the look-at point) that a hostile mob could target (not creative or
 //!   spectator, and not on Peaceful),
-//!   that passes the filter (`other` is the player) and looks at it. The nearest comes
-//!   first, but any will do: a creaking stands still for a player ten blocks off while a
-//!   nearer one looks away.
+//!   that passes the filter (`other` is the player) and looks at it. A creaking
+//!   stands still for any of them, also for one twenty blocks off while a nearer one looks
+//!   away. An enderman asks only the nearest: the sweeps had one client, so that is ours
+//!   ([`LookedAtConfig::any_player`]).
 //! - A player looks at the mob when the angle between its view and the
 //!   line from its eye to one of the mob's look-at points (2.55 up the enderman,
 //!   [`LOOKED_AT_POINT_RATIO`] of its height; the head, the middle and half a block over
@@ -215,7 +216,8 @@ fn camera_passes(block: &str) -> bool {
 /// what else lets a look by does so by its shape.
 const CAMERA_PASSES: [&str; 4] = ["glass", "glass_pane", "_bars", "copper_grate"];
 
-/// The nearest player looking at `mob` of those it may scan.
+/// The player looking at `mob` of those it may scan: the nearest who does, or the nearest
+/// of all if that one does ([`LookedAtConfig::any_player`]).
 fn looking_player(
     world: &World,
     mob: Entity,
@@ -225,6 +227,19 @@ fn looking_player(
     let feet = world.get::<Position>(mob)?.0;
     let height = world.get::<PhysicsBody>(mob)?.height;
     let eye = config.points.first()?.at(feet, height);
+    let looks = |&(_, player_eye, rotation): &(Entity, DVec3, Rotation)| {
+        let view = view_vector(&rotation);
+        let mut points = config.points.iter().map(|point| point.at(feet, height));
+        points.any(|point| {
+            if config.narrows {
+                in_view(player_eye, view, point, config.cone_slack)
+                    && can_see(world, player_eye, point)
+            } else {
+                in_even_view(player_eye, view, point, config.cone_slack)
+                    && can_see(&CameraView(world), player_eye, point)
+            }
+        })
+    };
     players
         .iter(world)
         .map(|(player, position, rotation)| (player, position.0, *rotation))
@@ -239,23 +254,12 @@ fn looking_player(
                 })
             })
         })
-        .filter(|&(_, player_eye, rotation)| {
-            let view = view_vector(&rotation);
-            let mut points = config.points.iter().map(|point| point.at(feet, height));
-            points.any(|point| {
-                if config.narrows {
-                    in_view(player_eye, view, point, config.cone_slack)
-                        && can_see(world, player_eye, point)
-                } else {
-                    in_even_view(player_eye, view, point, config.cone_slack)
-                        && can_see(&CameraView(world), player_eye, point)
-                }
-            })
-        })
+        .filter(|player| !config.any_player || looks(player))
         .min_by(|a, b| {
             a.1.distance_squared(eye)
                 .total_cmp(&b.1.distance_squared(eye))
         })
+        .filter(|player| config.any_player || looks(player))
         .map(|(player, _, _)| player)
 }
 

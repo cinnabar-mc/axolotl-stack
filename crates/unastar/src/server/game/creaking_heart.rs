@@ -398,7 +398,8 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
         .gen_range(LOOKS);
     let mut hearts = world.resource_mut::<CreakingHearts>();
     if hearts.night.replace(night).is_some_and(|was| was != night) {
-        // The hour turns them all at once, which is no look of theirs.
+        // The hour turns every loaded heart on its own tick, as on BDS, which is no look
+        // of theirs. So this pass goes over CHECKS_PER_TICK on purpose, twice a day.
         let all: Vec<IVec3> = hearts.hearts.keys().copied().collect();
         for pos in all {
             settle_state(world, pos);

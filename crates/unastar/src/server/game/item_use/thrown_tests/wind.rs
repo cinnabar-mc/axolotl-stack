@@ -178,6 +178,62 @@ fn a_burst_spares_the_fall_back_to_where_it_started() {
     assert_eq!(land(&mut h, FEET, 8.0), 5.0, "the burst is over");
 }
 
+/// What the falls after a burst cost on BDS 1.26.71, from ledges of up to 16 blocks: a wind
+/// charge's spares all above the ledge, a breeze's nothing. How high a player rose was read
+/// every other tick there, so a fall that is not spared may cost one point more or less.
+#[test]
+fn falls_after_bursts_cost_as_much_as_on_bds() {
+    use crate::entity::mob::components::explode::Explode;
+    use crate::entity::projectile::wind::go_off;
+    use crate::server::game::nature::zones::Doer;
+    #[derive(serde::Deserialize)]
+    struct Recorded {
+        /// Whose charge, the ledge's height, how high over the floor the player rose, and
+        /// what the fall to the floor cost.
+        falls: Vec<(String, i32, f64, f32)>,
+    }
+    let text = include_str!("../../../../entity/mob/testdata/bds-1.26.71-wind.json");
+    let recorded: Recorded = serde_json::from_str(text).unwrap();
+    assert_eq!(recorded.falls.len(), 12);
+    for (of, high, top, bds) in recorded.falls {
+        let mut h = server();
+        let player = h.player;
+        let ledge = FEET + DVec3::Y * f64::from(high);
+        let under = ledge.floor().as_ivec3() - IVec3::Y;
+        if high > 0 {
+            h.set(under, "minecraft:stone");
+        }
+        h.world().get_mut::<Position>(player).unwrap().0 = ledge + DVec3::Y * PLAYER_EYE_HEIGHT;
+        if of == "wind" {
+            burst(&mut h);
+        } else {
+            let world = h.world();
+            let actor = "minecraft:breeze_wind_charge_projectile";
+            let charge = spawn_mob(world, actor, ledge, 0.0, SpawnCause::Spawned).unwrap();
+            let config = world.get::<Explode>(charge).unwrap().config.clone();
+            let centre = ledge + DVec3::Y * 0.25;
+            go_off(
+                world,
+                &config,
+                (charge, None, Doer::Nobody),
+                (centre, centre),
+            );
+            world.despawn(charge);
+        }
+        if high > 0 {
+            h.set(under, "minecraft:air");
+        }
+        let ours = land(&mut h, FEET, top);
+        // It has 20 to lose here.
+        let bds = bds.min(20.0);
+        let off = if of == "wind" { 0.0 } else { 1.0 };
+        assert!(
+            (ours - bds).abs() <= off,
+            "{of} {high}: BDS {bds}, ours {ours}"
+        );
+    }
+}
+
 /// A burst spares the fall it caused, not one from wherever a glide, flight,
 /// water, levitation or a ladder took the player afterwards.
 #[test]
