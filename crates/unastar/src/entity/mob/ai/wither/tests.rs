@@ -192,10 +192,9 @@ fn a_wither_crashes_as_on_bds() {
 /// the second tick after its last push. BDS's waited four to six ticks in the air.
 #[test]
 fn a_wither_ends_its_flight_before_it_crashes() {
-    let falling = Wither {
-        falling: true,
-        ..Wither::default()
-    };
+    let whole = Wither::default();
+    let mut falling = whole.clone();
+    falling.falling = true;
     let feet = DVec3::Y * 7.5;
     let mut state = WitherState::default();
     assert_eq!(state.course(feet, None, &falling), Course::Crash);
@@ -220,7 +219,7 @@ fn a_wither_ends_its_flight_before_it_crashes() {
     assert_eq!(state.course(feet, None, &falling), glides);
     state.keeps = Some((7.5, 1));
     assert_eq!(state.course(feet, None, &falling), Course::Crash);
-    assert_eq!(state.course(feet, None, &Wither::default()), glides);
+    assert_eq!(state.course(feet, None, &whole), glides);
 }
 
 /// The ticks from a volley's last skull until the wither may shoot again, flight after
