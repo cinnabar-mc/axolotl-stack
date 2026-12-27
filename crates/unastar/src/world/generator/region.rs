@@ -532,21 +532,24 @@ impl<'a> DecorationRegion<'a> {
     /// seen through this origin's section overlay.
     #[inline]
     fn block_layer(&self, slot: usize, x: u8, y: i16, z: u8, layer: u8) -> u32 {
+        assert!(layer <= 1, "only primary and secondary block layers exist");
         let chunk = &self.protos.get(slot).chunk;
-        if matches!(self.protos, RegionProtos::Shared(_))
-            && chunk.block_bounds().contains(&i32::from(y))
-            && let Some(section) = &self.overlays[slot][((i32::from(y) - MIN_Y) >> 4) as usize]
-        {
-            let local_y = (y & 15) as u8;
-            return if layer == 0 {
-                section.get_block(x, local_y, z, chunk.state_space())
-            } else {
-                section
-                    .secondary_block(x, local_y, z)
-                    .unwrap_or_else(|| chunk.state_space().air())
-            };
+        let space = chunk.state_space();
+        if !chunk.block_bounds().contains(&i32::from(y)) {
+            return space.air();
         }
-        chunk.get_block_layer(x, y, z, layer)
+        let index = ((i32::from(y) - MIN_Y) >> 4) as usize;
+        let section = match &self.overlays[slot][index] {
+            Some(section) => section,
+            None => chunk.sub_chunk(index),
+        };
+        let y = (y & 15) as u8;
+        if layer == 0 {
+            section.get_block(x, y, z, space)
+        } else {
+            let secondary = section.secondary_block(x, y, z);
+            secondary.unwrap_or_else(|| space.air())
+        }
     }
 
     fn actors(&self, slot: usize) -> &[BlockEntity] {
@@ -586,15 +589,15 @@ impl<'a> DecorationRegion<'a> {
         let old = self.overlays[slot][section_index]
             .get_or_insert_with(|| chunk.sub_chunk(section_index).clone())
             .set_block_layers(x, (y & 15) as u8, z, block, secondary, space);
-        if old != block && !space.same_block(old, block) {
+        let actors = self.actor_overlays[slot]
+            .as_deref()
+            .unwrap_or(chunk.block_entities());
+        if old != block && !actors.is_empty() && !space.same_block(old, block) {
             let position = [
                 (chunk.x << 4) | i32::from(x),
                 i32::from(y),
                 (chunk.z << 4) | i32::from(z),
             ];
-            let actors = self.actor_overlays[slot]
-                .as_deref()
-                .unwrap_or(chunk.block_entities());
             if let Some(index) = actors.iter().position(|actor| actor.position() == position) {
                 self.actor_overlays[slot]
                     .get_or_insert_with(|| chunk.block_entities().to_vec())
@@ -749,6 +752,9 @@ impl WorldGenRegion for DecorationRegion<'_> {
         }
 
         // Keep initialised heightmaps current, the way Java updates them on every set.
+        if self.heightmaps[slot].iter().all(|map| map.get().is_none()) {
+            return true;
+        }
         let flags = self.cell_flags(slot, false, lx, y as i16, lz);
         let column = (lz as usize) << 4 | lx as usize;
         for kind in HeightmapKind::ALL {
