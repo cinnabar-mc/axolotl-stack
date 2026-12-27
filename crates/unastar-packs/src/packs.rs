@@ -27,10 +27,13 @@
 use crate::brarchive;
 use crate::error::{Error, Result};
 use crate::json;
+use rayon::prelude::*;
 use serde_json::Value;
-use std::collections::BTreeMap;
-use std::fs::{self, FileType};
+use std::collections::{BTreeMap, HashMap};
+use std::fs::{self, File, FileType};
+use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 /// Base game version unastar's Bedrock-style generator reproduces.
 pub const BASE_GAME_VERSION: [u32; 3] = [1, 26, 51];
@@ -122,9 +125,22 @@ pub struct Layer {
 }
 
 /// The ordered layer stack of a BDS install.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 pub struct PackStack {
     pub layers: Vec<Layer>,
+    /// The families [`Self::read`] holds.
+    held: BTreeMap<Family, Vec<PackFile>>,
+}
+
+/// The most that [`PackStack::read`] takes in.
+#[derive(Debug, Clone, Copy)]
+pub struct ReadLimits {
+    /// Bytes of one file.
+    pub file: u64,
+    /// Bytes of all files and of what their archives list.
+    pub total: u64,
+    /// Files and archive entries.
+    pub entries: usize,
 }
 
 /// Parse `vanilla` / `vanilla_<a.b.c>` pack names into a sortable version.
@@ -138,6 +154,14 @@ pub fn vanilla_pack_version(name: &str) -> Option<Vec<u32>> {
 }
 
 impl PackStack {
+    /// A stack of `layers`, the oldest first.
+    pub fn new(layers: Vec<Layer>) -> Self {
+        Self {
+            layers,
+            held: BTreeMap::new(),
+        }
+    }
+
     /// Build the stack for a BDS server directory (the one holding
     /// `bedrock_server(.exe)`, `definitions/` and `behavior_packs/`).
     pub fn open(server_dir: &Path) -> Result<Self> {
@@ -179,19 +203,81 @@ impl PackStack {
             root,
             is_definitions: false,
         }));
-        Ok(Self { layers })
+        Ok(Self::new(layers))
     }
 
     /// A one-layer stack for a single behaviour pack directory (families live
     /// below `root`, loose or in `__brarchive`).
     pub fn single_pack(name: impl Into<String>, root: impl Into<PathBuf>) -> Self {
-        Self {
-            layers: vec![Layer {
-                name: name.into(),
-                root: root.into(),
-                is_definitions: false,
-            }],
+        Self::new(vec![Layer {
+            name: name.into(),
+            root: root.into(),
+            is_definitions: false,
+        }])
+    }
+
+    /// Read `families` once within `limits`; [`Self::files`] and [`Self::resolve`] then answer
+    /// from memory. Nothing an archive lists is copied before all of it was charged.
+    pub fn read(&mut self, families: &[Family], limits: ReadLimits) -> Result<()> {
+        let refuse = |path: &Path| {
+            Error::data(
+                path.display().to_string(),
+                "exceeds the pack size or file count limit",
+            )
+        };
+        let (mut bytes, mut entries) = (limits.total, limits.entries);
+        let mut paths = Paths::default();
+        let mut found = Vec::new();
+        for &family in families {
+            let mut remaining = ENTRY_LIMIT;
+            for layer in &self.layers {
+                for (path, source) in layer_sources(layer, family, &mut remaining, &mut paths)? {
+                    let size = fs::metadata(&path).map_err(|e| Error::io(&path, e))?.len();
+                    let left = bytes.checked_sub(size).filter(|_| size <= limits.file);
+                    bytes = left.ok_or_else(|| refuse(&path))?;
+                    entries = entries.checked_sub(1).ok_or_else(|| refuse(&path))?;
+                    if size == 0 && matches!(source, SourceKind::LooseJson) {
+                        return Err(Error::data(
+                            path.display().to_string(),
+                            "empty JSON document",
+                        ));
+                    }
+                    found.push((family, layer, path, source, size));
+                }
+            }
         }
+        let contents = in_order(&found, |(_, _, path, _, size)| {
+            let io = |e| Error::io(path, e);
+            let mut contents = Vec::with_capacity(*size as usize + 1);
+            File::open(path)
+                .map_err(io)?
+                .take(limits.file.saturating_add(1))
+                .read_to_end(&mut contents)
+                .map_err(io)?;
+            if contents.len() as u64 > limits.file {
+                return Err(refuse(path));
+            }
+            Ok(contents)
+        })?;
+        for ((_, _, path, source, _), contents) in found.iter().zip(&contents) {
+            if matches!(source, SourceKind::Archive) {
+                for size in brarchive::listed_sizes(contents) {
+                    entries = entries.checked_sub(1).ok_or_else(|| refuse(path))?;
+                    bytes = bytes.checked_sub(size.into()).ok_or_else(|| refuse(path))?;
+                }
+            }
+        }
+        let read = found.iter().zip(contents).collect::<Vec<_>>();
+        let files = in_order(&read, |((family, layer, path, source, _), contents)| {
+            let entries = source.entries(path, contents, layer, *family)?;
+            Ok(pack_files(entries, layer, *family).collect::<Vec<_>>())
+        })?;
+        let mut held: BTreeMap<_, Vec<_>> = families.iter().map(|&f| (f, Vec::new())).collect();
+        for ((family, ..), files) in found.iter().zip(files) {
+            held.entry(*family).or_default().extend(files);
+        }
+        self.held.extend(held);
+        Ok(())
     }
 
     /// Every non-empty `.json` entry of `family`, layer by layer in stack order.
@@ -199,21 +285,17 @@ impl PackStack {
     /// their stored order. Nested archive names prefix their entries.
     /// The origin names layer, family and entry, e.g. `vanilla_1.26.50/entities:cow.json`.
     pub fn files(&self, family: Family) -> Result<Vec<PackFile>> {
+        if let Some(held) = self.held.get(&family) {
+            return Ok(held.clone());
+        }
         let mut out = Vec::new();
         let mut remaining = ENTRY_LIMIT;
+        let mut paths = Paths::default();
         for layer in &self.layers {
-            for (path, source) in layer_sources(layer, family, &mut remaining)? {
-                for (entry_name, bytes) in source.read(&path, layer, family)? {
-                    if !entry_name.ends_with(".json") || bytes.is_empty() {
-                        continue;
-                    }
-                    out.push(PackFile {
-                        origin: format!("{}/{}:{}", layer.name, family.path(), entry_name),
-                        layer: layer.name.clone(),
-                        entry: entry_name,
-                        bytes,
-                    });
-                }
+            for (path, source) in layer_sources(layer, family, &mut remaining, &mut paths)? {
+                let contents = fs::read(&path).map_err(|e| Error::io(&path, e))?;
+                let entries = source.entries(&path, &contents, layer, family)?;
+                out.extend(pack_files(entries, layer, family));
             }
         }
         Ok(out)
@@ -221,47 +303,33 @@ impl PackStack {
 
     /// Every file this stack reads for `family`, for `rerun-if-changed`.
     pub fn inputs(&self, family: Family) -> Vec<PathBuf> {
-        self.try_inputs(family).expect("valid build inputs")
-    }
-
-    /// Enumerate runtime inputs before reading or expanding any archive.
-    pub fn try_inputs(&self, family: Family) -> Result<Vec<PathBuf>> {
-        let mut out = Vec::new();
         let mut remaining = ENTRY_LIMIT;
-        for layer in &self.layers {
-            for (path, _) in layer_sources(layer, family, &mut remaining)? {
-                out.push(path);
-            }
-        }
-        Ok(out)
+        let mut paths = Paths::default();
+        let sources = |layer| {
+            layer_sources(layer, family, &mut remaining, &mut paths).expect("valid build inputs")
+        };
+        let sources = self.layers.iter().flat_map(sources);
+        sources.map(|(path, _)| path).collect()
     }
 
     /// Resolve `family` over the stack: the last layer defining an identifier wins.
     pub fn resolve(&self, family: Family) -> Result<BTreeMap<String, Document>> {
+        let files = self.files(family)?;
+        let documents = in_order(&files, |file| parse_document(&file.origin, &file.bytes))?;
         let mut resolved = BTreeMap::new();
-        let mut remaining = ENTRY_LIMIT;
-        for layer in &self.layers {
-            let mut in_layer: BTreeMap<String, String> = BTreeMap::new();
-            for (path, source) in layer_sources(layer, family, &mut remaining)? {
-                for (entry_name, bytes) in source.read(&path, layer, family)? {
-                    let origin = format!("{}/{}:{}", layer.name, family.path(), entry_name);
-                    if !entry_name.ends_with(".json") || bytes.is_empty() {
-                        continue;
-                    }
-                    let doc = parse_document(&origin, &bytes)?;
-                    if let Some(previous) = in_layer.insert(doc.identifier.clone(), origin.clone())
-                    {
-                        return Err(Error::data(
-                            origin,
-                            format!(
-                                "{} already defined in the same layer by {previous}",
-                                doc.identifier
-                            ),
-                        ));
-                    }
-                    resolved.insert(doc.identifier.clone(), doc);
-                }
+        let mut in_layer: HashMap<(String, String), String> = HashMap::new();
+        for (file, doc) in files.into_iter().zip(documents) {
+            let key = (file.layer, doc.identifier.clone());
+            if let Some(previous) = in_layer.insert(key, file.origin.clone()) {
+                return Err(Error::data(
+                    file.origin,
+                    format!(
+                        "{} already defined in the same layer by {previous}",
+                        doc.identifier
+                    ),
+                ));
             }
+            resolved.insert(doc.identifier.clone(), doc);
         }
         Ok(resolved)
     }
@@ -277,7 +345,33 @@ pub struct PackFile {
     /// Entry name: archive entry or path below the family directory.
     pub entry: String,
     /// Raw bytes (JSON with comments).
-    pub bytes: Vec<u8>,
+    pub bytes: Arc<Vec<u8>>,
+}
+
+/// The JSON documents among `entries`, as [`PackStack::files`] gives them.
+fn pack_files(
+    entries: Vec<(String, Vec<u8>)>,
+    layer: &Layer,
+    family: Family,
+) -> impl Iterator<Item = PackFile> {
+    entries
+        .into_iter()
+        .filter(|(entry, bytes)| entry.ends_with(".json") && !bytes.is_empty())
+        .map(move |(entry, bytes)| PackFile {
+            origin: format!("{}/{}:{entry}", layer.name, family.path()),
+            layer: layer.name.clone(),
+            entry,
+            bytes: bytes.into(),
+        })
+}
+
+/// `work` on every item at once. Of several errors the first item's is returned.
+pub fn in_order<T: Sync, U: Send, E: Send>(
+    items: &[T],
+    work: impl Fn(&T) -> Result<U, E> + Sync + Send,
+) -> Result<Vec<U>, E> {
+    let done: Vec<Result<U, E>> = items.par_iter().map(work).collect();
+    done.into_iter().collect()
 }
 
 /// Where a layer stores a family.
@@ -287,7 +381,14 @@ enum SourceKind {
 }
 
 impl SourceKind {
-    fn read(&self, path: &Path, layer: &Layer, family: Family) -> Result<Vec<(String, Vec<u8>)>> {
+    /// The named payloads in the `contents` of the file at `path`.
+    fn entries(
+        &self,
+        path: &Path,
+        contents: &[u8],
+        layer: &Layer,
+        family: Family,
+    ) -> Result<Vec<(String, Vec<u8>)>> {
         match self {
             Self::Archive => {
                 let nested_root = layer.root.join("__brarchive").join(family.path());
@@ -299,7 +400,11 @@ impl SourceKind {
                         format!("{}/", relative.to_string_lossy().replace('\\', "/"))
                     })
                     .unwrap_or_default();
-                Ok(brarchive::read_file(path)?
+                Ok(brarchive::parse(contents)
+                    .map_err(|reason| Error::Brarchive {
+                        path: path.to_path_buf(),
+                        reason,
+                    })?
                     .into_iter()
                     .map(|entry| {
                         (
@@ -310,13 +415,12 @@ impl SourceKind {
                     .collect())
             }
             Self::LooseJson => {
-                let bytes = std::fs::read(path).map_err(|e| Error::io(path, e))?;
                 let name = path
                     .strip_prefix(layer.root.join(family.path()))
                     .expect("loose family input is below the family directory")
                     .to_string_lossy()
                     .replace('\\', "/");
-                Ok(vec![(name, bytes)])
+                Ok(vec![(name, contents.to_vec())])
             }
         }
     }
@@ -324,6 +428,46 @@ impl SourceKind {
 
 pub const ENTRY_LIMIT: usize = 32_768;
 const DEPTH_LIMIT: usize = 32;
+
+/// What lies at the paths of one scan. Families share most of their folders, so each path is
+/// looked up once.
+#[derive(Default)]
+struct Paths(HashMap<PathBuf, Option<FileType>>);
+
+impl Paths {
+    /// [`checked_type`] from memory. A path is inside `root` when it is made of plain names and
+    /// nothing on the way below `root` is a link.
+    fn kind(&mut self, root: &Path, path: &Path) -> Result<Option<FileType>> {
+        let outside = || Error::data(path.display().to_string(), "outside pack root");
+        let mut current = root.to_owned();
+        let mut kind = None;
+        for part in path.strip_prefix(root).map_err(|_| outside())?.components() {
+            let Component::Normal(name) = part else {
+                return Err(outside());
+            };
+            current.push(name);
+            kind = match self.0.get(&current) {
+                Some(known) => *known,
+                None => {
+                    let found = match fs::symlink_metadata(&current) {
+                        Ok(meta) => Some(meta.file_type()),
+                        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                        Err(e) => return Err(Error::io(&current, e)),
+                    };
+                    if let Some(found) = found {
+                        check_kind(&current, found)?;
+                    }
+                    self.0.insert(current.clone(), found);
+                    found
+                }
+            };
+            if kind.is_none() {
+                return Ok(None);
+            }
+        }
+        Ok(kind)
+    }
+}
 
 /// Resolve optional pack inputs without following links below the selected root.
 pub fn checked_type(root: &Path, path: &Path) -> Result<Option<FileType>> {
@@ -370,10 +514,15 @@ fn check_kind(path: &Path, kind: FileType) -> Result<()> {
 
 /// Charge every entry, including directories and files with unrelated extensions.
 pub fn entries(root: &Path, dir: &Path, remaining: &mut usize) -> Result<Vec<(PathBuf, FileType)>> {
-    let mut entries = Vec::new();
     if checked_type(root, dir)?.is_none() {
-        return Ok(entries);
+        return Ok(Vec::new());
     }
+    list(dir, remaining)
+}
+
+/// The entries of a folder that was checked, by name.
+fn list(dir: &Path, remaining: &mut usize) -> Result<Vec<(PathBuf, FileType)>> {
+    let mut entries = Vec::new();
     for entry in fs::read_dir(dir).map_err(|e| Error::io(dir, e))? {
         let entry = entry.map_err(|e| Error::io(dir, e))?;
         *remaining = remaining
@@ -391,12 +540,14 @@ fn layer_sources(
     layer: &Layer,
     family: Family,
     remaining: &mut usize,
+    paths: &mut Paths,
 ) -> Result<Vec<(PathBuf, SourceKind)>> {
     let mut out = Vec::new();
     if !layer.is_definitions {
         let archive_root = layer.root.join("__brarchive");
         let archive = archive_root.join(format!("{}.brarchive", family.path()));
-        if checked_type(&layer.root, &archive)?.is_some_and(|kind| kind.is_file()) {
+        let kind = paths.kind(&layer.root, &archive)?;
+        if kind.is_some_and(|kind| kind.is_file()) {
             *remaining = remaining.checked_sub(1).ok_or_else(|| {
                 Error::data(archive.display().to_string(), "pack entry limit exceeded")
             })?;
@@ -410,6 +561,7 @@ fn layer_sources(
             &mut nested,
             0,
             remaining,
+            paths,
         )?;
         out.extend(nested.into_iter().map(|p| (p, SourceKind::Archive)));
     }
@@ -421,6 +573,7 @@ fn layer_sources(
         &mut loose,
         0,
         remaining,
+        paths,
     )?;
     out.extend(loose.into_iter().map(|p| (p, SourceKind::LooseJson)));
     Ok(out)
@@ -433,6 +586,7 @@ fn collect_files(
     out: &mut Vec<PathBuf>,
     depth: usize,
     remaining: &mut usize,
+    paths: &mut Paths,
 ) -> Result<()> {
     if depth > DEPTH_LIMIT {
         return Err(Error::data(
@@ -440,9 +594,12 @@ fn collect_files(
             "pack depth limit exceeded",
         ));
     }
-    for (path, kind) in entries(root, dir, remaining)? {
+    if paths.kind(root, dir)?.is_none() {
+        return Ok(());
+    }
+    for (path, kind) in list(dir, remaining)? {
         if kind.is_dir() {
-            collect_files(root, &path, extension, out, depth + 1, remaining)?;
+            collect_files(root, &path, extension, out, depth + 1, remaining, paths)?;
         } else if path.extension().is_some_and(|ext| ext == extension) {
             out.push(path);
         }
@@ -450,29 +607,39 @@ fn collect_files(
     Ok(())
 }
 
-/// Split a pack document into identifier, schema key and body.
-pub fn parse_document(origin: &str, bytes: &[u8]) -> Result<Document> {
-    let value = json::parse(origin, bytes)?;
+/// The identifier of a parsed pack document, refused as [`parse_document`] would.
+pub fn document_identifier<'a>(origin: &str, value: &'a Value) -> Result<&'a str> {
     let Value::Object(map) = value else {
         return Err(Error::data(origin, "document is not an object"));
     };
-    let format_version = match map.get("format_version") {
-        Some(Value::String(s)) => s.clone(),
-        Some(other) => other.to_string(),
-        None => String::new(),
-    };
-    let mut schema = map.into_iter().filter(|(k, _)| k != "format_version");
+    let mut schema = map.iter().filter(|(k, _)| *k != "format_version");
     let (Some((kind, body)), None) = (schema.next(), schema.next()) else {
         return Err(Error::data(
             origin,
             "expected exactly one schema key besides format_version",
         ));
     };
-    let identifier = body
-        .pointer("/description/identifier")
+    body.pointer("/description/identifier")
         .and_then(Value::as_str)
-        .ok_or_else(|| Error::data(origin, format!("{kind} has no description.identifier")))?
-        .to_owned();
+        .ok_or_else(|| Error::data(origin, format!("{kind} has no description.identifier")))
+}
+
+/// Split a pack document into identifier, schema key and body.
+pub fn parse_document(origin: &str, bytes: &[u8]) -> Result<Document> {
+    let value = json::parse(origin, bytes)?;
+    let identifier = document_identifier(origin, &value)?.to_owned();
+    let Value::Object(map) = value else {
+        unreachable!("it has an identifier");
+    };
+    let format_version = match map.get("format_version") {
+        Some(Value::String(s)) => s.clone(),
+        Some(other) => other.to_string(),
+        None => String::new(),
+    };
+    let (kind, body) = map
+        .into_iter()
+        .find(|(k, _)| k != "format_version")
+        .expect("it has an identifier");
     Ok(Document {
         identifier,
         kind,
@@ -525,8 +692,16 @@ mod tests {
         std::fs::create_dir(family.join("a")).unwrap();
         std::fs::write(family.join("a/file.txt"), "").unwrap();
         let mut remaining = 1;
-        let error =
-            collect_files(&root, &family, "json", &mut Vec::new(), 0, &mut remaining).unwrap_err();
+        let error = collect_files(
+            &root,
+            &family,
+            "json",
+            &mut Vec::new(),
+            0,
+            &mut remaining,
+            &mut Paths::default(),
+        )
+        .unwrap_err();
         std::fs::remove_dir_all(root).unwrap();
         assert!(error.to_string().contains("entry limit"));
     }
@@ -608,6 +783,88 @@ mod tests {
             .resolve(Family::Features)
             .unwrap_err();
         assert!(err.to_string().contains("same layer"), "{err}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    const ROOM: ReadLimits = ReadLimits {
+        file: 1 << 20,
+        total: 1 << 20,
+        entries: 100,
+    };
+
+    /// Archived, nested and loose documents in three layers, with overrides.
+    fn layered(name: &str) -> (PathBuf, PackStack) {
+        let dir = scratch(name);
+        let packs = dir.join("behavior_packs");
+        std::fs::write(
+            dir.join("definitions/features/coal.json"),
+            feature("t:coal", 1),
+        )
+        .unwrap();
+        let two = [("b.json", feature("t:b", 2)), ("a.json", feature("t:a", 3))];
+        write_archive(&packs.join("vanilla"), "features", &two);
+        let newer = packs.join("vanilla_1.18.0");
+        write_archive(&newer, "features/deep", &[("a.json", feature("t:a", 4))]);
+        std::fs::create_dir_all(newer.join("features/x")).unwrap();
+        std::fs::write(newer.join("features/x/coal.json"), feature("t:coal", 5)).unwrap();
+        let stack = PackStack::open(&dir).unwrap();
+        (dir, stack)
+    }
+
+    #[test]
+    fn families_that_were_read_answer_as_the_files_do() {
+        let (dir, stack) = layered("read");
+        let mut read = stack.clone();
+        read.read(&[Family::Features, Family::Biomes], ROOM)
+            .unwrap();
+        let of = |stack: &PackStack| {
+            let files = stack.files(Family::Features).unwrap();
+            let files = files
+                .into_iter()
+                .map(|f| (f.origin, f.layer, f.entry, f.bytes));
+            let docs = stack.resolve(Family::Features).unwrap();
+            let docs = docs.into_values().map(|d| (d.identifier, d.source, d.body));
+            (files.collect::<Vec<_>>(), docs.collect::<Vec<_>>())
+        };
+        let from_files = of(&stack);
+        assert_eq!(from_files.0.len(), 5);
+        assert_eq!(of(&read), from_files);
+        std::fs::remove_dir_all(dir).unwrap();
+        assert_eq!(of(&read), from_files, "nothing is read again");
+        assert!(read.files(Family::Biomes).unwrap().is_empty());
+    }
+
+    #[test]
+    fn reading_stops_at_each_limit() {
+        let (dir, stack) = layered("limits");
+        let families = [Family::Features];
+        let refusal = |limits| stack.clone().read(&families, limits).unwrap_err();
+        // Four files, of which two archives list three entries.
+        let few = |entries| ReadLimits { entries, ..ROOM };
+        stack.clone().read(&families, few(7)).unwrap();
+        for entries in [0, 3, 6] {
+            let error = refusal(few(entries)).to_string();
+            assert!(error.contains("file count limit"), "{error}");
+        }
+        for limits in [
+            ReadLimits { file: 10, ..ROOM },
+            ReadLimits { total: 10, ..ROOM },
+        ] {
+            assert!(refusal(limits).to_string().contains("size"));
+        }
+        // The payload of an archive counts besides its file.
+        let sizes = stack.inputs(Family::Features);
+        let sizes = sizes.iter().map(|path| path.metadata().unwrap().len());
+        let total = sizes.sum();
+        assert!(
+            refusal(ReadLimits { total, ..ROOM })
+                .to_string()
+                .contains("size")
+        );
+
+        let empty = dir.join("definitions/features/empty.json");
+        std::fs::write(empty, "").unwrap();
+        assert!(refusal(ROOM).to_string().contains("empty JSON document"));
         std::fs::remove_dir_all(dir).unwrap();
     }
 

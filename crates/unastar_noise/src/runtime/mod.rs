@@ -11,7 +11,7 @@ mod schema;
 
 use compile::{AXES, Id, Plan, Router, Settings};
 use eval::V;
-pub use input::resolve_inputs;
+pub use input::{Resources, resolve_inputs};
 use std::path::Path;
 
 /// Immutable, seed-specific instructions and sampler tables, shared by generation workers.
@@ -24,6 +24,7 @@ pub struct Overworld {
     sea_level: i32,
     width: usize,
     height: usize,
+    inputs: [u8; 32],
 }
 
 impl Overworld {
@@ -33,9 +34,23 @@ impl Overworld {
         java_data_dir: Option<&Path>,
         java_server_jar: Option<&Path>,
     ) -> Result<Self, String> {
-        input::load(java_data_dir, java_server_jar, |input| {
-            Self::compile(seed, input)
-        })
+        let (dir, jar) = resolve_inputs(java_data_dir, java_server_jar);
+        let resources = jar.map(|jar| Resources::read(&jar, None)).transpose()?;
+        Self::load_from(seed, dir.as_deref(), resources.as_ref())
+    }
+
+    /// Compile a seed from resources that were read before. The environment has no say.
+    pub fn load_from(
+        seed: i64,
+        java_data_dir: Option<&Path>,
+        resources: Option<&Resources>,
+    ) -> Result<Self, String> {
+        input::load(java_data_dir, resources, |input| Self::compile(seed, input))
+    }
+
+    /// SHA-256 of the names and contents this world was compiled from, without the seed.
+    pub fn inputs(&self) -> [u8; 32] {
+        self.inputs
     }
 
     /// The source and decoded definitions can be dropped after this returns.
@@ -83,6 +98,7 @@ impl Overworld {
             sea_level: settings.sea_level,
             width: shape.size_horizontal as usize * 4,
             height: shape.size_vertical as usize * 4,
+            inputs: input.digest(),
         })
     }
 

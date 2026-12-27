@@ -9,21 +9,24 @@ use jolyne::status::StaticStatus;
 use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode, JolyneError};
 use p384::SecretKey;
 use rand::thread_rng;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
 use tracing::{error, info, trace, warn};
+use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
-use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
+use crate::world::generator::ahead::ReadAhead;
 
 /// Tick rate (20 TPS = 50ms per tick).
 const TICK_DURATION: Duration = Duration::from_millis(50);
@@ -45,6 +48,17 @@ pub struct UnastarServer {
     plugin_manager: PluginManager,
     /// The resource packs of the world, for the listener.
     packs: Vec<Arc<ResourcePack>>,
+    /// Holds what this start derived until it has succeeded.
+    cache: Option<Arc<Cache>>,
+}
+
+/// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
+/// beside the world. An empty variable turns it off.
+fn cache_folder(world_directory: &Path) -> Option<PathBuf> {
+    match std::env::var_os("UNASTAR_CACHE_DIR") {
+        Some(folder) => (!folder.is_empty()).then(|| folder.into()),
+        None => Some(world_directory.parent()?.join(".unastar-cache")),
+    }
 }
 
 impl UnastarServer {
@@ -65,6 +79,11 @@ impl UnastarServer {
         {
             warn!(path = %path.display(), "Base data directory does not exist, using minimal registries");
         }
+        // Everything the world has is in a folder of its name.
+        let worlds = std::path::PathBuf::from("worlds");
+        let world_directory = worlds.join(&config.server.level_name);
+        let cache = cache_folder(&world_directory).map(|folder| Arc::new(Cache::new(folder)));
+        let read_ahead = ReadAhead::start(&config, cache.as_ref());
         super::game::join_data::install(root.as_deref())?;
         let player_data_store = Arc::new(PlayerDataStore::new(config.players.data_dir.clone()));
         if let Some(radius) = config.server.default_chunk_radius {
@@ -86,9 +105,6 @@ impl UnastarServer {
             );
         }
 
-        // Everything the world has is in a folder of its name.
-        let worlds = std::path::PathBuf::from("worlds");
-        let world_directory = worlds.join(&config.server.level_name);
         let level_files = crate::storage::level::LevelFiles::new(&world_directory);
         let mut config = Arc::unwrap_or_clone(config);
         let seed_drawn = crate::server::world_seed::settle(&mut config, &level_files)
@@ -114,7 +130,11 @@ impl UnastarServer {
         )
         .await
         .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        drop(read_ahead);
         let config = Arc::new(config);
+        // An unreadable level.dat is an error once the level is opened.
+        let saved = level_files.read().ok().flatten();
+        search_spawn_ahead(&config, saved.as_ref(), cache.clone());
 
         // The packs of the world: read once, before anything else knows its data.
         let world = world_directory.clone();
@@ -252,6 +272,7 @@ impl UnastarServer {
             server_key,
             plugin_manager,
             packs: offer.packs,
+            cache,
         })
     }
 
@@ -382,6 +403,15 @@ impl UnastarServer {
         }
 
         info!("Server ready, entering tick loop");
+        if let Some(cache) = &self.cache
+            && let Err(error) = cache.write()
+        {
+            warn!(
+                %error,
+                "Cannot keep startup data for the next start. Name a writable folder in \
+                 UNASTAR_CACHE_DIR, or set it to nothing to turn this off"
+            );
+        }
 
         let mut tick_count: u64 = 0;
         let started = std::time::Instant::now();

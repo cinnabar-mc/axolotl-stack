@@ -15,6 +15,7 @@
 
 use crate::dimension::Dimension;
 
+pub(crate) mod ahead;
 #[cfg(feature = "java-data")]
 pub mod aquifer;
 pub mod bedrock;

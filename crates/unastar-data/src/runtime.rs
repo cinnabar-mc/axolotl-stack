@@ -10,7 +10,8 @@ use std::sync::{Arc, OnceLock};
 use serde_json::Value;
 use unastar_packs::actor::{self, ActorDefinition, ActorParser};
 use unastar_packs::packs::{
-    BASE_GAME_VERSION, ENTRY_LIMIT, Family, PackStack, checked_type, entries, vanilla_pack_version,
+    BASE_GAME_VERSION, ENTRY_LIMIT, Family, PackFile, PackStack, ReadLimits, checked_type,
+    document_identifier, entries, in_order, vanilla_pack_version,
 };
 use unastar_rules::filter::FilterRegistry;
 use unastar_rules::loot::LootTables;
@@ -134,12 +135,12 @@ pub fn stack(root: &Path) -> Result<PackStack> {
             }
         }
         layers.sort();
-        return Ok(PackStack {
-            layers: layers
+        return Ok(PackStack::new(
+            layers
                 .into_iter()
                 .flat_map(|(_, name, path)| PackStack::single_pack(name, path).layers)
                 .collect(),
-        });
+        ));
     }
     let pack = root.join("behavior_pack");
     Ok(PackStack::single_pack(
@@ -155,75 +156,45 @@ pub fn stack(root: &Path) -> Result<PackStack> {
     ))
 }
 
-/// Charge both the input and expanded archive entries to the startup budget.
-fn check_inputs(root: &Path, stack: &PackStack, families: &[Family]) -> Result<()> {
-    let mut left = TOTAL_LIMIT;
-    let mut count = ENTRY_LIMIT;
-    for &family in families {
-        for path in stack.try_inputs(family).map_err(|e| e.to_string())? {
-            let error = || {
-                format!(
-                    "{} exceeds the base pack size or file count limit",
-                    path.display()
-                )
-            };
-            let size = fs::metadata(&path)
-                .map_err(|e| format!("{}: {e}", path.display()))?
-                .len();
-            if size > FILE_LIMIT {
-                return Err(error());
-            }
-            left = left.checked_sub(size).ok_or_else(error)?;
-            count = count.checked_sub(1).ok_or_else(error)?;
-            if path.extension().is_some_and(|ext| ext == "brarchive") {
-                let bytes = read_optional(root, &path, FILE_LIMIT)?.ok_or_else(error)?;
-                // Validate expansion before PackStack allocates the archive's entries.
-                if let Some(n) = bytes.get(8..12) {
-                    let n = u32::from_le_bytes(n.try_into().unwrap()) as usize;
-                    count = count.checked_sub(n).ok_or_else(error)?;
-                    for entry in bytes
-                        .get(16..)
-                        .unwrap_or_default()
-                        .chunks_exact(256)
-                        .take(n)
-                    {
-                        let len = u32::from_le_bytes(entry[252..].try_into().unwrap());
-                        left = left.checked_sub(u64::from(len)).ok_or_else(error)?;
-                    }
-                }
-            } else if size == 0 {
-                return Err(format!("{}: empty JSON document", path.display()));
-            }
-        }
-    }
-    Ok(())
-}
+/// Charge the files and what their archives expand to against the startup budget.
+const LIMITS: ReadLimits = ReadLimits {
+    file: FILE_LIMIT,
+    total: TOTAL_LIMIT,
+    entries: ENTRY_LIMIT,
+};
 
 /// Load path-keyed documents with the last layer winning.
 pub(crate) fn documents(stack: &PackStack, family: Family) -> Result<Documents> {
+    let mut files = stack.files(family).map_err(|e| e.to_string())?;
+    let all = files.len();
+    if family == Family::Trading
+        && stack.layers.iter().any(|layer| {
+            layer
+                .root
+                .parent()
+                .is_some_and(|p| p.ends_with("behavior_packs"))
+        })
+    {
+        files.retain(|file| !file.bytes.starts_with(b"\x7fMCB"));
+    }
+    if files.len() < all {
+        eprintln!(
+            "Skipping {} opaque BDS trade documents (MCB)",
+            all - files.len()
+        );
+    }
+    let documents = parse_all(&files)?;
     let mut docs = Documents::new();
-    let mut opaque = 0;
-    for file in stack.files(family).map_err(|e| e.to_string())? {
-        if family == Family::Trading
-            && file.bytes.starts_with(b"\x7fMCB")
-            && stack.layers.iter().any(|layer| {
-                layer
-                    .root
-                    .parent()
-                    .is_some_and(|p| p.ends_with("behavior_packs"))
-            })
-        {
-            opaque += 1;
-            continue;
-        }
-        let value =
-            unastar_packs::json::parse(&file.origin, &file.bytes).map_err(|e| e.to_string())?;
-        docs.insert(file.entry, value);
-    }
-    if opaque > 0 {
-        eprintln!("Skipping {opaque} opaque BDS trade documents (MCB)");
-    }
+    docs.extend(files.into_iter().map(|file| file.entry).zip(documents));
     Ok(docs)
+}
+
+/// Parse `files` at once. The first broken one is the error.
+fn parse_all(files: &[PackFile]) -> Result<Vec<Value>> {
+    in_order(files, |file| {
+        unastar_packs::json::parse(&file.origin, &file.bytes)
+    })
+    .map_err(|e| e.to_string())
 }
 
 pub const STRUCTURE_LISTS: [&str; 4] =
@@ -232,9 +203,9 @@ pub const STRUCTURE_LISTS: [&str; 4] =
 /// Resolve named worldgen families for the join packet.
 pub fn structures(root: &Path) -> Result<BTreeMap<String, Vec<Value>>> {
     use Family::*;
-    let stack = stack(root)?;
+    let mut stack = stack(root)?;
     let families = [JigsawStructures, Processors, StructureSets, TemplatePools];
-    check_inputs(root, &stack, &families)?;
+    stack.read(&families, LIMITS).map_err(|e| e.to_string())?;
     let mut result = BTreeMap::new();
     for (family, key) in families.into_iter().zip(STRUCTURE_LISTS) {
         let docs = stack.resolve(family).map_err(|e| e.to_string())?;
@@ -245,45 +216,85 @@ pub fn structures(root: &Path) -> Result<BTreeMap<String, Vec<Value>>> {
 
 /// Retain origins for the manifest and for item and recipe diagnostics.
 fn named(stack: &PackStack, family: Family, layered: bool) -> Result<Documents> {
-    if layered {
+    let mut files = stack.files(family).map_err(|e| e.to_string())?;
+    let all = files.len();
+    if layered && family == Family::Items {
+        files.retain(|file| !file.bytes.starts_with(b"\x7fMCB"));
+    }
+    if files.len() < all {
+        eprintln!(
+            "Skipping {} opaque BDS item documents (MCB)",
+            all - files.len()
+        );
+    }
+    let documents = parse_all(&files)?;
+    if !layered {
+        return Ok(files
+            .into_iter()
+            .map(|file| file.origin)
+            .zip(documents)
+            .collect());
+    }
+    let mut resolved: BTreeMap<String, (String, String, Value)> = BTreeMap::new();
+    for (file, value) in files.into_iter().zip(documents) {
+        let identifier = document_identifier(&file.origin, &value).map_err(|e| e.to_string())?;
         // BDS keeps the first recipe per identifier within each layer.
-        let mut resolved = BTreeMap::new();
-        let mut opaque = 0;
-        for layer in &stack.layers {
-            let one = PackStack {
-                layers: vec![layer.clone()],
-            };
-            let mut current = BTreeMap::new();
-            for file in one.files(family).map_err(|e| e.to_string())? {
-                if family == Family::Items && file.bytes.starts_with(b"\x7fMCB") {
-                    opaque += 1;
-                    continue;
-                }
-                let doc = unastar_packs::packs::parse_document(&file.origin, &file.bytes)
-                    .map_err(|e| e.to_string())?;
-                let value = unastar_packs::json::parse(&file.origin, &file.bytes)
-                    .map_err(|e| e.to_string())?;
-                let entry = (file.origin, value);
-                if family == Family::Recipes {
-                    current.entry(doc.identifier).or_insert(entry);
-                } else {
-                    current.insert(doc.identifier, entry);
-                }
-            }
-            resolved.extend(current);
+        if family == Family::Recipes
+            && resolved
+                .get(identifier)
+                .is_some_and(|(layer, ..)| *layer == file.layer)
+        {
+            continue;
         }
-        if opaque > 0 {
-            eprintln!("Skipping {opaque} opaque BDS item documents (MCB)");
+        resolved.insert(identifier.to_owned(), (file.layer, file.origin, value));
+    }
+    Ok(resolved
+        .into_values()
+        .map(|(_, origin, value)| (origin, value))
+        .collect())
+}
+
+/// What the base pack holds besides actors, resolved family by family.
+struct Resolved {
+    items: Result<Documents>,
+    recipes: Result<Documents>,
+    spawn: Result<Documents>,
+    loot: Result<LootTables>,
+    trades: Result<BTreeMap<String, TradeTable>>,
+    biomes: Result<Vec<biomes::BiomeData>>,
+}
+
+impl Resolved {
+    /// The families need nothing of each other. Their errors wait until [`Data::load`] asks.
+    fn load(stack: &PackStack, layered: bool) -> Self {
+        let ((items, recipes), ((spawn, loot), (trades, biomes))) = rayon::join(
+            || {
+                rayon::join(
+                    || named(stack, Family::Items, layered),
+                    || named(stack, Family::Recipes, layered),
+                )
+            },
+            || {
+                rayon::join(
+                    || {
+                        rayon::join(
+                            || documents(stack, Family::SpawnRules),
+                            || loot::load(stack),
+                        )
+                    },
+                    || rayon::join(|| trades::load(stack), || biomes::load(stack)),
+                )
+            },
+        );
+        Self {
+            items,
+            recipes,
+            spawn,
+            loot,
+            trades,
+            biomes,
         }
-        return Ok(resolved.into_values().collect());
     }
-    let mut docs = Documents::new();
-    for file in stack.files(family).map_err(|e| e.to_string())? {
-        let value =
-            unastar_packs::json::parse(&file.origin, &file.bytes).map_err(|e| e.to_string())?;
-        docs.insert(file.origin, value);
-    }
-    Ok(docs)
 }
 
 impl Data {
@@ -309,26 +320,34 @@ impl Data {
         {
             return Err(format!("{} is not a directory", path.display()));
         }
-        let stack = match root {
+        let mut stack = match root {
             Some(root) => stack(root)?,
-            None => PackStack { layers: Vec::new() },
+            None => PackStack::default(),
         };
         use Family::*;
-        if let Some(root) = root {
-            check_inputs(
-                root,
-                &stack,
-                &[
-                    Entities, Biomes, Items, LootTables, Trading, Recipes, SpawnRules,
-                ],
-            )?;
-        }
-        let schemas = schemas(root)?;
-        let parser = parser(&schemas)?;
-        let defaults = defaults(&schemas)?;
-        let schema = Arc::new(schema::Schema { schemas, defaults });
-        let resolved = actor::resolve_stack_through(&stack, &parser, PACK_VERSION)
-            .map_err(|e| e.to_string())?;
+        let families = [
+            Entities, Biomes, Items, LootTables, Trading, Recipes, SpawnRules,
+        ];
+        stack.read(&families, LIMITS).map_err(|e| e.to_string())?;
+        let layered = stack.layers.first().is_some_and(|layer| {
+            layer
+                .root
+                .parent()
+                .is_some_and(|p| p.ends_with("behavior_packs"))
+        });
+        let (actors, others) = rayon::join(
+            || {
+                let schemas = schemas(root)?;
+                let parser = parser(&schemas)?;
+                let defaults = defaults(&schemas)?;
+                let resolved = actor::resolve_stack_through(&stack, &parser, PACK_VERSION)
+                    .map_err(|e| e.to_string())?;
+                Ok::<_, String>((parser, schema::Schema { schemas, defaults }, resolved))
+            },
+            || Resolved::load(&stack, layered),
+        );
+        let (parser, schema, resolved) = actors?;
+        let schema = Arc::new(schema);
         if stack.layers.len() == 1
             && let Some((origin, reason)) = resolved.skipped.first()
         {
@@ -347,15 +366,9 @@ impl Data {
                 Arc::from(d.definition)
             })
             .collect();
-        let layered = stack.layers.first().is_some_and(|layer| {
-            layer
-                .root
-                .parent()
-                .is_some_and(|p| p.ends_with("behavior_packs"))
-        });
-        let mut items = named(&stack, Items, layered)?;
-        let mut recipes = named(&stack, Recipes, layered)?;
-        let spawn = documents(&stack, SpawnRules)?;
+        let mut items = others.items?;
+        let mut recipes = others.recipes?;
+        let spawn = others.spawn?;
         let mut skipped = Vec::new();
         for (path, value) in &items {
             let item =
@@ -400,7 +413,7 @@ impl Data {
                     .map_err(|e| e.to_string())
             })
         })?;
-        let biomes = biomes::load(&stack)?;
+        let biomes = others.biomes?;
         let colors = map_colors::load(root, &stack, &biomes)?;
         let mut lang = String::new();
         if let Some(root) = root {
@@ -418,8 +431,8 @@ impl Data {
             parser,
             actors,
             biomes,
-            loot: loot::load(&stack)?,
-            trades: trades::load(&stack)?,
+            loot: others.loot?,
+            trades: others.trades?,
             items,
             recipes,
             spawn,

@@ -27,7 +27,7 @@
 
 use crate::error::{Error, Result};
 use crate::json;
-use crate::packs::{BASE_GAME_VERSION, Family, PackStack};
+use crate::packs::{BASE_GAME_VERSION, Family, PackFile, PackStack, in_order};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -1028,43 +1028,48 @@ fn resolve(
     let mut layer_seen: BTreeMap<String, String> = BTreeMap::new();
     let mut current_layer = String::new();
     let mut selected = BTreeMap::new();
-    for file in stack.files(Family::Entities)? {
+    let files = stack.files(Family::Entities)?;
+    let path = [ENTITY_KEY, "description", "identifier"];
+    let identifiers = in_order(&files, |file| {
+        json::string_at(&file.origin, &file.bytes, &path)
+    })?;
+    for (file, identifier) in files.into_iter().zip(identifiers) {
         if file.layer != current_layer {
             current_layer = file.layer.clone();
             layer_seen.clear();
         }
-        let document = json::parse(&file.origin, &file.bytes)?;
-        let identifier = document
-            .get(ENTITY_KEY)
-            .and_then(|v| v.get("description"))
-            .and_then(|v| v.get("identifier"))
-            .and_then(Value::as_str);
         let Some(identifier) = identifier else {
+            let document = json::parse(&file.origin, &file.bytes)?;
             if let Loaded::Skipped { reason } = load_value(&file.origin, &document, parser)? {
                 out.skipped.push((file.origin, reason));
             }
             continue;
         };
-        if let Some(previous) = layer_seen.insert(identifier.to_owned(), file.origin.clone()) {
+        if let Some(previous) = layer_seen.insert(identifier.clone(), file.origin.clone()) {
             return Err(Error::data(
                 file.origin,
                 format!("{identifier} already defined in the same layer by {previous}"),
             ));
         }
-        selected.insert(identifier.to_owned(), (file.origin, document));
+        selected.insert(identifier, file);
     }
     // Whole-file selection precedes component parsing: an overridden legacy
     // body is not combined with or validated as part of its replacement.
-    for (identifier, (origin, document)) in selected {
+    let selected: Vec<(String, PackFile)> = selected.into_iter().collect();
+    let loaded = in_order(&selected, |(_, file)| {
+        let document = json::parse(&file.origin, &file.bytes)?;
+        load_value_through(&file.origin, &document, parser, base_version)
+    })?;
+    for ((identifier, file), loaded) in selected.into_iter().zip(loaded) {
         if let Loaded::Definition {
             definition,
             diagnostics,
-        } = load_value_through(&origin, &document, parser, base_version)?
+        } = loaded
         {
             out.definitions.insert(
                 identifier,
                 ResolvedDefinition {
-                    source: origin,
+                    source: file.origin,
                     definition: *definition,
                     diagnostics,
                 },
@@ -1479,7 +1484,7 @@ mod tests {
                 });
             }
         }
-        (PackStack { layers }, root)
+        (PackStack::new(layers), root)
     }
 
     fn cow(spawnable: bool) -> Value {

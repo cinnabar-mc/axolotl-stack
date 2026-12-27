@@ -366,18 +366,44 @@ impl WorldGenerator {
         }
     }
 
+    /// Everything the spawn follows from: this program, which holds the generators and the
+    /// registries, its configuration and the contents of the local inputs.
+    fn spawn_key(
+        &self,
+        bounds: WorldBounds,
+        terrain: &Option<std::sync::Arc<generator::RuntimeOverworld>>,
+    ) -> Option<unastar_packs::cache::Key> {
+        let mut key = unastar_packs::cache::Key::new("spawn 1")
+            .with_program()
+            .ok()?
+            .with(serde_json::to_vec(&(self, bounds)).ok()?);
+        if let Some(terrain) = terrain {
+            key = key.with(terrain.inputs());
+        }
+        if let Self::Bedrock {
+            bds_dir: Some(packs),
+            ..
+        } = self
+        {
+            key = key.with(packs.digest()?);
+        }
+        Some(key)
+    }
+
     /// Spawn within `bounds`, treating outside chunks as air.
     /// Runtime terrain caches the point only for the lifetime of its tables.
     pub fn spawn(&self, bounds: WorldBounds) -> generator::SpawnPoint {
-        self.spawn_with_data(bounds, None, None)
+        self.spawn_with_data(bounds, None, None, None)
     }
 
-    /// Search the same terrain that the server validated at startup.
+    /// Search the same terrain that the server validated at startup, unless `cache` has the spawn
+    /// this program found in it before.
     pub(crate) fn spawn_with_data(
         &self,
         bounds: WorldBounds,
         dir: Option<&std::path::Path>,
         jar: Option<&std::path::Path>,
+        cache: Option<&unastar_packs::cache::Cache>,
     ) -> generator::SpawnPoint {
         use std::collections::HashMap;
         use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -404,9 +430,15 @@ impl WorldGenerator {
             let generator = key
                 .build_with_data(dir, jar)
                 .expect("generator validated at startup");
-            generator::ChunkPipeline::new(generator).find_spawn_within(bounds)
+            let search =
+                || generator::ChunkPipeline::new(generator.clone()).find_spawn_within(bounds);
+            let kept = cache.and_then(|cache| Some((cache, key.spawn_key(bounds, &terrain)?)));
+            match kept {
+                Some((cache, key)) => generator::SpawnPoint::kept(cache, &key, search),
+                None => search(),
+            }
         };
-        if let Some(terrain) = terrain {
+        if let Some(terrain) = &terrain {
             return terrain.spawn(key, bounds, find);
         }
         let cell = SPAWNS

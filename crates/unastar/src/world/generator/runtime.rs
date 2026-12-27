@@ -70,6 +70,11 @@ impl RuntimeOverworld {
         Self::prepare(seed, dir.as_deref(), jar.as_deref()).map(Some)
     }
 
+    /// SHA-256 of the resources the terrain was compiled from.
+    pub(crate) fn inputs(&self) -> [u8; 32] {
+        self.tables.inputs()
+    }
+
     /// Different pack stacks can change the floor above the same density field.
     pub(crate) fn spawn(
         &self,
@@ -87,7 +92,9 @@ impl RuntimeOverworld {
         java_data_dir: Option<&Path>,
         java_server_jar: Option<&Path>,
     ) -> Result<Self, String> {
-        let tables = Overworld::load(seed, java_data_dir, java_server_jar)?;
+        let (dir, jar) = resolve_inputs(java_data_dir, java_server_jar);
+        let resources = jar.map(|jar| super::ahead::resources(&jar)).transpose()?;
+        let tables = Overworld::load_from(seed, dir.as_deref(), resources.as_ref())?;
         // Geyser's MIT mapping is independent of the operator's Java tables.
         let biomes: HashMap<String, NativeBiome> = serde_json::from_slice(include_bytes!(
             "../../../../unastar_noise/java_data/bedrock_biomes.json"
@@ -312,7 +319,7 @@ mod tests {
         assert_eq!(pipeline.find_spawn().y, 80);
         assert_eq!(
             generator
-                .spawn_with_data(WorldBounds::Infinite, Some(dir.path()), None)
+                .spawn_with_data(WorldBounds::Infinite, Some(dir.path()), None, None)
                 .y,
             80
         );
@@ -326,9 +333,59 @@ mod tests {
         let _replacement = RuntimeOverworld::prepare(7, Some(next.path()), None).unwrap();
         assert_eq!(
             generator
-                .spawn_with_data(WorldBounds::Infinite, Some(next.path()), None)
+                .spawn_with_data(WorldBounds::Infinite, Some(next.path()), None, None)
                 .y,
             112
         );
+    }
+    #[test]
+    fn a_kept_spawn_follows_the_terrain_the_seed_and_the_bounds() {
+        use unastar_packs::cache::Cache;
+
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let terrain = |top: i32| {
+            let settings = json!({
+                "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},"sea_level":63,
+                "noise_router":{"final_density":{"type":"minecraft:y_clamped_gradient",
+                    "from_y":0,"to_y":top,"from_value":1,"to_value":-1}}
+            });
+            fs::create_dir_all(root.join("noise_settings")).unwrap();
+            fs::write(
+                root.join("noise_settings/overworld.json"),
+                settings.to_string(),
+            )
+            .unwrap();
+        };
+        let folder = root.join("cache");
+        // What a server start does: a cache of its own, written once it is ready.
+        let start = |seed, bounds| {
+            let cache = Cache::new(&folder);
+            let spawn = WorldGenerator::RuntimeOverworld { seed }.spawn_with_data(
+                bounds,
+                Some(root),
+                None,
+                Some(&cache),
+            );
+            cache.write().unwrap();
+            (spawn, fs::read(folder.join("spawn")).unwrap())
+        };
+        let far = WorldBounds::Rect {
+            min_x: 4,
+            max_x: 6,
+            min_z: 4,
+            max_z: 6,
+        };
+        terrain(160);
+        let (first, kept) = start(5, WorldBounds::Infinite);
+        assert_eq!(first.y, 80);
+        assert_eq!(start(5, WorldBounds::Infinite), (first, kept.clone()));
+        assert_ne!(start(6, WorldBounds::Infinite).1, kept, "another seed");
+        assert_eq!(start(5, far).0.x, 64, "other bounds");
+        assert_eq!(start(5, WorldBounds::Infinite), (first, kept));
+        terrain(224);
+        assert_eq!(start(5, WorldBounds::Infinite).0.y, 112, "other terrain");
+        fs::write(folder.join("spawn"), "damaged").unwrap();
+        assert_eq!(start(5, WorldBounds::Infinite).0.y, 112);
     }
 }

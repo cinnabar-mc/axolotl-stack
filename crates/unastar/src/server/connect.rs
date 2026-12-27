@@ -8,9 +8,12 @@ use jolyne::stream::{Failed, Handshake, Play, Server, Transport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
 use jolyne::{BedrockStream, JolyneError, WorldTemplate};
 use p384::SecretKey;
+use std::sync::Arc;
+use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
 use crate::dimension::Dimension;
+use crate::storage::level::dat::LevelDat;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
 
 /// Why a join sequence stopped. The client has been sent a disconnect.
@@ -445,6 +448,36 @@ pub async fn resolve_spawn_location(
         .location
 }
 
+/// Starts the search [`resolve_join_place`] ends with, if it will need one, so that the terrain
+/// is made while the registries compile. The point is found once and shared.
+pub(crate) fn search_spawn_ahead(
+    config: &UnastarConfig,
+    saved: Option<&LevelDat>,
+    cache: Option<Arc<Cache>>,
+) {
+    let set = saved.and_then(|dat| crate::world::level_data::saved_spawn(dat).ok()?);
+    let world = config.world;
+    if set.is_some()
+        || world.dimension != 0
+        || !world.generator.uses_generation_pool()
+        || config
+            .spawn_rules
+            .iter()
+            .any(|rule| rule.location.is_some())
+    {
+        return;
+    }
+    let (dir, jar) = (config.java_data_dir.clone(), config.java_server_jar.clone());
+    let thread = std::thread::Builder::new().name("spawn-search".into());
+    // Without a thread, whoever asks for the place searches.
+    let _ = thread.spawn(move || {
+        let (dir, jar) = (dir.as_deref(), jar.as_deref());
+        world
+            .generator
+            .spawn_with_data(world.bounds, dir, jar, cache.as_deref())
+    });
+}
+
 /// [`resolve_spawn_location`] in a world whose spawn a command set or the
 /// level data holds (`world_spawn`, a block): a player no rule places
 /// (previous position, `always_at_location`) spawns standing in it, before
@@ -548,7 +581,7 @@ pub async fn resolve_join_place(
             }
             world
                 .generator
-                .spawn_with_data(world.bounds, dir.as_deref(), jar.as_deref())
+                .spawn_with_data(world.bounds, dir.as_deref(), jar.as_deref(), None)
         })
         .await
         .expect("spawn search panicked");

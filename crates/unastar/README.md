@@ -50,6 +50,13 @@ native registries and minimal join packets. Pack-dependent mechanics, including
 mob definitions, recipe documents, trades and localized text, need the pack.
 See [base data](../unastar-data/README.md) and [optional join packet bodies](data/bds-1.26.71/README.md).
 
+A start keeps what is small but slow to derive for the next one, in `worlds/.unastar-cache`:
+the terrain resources of a verified Java JAR and the world spawn found in generated terrain.
+`UNASTAR_CACHE_DIR` names another folder, and an empty value turns this off. Every file is made
+again when an input or the server binary changes. A damaged file or a folder that cannot be
+written never stops a start, and the folder can be deleted at any time. It holds data of the
+operator's own game files, so do not publish it.
+
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
 template embedded in the binary; the workspace-root sample is an exact copy of it

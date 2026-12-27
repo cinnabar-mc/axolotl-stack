@@ -104,6 +104,27 @@ A runtime Overworld SHALL compile Java 1.21.11 density functions, splines and no
 
 Evidence: crates/unastar/src/world/generator/bedrock/runtime/tests.rs, crates/unastar/src/world/generator/runtime.rs, crates/unastar_noise/tests/runtime.rs
 
+### Requirement: Startup cache
+After a successful start the server SHALL keep the Overworld resources of a verified Java JAR and the spawn found in generated terrain in `UNASTAR_CACHE_DIR`, by default `.unastar-cache` beside the world. An empty variable MUST turn this off. A kept value MUST be used only for the same inputs, configuration and server binary, and MUST give what an uncached start gives. The state of the cache MUST NOT stop a start.
+
+#### Scenario: Unchanged inputs
+- **WHEN** a server starts again with the same JAR, packs, configuration and binary
+- **THEN** it reads the cached files instead of the JAR and the terrain search, and does not write them again
+
+#### Scenario: Changed input
+- **WHEN** the JAR, a pack file, a Java resource, the seed, the bounds or the binary changed
+- **THEN** the server derives the value anew and replaces the file, after verifying the SHA-256 of a JAR it reads
+
+#### Scenario: Unusable cache
+- **WHEN** a cache file is damaged, cut off or larger than expected, or the folder cannot be written
+- **THEN** the server starts as without a cache, and logs a warning when it cannot write
+
+#### Scenario: Failed startup
+- **WHEN** startup fails, or `unastar --capabilities` runs
+- **THEN** no cache file was written
+
+Evidence: crates/unastar-packs/src/cache.rs, crates/unastar_noise/src/runtime/input.rs (`kept_resources_make_the_same_terrain_bit_for_bit`, `a_changed_jar_is_verified_again`, `a_damaged_cache_falls_back_to_the_jar`), crates/unastar/src/world/generator/runtime.rs (`a_kept_spawn_follows_the_terrain_the_seed_and_the_bounds`), crates/unastar/tests/startup_cache.rs, crates/unastar/tests/capabilities.rs
+
 ### Requirement: Unknown Java data constructs fail the build
 The Java toolchain SHALL parse vanilla data into closed, typed IR and MUST fail generation on an unknown feature type, placement modifier, config field, structure field, density-function reference or block actor id, never skipping it or substituting a default. A density input that would lose its vertical coordinate in a 2D cache MUST fail rather than sample at Y=0 (decision 0003).
 

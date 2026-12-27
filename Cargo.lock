@@ -4450,6 +4450,7 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
+ "sha2-asm",
 ]
 
 [[package]]
@@ -4461,6 +4462,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2-asm"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -5404,6 +5414,7 @@ dependencies = [
  "proc-macro2",
  "quote",
  "rand 0.8.5",
+ "rayon",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -5463,9 +5474,12 @@ name = "unastar-packs"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "rayon",
  "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
  "unastar-rules",
 ]
@@ -5513,6 +5527,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
+ "rayon",
  "serde",
  "serde_json",
  "syn 2.0.112",
