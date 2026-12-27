@@ -98,19 +98,9 @@ noise subtrees are not hoisted into eager root statements. Four-Y SIMD evaluates
 one branch for uniform lane masks, and both branches with per-lane selection for
 mixed masks. Enclosing common expressions remain reusable, without leaking
 branch-local names. Arithmetic precision and expression order are unchanged.
-`tests/density_laziness.rs` covers range boundaries and uniform/mixed SIMD masks;
+`tests/density_laziness.rs` covers range boundaries for unselected branches;
 the integration chunk-byte/actor goldens remain the complete-output gate.
 See the performance report for measured results versus unmeasured candidates.
-
-### SIMD column memoization
-
-`compute_final_density_4` takes a `FinalDensityCache4` reference after its column
-context. Create one default cache per XZ column and reuse it across Y batches
-with the same immutable noise source. The generator assigns fixed stack slots
-to zero-Y-scale `Noise` leaves; there is no runtime hashing or allocation.
-Each slot retains the exact vector result and distinguishes signed-zero lane
-patterns and XZ coordinates. Scalar column values are not substituted for SIMD
-results, so existing FMA precision and expression order remain unchanged.
 
 ### Density input correctness
 
@@ -166,16 +156,9 @@ The registry lives in the server crate, not here:
 (`crates/unastar/src/world/generator/density/types.rs`) accepts
 the router's five blended-noise parameters in XZ scale, Y scale, XZ factor, Y
 factor, smear order. Use its borrowed `java_source()` adapter for statically
-dispatched Java scalar/SIMD arithmetic. The default `NoiseRegistry::new(seed)`
-and ordinary registry `NoiseSource` implementation preserve the calibrated
-terrain backend; selecting native Java math does not silently change Bedrock.
-
-`with_router_settings` returns `NativeNoiseRegistry`, the
-`NoiseRegistry<NativeDoublePerlinNoise>` specialization. Explicit native registry
-fields should use that alias; default `NoiseRegistry` fields remain calibrated.
-Native octave records keep their value factors outside the calibrated
-`PerlinNoise` layout. Each octave bank retains its single vector: no extra
-allocation, sampling-time profile branch or larger calibrated Perlin record.
+dispatched Java scalar/SIMD arithmetic. The retired calibrated backend
+(`NoiseRegistry::new`) has been removed (decision 0053); `NativeNoiseRegistry`
+is a type alias for `NoiseRegistry`.
 
 Native constructors distinguish legacy positional string hashes, fixed legacy
 Nether temperature/vegetation streams, the zero legacy offset stream, and raw
@@ -213,9 +196,7 @@ advancement swaps indices rather than copying plane arrays.
 Native cell-bulk evaluation uses XYZ interpolation order; active point/vein
 evaluation uses YXZ. These orders are numerically distinct at measured material
 boundaries. Native cache constructors and `compute_<root>_native_uncached`
-entrypoints also preserve native f32 spline evaluation rather than the calibrated
-backend's f64 polynomial lowering. Existing calibrated entrypoints are retained
-as a separate backend, not redirected.
+entrypoints preserve native f32 spline evaluation.
 
 Regressions cover measured raw material/spline bits and an actual emitted
 sampler's nonlinear material evaluation across negative chunks, descending Y,
@@ -225,25 +206,22 @@ inside the material cell cache. Plain sources explicitly return zero; structured
 sources must supply their engine. Full native structure influence and the
 three-dimension runtime cutover remain separate gates.
 
-`NoiseSource::NATIVE_JAVA` is mandatory and statically selects the aquifer's
-native cache constructors and root functions. `NoiseBasedAquifer` accepts a typed
-source with the calibrated registry as its default type; existing calibrated
-callers keep their arithmetic. Native ore decisions use `NativeOreVeinifier`,
-which retains only the positional factory, with a toggle value and lazy ridged/gap
-callbacks from the active cell sampler. It allocates no second corner grid.
-Native richness comparison promotes the RNG's f32 draw to f64 rather than
-rounding the threshold down to f32.
+`NoiseBasedAquifer` uses native cache constructors and root functions with the
+measured Java 1.21.11 dry-fluid sentinel `-32512`. Native ore decisions use
+`NativeOreVeinifier`, which retains only the positional factory, with a toggle
+value and lazy ridged/gap callbacks from the active cell sampler. It allocates
+no second corner grid. Native richness comparison promotes the RNG's f32 draw
+to f64 rather than rounding the threshold down to f32.
 
 Native and shared-backend ore producers return canonical Java states; the
 Bedrock edition converts after generation (`DenseBlocks::convert_to_bedrock`).
 The word “native” describes numeric/material decisions, not interchangeable
 integer state domains.
 
-The native aquifer uses the measured Java 1.21.11 dry-fluid sentinel `-32512`.
-The calibrated profile retains its previous sentinel. This is a semantic state
-value, not pressure tuning: a near-i32-minimum dry level overflows the dry/wet
-integer distance and can erase native stone barriers. Native regressions cover
-both primary and second/third pressure-pair barriers and captured raw pressures.
+The native dry-fluid sentinel `-32512` is a semantic state value, not pressure
+tuning: a near-i32-minimum dry level overflows the dry/wet integer distance and
+can erase native stone barriers. Native regressions cover both primary and
+second/third pressure-pair barriers and captured raw pressures.
 
 `NativeColumnSampler::new(block_x, block_z, source)` owns the genuine
 one-horizontal-cell profile: floor-divided block origins, two Z columns of source

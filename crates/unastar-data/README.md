@@ -113,7 +113,6 @@ Current golden artifacts:
   below) and use Java-format extensions (`alternatives`, `apply_bonus`, `limit_count`,
   binomial providers, `table_bonus`, `block_state_property`, `inverted`). I11 owns
   vanilla loot completion and BDS RNG parity.
-- Optional `biome_packets.kdl` / `entity_identifiers.kdl`: validated BDS captures.
 - `actor_identifiers.json`: measured BDS 1.26.51 capture facts (137 rows,
   protocol 2193), including JSON-less built-in actors. `actor_identifiers::vanilla`
   retains `rid`, `id`, `bid`, `hasspawnegg`, `summonable` and capture row order.
@@ -316,18 +315,6 @@ their committed hash/count manifest:
 cargo run -p unastar-data-gen -- --manifest-only
 ```
 
-Refresh only BDS-extractor packet/runtime facts plus the manifest:
-
-```powershell
-cargo run -p unastar-data-gen -- --bds-only --bds-extraction <path-to-bds-extractor-json>
-```
-
-Generate or refresh the Rust consumer surface for BDS packet artifacts:
-
-```powershell
-cargo run -p unastar-data-codegen -- --bds-packets-only
-```
-
 Generate or refresh the Rust consumer surface for block artifacts:
 
 ```powershell
@@ -338,12 +325,6 @@ Generate or refresh the Rust consumer surface for creative inventory artifacts:
 
 ```powershell
 cargo run -p unastar-data-codegen -- --creative-only
-```
-
-Run full artifact generation and include BDS packet/runtime facts:
-
-```powershell
-cargo run -p unastar-data-gen -- --bds-extraction <path-to-bds-extractor-json>
 ```
 
 List parsed vanilla entities without writing artifacts:
@@ -378,17 +359,6 @@ cargo run -p bds-extractor -- `
   --addr 127.0.0.1:19132 `
   --name BDSExtractor `
   --output .tmp/bds-capture.json
-```
-
-Then normalize and generate:
-
-```powershell
-cargo run -p unastar-data-gen -- `
-  --bds-only `
-  --bds-extraction .tmp/bds-capture.json `
-  --output crates/unastar-data/output
-
-cargo run -p unastar-data-codegen -- --bds-packets-only
 ```
 
 Commit BDS-derived artifacts only when the capture came from a real validated

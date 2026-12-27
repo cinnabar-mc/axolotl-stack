@@ -12,12 +12,9 @@ impl AotEmitter<'_> {
         let (min_y, _, cell_width, _) = self
             .native_geometry
             .expect("native column geometry missing");
-        let previous_native = self.native_math;
-        self.native_math = true;
         self.native_column_width = Some(cell_width);
         let constructors = extract_native_constructors(self.emit_flat_cache_grid());
         self.native_column_width = None;
-        self.native_math = previous_native;
         let mut constructors =
             syn::parse2::<syn::File>(constructors).expect("native column cache constructor AST");
         for item in &mut constructors.items {

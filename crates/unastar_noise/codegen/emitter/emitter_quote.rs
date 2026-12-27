@@ -5,11 +5,12 @@
 
 use super::super::analyzer::{DensityNode, DependencyGraph, NodeId};
 use super::super::parser::density_function::{
-    DensityFunctionArg, DensityFunctionDef, SplineDef, SplinePoint, SplineValue,
+    DensityFunctionArg, DensityFunctionDef, SplineDef, SplineValue,
 };
 use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
-use std::collections::HashMap;
+use std::cell::RefCell;
+use std::collections::{HashMap, HashSet};
 
 #[path = "native_column.rs"]
 mod native_column;
@@ -84,8 +85,7 @@ fn emit_java_spline(
     }}
 }
 
-/// Reuse the same context schema and constructor generation, selecting only
-/// native constructor methods with Rust ASTs rather than rewriting source text.
+/// Extract native constructor impl blocks for one-cell column lowering.
 fn extract_native_constructors(tokens: TokenStream) -> TokenStream {
     let file: syn::File = syn::parse2(tokens).expect("generated cache syntax");
     let implementations = file.items.into_iter().filter_map(|item| {
@@ -95,159 +95,22 @@ fn extract_native_constructors(tokens: TokenStream) -> TokenStream {
         if implementation.trait_.is_some() {
             return None;
         }
-        implementation.items.retain_mut(|item| {
-            let syn::ImplItem::Fn(function) = item else {
-                return false;
-            };
-            if function.sig.ident == "new" || function.sig.ident == "new_standalone" {
-                function.sig.ident = format_ident!("{}_native", function.sig.ident);
-                true
-            } else {
-                false
-            }
+        implementation.items.retain(|item| {
+            matches!(
+                item,
+                syn::ImplItem::Fn(function)
+                    if function.sig.ident == "new_native"
+                        || function.sig.ident == "new_standalone_native"
+            )
         });
         (!implementation.items.is_empty()).then_some(implementation)
     });
     quote! { #(#implementations)* }
 }
 
-/// Pre-computed spline segment with polynomial coefficients.
-/// The cubic polynomial is: a + b*t + c*t² + d*t³ where t = (x - x_min) / (x_max - x_min)
-#[derive(Debug, Clone, Copy)]
-struct SplineSegment {
-    x_min: f64,
-    x_max: f64,
-    a: f64,
-    b: f64,
-    c: f64,
-    d: f64,
-}
-
-impl SplineSegment {
-    fn from_hermite(x0: f64, x1: f64, v0: f64, v1: f64, deriv0: f64, deriv1: f64) -> Self {
-        let dt = x1 - x0;
-        let m0 = deriv0 * dt;
-        let m1 = deriv1 * dt;
-        let a = v0;
-        let b = m0;
-        let c = 3.0 * (v1 - v0) - 2.0 * m0 - m1;
-        let d = 2.0 * (v0 - v1) + m0 + m1;
-        Self {
-            x_min: x0,
-            x_max: x1,
-            a,
-            b,
-            c,
-            d,
-        }
-    }
-}
-
-fn spline_has_only_constants(spline: &SplineDef) -> bool {
-    spline
-        .points
-        .iter()
-        .all(|p| matches!(p.value, SplineValue::Constant(_)))
-}
-
-fn extract_constant_values(points: &[SplinePoint]) -> Vec<f64> {
-    points
-        .iter()
-        .map(|p| match &p.value {
-            SplineValue::Constant(v) => *v,
-            SplineValue::Nested(_) => panic!("Expected constant value"),
-        })
-        .collect()
-}
-
-/// A unique identifier for a spline based on its coordinate and structure.
-/// Used to deduplicate spline code generation and reduce code bloat.
-#[derive(Clone, PartialEq, Eq, Hash)]
-struct SplineKey {
-    /// Hash of the spline structure (points, derivatives, nested structure)
-    structure_hash: u64,
-}
-
-impl SplineKey {
-    fn from_spline(spline: &SplineDef) -> Self {
-        use std::collections::hash_map::DefaultHasher;
-        use std::hash::Hasher;
-
-        let mut hasher = DefaultHasher::new();
-        Self::hash_spline(spline, &mut hasher);
-        let structure_hash = hasher.finish();
-
-        Self { structure_hash }
-    }
-
-    fn hash_spline<H: std::hash::Hasher>(spline: &SplineDef, hasher: &mut H) {
-        use std::hash::Hash;
-        // Hash coordinate type
-        match &spline.coordinate {
-            DensityFunctionArg::Constant(v) => {
-                0u8.hash(hasher);
-                v.to_bits().hash(hasher);
-            }
-            DensityFunctionArg::Reference(name) => {
-                1u8.hash(hasher);
-                name.hash(hasher);
-            }
-            DensityFunctionArg::Inline(_) => {
-                2u8.hash(hasher);
-            }
-        }
-
-        // Hash points
-        spline.points.len().hash(hasher);
-        for point in &spline.points {
-            point.location.to_bits().hash(hasher);
-            point.derivative.to_bits().hash(hasher);
-            match &point.value {
-                SplineValue::Constant(v) => {
-                    0u8.hash(hasher);
-                    v.to_bits().hash(hasher);
-                }
-                SplineValue::Nested(nested) => {
-                    1u8.hash(hasher);
-                    Self::hash_spline(nested, hasher);
-                }
-            }
-        }
-    }
-}
-
-use std::cell::RefCell;
-use std::collections::HashSet;
-
-/// Registered spline helper function info
-struct SplineHelper {
-    /// Function name
-    fn_name: syn::Ident,
-}
-
-/// Interior-mutable spline registry for deduplication during emission.
-struct SplineRegistry {
-    /// Map of spline key -> helper info
-    registry: HashMap<SplineKey, SplineHelper>,
-    /// Generated helper functions
-    helpers: Vec<TokenStream>,
-    /// Counter for unique names
-    counter: usize,
-}
-
-impl SplineRegistry {
-    fn new() -> Self {
-        Self {
-            registry: HashMap::new(),
-            helpers: Vec::new(),
-            counter: 0,
-        }
-    }
-}
-
 /// Tracks FlatCache lookups used during ColumnContext code generation.
 /// When generating Cache2d code, we track which FlatCache fields are used
-/// so we can pre-compute them at the start of ColumnContext::new().
+/// so we can pre-compute them at the start of ColumnContext::new_native().
 struct FlatCacheLookupTracker {
     /// Set of FlatCache NodeIds that have been referenced
     used_fields: HashSet<NodeId>,
@@ -263,9 +126,6 @@ pub struct AotEmitter<'a> {
     var_counter: usize,
     /// Accumulated statements for current function
     statements: Vec<TokenStream>,
-    /// Spline counter for unique spline variable names
-    #[allow(dead_code)]
-    spline_counter: usize,
     /// When true, FlatCache nodes are expanded inline instead of using grid lookups.
     expand_flat_cache_inline: bool,
     /// When true, Cache2D nodes are computed inline too (the `_uncached` roots), so the
@@ -277,18 +137,11 @@ pub struct AotEmitter<'a> {
     /// Map from inner dependency NodeId to the Cache2D wrapper NodeId.
     /// Used to look up cached values from ColumnContext when visiting inner nodes.
     cache_2d_inner_to_wrapper: HashMap<NodeId, NodeId>,
-    /// Registry of unique FlatCache splines using RefCell for interior mutability.
-    /// This allows &self methods to register new splines during emission.
-    fc_spline_registry: RefCell<SplineRegistry>,
     /// Tracker for FlatCache lookups used during ColumnContext generation.
     /// Uses RefCell for interior mutability during emission.
     cc_flat_cache_tracker: RefCell<FlatCacheLookupTracker>,
-    /// Root-local SIMD memo slots for zero-Y-scale noise leaves.
-    simd_column_noise_slots: HashMap<NodeId, usize>,
-    memoize_zero_y_noise: bool,
     /// Actual scalar lowering may reuse a Cache2D alias from another router root.
     column_context_used: bool,
-    native_math: bool,
     native_geometry: Option<(i32, i32, i32, i32)>,
     native_interpolation_slots: HashMap<NodeId, usize>,
     read_interpolated_values: bool,
@@ -315,20 +168,15 @@ impl<'a> AotEmitter<'a> {
             var_names: HashMap::new(),
             var_counter: 0,
             statements: Vec::new(),
-            spline_counter: 0,
             expand_flat_cache_inline: false,
             expand_all_caches_inline: false,
             column_context_standalone_mode: false,
             cache_2d_inner_to_wrapper,
-            fc_spline_registry: RefCell::new(SplineRegistry::new()),
             cc_flat_cache_tracker: RefCell::new(FlatCacheLookupTracker {
                 used_fields: HashSet::new(),
                 tracking_enabled: false,
             }),
-            simd_column_noise_slots: HashMap::new(),
-            memoize_zero_y_noise: false,
             column_context_used: false,
-            native_math: false,
             native_geometry: None,
             native_interpolation_slots: HashMap::new(),
             read_interpolated_values: false,
@@ -379,41 +227,11 @@ impl<'a> AotEmitter<'a> {
         }
     }
 
-    /// Generate the complete compiled module.
+    /// Generate the complete compiled module using native Java-exact arithmetic.
     pub fn emit_module(&mut self) -> TokenStream {
         let helpers = self.emit_helpers();
         let flat_cache_grid = self.emit_flat_cache_grid();
-        // After flat_cache_grid emission, the registry contains all unique spline functions
-        let spline_helpers = std::mem::take(&mut self.fc_spline_registry.borrow_mut().helpers);
         let column_context = self.emit_column_context();
-        let find_top_surface_inner = self.emit_find_top_surface_inner_functions();
-
-        let compute_fns: Vec<TokenStream> = self
-            .graph
-            .roots
-            .keys()
-            .map(|name| self.emit_compute_function(name))
-            .collect();
-
-        let simd_fn = self.emit_compute_function_simd("final_density");
-
-        // Climate (biome source) and preliminary surface roots at arbitrary positions.
-        let uncached_fns: Vec<TokenStream> = [
-            "temperature",
-            "vegetation",
-            "continents",
-            "erosion",
-            "depth",
-            "ridges",
-            "preliminary_surface_level",
-        ]
-        .iter()
-        .map(|name| self.emit_uncached_function(name))
-        .collect();
-        let end_islands_regression = self.emit_end_islands_regression();
-        self.native_math = true;
-        let native_flat_cache = extract_native_constructors(self.emit_flat_cache_grid());
-        let native_columns = extract_native_constructors(self.emit_column_context());
         let native_inner = self.emit_find_top_surface_inner_functions();
         let native_compute: Vec<_> = self
             .graph
@@ -427,9 +245,9 @@ impl<'a> AotEmitter<'a> {
             .keys()
             .map(|name| self.emit_uncached_function(name))
             .collect();
+        let end_islands_regression = self.emit_end_islands_regression();
         let native_cell_sampler = self.emit_native_cell_sampler();
         let native_cell_regression = self.emit_native_cell_regression();
-        self.native_math = false;
 
         let tokens = quote! {
             //! AOT-compiled overworld noise router (regenerated at build time from worldgen JSON).
@@ -462,19 +280,12 @@ impl<'a> AotEmitter<'a> {
             use std::simd::Select;
 
             #helpers
-            #(#spline_helpers)*
             #flat_cache_grid
             #column_context
-            #find_top_surface_inner
-            #(#compute_fns)*
-            #simd_fn
-            #(#uncached_fns)*
-            #end_islands_regression
-            #native_flat_cache
-            #native_columns
             #native_inner
             #(#native_compute)*
             #(#native_uncached)*
+            #end_islands_regression
             #native_cell_sampler
             #native_cell_regression
         };
@@ -512,7 +323,6 @@ impl<'a> AotEmitter<'a> {
         let empty_flat = empty.emit_flat_cache_grid();
         let empty_columns = empty.emit_column_context();
         let empty_scalar = empty.emit_compute_function("end_fixture");
-        let empty_simd = empty.emit_compute_function_simd("end_fixture");
         let cached_argument = DensityFunctionArg::Inline(Box::new(DensityFunctionDef::Cache2D {
             argument: argument.clone(),
         }));
@@ -563,7 +373,6 @@ impl<'a> AotEmitter<'a> {
                     #empty_flat
                     #empty_columns
                     #empty_scalar
-                    #empty_simd
                 }
 
                 mod aliased_cache {
@@ -605,19 +414,14 @@ impl<'a> AotEmitter<'a> {
                             let (block_x, block_z) = (x, z);
                             (#standalone, #inline_standalone)
                         };
-                        let empty_scalar_value = empty_cache::compute_end_fixture(
+                        let empty_scalar_value = empty_cache::compute_end_fixture_native(
                             &FunctionContext::new(x, i32::MIN, z), &noises,
                         );
-                        let empty_flat = empty_cache::FlatCacheGrid::new(0, 0, &noises);
-                        let empty_grid = empty_cache::ColumnContextGrid::new(0, 0, &noises, &empty_flat);
-                        let empty_lanes = empty_cache::compute_end_fixture_4(
-                            &FunctionContext4::new(x, [i32::MIN, -1, 0, i32::MAX], z),
-                            &noises, &empty_flat, empty_grid.get_block(16, 16),
-                        ).to_array();
+                        let _empty_flat = empty_cache::FlatCacheGrid::new_native(0, 0, &noises);
+                        let _empty_grid = empty_cache::ColumnContextGrid::new_native(0, 0, &noises, &_empty_flat);
                         assert_eq!(empty_scalar_value.to_bits(), expected);
-                        assert_eq!(empty_lanes.map(f64::to_bits), [expected; 4]);
-                        let alias_column = aliased_cache::ColumnContext::new_standalone(x, z, &noises);
-                        let alias_value = aliased_cache::compute_end_fixture(
+                        let alias_column = aliased_cache::ColumnContext::new_standalone_native(x, z, &noises);
+                        let alias_value = aliased_cache::compute_end_fixture_native(
                             &FunctionContext::new(x, i32::MAX, z), &noises, &alias_column,
                         );
                         assert_eq!(alias_value.to_bits(), expected);
@@ -728,47 +532,6 @@ impl<'a> AotEmitter<'a> {
                 else { 3.0 }
             }
 
-            /// Pre-computed spline segment with polynomial coefficients.
-            /// Evaluates: a + b*t + c*t² + d*t³ where t = (x - x_min) / (x_max - x_min)
-            #[derive(Clone, Copy)]
-            struct SplineSegment {
-                x_min: f64,
-                x_max: f64,
-                a: f64,
-                b: f64,
-                c: f64,
-                d: f64,
-            }
-
-            impl SplineSegment {
-                #[inline(always)]
-                const fn new(x_min: f64, x_max: f64, a: f64, b: f64, c: f64, d: f64) -> Self {
-                    Self { x_min, x_max, a, b, c, d }
-                }
-
-                /// Evaluate the spline at x (assumes x is within [x_min, x_max]).
-                #[inline(always)]
-                fn eval(&self, x: f64) -> f64 {
-                    let t = (x - self.x_min) / (self.x_max - self.x_min);
-                    // Horner's method for polynomial evaluation: a + t*(b + t*(c + t*d))
-                    self.a + t * (self.b + t * (self.c + t * self.d))
-                }
-            }
-
-            /// Evaluate a spline defined by segments using binary search.
-            #[inline(always)]
-            fn eval_spline(segments: &[SplineSegment], x: f64, first_value: f64, last_value: f64) -> f64 {
-                if segments.is_empty() { return first_value; }
-                if x <= segments[0].x_min { return first_value; }
-                if x >= segments[segments.len() - 1].x_max { return last_value; }
-                // Binary search for the segment containing x
-                let idx = segments.partition_point(|s| s.x_max <= x);
-                if idx >= segments.len() { return last_value; }
-                segments[idx].eval(x)
-            }
-
-            // Note: find_top_surface is provided by the parent crate (unastar::world::generator::density)
-            // It's imported via the use statement below and doesn't need to be generated here.
         }
     }
 
@@ -787,7 +550,7 @@ impl<'a> AotEmitter<'a> {
                 pub struct FlatCacheGrid;
 
                 impl FlatCacheGrid {
-                    pub fn new(_chunk_x: i32, _chunk_z: i32, _noises: &impl NoiseSource) -> Self {
+                    pub fn new_native(_chunk_x: i32, _chunk_z: i32, _noises: &impl NoiseSource) -> Self {
                         Self
                     }
                 }
@@ -886,7 +649,7 @@ impl<'a> AotEmitter<'a> {
                 /// - grid[0][0] = quart (first_qx+0, first_qz+0) = block (first_qx*4, first_qz*4)
                 /// - grid[0][4] = quart (first_qx+4, first_qz+0)
                 /// - grid[4][4] = quart (first_qx+4, first_qz+4)
-                pub fn new(chunk_x: i32, chunk_z: i32, noises: &impl NoiseSource) -> Self {
+                pub fn new_native(chunk_x: i32, chunk_z: i32, noises: &impl NoiseSource) -> Self {
                     let first_qx = #first_qx;
                     let first_qz = #first_qz;
 
@@ -974,7 +737,7 @@ impl<'a> AotEmitter<'a> {
                 /// If block position is outside the chunk boundaries for which
                 /// this FlatCacheGrid was initialized, coordinates are clamped
                 /// to the nearest edge value to avoid panics.
-                /// For better accuracy with out-of-chunk access, use `ColumnContext::new_standalone()`.
+                /// For better accuracy with out-of-chunk access, use `ColumnContext::new_standalone_native()`.
                 #[inline(always)]
                 pub fn lookup(&self, grid: &[[f64; 5]; 5], block_x: i32, block_z: i32) -> f64 {
                     let qx_signed = (block_x >> 2) - self.first_quart_x;
@@ -1055,11 +818,7 @@ impl<'a> AotEmitter<'a> {
         self.expand_flat_cache_inline = false;
 
         let stmts = std::mem::take(&mut self.statements);
-        let func_name = if self.native_math {
-            format_ident!("compute_{}_inner_density_native", root_name)
-        } else {
-            format_ident!("compute_{}_inner_density", root_name)
-        };
+        let func_name = format_ident!("compute_{}_inner_density_native", root_name);
 
         quote! {
             /// Inner density function for #root_name (used by find_top_surface).
@@ -1101,11 +860,7 @@ impl<'a> AotEmitter<'a> {
             self.statements.clear();
             let inner_expr = self.emit_node(&node.dependencies[0]);
             let inner_stmts = std::mem::take(&mut self.statements);
-            let inner_name = if self.native_math {
-                format_ident!("compute_{}_inner_density_native_uncached", root_name)
-            } else {
-                format_ident!("compute_{}_inner_density_uncached", root_name)
-            };
+            let inner_name = format_ident!("compute_{}_inner_density_native_uncached", root_name);
             inner = quote! {
                 #[inline]
                 fn #inner_name(ctx: &FunctionContext, noises: &impl NoiseSource) -> f64 {
@@ -1122,11 +877,7 @@ impl<'a> AotEmitter<'a> {
         self.expand_flat_cache_inline = false;
         self.expand_all_caches_inline = false;
         let stmts = std::mem::take(&mut self.statements);
-        let func_name = if self.native_math {
-            format_ident!("compute_{}_native_uncached", root_name)
-        } else {
-            format_ident!("compute_{}_uncached", root_name)
-        };
+        let func_name = format_ident!("compute_{}_native_uncached", root_name);
         let doc = format!(
             "Router `{root_name}` at any position, every cache computed inline (slower than the chunk-cached `compute_{root_name}`)."
         );
@@ -1147,22 +898,14 @@ impl<'a> AotEmitter<'a> {
         // Find the root name for this node
         for (root_name, root_id) in &self.graph.roots {
             if root_id == node_id {
-                return if self.native_math {
-                    format_ident!("compute_{}_inner_density_native", root_name)
-                } else {
-                    format_ident!("compute_{}_inner_density", root_name)
-                };
+                return format_ident!("compute_{}_inner_density_native", root_name);
             }
         }
         // Fallback: use the node ID if not found in roots
-        if self.native_math {
-            format_ident!(
-                "compute_node_{}_inner_density_native",
-                node_id.0.replace(':', "_")
-            )
-        } else {
-            format_ident!("compute_node_{}_inner_density", node_id.0.replace(':', "_"))
-        }
+        format_ident!(
+            "compute_node_{}_inner_density_native",
+            node_id.0.replace(':', "_")
+        )
     }
 
     fn emit_compute_function(&mut self, root_name: &str) -> TokenStream {
@@ -1185,11 +928,7 @@ impl<'a> AotEmitter<'a> {
         let result_expr = self.emit_node(&root_id);
         let uses_cache_2d = uses_cache_2d || self.column_context_used;
         let stmts = std::mem::take(&mut self.statements);
-        let func_name = if self.native_math {
-            format_ident!("compute_{}_native", root_name)
-        } else {
-            format_ident!("compute_{}", root_name)
-        };
+        let func_name = format_ident!("compute_{}_native", root_name);
 
         // Generate function with minimal parameters based on what's actually used.
         // This is critical for performance: simple noise functions (barrier, lava, etc.)
@@ -1263,145 +1002,6 @@ impl<'a> AotEmitter<'a> {
                 }
             }
         }
-    }
-
-    fn emit_compute_function_simd(&mut self, root_name: &str) -> TokenStream {
-        self.var_names.clear();
-        self.var_counter = 0;
-        self.statements.clear();
-        let cache_column_noise = root_name == "final_density";
-        self.memoize_zero_y_noise = cache_column_noise;
-        self.simd_column_noise_slots.clear();
-
-        let root_id = match self.graph.roots.get(root_name) {
-            Some(id) => id.clone(),
-            None => {
-                let func_name = format_ident!("compute_{}_4", root_name);
-                self.memoize_zero_y_noise = false;
-                let (cache_definition, cache_parameter) =
-                    self.emit_final_density_cache(cache_column_noise);
-                return quote! {
-                    #cache_definition
-                    /// Compute #root_name at 4 Y positions (SIMD).
-                    #[inline]
-                    #[allow(dead_code)]
-                    pub fn #func_name(
-                        _ctx: &FunctionContext4,
-                        _noises: &impl NoiseSource,
-                        _flat: &FlatCacheGrid,
-                        _col: &ColumnContext4,
-                        #cache_parameter
-                    ) -> f64x4 {
-                        f64x4::splat(0.0)
-                    }
-                };
-            }
-        };
-
-        let result_expr = self.emit_node_simd(&root_id);
-        let stmts = std::mem::take(&mut self.statements);
-        let func_name = format_ident!("compute_{}_4", root_name);
-        self.memoize_zero_y_noise = false;
-        let (cache_definition, cache_parameter) = self.emit_final_density_cache(cache_column_noise);
-
-        quote! {
-            #cache_definition
-            /// Compute #root_name at 4 Y positions (pure SIMD).
-            ///
-            /// # SIMD-Native ColumnContext4
-            /// Takes `&ColumnContext4` with pre-splatted fields, eliminating the need for
-            /// `f64x4::splat()` calls during computation. This reduces register thrashing
-            /// and improves performance by ~15-20%.
-            #[inline]
-            #[allow(dead_code)]
-            pub fn #func_name(
-                ctx: &FunctionContext4,
-                noises: &impl NoiseSource,
-                flat: &FlatCacheGrid,
-                col: &ColumnContext4,
-                #cache_parameter
-            ) -> f64x4 {
-                // Pre-compute SIMD vectors for coordinates
-                let x_v = f64x4::splat(ctx.block_x as f64);
-                let y_v = f64x4::from_array([ctx.block_y[0] as f64, ctx.block_y[1] as f64, ctx.block_y[2] as f64, ctx.block_y[3] as f64]);
-                let z_v = f64x4::splat(ctx.block_z as f64);
-                #(#stmts)*
-                #result_expr
-            }
-        }
-    }
-
-    fn emit_final_density_cache(&self, enabled: bool) -> (TokenStream, TokenStream) {
-        if !enabled {
-            return (quote! {}, quote! {});
-        }
-        let count = self.simd_column_noise_slots.len();
-        if count == 0 {
-            return (
-                quote! {
-                    #[derive(Default)]
-                    pub struct FinalDensityCache4 {}
-                },
-                quote! { _column_noise: &FinalDensityCache4, },
-            );
-        }
-        (
-            quote! {
-                #[derive(Clone, Copy)]
-                struct FinalDensitySample4 {
-                    block_x: i32,
-                    block_z: i32,
-                    negative_y_lanes: u8,
-                    value: f64x4,
-                }
-
-                /// Column-local memo for final-density zero-Y-scale noise leaves.
-                ///
-                /// Reuse over Y batches with the same noise source. Exact SIMD
-                /// results and signed-zero lane patterns are kept independently
-                /// from scalar column-context values. No allocation is required.
-                pub struct FinalDensityCache4 {
-                    samples: [std::cell::Cell<Option<FinalDensitySample4>>; #count],
-                }
-
-                impl Default for FinalDensityCache4 {
-                    fn default() -> Self {
-                        Self {
-                            samples: [const { std::cell::Cell::new(None) }; #count],
-                        }
-                    }
-                }
-
-                impl FinalDensityCache4 {
-                    #[inline]
-                    fn get_or_sample(
-                        &self,
-                        slot: usize,
-                        ctx: &FunctionContext4,
-                        negative_y_lanes: u8,
-                        sample: impl FnOnce() -> f64x4,
-                    ) -> f64x4 {
-                        let cell = &self.samples[slot];
-                        if let Some(cached) = cell.get()
-                            && cached.block_x == ctx.block_x
-                            && cached.block_z == ctx.block_z
-                            && cached.negative_y_lanes == negative_y_lanes
-                        {
-                            return cached.value;
-                        }
-                        let value = sample();
-                        cell.set(Some(FinalDensitySample4 {
-                            block_x: ctx.block_x,
-                            block_z: ctx.block_z,
-                            negative_y_lanes,
-                            value,
-                        }));
-                        value
-                    }
-                }
-            },
-            quote! { column_noise: &FinalDensityCache4, },
-        )
     }
 
     // ========== Node emission (scalar) ==========
@@ -1715,19 +1315,10 @@ impl<'a> AotEmitter<'a> {
                 let upper_bound = self.emit_node(&node.dependencies[1]);
                 let lb = *lower_bound;
                 let ch = *cell_height;
-                let inner = match (self.native_math, self.expand_all_caches_inline) {
-                    (false, false) => {
-                        format_ident!("compute_preliminary_surface_level_inner_density")
-                    }
-                    (false, true) => {
-                        format_ident!("compute_preliminary_surface_level_inner_density_uncached")
-                    }
-                    (true, false) => {
-                        format_ident!("compute_preliminary_surface_level_inner_density_native")
-                    }
-                    (true, true) => format_ident!(
-                        "compute_preliminary_surface_level_inner_density_native_uncached"
-                    ),
+                let inner = if self.expand_all_caches_inline {
+                    format_ident!("compute_preliminary_surface_level_inner_density_native_uncached")
+                } else {
+                    format_ident!("compute_preliminary_surface_level_inner_density_native")
                 };
                 let inner_call = if self.expand_all_caches_inline {
                     quote! { #inner(&inner_ctx, noises) }
@@ -1875,25 +1466,8 @@ impl<'a> AotEmitter<'a> {
                 let noise_ref = noise_name_to_ident(noise);
                 let xzs = *xz_scale;
                 let ys = *y_scale;
-                let sample = quote! {
+                quote! {
                     noises.sample_4(NoiseRef::#noise_ref, x_v * f64x4::splat(#xzs), y_v * f64x4::splat(#ys), z_v * f64x4::splat(#xzs))
-                };
-                if self.memoize_zero_y_noise && ys == 0.0 {
-                    let next_slot = self.simd_column_noise_slots.len();
-                    let slot = *self
-                        .simd_column_noise_slots
-                        .entry(node.id.clone())
-                        .or_insert(next_slot);
-                    quote! {
-                        column_noise.get_or_sample(
-                            #slot,
-                            ctx,
-                            y_v.simd_lt(f64x4::splat(0.0)).to_bitmask() as u8,
-                            || #sample,
-                        )
-                    }
-                } else {
-                    sample
                 }
             }
 
@@ -2058,11 +1632,7 @@ impl<'a> AotEmitter<'a> {
                 let upper_bound = self.emit_node_simd(&node.dependencies[1]);
                 let lb = *lower_bound;
                 let ch = *cell_height;
-                let inner = if self.native_math {
-                    format_ident!("compute_preliminary_surface_level_inner_density_native")
-                } else {
-                    format_ident!("compute_preliminary_surface_level_inner_density")
-                };
+                let inner = format_ident!("compute_preliminary_surface_level_inner_density_native");
                 quote! {
                     f64x4::splat(find_top_surface(ctx.block_x, ctx.block_z, #lb, #upper_bound[0], #ch, |y| {
                         let inner_ctx = FunctionContext::new(ctx.block_x, y, ctx.block_z);
@@ -2076,361 +1646,20 @@ impl<'a> AotEmitter<'a> {
     // ========== Spline emission ==========
 
     fn emit_spline(&mut self, spline: &SplineDef) -> TokenStream {
-        if self.native_math {
-            let value = emit_java_spline(spline, &mut |argument| self.emit_arg_expr(argument));
-            return quote! { f64::from(#value) };
-        }
-        let coord_expr = self.emit_arg_expr(&spline.coordinate);
-
-        if spline.points.is_empty() {
-            return quote! { 0.0_f64 };
-        }
-
-        if spline.points.len() == 1 {
-            return self.emit_spline_value(&spline.points[0].value);
-        }
-
-        if spline_has_only_constants(spline) {
-            return self.emit_spline_optimized(spline, coord_expr);
-        }
-
-        self.emit_spline_hermite(spline, coord_expr)
-    }
-
-    fn emit_spline_optimized(&self, spline: &SplineDef, coord_expr: TokenStream) -> TokenStream {
-        let values = extract_constant_values(&spline.points);
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = values[0];
-        let last_val = *values.last().unwrap();
-
-        let mut segments = Vec::new();
-        for i in 0..spline.points.len() - 1 {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let seg = SplineSegment::from_hermite(
-                p0.location,
-                p1.location,
-                values[i],
-                values[i + 1],
-                p0.derivative,
-                p1.derivative,
-            );
-            segments.push(seg);
-        }
-
-        if segments.len() == 1 {
-            let seg = &segments[0];
-            let x_min = seg.x_min;
-            let x_range = seg.x_max - seg.x_min;
-            let a = seg.a;
-            let b = seg.b;
-            let c = seg.c;
-            let d = seg.d;
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        let t = (coord - #x_min) / #x_range;
-                        #a + t * (#b + t * (#c + t * #d))
-                    }
-                }
-            }
-        } else if segments.len() <= 4 {
-            let mut branches = Vec::new();
-            for (i, seg) in segments.iter().enumerate() {
-                let x_min = seg.x_min;
-                let x_max = seg.x_max;
-                let x_range = x_max - x_min;
-                let a = seg.a;
-                let b = seg.b;
-                let c = seg.c;
-                let d = seg.d;
-
-                let eval = quote! {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                };
-
-                if i == 0 {
-                    branches.push(quote! {
-                        if coord < #x_max { #eval }
-                    });
-                } else if i == segments.len() - 1 {
-                    branches.push(quote! {
-                        else { #eval }
-                    });
-                } else {
-                    branches.push(quote! {
-                        else if coord < #x_max { #eval }
-                    });
-                }
-            }
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        #(#branches)*
-                    }
-                }
-            }
-        } else {
-            let segment_inits: Vec<TokenStream> = segments
-                .iter()
-                .map(|seg| {
-                    let x_min = seg.x_min;
-                    let x_max = seg.x_max;
-                    let a = seg.a;
-                    let b = seg.b;
-                    let c = seg.c;
-                    let d = seg.d;
-                    quote! { SplineSegment::new(#x_min, #x_max, #a, #b, #c, #d) }
-                })
-                .collect();
-
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        const SEGMENTS: &[SplineSegment] = &[#(#segment_inits),*];
-                        eval_spline(SEGMENTS, coord, #first_val, #last_val)
-                    }
-                }
-            }
-        }
-    }
-
-    fn emit_spline_hermite(&mut self, spline: &SplineDef, coord_expr: TokenStream) -> TokenStream {
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = self.emit_spline_value(&spline.points[0].value);
-        let last_val = self.emit_spline_value(&spline.points.last().unwrap().value);
-
-        let num_segments = spline.points.len() - 1;
-        let mut branches: Vec<TokenStream> = Vec::new();
-        branches.push(quote! { if coord <= #first_loc { #first_val } });
-        branches.push(quote! { else if coord >= #last_loc { #last_val } });
-
-        for i in 0..num_segments {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let v0 = self.emit_spline_value(&p0.value);
-            let v1 = self.emit_spline_value(&p1.value);
-            let loc0 = p0.location;
-            let loc1 = p1.location;
-            let dt = loc1 - loc0;
-            let d0 = p0.derivative;
-            let d1 = p1.derivative;
-
-            let eval = quote! {
-                let v0 = #v0;
-                let v1 = #v1;
-                let t = (coord - #loc0) / #dt;
-                let t2 = t * t;
-                let t3 = t2 * t;
-                let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-                let h10 = t3 - 2.0 * t2 + t;
-                let h01 = -2.0 * t3 + 3.0 * t2;
-                let h11 = t3 - t2;
-                h00 * v0 + h10 * #dt * #d0 + h01 * v1 + h11 * #dt * #d1
-            };
-
-            if i == num_segments - 1 {
-                branches.push(quote! { else { #eval } });
-            } else {
-                branches.push(quote! { else if coord < #loc1 { #eval } });
-            }
-        }
-
-        quote! {
-            {
-                let coord = #coord_expr;
-                #(#branches)*
-            }
-        }
-    }
-
-    fn emit_spline_value(&mut self, value: &SplineValue) -> TokenStream {
-        match value {
-            SplineValue::Constant(v) => {
-                let val = *v;
-                quote! { #val }
-            }
-            SplineValue::Nested(nested) => self.emit_spline(nested),
-        }
+        let value = emit_java_spline(spline, &mut |argument| self.emit_arg_expr(argument));
+        quote! { f64::from(#value) }
     }
 
     fn emit_spline_simd(&mut self, spline: &SplineDef) -> TokenStream {
-        if self.native_math {
-            let lanes: Vec<_> = (0..4)
-                .map(|lane| {
-                    let value = emit_java_spline(spline, &mut |argument| {
-                        self.emit_arg_expr_lane(argument, lane)
-                    });
-                    quote! { f64::from(#value) }
-                })
-                .collect();
-            return quote! { f64x4::from_array([#(#lanes),*]) };
-        }
-        let coord_expr = self.emit_arg_expr_simd(&spline.coordinate);
-
-        if spline.points.is_empty() {
-            return quote! { f64x4::splat(0.0_f64) };
-        }
-
-        if spline.points.len() == 1 {
-            return self.emit_spline_value_simd(&spline.points[0].value);
-        }
-
-        // For SIMD, we evaluate per lane since splines have many branches
-        let _first_loc = spline.points[0].location;
-        let _last_loc = spline.points.last().unwrap().location;
-
-        let lane_evals: Vec<TokenStream> = (0..4)
+        let lanes: Vec<_> = (0..4)
             .map(|lane| {
-                let _lane_idx = syn::Index::from(lane);
-                self.emit_spline_eval_lane(spline, lane)
+                let value = emit_java_spline(spline, &mut |argument| {
+                    self.emit_arg_expr_lane(argument, lane)
+                });
+                quote! { f64::from(#value) }
             })
             .collect();
-
-        quote! {
-            {
-                let coord_v = #coord_expr;
-                let coord_arr = coord_v.to_array();
-                f64x4::from_array([
-                    { let coord = coord_arr[0]; #(#lane_evals)* },
-                    { let coord = coord_arr[1]; #(#lane_evals)* },
-                    { let coord = coord_arr[2]; #(#lane_evals)* },
-                    { let coord = coord_arr[3]; #(#lane_evals)* }
-                ])
-            }
-        }
-    }
-
-    fn emit_spline_eval_lane(&mut self, spline: &SplineDef, lane: usize) -> TokenStream {
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = self.emit_spline_value_lane(&spline.points[0].value, lane);
-        let last_val = self.emit_spline_value_lane(&spline.points.last().unwrap().value, lane);
-
-        if spline_has_only_constants(spline) {
-            let values = extract_constant_values(&spline.points);
-            let mut segments = Vec::new();
-            for i in 0..spline.points.len() - 1 {
-                let p0 = &spline.points[i];
-                let p1 = &spline.points[i + 1];
-                let seg = SplineSegment::from_hermite(
-                    p0.location,
-                    p1.location,
-                    values[i],
-                    values[i + 1],
-                    p0.derivative,
-                    p1.derivative,
-                );
-                segments.push(seg);
-            }
-
-            let fval = values[0];
-            let lval = *values.last().unwrap();
-
-            let mut branches: Vec<TokenStream> = Vec::new();
-            branches.push(quote! { if coord <= #first_loc { #fval } });
-            branches.push(quote! { else if coord >= #last_loc { #lval } });
-            for (i, seg) in segments.iter().enumerate() {
-                let x_min = seg.x_min;
-                let x_max = seg.x_max;
-                let x_range = x_max - x_min;
-                let a = seg.a;
-                let b = seg.b;
-                let c = seg.c;
-                let d = seg.d;
-
-                let eval = quote! {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                };
-
-                if i == segments.len() - 1 {
-                    branches.push(quote! { else { #eval } });
-                } else {
-                    branches.push(quote! { else if coord < #x_max { #eval } });
-                }
-            }
-
-            return quote! {
-                #(#branches)*
-            };
-        }
-
-        // Non-constant spline
-        let num_segments = spline.points.len() - 1;
-        let mut branches: Vec<TokenStream> = Vec::new();
-        branches.push(quote! { if coord <= #first_loc { #first_val } });
-        branches.push(quote! { else if coord >= #last_loc { #last_val } });
-
-        for i in 0..num_segments {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let v0 = self.emit_spline_value_lane(&p0.value, lane);
-            let v1 = self.emit_spline_value_lane(&p1.value, lane);
-            let loc0 = p0.location;
-            let loc1 = p1.location;
-            let dt = loc1 - loc0;
-            let d0 = p0.derivative;
-            let d1 = p1.derivative;
-
-            let eval = quote! {
-                let v0 = #v0;
-                let v1 = #v1;
-                let t = (coord - #loc0) / #dt;
-                let t2 = t * t;
-                let t3 = t2 * t;
-                let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-                let h10 = t3 - 2.0 * t2 + t;
-                let h01 = -2.0 * t3 + 3.0 * t2;
-                let h11 = t3 - t2;
-                h00 * v0 + h10 * #dt * #d0 + h01 * v1 + h11 * #dt * #d1
-            };
-
-            if i == num_segments - 1 {
-                branches.push(quote! { else { #eval } });
-            } else {
-                branches.push(quote! { else if coord < #loc1 { #eval } });
-            }
-        }
-
-        quote! {
-            #(#branches)*
-        }
-    }
-
-    fn emit_spline_value_simd(&mut self, value: &SplineValue) -> TokenStream {
-        match value {
-            SplineValue::Constant(v) => {
-                let val = *v;
-                quote! { f64x4::splat(#val) }
-            }
-            SplineValue::Nested(nested) => self.emit_spline_simd(nested),
-        }
-    }
-
-    fn emit_spline_value_lane(&mut self, value: &SplineValue, lane: usize) -> TokenStream {
-        match value {
-            SplineValue::Constant(v) => {
-                let val = *v;
-                quote! { #val }
-            }
-            SplineValue::Nested(nested) => {
-                // Recursively evaluate the nested spline for this lane
-                self.emit_spline_eval_lane(nested, lane)
-            }
-        }
+        quote! { f64x4::from_array([#(#lanes),*]) }
     }
 
     // ========== Argument expression emission ==========
@@ -2809,284 +2038,8 @@ impl<'a> AotEmitter<'a> {
     }
 
     fn emit_fc_spline(&self, spline: &SplineDef) -> TokenStream {
-        if self.native_math {
-            let value = emit_java_spline(spline, &mut |argument| self.emit_fc_arg(argument));
-            return quote! { f64::from(#value) };
-        }
-        if spline.points.is_empty() {
-            return quote! { 0.0_f64 };
-        }
-
-        if spline.points.len() == 1 {
-            return self.emit_fc_spline_value(&spline.points[0].value);
-        }
-
-        let coord_expr = self.emit_fc_arg(&spline.coordinate);
-
-        // For constant-only splines, use deduplicated helper functions
-        if spline_has_only_constants(spline) {
-            return self.emit_fc_spline_deduplicated(spline, coord_expr);
-        }
-
-        self.emit_fc_spline_hermite(spline, coord_expr)
-    }
-
-    #[allow(dead_code)]
-    fn emit_fc_spline_optimized(&self, spline: &SplineDef, coord_expr: TokenStream) -> TokenStream {
-        let values = extract_constant_values(&spline.points);
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = values[0];
-        let last_val = *values.last().unwrap();
-
-        let mut segments = Vec::new();
-        for i in 0..spline.points.len() - 1 {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let seg = SplineSegment::from_hermite(
-                p0.location,
-                p1.location,
-                values[i],
-                values[i + 1],
-                p0.derivative,
-                p1.derivative,
-            );
-            segments.push(seg);
-        }
-
-        if segments.len() == 1 {
-            let seg = &segments[0];
-            let x_min = seg.x_min;
-            let x_range = seg.x_max - seg.x_min;
-            let a = seg.a;
-            let b = seg.b;
-            let c = seg.c;
-            let d = seg.d;
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        let t = (coord - #x_min) / #x_range;
-                        #a + t * (#b + t * (#c + t * #d))
-                    }
-                }
-            }
-        } else {
-            let mut branches: Vec<TokenStream> = Vec::new();
-            branches.push(quote! { if coord <= #first_loc { #first_val } });
-            branches.push(quote! { else if coord >= #last_loc { #last_val } });
-            for (i, seg) in segments.iter().enumerate() {
-                let x_min = seg.x_min;
-                let x_max = seg.x_max;
-                let x_range = x_max - x_min;
-                let a = seg.a;
-                let b = seg.b;
-                let c = seg.c;
-                let d = seg.d;
-
-                let eval = quote! {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                };
-
-                if i == segments.len() - 1 {
-                    branches.push(quote! { else { #eval } });
-                } else {
-                    branches.push(quote! { else if coord < #x_max { #eval } });
-                }
-            }
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    #(#branches)*
-                }
-            }
-        }
-    }
-
-    /// Emit a constant-only spline with deduplication.
-    /// If this exact spline structure was already emitted, reuse the helper function.
-    /// Otherwise, generate a new helper function and register it.
-    fn emit_fc_spline_deduplicated(
-        &self,
-        spline: &SplineDef,
-        coord_expr: TokenStream,
-    ) -> TokenStream {
-        let key = SplineKey::from_spline(spline);
-
-        // Check if we already have this spline registered
-        {
-            let registry = self.fc_spline_registry.borrow();
-            if let Some(helper) = registry.registry.get(&key) {
-                let fn_name = &helper.fn_name;
-                return quote! { #fn_name(#coord_expr) };
-            }
-        }
-
-        // Not found - generate a new helper function
-        let fn_name = {
-            let mut registry = self.fc_spline_registry.borrow_mut();
-            let id = registry.counter;
-            registry.counter += 1;
-            format_ident!("fc_spline_{}", id)
-        };
-
-        // Generate the spline body (using the optimized inline version)
-        let body = self.emit_fc_spline_optimized_body(spline);
-
-        // Generate the helper function
-        let helper_fn = quote! {
-            #[inline(always)]
-            fn #fn_name(coord: f64) -> f64 {
-                #body
-            }
-        };
-
-        // Register the helper
-        {
-            let mut registry = self.fc_spline_registry.borrow_mut();
-            registry.helpers.push(helper_fn);
-            registry.registry.insert(
-                key,
-                SplineHelper {
-                    fn_name: fn_name.clone(),
-                },
-            );
-        }
-
-        // Return the function call
-        quote! { #fn_name(#coord_expr) }
-    }
-
-    /// Generate just the body of a constant-only spline (no coord binding).
-    fn emit_fc_spline_optimized_body(&self, spline: &SplineDef) -> TokenStream {
-        let values = extract_constant_values(&spline.points);
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = values[0];
-        let last_val = *values.last().unwrap();
-
-        let mut segments = Vec::new();
-        for i in 0..spline.points.len() - 1 {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let seg = SplineSegment::from_hermite(
-                p0.location,
-                p1.location,
-                values[i],
-                values[i + 1],
-                p0.derivative,
-                p1.derivative,
-            );
-            segments.push(seg);
-        }
-
-        if segments.len() == 1 {
-            let seg = &segments[0];
-            let x_min = seg.x_min;
-            let x_range = seg.x_max - seg.x_min;
-            let a = seg.a;
-            let b = seg.b;
-            let c = seg.c;
-            let d = seg.d;
-            quote! {
-                if coord <= #first_loc { #first_val }
-                else if coord >= #last_loc { #last_val }
-                else {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                }
-            }
-        } else {
-            let mut branches: Vec<TokenStream> = Vec::new();
-            branches.push(quote! { if coord <= #first_loc { #first_val } });
-            branches.push(quote! { else if coord >= #last_loc { #last_val } });
-            for (i, seg) in segments.iter().enumerate() {
-                let x_min = seg.x_min;
-                let x_max = seg.x_max;
-                let x_range = x_max - x_min;
-                let a = seg.a;
-                let b = seg.b;
-                let c = seg.c;
-                let d = seg.d;
-
-                let eval = quote! {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                };
-
-                if i == segments.len() - 1 {
-                    branches.push(quote! { else { #eval } });
-                } else {
-                    branches.push(quote! { else if coord < #x_max { #eval } });
-                }
-            }
-            quote! {
-                #(#branches)*
-            }
-        }
-    }
-
-    fn emit_fc_spline_hermite(&self, spline: &SplineDef, coord_expr: TokenStream) -> TokenStream {
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = self.emit_fc_spline_value(&spline.points[0].value);
-        let last_val = self.emit_fc_spline_value(&spline.points.last().unwrap().value);
-
-        let num_segments = spline.points.len() - 1;
-        let mut branches: Vec<TokenStream> = Vec::new();
-        branches.push(quote! { if coord <= #first_loc { #first_val } });
-        branches.push(quote! { else if coord >= #last_loc { #last_val } });
-
-        for i in 0..num_segments {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let v0 = self.emit_fc_spline_value(&p0.value);
-            let v1 = self.emit_fc_spline_value(&p1.value);
-            let loc0 = p0.location;
-            let loc1 = p1.location;
-            let dt = loc1 - loc0;
-            let d0 = p0.derivative;
-            let d1 = p1.derivative;
-
-            let eval = quote! {
-                let v0 = #v0;
-                let v1 = #v1;
-                let t = (coord - #loc0) / #dt;
-                let t2 = t * t;
-                let t3 = t2 * t;
-                let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-                let h10 = t3 - 2.0 * t2 + t;
-                let h01 = -2.0 * t3 + 3.0 * t2;
-                let h11 = t3 - t2;
-                h00 * v0 + h10 * #dt * #d0 + h01 * v1 + h11 * #dt * #d1
-            };
-
-            if i == num_segments - 1 {
-                branches.push(quote! { else { #eval } });
-            } else {
-                branches.push(quote! { else if coord < #loc1 { #eval } });
-            }
-        }
-
-        quote! {
-            {
-                let coord = #coord_expr;
-                #(#branches)*
-            }
-        }
-    }
-
-    fn emit_fc_spline_value(&self, value: &SplineValue) -> TokenStream {
-        match value {
-            SplineValue::Constant(v) => {
-                let val = *v;
-                quote! { #val }
-            }
-            SplineValue::Nested(nested) => self.emit_fc_spline(nested),
-        }
+        let value = emit_java_spline(spline, &mut |argument| self.emit_fc_arg(argument));
+        quote! { f64::from(#value) }
     }
 
     fn emit_fc_arg(&self, arg: &DensityFunctionArg) -> TokenStream {
@@ -3276,11 +2229,7 @@ impl<'a> AotEmitter<'a> {
                 })
             })
             .collect();
-        let column_constructor = if self.native_math {
-            format_ident!("new_native")
-        } else {
-            format_ident!("new")
-        };
+        let column_constructor = format_ident!("new_native");
         self.column_context_standalone_mode = false;
 
         // Build the struct return expression with all fields
@@ -3339,7 +2288,7 @@ impl<'a> AotEmitter<'a> {
                 /// This is called once per column, before iterating through Y positions.
                 /// The block position MUST be within the chunk for which the FlatCacheGrid was created.
                 #[inline]
-                pub fn new(
+                pub fn new_native(
                     block_x: i32,
                     block_z: i32,
                     noises: &impl NoiseSource,
@@ -3363,14 +2312,14 @@ impl<'a> AotEmitter<'a> {
 
                 /// Create a ColumnContext for arbitrary world coordinates.
                 ///
-                /// Unlike `new()`, this method computes all values directly without
+                /// Unlike `new_native()`, this method computes all values directly without
                 /// using FlatCacheGrid lookups. Use this when computing values for
                 /// positions outside the current chunk (e.g., in aquifer surface sampling).
                 ///
-                /// This is slower than `new()` because it recomputes flat_cache values
+                /// This is slower than `new_native()` because it recomputes flat_cache values
                 /// instead of looking them up from the pre-computed grid.
                 #[inline]
-                pub fn new_standalone(
+                pub fn new_standalone_native(
                     block_x: i32,
                     block_z: i32,
                     noises: &impl NoiseSource,
@@ -3420,7 +2369,7 @@ impl<'a> AotEmitter<'a> {
 
             impl ColumnContextGrid {
                 /// Compute the 25 cell-corner column contexts of a chunk.
-                pub fn new(
+                pub fn new_native(
                     chunk_x: i32,
                     chunk_z: i32,
                     noises: &impl NoiseSource,
@@ -3803,7 +2752,7 @@ impl<'a> AotEmitter<'a> {
     }
 
     /// Emit inner computation for flat_cache values in standalone mode.
-    /// Uses ctx (from ColumnContext::new_standalone) instead of grid lookups.
+    /// Uses ctx (from ColumnContext::new_standalone_native) instead of grid lookups.
     fn emit_fc_inner_for_standalone(&self, node: &DensityNode) -> TokenStream {
         match &node.def {
             DensityFunctionDef::Constant { argument } => {
@@ -3968,42 +2917,10 @@ impl<'a> AotEmitter<'a> {
 
     /// Emit spline evaluation for standalone mode (used in flat_cache).
     fn emit_fc_standalone_spline(&self, spline: &SplineDef) -> TokenStream {
-        if self.native_math {
-            let value = emit_java_spline(spline, &mut |argument| {
-                self.emit_fc_standalone_arg(argument)
-            });
-            return quote! { f64::from(#value) };
-        }
-        if spline.points.is_empty() {
-            return quote! { 0.0_f64 };
-        }
-
-        if spline.points.len() == 1 {
-            return self.emit_fc_standalone_spline_value(&spline.points[0].value);
-        }
-
-        let coord_expr = self.emit_fc_standalone_arg(&spline.coordinate);
-
-        // Check if spline has only constant values - if so, use optimized path
-        if spline_has_only_constants(spline) {
-            return self.emit_fc_standalone_spline_optimized(spline, coord_expr);
-        }
-
-        // Otherwise use full Hermite interpolation
-        self.emit_fc_standalone_spline_hermite(spline, coord_expr)
-    }
-
-    fn emit_fc_standalone_spline_value(&self, value: &SplineValue) -> TokenStream {
-        match value {
-            SplineValue::Constant(v) => {
-                let val = *v;
-                quote! { #val }
-            }
-            SplineValue::Nested(nested) => {
-                // Recursively emit nested spline
-                self.emit_fc_standalone_spline(nested)
-            }
-        }
+        let value = emit_java_spline(spline, &mut |argument| {
+            self.emit_fc_standalone_arg(argument)
+        });
+        quote! { f64::from(#value) }
     }
 
     fn emit_fc_standalone_arg(&self, arg: &DensityFunctionArg) -> TokenStream {
@@ -4050,316 +2967,10 @@ impl<'a> AotEmitter<'a> {
         }
     }
 
-    fn emit_fc_standalone_spline_optimized(
-        &self,
-        spline: &SplineDef,
-        coord_expr: TokenStream,
-    ) -> TokenStream {
-        let values = extract_constant_values(&spline.points);
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = values[0];
-        let last_val = *values.last().unwrap();
-
-        let mut segments = Vec::new();
-        for i in 0..spline.points.len() - 1 {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let seg = SplineSegment::from_hermite(
-                p0.location,
-                p1.location,
-                values[i],
-                values[i + 1],
-                p0.derivative,
-                p1.derivative,
-            );
-            segments.push(seg);
-        }
-
-        if segments.len() == 1 {
-            let seg = &segments[0];
-            let x_min = seg.x_min;
-            let x_range = seg.x_max - seg.x_min;
-            let a = seg.a;
-            let b = seg.b;
-            let c = seg.c;
-            let d = seg.d;
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        let t = (coord - #x_min) / #x_range;
-                        #a + t * (#b + t * (#c + t * #d))
-                    }
-                }
-            }
-        } else {
-            let mut branches = Vec::new();
-            for (i, seg) in segments.iter().enumerate() {
-                let x_min = seg.x_min;
-                let x_max = seg.x_max;
-                let x_range = x_max - x_min;
-                let a = seg.a;
-                let b = seg.b;
-                let c = seg.c;
-                let d = seg.d;
-
-                let eval = quote! {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                };
-
-                if i == 0 {
-                    branches.push(quote! {
-                        if coord < #x_max { #eval }
-                    });
-                } else if i == segments.len() - 1 {
-                    branches.push(quote! {
-                        else { #eval }
-                    });
-                } else {
-                    branches.push(quote! {
-                        else if coord < #x_max { #eval }
-                    });
-                }
-            }
-
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        #(#branches)*
-                    }
-                }
-            }
-        }
-    }
-
-    fn emit_fc_standalone_spline_hermite(
-        &self,
-        spline: &SplineDef,
-        coord_expr: TokenStream,
-    ) -> TokenStream {
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val_expr = self.emit_fc_standalone_spline_value(&spline.points[0].value);
-        let last_val_expr =
-            self.emit_fc_standalone_spline_value(&spline.points.last().unwrap().value);
-
-        let mut branches = Vec::new();
-        for i in 0..spline.points.len() - 1 {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let x0 = p0.location;
-            let x1 = p1.location;
-            let span = x1 - x0;
-            let m0 = p0.derivative;
-            let m1 = p1.derivative;
-
-            let v0_expr = self.emit_fc_standalone_spline_value(&p0.value);
-            let v1_expr = self.emit_fc_standalone_spline_value(&p1.value);
-
-            let eval = quote! {
-                {
-                    let v0 = #v0_expr;
-                    let v1 = #v1_expr;
-                    let t = (coord - #x0) / #span;
-                    let t2 = t * t;
-                    let t3 = t2 * t;
-                    let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-                    let h10 = t3 - 2.0 * t2 + t;
-                    let h01 = -2.0 * t3 + 3.0 * t2;
-                    let h11 = t3 - t2;
-                    h00 * v0 + h10 * #span * #m0 + h01 * v1 + h11 * #span * #m1
-                }
-            };
-
-            if i == 0 {
-                branches.push(quote! {
-                    if coord < #x1 { #eval }
-                });
-            } else if i == spline.points.len() - 2 {
-                branches.push(quote! {
-                    else { #eval }
-                });
-            } else {
-                branches.push(quote! {
-                    else if coord < #x1 { #eval }
-                });
-            }
-        }
-
-        quote! {
-            {
-                let coord = #coord_expr;
-                if coord <= #first_loc { #first_val_expr }
-                else if coord >= #last_loc { #last_val_expr }
-                else {
-                    #(#branches)*
-                }
-            }
-        }
-    }
-
     /// Emit a spline within ColumnContext initialization.
     fn emit_cc_spline(&self, spline: &SplineDef) -> TokenStream {
-        if self.native_math {
-            let value = emit_java_spline(spline, &mut |argument| self.emit_cc_arg(argument));
-            return quote! { f64::from(#value) };
-        }
-        if spline.points.is_empty() {
-            return quote! { 0.0_f64 };
-        }
-
-        if spline.points.len() == 1 {
-            return self.emit_cc_spline_value(&spline.points[0].value);
-        }
-
-        let coord_expr = self.emit_cc_arg(&spline.coordinate);
-
-        if spline_has_only_constants(spline) {
-            return self.emit_cc_spline_optimized(spline, coord_expr);
-        }
-
-        self.emit_cc_spline_hermite(spline, coord_expr)
-    }
-
-    fn emit_cc_spline_optimized(&self, spline: &SplineDef, coord_expr: TokenStream) -> TokenStream {
-        let values = extract_constant_values(&spline.points);
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = values[0];
-        let last_val = *values.last().unwrap();
-
-        let mut segments = Vec::new();
-        for i in 0..spline.points.len() - 1 {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let seg = SplineSegment::from_hermite(
-                p0.location,
-                p1.location,
-                values[i],
-                values[i + 1],
-                p0.derivative,
-                p1.derivative,
-            );
-            segments.push(seg);
-        }
-
-        if segments.len() == 1 {
-            let seg = &segments[0];
-            let x_min = seg.x_min;
-            let x_range = seg.x_max - seg.x_min;
-            let a = seg.a;
-            let b = seg.b;
-            let c = seg.c;
-            let d = seg.d;
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    if coord <= #first_loc { #first_val }
-                    else if coord >= #last_loc { #last_val }
-                    else {
-                        let t = (coord - #x_min) / #x_range;
-                        #a + t * (#b + t * (#c + t * #d))
-                    }
-                }
-            }
-        } else {
-            let mut branches: Vec<TokenStream> = Vec::new();
-            branches.push(quote! { if coord <= #first_loc { #first_val } });
-            branches.push(quote! { else if coord >= #last_loc { #last_val } });
-            for (i, seg) in segments.iter().enumerate() {
-                let x_min = seg.x_min;
-                let x_max = seg.x_max;
-                let x_range = x_max - x_min;
-                let a = seg.a;
-                let b = seg.b;
-                let c = seg.c;
-                let d = seg.d;
-
-                let eval = quote! {
-                    let t = (coord - #x_min) / #x_range;
-                    #a + t * (#b + t * (#c + t * #d))
-                };
-
-                if i == segments.len() - 1 {
-                    branches.push(quote! { else { #eval } });
-                } else {
-                    branches.push(quote! { else if coord < #x_max { #eval } });
-                }
-            }
-            quote! {
-                {
-                    let coord = #coord_expr;
-                    #(#branches)*
-                }
-            }
-        }
-    }
-
-    fn emit_cc_spline_hermite(&self, spline: &SplineDef, coord_expr: TokenStream) -> TokenStream {
-        let first_loc = spline.points[0].location;
-        let last_loc = spline.points.last().unwrap().location;
-        let first_val = self.emit_cc_spline_value(&spline.points[0].value);
-        let last_val = self.emit_cc_spline_value(&spline.points.last().unwrap().value);
-
-        let num_segments = spline.points.len() - 1;
-        let mut branches: Vec<TokenStream> = Vec::new();
-        branches.push(quote! { if coord <= #first_loc { #first_val } });
-        branches.push(quote! { else if coord >= #last_loc { #last_val } });
-
-        for i in 0..num_segments {
-            let p0 = &spline.points[i];
-            let p1 = &spline.points[i + 1];
-            let v0 = self.emit_cc_spline_value(&p0.value);
-            let v1 = self.emit_cc_spline_value(&p1.value);
-            let loc0 = p0.location;
-            let loc1 = p1.location;
-            let dt = loc1 - loc0;
-            let d0 = p0.derivative;
-            let d1 = p1.derivative;
-
-            let eval = quote! {
-                let v0 = #v0;
-                let v1 = #v1;
-                let t = (coord - #loc0) / #dt;
-                let t2 = t * t;
-                let t3 = t2 * t;
-                let h00 = 2.0 * t3 - 3.0 * t2 + 1.0;
-                let h10 = t3 - 2.0 * t2 + t;
-                let h01 = -2.0 * t3 + 3.0 * t2;
-                let h11 = t3 - t2;
-                h00 * v0 + h10 * #dt * #d0 + h01 * v1 + h11 * #dt * #d1
-            };
-
-            if i == num_segments - 1 {
-                branches.push(quote! { else { #eval } });
-            } else {
-                branches.push(quote! { else if coord < #loc1 { #eval } });
-            }
-        }
-
-        quote! {
-            {
-                let coord = #coord_expr;
-                #(#branches)*
-            }
-        }
-    }
-
-    fn emit_cc_spline_value(&self, value: &SplineValue) -> TokenStream {
-        match value {
-            SplineValue::Constant(v) => {
-                let val = *v;
-                quote! { #val }
-            }
-            SplineValue::Nested(nested) => self.emit_cc_spline(nested),
-        }
+        let value = emit_java_spline(spline, &mut |argument| self.emit_cc_arg(argument));
+        quote! { f64::from(#value) }
     }
 
     fn emit_cc_arg(&self, arg: &DensityFunctionArg) -> TokenStream {

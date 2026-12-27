@@ -8,7 +8,6 @@ pub mod actor_wire;
 pub mod added;
 pub mod armour;
 pub mod armour_causes;
-pub mod bds_packets;
 pub mod biomes;
 pub mod block_names;
 pub mod block_picks;
