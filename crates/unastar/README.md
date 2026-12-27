@@ -964,15 +964,15 @@ horizontal drag in water.
 
 The rabbit, the goat and the armadillo (`src/entity/mob/tests/{rabbit,goat,armadillo,wild_facets}.rs`)
 equal their native summons. The goat's ram, falls and long jump follow the numbers of
-`docs/research/tadpole-and-vex-bds-1.26.51.md`; how the rabbit uses its two hops and what it does to a
-carrot are provisional. Their parts are shared: the skip control (`mob::ai::skip`), `raid_garden`,
+`docs/research/tadpole-and-vex-bds-1.26.51.md` and, like the rabbit's hops and bites and the armadillo's
+shell, of `docs/research/animals-bds-1.26.71.md`. Their parts are shared: the skip control (`mob::ai::skip`), `raid_garden`,
 `ram_attack`, `jump_to_block`, the three timer flags, `mob::life::{entity_sensor, attack_cooldown, genetics}`.
 Horns, alleles, coats and a full rabbit's appetite are saved in the tags of BDS's records
 (`mob::life::wild_records`).
 
 The fox, the panda and the sniffer (`src/entity/mob/tests/{fox,panda,sniffer,wild_facets}.rs`) equal
-their native summons; nothing else of them is captured, so the parity rows list much of what they do
-as provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
+their native summons; what they eat, how they sleep, sit, roll and dig was measured in
+`docs/research/animals-bds-1.26.71.md`, and the parity rows list what is still provisional. A fox carries one item in its main hand and trusts the players who fed its parents,
 saved by UUID (`mob::life::trust`); a panda's food is in its hand too. A sniffer lays its egg as an
 item, and the placed egg keeps its cracks in the block and its time in memory
 (`server::game::growth::sniffer_egg`): after a restart it waits its current crack out again.
@@ -981,9 +981,10 @@ Shared parts for later mobs: `giveable`, `scheduler`, `is_pregnant` with `breeda
 that ask about a block (`components::block_filter`).
 
 The sulfur cube and the copper golem (`src/entity/mob/tests/{sulfur_cube,copper_golem}.rs`) equal
-their native summons; no other capture has them, so most numbers are provisional in the parity rows.
+their native summons; the cube's motion is compared with BDS's to four digits (`cubes_measured.rs`), most
+of the golem's numbers are provisional in the parity rows.
 What a cube holds decides what it is: `on_equipment_changed` swaps its component groups
-(`mob::life::equipment_events`), and a cube with a block has no AI but a body that players kick
+(`mob::life::equipment_events`), and a cube with a block has no AI but a body that players push
 (`mob::ai::ball`) and launch (`mob::combat::launch`, the player's own `apply_knockback_rules`), with
 its own friction, air drag, bounciness (`MotionModifiers`) and buoyancy (`mob::mounts::buoyancy`). A
 golem carries items between chests (`mob::ai::transport`): the items move at the end of a look into
@@ -992,9 +993,9 @@ keeps the golem in the block's actor (`server::game::golem_statue`). Shared part
 event actions and events on a block (`mob::event_actions`), interaction rows that fill or empty an
 equipment slot, filters about equipment tags, slots, yaw and redstone (`mob::gear_facts`).
 
-The wolf, the cat and the ocelot follow their definitions; only their summons are
-compared with BDS (`src/entity/mob/tests/{pets,cats}.rs`), as no capture has a
-tamed mob. A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
+The wolf, the cat and the ocelot follow their definitions; how pets follow,
+teleport, fight and rest is compared with BDS (`src/entity/mob/tests/{pets,cats,pets_measured}.rs`,
+`docs/research/animals-bds-1.26.71.md`). A tamed mob carries `PetOwner` (`mob::life::pets`), which names the
 player by UUID and is saved as `OwnerUUID` (decision 0082). Its goals (sitting,
 following, teleporting, the owner's fights, begging) are in `mob::ai::{owner, beg}`,
 the interactions (taming, trust, healing, sit and stand) in

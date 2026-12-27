@@ -414,14 +414,13 @@ What `feat/blocks-rest` built after public references; every scene settles the `
 
 ### M9. Pets and wild animals
 
-- **Do:** wolves, cats and parrots tamed by the player: it walks 5 to 20 blocks away, over a wall, dies, goes to spectator, swims; it hits and is hit by a cow, a creeper, a ghast, another player's pet, with `pvp` off. Rabbits: 200 hops at each speed, carrots with `mobgriefing` on and off. Goats: 20 rams with a
-  mob in the way, against each kind of block, 20 jumps, 100 horns. Foxes: pounces on level ground and up a block, berries, sleep in light and shade, a trusted player hurt. Pandas of each gene: sitting, rolling, sneezing, bamboo counts for breeding. Sniffers: 50 digs, the egg. Armadillos: who scares them and from where.
-- **Cats and food:** a tamed cat that stands, with a chest, a trapped chest, a barrel, a furnace, a burning furnace, a bed and a copper chest 3 to 10 blocks away, each alone and with a block on top, 12,000 ticks each:
-  which it sits on, how often it looks, how long it stays, and whether a player can open the chest under it. A wild cat and a strider tempted for 600 ticks: every `tempt` sound with its tick (is `sound_interval`
-  in ticks or seconds?). The spawn egg of a frog used on a frog, of a squid, mule and skeleton horse on theirs: the identifier in each `AddActor`.
-- **Set up, record, client:** as M6. The goat's older sweep is only written down in
-  [tadpole-and-vex-bds-1.26.51.md](tadpole-and-vex-bds-1.26.51.md): run it again and commit it.
-- **Settles:** the rows of these animals.
+Mostly answered on BDS 1.26.71: [animals-bds-1.26.71.md](animals-bds-1.26.71.md). Left:
+
+- **Do:** goats: 20 rams with a mob in the way and against each kind of block, 100 horns, a jump that 80 degrees do not reach. Foxes: pounces on level ground and up a block, the way to cover. Sniffers: a digging one that is hit, a place dug twice, grass
+  to stand on with stone ahead. Pets: the coat and collar of 200 kittens and pups. Cats of a village. A strider tempted for 600 ticks: every `tempt` sound with its tick. The spawn egg of a frog used on a frog, of a squid, mule and skeleton
+  horse on theirs: the identifier in each `AddActor`.
+- **Set up, record, client:** `tools/bds-gametest` with `--observer` for what only packets show.
+- **Settles:** the clauses still provisional in the rows of these animals.
 
 ### M12. Flyers
 
