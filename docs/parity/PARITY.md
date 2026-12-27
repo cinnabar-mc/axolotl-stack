@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 139 | 2 | 10 | 54 | 69 | 4 | 91.1% | 69 | 51.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 98 | 31 | 2854 | 1052 | 145 | 96.8% | 1052 | 26.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 98 | 29 | 2855 | 1053 | 145 | 96.9% | 1053 | 26.1% |
 | [Blocks](#blocks) | 1507 | 3 | 38 | 574 | 725 | 167 | 96.9% | 725 | 54.1% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
@@ -144,7 +144,6 @@ Sub-rows by facet, most incomplete first (30 of 372):
 | conditional_bandwidth_optimization | 118 | 2 | 0 | 16 | 96 | 4 | 98.2% | 96 | 84.2% |
 | environment_sensor | 31 | 2 | 0 | 26 | 3 | 0 | 93.5% | 3 | 9.7% |
 | explode | 10 | 0 | 2 | 8 | 0 | 0 | 80.0% | 0 | 0.0% |
-| health | 95 | 1 | 1 | 8 | 82 | 3 | 97.8% | 82 | 89.1% |
 | is_shaking | 11 | 2 | 0 | 7 | 1 | 1 | 80.0% | 1 | 10.0% |
 | physics | 127 | 2 | 0 | 58 | 64 | 3 | 98.4% | 64 | 51.6% |
 | pushable_by_entity | 111 | 2 | 0 | 107 | 0 | 2 | 98.2% | 0 | 0.0% |
@@ -163,6 +162,7 @@ Sub-rows by facet, most incomplete first (30 of 372):
 | behavior.look_at_player | 70 | 1 | 0 | 67 | 0 | 2 | 98.5% | 0 | 0.0% |
 | behavior.melee_attack | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.melee_box_attack | 33 | 1 | 0 | 31 | 0 | 1 | 96.9% | 0 | 0.0% |
+| behavior.mount_pathing | 27 | 1 | 0 | 23 | 0 | 3 | 95.8% | 0 | 0.0% |
 
 ### Entities gaps
 
@@ -264,6 +264,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a cure gives traders within 16 blocks nearby_cured_discount of minor gossip: `minecraft:villager_v2/economy_trade_table`
 - a curse sends its actor event alone, from which the client draws the ghost and plays its sound: `minecraft:elder_guardian_ghost`
 - a cushion a piston breaks leaves its item: `minecraft:cushion`
+- a dash throws whom it hits as any blow does: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - a dead or spectating owner is not followed: `minecraft:cat/behavior.follow_owner`, `minecraft:parrot/behavior.follow_owner`, `minecraft:wolf/behavior.follow_owner`
 - a double chest counts twice among the ten: `minecraft:copper_golem/behavior.transport_items`
 - a driven mount walks up a whole block (Minecraft Wiki; Mojang's note on the component says half a block): `minecraft:donkey/input_ground_controlled`, `minecraft:horse/input_ground_controlled`, `minecraft:mule/input_ground_controlled`, `minecraft:skeleton_horse/input_ground_controlled`, `minecraft:zombie_horse/input_ground_controlled`
@@ -372,6 +373,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a second rocket in a glide starts the boost's count over and does not push harder: `minecraft:fireworks_rocket`
 - a shot plays crossbow.shoot: `minecraft:piglin/shooter`, `minecraft:pillager/shooter`
 - a shulker bullet that hits an open one makes it teleport and leaves another of its colour, a fifth less likely for each other shulker within 8 blocks: `minecraft:shulker`
+- a side head that keeps an earlier target shoots every 40 to 59 ticks, as twelve skulls of two fights allow; how long it keeps it, and which side head shoots, is not known: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - a snack it cannot get to costs it the cooldown: `minecraft:panda/behavior.snacking`
 - a sneaking player is seen at its standing eye, 1.62 above its feet (not measured): `minecraft:zombie/behavior.melee_box_attack`
 - a splash water bottle adds its refill up to the full time, within the reach of a splash potion: `minecraft:axolotl/drying_out_timer`
@@ -619,6 +621,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it moves only from farther than destination_position_range, in legs of at most 12 blocks: `minecraft:breeze/behavior.move_around_target`
 - it names no event, so nothing happens: `minecraft:dolphin/on_target_escape`
 - it neither hurts nor throws a creative or spectator player: `minecraft:ravager/behavior.knockback_roar`
+- it neither shoots nor dashes at a target it does not see: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - it offers one only to a mob near it that may take one: `minecraft:iron_golem/behavior.offer_flower`
 - it only ever moves by teleporting, which every viewer is told at once, so there is nothing to space out: `minecraft:shulker/conditional_bandwidth_optimization`
 - it only sniffs with a player in reach and no noise to look for, and it smells players only: `minecraft:warden/behavior.sniff`
@@ -653,6 +656,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it stands still and jumps and cheers at evenly drawn intervals: `minecraft:pillager/behavior.celebrate`
 - it starts 1 tick in 120, as strolling does: `minecraft:parrot/behavior.random_fly`
 - it stays in the air when the block under it goes (it has no gravity): `minecraft:cushion`
+- it stays where it is when a block stands on the straight line from its feet to over its next place: BDS's stayed under a roof, and what it checks is not known: `minecraft:wither/behavior.wither_random_attack_pos_goal`
 - it stomps for 60 ticks and breaks the whole clutch, as in Java Edition: `minecraft:drowned/behavior.stomp_turtle_egg`, `minecraft:husk/behavior.stomp_turtle_egg`, `minecraft:zombie/behavior.stomp_turtle_egg`, `minecraft:zombie_pigman/behavior.stomp_turtle_egg`, `minecraft:zombie_villager_v2/behavior.stomp_turtle_egg`
 - it stomps only what it sees, as measured on the zombie, the spider, the silverfish and the wither skeleton: `minecraft:polar_bear/behavior.stomp_attack`
 - it swims off at once after a beam that hurt: `minecraft:elder_guardian/behavior.random_swim`, `minecraft:guardian/behavior.random_swim`
