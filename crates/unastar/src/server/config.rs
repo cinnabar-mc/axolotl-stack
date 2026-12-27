@@ -5,6 +5,7 @@ use crate::entity::components::GameMode;
 use crate::protection::Protection;
 use crate::server::house_rules::HouseRules;
 use crate::world::WorldConfig;
+use std::path::PathBuf;
 
 /// Server configuration options.
 #[derive(Debug, Clone)]
@@ -49,6 +50,9 @@ pub struct ServerConfig {
     /// Number of ticks to wait before unloading a chunk with no viewers.
     /// Default is 100 (5 seconds at 20 TPS).
     pub chunk_unload_ticks: u32,
+    /// Local terrain inputs. Omit both to use the environment.
+    pub java_data_dir: Option<PathBuf>,
+    pub java_server_jar: Option<PathBuf>,
     /// World configuration (generator, bounds, dimension).
     pub world: WorldConfig,
 }
@@ -73,6 +77,8 @@ impl Default for ServerConfig {
             house: HouseRules::default(),
             simulation_distance: 6,  // 2 more than default view
             chunk_unload_ticks: 100, // 5 second grace period
+            java_data_dir: None,
+            java_server_jar: None,
             world: WorldConfig::default(),
         }
     }

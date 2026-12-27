@@ -720,7 +720,7 @@ fn lerp_with<const FUSED: bool>(t: f64, a: f64, b: f64) -> f64 {
 // Octave Noise
 // =============================================================================
 
-// Octave seeds come from the generated `random_hashes::octave` table.
+// Octave streams are resolved once when the sampler is seeded.
 
 /// Multiple octaves of Perlin noise.
 #[derive(Debug, Clone, Default)]
@@ -819,7 +819,11 @@ fn seeded_octaves<O>(
     let mut octaves = Vec::new();
     for (index, &amplitude) in amplitudes.iter().enumerate() {
         if amplitude != 0.0 {
-            let hash = crate::random_hashes::octave(omin + index as i32);
+            let number = omin + index as i32;
+            #[cfg(feature = "java-data")]
+            let hash = crate::random_hashes::octave(number);
+            #[cfg(not(feature = "java-data"))]
+            let hash = crate::random_hash::hash_of(&format!("octave_{number}"));
             let mut octave_rng = Xoroshiro128::from_state(x_lo ^ hash.0, x_hi ^ hash.1);
             let mut perlin = PerlinNoise::new(&mut octave_rng);
             perlin.lacunarity = lacunarity;

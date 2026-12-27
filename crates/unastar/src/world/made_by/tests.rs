@@ -21,15 +21,15 @@ const VOID: WorldGenerator = WorldGenerator::VoidSpawnPlatform {
     platform_radius_chunks: 2,
 };
 
-const FULL: Build = Build {
+const FULL: Build<'static> = Build {
     java_templates: true,
     bedrock: true,
-    bds_env: None,
+    ..THIS_BUILD
 };
-const DEFAULT: Build = Build {
+const DEFAULT: Build<'static> = Build {
     java_templates: false,
     bedrock: false,
-    bds_env: None,
+    ..THIS_BUILD
 };
 
 /// A world's folder with its database open.
@@ -78,7 +78,7 @@ impl Saved {
 
     async fn settle(
         &self,
-        build: Build,
+        build: Build<'_>,
         mut world: WorldConfig,
     ) -> Result<WorldConfig, LevelDataError> {
         settle_in(build, &mut world, &self.files, &self.records, &self.records).await?;
@@ -143,7 +143,7 @@ fn runtime(dir: &tempfile::TempDir, seed: i64) -> WorldGenerator {
     }
 }
 
-fn with_env(dir: &tempfile::TempDir) -> Build {
+fn with_env(dir: &tempfile::TempDir) -> Build<'static> {
     Build {
         bds_env: Some(dir.path().to_owned().into()),
         ..DEFAULT
@@ -545,6 +545,17 @@ async fn incomplete_legacy_terrain_stays_unrecorded() {
     }
 }
 
+#[tokio::test]
+async fn runtime_overworld_cannot_replace_unrecorded_java_terrain() {
+    let world = Saved::new().with_level(1);
+    let config = asking(WorldGenerator::RuntimeOverworld { seed: 77 });
+    let error = world.settle(DEFAULT, config).await.unwrap_err();
+    assert!(error.to_string().contains("java-worldgen"), "{error}");
+    assert_eq!(world.record().await, None);
+    assert_eq!(world.start(config).await, [JAVA; 3]);
+    assert_eq!(world.start(config).await, [JAVA; 3]);
+}
+
 /// A missing level.dat cannot turn saved terrain into a new flat world.
 #[tokio::test]
 async fn terrain_without_level_data_refuses_the_flat_default() {
@@ -562,6 +573,7 @@ async fn terrain_without_level_data_refuses_the_flat_default() {
         world.records.flush().await.unwrap();
         for config in [
             alone(dimension, FLAT),
+            asking(WorldGenerator::RuntimeOverworld { seed: 77 }),
             WorldConfig::default(),
             WorldConfig {
                 dimension,

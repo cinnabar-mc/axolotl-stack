@@ -1704,7 +1704,7 @@ impl<'a> AotEmitter<'a> {
 
             DensityFunctionDef::Invert { .. } => {
                 let v = self.emit_node(&node.dependencies[0]);
-                quote! { (-#v) }
+                quote! { (1.0_f64 / (#v)) }
             }
 
             DensityFunctionDef::FindTopSurface {
@@ -2047,7 +2047,7 @@ impl<'a> AotEmitter<'a> {
 
             DensityFunctionDef::Invert { .. } => {
                 let v = self.emit_node_simd(&node.dependencies[0]);
-                quote! { (-#v) }
+                quote! { (f64x4::splat(1.0) / (#v)) }
             }
 
             DensityFunctionDef::FindTopSurface {
@@ -2772,7 +2772,7 @@ impl<'a> AotEmitter<'a> {
 
             DensityFunctionDef::Invert { .. } => {
                 let v = self.emit_fc_dep(0, node);
-                quote! { (-#v) }
+                quote! { (1.0_f64 / (#v)) }
             }
 
             DensityFunctionDef::FindTopSurface {
@@ -3727,7 +3727,7 @@ impl<'a> AotEmitter<'a> {
 
             DensityFunctionDef::Invert { .. } => {
                 let v = self.emit_cc_dep(0, node);
-                quote! { (-#v) }
+                quote! { (1.0_f64 / (#v)) }
             }
 
             // FindTopSurface is no longer handled as cache_2d
@@ -3878,6 +3878,10 @@ impl<'a> AotEmitter<'a> {
             DensityFunctionDef::Cube { .. } => {
                 let v = self.emit_fc_standalone_dep(0, node);
                 quote! { { let cb = #v; cb * cb * cb } }
+            }
+            DensityFunctionDef::Invert { .. } => {
+                let v = self.emit_fc_standalone_dep(0, node);
+                quote! { (1.0_f64 / (#v)) }
             }
             DensityFunctionDef::Squeeze { .. } => {
                 let v = self.emit_fc_standalone_dep(0, node);

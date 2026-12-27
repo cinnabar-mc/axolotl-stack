@@ -107,9 +107,9 @@ impl DragonFight {
     /// The fight of an End that is generated so; a platform in the void has none.
     pub fn of(generator: &WorldGenerator) -> Option<Self> {
         match *generator {
-            WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed, .. } => {
-                Some(Self::new(seed))
-            }
+            WorldGenerator::Java { seed }
+            | WorldGenerator::RuntimeOverworld { seed }
+            | WorldGenerator::Bedrock { seed, .. } => Some(Self::new(seed)),
             WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat => Some(Self::new(0)),
             WorldGenerator::VoidSpawnPlatform { .. } => None,
         }

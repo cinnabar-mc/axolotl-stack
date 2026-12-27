@@ -90,9 +90,14 @@ impl UnastarServer {
                 )
             })?;
         // Which generators the world has is settled before anything asks for its terrain.
-        crate::world::made_by::settle(&mut config.world, &level_files, &*level_records, &*provider)
-            .await
-            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        let runtime = crate::world::made_by::settle_server(
+            &mut config,
+            &level_files,
+            &*level_records,
+            &*provider,
+        )
+        .await
+        .map_err(|e| format!("cannot load the world's level data: {e}"))?;
         let config = Arc::new(config);
 
         // The packs of the world: read once, before anything else knows its data.
@@ -109,7 +114,8 @@ impl UnastarServer {
         crate::server::packs::log_left_out(&left_out);
 
         // Create ECS-based game server
-        let mut server = GameServer::with_addons(config.server_config(), addons);
+        let mut server = GameServer::try_with_addons(config.server_config(), addons)?;
+        drop(runtime);
         server.ecs.world_mut().insert_resource(offer.active);
         if config.players.save_previous_position {
             server.ecs.world_mut().insert_resource(

@@ -5536,6 +5536,7 @@ dependencies = [
  "sha2 0.10.9",
  "smallvec",
  "syn 2.0.112",
+ "tempfile",
  "unastar-packs",
  "walkdir",
 ]

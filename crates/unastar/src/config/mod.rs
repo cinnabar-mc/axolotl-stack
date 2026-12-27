@@ -46,6 +46,10 @@ where
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UnastarConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_data_dir: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_server_jar: Option<PathBuf>,
     pub server: ServerConfigFile,
     pub world: WorldConfig,
     pub players: PlayerStorageConfig,
@@ -62,6 +66,8 @@ pub struct UnastarConfig {
 impl Default for UnastarConfig {
     fn default() -> Self {
         Self {
+            java_data_dir: None,
+            java_server_jar: None,
             server: ServerConfigFile::default(),
             world: WorldConfig::default(),
             players: PlayerStorageConfig::default(),
@@ -176,6 +182,8 @@ impl UnastarConfig {
             simulation_distance: self.server.tick_distance,
             // Use defaults for new fields not in config file yet
             chunk_unload_ticks: defaults.chunk_unload_ticks,
+            java_data_dir: self.java_data_dir.clone(),
+            java_server_jar: self.java_server_jar.clone(),
             world: self.world,
         }
     }
@@ -271,6 +279,9 @@ impl UnastarConfig {
                 Some(generator @ WorldGenerator::Bedrock { .. }) => {
                     generator.validate_bedrock(bds_env)?
                 }
+                Some(WorldGenerator::RuntimeOverworld { .. }) => {
+                    return Err(format!("runtime_overworld cannot generate {name}"));
+                }
                 Some(WorldGenerator::Java { .. }) => {
                     check_java_templates(&format!("{name}.generator"))?;
                 }
@@ -287,6 +298,13 @@ impl UnastarConfig {
                 "spawn rule `{}` places players at ({}, {}, {}), outside `world.bounds`",
                 rule.name, at.x, at.y, at.z
             ));
+        }
+        if matches!(
+            self.world.generator,
+            WorldGenerator::RuntimeOverworld { .. }
+        ) && self.world.dimension != 0
+        {
+            return Err("runtime_overworld needs world.dimension = 0".into());
         }
         if matches!(self.world.generator, WorldGenerator::Java { .. }) {
             check_java_templates("world.generator")?;
