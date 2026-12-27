@@ -37,7 +37,7 @@ Whose blow fires what and how many vexes an evoker suffers comes from the arenas
 | A witch's look for a drink | every 6 ticks, counted anew from 5 ticks after each drink | every 6 ticks of its age |
 | Holding ground | the target must have been farther than 10 blocks first; its kind within 8 blocks of the box hear of it, whether they have a target or not | any target within 10; only those without a target |
 | A roar at a creative or spectator player | throws it like anybody, 1.2 along and 0.4 up, without damage | nothing |
-| A witch's throw | starts 1.15 before and 1.415 above its feet, at 0.53 of its target's height less 0.1 | 1.0 and 1.71, at the middle |
+| A witch's throw | starts 1.15 before and 1.415 above its feet, at 0.525 of its target's height less 0.09 (fitted to 151 throws, 0.002 off at most) | 1.0 and 1.71, at the middle |
 | What `on_hurt` answers to | only a player's hit, like `on_hurt_by_player`; a snowball counts, a golem's blow, a skeleton's arrow and a fall do not (pillager and blaze, the two that have it) | any hit |
 | Where a wave stands | from the middle of the village's bounds (its first bed) straight out, 6 to 26 blocks beyond their side | 52 to 72 blocks from the middle |
 

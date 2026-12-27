@@ -131,12 +131,14 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
 
 /// A witch's potion starts this far before its feet and this high above them, at the
 /// shooter's `power` and without spread, at a point a little over half way up its
-/// target (BDS 1.26.71: every one of 45 throws over 2.3 to 8.7 blocks at a player and an iron
+/// target. How high, and the share of gravity its arc is reckoned with, are fitted: they
+/// give the speed of each throw to 0.002 (BDS 1.26.71: 151 throws over 2.3 to 8.7 blocks at a player and an iron
 /// golem, `mob/ai/testdata/bds-1.26.71-witch.json`).
 const THROW_FORWARD: f64 = 1.15;
 const THROW_HEIGHT: f64 = 1.415;
-const THROW_AIM_RATIO: f64 = 0.53;
-const THROW_AIM_DROP: f64 = 0.1;
+const THROW_AIM_RATIO: f64 = 0.525;
+const THROW_AIM_DROP: f64 = 0.09;
+const THROW_GRAVITY_SHARE: f64 = 0.99;
 
 /// Where a witch aims at `target`.
 fn thrown_at(world: &World, target: Entity) -> Option<DVec3> {
@@ -276,7 +278,12 @@ fn launch_shot(
     };
     let start = from.unwrap_or_else(|| feet + forward + DVec3::Y * up);
     // A shot with a start of its own leaves from there, not from the feet.
-    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, rules.gravity);
+    let gravity = if thrown {
+        rules.gravity * THROW_GRAVITY_SHARE
+    } else {
+        rules.gravity
+    };
+    let straight = aim_direction(from.unwrap_or(feet), start, aim, power, gravity);
     let (sin, cos) = f64::from(yaw).to_radians().sin_cos();
     let mut direction = DVec3::new(
         straight.x * cos - straight.z * sin,

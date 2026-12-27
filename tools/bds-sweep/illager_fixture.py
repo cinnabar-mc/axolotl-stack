@@ -202,21 +202,27 @@ def raid(paths: list[str]) -> dict:
 
 
 def witch(paths: list[str]) -> dict:
-    """Every different throw at a target that stands still: who, how far off, and the speed it leaves with (what is seen a tick later, taken back by drag
+    """Every different throw of a witch that stands still at a target that does : who, how far off, and the speed it leaves with (what is seen a tick later, taken back by drag
     and gravity) along the way and up, and how far before and above the witch's feet it starts. Then what the drinks and the weakness took."""
     throws, drinks, count = {}, Counter(), {}
     for path in paths:
         for name, case in load(path).items():
             rows = case['rows']
             places: dict = {}
+            shoved = -99
             felt: dict = {}
             nth: dict = {}
             for tick, what, value in rows:
                 if what in ('witch', 'golem', 'player') and isinstance(value, list):
+                    if what == 'witch' and what in places:
+                        shoved = tick
                     places[what] = value
                 if what == 'potion' and 'poisoned' not in name and ('golem' in name or 'player' in name):
                     who = 'player' if 'player' in name else 'golem'
                     own, its = places['witch'], places[who]
+                    # It is held still: one that moves was pushed as it threw.
+                    if tick - shoved < 8:
+                        continue
                     (x, y, z), (vx, vy, vz) = value
                     vx, vy, vz = vx / 0.99, (vy + 0.05) / 0.99, vz / 0.99
                     x, y, z = x - vx - own[0], y - vy - own[1], z - vz - own[2]

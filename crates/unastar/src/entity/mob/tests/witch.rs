@@ -324,7 +324,7 @@ fn a_witch_aims_as_on_bds() {
     let recording: serde_json::Value =
         serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-witch.json")).unwrap();
     let throws = recording["throws"].as_array().unwrap();
-    assert!(throws.len() >= 45);
+    assert!(throws.len() >= 150);
     let mut a = floor(330, Difficulty::Normal, GameMode::Survival);
     let player = tough_player(&mut a);
     let golem = still(&mut a, "minecraft:iron_golem", GROUND + DVec3::Z * 8.0);
@@ -349,9 +349,9 @@ fn a_witch_aims_as_on_bds() {
             .unwrap();
         world.despawn(potion);
         // The recorded places are rounded to a thousandth, and where BDS aims is fitted: the speeds agree to
-        // six.
-        assert!((velocity.x - number(2)).abs() < 6e-3, "{throw}: {velocity}");
-        assert!((velocity.y - number(3)).abs() < 6e-3, "{throw}: {velocity}");
+        // two.
+        assert!((velocity.x - number(2)).abs() < 3e-3, "{throw}: {velocity}");
+        assert!((velocity.y - number(3)).abs() < 3e-3, "{throw}: {velocity}");
         assert!((at.x - number(4)).abs() < 1e-2, "{throw}: {at}");
         assert!((at.y - number(5)).abs() < 1.5e-2, "{throw}: {at}");
     }
