@@ -11,9 +11,9 @@
 //! A worker takes its next request as soon as it finished the last. The queue can
 //! therefore be deep; [`ChunkGenerationWorker::rank`] keeps it in the order the world
 //! wants its chunks now and drops what nobody wants any more. Requests are served in
-//! that order, except that a worker skips ahead (a bounded distance) past requests
-//! close to ones already in flight: neighbouring chunks share the source chunks they
-//! decorate, and workers on them mostly wait for each other.
+//! that order, except that a worker skips ahead (a bounded distance, among requests
+//! of equal need) past those close to ones already in flight: neighbouring chunks share
+//! decorations, and workers on them mostly wait for each other.
 //!
 //! One pool serves every dimension of a server: a request brings its generator
 //! ([`ColumnSource`]), and chunks of different dimensions share nothing.
@@ -36,14 +36,15 @@ const CHUNK_GENERATION_STACK_SIZE: usize = 16 * 1024 * 1024;
 /// they share the bounded chunk caches of a generator.
 const MAX_AUTO_THREADS: usize = 32;
 
-/// Chebyshev distance at which two requests touch disjoint source chunks: a
-/// finished chunk decorates the 3x3 around it, and each of those decorations
-/// locks its own 3x3, so a request uses the 5x5 around its position.
-const INDEPENDENT_DISTANCE: i32 = 5;
+/// Chebyshev distance at which two requests share no decoration: a finished
+/// chunk needs those of the 3x3 around it. The outermost terrain they read may
+/// still be shared; asking for more distance leaves workers without a request.
+const INDEPENDENT_DISTANCE: i32 = 3;
 
-/// How far past the queue front a worker may look, per worker thread, for a
-/// request independent of those in flight.
-const LOOKAHEAD_PER_THREAD: usize = 4;
+/// How many requests from the queue front on a worker may look at for one
+/// independent of those in flight. A skipped front waits for at most the 24
+/// requests around it, so it is never starved.
+const LOOKAHEAD: usize = 64;
 
 /// Where a dimension's chunks come from when storage has none.
 #[derive(Clone)]
@@ -126,7 +127,6 @@ struct Queue {
 struct Shared {
     queue: Mutex<Queue>,
     ready: Condvar,
-    lookahead: usize,
 }
 
 impl Shared {
@@ -156,12 +156,12 @@ impl Drop for WorkerExit<'_> {
     }
 }
 
-/// Index of the request to serve: the first of the next `lookahead` positions
+/// Index of the request to serve: the first of the next [`LOOKAHEAD`] positions
 /// independent of every in-flight position, else the front.
-fn pick(pending: impl IntoIterator<Item = Place>, in_flight: &[Place], lookahead: usize) -> usize {
+fn pick(pending: impl IntoIterator<Item = Place>, in_flight: &[Place]) -> usize {
     pending
         .into_iter()
-        .take(lookahead)
+        .take(LOOKAHEAD)
         .position(|(dimension, pos)| {
             in_flight.iter().all(|(other, busy)| {
                 *other != dimension
@@ -222,7 +222,6 @@ impl ChunkGenerationWorker {
                 workers: threads,
             }),
             ready: Condvar::new(),
-            lookahead: threads * LOOKAHEAD_PER_THREAD,
         });
         let runtime = tokio::runtime::Handle::current();
         for index in 0..threads {
@@ -323,12 +322,11 @@ impl ChunkGenerationWorker {
             queue
                 .pending
                 .retain(|request| !request.response_tx.is_closed());
-            if !queue.pending.is_empty() {
-                let index = pick(
-                    queue.pending.iter().map(ChunkGenRequest::place),
-                    &queue.in_flight,
-                    shared.lookahead,
-                );
+            if let Some(front) = queue.pending.front() {
+                // Never ahead of a chunk that is needed more.
+                let need = front.rank.need;
+                let equal = queue.pending.iter().take_while(|r| r.rank.need == need);
+                let index = pick(equal.map(ChunkGenRequest::place), &queue.in_flight);
                 let request = queue
                     .pending
                     .remove(index)
@@ -509,19 +507,99 @@ mod tests {
     }
 
     #[test]
-    fn pick_skips_requests_sharing_source_chunks_with_in_flight_work() {
-        let queue = [(1, 0), (4, 4), (5, 0), (0, 9)].map(|(x, z)| (0, ChunkPos::new(x, z)));
+    fn pick_skips_requests_sharing_decorations_with_in_flight_work() {
+        let queue = [(1, 0), (2, 2), (3, 0), (0, 9)].map(|(x, z)| (0, ChunkPos::new(x, z)));
         let busy = (0, ChunkPos::new(0, 0));
-        // (1, 0) and (4, 4) overlap the 5x5 areas of `busy`; (5, 0) does not.
-        assert_eq!(pick(queue, &[busy], 8), 2);
-        // Nothing independent within the lookahead: serve the front.
-        assert_eq!(pick(queue, &[busy], 2), 0);
-        assert_eq!(pick(queue, &[busy, (0, ChunkPos::new(6, 0))], 8), 3);
+        // (1, 0) and (2, 2) share decorations with `busy`; (3, 0) does not.
+        assert_eq!(pick(queue, &[busy]), 2);
+        // Nothing independent: serve the front.
+        assert_eq!(pick(queue[..2].to_vec(), &[busy]), 0);
+        assert_eq!(pick(queue, &[busy, (0, ChunkPos::new(5, 0))]), 3);
         // An idle pool keeps queue order.
-        assert_eq!(pick(queue, &[], 8), 0);
+        assert_eq!(pick(queue, &[]), 0);
         // Work on the same chunk of another dimension holds nothing up.
-        assert_eq!(pick(queue, &[(1, ChunkPos::new(1, 0))], 8), 0);
-        assert_eq!(pick(queue, &[busy, (1, ChunkPos::new(5, 0))], 8), 2);
+        assert_eq!(pick(queue, &[(1, ChunkPos::new(1, 0))]), 0);
+        assert_eq!(pick(queue, &[busy, (1, ChunkPos::new(3, 0))]), 2);
+        // The search is bounded.
+        let far = |near: usize| {
+            let near = std::iter::repeat_n((0, ChunkPos::new(1, 0)), near);
+            pick(near.chain([(0, ChunkPos::new(9, 0))]), &[busy])
+        };
+        assert_eq!((far(LOOKAHEAD - 1), far(LOOKAHEAD)), (LOOKAHEAD - 1, 0));
+    }
+
+    /// Workers that take requests at the same time get columns without a common
+    /// decoration while there are any of equal need, and those skipped come first
+    /// once the work beside them is done, also if it panicked.
+    #[test]
+    fn concurrent_workers_take_independent_columns_of_the_most_needed() {
+        let source = flat(WorldBounds::Infinite);
+        let mut receivers = Vec::new();
+        let mut request = |need, (x, z): (i32, i32)| {
+            let (response_tx, receiver) = oneshot::channel();
+            receivers.push(receiver);
+            ChunkGenRequest {
+                pos: ChunkPos::new(x, z),
+                rank: Rank::new(need, (0.0, 0.0), (0, 0)),
+                provider: None,
+                source: source.clone(),
+                response_tx,
+            }
+        };
+        let mut pending = VecDeque::new();
+        pending.extend([(0, 0), (1, 0)].map(|pos| request(Need::Requested, pos)));
+        // Rows of adjacent columns, as a view asks for them.
+        let view = (0..4).flat_map(|z| (10..22).map(move |x| (x, z)));
+        pending.extend(view.map(|pos| request(Need::InView, pos)));
+        pending.push_back(request(Need::Ahead, (-50, 0)));
+        let shared = Shared {
+            queue: Mutex::new(Queue {
+                pending,
+                in_flight: Vec::new(),
+                closed: true,
+                workers: 0,
+            }),
+            ready: Condvar::new(),
+        };
+        let take = || {
+            let (request, guard) = ChunkGenerationWorker::next_request(&shared).unwrap();
+            ((request.pos.x, request.pos.z), guard)
+        };
+
+        // The second waits for the first, but nothing in view goes ahead of it.
+        let requested = [take(), take()];
+        assert_eq!(requested.each_ref().map(|taken| taken.0), [(0, 0), (1, 0)]);
+        drop(requested);
+
+        let mut busy: Vec<_> = (0..8).map(|_| take()).collect();
+        let taken: Vec<_> = busy.iter().map(|taken| taken.0).collect();
+        let rows = [0, 3].map(|z| [10, 13, 16, 19].map(|x| (x, z)));
+        assert_eq!(taken, rows.concat());
+        // All of the view is beside them now: its front, not the column further ahead.
+        let beside = take();
+        assert_eq!(beside.0, (11, 0));
+        drop(beside);
+
+        // Whoever was skipped is next as soon as its neighbours are done.
+        let (done, rest): (Vec<_>, Vec<_>) = busy.drain(..).partition(|taken| taken.0.0 < 16);
+        busy = rest;
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            let _done = done;
+            panic!("a generator failed");
+        }))
+        .unwrap_err();
+        assert_eq!(shared.lock().in_flight.len(), busy.len());
+        busy.push(take());
+        assert_eq!(busy.last().unwrap().0, (12, 0));
+
+        // Nobody is left out, and the least needed goes last.
+        drop(busy);
+        let mut last = None;
+        while let Some((request, _guard)) = ChunkGenerationWorker::next_request(&shared) {
+            last = Some((request.pos.x, request.pos.z));
+        }
+        assert_eq!(last, Some((-50, 0)));
+        assert!(shared.lock().in_flight.is_empty());
     }
 
     #[test]
