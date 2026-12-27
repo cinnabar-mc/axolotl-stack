@@ -218,6 +218,7 @@ pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool)
 }
 
 /// [`changed`] for a block `/setblock` put at `pos`.
+#[cfg(test)]
 pub(crate) fn set_by_command<T: UpdateTarget>(target: &mut T, pos: IVec3) {
     change(target, pos, Some(Update::Set));
 }
