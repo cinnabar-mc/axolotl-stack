@@ -6,7 +6,7 @@
 ## Requirements
 
 ### Requirement: Pinned inputs are required to build
-The `unastar-data` build script SHALL read vanilla pack data only from the bedrock-samples submodule at `data/vanilla_bp` (version 1.26.50.4) and native BDS 1.26.51 measurements only from the protocolgen submodule's `data/source/inputs/1.26.51/native`. If either is missing the build MUST fail with a message naming the `git submodule update --init` command, instead of building without data.
+The `unastar-data` build script SHALL read vanilla pack data only from the bedrock-samples submodule at `data/vanilla_bp` (version 1.26.70.3) and native measurements only from the protocolgen submodule's `data/source/inputs/1.26.70/native`. If either is missing the build MUST fail with a message naming the `git submodule update --init` command, instead of building without data.
 
 #### Scenario: Missing samples submodule
 - **WHEN** `data/vanilla_bp/behavior_pack/entities` or `biomes` does not exist
@@ -69,23 +69,23 @@ Evidence: crates/unastar-data/src/actor_definitions.rs (`vanilla`, `parser`), cr
 - **THEN** the hashes are equal, while a lone CR or a CR in a file with NUL bytes changes the hash
 
 #### Scenario: Native hashes match the protocolgen lock
-- **WHEN** every `inputs/1.26.51/native/` entry of the protocolgen lock is hashed
+- **WHEN** every `inputs/1.26.70/native/` entry of the protocolgen lock is hashed
 - **THEN** each hash equals the lock's digest
 
 Evidence: crates/unastar-data/datagen/src/manifest.rs (tests `hash_path_ignores_checkout_line_endings_but_not_binary_bytes`, `native_input_hashes_match_protocolgen_source_lock`, `render_manifest_includes_sources_and_artifacts`), crates/unastar-data/src/source.rs (`SOURCE_MANIFEST_KDL`; test `manifest_is_embedded`)
 
 ### Requirement: Native block palette and network hashes
-Blocks SHALL come from protocolgen's native BDS 1.26.51 canonical block states in unaltered canonical order: a block's runtime ids are a contiguous range of palette ordinals, and `by_runtime_id` and `get` are the lookup contracts. Each state MUST carry BDS's hashed network id, equal to 32-bit FNV-1a of the state's little-endian `{name, states}` NBT. `unastar-data-codegen` MUST reject duplicate identifiers, non-contiguous or out-of-order ranges and out-of-range defaults.
+Blocks SHALL come from protocolgen's native 1.26.70 canonical block states in unaltered canonical order: a block's runtime ids are a contiguous range of palette ordinals, and `by_runtime_id` and `get` are the lookup contracts. Each state MUST carry BDS's hashed network id, equal to 32-bit FNV-1a of the state's little-endian `{name, states}` NBT. `unastar-data-codegen` MUST reject duplicate identifiers, non-contiguous or out-of-order ranges and out-of-range defaults.
 
 #### Scenario: Palette ordinals
 - **WHEN** `minecraft:stone`, `minecraft:wooden_door` and `minecraft:air` are looked up
-- **THEN** stone's default state is 3317, the door spans 7380 to 7411, air's default is 17025, and runtime id 22091 is unknown
+- **THEN** stone's default state is 3524, the door spans 8109 to 8140, air's default is 19888, and runtime id 25047 is unknown
 
 #### Scenario: Every hash re-derives
-- **WHEN** each of the 22,091 states is encoded as `{name, states}` little-endian NBT and hashed
+- **WHEN** each of the 25,047 states is encoded as `{name, states}` little-endian NBT and hashed
 - **THEN** every result equals that state's stored network hash
 
-Evidence: crates/unastar-data/tests/native_registries.rs (`block_lookup_uses_1_26_51_palette_ordinals`, `block_physics_use_native_measurements_not_prismarine_scaling`), crates/unastar-data/tests/network_hashes.rs (`every_state_hash_is_fnv1a_of_its_little_endian_state_nbt`), crates/unastar-data/datagen/src/blocks.rs (test `palette_uses_native_1_26_51_ordinals_and_network_hashes`), crates/unastar-data/codegen/src/blocks.rs (tests `rejects_duplicate_identifiers`, `rejects_non_contiguous_runtime_ranges`, `out_of_order_states_are_rejected`, `rejects_default_state_id_outside_range`, `rejects_non_zero_first_runtime_id`)
+Evidence: crates/unastar-data/tests/native_registries.rs (`block_lookup_uses_1_26_70_palette_ordinals`, `block_physics_use_native_measurements_not_prismarine_scaling`), crates/unastar-data/tests/network_hashes.rs (`every_state_hash_is_fnv1a_of_its_little_endian_state_nbt`), crates/unastar-data/datagen/src/blocks.rs (test `palette_uses_native_1_26_70_ordinals_and_network_hashes`), crates/unastar-data/codegen/src/blocks.rs (tests `rejects_duplicate_identifiers`, `rejects_non_contiguous_runtime_ranges`, `out_of_order_states_are_rejected`, `rejects_default_state_id_outside_range`, `rejects_non_zero_first_runtime_id`)
 
 ### Requirement: Native items, biomes and shapes
 Items SHALL keep their native signed network ids, stack limits, typed properties and tags, with reviewed class corrections applied by datagen; registry component NBT MUST be kept byte-exact. Biomes MUST take their ids and definitions from native data and only add pack components; a pack biome without a native id MUST fail the build. Collision, outline and liquid-clip shapes MUST equal protocolgen's catalog for every state, with unavailable shapes kept distinct from empty ones.

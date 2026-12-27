@@ -1193,7 +1193,7 @@ impl Chunk {
         };
         self.set_block_bounds(MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16);
         for (y, record) in &outside.sections {
-            self.decode_subchunk(i32::from(*y), record)?;
+            self.decode_saved_subchunk(i32::from(*y), record)?;
         }
         for entity in outside.block_entities {
             self.insert_block_entity(entity);
@@ -2193,6 +2193,23 @@ impl Chunk {
     ///
     /// Returns an error string if decoding failed.
     pub fn decode_subchunk(&mut self, y_index: i32, data: &[u8]) -> Result<(), String> {
+        self.decode_section(y_index, data, Some)
+    }
+
+    /// [`Self::decode_subchunk`] for a record of a world. This server saved the numbers of
+    /// block states until 2026-11-11, and those are 1.26.51's: the only game it was then.
+    pub fn decode_saved_subchunk(&mut self, y_index: i32, data: &[u8]) -> Result<(), String> {
+        let today = unastar_data::block_upgrade::numbered_in_1_26_51;
+        self.decode_section(y_index, data, today)
+    }
+
+    /// `number`: the state today of one a section has by number.
+    fn decode_section(
+        &mut self,
+        y_index: i32,
+        data: &[u8],
+        number: fn(u32) -> Option<u32>,
+    ) -> Result<(), String> {
         self.revision.touch();
         self.assert_bedrock();
         // Convert absolute Y index to array index
@@ -2244,14 +2261,14 @@ impl Chunk {
             PalettedStorage::single_block(*blocks::AIR)
         } else {
             let (storage, consumed) =
-                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped)
+                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped, number)
                     .map_err(|error| format!("block storage: {error}"))?;
             offset += consumed;
             storage
         };
         let secondary = if storage_count == 2 {
             let (storage, _) =
-                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped)
+                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped, number)
                     .map_err(|error| format!("liquid storage: {error}"))?;
             Some(SecondaryStorage::decoded(storage)?)
         } else {
@@ -2869,12 +2886,12 @@ impl PalettedStorage {
     /// saves, and unastar too: palette entries are block names and states (see
     /// [`persistent`]). Form 1 is the runtime form: palette entries are runtime
     /// ids, as the network carries them and as unastar saved sub-chunks before
-    /// it wrote the persistent form; such a storage is rewritten in form 0 the
+    /// it wrote the persistent form ([`Chunk::decode_saved_subchunk`]); such a storage is rewritten in form 0 the
     /// next time its column is saved. Either way every palette entry is a
     /// canonical block state.
     #[cfg(test)]
     fn decode_block_storage(data: &[u8]) -> Result<(Self, usize), String> {
-        Self::decode_saved_blocks(data, &mut Unshaped::default())
+        Self::decode_saved_blocks(data, &mut Unshaped::default(), Some)
     }
 
     /// The blocks of a section saved before 1.2.13: 4,096 numbers, then as many data
@@ -2907,19 +2924,26 @@ impl PalettedStorage {
         Ok(Self::from_dense_yzx(&dense))
     }
 
-    fn decode_saved_blocks(data: &[u8], unshaped: &mut Unshaped) -> Result<(Self, usize), String> {
+    fn decode_saved_blocks(
+        data: &[u8],
+        unshaped: &mut Unshaped,
+        number: fn(u32) -> Option<u32>,
+    ) -> Result<(Self, usize), String> {
         match data.first() {
             None => Err("missing storage header".to_owned()),
             Some(header) if header & 1 == 0 => Self::decode_persistent(data, unshaped),
             Some(_) => {
-                let (storage, used) = Self::decode_runtime(data)?;
+                let (mut storage, used) = Self::decode_runtime(data)?;
                 let registry = BlockRegistry::vanilla();
-                if let Some(id) = storage
-                    .palette
-                    .iter()
-                    .find(|&&id| registry.get_by_runtime_id(id).is_none())
-                {
-                    return Err(format!("runtime id {id} is not a block state"));
+                for id in &mut storage.palette {
+                    let (today, entry) = number(*id)
+                        .and_then(|today| Some((today, registry.get_by_runtime_id(today)?)))
+                        .ok_or_else(|| format!("runtime id {id} is not a block state"))?;
+                    *id = today;
+                    // Nothing says whether it had its arms to save.
+                    for property in entry.data.properties {
+                        unshaped.add(Unshaped::of(property.name));
+                    }
                 }
                 Ok((storage, used))
             }
@@ -4190,8 +4214,8 @@ mod persistent_form_tests {
         out
     }
 
-    /// Every canonical state survives the writer and the reader: six sections
-    /// hold all 22,091 states, saved by name and states and loaded back.
+    /// Every canonical state survives the writer and the reader: seven sections
+    /// hold all 25,047 states, saved by name and states and loaded back.
     #[test]
     fn every_block_state_round_trips_through_the_persistent_form() {
         let registry = BlockRegistry::vanilla();
@@ -4199,7 +4223,7 @@ mod persistent_form_tests {
             .iter()
             .flat_map(|block| block.min_state_id..=block.max_state_id)
             .collect();
-        assert_eq!(states.len(), 22_091);
+        assert_eq!(states.len(), 25_047);
         let mut chunk = Chunk::new(0, 0);
         for (i, &id) in states.iter().enumerate() {
             let (section, cell) = (i / BLOCKS_PER_SUBCHUNK, i % BLOCKS_PER_SUBCHUNK);

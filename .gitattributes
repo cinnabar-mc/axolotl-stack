@@ -21,3 +21,6 @@ Cargo.lock text eol=lf
 *.webp binary
 *.zip binary
 *.jar binary
+*.dat binary
+*.ldb binary
+crates/unastar/src/server/game/upgraded/testdata/unastar-1.26.51/level/* binary

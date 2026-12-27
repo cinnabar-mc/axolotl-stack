@@ -73,6 +73,8 @@ pub(crate) const UNKNOWN_BLOCK_HASH: u32 = u32::MAX - 1;
 struct SemanticSources {
     cloudburst_ref: String,
     native_ref: String,
+    /// Absent when there is none, as since 1.26.70.
+    #[serde(default)]
     liquid_clip_omissions: Vec<Omission>,
     counts: SemanticCounts,
 }
@@ -536,7 +538,7 @@ fn render(catalog: &Catalog, semantic: &SemanticSources, index_sha256: &str) -> 
         out.push(']');
     }
     // One `[collision,outline,liquid_clip]` row per state id, unindented to
-    // keep the 22k-row artifact compact while diffs stay one line per state.
+    // keep the 25k-row artifact compact while diffs stay one line per state.
     out.push_str("\n  ],\n  \"states\": [");
     for (i, [c, o, l]) in rows.iter().enumerate() {
         if i > 0 {

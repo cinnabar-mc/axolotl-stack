@@ -39,6 +39,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 
+mod arms;
 pub(crate) mod coral;
 pub(crate) mod frosted_ice;
 #[cfg(test)]
@@ -196,6 +197,10 @@ impl Pass {
                 Reaction::Pop => {
                     target.pop(at, state);
                     self.queue.extend(around(at));
+                    if target.registry().is(state, BlockId::REDSTONE_WIRE) {
+                        let dust = arms::dust_across(target, at);
+                        self.queue.extend(dust.map(|at| (at, Update::Shape)));
+                    }
                 }
             }
             return Some(at);
@@ -226,6 +231,7 @@ pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool)
         queue.push_back((pos, Update::Placed));
     }
     queue.extend(around(pos));
+    queue.extend(arms::dust_across(target, pos).map(|at| (at, Update::Shape)));
     let mut pass = Pass {
         pos,
         queue,
