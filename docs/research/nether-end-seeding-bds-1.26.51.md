@@ -32,6 +32,10 @@ is counted against the saved ones. All randoms are the 32-bit Mersenne Twister. 
   27 %. Tried: about 120 mixes of chunk position and seed (pairs of the first four draws, raw, halved, odd; sum or xor; with
   the seed xored, added or not), Java's multipliers, the feature rule's own stream; the start at draws 0 to 8, six orders of x,
   y and z, three height ranges.
+  Tried again on 2026-12-26 with whole tunnels, the test that solved the Overworld's (there a right recipe puts nearly every tunnel
+  in open space): 63,360 recipes over the 404 chunks of the four Nether fixtures. Six mixes of position and seed, the skip roll
+  before or after the count, count bounds 10, 15, 20 and 40, skip 2, 3, 4, 5 and 10, six orders, eleven height ranges, 0 to 3
+  unused draws, the Overworld's walk of `112 - r(28)`. In the best one 14 of 42 tunnels are at least 90 % open, the median is 11 %.
 - **Quartz, gold, magma, blackstone, gravel.** Not at a fixed place in the population stream (first 4,000 draws, three
   mixes), nor within 26 draws after the debris.
 - **The patches in the forests' nylium** (8.9 % netherrack, about 10 blocks across, different in each world). Not one octave of
