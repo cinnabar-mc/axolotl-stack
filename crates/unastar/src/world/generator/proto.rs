@@ -120,7 +120,7 @@ impl DenseBlocks {
 
     /// Explicit edition boundary for consumers applying Bedrock surface/carver rules.
     pub fn convert_to_bedrock(&mut self) {
-        if self.state_space == BlockStateSpace::Java {
+        if self.state_space.is_java() {
             for state in &mut self.blocks {
                 *state = self.state_space.to_bedrock(*state);
             }
@@ -251,6 +251,7 @@ fn assert_storage_bounds(bounds: &Range<i32>) {
 }
 
 #[cfg(test)]
+#[cfg(feature = "java-data")]
 mod tests {
     use super::*;
     use crate::world::block_entity::BlockEntity;

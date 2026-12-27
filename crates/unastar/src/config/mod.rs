@@ -325,7 +325,7 @@ fn check_bounds(name: &str, bounds: WorldBounds) -> Result<(), String> {
 /// Refuses a Java-style generator somebody asked for (its table is `name`) in
 /// a build that cannot make its structures.
 fn check_java_templates(name: &str) -> Result<(), String> {
-    if unastar_noise::structures::template_data::TEMPLATES_EMBEDDED {
+    if cfg!(feature = "java-worldgen") {
         return Ok(());
     }
     Err(java_build_requirement(&format!("`{name}.kind = \"java\"`")))
@@ -335,8 +335,8 @@ fn check_java_templates(name: &str) -> Result<(), String> {
 pub(crate) fn java_build_requirement(of: &str) -> String {
     format!(
         "the Java-style generator ({of}) needs structure templates \
-         from the Java server jar: build with `--features java-worldgen` and \
-         UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
+         and local worldgen data: build with `--features java-worldgen`, \
+         UNASTAR_JAVA_DATA_DIR=<data directory> and UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
     )
 }
 

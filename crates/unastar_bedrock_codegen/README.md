@@ -34,9 +34,12 @@ committed**. No vanilla data lives in this crate.
 
 ## Using it
 
-`unastar` enables it with its `bedrock-worldgen` feature (off by default):
+`unastar` enables it with its `bedrock-worldgen` feature (off by default).
+The server also uses [local tables](../unastar_noise/java_data/README.md) for noise,
+biomes, block states and decoration. This code generator alone needs only the BDS inputs.
 
 ```sh
+export UNASTAR_JAVA_DATA_DIR=/path/to/worldgen-inputs
 UNASTAR_BDS_DIR=/path/to/bds/server cargo build -p unastar --features bedrock-worldgen
 ```
 

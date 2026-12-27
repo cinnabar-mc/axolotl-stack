@@ -23,8 +23,6 @@ impl Drop for ConfigFile {
     }
 }
 
-/// The default generator is Java-style, which needs the `java-worldgen` templates.
-#[cfg(feature = "java-worldgen")]
 #[test]
 fn generated_and_shipped_configs_load_with_the_same_safe_defaults() {
     let file = ConfigFile::new();
@@ -110,18 +108,21 @@ fn newcomers_are_members_or_visitors() {
     assert!(error.contains("server.operators"), "{error}");
 }
 
-/// Without `java-worldgen` the default (Java-style) world is refused with an error that
-/// names the feature and the jar, instead of starting a world without structures.
+/// Explicit Java selection must never start a different generator.
 #[cfg(not(feature = "java-worldgen"))]
 #[test]
-fn default_java_world_requires_the_java_worldgen_feature() {
+fn java_world_requires_the_java_worldgen_feature() {
     let file = ConfigFile::new();
-    match UnastarConfig::load_or_create(&file.0) {
-        Err(ConfigError::Validation(message)) => {
-            assert!(message.contains("java-worldgen"), "{message}");
-            assert!(message.contains("UNASTAR_JAVA_SERVER_JAR"), "{message}");
-        }
-        other => panic!("default Java-style config loaded without java-worldgen: {other:?}"),
+    std::fs::write(&file.0, "[world.generator]\nkind = 'java'\n").unwrap();
+    let Err(ConfigError::Validation(message)) = UnastarConfig::load_or_create(&file.0) else {
+        panic!("Java-style config loaded without java-worldgen");
+    };
+    for input in [
+        "java-worldgen",
+        "UNASTAR_JAVA_DATA_DIR",
+        "UNASTAR_JAVA_SERVER_JAR",
+    ] {
+        assert!(message.contains(input), "{message}");
     }
 }
 
@@ -427,11 +428,8 @@ fn strict_world_variants_still_load_valid_options() {
 
 #[test]
 fn bedrock_config_requires_the_build_time_pack_feature() {
-    // Start from a generator that needs no build-time game files, so the first check
-    // holds in every feature combination (the default Java-style world needs
-    // `java-worldgen`).
     let mut config = UnastarConfig::default();
-    config.world.generator = crate::world::WorldGenerator::SuperFlat;
+    assert_eq!(config.world.generator, WorldGenerator::SuperFlat);
     assert!(config.validate().is_ok());
     config.world.generator = crate::world::WorldGenerator::bedrock(12345);
     assert_eq!(
@@ -592,7 +590,10 @@ fn the_nether_and_the_end_follow_the_overworld() {
     for (generator, others) in [
         (Generator::Java { seed: 42 }, Generator::Java { seed: 42 }),
         (Generator::bedrock(42), Generator::bedrock(42)),
+        #[cfg(feature = "java-data")]
         (Generator::SuperFlat, Generator::Java { seed: 0 }),
+        #[cfg(not(feature = "java-data"))]
+        (Generator::SuperFlat, Generator::RaisedFlat),
         (void, void),
     ] {
         let world = WorldConfig {

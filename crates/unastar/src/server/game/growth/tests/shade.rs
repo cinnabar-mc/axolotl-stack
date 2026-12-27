@@ -129,6 +129,7 @@ fn glow_lichen_spreads_face_by_face() {
 
 /// Some birch grown beside a poppy has a nest under its leaves, open to the
 /// south; none has without a flower.
+#[cfg(feature = "java-data")]
 #[test]
 fn trees_beside_flowers_may_have_a_bee_nest() {
     let ready = state("birch_sapling", &[("age_bit", StateValue::Byte(1))]);

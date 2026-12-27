@@ -1,3 +1,5 @@
+#![cfg(feature = "java-data")]
+
 use unastar::world::chunk::{BlockStateSpace, Chunk};
 use unastar::world::generator::QuartBiomes;
 use unastar_noise::java_biomes::JavaBiome;
