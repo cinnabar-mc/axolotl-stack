@@ -22,7 +22,16 @@
 - **THEN** it uses the Bedrock generator and the seed from `level.dat`
 - **AND** a build without `bedrock-worldgen` refuses the world before writing a record
 
-Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_config_requires_the_build_time_pack_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`), crates/unastar/src/world/made_by/tests.rs (`a_legacy_flat_world_keeps_its_java_dimensions`, `a_non_flat_bds_world_requires_the_bedrock_generator`)
+#### Scenario: Legacy Java world without a generator record
+- **WHEN** the default config opens non-flat Unastar terrain in any primary dimension
+- **THEN** the server restores the Java generator with the seed from `level.dat`
+- **AND** a build without `java-worldgen` refuses the world before writing a record
+
+#### Scenario: Saved terrain without level data
+- **WHEN** the default config finds saved chunks without a generator record, `level.dat` or a recognizable flat floor
+- **THEN** startup fails before writing a generator record
+
+Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_config_requires_the_build_time_pack_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`), crates/unastar/src/world/made_by/tests.rs (`a_legacy_flat_world_keeps_its_java_dimensions`, `a_non_flat_bds_world_requires_the_bedrock_generator`, `legacy_java_terrain_keeps_the_saved_seed_in_every_dimension`, `incomplete_legacy_terrain_stays_unrecorded`, `terrain_without_level_data_refuses_the_flat_default`)
 
 ### Requirement: Worldgen data compiles ahead of time into OUT_DIR
 Worldgen derived from data SHALL be compiled by build scripts into Rust under `OUT_DIR` and included from there; generated worldgen code MUST NOT be committed and there MUST be no runtime interpreter for vanilla worldgen data. The build scripts MUST declare `rerun-if-changed` for every input they read and `rerun-if-env-changed` for the install variables (decisions 0001, 0002, 0004, 0017).

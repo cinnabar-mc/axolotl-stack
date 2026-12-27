@@ -402,6 +402,10 @@ the build has `java-data`, which gives them Java terrain with seed 0.
 Flat worlds from before generator records keep their Java Nether and End.
 Both legacy and recorded Java secondary dimensions require `java-data` to reopen.
 
+Legacy Java terrain requires `java-worldgen` and keeps the seed from `level.dat`.
+If saved chunks have no recognizable flat floor and no generator record, restore
+a missing `level.dat` or configure the original generator and seed before starting.
+
 For either terrain generator prepare [the local inputs](../unastar_noise/java_data/README.md)
 and export `UNASTAR_JAVA_DATA_DIR`. A Java world also needs `--features java-worldgen`
 and `UNASTAR_JAVA_SERVER_JAR` pointing to the Java 1.21.11 server jar at build time.
