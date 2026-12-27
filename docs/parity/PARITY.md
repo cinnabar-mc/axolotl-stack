@@ -2273,6 +2273,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a bubble column is water to a rule without disallow_spawns_in_bubble, and to one that wants no water: `mobs.natural_spawning`
 - a camera's own aim assist counts instead of what /aimassist set until the client leaves it: `interface.camera`
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
+- a chunk does its hundred fires after its hundred other waits: `world.chunk_ticking`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
 - a client that asks for a map in the hand of another player it sees is sent it: `player.maps`
@@ -2471,6 +2472,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it takes stacks out of the grid too, and crafts only what is advertised for the crafting table: `crafting.recipe_book`
 - it waits while an earlier one without a name is loaded: BDS was not watched long enough to tell, and look 13 of trader_visits.json (a bell 36 blocks away) ended with four llamas, no day, none coming and the next look at 24438, which one visit does not leave; two more such looks brought none within half a minute, where ours brings one: `mobs.patrols_and_phantoms`
 - items and other players can be hooked, players only with pvp on; both cost the rod 3 like a mob: `player.fishing`
+- lamps that go out, observers, droppers, crafters and copper bulbs are not late behind a backlog: they keep time in the circuit: `world.chunk_ticking`
 - lava and campfires hurt a player that sends no inputs too: that fire does not is measured: `player.damage_sources`
 - lava climbs up to two blocks to light air beside what it ignites (Java Edition's rule): `world.fire`
 - lava sets a player alight for 15 seconds: `player.damage_sources`
@@ -2646,6 +2648,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a column is written with version 41 and without the records 0x3f, 0x40 and 0x41, where BDS writes 42 and all three: opened by BDS such a chunk keeps every block, and BDS raises the version and adds what it wants itself (tools/bds-sweep/old_chunks.py): `world.persistence`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
+- a million waiting blocks are kept one by one, further ones packed, up to 4 MB in a chunk and 64 MB in a dimension; beyond that requests are dropped until there is room: `world.chunk_ticking`
 - a mob that found no way and is pushed about within its block looks again after up to 20 ticks, unless a block near it changes or its target leaves its block: `mobs.pathfinding`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`

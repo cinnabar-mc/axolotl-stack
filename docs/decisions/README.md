@@ -120,6 +120,7 @@ documents and still appear in code comments and research docs; the table maps th
 | [0151](0151-let-each-chunk-finish-its-block-work-before-the-next.md) | Let each chunk finish its block work before the next one starts, in one order all kinds of work share | 2026-12-25 | proposed | |
 | [0152](0152-number-the-blocks-of-packs-beside-the-vanilla-palette.md) | Number the blocks of packs beside the vanilla palette, and keep what no pack defines | 2026-12-25 | proposed | |
 | [0153](0153-keep-villages-in-the-records-of-bds-too.md) | Keep villages in the records of BDS too, beside what their villagers carry | 2026-12-25 | proposed | |
+| [0160](0160-keep-the-queue-of-waiting-blocks-as-bds-does-and-bound-its-memory.md) | Keep the queue of waiting blocks as BDS keeps it, and pack what is over a million waits | 2026-12-25 | proposed | |
 | [0154](0154-let-a-world-say-which-generator-made-it.md) | Let a world say which generator made it, and which version of it | 2026-12-25 | proposed | |
 | [0155](0155-count-a-hurt-window-from-when-attacks-are-carried-out.md) | Count a hurt window between the ticks attacks are carried out in | 2026-12-25 | proposed | supersedes 0046 |
 | [0156](0156-upgrade-old-worlds-with-the-public-schemas.md) | Upgrade old worlds with the public schemas, and keep the blocks nobody knows | 2026-12-25 | proposed | |

@@ -5,6 +5,7 @@ reads the fixture and passes. "Ours" is the code on `join/wave-3` or the pull re
 
 | Row | BDS | Ours | Fixture (`crates/unastar-data/data/measured/`) |
 |---|---|---|---|
+| `world.block_updates` (blocks/sugar cane, cactus, bamboo, chorus, twisting vines) | A column whose ground goes comes down a block a tick, the first in the tick after; each block waits in the chunk's list and is late behind a backlog | In the tick of the change, all at once (`crates/unastar/src/server/game/block_update/mod.rs`, read, not run) | `technical/event_queue.json`, the scenes `kind` |
 | screens that close with something in the grid, in a trade's slots or on the cursor (`inventory/mod.rs`, `return_ui_items`) | it stays in the hidden slots until that screen is opened again; `/clear` empties the cursor, not the grids | goes back to the inventory | `technical/crafts.json`, `trade_left.json` |
 | fall damage of horses, donkeys, mules, llamas, camels, frogs and goats (`mob/native.rs`, `combat/fall.rs`) | from 8 and 24 blocks a horse or llama loses 1 and 9, a camel 1 and 17, a frog 0 and 16, a goat 0 and 11 | 5 and 21 like every other mob (read in the code) | `mobs/census.json` |
 | villagers' trades (#175, `inventory/engine/trade.rs`) | an offer of a tier the villager has not reached is sold to a client that asks for it | refused. A glitch of BDS: whether to copy it is a choice (decision 0111) | `technical/locked_offers.json` |
