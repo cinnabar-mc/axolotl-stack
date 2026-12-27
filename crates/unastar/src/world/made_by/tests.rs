@@ -13,6 +13,7 @@ const BEDROCK: WorldGenerator = WorldGenerator::bedrock(SEED);
 const FIRST_BEDROCK: WorldGenerator = WorldGenerator::Bedrock {
     seed: SEED,
     version: 1,
+    bds_dir: None,
 };
 const FLAT: WorldGenerator = WorldGenerator::SuperFlat;
 const FIRST_FLAT: WorldGenerator = WorldGenerator::RaisedFlat;
@@ -110,6 +111,39 @@ fn alone(dimension: i32, generator: WorldGenerator) -> WorldConfig {
     WorldConfig {
         dimension,
         ..asking(generator)
+    }
+}
+
+#[tokio::test]
+async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("definitions/biomes");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("plains.json"),
+        r#"{"minecraft:biome":{
+        "description":{"identifier":"minecraft:plains"},
+        "components":{"minecraft:tags":{"tags":["overworld"]},
+            "minecraft:climate":{"temperature":0.5,"downfall":0.5}}
+    }}"#,
+    )
+    .unwrap();
+    let runtime = |seed| WorldGenerator::Bedrock {
+        seed,
+        version: BEDROCK_VERSION,
+        bds_dir: Some(dir.path().to_owned().into()),
+    };
+    let saved = Saved::new();
+    let world = saved.settle(DEFAULT, asking(runtime(SEED))).await.unwrap();
+    assert_eq!(world.generator, runtime(SEED));
+    let reopened = saved.settle(DEFAULT, asking(runtime(44))).await.unwrap();
+    assert_eq!(reopened.generator, runtime(SEED));
+    if super::super::generator::bedrock::BdsSource::environment().is_none() {
+        let error = saved.settle(FULL, asking(BEDROCK)).await.unwrap_err();
+        assert!(error.to_string().contains("bds_dir"));
+        let baked = Saved::new();
+        baked.settle(FULL, asking(BEDROCK)).await.unwrap();
+        assert!(baked.settle(DEFAULT, asking(runtime(SEED))).await.is_err());
     }
 }
 

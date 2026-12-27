@@ -158,10 +158,12 @@ pub enum WorldGenerator {
         #[serde(default = "default_seed")]
         seed: i64,
     },
-    /// Bedrock-style worldgen from a local BDS 1.26.51 install.
+    /// Bedrock-style worldgen from an installation directory or server ZIP.
     Bedrock {
         #[serde(default = "default_seed")]
         seed: i64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        bds_dir: Option<generator::bedrock::BdsSource>,
         /// Not in the config: the world says which version it began with
         /// ([`made_by`]).
         #[serde(skip, default = "made_by::newest_bedrock")]
@@ -181,7 +183,46 @@ impl WorldGenerator {
         Self::Bedrock {
             seed,
             version: made_by::BEDROCK_VERSION,
+            bds_dir: None,
         }
+    }
+
+    /// A baked build keeps its installed generator unless TOML explicitly selects runtime data.
+    fn bds_source(self) -> Option<generator::bedrock::BdsSource> {
+        match self {
+            Self::Bedrock {
+                bds_dir: Some(source),
+                ..
+            } => Some(source),
+            Self::Bedrock { .. } if !cfg!(feature = "bedrock-worldgen") => {
+                generator::bedrock::BdsSource::environment()
+            }
+            _ => None,
+        }
+    }
+
+    /// Check assets while configuration errors can still be reported at startup.
+    pub(crate) fn validate_bedrock(self) -> Result<(), String> {
+        match self.bds_source() {
+            Some(source) => source.validate(),
+            None if matches!(self, Self::Bedrock { .. }) && !cfg!(feature = "bedrock-worldgen") => {
+                Err(BEDROCK_BUILD_REQUIREMENT.to_owned())
+            }
+            None => Ok(()),
+        }
+    }
+
+    fn runtime_in(
+        self,
+        dimension: generator::JavaDimension,
+    ) -> Option<std::sync::Arc<dyn generator::Generator>> {
+        let Self::Bedrock { seed, version, .. } = self else {
+            return None;
+        };
+        let generator =
+            generator::bedrock::RuntimeBedrock::new(self.bds_source()?, seed, dimension, version)
+                .expect("BDS assets validated at startup");
+        Some(std::sync::Arc::new(generator))
     }
 
     /// Instantiate the generator this config selects.
@@ -201,7 +242,10 @@ impl WorldGenerator {
                 "{}",
                 crate::config::java_build_requirement("world.generator")
             ),
-            Self::Bedrock { seed, version } => {
+            Self::Bedrock { seed, version, .. } => {
+                if let Some(runtime) = self.runtime_in(generator::JavaDimension::Overworld) {
+                    return runtime;
+                }
                 #[cfg(feature = "bedrock-worldgen")]
                 {
                     std::sync::Arc::new(generator::bedrock::BedrockGenerator::of_version(
@@ -236,6 +280,9 @@ impl WorldGenerator {
     /// server jar, their terrain has no structures. A flat one lies on the
     /// lowest blocks of these two, at 0.
     pub fn build_in(&self, _dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
+        if let Some(runtime) = self.runtime_in(_dimension.into()) {
+            return runtime;
+        }
         #[cfg(feature = "bedrock-worldgen")]
         if let Self::Bedrock { seed, .. } = *self {
             return generator::bedrock::for_dimension(seed, _dimension.into());
@@ -292,8 +339,7 @@ impl WorldGenerator {
     }
 }
 
-pub(crate) const BEDROCK_BUILD_REQUIREMENT: &str = "the Bedrock-style generator needs vanilla packs from a local BDS 1.26.51 install: \
-     build with --features bedrock-worldgen, UNASTAR_JAVA_DATA_DIR=<data directory> and UNASTAR_BDS_DIR=<server directory>";
+pub(crate) const BEDROCK_BUILD_REQUIREMENT: &str = "set world.generator.bds_dir or UNASTAR_BDS_DIR to a local BDS directory or ZIP, or build with --features bedrock-worldgen";
 
 /// Storage provider for world persistence.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]

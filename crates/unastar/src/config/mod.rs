@@ -180,10 +180,7 @@ impl UnastarConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        #[cfg(not(feature = "bedrock-worldgen"))]
-        if matches!(self.world.generator, WorldGenerator::Bedrock { .. }) {
-            return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
-        }
+        self.world.generator.validate_bedrock()?;
         if self.spawn_rules.is_empty() {
             return Err("config requires at least one `[[spawn_rules]]` rule".into());
         }
@@ -265,10 +262,7 @@ impl UnastarConfig {
                 check_bounds(&format!("{name}.bounds"), bounds)?;
             }
             match other.generator {
-                #[cfg(not(feature = "bedrock-worldgen"))]
-                Some(WorldGenerator::Bedrock { .. }) => {
-                    return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
-                }
+                Some(generator @ WorldGenerator::Bedrock { .. }) => generator.validate_bedrock()?,
                 Some(WorldGenerator::Java { .. }) => {
                     check_java_templates(&format!("{name}.generator"))?;
                 }

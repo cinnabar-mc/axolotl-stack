@@ -8,7 +8,7 @@
 //! | `kind` | Generator | Truth source |
 //! |---|---|---|
 //! | `java` | `JavaGenerator` | Java Edition 1.21.11 reference worlds |
-//! | `bedrock` | `bedrock::BedrockGenerator` (`bedrock-worldgen` feature) | BDS 1.26.51 reference worlds; parity incomplete |
+//! | `bedrock` | [`bedrock::RuntimeBedrock`] or baked `BedrockGenerator` | BDS packs and reference worlds, parity incomplete |
 //! | `super_flat` | [`FlatGenerator`] | classic superflat layers |
 //! | `void_spawn_platform` | [`VoidGenerator`] | stone platform around the origin |
 
@@ -16,7 +16,6 @@ use crate::dimension::Dimension;
 
 #[cfg(feature = "java-data")]
 pub mod aquifer;
-#[cfg(feature = "bedrock-worldgen")]
 pub mod bedrock;
 #[cfg(feature = "java-data")]
 pub mod biome_source;

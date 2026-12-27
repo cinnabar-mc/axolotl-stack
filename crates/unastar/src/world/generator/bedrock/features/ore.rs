@@ -24,7 +24,7 @@ pub fn place<W: BlockWorld>(
     pos: BlockPos,
     count: i32,
     discard_chance_on_air_exposure: f32,
-    replace: fn(u32) -> Option<u32>,
+    replace: impl Fn(u32) -> Option<u32>,
     is_air: fn(u32) -> bool,
 ) -> Option<BlockPos> {
     if count <= 0 {

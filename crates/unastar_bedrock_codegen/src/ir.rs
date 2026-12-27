@@ -19,6 +19,12 @@ use unastar_packs::packs::Document;
 // Strict object access
 // ---------------------------------------------------------------------------
 
+#[derive(Clone, Copy)]
+pub(crate) enum Schema {
+    Strict,
+    Runtime,
+}
+
 /// A JSON object whose keys must all be consumed (see [`Obj::finish`]).
 pub struct Obj<'a> {
     pub origin: &'a str,
@@ -56,6 +62,14 @@ impl<'a> Obj<'a> {
 
     /// Error on any key that was never read.
     pub fn finish(self) -> Result<()> {
+        self.finish_for(Schema::Strict)
+    }
+
+    /// Runtime packs may extend an object without changing its known fields.
+    pub(crate) fn finish_for(self, schema: Schema) -> Result<()> {
+        if matches!(schema, Schema::Runtime) {
+            return Ok(());
+        }
         let used = self.used.into_inner();
         match self.map.keys().find(|k| !used.contains(k.as_str())) {
             Some(extra) => Err(Error::data(self.origin, format!("unknown key {extra:?}"))),
@@ -152,6 +166,10 @@ pub enum Chance {
 }
 
 pub fn chance(origin: &str, v: &Value) -> Result<Chance> {
+    chance_with(origin, v, Schema::Strict)
+}
+
+fn chance_with(origin: &str, v: &Value, schema: Schema) -> Result<Chance> {
     match v {
         Value::Number(_) => Ok(Chance::Probability(num(origin, "chance", v)?)),
         Value::Object(_) => {
@@ -160,7 +178,7 @@ pub fn chance(origin: &str, v: &Value) -> Result<Chance> {
                 numerator: o.i32("numerator")?,
                 denominator: o.i32("denominator")?,
             };
-            o.finish()?;
+            o.finish_for(schema)?;
             Ok(c)
         }
         other => Err(Error::data(origin, format!("not a chance: {other}"))),
@@ -292,11 +310,15 @@ pub enum BiomeFilter {
 
 impl BiomeFilter {
     pub fn parse(origin: &str, v: &Value) -> Result<Self> {
+        Self::parse_with(origin, v, Schema::Strict)
+    }
+
+    fn parse_with(origin: &str, v: &Value, schema: Schema) -> Result<Self> {
         match v {
             Value::Array(items) => Ok(BiomeFilter::All(
                 items
                     .iter()
-                    .map(|i| Self::parse(origin, i))
+                    .map(|i| Self::parse_with(origin, i, schema))
                     .collect::<Result<_>>()?,
             )),
             Value::Object(map) if map.contains_key("all_of") || map.contains_key("any_of") => {
@@ -307,9 +329,9 @@ impl BiomeFilter {
                 let items = match inner {
                     Value::Array(items) => items
                         .iter()
-                        .map(|i| Self::parse(origin, i))
+                        .map(|i| Self::parse_with(origin, i, schema))
                         .collect::<Result<_>>()?,
-                    single => vec![Self::parse(origin, single)?],
+                    single => vec![Self::parse_with(origin, single, schema)?],
                 };
                 Ok(if key == "all_of" {
                     BiomeFilter::All(items)
@@ -344,7 +366,7 @@ impl BiomeFilter {
                     ));
                 }
                 let tag = o.str("value")?.to_owned();
-                o.finish()?;
+                o.finish_for(schema)?;
                 Ok(BiomeFilter::HasTag { tag, negate })
             }
             other => Err(Error::data(origin, format!("not a biome filter: {other}"))),
@@ -395,7 +417,7 @@ pub enum Coord {
     },
 }
 
-fn coord(origin: &str, v: &Value) -> Result<Coord> {
+fn coord(origin: &str, v: &Value, schema: Schema) -> Result<Coord> {
     match v {
         Value::Number(_) => Ok(Coord::Offset(int(origin, "coordinate", v)?)),
         Value::String(s) => Ok(match molang::parse(origin, s)? {
@@ -428,7 +450,7 @@ fn coord(origin: &str, v: &Value) -> Result<Coord> {
                 step_size: o.i32_or("step_size", 1)?,
                 grid_offset: o.i32_or("grid_offset", 0)?,
             };
-            o.finish()?;
+            o.finish_for(schema)?;
             Ok(c)
         }
         other => Err(Error::data(origin, format!("not a coordinate: {other}"))),
@@ -473,11 +495,20 @@ impl Scatter {
 
     /// Parse scatter keys from `o` (rule `distribution` object or scatter feature body).
     pub fn parse_keys(o: &Obj<'_>) -> Result<Self> {
+        Self::parse_with(o, Schema::Strict)
+    }
+
+    /// Accept extra fields in nested distributions from newer packs.
+    pub fn from_pack(o: &Obj<'_>) -> Result<Self> {
+        Self::parse_with(o, Schema::Runtime)
+    }
+
+    fn parse_with(o: &Obj<'_>, schema: Schema) -> Result<Self> {
         let origin = o.origin;
         let iterations = expr(origin, o.req("iterations")?)?;
         let chance = match o.opt("scatter_chance") {
             None => None,
-            Some(v @ Value::Object(_)) => match chance(origin, v)? {
+            Some(v @ Value::Object(_)) => match chance_with(origin, v, schema)? {
                 Chance::Fraction {
                     numerator,
                     denominator,
@@ -491,7 +522,7 @@ impl Scatter {
         };
         let axis = |key| {
             o.opt(key)
-                .map_or(Ok(Coord::Offset(0)), |v| coord(origin, v))
+                .map_or(Ok(Coord::Offset(0)), |v| coord(origin, v, schema))
         };
         let coords = [axis("x")?, axis("y")?, axis("z")?];
         let order_str = o.str_or("coordinate_eval_order", "xzy")?;
@@ -546,6 +577,11 @@ pub struct FeatureRule {
 
 impl FeatureRule {
     pub fn parse(doc: &Document) -> Result<Self> {
+        Self::parse_with(doc, Schema::Strict)
+    }
+
+    /// Decode required rule fields under the selected extension policy.
+    pub(crate) fn parse_with(doc: &Document, schema: Schema) -> Result<Self> {
         let origin = doc.source.as_str();
         if doc.kind != "minecraft:feature_rules" {
             return Err(Error::data(
@@ -557,24 +593,24 @@ impl FeatureRule {
         let desc = Obj::new(origin, o.req("description")?)?;
         let places_feature = desc.str("places_feature")?.to_owned();
         desc.ignore(&["identifier"]);
-        desc.finish()?;
+        desc.finish_for(schema)?;
         let cond = Obj::new(origin, o.req("conditions")?)?;
         let pass = Pass::parse(origin, cond.str("placement_pass")?)?;
         let biome_filter = cond
             .opt("minecraft:biome_filter")
-            .map(|f| BiomeFilter::parse(origin, f))
+            .map(|f| BiomeFilter::parse_with(origin, f, schema))
             .transpose()?;
-        cond.finish()?;
+        cond.finish_for(schema)?;
         let scatter = match o.opt("distribution") {
             None => Scatter::once(),
             Some(d) => {
                 let d = Obj::new(origin, d)?;
-                let s = Scatter::parse_keys(&d)?;
-                d.finish()?;
+                let s = Scatter::parse_with(&d, schema)?;
+                d.finish_for(schema)?;
                 s
             }
         };
-        o.finish()?;
+        o.finish_for(schema)?;
         Ok(FeatureRule {
             identifier: doc.identifier.clone(),
             places_feature,
@@ -770,7 +806,7 @@ pub struct ClimatePoint {
     pub weight: f32,
 }
 
-fn climate_point(origin: &str, v: &Value) -> Result<ClimatePoint> {
+fn climate_point(schema: Schema, origin: &str, v: &Value) -> Result<ClimatePoint> {
     let o = Obj::new(origin, v)?;
     let point = ClimatePoint {
         temperature: o.f32("target_temperature")?,
@@ -779,7 +815,7 @@ fn climate_point(origin: &str, v: &Value) -> Result<ClimatePoint> {
         weirdness: o.f32("target_weirdness")?,
         weight: o.f32("weight")?,
     };
-    o.finish()?;
+    o.finish_for(schema)?;
     Ok(point)
 }
 
@@ -795,10 +831,15 @@ fn materials(palette: &BlockPalette, o: &Obj<'_>) -> Result<Materials> {
     })
 }
 
-fn surface_builder(palette: &BlockPalette, origin: &str, v: &Value) -> Result<SurfaceBuilder> {
+fn surface_builder(
+    schema: Schema,
+    palette: &BlockPalette,
+    origin: &str,
+    v: &Value,
+) -> Result<SurfaceBuilder> {
     let outer = Obj::new(origin, v)?;
     let o = Obj::new(origin, outer.req("builder")?)?;
-    outer.finish()?;
+    outer.finish_for(schema)?;
     let ty = o.str("type")?;
     let blocks = |key| -> Result<Vec<u32>> {
         o.array(key)?
@@ -840,7 +881,7 @@ fn surface_builder(palette: &BlockPalette, origin: &str, v: &Value) -> Result<Su
                 .iter()
                 .map(|a| num(origin, "amplitudes", a))
                 .collect::<Result<_>>()?;
-            noise.finish()?;
+            noise.finish_for(schema)?;
             let mut specifiers = Vec::new();
             for spec in o.array("noise_block_specifiers")? {
                 let s = Obj::new(origin, spec)?;
@@ -850,8 +891,8 @@ fn surface_builder(palette: &BlockPalette, origin: &str, v: &Value) -> Result<Su
                     range.f32("max")?,
                     block(palette, origin, s.req("block")?)?,
                 ));
-                range.finish()?;
-                s.finish()?;
+                range.finish_for(schema)?;
+                s.finish_for(schema)?;
             }
             SurfaceBuilder::NoiseGradient {
                 noise_name,
@@ -868,7 +909,7 @@ fn surface_builder(palette: &BlockPalette, origin: &str, v: &Value) -> Result<Su
             ));
         }
     };
-    o.finish()?;
+    o.finish_for(schema)?;
     Ok(builder)
 }
 
@@ -878,11 +919,21 @@ impl Biome {
         palette: &BlockPalette,
         ids: &BTreeMap<String, u16>,
     ) -> Result<Self> {
+        Self::parse_with(doc, palette, ids, Schema::Strict)
+    }
+
+    /// Use the server's numeric registry for both compiled and runtime surfaces.
+    pub(crate) fn parse_with(
+        doc: &Document,
+        palette: &BlockPalette,
+        ids: &BTreeMap<String, u16>,
+        schema: Schema,
+    ) -> Result<Self> {
         let origin = doc.source.as_str();
         let o = Obj::new(origin, &doc.body)?;
         o.ignore(&["description"]);
         let c = Obj::new(origin, o.req("components")?)?;
-        o.finish()?;
+        o.finish_for(schema)?;
         let tags = Obj::new(origin, c.req("minecraft:tags")?)?;
         let tag_set = tags
             .array("tags")?
@@ -893,7 +944,7 @@ impl Biome {
                     .ok_or_else(|| Error::data(origin, "tag is not a string"))
             })
             .collect::<Result<BTreeSet<_>>>()?;
-        tags.finish()?;
+        tags.finish_for(schema)?;
         let climate = Obj::new(origin, c.req("minecraft:climate")?)?;
         let temperature = climate.f32("temperature")?;
         let downfall = climate.f32("downfall")?;
@@ -907,30 +958,30 @@ impl Biome {
                 _ => return Err(Error::data(origin, "snow_accumulation needs two numbers")),
             },
         };
-        climate.finish()?;
+        climate.finish_for(schema)?;
         let surface = c
             .opt("minecraft:surface_builder")
-            .map(|v| surface_builder(palette, origin, v))
+            .map(|v| surface_builder(schema, palette, origin, v))
             .transpose()?;
         let subsurface = c
             .opt("minecraft:subsurface_builder")
-            .map(|v| surface_builder(palette, origin, v))
+            .map(|v| surface_builder(schema, palette, origin, v))
             .transpose()?;
         let mut adjustments = Vec::new();
         if let Some(adj) = c.opt("minecraft:surface_material_adjustments") {
             let adj = Obj::new(origin, adj)?;
             for a in adj.array("adjustments")? {
-                adjustments.push(material_adjustment(palette, origin, a)?);
+                adjustments.push(material_adjustment(schema, palette, origin, a)?);
             }
-            adj.finish()?;
+            adj.finish_for(schema)?;
         }
         let mountain = c
             .opt("minecraft:mountain_parameters")
-            .map(|m| mountain_parameters(palette, origin, m))
+            .map(|m| mountain_parameters(schema, palette, origin, m))
             .transpose()?;
         let climate_point = c
             .opt("minecraft:multinoise_generation_rules")
-            .map(|v| climate_point(origin, v))
+            .map(|v| climate_point(schema, origin, v))
             .transpose()?;
         // Components that do not affect block generation in the overworld pipeline
         // (climate → biome placement is the Java parameter table, see
@@ -945,7 +996,7 @@ impl Biome {
             "minecraft:partially_frozen",
             "minecraft:humidity",
         ]);
-        c.finish()?;
+        c.finish_for(schema)?;
         let id = *ids
             .get(&doc.identifier)
             .ok_or_else(|| Error::data(origin, format!("{} has no numeric id", doc.identifier)))?;
@@ -967,6 +1018,7 @@ impl Biome {
 }
 
 fn material_adjustment(
+    schema: Schema,
     palette: &BlockPalette,
     origin: &str,
     v: &Value,
@@ -981,7 +1033,7 @@ fn material_adjustment(
         get("foundation_material")?,
         get("sea_material")?,
     );
-    m.finish()?;
+    m.finish_for(schema)?;
     let range = o.array("noise_range")?;
     let [lo, hi] = range else {
         return Err(Error::data(origin, "noise_range needs two numbers"));
@@ -1005,11 +1057,12 @@ fn material_adjustment(
         ],
         height_range,
     };
-    o.finish()?;
+    o.finish_for(schema)?;
     Ok(adj)
 }
 
 fn mountain_parameters(
+    schema: Schema,
     palette: &BlockPalette,
     origin: &str,
     v: &Value,
@@ -1025,15 +1078,15 @@ fn mountain_parameters(
             s.bool_or("west_slopes", false)?,
             s.bool_or("east_slopes", false)?,
         ];
-        s.finish()?;
+        s.finish_for(schema)?;
         out.steep_material = Some((material, slopes));
     }
     if let Some(slide) = o.opt("top_slide") {
         let s = Obj::new(origin, slide)?;
         out.top_slide_enabled = Some(s.bool_or("enabled", true)?);
-        s.finish()?;
+        s.finish_for(schema)?;
     }
-    o.finish()?;
+    o.finish_for(schema)?;
     Ok(out)
 }
 
