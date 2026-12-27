@@ -11,8 +11,8 @@ use crate::token_cache::TokenCache;
 use crate::transfer::{ShutdownReason, TransferStats};
 use anyhow::{Context, Result};
 use axolotl_xbl::{
-    ExpandedSessionInfo, FriendsClient, PlayFabClient, PresenceClient, SessionClient, SessionInfo,
-    discovery::DiscoveryClient,
+    ExpandedSessionInfo, FriendsClient, Person, PlayFabClient, PresenceClient, SessionClient,
+    SessionInfo, SessionSnapshot, XblToken, discovery::DiscoveryClient,
 };
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
@@ -33,6 +33,64 @@ const PROCESSED_XUIDS_MAX_ENTRIES: usize = 50_000;
 const DISCORD_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 /// Delay before retrying a failed token refresh for the transfer server.
 const TOKEN_REFRESH_RETRY_DELAY: Duration = Duration::from_secs(5);
+const MAX_BLOCKED_XUIDS: usize = 1000;
+
+/// A normal join never triggers removal. Only one-way followers are unknown.
+fn unknown_followers(
+    expected: &SessionSnapshot,
+    actual: &SessionSnapshot,
+    people: &[Person],
+) -> Vec<String> {
+    if !expected.compare(actual).tampered {
+        return Vec::new();
+    }
+    people
+        .iter()
+        .filter(|person| {
+            person.is_following_caller
+                && !person.is_followed_by_caller
+                && !expected.members.contains(&person.xuid)
+                && actual.members.contains(&person.xuid)
+                && person
+                    .xuid
+                    .parse::<u64>()
+                    .is_ok_and(|id| id != 0 && id.to_string() == person.xuid)
+        })
+        .map(|person| person.xuid.clone())
+        .collect()
+}
+
+/// A redirected handle can show another session's members. Check our own by ID.
+async fn block_unknown_followers(
+    sessions: &SessionClient,
+    friends: &FriendsClient,
+    token: &XblToken,
+    session: &ExpandedSessionInfo,
+    blocked: &mut HashSet<String>,
+) -> Result<()> {
+    let json = sessions.get_session(token, &session.session_id).await?;
+    let actual =
+        SessionClient::parse_session_snapshot(&json).context("Invalid session snapshot")?;
+    let expected = SessionSnapshot::from_expected(session);
+    let people = friends.get_merged_friends(token).await?;
+    for xuid in unknown_followers(&expected, &actual, &people) {
+        if blocked.contains(&xuid) {
+            continue;
+        }
+        match friends.force_remove_follower(token, &xuid).await {
+            Ok(()) => {
+                info!(%xuid, "Removed unknown session follower");
+                if blocked.len() < MAX_BLOCKED_XUIDS {
+                    blocked.insert(xuid);
+                } else {
+                    warn!("Blocked XUIDs limit reached");
+                }
+            }
+            Err(error) => warn!(%xuid, %error, "Failed to remove session follower"),
+        }
+    }
+    Ok(())
+}
 
 type TransferResult = Result<ShutdownReason>;
 
@@ -738,7 +796,6 @@ impl Axelerator {
         let mut tamper_count: u32 = 0;
         let mut hijack_count: u32 = 0;
         let mut blocked_xuids: HashSet<String> = HashSet::new();
-        const MAX_BLOCKED_XUIDS: usize = 1000; // Prevent unbounded growth
 
         // Current handle_id (mutable for recreation)
         let mut current_handle_id = handle_id.to_string();
@@ -1103,50 +1160,18 @@ impl Axelerator {
                                         tamper_count
                                     );
 
-                                    let mut attacker_xuids = Vec::new();
                                     for field in &result.modified_fields {
                                         error!(
                                             "  Field '{}': expected '{}', got '{}'",
                                             field.field, field.expected, field.actual
                                         );
-
-                                        if field.field == "members" && field.actual.contains("unknown member joined:") && let Some(xuid) = field.actual.strip_prefix("unknown member joined: ") {
-                                                attacker_xuids.push(xuid.to_string());
-                                        }
                                     }
 
-                                    for attacker_xuid in &attacker_xuids {
-                                        if blocked_xuids.contains(attacker_xuid) {
-                                            continue;
-                                        }
-
-                                        let gamertag = friends_client
-                                            .get_gamertag(&monitor_token, attacker_xuid)
-                                            .await
-                                            .unwrap_or_else(|_| "Unknown".to_string());
-
-                                        error!(
-                                            "POTENTIAL ATTACKER: {} (XUID: {})",
-                                            gamertag, attacker_xuid
-                                        );
-
-                                        if auto_block {
-                                            info!("Auto-blocking attacker {}...", gamertag);
-                                            match friends_client.force_remove_follower(&monitor_token, attacker_xuid).await {
-                                                Ok(_) => {
-                                                    info!("Blocked attacker: {} ({})", gamertag, attacker_xuid);
-                                                    // Limit blocked_xuids to prevent unbounded memory growth
-                                                    if blocked_xuids.len() < MAX_BLOCKED_XUIDS {
-                                                        blocked_xuids.insert(attacker_xuid.clone());
-                                                    } else {
-                                                        warn!("Blocked XUIDs limit reached ({}), not tracking additional blocked users", MAX_BLOCKED_XUIDS);
-                                                    }
-                                                }
-                                                Err(e) => {
-                                                    warn!("Failed to block attacker {}: {}", attacker_xuid, e);
-                                                }
-                                            }
-                                        }
+                                    if auto_block && let Err(error) = block_unknown_followers(
+                                        session_client, &friends_client, &monitor_token,
+                                        &current_session, &mut blocked_xuids,
+                                    ).await {
+                                        warn!(%error, "Could not verify session followers");
                                     }
 
                                     // Notify Discord about tampering
@@ -2000,6 +2025,38 @@ fn is_guest_account(xuid: &str) -> bool {
 #[cfg(test)]
 mod auth_scheduling_tests {
     use super::*;
+
+    #[test]
+    fn only_unknown_followers_of_a_modified_session_are_candidates() {
+        let mut actual = SessionClient::parse_session_snapshot(&serde_json::json!({
+            "properties": {"custom": {
+                "version":"test", "protocol":1, "hostName":"host", "worldName":"world",
+                "SupportedConnections":[{"NetherNetId":7}]
+            }},
+            "members": {
+                "0":{"constants":{"system":{"xuid":"1"}}},
+                "1":{"constants":{"system":{"xuid":"2"}}},
+                "2":{"constants":{"system":{"xuid":"3"}}},
+                "3":{"constants":{"system":{"xuid":"4"}}},
+                "4":{"constants":{"system":{"xuid":"3"}}},
+                "5":{"constants":{"system":{"xuid":"bad"}}}
+            }
+        }))
+        .unwrap();
+        let mut expected = actual.clone();
+        expected.members = vec!["1".into()];
+        let followers = ["1", "2", "3", "5", "bad"].map(|xuid| Person {
+            xuid: xuid.into(),
+            gamertag: String::new(),
+            display_name: String::new(),
+            is_following_caller: true,
+            is_followed_by_caller: xuid == "2",
+        });
+        assert!(unknown_followers(&expected, &actual, &followers).is_empty());
+        actual.nethernet_id += 1;
+        assert_eq!(unknown_followers(&expected, &actual, &followers), ["3"]);
+        assert!(unknown_followers(&expected, &actual, &[]).is_empty());
+    }
 
     /// The expiry task read the expired list, unfriended, then removed the
     /// entry unconditionally, so a player who joined in between lost the
