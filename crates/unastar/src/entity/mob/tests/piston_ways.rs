@@ -12,7 +12,6 @@ use crate::entity::components::{GameMode, Health, Position, Velocity};
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::projectile::Stuck;
-use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;

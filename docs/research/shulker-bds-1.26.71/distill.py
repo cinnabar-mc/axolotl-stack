@@ -73,7 +73,7 @@ def flights():
             if c and len(rows(c, 'shot')) > 5: add(k, h, t, False, False, c); break
     for f in runs('flights2'):
         dd = load(f)
-        for k, t in LINED.items(): add(k, [0, -1, 0], t, False, True, dd[k + ' 0'] if k + ' 0' in dd else dd[k])
+        for k, t in LINED.items(): add(k, [0, -1, 0], t, False, False, dd[k + ' 0'] if k + ' 0' in dd else dd[k]); res[-1]['blocks'] = [[round(t[0] * n / 8), -1, round(t[2] * n / 8)] for n in range(9)]
     for k, c in load(runs('shots')[-1]).items():
         dx, dz = map(int, k.split()[1:])
         if k in ('shots 4 0', 'shots 8 0', 'shots 15 0'): add(f'at a player {dx} away', [0, -1, 0], [-dx, 0, -dz], True, True, c, (dx, 0, dz))
@@ -89,6 +89,8 @@ def flights():
                 if 'bullet' not in l or len(q) < 8: continue
                 # A bullet that stood still or was not read every tick is left out.
                 if any(b[0] - c[0] != 1 for c, b in zip(q, q[1:])): continue
+                # The walls of the arena are no part of the scene.
+                if any(not 1 <= r[1][i] < 15 for r in q for i in (0, 2)): continue
                 way = [[round((r[1][i] - one[i]) * 1000) for i in range(3)] for r in q]
                 step = math.dist(way[0], way[1])
                 if step < 45: way = way[1:]

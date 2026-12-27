@@ -100,6 +100,8 @@ pub(crate) struct Shell {
     fits: Option<[u32; 3]>,
     /// The tick from which on it teleports, because a block choked it.
     leaves: Option<u64>,
+    /// The tick a piston last came at it in: a move takes two, and only one counts.
+    pushed: Option<u64>,
 }
 
 /// How wide and high a shut shell is to a player: it lands 0.98 over the floor and stops
@@ -143,6 +145,7 @@ impl Default for Shell {
             idle: 0,
             fits: None,
             leaves: None,
+            pushed: None,
         }
     }
 }
@@ -368,7 +371,11 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[Co
     }
     if !rides {
         let from = cell;
-        cell = after_pistons(world, cell, shell.face, comers);
+        let pushed_before = shell.pushed.is_some_and(|tick| tick + 1 == now);
+        if !pushed_before && comers.iter().any(|comer| comer.cell == cell) {
+            cell = after_pistons(world, cell, shell.face, comers);
+            shell.pushed = Some(now);
+        }
         // One that was pushed looks for a hold in the next tick, and one whose holder is on
         // its way, or a block into its own cell, waits for it.
         if cell == from

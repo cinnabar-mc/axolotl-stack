@@ -359,7 +359,7 @@ fn a_shulker_shoots_as_often_as_on_bds() {
 /// every tick. A course that turned where ours may not, or not where ours must, fails it.
 #[test]
 fn bullets_fly_as_on_bds() {
-    let mut flown = 0;
+    let (mut flown, mut wrong) = (0, Vec::new());
     for (n, bds) in recorded().flights.iter().enumerate() {
         let mut a = quiet(22 + n as u64, GameMode::Survival);
         let cell = IVec3::new(0, if bds.floor { 64 } else { 100 }, 0);
@@ -388,12 +388,19 @@ fn bullets_fly_as_on_bds() {
             let world = a.world();
             let bullet = spawn_mob(world, BULLET, at, 0.0, SpawnCause::Spawned).unwrap();
             let off = follow_recorded(world, [bullet, shooter, target], &path, None, 4e-3);
-            assert_eq!(off, None, "{}: {path:?}", bds.scene);
+            if let Some(tick) = off {
+                wrong.push((
+                    bds.scene.clone(),
+                    tick,
+                    path[tick.saturating_sub(2)..=tick].to_vec(),
+                ));
+            }
             world.despawn(bullet);
             flown += 1;
         }
     }
-    assert!(flown > 90, "{flown}");
+    assert!(wrong.is_empty(), "{} of {flown}: {wrong:#?}", wrong.len());
+    assert!(flown > 130, "{flown}");
 }
 
 /// A bullet whose target dies or goes falls as on BDS, and keeps its way.
@@ -730,7 +737,7 @@ fn glass_before_its_opening_does_not_shut_a_shulker_in() {
 /// every side, whatever it sits on, also when the cell ahead is taken.
 #[test]
 fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
-    let mut compared = 0;
+    let (mut compared, mut wrong) = (0, Vec::new());
     for bds in recorded().pistons {
         let label = format!("{}, {} by {}", bds.seat, bds.way, bds.by);
         let (by, taken) = match bds.by.split_once(", ") {
@@ -785,7 +792,10 @@ fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
         a.world().get_mut::<Shell>(mob).unwrap().face = seat;
         a.world().entity_mut(mob).remove::<MobBrain>();
         a.ticks(2);
-        assert_eq!(a.feet(mob), home, "{label}: it sits there");
+        if a.feet(mob) != home {
+            wrong.push(format!("{label}: it does not sit there"));
+            continue;
+        }
         let power = super::facets::block("minecraft:redstone_block");
         set_block(a.world(), piston - way, power, false);
         let mut to = home;
@@ -798,12 +808,22 @@ fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
         }
         if bds.to == [0; 3] && by == "stone" {
             // The stone comes into its cell and hurts it, and it leaves for anywhere.
-            assert!(lost(&mut a, mob) > 0.0 || to == home, "{label}");
+            if lost(&mut a, mob) == 0.0 && to != home {
+                wrong.push(format!("{label}: unhurt to {to}"));
+            }
         } else {
-            assert_eq!((to - home).as_ivec3(), IVec3::from(bds.to), "{label}");
+            let went = (to - home).as_ivec3();
+            if went != IVec3::from(bds.to) {
+                wrong.push(format!("{label}: {went}, BDS {:?}", bds.to));
+            }
         }
         compared += 1;
     }
+    assert!(
+        wrong.is_empty(),
+        "{} of {compared}: {wrong:#?}",
+        wrong.len()
+    );
     assert!(compared > 60, "{compared}");
 }
 
@@ -1026,11 +1046,12 @@ fn bullets_multiply_open_shulkers_as_often_as_on_bds() {
             None if kind == "ground" => continue,
             None => ring[..kind.parse::<usize>().unwrap()].to_vec(),
         };
-        let ours = copies(&others, 60);
         if bds.more == 0 {
-            assert_eq!(ours, 0, "{kind}");
+            // If only one in five made a copy, 20 would show it 99 times in a hundred.
+            assert_eq!(copies(&others, 20), 0, "{kind}");
             continue;
         }
+        let ours = copies(&others, 60);
         let share = f64::from(bds.more) / f64::from(bds.hits);
         let own = f64::from(ours) / 60.0;
         assert!((own - share).abs() < 0.25, "{kind}: {own}, BDS {share}");
