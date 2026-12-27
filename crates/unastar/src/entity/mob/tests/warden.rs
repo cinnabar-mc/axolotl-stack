@@ -619,8 +619,10 @@ fn its_heart_beats_to_its_anger_as_on_bds() {
                 continue;
             };
             a.world().entity_mut(warden).insert(Suspicion::default());
-            provoke(a.world(), warden, cow, level, false);
+            // It forgets a point in its first tick.
+            provoke(a.world(), warden, cow, level + 1, false);
             a.ticks(1);
+            assert_eq!(anger(&mut a, warden), level);
             let metadata = a.world().get::<EntityMetadata>(warden).unwrap();
             let ours = match metadata.get(ids::HEARTBEAT_INTERVAL_TICKS) {
                 Some(DataItemEntryPayload::DataItemIntPayload(ticks)) => ticks.value,
@@ -674,6 +676,13 @@ fn a_boom_comes_where_when_and_as_hard_as_on_bds() {
             }
             a.world().entity_mut(player).insert(armour);
         }
+        // A player on the ground keeps half of the pull down.
+        let input = PlayerInput {
+            on_ground: true,
+            velocity: DVec3::Y * -0.0784,
+            ..PlayerInput::default()
+        };
+        a.world().entity_mut(player).insert(input);
         let warden = a.adult(WARDEN, GROUND);
         hold_still(&mut a, warden);
         // Until it could boom again; it stands where BDS pushed it away.
@@ -823,7 +832,8 @@ fn it_goes_for_a_cow_as_on_bds() {
     let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 4.0);
     hold_still(&mut a, cow);
     let warden = a.adult(WARDEN, GROUND);
-    let told = follow(&mut a, warden, 260, |_, _| {});
+    // The third time BDS's cow was heard; ours is still and smelled again.
+    let told = follow(&mut a, warden, 460, |_, _| {});
     // The cow came a tick after the warden there.
     for (ours, bds) in told.anger.iter().zip(rows(bds, "anger")).take(2) {
         assert_near("angrier", ours.0, tick_of(bds), 4);
@@ -876,7 +886,7 @@ fn step_on_it(a: &mut Arena, ticks: u32) -> bool {
     }
     a.packets().iter().any(|packet| {
         matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
-            if sound.sound_event.to_string() == "block.sculk_shrieker.shriek")
+            if sound.sound_event == "block.sculk_shrieker.shriek")
     })
 }
 
@@ -933,10 +943,8 @@ fn a_called_warden_minds_who_stands_near_as_on_bds() {
     let mut all = 0;
     for (name, runs) in measured("shrieker", "calls") {
         for row in rows(&runs[0], "wardens") {
-            let beats = rows(&runs[0], "beats").iter();
-            let beat = beats
-                .filter(|beat| (tick_of(beat) - tick_of(row)).abs() <= 1)
-                .next_back();
+            let mut beats = rows(&runs[0], "beats").iter();
+            let beat = beats.rfind(|beat| (tick_of(beat) - tick_of(row)).abs() <= 1);
             let Some(beat) = beat else { continue };
             // The table counts these from the corner of the block.
             let feet = SHRIEKER.as_dvec3() + DVec3::new(num(&row[1]), num(&row[2]), num(&row[3]));
@@ -1051,8 +1059,8 @@ fn a_boom_waits_after_a_blow_as_long_as_on_bds() {
 fn warnings_fade_and_are_shared_as_on_bds() {
     let growl = |round: &Value| {
         let sounds = rows(round, "sounds").iter();
-        let growls = sounds.filter(|row| row[1].as_str().unwrap().starts_with("nearby_"));
-        growls.last().expect("a growl")[1]
+        let mut growls = sounds.filter(|row| row[1].as_str().unwrap().starts_with("nearby_"));
+        growls.next_back().expect("a growl")[1]
             .as_str()
             .unwrap()
             .to_owned()

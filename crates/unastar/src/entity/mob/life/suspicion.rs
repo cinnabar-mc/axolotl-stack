@@ -156,9 +156,9 @@ impl Suspicion {
         self.place
     }
 
-    /// Whether nothing disturbed it for `ticks` ticks.
+    /// Whether nothing disturbed it for more than `ticks` ticks.
     pub(crate) fn undisturbed_for(&self, ticks: u64, tick: u64) -> bool {
-        self.disturbed_at.is_some_and(|at| tick >= at + ticks)
+        self.disturbed_at.is_some_and(|at| tick > at + ticks)
     }
 }
 
@@ -361,7 +361,7 @@ fn feet(world: &World, actor: Entity) -> Option<DVec3> {
     Candidate::of(world, actor).map(|candidate| candidate.feet())
 }
 
-/// Ticks a vibration was on its way over `distance` blocks.
+/// Ticks from when a vibration came about to its arrival over `distance` blocks.
 fn travelled(distance: f64) -> u64 {
     (distance.ceil() as u64).max(1)
 }
@@ -379,7 +379,7 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
         let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) else {
             return;
         };
-        suspicion.deaf_until = (tick + DEAF_TICKS).saturating_sub(travelled(heard.distance));
+        suspicion.deaf_until = (tick + 1 + DEAF_TICKS).saturating_sub(travelled(heard.distance));
         tick < suspicion.projectile_until
     };
     send_actor_event(world, mob, EnumsActorEvent::VibrationDetected, 0);
@@ -463,6 +463,13 @@ pub fn tick_suspicion(
             continue;
         };
         forget(world, mob, &config, tick, &present, others);
+        let emerging = world
+            .get::<ActorFlags>(mob)
+            .is_some_and(|flags| flags.get(actor_flags::EMERGING) == Ok(true));
+        if emerging && let Some(mut held) = world.get_mut::<Suspicion>(mob) {
+            // Its peace begins when it is out.
+            held.disturbed_at = Some(tick + 1);
+        }
         if !is_underground(world, mob) {
             touch(world, mob, &config, tick, &present, bodies);
         }
@@ -609,7 +616,10 @@ fn beat(world: &mut World, mob: Entity) {
         .unwrap_or(1.0);
     let mut entity = world.entity_mut(mob);
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
-        let ticks = (seconds * TICKS_PER_SECOND).round() as i32;
+        // BDS shows 14 for 14.5 and 30 for 29.5; a half has to be one, without
+        // what single precision adds to it.
+        let ticks = f64::from(seconds * TICKS_PER_SECOND);
+        let ticks = ((ticks * 1e3).round() / 1e3).round_ties_even() as i32;
         metadata.set_int(ids::HEARTBEAT_INTERVAL_TICKS, ticks);
     }
     if let Some(mut suspicion) = entity.get_mut::<Suspicion>() {

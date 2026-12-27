@@ -49,6 +49,9 @@ use crate::entity::mob::state::Dead;
 /// Ticks from a new target to the first boom, and from a blow to the next.
 const FIRST_BOOM_TICKS: u64 = 200;
 const MELEE_PAUSE_TICKS: u64 = 100;
+/// How far it goes at once to a noise farther off than a path search looks
+/// (`PATH_MAX_RANGE`), the first of these it finds a way for.
+const STAGES: [f64; 3] = [14.0, 9.0, 5.0];
 /// Degrees it turns its head a tick.
 const HEAD_TURN: f32 = 30.0;
 /// The boom shows at every block of its way and at this many beyond, each a
@@ -75,6 +78,8 @@ pub struct WardenState {
     next_sniff: u64,
     /// The noise it looks for.
     looks_for: Option<DVec3>,
+    /// Where it set out for a part of the way there.
+    stage_from: Option<DVec3>,
 }
 
 /// What a goal does to the world, once every mob has thought.
@@ -346,7 +351,31 @@ impl GoalContext<'_> {
             return false;
         };
         self.states.warden.looks_for = Some(noise);
-        self.path_toward(noise)
+        let feet = self.body.feet;
+        let way = (noise - feet).with_y(0.0);
+        self.states.warden.stage_from = None;
+        if way.length() < STAGES[0] {
+            if self.path_toward(noise) {
+                return true;
+            }
+        } else {
+            // Farther than a path search goes: a part of the way first.
+            for stage in STAGES {
+                let part = (feet + way.normalize() * stage).with_y(noise.y);
+                if self.path_toward(part) {
+                    self.states.warden.stage_from = Some(feet);
+                    return true;
+                }
+                if self.search_refused() {
+                    return false;
+                }
+            }
+        }
+        if !self.search_refused() {
+            // No way there: it is not drawn to it for ever.
+            self.effects.warden.push(WardenWork::Looked);
+        }
+        false
     }
 
     pub(super) fn investigate_can_continue(&self) -> bool {
@@ -372,7 +401,13 @@ impl GoalContext<'_> {
 
     pub(super) fn investigate_stop(&mut self) {
         self.nav.stop(self.movement);
-        // It got there, or as near as it could; else the noise still draws it.
+        // It got there, or as near as it could; else the noise still draws it,
+        // as it does after a part of the way.
+        let feet = self.body.feet;
+        let stage = self.states.warden.stage_from.take();
+        if stage.is_some_and(|from| from.distance_squared(feet) > 1.0) {
+            return;
+        }
         if self.noise() == self.states.warden.looks_for.take() {
             self.effects.warden.push(WardenWork::Looked);
         }
