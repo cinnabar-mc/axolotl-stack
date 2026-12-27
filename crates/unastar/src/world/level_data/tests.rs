@@ -669,8 +669,14 @@ async fn new_worlds_get_bds_fresh_level_dat_with_the_configuration() {
 }
 
 #[tokio::test]
-async fn cheats_enabled_is_written_to_level_dat_and_config_wins_on_load() {
+async fn commands_enabled_is_written_to_level_dat_and_config_wins_on_load() {
     use crate::server::house_rules::cheats_allowed;
+
+    let mut disabled_config = crate::server::ServerConfig::default();
+    disabled_config.house.allow_cheats = false;
+    let fresh_disabled = LevelDat::fresh(&new_world(&disabled_config));
+    assert_eq!(fresh_disabled.byte("commandsEnabled").unwrap(), Some(0));
+    assert_eq!(fresh_disabled.byte("cheatsEnabled").unwrap(), Some(0));
 
     let dir = tempfile::tempdir().unwrap();
     {
@@ -679,7 +685,8 @@ async fn cheats_enabled_is_written_to_level_dat_and_config_wins_on_load() {
         assert!(cheats_allowed(h.world()));
         save(&mut h).await;
         let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
-        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
 
         assert!(
             execute(
@@ -691,6 +698,7 @@ async fn cheats_enabled_is_written_to_level_dat_and_config_wins_on_load() {
         );
         save(&mut h).await;
         let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(0));
         assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
 
         assert!(
@@ -703,7 +711,8 @@ async fn cheats_enabled_is_written_to_level_dat_and_config_wins_on_load() {
         );
         save(&mut h).await;
         let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
-        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
     }
 
     // Reload with explicit server.allow_cheats = false: config governs startup,
@@ -719,6 +728,7 @@ async fn cheats_enabled_is_written_to_level_dat_and_config_wins_on_load() {
     assert!(!cheats_allowed(h.world()));
     save(&mut h).await;
     let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+    assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(0));
     assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
 }
 
@@ -815,21 +825,14 @@ async fn a_world_bds_saved_is_saved_back_as_bds_wrote_it() {
 
     let theirs = LevelDat::read(&hex(bds()["saved"]["level.dat"].as_str().unwrap())).unwrap();
     let mut ours = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
-    // A start counts one more start; the save time, difficulty and
-    // cheatsEnabled (the configuration's, as BDS takes server.properties') are
-    // new.
+    // A start counts one more start; the save time and the difficulty
+    // (the configuration's, as BDS takes server.properties') are new.
     assert_eq!(
         ours.long("worldStartCount").unwrap().unwrap(),
         theirs.long("worldStartCount").unwrap().unwrap() - 1
     );
     assert_eq!(ours.int("Difficulty").unwrap(), Some(1));
-    assert_eq!(ours.byte("cheatsEnabled").unwrap(), Some(1));
-    for name in [
-        "worldStartCount",
-        "LastPlayed",
-        "Difficulty",
-        "cheatsEnabled",
-    ] {
+    for name in ["worldStartCount", "LastPlayed", "Difficulty"] {
         ours.set(name, theirs.root[name].clone());
     }
     assert_eq!(ours, theirs);
@@ -1040,14 +1043,11 @@ async fn bds_reads_the_level_unastar_writes() {
     };
     let shown = &bds()["unastar_world"];
 
-    // The same level.dat but the save time and cheatsEnabled (persisted from
-    // allow_cheats), and the same records but the ticking areas' random uuids.
+    // The same level.dat but the save time, and the same records but the
+    // ticking areas' random uuids.
     let mut ours = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
     let theirs = LevelDat::read(&hex(shown["level.dat"].as_str().unwrap())).unwrap();
-    assert_eq!(ours.byte("cheatsEnabled").unwrap(), Some(1));
-    for name in ["LastPlayed", "cheatsEnabled"] {
-        ours.set(name, theirs.root[name].clone());
-    }
+    ours.set("LastPlayed", theirs.root["LastPlayed"].clone());
     assert_eq!(ours, theirs);
     let without_uuids = |records: Vec<(String, Vec<u8>)>| -> Vec<(String, Vec<u8>)> {
         let mut records: Vec<(String, Vec<u8>)> = records

@@ -1816,7 +1816,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - block entities, mobs, dropped items, orbs, falling blocks, paintings and leash knots are saved and turned with the box: `structure`
 - block entity data (container contents, sign text, commands) is copied, and moved without drops: no recording and no public reference says what BDS does: `clone`
 - block states turn as in Java Edition (checked through the Java to Bedrock block mapping); of states the mapping says nothing about, huge mushroom caps, coral fans and stair corners turn with the geometry: `structure`
-- both settings hold at once and until the server stops, as BDS's manual says; no client is told, as recorded: `changesetting`
+- both settings hold at once and until the server stops, as BDS's manual says; toggling allow-cheats broadcasts SetCommandsEnabled to connected players when the value changes and updates StartGame for subsequent joins (pending a capture that toggles allow-cheats and retains SetCommandsEnabledPacket): `changesetting`
 - changing the scene for everybody also ends the scenes of single players: `dialogue`
 - data values other than wool's and log's (measured) give what BDS's recipes and the 1.16 item upgrade make of them (stone 1 is granite): `give`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`

@@ -9,7 +9,7 @@
 //! | `currentTick` | [`TickCounter`] (`/time query gametime`, StartGame's level time) | restored |
 //! | game rules (lower-case names; `locatorbar` is not saved) | [`GameRules`] | restored |
 //! | `Difficulty` | [`Difficulty`] | written, not restored: BDS takes the difficulty from `server.properties` at every start (measured), unastar from its config |
-//! | `cheatsEnabled` | [`cheats_allowed`](crate::server::house_rules::cheats_allowed) | written, not restored: `server.allow_cheats` in config decides at every start |
+//! | `commandsEnabled` | [`cheats_allowed`](crate::server::house_rules::cheats_allowed) | written, not restored: `server.allow_cheats` in config decides at every start |
 //! | `SpawnX/Y/Z` (`SpawnY` 32767: never set) | [`LevelSpawn`], `WorldSpawn` | restored when set |
 //! | `rainLevel`, `lightningLevel`, `rainTime`, `lightningTime` | [`Weather`], [`WeatherLevels`] | restored |
 //! | `worldStartCount` | — | counted down at every start, as BDS does |
@@ -304,6 +304,7 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
             GameMode::Spectator => 6,
         },
         difficulty: config.difficulty.wire() as i32,
+        commands_enabled: config.house.allow_cheats,
         raised: config.world.generator == WorldGenerator::RaisedFlat,
     }
 }
@@ -746,7 +747,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         Tag::Long(i64::try_from(tick).unwrap_or(i64::MAX)),
     );
     dat.set("Difficulty", Tag::Int(difficulty.wire() as i32));
-    dat.set("cheatsEnabled", Tag::Byte(i8::from(cheats_allowed)));
+    dat.set("commandsEnabled", Tag::Byte(i8::from(cheats_allowed)));
     for (rule, value) in rules.iter() {
         let key = rule.name.to_ascii_lowercase();
         if !dat.root.contains_key(&key) {

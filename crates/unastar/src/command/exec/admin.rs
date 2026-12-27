@@ -16,8 +16,10 @@
 //!   reloads both (two lines) and resends every player's abilities, `set`
 //!   changes an online player's level (see [`super::op`] for persistence);
 //! - `changesetting` answers `commands.change-setting.success [setting]`
-//!   (difficulty numbers above 3 are `num.tooBig`); toggling `allow-cheats`
-//!   also broadcasts `SetCommandsEnabled` to connected players and updates
+//!   (difficulty numbers above 3 are `num.tooBig`) and sends nothing when the
+//!   value is unchanged (the capture runs `allow-cheats true` when already
+//!   enabled); [PROVISIONAL] changing `allow-cheats` broadcasts
+//!   `SetCommandsEnabled` to connected players and updates
 //!   `StartGameWorldState` for subsequent joins;
 //! - `setmaxplayers` bounds the value to the players online and to 40
 //!   connections, with an extra line saying which bound applied;
@@ -278,17 +280,18 @@ pub struct ServerSettings {
 }
 
 pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) -> CommandResult {
+    let previous_cheats = crate::server::house_rules::cheats_allowed(ctx.world);
     let mut settings = *ctx
         .world
         .get_resource_or_insert_with(ServerSettings::default);
-    let mut broadcast_cheats = None;
+    let mut next_cheats = None;
     let name = match args {
         ChangeSettingArgs::Bool {
             setting: BoolSetting::AllowCheats,
             value,
         } => {
             settings.allow_cheats = Some(value);
-            broadcast_cheats = Some(value);
+            next_cheats = Some(value);
             "allow-cheats"
         }
         ChangeSettingArgs::Difficulty { value, .. } => {
@@ -312,14 +315,16 @@ pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) 
         }
     };
     ctx.world.insert_resource(settings);
-    if let Some(enabled) = broadcast_cheats {
+    if let Some(enabled) = next_cheats {
         if let Some(state) = ctx.world.get_resource::<StartGameWorldState>() {
             state.set_commands_enabled(enabled);
         }
-        let packet = McpePacket::from(SetCommandsEnabledPacket {
-            commands_enabled: enabled,
-        });
-        crate::dimension::broadcast(ctx.world, &packet);
+        if enabled != previous_cheats {
+            let packet = McpePacket::from(SetCommandsEnabledPacket {
+                commands_enabled: enabled,
+            });
+            crate::dimension::broadcast(ctx.world, &packet);
+        }
     }
     if name == "difficulty" {
         ctx.world.insert_resource(match settings.difficulty {
@@ -780,36 +785,49 @@ mod tests {
         use crate::world::rules::StartGameWorldState;
         use jolyne::valentine::{McpePacketData, StartGamePacket};
 
-        let mut h = Harness::new();
-        h.world()
-            .resource_mut::<ServerConfigResource>()
-            .0
-            .house
-            .allow_cheats = false;
-        let player = h.player("Alice", true);
-        h.sent(player);
+        for initial in [false, true] {
+            let mut h = Harness::new();
+            h.world()
+                .resource_mut::<ServerConfigResource>()
+                .0
+                .house
+                .allow_cheats = initial;
+            let player = h.player("Alice", true);
+            h.sent(player);
 
-        for expected in [true, false] {
-            let line = format!("changesetting allow-cheats {expected}");
-            let output = execute(h.world(), CommandSource::server(), &line);
-            assert!(output.is_success(), "{line}: {output:?}");
+            let sequence = [
+                (initial, None),
+                (!initial, Some(!initial)),
+                (!initial, None),
+                (initial, Some(initial)),
+                (initial, None),
+            ];
+            for (value, expected_broadcast) in sequence {
+                let line = format!("changesetting allow-cheats {value}");
+                let output = execute(h.world(), CommandSource::server(), &line);
+                assert!(output.is_success(), "initial={initial} {line}: {output:?}");
 
-            let packets: Vec<bool> = h
-                .sent(player)
-                .into_iter()
-                .filter_map(|packet| match packet {
-                    McpePacketData::SetCommandsEnabledPacket(p) => Some(p.commands_enabled),
-                    _ => None,
-                })
-                .collect();
-            assert_eq!(packets, vec![expected], "{line}");
+                let packets: Vec<bool> = h
+                    .sent(player)
+                    .into_iter()
+                    .filter_map(|packet| match packet {
+                        McpePacketData::SetCommandsEnabledPacket(p) => Some(p.commands_enabled),
+                        _ => None,
+                    })
+                    .collect();
+                let expected: Vec<bool> = expected_broadcast.into_iter().collect();
+                assert_eq!(packets, expected, "initial={initial} {line}");
 
-            let mut start = StartGamePacket::default();
-            let house = HouseRules::of(h.world());
-            let state = h.world().resource::<StartGameWorldState>();
-            assert_eq!(state.commands_enabled(), Some(expected), "{line}");
-            crate::server::connect::apply_world_settings(&house, state, &mut start);
-            assert_eq!(start.settings.commands_enabled, expected, "{line}");
+                let mut start = StartGamePacket::default();
+                let house = HouseRules::of(h.world());
+                let state = h.world().resource::<StartGameWorldState>();
+                assert_eq!(state.commands_enabled(), Some(value), "{line}");
+                crate::server::connect::apply_world_settings(&house, state, &mut start);
+                assert_eq!(
+                    start.settings.commands_enabled, value,
+                    "initial={initial} {line}"
+                );
+            }
         }
     }
 
