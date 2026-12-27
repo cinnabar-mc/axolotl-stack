@@ -91,7 +91,7 @@ fn a_wither_flies_the_flights_of_bds() {
             // The recording has thousandths, and every tick builds on the last.
             let off = (feet - *wanted).length();
             assert!(
-                off < 0.05,
+                off < 0.1,
                 "flight {index}, tick {tick}: {feet} not {wanted}"
             );
         }

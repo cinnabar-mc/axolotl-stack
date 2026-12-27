@@ -12,6 +12,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::facets::{Arena, SURFACE, arena_of};
 use crate::entity::components::{GameMode, Health, Position, Rotation, Velocity};
 use crate::entity::mob::boss::wither::Growing;
+use crate::entity::mob::combat::hit::HurtTimer;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::*;
 use crate::entity::projectile::reflect::struck_by_player;
@@ -181,7 +182,7 @@ fn hurts_quicken_the_skulls_as_on_bds() {
         }
         let mut a = arena(100 + index as u64, difficulty(&fight.difficulty));
         let mob = wither(&mut a);
-        a.ticks(205);
+        a.world().entity_mut(mob).remove::<Growing>();
         let mut before = fight.most;
         for (_, left) in &fight.hurts {
             // The first of two values a hurt left was read before it.
@@ -198,7 +199,8 @@ fn hurts_quicken_the_skulls_as_on_bds() {
                 hurt(&mut a, mob, lost);
             }
             before = *left;
-            a.ticks(10);
+            // As if the ten ticks to the next one were over.
+            a.world().entity_mut(mob).remove::<HurtTimer>();
         }
         let state = a
             .world()

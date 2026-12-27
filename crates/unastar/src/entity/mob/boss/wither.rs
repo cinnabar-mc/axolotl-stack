@@ -362,6 +362,10 @@ pub(in crate::entity::mob) fn hurt_by(
     if let Some(attacker) = attacker.filter(|_| damage > 0.0) {
         wither.wounded(attacker, damage);
     }
+    if health <= 0.0 {
+        // One that dies keeps its look (`testdata/bds-1.26.51-wither-death.json`).
+        return;
+    }
     if !wither.armoured && health <= most / 2.0 {
         wither.armoured = true;
         wither.falling = true;
