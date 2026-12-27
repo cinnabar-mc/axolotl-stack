@@ -1,7 +1,7 @@
 //! Behaviour-pack recipe documents (`minecraft:recipe_*`).
 //!
-//! Vanilla recipes come from bedrock-samples, embedded at build time
-//! (`build.rs`, D13) and decoded at startup ([`decode_vanilla`]). The loader
+//! Vanilla recipes come from bedrock-samples, loaded at startup
+//! and decoded ([`decode_vanilla`]). The loader
 //! applies the rules BDS applies when it loads recipe files (items research
 //! §2.2):
 //! - `tags` is required; each tag yields its own entry downstream;
@@ -29,8 +29,6 @@ use serde_json::Value;
 
 use crate::item_components::FormatVersion;
 use crate::item_identity::LegacyIdentities;
-
-include!(concat!(env!("OUT_DIR"), "/vanilla_recipes.rs"));
 
 /// An ingredient descriptor.
 #[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -479,15 +477,41 @@ pub fn resolve(recipes: Vec<PackRecipe>) -> Vec<PackRecipe> {
     by_id.into_values().collect()
 }
 
-/// Decode and resolve the embedded vanilla recipes, sorted by identifier.
+/// Newer packs can name results that have no network ID in the native registry.
+pub(crate) fn supported_result(mut recipe: PackRecipe) -> Result<bool, RecipeError> {
+    crate::item_identity::vanilla().recipe(&mut recipe)?;
+    use RecipeKind::*;
+    let known = |name: &str| crate::items::get(name).is_some();
+    Ok(match &recipe.kind {
+        Shaped { results, .. } | Shapeless { results, .. } => {
+            results.iter().all(|result| known(&result.name))
+        }
+        Furnace { output, .. } | SmithingTransform { result: output, .. } => known(&output.name),
+        BrewingMix {
+            input,
+            output,
+            reagent,
+        } => {
+            let types = &native::potions().types;
+            types.contains_key(&input.to_ascii_lowercase())
+                && types.contains_key(&output.to_ascii_lowercase())
+                && known(reagent)
+        }
+        BrewingContainer {
+            input,
+            output,
+            reagent,
+        } => known(input) && known(output) && known(reagent),
+        SmithingTrim { .. } => true,
+    })
+}
+
+/// Decode and resolve the runtime vanilla recipes, sorted by identifier.
 pub fn decode_vanilla() -> Result<Vec<PackRecipe>, RecipeError> {
-    let recipes = VANILLA_RECIPE_FILES
+    let recipes = crate::runtime::data()
+        .recipes
         .iter()
-        .map(|(origin, json)| {
-            let document: Value =
-                serde_json::from_str(json).map_err(|e| error(origin, e.to_string()))?;
-            parse_recipe_document(origin, &document)
-        })
+        .map(|(origin, doc)| parse_recipe_document(origin, doc))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(resolve(recipes))
 }
@@ -657,7 +681,7 @@ impl LegacyIdentities {
 }
 
 impl RecipeRegistry {
-    /// Load the embedded vanilla recipe and native item families at startup.
+    /// Load the runtime vanilla recipe and native item families at startup.
     pub fn vanilla() -> Result<Self, RecipeError> {
         Self::from_recipes(decode_vanilla()?)
     }
@@ -955,6 +979,9 @@ mod tests {
 
     #[test]
     fn furnace_lookup_uses_pack_outputs_and_native_tag_expansion() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let registry = RecipeRegistry::vanilla().unwrap();
         for (input, output) in [
             ("minecraft:beef", "minecraft:cooked_beef"),
@@ -1077,6 +1104,9 @@ mod tests {
 
     #[test]
     fn brewing_index_mixes_potion_types_and_changes_containers() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let registry = RecipeRegistry::vanilla().unwrap();
         let brewed = |reagent, item, aux| {
             registry

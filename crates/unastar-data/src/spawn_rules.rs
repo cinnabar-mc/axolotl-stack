@@ -1,9 +1,9 @@
 //! Typed spawn rules (`spawn_rules/*.json`, D2).
 //!
-//! [`body`] is generated at build time from the pinned `server/spawn`
+//! [`body`] is generated offline from the pinned `server/spawn`
 //! schemas (`build/spawn_rules.rs`, the actor component lowering: closed
 //! structs, published defaults, filters kept as [`FilterJson`] for
-//! `unastar_rules`). The vanilla documents are embedded as canonical JSON
+//! `unastar_rules`). The vanilla documents are loaded at startup
 //! and decoded once into these types.
 //!
 //! [`FilterJson`]: crate::actor_components::FilterJson
@@ -12,13 +12,10 @@ use serde::Deserialize;
 use std::sync::LazyLock;
 
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/spawn_rules.rs"));
+    include!("../bindings/spawn_rules.rs");
 }
 
 pub use generated::body;
-
-/// Build-generated canonical JSON rows (`{source, document}`).
-pub const VANILLA_JSON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/spawn_rules.json"));
 
 /// One `spawn_rules` document.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -71,28 +68,21 @@ pub fn decode(
         })
 }
 
-#[derive(Deserialize)]
-struct Row {
-    source: String,
-    document: serde_json::Value,
-}
-
-static VANILLA: LazyLock<Vec<SpawnRuleFile>> = LazyLock::new(|| {
-    let rows: Vec<Row> = serde_json::from_slice(VANILLA_JSON).expect("embedded spawn rule JSON");
-    rows.iter()
-        .map(|row| decode(&row.source, &row.document).unwrap_or_else(|e| panic!("{e}")))
-        .collect()
-});
-
-/// Every vanilla spawn rule file, in pack entry order.
+/// Validated before any registries are published.
 pub fn vanilla() -> &'static [SpawnRuleFile] {
-    &VANILLA
+    static FILES: LazyLock<Vec<SpawnRuleFile>> = LazyLock::new(|| {
+        decode_vanilla()
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .expect("validated spawn rules")
+    });
+    &FILES
 }
 
-/// Decode every embedded vanilla document without panicking (for tests).
 pub fn decode_vanilla() -> Vec<Result<SpawnRuleFile, SpawnRuleDecodeError>> {
-    let rows: Vec<Row> = serde_json::from_slice(VANILLA_JSON).expect("embedded spawn rule JSON");
-    rows.iter()
-        .map(|row| decode(&row.source, &row.document))
+    crate::runtime::data()
+        .spawn
+        .iter()
+        .map(|(path, doc)| decode(path, doc))
         .collect()
 }

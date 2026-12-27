@@ -1,0 +1,107 @@
+//! A process installs exactly one immutable base pack before registry construction.
+use std::fs;
+use std::path::Path;
+
+use serde_json::{Value, json};
+use unastar_data::{actor_definitions, biomes, lang, loot, recipes, runtime, trades};
+use unastar_packs::actor;
+
+fn write(root: &Path, path: &str, value: Value) {
+    let path = root.join(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    fs::write(path, value.to_string()).unwrap();
+}
+
+#[test]
+fn runtime_sample_pack_populates_existing_lookups() {
+    let dir = tempfile::tempdir().unwrap();
+    let pack = dir.path().join("behavior_pack");
+    write(
+        &pack,
+        "loot_tables/entities/probe.json",
+        json!({"pools":[]}),
+    );
+    write(
+        &pack,
+        "trading/economy_trades/probe.json",
+        json!({"tiers":[{"trades":[]}]}),
+    );
+    write(
+        &pack,
+        "recipes/probe.json",
+        json!({"format_version":"1.12","minecraft:recipe_furnace":{
+            "description":{"identifier":"fixture:glass"}, "tags":["furnace"],
+            "input":"minecraft:sand", "output":"minecraft:glass"
+        }}),
+    );
+    write(
+        &pack,
+        "entities/probe.json",
+        json!({"format_version":"1.20.0","minecraft:entity":{
+            "description":{"identifier":"fixture:probe"},"components":{"minecraft:health":{"value":37}}
+        }}),
+    );
+    write(
+        &pack,
+        "biomes/probe.json",
+        json!({"format_version":"1.20.0","minecraft:biome":{
+            "description":{"identifier":"minecraft:plains"},"components":{"minecraft:tags":{"tags":["fixture"]}}
+        }}),
+    );
+    let texts = dir.path().join("resource_pack/texts");
+    fs::create_dir_all(&texts).unwrap();
+    fs::write(texts.join("en_US.lang"), "fixture.greeting=Hello %s").unwrap();
+    let current = json!({"format_version":"1.26.70","minecraft:entity":{
+        "description":{"identifier":"fixture:current"},"components":{}
+    }});
+    write(&pack, "entities/current.json", current.clone());
+    write(
+        &pack,
+        "items/current.json",
+        json!({"format_version":"1.26.70","minecraft:item":{
+            "description":{"identifier":"minecraft:fixture_new_item"},"components":{}
+        }}),
+    );
+    write(
+        &pack,
+        "recipes/new.json",
+        json!({"format_version":"1.12","minecraft:recipe_furnace":{
+            "description":{"identifier":"fixture:future"}, "tags":["furnace"],
+            "input":"minecraft:sand", "output":"minecraft:fixture_new_item"
+        }}),
+    );
+    runtime::install(Some(dir.path())).unwrap();
+    assert_eq!(recipes::decode_vanilla().unwrap().len(), 1);
+    // The 1.26.70.3 samples use 1.26.70 documents. Add-ons keep the prior version gate.
+    assert_eq!(
+        actor_definitions::get("fixture:current")
+            .unwrap()
+            .format_version,
+        "1.26.70"
+    );
+    assert!(actor::load_value("addon", &current, actor_definitions::parser()).is_err());
+
+    assert_eq!(
+        actor_definitions::get("fixture:probe").unwrap().components["minecraft:health"]["value"],
+        37
+    );
+    assert_eq!(biomes::get("minecraft:plains").unwrap().tags, ["fixture"]);
+    assert!(loot::get("entities/probe").is_some());
+    assert_eq!(
+        trades::get("trading/economy_trades/probe.json")
+            .unwrap()
+            .tiers
+            .len(),
+        1
+    );
+    assert_eq!(
+        recipes::decode_vanilla().unwrap()[0].identifier,
+        "fixture:glass"
+    );
+    assert_eq!(
+        lang::en_us().format("fixture.greeting", &["world".into()]),
+        "Hello world"
+    );
+    runtime::install(Some(dir.path())).unwrap();
+    assert!(runtime::install(None).is_err());
+}

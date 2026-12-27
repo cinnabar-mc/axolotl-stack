@@ -326,7 +326,20 @@ impl CameraDocuments {
     /// its name, or after them by name (provisional). `problems` gets a line for
     /// each preset that is left out.
     pub fn compile(self, problems: &mut Vec<String>) -> Result<Cameras, String> {
-        let vanilla = join_data::camera_presets();
+        self.compile_over(
+            problems,
+            (
+                join_data::camera_presets(),
+                join_data::camera_aim_assist_presets(),
+            ),
+        )
+    }
+
+    pub(crate) fn compile_over(
+        self,
+        problems: &mut Vec<String>,
+        (vanilla, mut aim_assist): (CameraPresetsPacket, CameraAimAssistPresetsPacket),
+    ) -> Result<Cameras, String> {
         let mut room = Room::beside(&vanilla, MAX_PRESETS - PRESETS.len());
         let mut presets = vanilla.camera_presets.presets;
         let names = presets.iter().map(|preset| &*preset.name);
@@ -385,7 +398,6 @@ impl CameraDocuments {
             roots.push(root);
         }
 
-        let mut aim_assist = join_data::camera_aim_assist_presets();
         // The packet's names for its two lists are the wrong way round.
         let count = MAX_AIM.saturating_sub(aim_assist.camera_aim_assist_presets.len());
         let room = Room::beside(&aim_assist, count);

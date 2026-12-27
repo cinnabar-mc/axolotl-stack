@@ -25,10 +25,7 @@
 //!    - Fields an older pinned schema published but the selected one dropped,
 //!      and the few vanilla fields only the legacy forms document
 //!      ([`FORM_ONLY_FIELDS`]), are appended as optional legacy fields.
-//! 3. **Emit**: `quote` tokens formatted by `prettyplease`. Published defaults
-//!    become serde default functions whose bodies are Rust literals checked
-//!    against the field type here, so a default that does not fit its schema
-//!    fails the build instead of a runtime decode.
+//! 3. Emit structural bindings. Defaults are looked up in runtime metadata.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -102,16 +99,14 @@ pub fn write(files: &[PathBuf], forms: &Path, registry: &BTreeSet<String>, out: 
     for (component, field, ty) in FORM_ONLY_FIELDS {
         let form = forms.join(format!("{}.form.json", component.replace([':', '.'], "_")));
         let form = component_defaults::load(&form, &mut schemas);
-        let description = form["fields"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .find(|entry| entry["id"] == field)
-            .unwrap_or_else(|| panic!("{component}.{field} is not in its legacy form"))
-            .get("description")
-            .cloned()
-            .unwrap_or_else(|| "Documented by the legacy Mojang form only.".into());
-        let mut node = serde_json::json!({ "type": ty, "description": description });
+        assert!(
+            form["fields"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .any(|entry| entry["id"] == field)
+        );
+        let mut node = serde_json::json!({ "type": ty });
         if ty == "number" {
             node["x-underlying-type"] = "float".into();
         }
@@ -179,7 +174,7 @@ pub fn write(files: &[PathBuf], forms: &Path, registry: &BTreeSet<String>, out: 
         types: &lower.types,
     };
     let body_items = emit.body_items(&components);
-    let component_enum = component_enum(registry, &selected);
+    let component_enum = component_enum(registry);
     let dispatch = components.iter().map(|(_, id, _)| {
         let ty = format_ident!("{}", lower.types[*id].name);
         quote!(ActorComponent::#ty => crate::actor_components::decode::<body::#ty>(body).map(|_| ()),)
@@ -333,16 +328,6 @@ impl Int {
         }
     }
 
-    fn range(self) -> (i64, i64) {
-        match self {
-            Self::I16 => (i16::MIN.into(), i16::MAX.into()),
-            Self::U8 => (0, u8::MAX.into()),
-            Self::U32 => (0, u32::MAX.into()),
-            Self::I32 => (i32::MIN.into(), i32::MAX.into()),
-            Self::I64 => (i64::MIN, i64::MAX),
-        }
-    }
-
     fn tokens(self) -> TokenStream {
         match self {
             Self::I16 => quote!(i16),
@@ -371,7 +356,6 @@ enum Ty {
 
 struct TypeDef {
     name: String,
-    doc: Option<String>,
     kind: Kind,
     /// Implemented by hand ([`EXTERNAL_FILES`]); lowered only for literals.
     external: bool,
@@ -405,8 +389,8 @@ struct Field {
     json: String,
     ident: Ident,
     ty: Ty,
-    doc: Option<String>,
     presence: Presence,
+    location: String,
 }
 
 enum Presence {
@@ -471,7 +455,6 @@ impl Lower<'_> {
         );
         self.types.push(TypeDef {
             name,
-            doc: None,
             kind: Kind::Pending,
             external: false,
         });
@@ -620,7 +603,8 @@ impl Lower<'_> {
             for (json, path, property, legacy) in properties {
                 let stem = json.strip_prefix("minecraft:").unwrap_or(&json);
                 let ty = self.lower(&path, &property, &format!("{name}{}", camel(stem)));
-                let annotations = component_defaults::resolve(&path, property, self.schemas).schema;
+                let resolved = component_defaults::resolve(&path, property.clone(), self.schemas);
+                let annotations = resolved.schema;
                 // Legacy fields stay optional: absence must stay observable.
                 let presence = if ty == Ty::Filter || legacy {
                     Presence::Optional
@@ -637,22 +621,26 @@ impl Lower<'_> {
                     idents.insert(ident.to_string()),
                     "{name}: two fields map to {ident}"
                 );
-                let doc = description(&annotations);
-                let doc = if legacy {
-                    Some(match doc {
-                        Some(doc) => {
-                            format!("Legacy field, absent from the selected schema.\n{doc}")
-                        }
-                        None => "Legacy field, absent from the selected schema.".to_owned(),
-                    })
+                let location = if let Presence::Default(_) = presence {
+                    let (file, pointer) = if property.get("default").is_some() {
+                        let source = component_defaults::load(&path, self.schemas);
+                        let pointer = field_pointer(&source, &json, &property)
+                            .unwrap_or_else(|| panic!("missing field {name}.{json}"));
+                        (&path, pointer)
+                    } else {
+                        (&resolved.path, resolved.pointer)
+                    };
+                    let relative = file.components().rev().take(3).collect::<Vec<_>>();
+                    let path: PathBuf = relative.into_iter().rev().collect();
+                    format!("{}#{pointer}/default", path.display()).replace('\\', "/")
                 } else {
-                    doc
+                    String::new()
                 };
                 fields.push(Field {
                     json,
                     ident,
                     ty,
-                    doc,
+                    location,
                     presence,
                 });
             }
@@ -662,7 +650,6 @@ impl Lower<'_> {
             Kind::Newtype(ty)
         };
         let definition = &mut self.types[id];
-        definition.doc = description(node);
         definition.kind = kind;
     }
 
@@ -736,34 +723,20 @@ fn needs_name(node: &Value) -> bool {
                     .is_some_and(Value::is_object)))
 }
 
-fn description(node: &Value) -> Option<String> {
-    node.get("description")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|text| !text.is_empty() && *text != "Dynamic value")
-        .map(str::to_owned)
-}
-
-/// One `#[doc]` line per description line, rendered as `/// text`. Some
-/// descriptions carry literal `\n` escapes and tab indentation; lines are
-/// split there and trimmed so indentation never turns into a code block, and
-/// prose directly after a list gets a blank line so it does not continue the
-/// last item.
-fn doc_lines(text: &Option<String>) -> Vec<String> {
-    let mut result = Vec::new();
-    let Some(text) = text else {
-        return result;
-    };
-    let mut in_list = false;
-    for line in text.replace("\\n", "\n").lines().map(str::trim) {
-        let item = line.starts_with("- ") || line.starts_with("* ");
-        if in_list && !item && !line.is_empty() {
-            result.push(String::new());
-        }
-        in_list = item;
-        result.push(format!(" {line}"));
+/// JSON pointer to an inline default in the schema that declares the field.
+fn field_pointer(node: &Value, name: &str, field: &Value) -> Option<String> {
+    if node.get("properties").and_then(|p| p.get(name)) == Some(field) {
+        return Some(format!("/properties/{name}"));
     }
-    result
+    match node {
+        Value::Object(map) => map.iter().find_map(|(key, child)| {
+            field_pointer(child, name, field).map(|rest| format!("/{key}{rest}"))
+        }),
+        Value::Array(list) => list.iter().enumerate().find_map(|(i, child)| {
+            field_pointer(child, name, field).map(|rest| format!("/{i}{rest}"))
+        }),
+        _ => None,
+    }
 }
 
 struct Emit<'a> {
@@ -780,13 +753,11 @@ impl Emit<'_> {
         let mut default_names = BTreeSet::new();
         for definition in self.types.iter().filter(|definition| !definition.external) {
             let name = format_ident!("{}", definition.name);
-            let doc = doc_lines(&definition.doc);
             let item = match &definition.kind {
                 Kind::Pending => panic!("{} was declared but never defined", definition.name),
                 Kind::Struct(fields) => {
                     let fields = fields.iter().map(|field| {
                         let ident = &field.ident;
-                        let doc = doc_lines(&field.doc);
                         let ty = self.ty(&field.ty);
                         let unraw = ident.to_string();
                         let unraw = unraw.trim_start_matches("r#");
@@ -821,9 +792,9 @@ impl Emit<'_> {
                                         "duplicate default function {function}"
                                     );
                                     let path = function.to_string();
-                                    let expr = self.expr(&field.ty, value, &definition.name);
+                                    let location = &field.location;
                                     default_fns.extend(quote! {
-                                        fn #function() -> #ty { #expr }
+                                        fn #function() -> #ty { crate::runtime::schema_default(#location) }
                                     });
                                     quote!(default = #path)
                                 };
@@ -834,15 +805,13 @@ impl Emit<'_> {
                             }
                         };
                         quote! {
-                            #(#[doc = #doc])*
                             #rename
                             #default
                             pub #ident: #ty,
                         }
                     });
                     quote! {
-                        #(#[doc = #doc])*
-                        #[derive(Debug, Clone, PartialEq, Deserialize)]
+                        #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
                         #[serde(deny_unknown_fields)]
                         pub struct #name { #(#fields)* }
                     }
@@ -850,36 +819,45 @@ impl Emit<'_> {
                 Kind::Newtype(ty) => {
                     let ty = self.ty(ty);
                     quote! {
-                        #(#[doc = #doc])*
-                        #[derive(Debug, Clone, PartialEq, Deserialize)]
+                        #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
                         #[serde(transparent)]
                         pub struct #name(pub #ty);
                     }
                 }
                 Kind::Enum(variants) => {
-                    let variants = variants.iter().map(|variant| {
+                    let variants = variants.iter().enumerate().map(|(index, variant)| {
+                        let default = (index == 0).then(|| quote!(#[default]));
                         let ident = format_ident!("{}", variant.ident);
                         let json = &variant.json;
                         let aliases = &variant.aliases;
-                        quote!(#[serde(rename = #json #(, alias = #aliases)*)] #ident,)
+                        quote!(#default #[serde(rename = #json #(, alias = #aliases)*)] #ident,)
                     });
                     quote! {
-                        #(#[doc = #doc])*
-                        #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Deserialize)]
+                        #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Deserialize)]
                         pub enum #name { #(#variants)* }
                     }
                 }
                 Kind::Untagged(variants) => {
+                    let first = format_ident!(
+                        "{}",
+                        variants
+                            .iter()
+                            .find(|(_, ty)| matches!(ty, Ty::Vec(_)))
+                            .unwrap_or(&variants[0])
+                            .0
+                    );
                     let variants = variants.iter().map(|(variant, ty)| {
                         let variant = format_ident!("{variant}");
                         let ty = self.ty(ty);
                         quote!(#variant(#ty),)
                     });
                     quote! {
-                        #(#[doc = #doc])*
                         #[derive(Debug, Clone, PartialEq, Deserialize)]
                         #[serde(untagged)]
                         pub enum #name { #(#variants)* }
+                        impl Default for #name {
+                            fn default() -> Self { Self::#first(Default::default()) }
+                        }
                     }
                 }
             };
@@ -924,183 +902,6 @@ impl Emit<'_> {
             Ty::Json => quote!(serde_json::Value),
         }
     }
-
-    /// A Rust expression for a published default, checked against `ty`.
-    fn expr(&self, ty: &Ty, value: &Value, context: &str) -> TokenStream {
-        let fail = || -> ! { panic!("{context}: default {value} does not fit its schema type") };
-        match ty {
-            Ty::Bool => {
-                let value = value.as_bool().unwrap_or_else(|| fail());
-                quote!(#value)
-            }
-            Ty::Int(int) => {
-                let value = integer(value, *int).unwrap_or_else(|| fail());
-                let literal = Literal::u64_unsuffixed(value.unsigned_abs());
-                if value < 0 {
-                    quote!(-#literal)
-                } else {
-                    quote!(#literal)
-                }
-            }
-            Ty::F32 => {
-                let value = value.as_f64().unwrap_or_else(|| fail()) as f32;
-                assert!(value.is_finite(), "{context}: non-finite default");
-                let literal = Literal::f32_unsuffixed(value.abs());
-                if value < 0.0 {
-                    quote!(-#literal)
-                } else {
-                    quote!(#literal)
-                }
-            }
-            Ty::String => {
-                let value = value.as_str().unwrap_or_else(|| fail());
-                quote!(String::from(#value))
-            }
-            Ty::Vec(item) => {
-                let values = value.as_array().unwrap_or_else(|| fail());
-                if values.is_empty() {
-                    quote!(Vec::new())
-                } else {
-                    let values = values.iter().map(|value| self.expr(item, value, context));
-                    quote!(vec![#(#values),*])
-                }
-            }
-            Ty::Array(item, len) => {
-                let values = value.as_array().filter(|values| values.len() == *len);
-                let values = values.unwrap_or_else(|| fail());
-                let values = values.iter().map(|value| self.expr(item, value, context));
-                quote!([#(#values),*])
-            }
-            Ty::Map(item) => {
-                let entries = value.as_object().unwrap_or_else(|| fail());
-                if entries.is_empty() {
-                    quote!(std::collections::BTreeMap::new())
-                } else {
-                    let entries = entries.iter().map(|(key, value)| {
-                        let value = self.expr(item, value, context);
-                        quote!((String::from(#key), #value))
-                    });
-                    quote!(std::collections::BTreeMap::from([#(#entries),*]))
-                }
-            }
-            Ty::Filter | Ty::Json => json_expr(value),
-            Ty::Named(id) => {
-                let definition = &self.types[*id];
-                let name = format_ident!("{}", definition.name);
-                match &definition.kind {
-                    Kind::Pending => unreachable!("types are defined before emission"),
-                    Kind::Enum(variants) => {
-                        let json = value.as_str().unwrap_or_else(|| fail());
-                        let variant = variants
-                            .iter()
-                            .find(|variant| variant.accepts(json))
-                            .unwrap_or_else(|| fail());
-                        let variant = format_ident!("{}", variant.ident);
-                        quote!(#name::#variant)
-                    }
-                    Kind::Newtype(inner) => {
-                        let inner = self.expr(inner, value, context);
-                        quote!(#name(#inner))
-                    }
-                    Kind::Untagged(variants) => {
-                        let (variant, ty) = variants
-                            .iter()
-                            .find(|(_, ty)| self.matches(ty, value))
-                            .unwrap_or_else(|| fail());
-                        let variant = format_ident!("{variant}");
-                        let inner = self.expr(ty, value, context);
-                        quote!(#name::#variant(#inner))
-                    }
-                    Kind::Struct(fields) => {
-                        let object = value.as_object().unwrap_or_else(|| fail());
-                        for key in object.keys() {
-                            if !fields.iter().any(|field| &field.json == key) {
-                                fail();
-                            }
-                        }
-                        let fields = fields.iter().map(|field| {
-                            let ident = &field.ident;
-                            let given = object
-                                .get(&field.json)
-                                .filter(|value| !value.is_null())
-                                .filter(|value| field.ty != Ty::Filter || !empty_filter(value));
-                            let expr = match (&field.presence, given) {
-                                (Presence::Optional, Some(value)) => {
-                                    let value = self.expr(&field.ty, value, context);
-                                    quote!(Some(#value))
-                                }
-                                (_, Some(value)) => self.expr(&field.ty, value, context),
-                                (Presence::Optional, None) => quote!(None),
-                                (Presence::Default(value), None)
-                                    if trivial_default(&field.ty, value) =>
-                                {
-                                    quote!(Default::default())
-                                }
-                                (Presence::Default(_), None) => {
-                                    let function = default_fn(&definition.name, field);
-                                    quote!(#function())
-                                }
-                                (Presence::Required, None) => fail(),
-                            };
-                            quote!(#ident: #expr)
-                        });
-                        quote!(#name { #(#fields),* })
-                    }
-                }
-            }
-        }
-    }
-
-    /// Mirrors the generated serde types closely enough to pick the untagged
-    /// variant a default decodes as.
-    fn matches(&self, ty: &Ty, value: &Value) -> bool {
-        match ty {
-            Ty::Bool => value.is_boolean(),
-            Ty::Int(int) => integer(value, *int).is_some(),
-            Ty::F32 => value.is_number(),
-            Ty::String => value.is_string(),
-            Ty::Vec(item) => value
-                .as_array()
-                .is_some_and(|values| values.iter().all(|value| self.matches(item, value))),
-            Ty::Array(item, len) => value.as_array().is_some_and(|values| {
-                values.len() == *len && values.iter().all(|value| self.matches(item, value))
-            }),
-            Ty::Map(item) => value
-                .as_object()
-                .is_some_and(|values| values.values().all(|value| self.matches(item, value))),
-            Ty::Filter | Ty::Json => true,
-            Ty::Named(id) => match &self.types[*id].kind {
-                Kind::Pending => false,
-                Kind::Enum(variants) => value
-                    .as_str()
-                    .is_some_and(|value| variants.iter().any(|variant| variant.accepts(value))),
-                Kind::Newtype(inner) => self.matches(inner, value),
-                Kind::Untagged(variants) => variants.iter().any(|(_, ty)| self.matches(ty, value)),
-                Kind::Struct(fields) => value.as_object().is_some_and(|object| {
-                    object
-                        .keys()
-                        .all(|key| fields.iter().any(|field| &field.json == key))
-                        && fields.iter().all(|field| match object.get(&field.json) {
-                            Some(Value::Null) | None => {
-                                !matches!(field.presence, Presence::Required)
-                            }
-                            Some(value) => self.matches(&field.ty, value),
-                        })
-                }),
-            },
-        }
-    }
-}
-
-fn integer(value: &Value, int: Int) -> Option<i64> {
-    let value = value.as_i64().or_else(|| {
-        value
-            .as_f64()
-            .filter(|value| value.fract() == 0.0)
-            .map(|value| value as i64)
-    })?;
-    let (min, max) = int.range();
-    (min..=max).contains(&value).then_some(value)
 }
 
 /// Whether the published default equals the Rust type's `Default`, so a plain
@@ -1119,62 +920,11 @@ fn trivial_default(ty: &Ty, value: &Value) -> bool {
     }
 }
 
-/// The published "no filter" default is a group with every key null.
-fn empty_filter(value: &Value) -> bool {
-    value
-        .as_object()
-        .is_some_and(|object| object.values().all(Value::is_null))
-}
-
-fn json_expr(value: &Value) -> TokenStream {
-    match value {
-        Value::Null => quote!(serde_json::Value::Null),
-        Value::Bool(value) => quote!(serde_json::Value::Bool(#value)),
-        Value::Number(number) => {
-            if let Some(value) = number.as_i64() {
-                let literal = Literal::i64_suffixed(value.abs());
-                if value < 0 {
-                    quote!(serde_json::Value::from(-#literal))
-                } else {
-                    quote!(serde_json::Value::from(#literal))
-                }
-            } else {
-                let value = number.as_f64().expect("finite JSON number");
-                let literal = Literal::f64_suffixed(value.abs());
-                if value < 0.0 {
-                    quote!(serde_json::Value::from(-#literal))
-                } else {
-                    quote!(serde_json::Value::from(#literal))
-                }
-            }
-        }
-        Value::String(value) => quote!(serde_json::Value::from(#value)),
-        Value::Array(values) => {
-            let values = values.iter().map(json_expr);
-            quote!(serde_json::Value::Array(vec![#(#values),*]))
-        }
-        Value::Object(entries) => {
-            let entries = entries.iter().map(|(key, value)| {
-                let value = json_expr(value);
-                quote!((String::from(#key), #value))
-            });
-            quote!(serde_json::Value::Object(serde_json::Map::from_iter([#(#entries),*])))
-        }
-    }
-}
-
-fn component_enum(
-    registry: &BTreeSet<String>,
-    selected: &BTreeMap<String, (PathBuf, Value)>,
-) -> TokenStream {
+fn component_enum(registry: &BTreeSet<String>) -> TokenStream {
     let variants: Vec<_> = registry
         .iter()
         .map(|name| format_ident!("{}", component_type_name(name)))
         .collect();
-    let docs = registry.iter().map(|name| {
-        let doc = doc_lines(&selected.get(name).and_then(|(_, entry)| description(entry)));
-        quote!(#(#[doc = #doc])*)
-    });
     let names = registry.iter();
     let from_names = registry.iter();
     quote! {
@@ -1182,7 +932,7 @@ fn component_enum(
         /// plus the legacy form), in name order.
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
         pub enum ActorComponent {
-            #(#docs #variants,)*
+            #(#variants,)*
         }
 
         impl ActorComponent {

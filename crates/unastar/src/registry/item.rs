@@ -370,8 +370,13 @@ impl ItemRegistry {
 
     /// Attach pack components and borrow measured native rows before freeze.
     pub fn load_vanilla(&mut self) {
-        let pack_items = unastar_data::item_components::decode_vanilla()
-            .expect("embedded vanilla item documents decode");
+        self.try_load_vanilla().expect("validated vanilla items");
+        info!(item_registry_rows = self.len(), "Loaded item definitions");
+    }
+
+    pub(crate) fn try_load_vanilla(&mut self) -> Result<(), String> {
+        let pack_items =
+            unastar_data::item_components::decode_vanilla().map_err(|e| e.to_string())?;
         self.load_rows(
             unastar_data::items::vanilla()
                 .iter()
@@ -379,8 +384,6 @@ impl ItemRegistry {
                 .collect(),
             pack_items,
         )
-        .expect("embedded vanilla item definitions are consistent");
-        info!(item_registry_rows = self.len(), "Loaded item definitions");
     }
 
     /// The vanilla items with `documents` in place of theirs, and rows of
@@ -392,7 +395,7 @@ impl ItemRegistry {
     ) -> Result<(), String> {
         let replaced = |name: &str| documents.iter().any(|item| item.identifier == name);
         let mut pack_items = unastar_data::item_components::decode_vanilla()
-            .expect("embedded vanilla item documents decode");
+            .expect("validated vanilla item documents decode");
         pack_items.retain(|item| !replaced(&item.identifier));
         pack_items.extend(documents);
         let mut packs = packs;
@@ -937,16 +940,17 @@ mod tests {
         assert_eq!(registry.resolve_identity("bucket:2"), None);
     }
 
-    /// `testdata/bds-1.26.51-item-registry.bin` is the `ItemRegistryPacket`
-    /// (packet header and payload) BDS 1.26.51 sent to a gophertunnel client on
-    /// 2026-10-24. BDS orders entries by an internal hash, so the comparison is
-    /// per item name; every field, including the component NBT bytes, must match.
+    /// BDS orders entries by hash, so compare every field by item name.
     #[test]
     fn vanilla_item_registry_packet_matches_bds_capture() {
         use jolyne::valentine::bedrock::codec::BedrockCodec;
         use jolyne::valentine::{ItemData, ItemRegistryPacket};
 
-        let capture = include_bytes!("testdata/bds-1.26.51-item-registry.bin");
+        let capture = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../bds-extractor/captures/1.26.51/member/join/00030-ItemRegistryPacket.bin"
+        ))
+        .unwrap();
         let (header, mut payload) = capture.split_at(2);
         assert_eq!(header, [0xa2, 0x01], "ItemRegistryPacket id 162");
         let bds = ItemRegistryPacket::decode(&mut payload, ()).expect("decode capture");

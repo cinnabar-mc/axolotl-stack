@@ -34,7 +34,18 @@ Unastar aims to be more than just "another server software." It is designed to b
 `generators` (the available `world.generator.kind` values) and `transports`
 (the accepted `server.transport` values). Default builds offer `super_flat`
 and `void_spawn_platform`. The `java-worldgen` and `bedrock-worldgen` features
-add `java` and `bedrock` respectively.
+add `java` and `bedrock` respectively. The boolean `runtime_data` reports support
+for loading packs independently of generator selection.
+
+Set `server.data_dir` or `UNASTAR_DATA_DIR` to a BDS install, a bedrock-samples
+checkout, or a behavior pack. A nonempty environment value takes precedence.
+Relative paths start at the working directory. The process loads the base once,
+before worlds and listeners. Restart to change it.
+
+With no directory, a missing path or an empty pack, flat and void worlds use
+native registries and minimal join packets. Pack-dependent mechanics, including
+mob definitions, recipe documents, trades and localized text, need the pack.
+See [base data](../unastar-data/README.md) and [optional join packet bodies](data/bds-1.26.71/README.md).
 
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
@@ -837,7 +848,7 @@ The identifier registry joins pack metadata to the measured BDS 1.26.51
 identifier capture (137 entries, including item/falling-block/painting/leash-knot
 actors without pack JSON). Its cached `AvailableActorIdentifiers` includes all
 five captured NBT fields and preserves BDS row/member order. The independent
-fixture is `src/registry/testdata/bds-1.26.51-actor-identifiers.bin`, captured by
+fixture is `../bds-extractor/captures/1.26.51/member/join/00041-AvailableActorIdentifiersPacket.bin`, captured by
 TOOLING (`bds-extractor` capture commit `cbeabd2`).
 
 Actor definitions, biomes and loot are build-generated from pinned submodules

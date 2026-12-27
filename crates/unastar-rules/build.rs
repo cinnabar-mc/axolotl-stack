@@ -19,31 +19,24 @@ fn main() {
 }
 
 fn write_filter_subject(out_dir: &Path) {
-    let schema_path = PathBuf::from(std::env::var_os("CARGO_MANIFEST_DIR").unwrap()).join(
+    // Compact filter subjects are wire ordinals. Keep their Rust bindings independent of packs.
+    let names = [
+        "self", "other", "player", "target", "parent", "baby", "block", "damager", "holder", "item",
+    ];
+    let path = Path::new(
         "../unastar-data/data/vanilla_bp/metadata/json_schemas/server/entity/1.21.120/FilterSubject.json",
     );
-    println!("cargo:rerun-if-changed={}", schema_path.display());
-    let bytes = std::fs::read(&schema_path).unwrap_or_else(|e| {
-        panic!(
-            "{}: {e}; initialise crates/unastar-data/data/vanilla_bp",
-            schema_path.display()
-        )
-    });
-    let schema: serde_json::Value =
-        serde_json::from_slice(&bytes).expect("FilterSubject schema JSON");
-    assert_eq!(
-        schema["x-underlying-type"], "int16",
-        "review changed subject encoding"
-    );
-    let values = schema["enum"].as_array().expect("FilterSubject enum");
-    let names: Vec<_> = values
-        .iter()
-        .map(|v| v.as_str().expect("subject name"))
-        .collect();
-    assert!(
-        names.len() <= usize::from(u8::MAX) + 1,
-        "subject ids no longer fit the runtime enum"
-    );
+    if path.exists() {
+        println!("cargo:rerun-if-changed={}", path.display());
+        let schema: serde_json::Value =
+            serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+        assert_eq!(schema["x-underlying-type"], "int16");
+        assert_eq!(
+            schema["enum"],
+            serde_json::json!(names),
+            "review filter ordinal changes"
+        );
+    }
     let variants: Vec<_> = names
         .iter()
         .map(|name| {

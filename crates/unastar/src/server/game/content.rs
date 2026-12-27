@@ -38,6 +38,31 @@ use crate::registry::entity::{ActorDefinitionRegistry, EntityRegistryResource};
 use crate::registry::tables::Tables;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
 
+/// Report bad cross-references before the shared registries are frozen.
+pub(super) fn validate_base() -> Result<(), String> {
+    let mut items = ItemRegistry::new();
+    items
+        .try_load_vanilla()
+        .map_err(|e| format!("items: {e}"))?;
+    check_station_rules(&items)?;
+    let items = Arc::new(items);
+    let recipes = RecipeRegistry::vanilla().map_err(|e| format!("recipes: {e}"))?;
+    let catalog = CraftingCatalog::new(&recipes, &items, BlockRegistry::vanilla())
+        .map_err(|e| format!("recipes: {e:#}"))?;
+    CraftingExecutor::new(&catalog, &items).map_err(|e| format!("recipes: {e:#}"))?;
+    unlocks::compile(&catalog, &items).map_err(|e| format!("recipes: {e}"))?;
+    let definitions = ActorDefinitionRegistry::vanilla();
+    let properties =
+        ActorPropertyRegistry::compile(&definitions).map_err(|e| format!("entities: {e}"))?;
+    MobRegistry::compile(&definitions, &properties, &items)
+        .map_err(|e| format!("entities: {e}"))?;
+    if let Some(player) = unastar_data::actor_definitions::get("minecraft:player") {
+        PlayerRules::compile(player).map_err(|e| format!("player.json: {e}"))?;
+        ExhaustionValues::of(player).map_err(|e| format!("player.json: {e}"))?;
+    }
+    Ok(())
+}
+
 #[derive(Clone)]
 pub(super) struct Content {
     tables: Tables,
@@ -139,10 +164,18 @@ impl Content {
         Self {
             unlocks: unlocks::compile(&catalog, &items)
                 .expect("vanilla unlock conditions compile, and checked ones of packs"),
-            player: PlayerRules::compile(&player)
-                .expect("vanilla player definition, or a checked one"),
-            exhaustion: ExhaustionValues::of(&player)
-                .expect("vanilla player definition, or a checked one"),
+            player: player
+                .as_deref()
+                .map(PlayerRules::compile)
+                .transpose()
+                .expect("validated player rules")
+                .unwrap_or_else(PlayerRules::minimal),
+            exhaustion: player
+                .as_deref()
+                .map(ExhaustionValues::of)
+                .transpose()
+                .expect("validated player exhaustion")
+                .unwrap_or_default(),
             books: books::BookItems::resolve(&items)
                 .expect("vanilla book and quill and written book"),
             stations: StationRules::compile(&items)

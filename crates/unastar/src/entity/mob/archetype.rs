@@ -570,6 +570,8 @@ impl MobRegistry {
         items: &Arc<ItemRegistry>,
     ) -> Result<Self, MobRegistryError> {
         let mut family_builder = FamilyRegistryBuilder::default();
+        // Sleeping also checks this family in worlds with no actor pack.
+        family_builder.register("monster");
         for definition in definitions.iter() {
             family_builder.register_definition(definition)?;
         }

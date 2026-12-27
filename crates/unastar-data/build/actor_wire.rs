@@ -181,7 +181,7 @@ fn observe_add_actor(identifier: &str, actor_type: &str, bytes: &[u8], relative:
     json!({"identifier": identifier, "actor_type": &*actor.actor_type, "attributes": attributes, "packet_sha256": hash(bytes)})
 }
 
-pub fn write(captures: &Path, out: &Path) {
+pub fn write(captures: &Path, out: &Path, checked: Option<&[Value]>) {
     let operator_root = captures.join("operator");
     let member_root = captures.join("member");
     let operator = Capture::open(&operator_root);
@@ -289,12 +289,10 @@ pub fn write(captures: &Path, out: &Path) {
     );
     observations.sort_by(|a, b| string(a, "identifier").cmp(string(b, "identifier")));
 
-    let definitions_bytes = std::fs::read(out.join("actor_definitions.json"))
-        .expect("canonical actor definitions must be generated before actor wire observations");
-    let definitions: Vec<Value> =
-        serde_json::from_slice(&definitions_bytes).expect("canonical actor definitions JSON");
+    let manifest: Value =
+        serde_json::from_str(include_str!("../output/pack-manifest.json")).unwrap();
     let mut descriptions = BTreeMap::new();
-    for definition in &definitions {
+    for definition in checked.unwrap_or_default() {
         let description = &definition["minecraft:entity"]["description"];
         assert!(
             descriptions
@@ -366,6 +364,9 @@ pub fn write(captures: &Path, out: &Path) {
             "duplicate native property descriptor: {identifier}"
         );
         descriptor_order.push(identifier.to_owned());
+        if checked.is_none() {
+            continue;
+        }
         let description = descriptions.get(identifier).unwrap_or_else(|| {
             panic!("native descriptor has no canonical actor definition: {identifier}")
         });
@@ -417,17 +418,22 @@ pub fn write(captures: &Path, out: &Path) {
         descriptor_paths, retained_descriptors,
         "unmatched retained property descriptor binaries"
     );
+    // Measured wire type codes. The sample comparison below checks the mapping against every descriptor.
+    let codes = json!({"int":0,"bool":2,"enum":3});
+    if checked.is_some() {
+        assert_eq!(json!(property_types), codes);
+    }
     let catalog = json!({
         "server_version": operator.manifest["server_version"],
         "protocol_version": operator.manifest["protocol_version"],
         "operator_manifest_sha256": operator.manifest_sha256,
         "member_manifest_sha256": member.manifest_sha256,
         "spawns_manifest_sha256": spawns.manifest_sha256,
-        "actor_definitions_sha256": hash(&definitions_bytes),
+        "actor_definitions_sha256": manifest["actor_definitions"]["sha256"],
         "sources": sources.into_values().collect::<Vec<_>>(),
         "observations": observations,
         "property_descriptor_order": descriptor_order,
-        "property_types": property_types,
+        "property_types": codes,
     });
     std::fs::write(
         out.join("actor_wire.json"),
@@ -521,8 +527,17 @@ mod tests {
     #[test]
     fn native_schema_membership_mismatch_cannot_publish_a_catalog() {
         let out = tempfile::tempdir().unwrap();
-        let mut definitions: Vec<Value> =
-            serde_json::from_slice(crate::actor_definitions::VANILLA_JSON).unwrap();
+        if !crate::runtime::test_pack() {
+            return;
+        }
+        let mut definitions: Vec<Value> = crate::actor_definitions::vanilla()
+            .iter()
+            .map(|d| d.to_json())
+            .collect();
+        let captures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../bds-extractor/captures/1.26.51");
+        write(&captures, out.path(), Some(&definitions));
+        std::fs::remove_file(out.path().join("actor_wire.json")).unwrap();
         let cow = definitions
             .iter_mut()
             .find(|definition| {
@@ -531,14 +546,9 @@ mod tests {
             .unwrap();
         cow["minecraft:entity"]["description"]["properties"]["minecraft:climate_variant"]["client_sync"] =
             Value::Bool(false);
-        std::fs::write(
-            out.path().join("actor_definitions.json"),
-            serde_json::to_vec(&definitions).unwrap(),
-        )
-        .unwrap();
-        let captures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../bds-extractor/captures/1.26.51");
-        assert!(std::panic::catch_unwind(|| write(&captures, out.path())).is_err());
+        assert!(
+            std::panic::catch_unwind(|| write(&captures, out.path(), Some(&definitions))).is_err()
+        );
         assert!(!out.path().join("actor_wire.json").exists());
     }
 }

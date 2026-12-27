@@ -371,6 +371,9 @@ pub enum ServerTransport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfigFile {
+    /// Optional base packs and join payloads, overridden by UNASTAR_DATA_DIR.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<PathBuf>,
     pub transport: ServerTransport,
     /// Where the server listens (BDS `server-ip` and `server-port`): over NetherNet that is
     /// HTTP, and the game's UDP ports are on every address of the machine.
@@ -491,6 +494,7 @@ fn raw_ip(text: &str) -> Result<IpAddr, &'static str> {
 impl Default for ServerConfigFile {
     fn default() -> Self {
         Self {
+            data_dir: None,
             transport: ServerTransport::default(),
             bind_address: "127.0.0.1:19132".into(),
             bind_address_v6: "[::1]:19133".into(),

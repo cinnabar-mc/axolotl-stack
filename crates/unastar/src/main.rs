@@ -42,6 +42,7 @@ fn capabilities() -> serde_json::Value {
         "bedrock",
     ];
     serde_json::json!({
+        "runtime_data": true,
         "protocol": jolyne::PROTOCOL_VERSION,
         "game_version": jolyne::GAME_VERSION,
         "generators": generators,

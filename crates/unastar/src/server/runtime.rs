@@ -50,6 +50,17 @@ pub struct UnastarServer {
 impl UnastarServer {
     /// Create a new server instance from config.
     pub async fn new(config: Arc<UnastarConfig>) -> Result<Self, Box<dyn std::error::Error>> {
+        let root = std::env::var_os("UNASTAR_DATA_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                config
+                    .server
+                    .data_dir
+                    .clone()
+                    .filter(|p| !p.as_os_str().is_empty())
+            });
+        super::game::join_data::install(root.as_deref())?;
         let player_data_store = Arc::new(PlayerDataStore::new(config.players.data_dir.clone()));
         if let Some(radius) = config.server.default_chunk_radius {
             warn!(

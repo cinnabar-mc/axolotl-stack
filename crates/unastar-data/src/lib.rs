@@ -1,9 +1,4 @@
-//! Generated game data for Minecraft Bedrock.
-//!
-//! Native open-data families use datagen/codegen. Pack-derived actor and biome
-//! families are generated from the pinned submodules into `OUT_DIR` at build
-//! time, embedded, and decoded once at startup. Only their hashes and counts
-//! are committed, never EULA-derived per-entry Rust or KDL.
+//! Open registry facts and runtime Bedrock packs.
 
 pub mod actor_components;
 pub mod actor_definitions;
@@ -52,6 +47,7 @@ pub mod pistons;
 pub mod pmmp;
 pub mod recipes;
 pub mod redstone;
+pub mod runtime;
 pub mod shapes;
 pub mod source;
 pub mod spawn_rules;
