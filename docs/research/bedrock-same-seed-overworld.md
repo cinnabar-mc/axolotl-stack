@@ -58,28 +58,39 @@ Carved blocks right and wrong, from the code itself: 930,424 and 824 at seed 123
 256,916 more open blocks. At seed 12345 73 % of them lie in 94 chunks, 1,137 chunks have fewer than 5. The few looked at are straight
 corridors and halls, so structures, which we do not build there; which ones was not looked up.
 
-## Base rocks, half found
+## Base rocks
 
-- **Deepslate** at y 1 to 7 is `f < 1 - y / 8`, with `f` the first float of a *positional Xoroshiro* random at the block, as in
-  Java's vertical gradient. With a fitted key this is right for 99.99 % of the stone and deepslate of 60 chunks at each seed. Keys that work:
-  low `0xeec5b2d53aa4a092`, high `0xd7345015ec3d8fd2` at seed 12345; `0xb2447792945d8d4e`, `0xfd0a24417d4e4c78` at seed 1 (one of many
-  equal ones each, as the first float does not depend on all bits).
-  **Not found: how the key follows from the seed.** Excluded: the hashes of 24 names (`minecraft:deepslate`, `deepslate`, ...)
-  by MD5, SHA-256, FNV-1, FNV-1a and Java's string hash on the world's factory, its later forks, swapped halves, and pairs
-  of draws of the world seed's Mersenne Twister and 48-bit random. So `bedrock/geology.rs` still draws its own.
-  A trap: a wrong key can be right for 98 % of the blocks. Only 99.9 % or more counts.
-- **Bedrock** is 2 to 5 thick, each a quarter of the 205,000 columns counted, in one piece. Not found: the draw. Not positional Xoroshiro
-  or 48-bit by those names, nor the first 600 draws of six chunk seeds.
+Both rules are right for every block counted: 3,108 chunks of eleven seeds (12345, 1, 0, 2, 3, 4, -1, -7, 2^32, 2^32 + 1, 8589934597), two
+of them on 1.26.51 as well.
 
-## What to ask BDS 1.26.71 next
+- **Bedrock does not depend on the seed.** A Mersenne Twister seeded with `x * 341872712 + z * 132899541` (chunk x and z, 32 bits)
+  gives each column `2 + draw % 4` blocks, x before z. Found because the seeds 0, 1 and 2 have the same floors; chunk (0, 0), where any
+  mix of the position is 0, then showed the draws. The two numbers are the only 32-bit seeds, tried from 0 up, that give the
+  first 40 columns of the chunks (1, 0) and (0, 1).
+- **The Nether's** floor is the same with `x * 341873128712 + z * 132897987541`: the first 256 draws, `2 + draw % 4`. The roof is the next 256,
+  `1 + draw % 5`. 228 of 228 chunks at the seeds 12345, 1 and 0.
+- **Deepslate** at y 1 to 7 is `f < 1 - y / 8`, `f` being the first float of Java's positional Xoroshiro random named
+  `minecraft:depth_based_layer`, from all 64 bits of the seed. 0 of 4.1 million blocks of stone and deepslate are wrong. A trap on the
+  way: with a wrong name up to 98 % are right.
 
-1. **Drift**: `overworld.py run` with three places of seed 12345 on 1.26.71, then `carved` with chunks of the fixture. Equal
-   files mean that all of this holds there. Nothing here was measured on 1.26.71.
-2. **Deepslate's key and the bedrock's draw**: one chunk each at the seeds 0, 1, 2, 3, 4, 2^32 and -1. Keys of neighbouring
-   seeds show whether the seed enters by xor, by sum or through a mix.
-3. **Ties of the climate**: the 29 chunks are known; more need only the biomes of chunks whose corners tie, which the climate tells.
-4. **A third seed above 32 bits** (8589934597) for the carvers and the zoom. The zoom takes the whole seed by the evidence of
-   its formula, the carvers the low half by that of the End; neither was seen above 32 bits in the Overworld.
-5. **Structures**: which of ancient city, mineshaft, stronghold and trial chambers stands in each of the 94 chunks (`/locate`).
-6. **Nether caves**: still open. The Overworld's new rules (bound 40, ceiling) were tried there as well; see
-   [nether-end-seeding-bds-1.26.51.md](nether-end-seeding-bds-1.26.51.md).
+## 1.26.71
+
+Eleven worlds of BDS 1.26.71, 25 to 100 chunks each, and four more around ice caves.
+
+| | |
+|---|---|
+| Same as 1.26.51 (97 chunks at seed 12345) | every biome, every block of base rock, all caves and ravines but what two runs of one version also differ in |
+| Carvers at the new seeds | 165,024 blocks right, 267 wrong, all but 8 of them around x 4000, z -4000 at the seeds -1 and 8589934597; why is not looked into |
+| The zoom of the biomes | takes the **low 32 bits** of the seed, unsigned. With all 64 bits 5.8 % of the blocks are wrong at seed -1, with 32 none |
+| Ores | the packs rewrite some 25 rules and add 56: coal and the clay of lush caves lie elsewhere |
+| **A new biome, `ice_caves` (196)** | generated in ordinary worlds. One entry of the climate table: temperature up to -0.8, continentalness up to -0.19, depth 0.2 to 0.9, weirdness 0.5 to 1, humidity and erosion open. Fitted at the seeds 4 and 12345 (15 of 44,861 corners wrong), then 10 of 43,815 at 1 and 7. The bounds at -0.8, -0.19, 0.2 and 0.5 are sharp, the others have room: depth to 0.9 or more, weirdness to 0.88 or more |
+
+Climate ties: in the two that were clear the entry that comes first in the list won. That is too few to call it a rule.
+
+## What is open
+
+1. The generator reads the packs of 1.26.51. Those of 1.26.71 bring the ice caves' surface and features and the new ores.
+2. More ties of the climate, for which entry wins.
+3. Which structures stand in the 94 chunks with most unexplained holes (`/locate`).
+4. The soil's depth. The bedrock's stream has not ended after its 256 draws, and may well go on there; not looked at.
+5. The Nether's caves. Its chunk seed above was tried for them too, alone, xor and plus the world seed: no.
