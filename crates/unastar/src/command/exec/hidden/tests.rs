@@ -543,7 +543,7 @@ fn no_tier_opens_them_to_a_player() {
                 let answer = scene.typed(who, line).expect("an answer");
                 assert_eq!(
                     answer.messages,
-                    [refusal.clone()],
+                    std::slice::from_ref(&refusal),
                     "{tier:?}: {who} typed {line}"
                 );
                 assert_eq!((answer.count, answer.data), (0, None));
