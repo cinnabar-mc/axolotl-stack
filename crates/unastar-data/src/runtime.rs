@@ -337,7 +337,15 @@ impl Data {
         let actors = resolved
             .definitions
             .into_values()
-            .map(|d| Arc::from(d.definition))
+            .map(|d| {
+                for name in &d.definition.ignored_components {
+                    eprintln!(
+                        "warning: {}: skipping unregistered base component {name}",
+                        d.source
+                    );
+                }
+                Arc::from(d.definition)
+            })
             .collect();
         let layered = stack.layers.first().is_some_and(|layer| {
             layer
@@ -365,8 +373,12 @@ impl Data {
         skipped.clear();
         for (path, value) in &recipes {
             let recipe = recipes::parse_recipe_document(path, value).map_err(|e| e.to_string())?;
-            // New items also appear in documents with legacy format versions.
-            if (unavailable_items > 0 || recipe.format_version.0 > BASE_GAME_VERSION)
+            // New BDS layers can ship legacy recipe formats and opaque item files.
+            let newer_layer = path
+                .split_once('/')
+                .and_then(|(layer, _)| vanilla_pack_version(layer))
+                .is_some_and(|version| version.as_slice() > BASE_GAME_VERSION.as_slice());
+            if (newer_layer || unavailable_items > 0 || recipe.format_version.0 > BASE_GAME_VERSION)
                 && !recipes::supported_result(recipe).map_err(|e| e.to_string())?
             {
                 skipped.push(path.clone());
@@ -437,6 +449,39 @@ pub(crate) fn test_pack() -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn newer_layers_can_use_legacy_recipe_formats_without_native_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let recipes = dir.path().join("behavior_packs/vanilla_1.26.70/recipes");
+        fs::create_dir_all(&recipes).unwrap();
+        let brew = serde_json::json!({"format_version":"1.12","minecraft:recipe_brewing_mix":{
+            "description":{"identifier":"fixture:brew"},
+            "tags":["brewing_stand"], "input":"minecraft:potion_type:awkward",
+            "reagent":"minecraft:ice_ball", "output":"minecraft:potion_type:freezing"
+        }});
+        fs::write(recipes.join("brew.json"), brew.to_string()).unwrap();
+        let bake = |id: &str, output: &str| {
+            serde_json::json!({"format_version":"1.12","minecraft:recipe_furnace":{
+                "description":{"identifier":id}, "tags":["furnace"],
+                "input":"minecraft:sand", "output":output
+            }})
+        };
+        for (id, result) in [
+            ("glass", "minecraft:glass"),
+            ("bricks", "minecraft:packed_ice_bricks"),
+        ] {
+            fs::write(
+                recipes.join(format!("{id}.json")),
+                bake(id, result).to_string(),
+            )
+            .unwrap();
+        }
+        let data = Data::load(Some(dir.path())).unwrap();
+        let recipes = data.recipes().unwrap();
+        assert_eq!(recipes.len(), 1);
+        assert_eq!(recipes[0].identifier, "glass");
+    }
+
     #[test]
     fn malformed_and_oversized_base_data_fail_with_a_path() {
         let dir = tempfile::tempdir().unwrap();
