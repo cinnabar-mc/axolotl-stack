@@ -1053,9 +1053,10 @@ impl WorldProvider for BlazeDBProvider {
         }
         let raw_data = Self::serialize_chunk(col)?;
         // Cache what a load returns: the whole column, also when it was cut to the
-        // heights of its dimension, and no removal list, which only a save has.
+        // heights of its dimension, and nothing that only a save has.
         let mut cached = col.clone();
         cached.removed_actors.clear();
+        cached.terrain_stored = false;
         cached
             .chunk
             .restore_stored()
@@ -1677,6 +1678,20 @@ mod tests {
 
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The cache gives what a load gives, without what a column says for its save only.
+    #[tokio::test]
+    async fn a_cached_column_is_as_a_loaded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).expect("open");
+        let pos = ChunkPos { x: 0, z: 0 };
+        let mut column = test_column(pos);
+        column.removed_actors = vec![7];
+        column.terrain_stored = true;
+        provider.save_column(pos, 0, &column).await.expect("save");
+        let cached = provider.load_column(pos, 0).await.unwrap().unwrap();
+        assert!(cached.removed_actors.is_empty() && !cached.terrain_stored);
     }
 
     /// The block [`test_column`] sets, as `provider` loads it.
