@@ -1,26 +1,24 @@
 //! `minecraft:behavior.random_search_and_dig`: the sniffer smells out a place
 //! and digs up a seed.
 //!
-//! - It tries `find_valid_position_retries` random places in its search volume
-//!   for a target block it did not dig in lately and that a path leads to, one a
-//!   tick: no tick searches more than one path.
-//! - It walks there (`SEARCHING`) until the top of that block is within
-//!   `goal_radius` of its feet, then digs (`DIGGING`) in it for
-//!   `digging_duration_range`, looking at it. After `spawn_item_after_seconds`
-//!   its table is rolled and the item lies in front of it.
-//! - Every step fires its event; the definition takes the goal away again when
-//!   the search ends, well or not. What stops the goal early (a panic, food, a
-//!   mate, water) ends it as a failure.
+//! - Every tick it tries `find_valid_position_retries` random columns within
+//!   `search_range_xz` blocks for a target block it did not dig in lately, and
+//!   walks to the first (`SEARCHING`). It goes on until it has found one: on
+//!   stone it searches for good.
+//! - At the end of its path, on that block, it digs (`DIGGING`) ahead of itself
+//!   for `digging_duration_range`. After `spawn_item_after_seconds` its table is
+//!   rolled and the item lies `spawn_item_pos_offset` in front of it.
+//! - Every step fires its event; `on_item_found` comes with `on_success` at the
+//!   end, not with the item. The definition takes the goal away again. What
+//!   stops a search early (a panic, food, water) fires both failures.
 //! - The mob remembers the last [`DIG_MEMORY`] blocks it took an item from and
 //!   does not choose them again. They are saved (`mob::life::wild_records`).
 //!
-//! The definition's comments and the Minecraft Wiki describe the search. Ours:
-//! the volume is `search_range_xz` wide, half on each side ("width and
-//! length"), and reaches `search_range_y` up and down; it digs the block it
-//! chose, which lies in front of it when it stops, so it chooses none that is
-//! within `goal_radius` already. `target_dig_position_offset`, how far ahead of
-//! its feet it digs, is not read: 2.25 blocks ahead is that same block for a
-//! sniffer that walked straight up to it. BDS was not asked.
+//! Measured on BDS 1.26.71 (`docs/research/animals-bds-1.26.71.md`): 20 digs on
+//! grass, four sniffers with two blocks of dirt in the stone around them, eight
+//! that were stopped. Ours: the memory (the Minecraft Wiki), that the chosen
+//! block and not the one ahead has to be a target, and that a column counts
+//! where its ground is within `search_range_y`.
 
 use std::collections::VecDeque;
 
@@ -33,10 +31,10 @@ use super::MobBrain;
 use super::control::forward;
 use super::goals::{Goal, GoalContext};
 use super::land::LandWork;
+use super::path::ground_below;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::dig::SearchAndDigGoal;
-use crate::entity::mob::constants::{DIG_MEMORY, DIG_SEARCH_MOST_TICKS, LOOK_AT_PLAYER_HEAD_TURN};
-use crate::entity::mob::leash::Leashed;
+use crate::entity::mob::constants::{DIG_MEMORY, DIG_SEARCH_MOST_TICKS};
 use crate::entity::systems::BlockSource;
 
 /// Where the mob is in its search.
@@ -55,7 +53,7 @@ enum Phase {
         item_at: u64,
         until: u64,
     },
-    /// Nothing was found, or it was not worth digging.
+    /// It did not get there, or it was not worth digging.
     Failed,
     Dug,
 }
@@ -66,8 +64,6 @@ pub struct DigState {
     phase: Phase,
     /// The next tick a search may start; drawn when first asked.
     ready: Option<u64>,
-    /// Places tried since the last search.
-    tries: i32,
     found_item: bool,
     /// Blocks an item came from, oldest first.
     memory: VecDeque<IVec3>,
@@ -86,6 +82,15 @@ impl MobBrain {
     /// The blocks the mob remembers digging in, oldest first.
     pub fn dug_blocks(&self) -> impl Iterator<Item = IVec3> + '_ {
         self.states.dig.memory.iter().copied()
+    }
+
+    /// The block it walks to in order to dig there (tests).
+    #[cfg(test)]
+    pub fn seeks_to_dig(&self) -> Option<IVec3> {
+        match self.states.dig.phase {
+            Phase::Searching { block, .. } => Some(block),
+            _ => None,
+        }
     }
 
     /// Restore [`Self::dug_blocks`]; only the last ones are kept.
@@ -132,8 +137,26 @@ impl GoalContext<'_> {
         !self.baby
             && self.body.on_ground
             && self.body.liquid.is_none()
-            && self.config::<Leashed>().is_none()
             && crate::entity::riding::mount_of(self.world, self.entity).is_none()
+    }
+
+    /// A random column in reach, if its ground is worth digging in.
+    fn dig_place(&mut self, goal: &SearchAndDigGoal) -> Option<IVec3> {
+        let (xz, y) = (goal.range_xz, f64::from(goal.range_y));
+        let feet = self.body.feet;
+        let column = feet
+            + DVec3::new(
+                f64::from(self.rng.gen_range(-xz..=xz)),
+                0.0,
+                f64::from(self.rng.gen_range(-xz..=xz)),
+            );
+        let boxes = &mut self.states.boxes;
+        let ground = [y, 0.0].into_iter().find_map(|above| {
+            ground_below(self.world, self.physics, column + DVec3::Y * above, boxes)
+                .filter(|ground| (ground.y - feet.y).abs() <= y)
+        })?;
+        let block = (ground - DVec3::Y * 0.1).floor().as_ivec3();
+        self.worth_digging(goal, block).then_some(block)
     }
 
     pub(super) fn search_dig_can_start(&mut self) -> bool {
@@ -147,31 +170,10 @@ impl GoalContext<'_> {
         if self.tick < ready || !self.may_dig() {
             return false;
         }
-        if self.states.dig.tries >= goal.retries {
-            self.states.dig.tries = 0;
-            self.states.dig.ready = None;
-            self.effects
-                .events
-                .extend(goal.events.fail_searching.clone());
-            return false;
-        }
-        self.states.dig.tries += 1;
-        let side = goal.range_xz / 2;
-        let place = self.body.feet
-            + DVec3::new(
-                f64::from(self.rng.gen_range(-side..=side)),
-                f64::from(self.rng.gen_range(-goal.range_y..=goal.range_y)),
-                f64::from(self.rng.gen_range(-side..=side)),
-            );
-        if !self.path_toward(place) {
-            return false;
-        }
-        // The path leads to the ground under the place.
-        let Some(ground) = self.states.staging.goal() else {
+        let Some(block) = (0..goal.retries).find_map(|_| self.dig_place(goal)) else {
             return false;
         };
-        let block = (ground - DVec3::Y * 0.1).floor().as_ivec3();
-        if self.reaches_dig(goal, block) || !self.worth_digging(goal, block) {
+        if !self.path_toward(top_of(block)) {
             return false;
         }
         self.states.dig.phase = Phase::Searching {
@@ -185,7 +187,6 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<SearchAndDigGoal>() else {
             return;
         };
-        self.states.dig.tries = 0;
         self.follow_staged(goal.speed_multiplier);
         self.effects.flags.push((actor_flags::SEARCHING, true));
         self.effects
@@ -209,7 +210,7 @@ impl GoalContext<'_> {
         };
         match self.states.dig.phase {
             Phase::Searching { block, .. } => {
-                if self.reaches_dig(goal, block) || self.nav.is_done() {
+                if self.nav.is_done() {
                     self.begin_digging(goal, block);
                 }
             }
@@ -218,7 +219,6 @@ impl GoalContext<'_> {
                 item_at,
                 until,
             } => {
-                self.look.look_at(top_of(block), LOOK_AT_PLAYER_HEAD_TURN);
                 if self.tick >= item_at && !self.states.dig.found_item {
                     self.states.dig.found_item = true;
                     self.states.dig.remember(block);
@@ -226,9 +226,9 @@ impl GoalContext<'_> {
                         table: goal.table.clone(),
                         at: self.body.feet + forward(self.yaw) * goal.item_offset,
                     });
-                    self.effects.events.extend(goal.events.item_found.clone());
                 }
                 if self.tick >= until {
+                    self.effects.events.extend(goal.events.item_found.clone());
                     self.states.dig.phase = Phase::Dug;
                 }
             }
@@ -266,12 +266,15 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<SearchAndDigGoal>() else {
             return;
         };
-        let event = match phase {
+        let events = &goal.events;
+        let fired = match phase {
             Phase::Idle => return,
-            Phase::Searching { .. } | Phase::Failed => &goal.events.fail_searching,
-            Phase::Digging { .. } => &goal.events.fail_digging,
-            Phase::Dug => &goal.events.success,
+            Phase::Searching { .. } | Phase::Failed => {
+                [events.fail_searching.clone(), events.fail_digging.clone()]
+            }
+            Phase::Digging { .. } => [None, events.fail_digging.clone()],
+            Phase::Dug => [None, events.success.clone()],
         };
-        self.effects.events.extend(event.clone());
+        self.effects.events.extend(fired.into_iter().flatten());
     }
 }

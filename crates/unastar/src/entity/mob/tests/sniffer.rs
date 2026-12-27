@@ -11,7 +11,7 @@ use super::facets::{Arena, SURFACE, block};
 use super::hostile::{assert_add_actor_matches, native};
 use super::pets::{flag, wait};
 use super::rabbit::{field, others};
-use crate::entity::components::{GameMode, Health};
+use crate::entity::components::{GameMode, Health, Position};
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::dig::SearchAndDigGoal;
 use crate::entity::mob::components::{RandomStrollGoal, SelfEvent};
@@ -101,28 +101,29 @@ fn a_sniffer_scents_and_then_searches() {
 }
 
 /// `random_search_and_dig` and its events: the sniffer walks to a place
-/// (`SEARCHING`), digs for eight to ten seconds (`DIGGING`), has a seed after
-/// six and stands up again. It remembers the block, also after a reload.
+/// (`SEARCHING`), digs for eight to ten seconds (`DIGGING`), has a seed 2.25
+/// blocks ahead after six, and is happy and stands up at the end. It remembers
+/// the block, also after a reload.
 #[test]
 fn a_sniffer_digs_up_a_seed_and_remembers_the_place() {
     let mut a = quiet(3, |_| None);
     let sniffer = scenting(&mut a);
     let mut searched = false;
-    wait(&mut a, 1500, "a digging sniffer", |a| {
+    wait(&mut a, 1800, "a digging sniffer", |a| {
         searched |= flag(a, sniffer, actor_flags::SEARCHING);
-        if !searching(a, sniffer) {
-            // Its nose was over the wrong spot: it has to scent again.
-            scent(a, sniffer);
-        }
         flag(a, sniffer, actor_flags::DIGGING)
     });
     assert!(searched);
     let place = a.feet(sniffer);
-    let (mut digging, mut seed_at, mut happy) = (0, None, false);
+    let (mut digging, mut seed_at) = (0, None);
     while flag(&mut a, sniffer, actor_flags::DIGGING) {
         a.ticks(1);
         digging += 1;
-        happy |= flag(&mut a, sniffer, actor_flags::TIMER_FLAG_3);
+        assert!(
+            !flag(&mut a, sniffer, actor_flags::DIGGING)
+                || !flag(&mut a, sniffer, actor_flags::TIMER_FLAG_3),
+            "happy before the end"
+        );
         assert!(digging < 300, "it never ends");
         let found = a.take_drops();
         if !found.is_empty() {
@@ -137,18 +138,20 @@ fn a_sniffer_digs_up_a_seed_and_remembers_the_place() {
     assert!((157..=202).contains(&digging), "dug for {digging} ticks");
     let seed_at = seed_at.expect("a seed");
     assert!((117..=122).contains(&seed_at), "a seed after {seed_at}");
-    assert!(happy, "a seed makes it happy");
     assert!(a.feet(sniffer).distance(place) < 0.5, "it stays there");
     wait(&mut a, 5, "standing up", |a| {
         !searching(a, sniffer) && flag(a, sniffer, actor_flags::TIMER_FLAG_2)
+    });
+    wait(&mut a, 120, "a seed makes it happy", |a| {
+        flag(a, sniffer, actor_flags::TIMER_FLAG_3)
     });
 
     let blocks = dug(&mut a, sniffer);
     let [spot] = blocks.as_slice() else {
         panic!("{blocks:?}");
     };
-    let ahead = (spot.as_dvec3() + DVec3::new(0.5, 1.0, 0.5)).distance(place);
-    assert!((1.5..=3.0).contains(&ahead), "{ahead} blocks ahead");
+    let off = (spot.as_dvec3() + DVec3::new(0.5, 1.0, 0.5)).distance(place);
+    assert!(off <= 2.0, "it stands {off} blocks from it");
     let world = a.world();
     let record = persistence::encode_for_tests(world, sniffer);
     world.despawn(sniffer);
@@ -156,38 +159,83 @@ fn a_sniffer_digs_up_a_seed_and_remembers_the_place() {
     assert_eq!(dug(&mut a, sniffer), blocks);
 }
 
-/// It digs the block it chose. Every other block both ways is dirt, so no
-/// neighbour of a dirt block is, straight or across: a search that finds one
-/// ends in digging it, whichever way the sniffer comes.
+/// It searches 20 blocks along each axis, as on BDS 1.26.71, where 20 digs were
+/// up to 20 blocks away along one axis and 9 of them more than 15. Two in five
+/// sniffers find a place more than 15 off here too, and none one beyond 20.
 #[test]
-fn a_sniffer_digs_the_block_it_chose() {
+fn a_sniffer_searches_twenty_blocks_each_way() {
+    let mut a = quiet(10, |_| None);
+    let sniffer = a.adult(SNIFFER, GROUND);
+    a.world().entity_mut(sniffer).remove::<RandomStrollGoal>();
+    a.ticks(5);
+    let mut far = 0;
+    for search in 0..60 {
+        a.world().get_mut::<Position>(sniffer).unwrap().0 = GROUND;
+        a.ticks(3);
+        scent(&mut a, sniffer);
+        wait(&mut a, 40, "a search", |a| {
+            flag(a, sniffer, actor_flags::SEARCHING)
+        });
+        let brain = a.world().get::<MobBrain>(sniffer).unwrap();
+        let block = brain.seeks_to_dig().expect("a place");
+        let off = block.x.abs().max(block.z.abs());
+        assert!(off <= 20, "search {search}: {block}");
+        far += u32::from(off > 15);
+        a.world().entity_mut(sniffer).remove::<SearchAndDigGoal>();
+        a.ticks(2);
+    }
+    assert!((12..=40).contains(&far), "{far} of 60 are far away");
+}
+
+/// With two blocks of dirt in 41 by 41 of stone a sniffer goes on searching until it
+/// has found one of them, as on BDS, where it took 121 to 241 ticks and no
+/// search failed by itself; it digs there and nowhere else. On stone alone it
+/// never stops.
+#[test]
+fn a_sniffer_searches_until_it_finds() {
     let (stone, dirt) = (block("minecraft:stone"), block("minecraft:dirt"));
-    let is_dirt = |pos: IVec3| pos.x.rem_euclid(2) == 1 && pos.z.rem_euclid(2) == 1;
-    for seed in 10..14 {
-        let mut a = quiet(seed, move |pos| {
-            (pos.y == 64).then(|| if is_dirt(pos) { dirt } else { stone })
+    let is_dirt = |pos: IVec3| pos.z == 0 && pos.x.abs() == 8;
+    for some in [true, false] {
+        let mut a = quiet(11, move |pos| {
+            (pos.y == 64).then(|| if some && is_dirt(pos) { dirt } else { stone })
         });
         let sniffer = a.adult(SNIFFER, GROUND + DVec3::Y);
         a.world().entity_mut(sniffer).remove::<RandomStrollGoal>();
         a.ticks(5);
-        // Five tries mostly find no dirt: it has to scent again.
-        wait(&mut a, 800, "a search", |a| {
-            if !searching(a, sniffer) {
-                scent(a, sniffer);
-            }
-            flag(a, sniffer, actor_flags::SEARCHING)
-        });
-        wait(&mut a, 600, "the end of the search", |a| {
-            !flag(a, sniffer, actor_flags::SEARCHING)
-        });
-        assert!(flag(&mut a, sniffer, actor_flags::DIGGING), "seed {seed}");
-        let place = a.feet(sniffer);
-        wait(&mut a, 130, "a seed", |a| !dug(a, sniffer).is_empty());
-        let spot = dug(&mut a, sniffer)[0];
-        assert!(is_dirt(spot), "{spot} is stone, seed {seed}");
-        let ahead = (spot.as_dvec3() + DVec3::new(0.5, 1.0, 0.5)).distance(place);
-        assert!((1.5..=2.1).contains(&ahead), "{ahead} blocks away");
+        scent(&mut a, sniffer);
+        if some {
+            wait(&mut a, 2000, "a dig", |a| {
+                assert!(searching(a, sniffer), "it gave up");
+                flag(a, sniffer, actor_flags::DIGGING)
+            });
+            wait(&mut a, 130, "a seed", |a| !dug(a, sniffer).is_empty());
+            assert!(is_dirt(dug(&mut a, sniffer)[0]));
+        } else {
+            a.ticks(600);
+            assert!(searching(&mut a, sniffer), "it gave up");
+            assert!(!flag(&mut a, sniffer, actor_flags::SEARCHING));
+        }
     }
+}
+
+/// What stops a search has it stand up, as if it had dug: both failures fire
+/// (BDS 1.26.71: a hit, food and water, two sniffers each).
+#[test]
+fn a_stopped_search_ends_standing_up() {
+    let mut a = quiet(12, |_| None);
+    let sniffer = scenting(&mut a);
+    wait(&mut a, 40, "a search", |a| {
+        flag(a, sniffer, actor_flags::SEARCHING)
+    });
+    let at = a.feet(sniffer).floor().as_ivec3();
+    for x in -2..=2 {
+        for z in -2..=2 {
+            a.set_block(at + IVec3::new(x, 0, z), "minecraft:water");
+        }
+    }
+    wait(&mut a, 5, "standing up", |a| {
+        !searching(a, sniffer) && flag(a, sniffer, actor_flags::TIMER_FLAG_2)
+    });
 }
 
 /// The last twenty places are remembered, the oldest goes first.
@@ -199,25 +247,6 @@ fn a_sniffer_forgets_its_oldest_dig() {
     brain.remember_dug((0..25).map(|x| IVec3::new(x, 63, 0)));
     let expected: Vec<IVec3> = (5..25).map(|x| IVec3::new(x, 63, 0)).collect();
     assert_eq!(dug(&mut a, sniffer), expected);
-}
-
-/// On stone there is nothing to dig: the search fails after its retries and
-/// the sniffer goes back to scenting.
-#[test]
-fn a_sniffer_gives_up_on_stone() {
-    let stone = block("minecraft:stone");
-    let mut a = quiet(5, move |pos| (pos.y == 64).then_some(stone));
-    let sniffer = a.adult(SNIFFER, GROUND + DVec3::Y);
-    a.world().entity_mut(sniffer).remove::<RandomStrollGoal>();
-    a.ticks(5);
-    scent(&mut a, sniffer);
-    assert!(searching(&mut a, sniffer));
-    for _ in 0..40 {
-        a.ticks(1);
-        assert!(!flag(&mut a, sniffer, actor_flags::DIGGING));
-    }
-    assert!(!searching(&mut a, sniffer), "it still searches");
-    assert!(a.take_drops().is_empty());
 }
 
 /// `causes_pregnancy`, `is_pregnant` and `spawn_entity`: two fed sniffers

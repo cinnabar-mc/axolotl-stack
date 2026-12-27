@@ -60,12 +60,12 @@ pub struct SearchAndDigGoal {
     pub priority: i32,
     pub(crate) controls: GoalControls,
     pub speed_multiplier: f32,
-    /// How many places it tries before it gives up.
+    /// How many places it tries a tick.
     pub retries: i32,
     /// First and last state of each block it digs in.
     pub blocks: Arc<[(u32, u32)]>,
     pub goal_radius: f64,
-    /// Width and length of the volume searched, and how far up and down.
+    /// How far it searches along each axis, and up and down.
     pub range_xz: i32,
     pub range_y: i32,
     pub cooldown: TickRange,

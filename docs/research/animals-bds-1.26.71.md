@@ -137,4 +137,15 @@ With a block in it, for each of the twelve kinds, to four digits:
 
 ## Sniffers
 
-SNIFFERS
+Given the scent by its event (`sniffers.js`), 20 on grass:
+
+- It digs up to 20 blocks away **along each axis** (9 of 20 more than 15), not within a square 20 wide. It walks onto the end of its path and
+  digs there, 0.2 to 20 blocks from where it began. The item lies 2.25 blocks ahead of it exactly 120 ticks after `on_digging_start`, 20 of 20.
+- The dig ends after 168 to 200 ticks. **`on_item_found` comes then, with `on_search_and_digging_success`**, not with the item. In 16 of 20
+  `on_fail_during_searching` and `on_item_found` came once more a tick later; not copied.
+- Four in stone with two blocks of dirt 8 away, their event fired again every 10 ticks: no search failed but where the event came again, and they
+  set off about once in 170 ticks. Five random columns a tick out of 41 by 41 give one in 168: it **searches until it finds**. They never got to dig.
+- A hit, food in a hand or water stop it the next tick, and then **both** `on_fail_during_searching` and `on_fail_during_digging` fire (6 of 6), so it
+  stands up as after a dig. A lead does not stop it: tied to a stand, two failed only after 321 and 393 ticks.
+- Eggs, 6 pairs: one egg each, 60 ticks after the two touched, one tick after it is pregnant, and the carrier is the one that was fed first, 6 of 6.
+- Not asked: whether it digs the same place twice, a dig (not a walk) that is stopped, and whether the block under it or the one ahead must be a target.
