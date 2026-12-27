@@ -169,7 +169,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 
 **boss**
 
-- `minecraft:ender_dragon`: the darkness it brings and the particles of the blocks it breaks are not sent: no packet for them is known; the lowest of its ways is 73 everywhere, on BDS about 15 in a flat Overworld
+- `minecraft:ender_dragon`: the darkness it brings and the particles of the blocks it breaks are not sent: no packet for them is known; the lowest of its ways is 73 everywhere, on BDS about 15 in a flat Overworld; a crystal's blast is measured from its middle, on BDS from its foot: up to 2.5 of 22 points less over the dragon
 - `minecraft:wither`: it does not charge at its target once it is armoured and regains no health from what its skulls kill; its box stays 3.5 high, where BDS's is 3 from the tick after it came on (two recordings)
 
 **hostile**

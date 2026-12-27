@@ -655,8 +655,11 @@ fn a_crystals_blast_takes_of_a_dragon_what_it_takes_on_bds() {
         let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
         crate::entity::end_crystal::burst(world, crystal, &blow);
         let lost = 200.0 - f64::from(health(&mut a, dragon));
-        // BDS's had flown on by 0.06 of a block, a tenth of a point here.
-        assert!((lost - at(3)).abs() < 0.2, "{lost} for {row}");
+        // Open: BDS measures from the crystal's foot, ours from its middle, a block up
+        // (`explode_actor`): up to 0.2 less beside the dragon, 2.5 over it. And BDS's had
+        // flown on by 0.06 of a block.
+        let open = if at(1) >= 7.0 { 2.6 } else { 0.3 };
+        assert!((lost - at(3)).abs() < open, "{lost} for {row}");
         a.world().despawn(dragon);
     }
 }
