@@ -16,7 +16,7 @@
 //!   version 1 ([`floor_of`]), even if BDS saved it later;
 //! - **BDS's** when it has a record BDS puts into every world. Non-flat BDS worlds
 //!   require `bedrock-worldgen` and use the seed in `level.dat`;
-//! - **new** when it has neither `level.dat` nor saved chunks;
+//! - **new** when it has no BDS marker, `level.dat` or saved chunks;
 //! - **from before the record** otherwise. A flat floor or flat `level.dat` identifies
 //!   a flat world. Legacy Java terrain needs its saved seed. An explicit Bedrock
 //!   generator keeps version 1 with the Java-style Nether and End.
@@ -83,19 +83,6 @@ struct Build {
 impl Build {
     fn source(self, generator: WorldGenerator) -> Option<BdsSource> {
         generator.bds_source(self.bedrock, self.bds_env)
-    }
-
-    /// Imported and pre-record terrain must keep its original generator.
-    fn require_original(self, world: &WorldConfig) -> Result<(), LevelDataError> {
-        if fields(world)
-            .iter()
-            .any(|&(_, dimension)| self.source(of_config(world, dimension)).is_some())
-        {
-            return Err(LevelDataError::Invalid(
-                "runtime Bedrock generation cannot continue imported or legacy terrain. Use the original bedrock-worldgen build or create a new world".into()
-            ));
-        }
-        Ok(())
     }
 }
 
@@ -248,13 +235,7 @@ fn old_flat(world: &mut WorldConfig, flat: WorldGenerator) {
 }
 
 /// Restore pre-record terrain when no saved chunk identified a flat floor.
-fn as_before(
-    build: Build,
-    world: &mut WorldConfig,
-    dat: &LevelDat,
-    flat: bool,
-) -> Result<(), LevelDataError> {
-    build.require_original(world)?;
+fn as_before(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), LevelDataError> {
     match world.generator {
         WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat if flat => {
             old_flat(world, WorldGenerator::RaisedFlat);
@@ -290,27 +271,31 @@ fn as_before(
 }
 
 /// Even a flat BDS world has ordinary Bedrock terrain in its Nether and End.
-fn as_bds(
-    build: Build,
-    world: &mut WorldConfig,
-    dat: &LevelDat,
-    flat: bool,
-) -> Result<(), LevelDataError> {
+fn as_bds(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), LevelDataError> {
     if matches!(world.generator, WorldGenerator::VoidSpawnPlatform { .. }) {
         return Ok(());
     }
-    let bedrock = WorldGenerator::Bedrock {
-        seed: dat.long("RandomSeed")?.unwrap_or(0),
-        version: BEDROCK_VERSION,
-        bds_dir: build.source(world.generator),
-    };
-    world.generator = bedrock;
+    let bedrock = WorldGenerator::bedrock(dat.long("RandomSeed")?.unwrap_or(0));
     default_others(world, bedrock);
-    build.require_original(world)?;
-    if flat {
-        world.generator = WorldGenerator::SuperFlat;
-    }
+    world.generator = if flat {
+        WorldGenerator::SuperFlat
+    } else {
+        bedrock
+    };
     Ok(())
+}
+
+/// Any surviving dimension rules out a fresh world, even outside the configured bounds.
+async fn has_saved_chunks(chunks: &dyn WorldProvider) -> Result<bool, LevelDataError> {
+    for dimension in Dimension::ALL {
+        let places = chunks
+            .some_columns(dimension.wire(), WorldBounds::Infinite, 1)
+            .await?;
+        if !places.is_empty() {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// Without level data, distinguish an empty dimension from unrecognized saved terrain.
@@ -416,22 +401,19 @@ async fn settle_in(
     } else {
         None
     };
+    let mut defer_flat = false;
     // A raised floor identifies an old flat world even after BDS has saved it.
     if let Some(dat) = &dat
         && floor != Some(WorldGenerator::RaisedFlat)
         && records.saved_by_bds().await?
     {
         let flat = world.dimension == 0 && called_flat;
-        as_bds(build, &mut chosen, dat, flat)?;
-        if flat && !build.bedrock {
-            // Leave the record for a build that can restore the other dimensions.
-            warn!("BDS made this flat world, and this build has no Bedrock-style generator");
-            return can_be_built(build, world);
-        }
+        as_bds(&mut chosen, dat, flat)?;
+        defer_flat = flat && !build.bedrock;
     } else if let Some(flat) = floor {
         old_flat(&mut chosen, flat);
     } else if let Some(dat) = &dat {
-        as_before(build, &mut chosen, dat, called_flat || !unsaid)?;
+        as_before(&mut chosen, dat, called_flat || !unsaid)?;
     } else if asks_flat {
         // A surviving Nether or End may be the only dimension with saved chunks.
         for &(_, dimension) in &missing {
@@ -441,6 +423,24 @@ async fn settle_in(
                 set(&mut chosen, dimension, flat);
             }
         }
+    }
+    // Restoring a world can introduce an implicit Bedrock dimension or override an explicit one.
+    let runtime = |config: &WorldConfig| {
+        missing
+            .iter()
+            .any(|&(_, dim)| build.source(of_config(config, dim)).is_some())
+    };
+    if (runtime(world) || runtime(&chosen))
+        && (dat.is_some() || records.saved_by_bds().await? || has_saved_chunks(chunks).await?)
+    {
+        return Err(LevelDataError::Invalid(
+            "runtime Bedrock generation cannot continue imported or legacy terrain. Use the original bedrock-worldgen build or create a new world".into()
+        ));
+    }
+    if defer_flat {
+        // Leave the record for a build that can restore the other dimensions.
+        warn!("BDS made this flat world, and this build has no Bedrock-style generator");
+        return can_be_built(build, world);
     }
     for (field, dimension) in missing {
         let generator = match of_config(&chosen, dimension) {

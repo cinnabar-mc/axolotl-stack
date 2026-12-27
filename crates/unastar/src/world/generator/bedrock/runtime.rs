@@ -249,15 +249,20 @@ impl RuntimeBedrock {
                 let Some(materials) = materials(biome) else {
                     continue;
                 };
-                let block = proto.chunk.get_block(x, y as i16, z);
-                if block == BlockId::BEDROCK.0 || block != materials.foundation {
-                    continue;
-                }
                 let sea = if self.dimension == JavaDimension::Nether {
                     32
                 } else {
                     63
                 };
+                for fill in y + 1..sea.min(bounds.end) {
+                    if proto.chunk.get_block(x, fill as i16, z) == BlockId::AIR.0 {
+                        proto.chunk.set_block(x, fill as i16, z, materials.sea);
+                    }
+                }
+                let block = proto.chunk.get_block(x, y as i16, z);
+                if block == BlockId::BEDROCK.0 || block != materials.foundation {
+                    continue;
+                }
                 let submerged = y < sea - 1;
                 let top = if submerged {
                     materials.sea_floor
@@ -276,9 +281,6 @@ impl RuntimeBedrock {
                         break;
                     }
                     proto.chunk.set_block(x, at, z, materials.mid);
-                }
-                for fill in y + 1..sea.min(bounds.end) {
-                    proto.chunk.set_block(x, fill as i16, z, materials.sea);
                 }
             }
         }

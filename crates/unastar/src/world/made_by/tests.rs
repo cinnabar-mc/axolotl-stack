@@ -17,6 +17,9 @@ const FIRST_BEDROCK: WorldGenerator = WorldGenerator::Bedrock {
 };
 const FLAT: WorldGenerator = WorldGenerator::SuperFlat;
 const FIRST_FLAT: WorldGenerator = WorldGenerator::RaisedFlat;
+const VOID: WorldGenerator = WorldGenerator::VoidSpawnPlatform {
+    platform_radius_chunks: 2,
+};
 
 const FULL: Build = Build {
     java_templates: true,
@@ -186,6 +189,77 @@ async fn legacy_bedrock_rejects_runtime_before_recording() {
 }
 
 #[tokio::test]
+async fn runtime_requires_empty_storage_without_level_data() {
+    let dir = runtime_install();
+    let at = ChunkPos::new(0, 0);
+    for world in [
+        Saved::new().with_chunk(VOID, at, 0).await,
+        Saved::new()
+            .with_chunk(VOID, at, 1)
+            .await
+            .saved_by_bds()
+            .await,
+        Saved::new().with_chunk(VOID, at, 2).await,
+        Saved::new().saved_by_bds().await,
+    ] {
+        let result = world.settle(with_env(&dir), asking(BEDROCK)).await;
+        assert_eq!(world.record().await, None);
+        assert!(result.unwrap_err().to_string().contains("runtime"));
+    }
+}
+
+#[tokio::test]
+async fn a_void_or_flat_overworld_cannot_hide_a_runtime_nether() {
+    let dir = runtime_install();
+    for (world, overworld) in [
+        (Saved::new().with_level(1).saved_by_bds().await, VOID),
+        (
+            Saved::new().with_level(FLAT_OF_BDS).saved_by_bds().await,
+            FLAT,
+        ),
+        (
+            Saved::new()
+                .with_chunk(FIRST_FLAT, ChunkPos::new(0, 0), 0)
+                .await,
+            FLAT,
+        ),
+    ] {
+        let mut config = asking(overworld);
+        set(&mut config, Dimension::Nether, runtime(&dir, SEED));
+        let result = world.settle(FULL, config).await;
+        assert_eq!(world.record().await, None);
+        assert!(result.unwrap_err().to_string().contains("runtime"));
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_runtime_overworld_can_add_a_flat_nether() {
+    let dir = runtime_install();
+    let world = Saved::new();
+    let mut config = asking(runtime(&dir, SEED));
+    set(&mut config, Dimension::Nether, VOID);
+    world.settle(DEFAULT, config).await.unwrap();
+    let original = world.record().await.unwrap();
+    assert!(!original.contains_key("Nether"));
+
+    let world = world.with_level(1);
+    set(&mut config, Dimension::Nether, FLAT);
+    let restored = world.settle(DEFAULT, config).await.unwrap();
+    assert_eq!(restored.generator, config.generator);
+    assert_eq!(of_config(&restored, Dimension::Nether), FLAT);
+    let record = world.record().await.unwrap();
+    assert_eq!(record["Overworld"], original["Overworld"]);
+    assert_eq!(
+        record
+            .compound("Nether")
+            .unwrap()
+            .string("Generator")
+            .unwrap(),
+        "flat"
+    );
+}
+
+#[tokio::test]
 async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
     let dir = runtime_install();
     let saved = Saved::new();
@@ -312,11 +386,8 @@ async fn an_old_flat_world_keeps_its_height_and_a_new_one_has_that_of_bds() {
 /// A platform in the void is no world to go on with, whoever saved it.
 #[tokio::test]
 async fn a_void_stays_as_the_config_says() {
-    let void = WorldGenerator::VoidSpawnPlatform {
-        platform_radius_chunks: 2,
-    };
     let world = Saved::new().with_level(1).saved_by_bds().await;
-    assert_eq!(world.start(asking(void)).await, [void; 3]);
+    assert_eq!(world.start(asking(VOID)).await, [VOID; 3]);
     assert_eq!(world.record().await, None);
 }
 

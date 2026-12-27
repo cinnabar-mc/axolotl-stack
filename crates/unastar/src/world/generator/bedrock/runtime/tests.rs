@@ -195,6 +195,8 @@ impl Generator for Shelf {
             proto.chunk.set_block(1, y, 0, BlockId::AIR.0);
         }
         proto.chunk.set_block(2, 3, 0, BlockId::GRASS_BLOCK.0);
+        proto.chunk.set_block(0, 4, 0, BlockId::SEAGRASS.0);
+        proto.chunk.set_block(1, 2, 0, BlockId::LAVA.0);
         proto
     }
 
@@ -259,7 +261,12 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
         assert_eq!(chunk.get_block(5, 100, 3), BlockId::DIAMOND_BLOCK.0);
         if supplied {
             assert_eq!(chunk.get_block(1, 0, 0), BlockId::BEDROCK.0);
+            assert_eq!(chunk.get_block(1, 1, 0), BlockId::WATER.0);
+            assert_eq!(chunk.get_block(1, 2, 0), BlockId::LAVA.0);
+            assert_eq!(chunk.get_block(1, 62, 0), BlockId::WATER.0);
             assert_eq!(chunk.get_block(2, 3, 0), BlockId::GRASS_BLOCK.0);
+            assert_eq!(chunk.get_block(2, 4, 0), BlockId::WATER.0);
+            assert_eq!(chunk.get_block(0, 4, 0), BlockId::SEAGRASS.0);
             assert_eq!(chunk.get_block(3, 3, 0), BlockId::STONE.0);
             assert_eq!(chunk.get_block(0, 3, 0), BlockId::GRAVEL.0);
             assert_eq!(chunk.get_block(0, 62, 0), BlockId::WATER.0);
