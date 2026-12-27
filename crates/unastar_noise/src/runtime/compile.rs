@@ -1,6 +1,8 @@
 //! Resolve names once and emit operands before their consumers.
 
 use super::input::Input;
+use super::interval::{blended_max_value, double_perlin_max_value};
+use super::plan::Plan;
 use super::schema::{
     DensityFunctionArg as Arg, DensityFunctionDef as Def, NoiseParams, SplineDef, SplineValue,
 };
@@ -71,94 +73,10 @@ pub(super) enum Op {
 pub(super) struct Graph {
     pub ops: Vec<Op>,
     pub noises: Vec<NativeDoublePerlinNoise>,
+    pub noise_bounds: Vec<f64>,
     pub blended: Vec<BlendedNoise>,
+    pub blended_bounds: Vec<f64>,
     pub splines: Vec<Vec<Knot>>,
-}
-
-/// Instructions for one set of roots. Column work runs once per X/Z pair.
-#[derive(Default)]
-pub(super) struct Plan {
-    pub column: Vec<Id>,
-    pub batch: Vec<Id>,
-    pub sources: Vec<Id>,
-}
-
-impl Graph {
-    /// Mark only reachable slots, stopping at cached interpolation inputs for block fills.
-    pub fn plan(&self, roots: &[Id], material: bool) -> Plan {
-        let mut live = vec![false; self.ops.len()];
-        let mut plan = Plan::default();
-        for &root in roots {
-            live[root] = true;
-        }
-        for (id, &op) in self.ops.iter().enumerate().rev() {
-            if !live[id] {
-                continue;
-            }
-            if material && matches!(op, Op::Interpolate(_)) {
-                plan.sources.push(id);
-                live[id] = false;
-            } else {
-                self.visit_inputs(op, |child| live[child] = true);
-            }
-        }
-        let mut varies = vec![false; self.ops.len()];
-        for &id in &plan.sources {
-            varies[id] = true;
-        }
-        for (id, &op) in self.ops.iter().enumerate() {
-            if !live[id] {
-                continue;
-            }
-            let mut variable = match op {
-                Op::Noise(_, _, ys) | Op::Shifted(_, _, ys, _) => ys != 0.0,
-                Op::Gradient(..) | Op::Blended(_) | Op::Shift(_) | Op::Weird(..) => true,
-                _ => false,
-            };
-            self.visit_inputs(op, |child| variable |= varies[child]);
-            varies[id] = variable;
-            if variable {
-                plan.batch.push(id);
-            } else {
-                plan.column.push(id);
-            }
-        }
-        plan
-    }
-
-    /// Visit register operands, excluding indices into the noise and spline pools.
-    fn visit_inputs(&self, op: Op, mut visit: impl FnMut(Id)) {
-        use Op::*;
-        match op {
-            Add(a, b) | Mul(a, b) | Min(a, b) | Max(a, b) => {
-                visit(a);
-                visit(b);
-            }
-            Clamp(a, ..)
-            | Abs(a)
-            | Square(a)
-            | Cube(a)
-            | Squeeze(a)
-            | Negative(a, _)
-            | Invert(a)
-            | Weird(a, ..)
-            | Interpolate(a) => visit(a),
-            Range(a, _, _, b, c) => {
-                visit(a);
-                visit(b);
-                visit(c);
-            }
-            Shifted(_, _, _, args) => args.into_iter().for_each(visit),
-            Spline(a, idx) => {
-                visit(a);
-                for p in &self.splines[idx] {
-                    visit(p.value);
-                }
-            }
-            Const(_) | Noise(..) | ShiftA(_) | ShiftB(_) | Shift(_) | Blended(_) | Gradient(..) => {
-            }
-        }
-    }
 }
 
 pub(super) struct Field {
@@ -296,6 +214,9 @@ impl Compiler<'_, '_> {
         }
         let mut rng = self.factory.from_hash(hash_of(&key));
         let id = self.graph.noises.len();
+        self.graph
+            .noise_bounds
+            .push(double_perlin_max_value(&amplitudes));
         self.graph.noises.push(NativeDoublePerlinNoise::new_java(
             &mut rng,
             &amplitudes,
@@ -472,6 +393,9 @@ impl Compiler<'_, '_> {
                 }
                 let mut rng = self.factory.from_hash(hash_of("minecraft:terrain"));
                 let id = self.graph.blended.len();
+                self.graph
+                    .blended_bounds
+                    .push(blended_max_value(*y_scale, *smear_scale_multiplier));
                 self.graph.blended.push(BlendedNoise::new(
                     &mut rng,
                     *xz_scale,
