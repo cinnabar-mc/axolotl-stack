@@ -240,12 +240,12 @@ pub fn breathe(
                 (medium, state) = (Medium::Water, wet);
             }
             let before = buried.map_or(0, |buried| buried.0);
-            // A mob without `minecraft:breathable` is hurt too; of those the blaze
-            // and the strider were tried, and vexes and vehicles are none of them.
+            // A mob without `minecraft:breathable` is hurt too; of those the blaze,
+            // the strider and the iron golem were tried, and vexes and vehicles are none of them.
             let feels = config.is_some()
                 || matches!(
                     kind.0.actor_type,
-                    Some(ActorType::Blaze | ActorType::Strider)
+                    Some(ActorType::Blaze | ActorType::Strider | ActorType::IronGolem)
                 );
             let inside = feels
                 && medium == Medium::Solid

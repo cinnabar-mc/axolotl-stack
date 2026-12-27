@@ -427,19 +427,25 @@ fn a_hurt_blaze_gets_its_attacks() {
 }
 
 /// `on_hit.impact_damage`, `catch_fire` of the small fireball: it hurts by 5
-/// and sets what it hurt alight, but not a fire-immune blaze.
+/// and sets what it hurt alight, and does nothing to whom fire cannot hurt (a ghast,
+/// a vex and a zombified piglin on BDS 1.26.71).
 #[test]
 fn a_small_fireball_hurts_by_five_and_burns() {
-    for (identifier, burns) in [(COW, true), (BLAZE, false)] {
+    for (identifier, burns) in [(COW, true), (GHAST, false)] {
         let mut a = quiet(6, Difficulty::Normal, GameMode::Creative);
         let shooter = dummy(&mut a, BLAZE, GROUND);
         let victim = dummy(&mut a, identifier, GROUND + DVec3::X * 6.0);
         let from = GROUND + DVec3::new(2.0, 0.8, 0.0);
         let ball = shot(&mut a, SMALL_FIREBALL, shooter, from, DVec3::X * 1.3);
         land(&mut a, ball);
-        assert_eq!(lost(&mut a, victim), 5.0, "{identifier}");
+        let damage = if burns { 5.0 } else { 0.0 };
+        assert_eq!(lost(&mut a, victim), damage, "{identifier}");
         let world = a.world();
         assert_eq!(fire::is_burning(world, victim), burns, "{identifier}");
+        if !burns {
+            assert!(world.get::<LastHurt>(victim).is_none());
+            continue;
+        }
         let hurt = world.get::<LastHurt>(victim).unwrap();
         assert_eq!(hurt.attacker, Some(shooter), "{identifier}");
     }
