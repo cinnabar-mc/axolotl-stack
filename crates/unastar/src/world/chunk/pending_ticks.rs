@@ -22,7 +22,7 @@ use glam::IVec3;
 use zuri_nbt::NBTTag;
 
 use super::persistent::{read_palette_entry, write_palette_entry};
-use crate::item::nbt::DiskNbt;
+use crate::item::nbt::{DiskNbt, read_world};
 use crate::registry::block::Unshaped;
 
 /// The most waits read from or written to one record (a safety limit; the longest of
@@ -104,7 +104,7 @@ pub fn encode(ticks: &[PendingTick]) -> Option<Vec<u8>> {
 /// tick is lost with it.
 pub fn decode(bytes: &[u8], (x, z): (i32, i32)) -> Result<Vec<PendingTick>, String> {
     let mut input = bytes;
-    let root = NBTTag::read(&mut input, DiskNbt).map_err(|error| error.to_string())?;
+    let root = read_world(&mut input).map_err(|error| error.to_string())?;
     let NBTTag::Compound(root) = root else {
         return Err("no compound".into());
     };

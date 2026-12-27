@@ -64,6 +64,7 @@
 mod tests;
 
 pub(crate) mod parting;
+pub(crate) mod saved;
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{ActorRuntimeId, EnumsMobEffectPacketPayloadEvent, PlayerInputTick};

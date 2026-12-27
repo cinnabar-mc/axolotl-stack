@@ -124,5 +124,6 @@ documents and still appear in code comments and research docs; the table maps th
 | [0155](0155-count-a-hurt-window-from-when-attacks-are-carried-out.md) | Count a hurt window between the ticks attacks are carried out in | 2026-12-25 | proposed | supersedes 0046 |
 | [0156](0156-upgrade-old-worlds-with-the-public-schemas.md) | Upgrade old worlds with the public schemas, and keep the blocks nobody knows | 2026-12-25 | proposed | |
 | [0158](0158-keep-only-small-derived-data-between-starts.md) | Keep only small derived data between starts | 2026-12-27 | proposed | |
+| [0162](0162-take-over-a-bds-players-record-once-by-a-proven-id.md) | Take over a BDS player's record once, by an id that is proven | 2026-12-25 | proposed | |
 
 Proposed records await the owner's approval; their work is an open OpenSpec change anyone can pick up.

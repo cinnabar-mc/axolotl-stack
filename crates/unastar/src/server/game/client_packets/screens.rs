@@ -144,6 +144,32 @@ impl FurnaceScreen {
 }
 
 impl ScreenOptions {
+    /// Of the numbers BDS has in a player's record: left tab, right tab,
+    /// "craftable only", the layouts of the inventory and of the crafting screen;
+    /// then left tab, "craftable only" and layout of each furnace.
+    pub(crate) fn from_record(
+        inventory: (i32, i32, bool, i32, i32),
+        furnaces: [(i32, bool, i32); 3],
+    ) -> Self {
+        // One that does not exist is not told to the client (`to_wire`).
+        let number = |number: i32| u8::try_from(number).unwrap_or(u8::MAX);
+        let (left, right, filtering, layout, crafting) = inventory;
+        Self {
+            inventory: InventoryScreen {
+                left_tab: number(left),
+                right_tab: number(right),
+                filtering,
+                layout: number(layout),
+                crafting_layout: number(crafting),
+            },
+            furnaces: furnaces.map(|(left, filtering, layout)| FurnaceScreen {
+                left_tab: number(left),
+                filtering,
+                layout: number(layout),
+            }),
+        }
+    }
+
     /// What a player that comes back is told: the inventory, then each
     /// furnace. A choice of the record that does not exist is left out.
     pub(crate) fn packets(&self) -> impl Iterator<Item = McpePacket> {

@@ -81,7 +81,7 @@ mod attributes;
 pub(in crate::entity::mob) mod bds_zombie;
 mod bucketed;
 mod copied;
-mod effects;
+pub(crate) mod effects;
 mod load;
 pub mod loose;
 mod save;
