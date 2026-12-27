@@ -1,5 +1,5 @@
 ---
-title: Ask the dedicated server who may run a command; public pages give levels of other games, and an empty answer is an answer
+title: Ask the dedicated server who may run a command, and vary every field of the request before calling it refused
 area: tooling
 tags: [bds, commands, permissions, hidden, command-origin, bds-sweep, bds-extractor]
 date: 2026-12-26
@@ -15,16 +15,21 @@ closed in the others.
 
 ## What we learned
 
-- BDS 1.26.51 refuses it to every player, operators included. Its data can only go to a Code
-  Builder connection, which a dedicated server does not have: `/wsserver` on the console connects to
-  nothing, and a `CommandRequest` with the origin `automationplayer` is answered with
-  `commands.generic.invalidOrigin`. Measure who may run a command before designing rights for it.
+- BDS refuses it to every player who types it, operators included. With the origin
+  `automationplayer` it gives it to everybody: the page was right, for that origin.
+- **We first measured the opposite, with an empty request id.** BDS then answers every command of
+  that origin with `commands.generic.invalidOrigin`, which reads like a rule about the origin and is
+  one about the id. One refusal repeated for every command is about the request, not the
+  commands: vary each of its fields before writing down who may do what.
 - A command that prints nothing may still need a context. `gettopsolidblock` and `agent` fail on
   the console and work through `execute as <player> at @s run ...` there: try both before calling a
   command dead.
 - `bds-sweep-client` always says its origin is `player`. For another origin, player id or an internal
   request, spell the packet out with `bds-extractor`'s `!packet` action (`{me.raw}` is the sender's id).
-  The origins `test` and `devconsole` end the connection, so ask them last.
+  The origins `test` and `devconsole` end the connection, and so do most other names and any version but
+  `latest`: give each a client of its own.
+- `CommandOutput` has one more field per message since 1.26.70, an optional raw text. A reader made
+  for 1.26.51 fails on it.
 - To ask what counts as solid, give every block a column of its own. In a shared one lava met water,
   left stone below, and half of the answers were about that stone.
 

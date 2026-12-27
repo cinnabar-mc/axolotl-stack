@@ -4,7 +4,7 @@
 //! CommandRequest packets; `run_player_commands` and, for the server console,
 //! `run_commands` (exclusive, executors need the whole world) run them through
 //! [`crate::command::execute`]. Each player request is answered with a
-//! `CommandOutputPacket` whose origin echoes the request's.
+//! `CommandOutputPacket` whose origin is the request's, without its ids.
 
 use bevy_ecs::prelude::*;
 use std::sync::Mutex;
@@ -162,12 +162,16 @@ pub(crate) fn answer_player(
 /// Builder).
 const AUTOMATION_ORIGIN: &str = "automationplayer";
 
-/// BDS 1.26.51 runs no command of that origin, whoever sends it and whichever player its id
-/// names, and answers with data where a player's command is answered with text
-/// (`command/exec/testdata/bds-hidden-commands.json`, `origin ...`).
-fn automation_refusal(origin: CommandOriginDatajson) -> jolyne::valentine::CommandOutputPacket {
+/// What every command of that origin is answered here, in every protection tier. It is the
+/// answer BDS 1.26.71 gives when the request's id is empty.
+///
+/// With any other id BDS runs the command and answers with data, and by that a visitor reads
+/// what any player carries, cheats that are off are on for an operator, and the other
+/// operators are told nothing (`command/exec/testdata/bds-hidden-commands.json`). Any client
+/// can name the origin, so we close it without a switch: decision 0111, point 2.
+fn automation_refusal(origin: CommandOriginData) -> jolyne::valentine::CommandOutputPacket {
     let refusal = crate::command::CommandOutput::failure("commands.generic.invalidOrigin", vec![]);
-    let mut packet = refusal.to_packet(CommandOriginDatajson {
+    let mut packet = refusal.to_packet(CommandOriginData {
         type_: AUTOMATION_ORIGIN.into(),
         player_id: 0,
         ..origin
@@ -183,17 +187,19 @@ pub(crate) fn run_player_request(world: &mut World, entity: Entity, request: Com
     if world.get::<crate::command::exec::Kicked>(entity).is_some() {
         return;
     }
-    if request.is_internal {
-        trace!("Ignoring internal CommandRequest");
-        return;
-    }
     if request.origin.type_.eq_ignore_ascii_case(AUTOMATION_ORIGIN) {
-        if let Some(session) = world.get::<PlayerSession>(entity) {
+        if !request.is_internal
+            && let Some(session) = world.get::<PlayerSession>(entity)
+        {
             let _ = session.send(McpePacket::from(automation_refusal(request.origin)));
         }
         return;
     }
     debug!(command = %request.command, "Command");
+    if request.is_internal {
+        run_internal_request(world, entity, request);
+        return;
+    }
     world.insert_resource(Asker::Player {
         player: crate::dimension::ActorRef::of(world, entity),
         line: request.command.to_string(),
@@ -210,6 +216,34 @@ pub(crate) fn run_player_request(world: &mut World, entity: Entity, request: Com
         super::telemetry::command(world, entity, &request.command, &output);
     }
     answer_player(world, entity, &output, request.origin);
+}
+
+/// Runs a request the client calls internal: with its sender's rights like any other, but
+/// BDS 1.26.71 answers nothing, and with an empty answer when cheats would be needed
+/// (`command/exec/testdata/bds-hidden-commands.json`, `origins`).
+fn run_internal_request(world: &mut World, entity: Entity, request: CommandRequestPacket) {
+    let Some(output) = crate::command::run_as_player(world, entity, &request.command) else {
+        return;
+    };
+    print_console_notes(world);
+    super::telemetry::command(world, entity, &request.command, &output);
+    let disabled =
+        matches!(&output.messages[..], [only] if only.key == "commands.generic.disabled");
+    if disabled && let Some(session) = world.get::<PlayerSession>(entity) {
+        let nothing = crate::command::CommandOutput::default();
+        let mut packet = nothing.to_packet(answered(request.origin));
+        packet.output.output_type = "none".into();
+        let _ = session.send(McpePacket::from(packet));
+    }
+}
+
+/// What BDS 1.26.71 repeats of the origin of a player's request: not its id, and no player.
+fn answered(origin: CommandOriginData) -> CommandOriginData {
+    CommandOriginData {
+        request_id: "".into(),
+        player_id: 0,
+        ..origin
+    }
 }
 
 /// A switch of the settings screen that is a command
@@ -257,7 +291,7 @@ pub(crate) fn player_answer(
     let feedback = world
         .get_resource::<crate::world::rules::GameRules>()
         .is_none_or(crate::world::rules::GameRules::sends_command_feedback);
-    let mut packet = output.to_packet(origin);
+    let mut packet = output.to_packet(answered(origin));
     if !feedback {
         if output.is_success() {
             return None;
@@ -427,7 +461,8 @@ mod tests {
         let mut out = Vec::new();
         while let Ok(packet) = rx.try_recv() {
             if let McpePacketData::CommandOutputPacket(packet) = packet.data {
-                assert_eq!(&*packet.origin_data.request_id, "req-7");
+                // BDS does not repeat the request's id to a player.
+                assert_eq!(&*packet.origin_data.request_id, "");
                 assert_eq!(&*packet.output.output_type, "alloutput");
                 out.push((
                     packet.output.success_count,

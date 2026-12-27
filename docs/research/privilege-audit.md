@@ -110,18 +110,38 @@ but a modified client can read it.
 
 ## 3b. Hidden commands
 
-BDS 1.26.51 runs six commands it does not advertise, and some tell where a player is, what it carries or which account it has:
+BDS 1.26.71 runs six commands it does not advertise, and some tell where a player is, what it carries or which account it has:
 `codebuilder_actorinfo`, `querytarget`, `listd`, `gettopsolidblock`, `agent`, `clearrealmevents`
-([command/hidden.rs](../../crates/unastar/src/command/hidden.rs)). A public page says everybody may use the first. Asked itself
-([hidden_commands.py](../../tools/bds-sweep/hidden_commands.py)), BDS refuses them to members, visitors and operators alike.
-They have the console's level here, in every protection tier, so there is nothing for the register to open. `X:` tests are in
+([command/hidden.rs](../../crates/unastar/src/command/hidden.rs)). BDS refuses whoever types one, members, visitors and operators
+alike ([hidden_commands.py](../../tools/bds-sweep/hidden_commands.py)). They have the console's level here, in every protection
+tier, so there is nothing for the register to open.
+
+**BDS has a hole here.** What a request says of itself decides who may do what: with the origin `automationplayer` (in any
+letters) and an id that is not empty, BDS takes it for a program's. The UUID and the player id in it do not matter, nor does
+any connection. It answers with output type `dataset`, the request's id, and JSON:
+
+| Sent as `automationplayer`, with an id | Visitor, member | Operator |
+|---|---|---|
+| `codebuilder_actorinfo inventory <name>` | the whole inventory of any player online, in any dimension: 36 slots with item, count, aux and enchantments (no armour, offhand, names or wear) | the same, selectors and chest minecarts too |
+| the same with `@s`, `@a`, `@e` | `permission.selector`, `statusCode` -2147483648 | the first target |
+| `gettopsolidblock`, `agent`, `testfor` and other operator commands | `error.permissions`, -2147352576 | run |
+| `querytarget`, `listd`, `clearrealmevents`, `op`, `stop` | `error.permissions`, -2147352576 | the same |
+| `list` | runs | runs |
+| anything, with an empty id | `invalidOrigin`, -2147483637 | the same |
+
+All of it works with cheats off too, where a typed command is refused. The other operators are not told what an operator does
+this way, and `/say` and `/me` name `External` as the speaker. Decision
+[0111](../decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md), point 2, allows no switch for what gives
+rights or reaches other players' data. So every tier, `vanilla` too, answers each such request as BDS does one without an id.
+Programs connected to a client (`/connect`, Code Builder) can therefore run nothing here.
+ `X:` tests are in
 [exec/hidden/tests.rs](../../crates/unastar/src/command/exec/hidden/tests.rs).
 
 | Way in | What checks it | Test |
 |---|---|---|
 | Type one, or run it as somebody else through `/execute`, a function, a command block or an NPC | their level, `owner`: no player and no stored command has it | X: `no_tier_opens_them_to_a_player`; T: `players_run_no_overload_above_their_level`, `operators_borrow_no_rights_above_their_own` |
 | Learn from the refusal whether a player is online or where | the level is checked before a target is looked up | X: `no_tier_opens_them_to_a_player` (`querytarget Nobody`) |
-| Claim another origin (`automationplayer`, as a Code Builder connection has) or another player's id | that origin runs nothing; the id is not read | X: `players_are_answered_like_bds` |
+| Claim another origin (`automationplayer`, as a program has) or another player's id | that origin runs nothing, in any tier; the id is not read | X: `no_setting_lets_a_program_ask`, `players_are_answered_like_bds` |
 | Make the server do much work by asking often | a refusal parses one line of at most 550 bytes and looks nobody up | none of its own |
 | Find out where others are with a selector by place in a command everybody has (`/tell @a[x=..,r=..] hi`) | who is no operator may select nobody, as on BDS | X: `players_are_answered_like_bds` (`selectors`) |
 | Fill the console with `querytarget @e` | 512 targets | X: `a_crowd_is_not_described` |

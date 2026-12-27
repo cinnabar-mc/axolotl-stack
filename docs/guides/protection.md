@@ -44,7 +44,9 @@ These are not in the register. They are closed in every tier, and no exception n
 
 - operator rights and every other permission, and running commands as somebody else;
 - the commands BDS hides, which tell what a player carries, where it is and which account it has: they are
-  the console's, as on BDS, and operators are refused too;
+  the console's, and operators are refused too. BDS 1.26.71 has a way around that, which this server closes:
+  a client that calls its request a program's (`automationplayer`) reads the inventory of any player, as a
+  visitor and with cheats off, and an operator's commands then run with cheats off and unseen by the others;
 - the limits on memory, on packets and on their sizes, which keep one client from stalling or stopping the
   server;
 - malformed data: an unreadable packet, a position that is not a number, an unknown item;

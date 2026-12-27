@@ -1,4 +1,4 @@
-//! The hidden commands against `testdata/bds-hidden-commands.json`: what BDS 1.26.51
+//! The hidden commands against `testdata/bds-hidden-commands.json`: what BDS 1.26.71
 //! answered in two runs of `tools/bds-sweep/hidden_commands.py`.
 
 use super::MAX_TARGETS;
@@ -13,7 +13,7 @@ use crate::server::game::ServerConfigResource;
 use crate::server::game::commands::run_player_request;
 use bevy_ecs::prelude::{Entity, With};
 use glam::DVec3;
-use jolyne::valentine::types::CommandOriginDatajson;
+use jolyne::valentine::types::CommandOriginData;
 use jolyne::valentine::{CommandRequestPacket, McpePacketData};
 use serde::Deserialize;
 use serde_json::Value;
@@ -38,9 +38,21 @@ struct Case {
     /// What a player was sent, if anything.
     #[serde(default)]
     answer: Option<Answer>,
+    /// What the request said about itself, where that was not a player's ordinary one: its
+    /// origin, and whether it had an id (`given`, `empty`) and was internal.
+    #[serde(default = "player", rename = "type")]
+    origin: String,
+    #[serde(default)]
+    request: String,
+    #[serde(default)]
+    internal: bool,
     /// The records on the console: `I` or `E`, and the text.
     #[serde(default)]
     console: Vec<String>,
+}
+
+fn player() -> String {
+    "player".into()
 }
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -72,13 +84,14 @@ fn recording() -> &'static Recording {
 }
 
 /// The players of the recording: name, feet, yaw, whether it is an operator.
-const PLAYERS: [(&str, [f64; 3], f32, bool); 6] = [
+const PLAYERS: [(&str, [f64; 3], f32, bool); 7] = [
     ("HcOp", [2.5, -60.0, 2.5], 0.0, true),
     ("HcMember", [3.5, -60.0, 3.5], 90.0, false),
     ("HcVisitor", [4.5, -60.0, 4.5], 0.0, false),
     ("HcKit", [5.5, -60.0, 5.5], -45.0, false),
     ("HcAsker", [6.5, -60.0, 6.5], 0.0, false),
     ("HcAskingOp", [7.5, -60.0, 7.5], 0.0, true),
+    ("HcAskingVisitor", [8.5, -60.0, 8.5], 0.0, false),
 ];
 
 struct Scene {
@@ -109,14 +122,27 @@ impl Scene {
         execute(self.h.world(), CommandSource::server(), line)
     }
 
-    /// The whole answer `who` is sent for a request of this origin.
-    fn request(&mut self, who: &str, line: &str, origin: &str, internal: bool) -> Option<Answer> {
+    /// The whole answer `who` is sent for an ordinary request.
+    fn typed(&mut self, who: &str, line: &str) -> Option<Answer> {
+        self.request(who, line, "player", "req-1", false)
+    }
+
+    /// The whole answer `who` is sent for a request of this origin and id.
+    fn request(
+        &mut self,
+        who: &str,
+        line: &str,
+        origin: &str,
+        id: &str,
+        internal: bool,
+    ) -> Option<Answer> {
         let player = self.players[who];
         self.h.sent(player);
         let request = CommandRequestPacket {
             command: format!("/{line}").into(),
-            origin: CommandOriginDatajson {
+            origin: CommandOriginData {
                 type_: origin.into(),
+                request_id: id.into(),
                 ..Default::default()
             },
             is_internal: internal,
@@ -127,7 +153,10 @@ impl Scene {
             let McpePacketData::CommandOutputPacket(packet) = packet else {
                 return None;
             };
-            assert_eq!(&*packet.origin_data.type_, origin);
+            assert_eq!(*packet.origin_data.type_, origin.to_ascii_lowercase());
+            // A player's request id is not repeated.
+            let repeated = if origin == "player" { "" } else { id };
+            assert_eq!(&*packet.origin_data.request_id, repeated);
             Some(Answer {
                 kind: packet.output.output_type.to_string(),
                 count: packet.output.success_count,
@@ -155,7 +184,7 @@ fn players_are_answered_like_bds() {
     let mut compared = HashMap::<&str, usize>::new();
     for (state, lines) in [
         ("cheats", &[][..]),
-        ("origin", &[]),
+        ("origins", &[]),
         ("selectors", &[]),
         (
             "feedback off",
@@ -171,13 +200,15 @@ fn players_are_answered_like_bds() {
                 "changesetting allow-cheats false",
             ],
         ),
+        ("origins, no cheats", &[]),
     ] {
         for line in lines {
             assert!(scene.console(line).is_success(), "{line}");
         }
         let cases = recording().cases.iter().filter(|case| {
             case.who != "console"
-                && case.state.starts_with(state)
+                && case.state == state
+                && !(case.origin == AUTOMATION && case.request == "given")
                 // Tested with `/list` itself, but for feedback that is off:
                 // docs/research/differences-found.md.
                 && case.line != "list"
@@ -185,12 +216,8 @@ fn players_are_answered_like_bds() {
                 && !(case.who == "HcOp" && case.state == "selectors" && case.line.contains("@a"))
         });
         for case in cases {
-            let origin = case
-                .state
-                .strip_prefix("origin ")
-                .map_or("player", |rest| rest.split(',').next().expect("a type"));
-            let internal = case.state.ends_with("internal");
-            let ours = scene.request(&case.who, &case.line, origin, internal);
+            let id = if case.request == "empty" { "" } else { "req-1" };
+            let ours = scene.request(&case.who, &case.line, &case.origin, id, case.internal);
             let theirs = &case.answer;
             assert_eq!(
                 &ours, theirs,
@@ -200,7 +227,14 @@ fn players_are_answered_like_bds() {
             *compared.entry(state).or_default() += 1;
         }
     }
-    for state in ["cheats", "origin", "selectors", "feedback off", "no cheats"] {
+    for state in [
+        "cheats",
+        "origins",
+        "selectors",
+        "feedback off",
+        "no cheats",
+        "origins, no cheats",
+    ] {
         assert!(compared[state] >= 12, "{state}: {}", compared[state]);
     }
 }
@@ -351,7 +385,8 @@ fn listd_details_every_player_like_bds() {
     let players = |value: &Value| value["result"].as_array().expect("players").clone();
     assert_eq!(players(&ours).len(), PLAYERS.len());
     for theirs in players(&theirs) {
-        if theirs["name"] == "HcFar" {
+        // Of the recording's scene, not of ours.
+        if theirs["name"] == "HcFar" || theirs["name"] == "HcBooks" {
             continue;
         }
         let ours = players(&ours)
@@ -388,9 +423,7 @@ fn telling_several_players_answers_once_like_bds() {
         .iter()
         .find(|case| case.who == "HcOp" && case.line == line)
         .expect("the case");
-    let mut ours = scene
-        .request("HcOp", line, "player", false)
-        .expect("an answer");
+    let mut ours = scene.typed("HcOp", line).expect("an answer");
     let names = &mut ours.messages[0].params[0];
     let mut sorted: Vec<_> = names.split(", ").collect();
     sorted.sort_unstable();
@@ -507,9 +540,7 @@ fn no_tier_opens_them_to_a_player() {
                     success: false,
                     params: vec![name.into()],
                 };
-                let answer = scene
-                    .request(who, line, "player", false)
-                    .expect("an answer");
+                let answer = scene.typed(who, line).expect("an answer");
                 assert_eq!(
                     answer.messages,
                     [refusal.clone()],
@@ -518,15 +549,83 @@ fn no_tier_opens_them_to_a_player() {
                 assert_eq!((answer.count, answer.data), (0, None));
                 if who == "HcOp" {
                     let line = format!("execute as HcKit at @s run {line}");
-                    let answer = scene
-                        .request(who, &line, "player", false)
-                        .expect("an answer");
+                    let answer = scene.typed(who, &line).expect("an answer");
                     assert_eq!(answer.messages[0], refusal, "{tier:?}: {line}");
                     assert_eq!(answer.count, 0);
                 }
             }
         }
         assert!(scene.console("querytarget HcKit").is_success());
+    }
+}
+
+const AUTOMATION: &str = "automationplayer";
+
+/// BDS answers a program with what any player carries, whoever sends the request, cheats or
+/// not, if only the request has an id. Nobody gets that here, whatever the server's settings:
+/// each such request of the recording is answered like the ones without an id.
+#[test]
+fn no_setting_lets_a_program_ask() {
+    let asked: Vec<&Case> = recording()
+        .cases
+        .iter()
+        .filter(|case| case.origin == AUTOMATION && !case.internal)
+        .collect();
+    let refusal = asked
+        .iter()
+        .find(|case| case.request == "empty")
+        .and_then(|case| case.answer.clone())
+        .expect("BDS's refusal");
+    assert_eq!(refusal.messages[0].key, "commands.generic.invalidOrigin");
+    let given: Vec<_> = asked
+        .into_iter()
+        .filter(|case| case.request == "given")
+        .collect();
+    for (state, who) in [
+        ("origins", "HcAsker"),
+        ("origins", "HcAskingVisitor"),
+        ("origins", "HcAskingOp"),
+        ("origins, no cheats", "HcAskingVisitor"),
+    ] {
+        let leaked = given.iter().any(|case| {
+            (case.state.as_str(), case.who.as_str()) == (state, who)
+                && case.line == "codebuilder_actorinfo inventory HcKit"
+                && case
+                    .answer
+                    .as_ref()
+                    .and_then(|answer| answer.data.as_deref())
+                    .is_some_and(|data| data.contains("diamond_sword"))
+        });
+        assert!(leaked, "BDS tells {who} in {state}");
+    }
+    let tiers = Tier::ALL.map(Protection::of_tier);
+    for protection in tiers.into_iter().chain([Protection::loosest()]) {
+        for cheats in [true, false] {
+            let mut scene = Scene::new();
+            scene
+                .h
+                .world()
+                .resource_mut::<ServerConfigResource>()
+                .0
+                .protection = protection;
+            let setting = format!("changesetting allow-cheats {cheats}");
+            assert!(scene.console(&setting).is_success());
+            for case in &given {
+                if !scene.players.contains_key(case.who.as_str()) {
+                    continue;
+                }
+                for origin in [AUTOMATION, "AutomationPlayer"] {
+                    let ours = scene.request(&case.who, &case.line, origin, "req-1", false);
+                    assert_eq!(
+                        ours.as_ref(),
+                        Some(&refusal),
+                        "{protection:?}, cheats {cheats}: {} asked {}",
+                        case.who,
+                        case.line
+                    );
+                }
+            }
+        }
     }
 }
 

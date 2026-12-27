@@ -32,11 +32,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import bds_runtime  # noqa: E402
 import level_data  # noqa: E402
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / 'bds-gametest'))
+import slot  # noqa: E402
+
 REPO = Path(__file__).resolve().parents[2]
 FIXTURE = REPO / 'crates/unastar/src/command/exec/testdata/bds-hidden-commands.json'
 COMMANDS = REPO / 'crates/unastar-data/output/available_commands.json'
 LEVEL = 'hidden-commands'
-PLAYERS = ['HcOp', 'HcMember', 'HcVisitor', 'HcKit', 'HcFar']
+PLAYERS = ['HcOp', 'HcMember', 'HcVisitor', 'HcKit', 'HcFar', 'HcBooks']
 IDENTITY = '7c0ffee0-5eed-4a11-9d00-0000000000{:02x}'
 SETTLE_S = 0.12
 
@@ -59,7 +62,15 @@ version videostream videostreamaction volumearea vote warp waypoint wb worldbord
 wsserver_connect save-all save-off save-on allowlistd permissions realms clearrealmevent
 '''.split()
 
+ENCHANTMENTS = {
+    'protection': 4, 'fire_protection': 4, 'feather_falling': 4, 'blast_protection': 4, 'projectile_protection': 4, 'thorns': 3, 'respiration': 3,
+    'depth_strider': 3, 'aqua_affinity': 1, 'sharpness': 5, 'smite': 5, 'bane_of_arthropods': 5, 'knockback': 2, 'fire_aspect': 2, 'looting': 3,
+    'efficiency': 5, 'silk_touch': 1, 'unbreaking': 3, 'fortune': 3, 'power': 5, 'punch': 2, 'flame': 1, 'infinity': 1, 'luck_of_the_sea': 3, 'lure': 3,
+    'frost_walker': 2, 'mending': 1, 'binding': 1, 'vanishing': 1, 'impaling': 5, 'riptide': 3, 'loyalty': 3, 'channeling': 1, 'multishot': 1,
+    'piercing': 4, 'quick_charge': 3, 'soul_speed': 3, 'swift_sneak': 3, 'wind_burst': 3, 'density': 5, 'breach': 4, 'lunge': 3}
 LOOT = {
+    'highest': ('enchanted_book', [{'function': 'specific_enchants', 'enchants': [{'id': id, 'level': level} for id, level in ENCHANTMENTS.items()]}]),
+    'lowest': ('enchanted_book', [{'function': 'specific_enchants', 'enchants': [{'id': id, 'level': 1} for id in ENCHANTMENTS]}]),
     'sword': ('diamond_sword', [{'function': 'specific_enchants', 'enchants': [
         {'id': 'sharpness', 'level': 3}, {'id': 'unbreaking', 'level': 2}]}]),
     'worn': ('iron_pickaxe', [{'function': 'set_damage', 'damage': 0.5}]),
@@ -85,6 +96,11 @@ KIT = [
     'replaceitem entity HcKit slot.armor.feet 0 iron_boots 1',
     'replaceitem entity HcKit slot.weapon.offhand 0 shield 1',
     'replaceitem entity HcFar slot.hotbar 0 gold_ingot 2',
+    'loot replace entity HcBooks slot.hotbar 5 loot "hidden/highest"',
+    'loot replace entity HcBooks slot.inventory 0 loot "hidden/lowest"',
+    'replaceitem entity HcBooks slot.inventory 1 splash_potion 1 21',
+    'replaceitem entity HcBooks slot.inventory 2 oak_stairs 7',
+    'replaceitem entity HcBooks slot.inventory 3 milk_bucket 1',
 ]
 SETUP = [
     'gamerule domobspawning false', 'gamerule dodaylightcycle false', 'kill @e[type=!player]',
@@ -93,7 +109,7 @@ SETUP = [
     'setblock 12 -60 12 stone', 'setblock 13 -60 12 water', 'setblock 14 -60 12 oak_fence',
     'setblock 15 -58 12 glass', 'setblock 12 -60 14 short_grass', 'setblock 13 -60 14 oak_leaves',
     'tp HcOp 2 -60 2 0 0', 'tp HcMember 3 -60 3 90 10', 'tp HcVisitor 4 -60 4 0 0', 'tp HcKit 5 -60 5 -45 0',
-    'gamemode creative HcOp', 'effect @a resistance 9999 4 true',
+    'tp HcBooks 1 -60 14 0 0', 'gamemode creative HcOp', 'effect @a resistance 9999 4 true',
 ]
 
 INFO = 'codebuilder_actorinfo inventory '
@@ -186,55 +202,129 @@ def sessions() -> list[dict]:
         {'name': 'selectors', 'properties': {}, 'steps': [
             ('selectors', who, ['tell HcKit hi', 'tell @s hi', 'tell @a[r=5] hi', 'tell @p hi', 'w @a[name=HcKit] hi', 'tell HcKit hi @a', 'tell @a[bogus] hi'])
             for who in ['HcMember', 'HcVisitor', 'HcOp']]},
-        {'name': 'origins', 'properties': {}, 'steps': [], 'origins': True},
+        {'name': 'origins', 'properties': {}, 'steps': [], 'origins': 'origins'},
+        {'name': 'origins-no-cheats', 'properties': {'allow_cheats': 'false'}, 'steps': [], 'origins': 'origins, no cheats'},
+        {'name': 'data', 'properties': {}, 'steps': [], 'origins': 'data'},
+        {'name': 'data-feedback-off', 'properties': {}, 'steps': [
+            ('', '!setup', ['gamerule commandblockoutput false', 'gamerule sendcommandfeedback false'])], 'origins': 'data, feedback off'},
+        {'name': 'types', 'properties': {}, 'steps': [], 'origins': 'types'},
     ]
 
 
-# What a request can say about itself: the origin's type and player id (`{me.raw}`: the sender's
-# own, an operator's, none), and whether it is internal.
-ORIGINS = [('automationplayer', 'own', False), ('automationplayer', 'operator', False), ('automationplayer', 'none', False),
-           ('player', 'operator', False), ('player', 'own', True)]
+# Who sends the requests of the sessions with `origins`.
+ASKERS = {'HcAsker': 'member', 'HcAskingVisitor': 'visitor', 'HcAskingOp': 'operator'}
+AUTOMATION = 'automationplayer'
+OWN = "the sender's"
+RANDOM_ID = '5f0c1f6e-93a4-4c57-8d0e-2b7a61c9e384'
+NIL = str(uuid.UUID(int=0))
 
 
-def request_line(line: str, origin: str, player: str, internal: bool, operator: int) -> str:
+def one(line, kind=AUTOMATION, request='req-1', of=OWN, player='own', internal=False, version='latest'):
+    """A line, and what its request says about itself."""
+    return {'line': line, 'type': kind, 'request': request, 'uuid': of, 'player': player, 'internal': internal, 'version': version}
+
+
+def origin_requests() -> list[dict]:
+    asked = [one(line, request=request, of=of, player=player) for request in ('', 'req-1', RANDOM_ID)
+             for of in (OWN, RANDOM_ID, NIL) for player in ('own', 'operator', 'none') for line in (INFO + 'HcKit', 'list')]
+    asked += [one(line, request=request, of=of) for request in ('', 'req-1') for of in (OWN, NIL)
+              for line in [INFO + '@s', *SHORT]]
+    asked += [one(line, kind='player', player='operator') for line in SHORT]
+    asked += [one('list', kind='player', of=of) for of in (RANDOM_ID, NIL)]
+    asked += [one(line, internal=True) for line in SHORT] + [one(line, kind='player', internal=True) for line in SHORT]
+    # Whether an internal request does anything: the second of each pair tells.
+    asked += [one(f'setblock 1 {y} 1 stone', kind=kind, internal=internal) for y, kind in ((-40, AUTOMATION), (-41, 'player')) for internal in (True, False)]
+    return asked
+
+
+# With a request id: what the answer to a program looks like.
+DATA = [
+    *(INFO + who for who in ['HcFar', 'HcBooks', 'HcMember', 'HcVisitor', 'HcOp', 'Nobody', '"Hc Nobody"', '@a', '@p', '@e[type=armor_stand]',
+                             '@e[type=chest_minecart]', '@a[tag=none]', '@a[name=HcKit]', 'HcKit more']),
+    'codebuilder_actorinfo', 'codebuilder_actorinfo bogus HcKit', 'bogus', '', 'testfor Nobody', 'testfor @a', 'testfor @e[type=armor_stand]',
+    'gettopsolidblock', 'gettopsolidblock 12 -50', 'gettopsolidblock 15 -58 12', 'gettopsolidblock 12 -50 14', 'gettopsolidblock ~ ~5 ~',
+    'gettopsolidblock 100000 -50 0', 'agent', 'agent getposition', 'agent bogus', 'querytarget Nobody', 'querytarget', 'listd more',
+    'help 1', 'help list', 'me hi', 'say hi', 'tell HcKit hi', 'time query daytime', 'time set 5', 'give @s stone 1', 'clear @s stone', 'setblock 1 -50 1 stone',
+    'setblock 1 -50 1 stone', 'gamemode creative', 'gamerule pvp', 'gamerule pvp true', 'tag @s list', 'scoreboard objectives list', 'weather query',
+    'xp 0 @s', 'summon cow 1 -60 1', 'kick Nobody', 'op HcMember', 'stop', 'save query', 'changesetting difficulty easy',
+    'execute as HcKit run codebuilder_actorinfo inventory HcFar', 'execute as HcKit run list', 'execute as HcKit run testfor HcKit',
+    'execute as HcKit at @s run gettopsolidblock ~ ~5 ~', 'execute as HcKit run querytarget HcKit']
+
+# The other names of an origin (public protocol documentation), ours in other letters, and other
+# versions: the server may close the connection over one, so each has a client of its own.
+OTHERS = [{'kind': kind} for kind in [
+    'AutomationPlayer', 'clientautomation', 'commandblock', 'minecartcommandblock', 'devconsole', 'test', 'dedicatedserver', 'actor',
+    'virtual', 'gameargument', 'actorserver', 'precompiled', 'gamedirectorentityserver', 'scripting', 'executecontext', 'nonsense', '']] + [
+    {'version': version} for version in ['', '1', '44', '1.26.71']]
+
+
+def askers(session: str) -> dict[str, tuple[str, list[dict]]]:
+    """Who sends requests in a session with `origins`: its level and what it sends."""
+    if session == 'types':
+        return {f'HcType{n}': ('member', [one(line, **other) for line in (INFO + 'HcKit', 'list')]) for n, other in enumerate(OTHERS)}
+    asked = [one(line) for line in DATA] if session in ('data', 'data, feedback off') else origin_requests()
+    return {name: (level, asked) for name, level in ASKERS.items()}
+
+
+def request_line(asked: dict, sender: str, operator: int) -> str:
     """A `!packet` line of `bds-extractor` with this `CommandRequest`."""
     def text(value: str) -> bytes:
         data = value.encode()
         return bytes([len(data)]) + data
 
     ids = {'own': '{me.raw}', 'operator': struct.pack('<q', operator).hex(), 'none': bytes(8).hex()}
-    head = b'\x4d' + text('/' + line) + text(origin) + uuid.UUID(int=7).bytes + text('')
-    return '!packet ' + head.hex() + ids[player] + (bytes([internal]) + text('latest')).hex()
+    of = uuid.UUID(sender if asked['uuid'] == OWN else asked['uuid']).bytes
+    head = b'\x4d' + text('/' + asked['line']) + text(asked['type']) + of[7::-1] + of[:7:-1] + text(asked['request'])
+    return '!packet ' + head.hex() + ids[asked['player']] + (bytes([asked['internal']]) + text(asked['version'])).hex()
 
 
-def ask_origins(bds, con, out: Path, clients: Path) -> list[dict]:
-    """A member and an operator send the short list under each of ORIGINS."""
+def ask_origins(bds, con, out: Path, clients: Path, state: str) -> list[dict]:
+    """Every one of `askers` sends its requests, at the same time."""
     record = ' '.join(record['text'] for record in con.records('querytarget HcOp'))
     operator = int(re.search(r'"id" : (-?\d+)', record)[1])
-    asked = [(line, *origin) for origin in ORIGINS for line in SHORT]
-    script = out / 'origins.txt'
-    script.write_text('\n'.join(['!wait 2500', *(request_line(*one, operator) for one in asked)]) + '\n', encoding='utf-8')
-    cases = []
-    for n, name in enumerate(['HcAsker', 'HcAskingOp']):
+    processes, asking = {}, askers(state)
+    for n, (name, (level, asked)) in enumerate(asking.items()):
+        sender = IDENTITY.format(16 + n)
+        script = out / f'{name}.txt'
+        # Nobody asks before the last one is there, or leaves before the last answer.
+        start = 3000 if state == 'types' else 4000 * (len(asking) - n)
+        script.write_text('\n'.join([f'!wait {start}', *(request_line(one, sender, operator) for one in asked), '!wait 6000']) + '\n', encoding='utf-8')
         with (out / f'{name}.log').open('w', encoding='utf-8') as log:
-            process = subprocess.Popen(
-                [str(clients / 'bds-extractor.exe'), '--addr', bds_runtime.ADDR, '--name', name, '--timeout', '60', '--capture-dir', str(out / name),
-                 '--commands', str(script), '--command-wait', '120', '--uuid', IDENTITY.format(16 + n)], cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
+            processes[name] = subprocess.Popen(
+                [str(clients / 'bds-extractor.exe'), *bds_runtime.CLIENT_ADDRESS, '--name', name, '--timeout', '60', '--capture-dir', str(out / name),
+                 '--commands', str(script), '--command-wait', '120', '--uuid', sender], cwd=REPO, stdout=log, stderr=subprocess.STDOUT)
         bds.wait_for(rf'Player Spawned: {name} ', 60)
-        if n:
-            con.records(f'op {name}')
-        process.wait(timeout=60)
+        con.records(f'op {name}' if level == 'operator' else f'permission set {name} {level}')
+        if sender not in json.dumps(con.records(f'querytarget {name}')):
+            raise RuntimeError(f'{name} has another UUID than it logged in with')
+    cases = []
+    for name, process in processes.items():
+        process.wait(timeout=120)
+        asked, sender = asking[name][1], IDENTITY.format(16 + list(asking).index(name))
         at, answers = -1, [None] * len(asked)
         for path in (out / name).rglob('packets.jsonl'):
             for packet in map(json.loads, path.read_text(encoding='utf-8').splitlines()):
                 kind = packet['name'].removesuffix('Packet')
                 at += kind == 'CommandRequest'
-                if kind == 'CommandOutput' and at >= 0:
+                if at < 0:
+                    continue
+                if kind == 'PacketViolationWarning':
+                    answers[at] = {'violation': True}
+                if kind == 'CommandOutput':
+                    if answers[at] is not None:
+                        raise RuntimeError(f'{name} got two answers to {asked[at]}')
                     answers[at] = command_output(bytes.fromhex(packet['hex']))
-        if at + 1 != len(asked):
+        if at + 1 != len(asked) and state != 'types':
             raise RuntimeError(f'{name} sent {at + 1} of {len(asked)} requests')
-        cases += [{'state': f'origin {origin}, id {player}' + (', internal' if internal else ''), 'who': name, 'line': line, 'answer': answer}
-                  for (line, origin, player, internal), answer in zip(asked, answers)]
+        for one, answer in zip(asked, answers):
+            if answer and 'origin' in answer:
+                origin = answer.pop('origin')
+                sent = {'type': one['type'].lower(), 'uuid': sender if one['uuid'] == OWN else one['uuid'], 'request': one['request'], 'player': 0}
+                if one['type'] == 'player':
+                    sent['request'] = ''  # the id of a player's request is not repeated
+                if origin != sent:
+                    raise RuntimeError(f'{name} was answered as {origin}, not {sent}')
+            cases.append({'state': state, 'who': name, **one, 'answer': answer})
     return cases
 
 
@@ -263,19 +353,25 @@ class Reader:
     def text(self) -> str:
         return self.take(self.varint()).decode('utf-8', 'replace')
 
+    def uuid(self) -> str:
+        data = self.take(16)
+        return str(uuid.UUID(bytes=data[7::-1] + data[:7:-1]))
+
     def flag(self) -> bool:
         return self.take(1) != b'\0'
 
 
 def command_output(data: bytes) -> dict:
     read = Reader(data)
-    origin = {'type': read.text(), 'uuid': str(uuid.UUID(bytes=read.take(16))), 'request': read.text(),
+    origin = {'type': read.text(), 'uuid': read.uuid(), 'request': read.text(),
               'player': struct.unpack('<q', read.take(8))[0]}
     kind, count = read.text(), struct.unpack('<I', read.take(4))[0]
     messages = []
     for _ in range(read.varint()):
         key, success = read.text(), read.flag()
         messages.append({'key': key, 'success': success, 'params': [read.text() for _ in range(read.varint())]})
+        if bds_runtime.NETHERNET_ONLY and read.flag():
+            messages[-1]['raw'] = read.text()
     data_set = read.text() if read.flag() else None
     if read.at != len(read.data):
         raise ValueError('the packet is longer than its fields')
@@ -290,8 +386,10 @@ class Players:
         for n, name in enumerate(PLAYERS):
             with (out / f'{name}.log').open('w', encoding='utf-8') as log:
                 self.processes.append(subprocess.Popen(
-                    [str(clients / 'bds-sweep-client.exe'), '--addr', bds_runtime.ADDR, '--name', name, '--capture-dir', str(out / name),
-                     '--uuid', IDENTITY.format(n), '--from', f'127.0.0.{n + 2}'], cwd=REPO, stdout=log, stderr=subprocess.STDOUT))
+                    [str(clients / 'bds-sweep-client.exe'), *bds_runtime.CLIENT_ADDRESS, '--name', name, '--capture-dir', str(out / name),
+                     '--uuid', IDENTITY.format(n),
+                     # A NetherNet client has the machine's own addresses, none of 127.0.0.0/8.
+                     *(['--from', f'127.0.0.{n + 2}'] if bds_runtime.TRANSPORT == 'raknet' else [])], cwd=REPO, stdout=log, stderr=subprocess.STDOUT))
             self.files[name] = out / name / 'packets.jsonl'
             time.sleep(0.5)
         self.offsets = dict.fromkeys(PLAYERS, 0)
@@ -370,7 +468,7 @@ def play(session: dict, out: Path, clients: Path) -> dict:
     install(world)
     cases, setup = [], []
     try:
-        with level_data.start(LEVEL, out / 'bds.log', default_player_permission_level='member', max_players=8,
+        with level_data.start(LEVEL, out / 'bds.log', default_player_permission_level='member', max_players=30, view_distance=5,
                               gamemode='survival', **session['properties']) as bds:
             con = level_data.Console(bds)
             players = Players(clients, out)
@@ -392,7 +490,7 @@ def play(session: dict, out: Path, clients: Path) -> dict:
                         cases.append({'state': state, **({'block': block} if state == 'top' and block else {}), 'who': who.strip('!'), 'line': line, **ask(bds, con, players, who, line)})
                         time.sleep(0 if who == '!console' else SETTLE_S)
                 if session.get('origins'):
-                    cases += ask_origins(bds, con, out, clients)
+                    cases += ask_origins(bds, con, out, clients, session['origins'])
             finally:
                 players.close()
     finally:
@@ -422,13 +520,31 @@ def settled(value):
     return re.sub(r'\bHc\w+(, Hc\w+)+', lambda names: ', '.join(sorted(names[0].split(', '))), value)
 
 
+def merged(cases: list[dict]) -> list[dict]:
+    """Requests that say other things about themselves and are answered alike are one case: `asked` times,
+    with a request id or without."""
+    out = {}
+    for case in cases:
+        if 'request' in case:
+            case = {**case, 'request': 'given' if case['request'] else 'empty'}
+            del case['uuid'], case['player']
+            if case['answer'] == {'violation': True}:
+                case = {**case, 'answer': None, 'rejected': True}
+            key = json.dumps(case)
+            case = {**case, 'asked': out[key]['asked'] + 1 if key in out else 1}
+        else:
+            key = len(out)
+        out[key] = case
+    return list(out.values())
+
+
 def fixture(first: Path, second: Path) -> None:
     kept, differ = [], []
     for session in sessions():
         runs = [json.loads((out / session['name'] / 'cases.json').read_text(encoding='utf-8'))['cases'] for out in (first, second)]
         if [(c['who'], c['line']) for c in runs[0]] != [(c['who'], c['line']) for c in runs[1]]:
             raise RuntimeError(f'the runs asked different questions in {session["name"]}')
-        for one, two in zip(*map(settled, runs)):
+        for one, two in zip(*(merged(settled(run)) for run in runs), strict=True):
             (kept if one == two else differ).append(one)
             if one != two:
                 print('differs:', json.dumps(one), json.dumps(two), sep='\n  ')
@@ -436,14 +552,17 @@ def fixture(first: Path, second: Path) -> None:
     unknown = {who: sorted(case['line'] for case in names if case['who'] == who and 'nknown' in json.dumps(case)) for who in ('HcOp', 'console')}
     if unknown['HcOp'] != unknown['console']:
         raise RuntimeError('a name exists for the console only')
-    out = []
+    out, usual = [], {(case['who'], case['line']): case['answer'] for case in kept if case['state'] == 'data'}
     for case in kept:
+        if case['state'] == 'data, feedback off' and usual.get((case['who'], case['line'])) == case['answer']:
+            continue
         if case['state'] == 'names' and case['line'] in unknown['HcOp']:
             continue
         lines = [record['level'][0] + ' ' + record['text'] for record in case.pop('console')] if 'console' in case else None
         out.append({**case, **({} if lines is None else {'console': lines})})
     data = {'source': f'BDS {bds_runtime.EXPECTED_VERSION}, fresh flat worlds of plain BDS; what two runs answered alike. '
-                      'who: HcOp an operator, HcMember and HcAsker members, HcVisitor a visitor, HcAskingOp an operator',
+                      'who: HcOp and HcAskingOp operators, HcVisitor and HcAskingVisitor visitors, everybody else a member. Every answer names the '
+                      'origin it was asked with, and the player id 0. Of `data, feedback off` only what differs from `data` is here',
             'generator': 'tools/bds-sweep/hidden_commands.py', 'differed': len(differ), 'unknown': unknown['HcOp'], 'cases': out}
     head = {key: value for key, value in data.items() if key != 'cases'}
     FIXTURE.write_text(json.dumps(head, indent=1)[:-2] + ',\n "cases": [\n' + ',\n'.join('  ' + json.dumps(case) for case in out) + '\n ]\n}\n',
@@ -461,6 +580,7 @@ def main() -> int:
     if args.step == 'fixture':
         fixture(*args.out)
         return 0
+    slot.lower_priority()
     for session in sessions():
         if args.only in (None, session['name']):
             print(session['name'], play(session, args.out[0].resolve() / session['name'], args.client_dir.resolve()))

@@ -1,12 +1,16 @@
-//! The commands BDS 1.26.51 runs but does not advertise: `AvailableCommands` only names
+//! The commands BDS 1.26.71 runs but does not advertise: `AvailableCommands` only names
 //! them, in its enum `CommandName`. Their syntax is here, over the captured enums; `/help`,
 //! which the client offers on its own, is in [`super::schema`].
 //!
-//! All six are the console's. BDS refuses every player, operators too
-//! (`commands.generic.error.permissions`), with a request of any origin, and two of them
-//! refuse the console as well unless `/execute as` lends them an actor: measured by
+//! All six are the console's. BDS refuses every player who types one, operators too
+//! (`commands.generic.error.permissions`), and two of them refuse the console as well
+//! unless `/execute as` lends them an actor: measured by
 //! `tools/bds-sweep/hidden_commands.py`, `exec/testdata/bds-hidden-commands.json`. No
 //! other name of public lists of commands exists there.
+//!
+//! A request with the origin of a program (`automationplayer`) has other levels on BDS:
+//! `codebuilder_actorinfo` is everybody's, `gettopsolidblock` and `agent` an operator's. We
+//! answer no such request (`server/game/commands.rs`).
 //!
 //! The levels are therefore the console's, [`CommandPermission::Owner`]: BDS tells nobody
 //! which level they have. Like every permission this is in no protection tier's hands.

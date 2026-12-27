@@ -1,14 +1,13 @@
 //! The commands BDS runs without advertising them ([`crate::command::hidden`]), which only
 //! its console may use.
 //!
-//! Measured on BDS 1.26.51 (`tools/bds-sweep/hidden_commands.py`,
+//! Measured on BDS 1.26.71 (`tools/bds-sweep/hidden_commands.py`,
 //! `testdata/bds-hidden-commands.json`), on the console:
 //!
 //! - `codebuilder_actorinfo inventory <targets>` looks its targets up (none:
-//!   `commands.generic.noTargetMatch`) and prints nothing else. Public pages say it gives an
-//!   inventory as the answer's data to a Code Builder connection. BDS opens no such
-//!   connection (`/wsserver` does nothing, a request of that origin is refused), so nobody
-//!   gets that data from it, and nobody does from us;
+//!   `commands.generic.noTargetMatch`) and prints nothing else. To a request that claims to
+//!   be a program's BDS gives the inventory of the first target as data, whoever sends it.
+//!   From us nobody gets that (`server/game/commands.rs`);
 //! - `querytarget <victim>` prints where the targets are, players at their eyes, vehicles
 //!   where clients are told they are, with their ids, as JSON;
 //! - `listd` is `/list` and a line of JSON about every player, account ids included;
