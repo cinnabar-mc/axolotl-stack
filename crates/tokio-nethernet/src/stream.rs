@@ -10,7 +10,7 @@ use tokio::time::Duration;
 use crate::error::NetherNetError;
 use crate::framing::MAX_SEGMENT_PAYLOAD;
 use crate::signaling::{IceServer, SignalingChannel};
-use crate::transport::Connection;
+use crate::transport::{Connection, ConnectionMonitor};
 
 /// Local bounded-state policy, not a wire constant.
 const DEFAULT_MAX_REASSEMBLY_SIZE: usize = MAX_SEGMENT_PAYLOAD * 255;
@@ -175,6 +175,11 @@ impl NetherNetStream {
     /// Smoothed SCTP round-trip time (`None` until the first measurement).
     pub fn rtt(&self) -> Option<std::time::Duration> {
         self.connection.rtt()
+    }
+
+    /// A detached view of the send queue and round trip.
+    pub fn monitor(&self) -> ConnectionMonitor {
+        ConnectionMonitor::new(&self.connection)
     }
 
     pub(crate) fn connection(&self) -> &Arc<Connection> {
@@ -675,6 +680,25 @@ mod tests {
         })
         .await
         .expect("trickled negotiation timed out");
+    }
+
+    #[tokio::test]
+    async fn monitor_reports_buffered_bytes_until_the_peer_acknowledges() {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let (mut sender, mut peer, _listener) = connected_pair(Default::default()).await;
+            let monitor = sender.monitor();
+            let payload = Bytes::from(vec![7; 2 * 1024 * 1024]);
+            sender
+                .send(Message::reliable(payload.clone()))
+                .await
+                .unwrap();
+            assert!(monitor.queued_bytes() >= payload.len());
+            assert_eq!(peer.next().await.unwrap().unwrap().buffer, payload);
+            sender.close().await.unwrap();
+            assert_eq!(monitor.queued_bytes(), 0);
+        })
+        .await
+        .expect("SCTP queue did not drain");
     }
 
     #[tokio::test]

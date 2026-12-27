@@ -696,7 +696,8 @@ impl Session {
         Poll::Pending
     }
 
-    fn buffered(&mut self) -> usize {
+    /// Unacknowledged bytes across both data channels.
+    pub(super) fn buffered(&mut self) -> usize {
         let ids = [self.channels[0].id, self.channels[1].id];
         let Some((_, association)) = &mut self.association else {
             return 0;
