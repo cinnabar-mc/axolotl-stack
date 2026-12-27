@@ -163,6 +163,11 @@ impl UnastarConfig {
             default_gamemode: self.server.default_gamemode,
             difficulty: self.server.difficulty,
             block_network_ids: self.server.block_network_ids,
+            batch_compression: if self.server.compression_level == 0 {
+                jolyne::proto::batch::BatchCompression::None
+            } else {
+                self.server.compression_algorithm.into()
+            },
             protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
             default_player_permission_level: self.server.default_player_permission_level,

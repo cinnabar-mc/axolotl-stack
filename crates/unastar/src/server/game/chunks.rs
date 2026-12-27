@@ -457,7 +457,7 @@ fn handle_subchunk_request(
                         // A chunk entity spawned without the streaming components
                         // (built by hand in tools and tests) is encoded for the answer.
                         Ok((data, None)) => ColumnLookup::Ready(std::sync::Arc::new(
-                            EncodedColumn::encode(&data.inner, block_ids),
+                            loads.encoding(block_ids).encode(&data.inner),
                         )),
                         Err(_) => ColumnLookup::Loading,
                     },

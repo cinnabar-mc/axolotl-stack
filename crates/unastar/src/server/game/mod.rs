@@ -672,7 +672,8 @@ impl GameServer {
             dimension: dimension.wire(),
             ..ChunkLoadConfig::from_server_config(config)
         });
-        ecs.world_mut().init_resource::<ColumnLoads>();
+        ecs.world_mut()
+            .insert_resource(ColumnLoads::with_compression(config.batch_compression));
         ecs.world_mut()
             .init_resource::<crate::world::light::WorldLight>();
         ecs.world_mut().init_resource::<ChunkTickingState>();

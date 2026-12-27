@@ -103,6 +103,7 @@ disable_client_vibrant_visuals = false
 # Snappy favors speed. Select "zlib" (raw DEFLATE) to save bandwidth.
 compression_algorithm = "snappy"
 # Zero sends uncompressed batches. Levels 1-9 tune Deflate and enable Snappy.
+# For uncompressed loopback in both directions, set compression_level and compression_threshold to 0.
 compression_level = 4
 # Batches with fewer bytes are sent as they are (BDS `compression-threshold`).
 compression_threshold = 1

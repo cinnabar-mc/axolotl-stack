@@ -454,12 +454,14 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let recipes = dir.path().join("behavior_packs/vanilla_1.26.70/recipes");
         fs::create_dir_all(&recipes).unwrap();
-        let brew = serde_json::json!({"format_version":"1.12","minecraft:recipe_brewing_mix":{
-            "description":{"identifier":"fixture:brew"},
-            "tags":["brewing_stand"], "input":"minecraft:potion_type:awkward",
-            "reagent":"minecraft:ice_ball", "output":"minecraft:potion_type:freezing"
-        }});
-        fs::write(recipes.join("brew.json"), brew.to_string()).unwrap();
+        for (id, reagent) in [("freezing", "ice_ball"), ("swiftness", "sugar")] {
+            let brew = serde_json::json!({"format_version":"1.12","minecraft:recipe_brewing_mix":{
+                "description":{"identifier":format!("fixture:{id}")},
+                "tags":["brewing_stand"], "input":"minecraft:potion_type:awkward",
+                "reagent":format!("minecraft:{reagent}"), "output":format!("minecraft:potion_type:{id}")
+            }});
+            fs::write(recipes.join(format!("{id}.json")), brew.to_string()).unwrap();
+        }
         let bake = |id: &str, output: &str| {
             serde_json::json!({"format_version":"1.12","minecraft:recipe_furnace":{
                 "description":{"identifier":id}, "tags":["furnace"],
@@ -478,8 +480,11 @@ mod tests {
         }
         let data = Data::load(Some(dir.path())).unwrap();
         let recipes = data.recipes().unwrap();
-        assert_eq!(recipes.len(), 1);
-        assert_eq!(recipes[0].identifier, "glass");
+        let ids: Vec<_> = recipes
+            .iter()
+            .map(|recipe| recipe.identifier.as_str())
+            .collect();
+        assert_eq!(ids, ["fixture:swiftness", "glass"]);
     }
 
     #[test]
