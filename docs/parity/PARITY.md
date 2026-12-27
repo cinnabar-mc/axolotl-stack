@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 244 | 16 | 6 | 137 | 44 | 41 | 89.2% | 44 | 21.7% |
+| [Protocol](#protocol) | 244 | 16 | 6 | 138 | 43 | 41 | 89.2% | 43 | 21.2% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
 
@@ -1878,7 +1878,7 @@ One row per 1.26.70 packet: inbound packets are handled, outbound packets are se
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 82 | 3 | 2 | 58 | 4 | 15 | 92.5% | 4 | 6.0% |
 | clientbound | 151 | 8 | 4 | 79 | 35 | 25 | 90.5% | 35 | 27.8% |
-| serverbound | 11 | 5 | 0 | 0 | 5 | 1 | 50.0% | 5 | 50.0% |
+| serverbound | 11 | 5 | 0 | 1 | 4 | 1 | 50.0% | 4 | 40.0% |
 
 ### Protocol gaps
 
@@ -1892,7 +1892,7 @@ One row per 1.26.70 packet: inbound packets are handled, outbound packets are se
 
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192; session N2)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
-- `StartGamePacket`: the block registry checksum is 0 where BDS sends one: Mojang's docs say it is for "detecting mismatches in block types between server and client", not what it is computed over, and a wrong one is worse than none (BDS sent the same in 1,377 joins)
+- `StartGamePacket`: game rule invisibleArmor, which BDS 1.26.71 lists, is not sent, and the comparison leaves it out; the block definitions are still the 98 of BDS 1.26.51 and compared with those, where 1.26.71 sends 125; the block registry checksum is 0 where BDS sends one: Mojang's docs say it is for "detecting mismatches in block types between server and client", not what it is computed over, and a wrong one is worse than none (BDS 1.26.51 sent the same in 1,377 joins)
 - `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
 - missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ClientboundMusicPlaybackFailurePacket`, `ClientboundOnlineMusicPlaybackResponsePacket`, `ClientboundPlayAudioContentPacket`, `ClientboundStonecutterSetRecipePacket`, `SetPassengerOfBlockPacket`, `VirtualContainerOpenPacket`
 
@@ -1958,6 +1958,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an armor stand that anything but a player breaks shows the splinters too: `LevelEventPacket`
 - an edit by a client of any other block actor than the sign it has open is ignored: `BlockActorDataPacket`
 - an iron golem cracks at Java Edition's shares of its health (three quarters, half, a quarter): `LevelSoundEventPacket`
+- an update gets no answer, as on BDS 1.26.51; whether 1.26.71 answers one in the new layout is not measured: `ServerboundDataStorePacket`
 - columns of pixels at full height, red in the lowest byte of a pixel: `ClientboundMapItemDataPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - custom abilities last until the player leaves; how BDS stores them is not measured: `RequestPermissionsPacket`

@@ -8,6 +8,15 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use valentine::bedrock::version::v1_26_70::{McpePacketArgs, McpePacketData};
 
+/// The fixtures `bedrock-recordings` has no 2259 layout for, by path. Every other one has to
+/// round-trip.
+const WITHOUT_A_REWRITE: [&str; 4] = [
+    "member/join/00043-CameraPresetsPacket.bin",
+    "protocol/open-rows/host/23869-ClientboundUpdateSoundDataPacket.bin",
+    "protocol/relay-first/guest/sent/04435-ServerboundDataStorePacket.bin",
+    "protocol/relay/guest/sent/01622-ServerboundDataStorePacket.bin",
+];
+
 fn root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("captures/1.26.51")
 }
@@ -57,6 +66,7 @@ fn committed_fixtures_match_manifests_and_round_trip() {
     let mut files = Vec::new();
     bins(&root(), &mut files);
     assert!(files.len() > 150, "only {} fixtures", files.len());
+    let mut without = Vec::new();
     for path in files {
         let relative = path
             .strip_prefix(root())
@@ -86,7 +96,10 @@ fn committed_fixtures_match_manifests_and_round_trip() {
         // What the same packet is in the version Valentine speaks.
         let current = match bedrock_recordings::upgrade(&bytes) {
             Ok(current) => framed(&current),
-            Err(bedrock_recordings::UpgradeError::Unsupported(_)) => continue,
+            Err(bedrock_recordings::UpgradeError::Unsupported(_)) => {
+                without.push(relative);
+                continue;
+            }
             Err(error) => panic!("{relative}: {error}"),
         };
         let (header, data) =
@@ -104,6 +117,8 @@ fn committed_fixtures_match_manifests_and_round_trip() {
             "{relative} re-encodes differently"
         );
     }
+    without.sort();
+    assert_eq!(without, WITHOUT_A_REWRITE);
 }
 
 /// What BDS 1.26.71 sends a joining player, as it sent it: the proof of the layouts of
