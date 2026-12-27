@@ -536,6 +536,35 @@ fn pushing_matches_bds_reach_strength_and_minimum_distance() {
     }
 }
 
+/// A mob in an isolated pair tests overlap only with its neighbour.
+#[test]
+fn spread_out_push_work_budget() {
+    use crate::registry::collision::OVERLAP_TESTS;
+
+    let pushers: Vec<_> = (0..1024)
+        .map(|i| {
+            let centre = DVec3::X * (f64::from(i / 2) * 16.0 + f64::from(i % 2) * 0.5);
+            super::Pusher {
+                entity: Some(Entity::PLACEHOLDER),
+                aabb: Aabb::from_feet(centre, 0.6, 1.8),
+                centre,
+                pushable: true,
+                ball: false,
+                steady: false,
+            }
+        })
+        .collect();
+    let mut impulses = Vec::new();
+    OVERLAP_TESTS.set(0);
+    super::push_apart(&pushers, &mut Vec::new(), &mut impulses);
+    assert_eq!(OVERLAP_TESTS.get(), pushers.len());
+    assert_eq!(impulses.len(), pushers.len());
+    for pair in impulses.chunks_exact(2) {
+        assert!(pair[0].x < 0.0);
+        assert_eq!(pair[0], -pair[1]);
+    }
+}
+
 /// The pushes of `push_apart` with every pair compared.
 fn pushes_of_every_pair(pushers: &[super::Pusher]) -> Vec<DVec3> {
     let reach = DVec3::new(super::ENTITY_PUSH_REACH, 0.0, super::ENTITY_PUSH_REACH);

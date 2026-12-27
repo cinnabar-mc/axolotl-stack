@@ -18,6 +18,73 @@ fn put(root: &Path, key: &str, value: Value) {
     fs::write(path, value.to_string()).unwrap();
 }
 
+thread_local! {
+    pub(super) static GRADIENT_LANES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(super) static NOISE_BATCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Only y=64..72 crosses zero. Only its second four-lane batch selects noise.
+#[test]
+fn proven_layers_and_lazy_range_work_budget() {
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        "noise/base",
+        json!({"firstOctave": -4, "amplitudes": [1.0]}),
+    );
+    put(
+        dir.path(),
+        "density_function/slope",
+        json!({
+            "type": "minecraft:y_clamped_gradient", "from_y": 0, "to_y": 136,
+            "from_value": 68.0, "to_value": -68.0
+        }),
+    );
+    put(
+        dir.path(),
+        "noise_settings/overworld",
+        json!({
+            "noise": {"min_y": MIN_Y, "height": HEIGHT, "size_horizontal": 1, "size_vertical": 2},
+            "sea_level": 63,
+            "noise_router": {"final_density": {
+                "type": "minecraft:range_choice", "input": "minecraft:slope",
+                "min_inclusive": -2.5, "max_exclusive": -0.5,
+                "when_in_range": {"type": "minecraft:noise", "noise": "minecraft:base",
+                                  "xz_scale": 1.0, "y_scale": 1.0},
+                "when_out_of_range": "minecraft:slope"
+            }}
+        }),
+    );
+    let world = Overworld::load(7, Some(dir.path()), None).unwrap();
+    assert_eq!(world.pre_sky_top_y(), 72);
+    let mut blocks = 0;
+    let mut volumes = [0; 4];
+    GRADIENT_LANES.set(0);
+    NOISE_BATCHES.set(0);
+    world.fill_cells(0, 0, |write| match write {
+        CellWrite::Block { y, .. } => {
+            assert!((64..72).contains(&y));
+            blocks += 1;
+        }
+        CellWrite::Box(b, kind) => {
+            volumes[kind as usize] +=
+                i32::from(b.x1 - b.x0) * i32::from(b.z1 - b.z0) * (b.y1 - b.y0);
+        }
+    });
+    assert_eq!(volumes[TerrainBlock::Bedrock as usize], 256);
+    assert_eq!(
+        volumes[TerrainBlock::Stone as usize],
+        256 * (64 - MIN_Y - 1)
+    );
+    assert_eq!(
+        volumes[TerrainBlock::Air as usize],
+        256 * (MIN_Y + HEIGHT - 72)
+    );
+    assert_eq!(blocks, 256 * 8);
+    assert_eq!(GRADIENT_LANES.get(), blocks);
+    assert_eq!(NOISE_BATCHES.get(), 256);
+}
+
 /// Build a realistic Overworld-style worldgen fixture exercising blended noise,
 /// shifted/weird samplers, splines, top/bottom gradients, lazy RangeChoices,
 /// bounded Min/Max, post-interpolation nonlinear ops, and a 6-axis biome table.
