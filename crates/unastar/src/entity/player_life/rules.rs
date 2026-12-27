@@ -195,6 +195,25 @@ impl PlayerRules {
         )
     }
 
+    /// Without a player document only the collision box, air and bare-hand attack are active.
+    pub(crate) fn minimal() -> Self {
+        use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
+        Self {
+            width: PLAYER_BOX_WIDTH,
+            height: PLAYER_BOX_HEIGHT,
+            hurt_conditions: Arc::default(),
+            breath: BreathRules {
+                max_air: crate::storage::default_air(),
+                inhale_per_tick: 4,
+                drown_at: -20,
+            },
+            experience_on_death: None,
+            attack: unastar_data::melee::attack_damage(None),
+            insomnia: None,
+            shoulders: Default::default(),
+        }
+    }
+
     /// Compile the vanilla player definition.
     pub fn vanilla() -> Result<Self, PlayerRulesError> {
         let name = ActorType::Player.name();
@@ -209,7 +228,8 @@ impl PlayerRules {
         for condition in hurt.conditions.iter() {
             check_filter(&condition.filter)?;
         }
-        let breath = BreathRules::compile(&component(definition)?)?;
+        let breathable: body::Breathable = component(definition)?;
+        let breath = BreathRules::compile(&breathable)?;
         let reward = loot::compile_experience_reward(component(definition)?)?;
         if let Some(expr) = &reward.on_death {
             check_queries(expr)?;

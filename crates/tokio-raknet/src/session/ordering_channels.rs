@@ -122,14 +122,14 @@ impl OrderingChannels {
         }
         let idx = enc.ordering_index?;
 
-        if self.order_read[ch] < idx {
+        if idx.is_newer_than(self.order_read[ch]) {
             // go-raknet packet_queue.go:packetQueue.put keeps one value per index.
             if let Entry::Vacant(entry) = self.buffered[ch].entry(idx) {
                 self.buffered_bytes += held_bytes(&enc);
                 entry.insert(enc);
             }
             return Some(Vec::new());
-        } else if self.order_read[ch] > idx {
+        } else if self.order_read[ch] != idx {
             return Some(Vec::new());
         }
 
@@ -159,6 +159,37 @@ mod tests {
             split: None,
             payload: Bytes::copy_from_slice(payload),
         }
+    }
+
+    #[test]
+    fn ordering_window_crosses_zero_and_rejects_the_half_range() {
+        let mut channels = OrderingChannels::new(1);
+        let last = Sequence24::new(0).prev();
+        channels.order_read[0] = last;
+        for index in [1, 0, 1, last.prev().value()] {
+            assert!(
+                channels
+                    .handle_ordered(make_ordered_packet(0, index, b"queued"))
+                    .unwrap()
+                    .is_empty()
+            );
+        }
+        assert!(
+            channels
+                .handle_ordered(make_ordered_packet(0, (last + (1 << 23)).value(), b"far"))
+                .is_none()
+        );
+        let ready = channels
+            .handle_ordered(make_ordered_packet(0, last.value(), b"first"))
+            .unwrap();
+        assert_eq!(
+            ready
+                .iter()
+                .map(|p| p.ordering_index.unwrap().value())
+                .collect::<Vec<_>>(),
+            [last.value(), 0, 1]
+        );
+        assert_eq!(channels.buffered_bytes(), 0);
     }
 
     #[test]

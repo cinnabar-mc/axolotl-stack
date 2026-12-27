@@ -36,6 +36,29 @@ const RECV_BATCH: usize = 64;
 /// Large enough for any UDP payload (TURN data indications included).
 const RECV_BUFFER: usize = 64 * 1024;
 
+/// Read-only SCTP measurements that do not keep a connection alive.
+#[derive(Clone)]
+pub struct ConnectionMonitor(std::sync::Weak<Connection>);
+
+impl ConnectionMonitor {
+    /// Observes the session without driving its timers or socket.
+    pub(crate) fn new(connection: &Arc<Connection>) -> Self {
+        Self(Arc::downgrade(connection))
+    }
+
+    /// Bytes awaiting acknowledgement on both data channels.
+    pub fn queued_bytes(&self) -> usize {
+        self.0
+            .upgrade()
+            .map_or(0, |connection| connection.session.lock().buffered())
+    }
+
+    /// Smoothed SCTP round trip once measured.
+    pub fn rtt(&self) -> Option<std::time::Duration> {
+        self.0.upgrade()?.rtt()
+    }
+}
+
 /// One NetherNet connection shared by its stream, negotiation and driver.
 pub(crate) struct Connection {
     session: Mutex<Session>,

@@ -9,7 +9,7 @@
 //! pool either: Java's biome lookup remembers the last answer on a thread, so a
 //! search there would change the terrain that thread generates next.
 
-use unastar_noise::structures::locate::ring_around;
+use unastar_noise::structures::ring_around;
 
 use super::{FlatGenerator, VoidGenerator};
 use crate::world::chunk::DEFAULT_BIOME_ID;

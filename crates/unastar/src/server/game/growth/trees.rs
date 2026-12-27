@@ -1,27 +1,34 @@
 //! Plants that grow into a feature of the world generator: saplings, azaleas,
 //! mushrooms, fungi, and what bone meal grows on nylium and moss.
 //!
-//! The features are the Java-style generator's (`unastar_noise::features`),
-//! the only ones every build has: the Bedrock-style ones are compiled from a
-//! BDS install (decision 0087). They run on a [`Plot`], a view of the live
+//! With `java-data`, features run on a `Plot`, a view of the live
 //! blocks that keeps what they write. Only when the whole feature fits, and
 //! every cell it looked at is loaded, do its blocks go into the world.
 
-use std::collections::{HashMap, HashSet};
+#[cfg(feature = "java-data")]
+use std::collections::HashMap;
+use std::collections::HashSet;
+#[cfg(feature = "java-data")]
 use std::ops::Range;
 
 use glam::IVec3;
 use rand::Rng;
+#[cfg(feature = "java-data")]
 use unastar_noise::features::eval::BlockEntityData;
+#[cfg(feature = "java-data")]
 use unastar_noise::features::generated as features;
+#[cfg(feature = "java-data")]
 use unastar_noise::features::java_blocks::{blocks as java, states};
+#[cfg(feature = "java-data")]
 use unastar_noise::features::random::RegionRandom;
+#[cfg(feature = "java-data")]
 use unastar_noise::features::{BlockPos, FeatureRandom, FeatureWorld, Heightmap, JavaState};
 
 use super::{BlockId, StateValue, advance, block_id, empty, is, one_in, roll, set, with};
 use crate::entity::systems::BlockSource;
 use crate::server::game::block_update::NEIGHBOURS;
 use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, byte};
+#[cfg(feature = "java-data")]
 use crate::world::java_states::{as_bedrock, as_java};
 
 /// A sapling grows on one random tick in this many.
@@ -106,6 +113,7 @@ enum Feature {
     PaleMoss,
 }
 
+#[cfg(feature = "java-data")]
 impl Feature {
     /// Place it on `plot`; `false` when it does not fit.
     fn place(self, plot: &mut Plot<'_>, rng: &mut FeatureRandom, at: BlockPos) -> bool {
@@ -143,12 +151,14 @@ impl Feature {
 
 /// What a [`Plot`] reads of the world. An object, so the features are
 /// compiled once whatever the world is.
+#[cfg(feature = "java-data")]
 trait Ground {
     fn state(&self, pos: IVec3) -> Option<u32>;
     fn light(&self, pos: IVec3) -> u8;
     fn heights(&self) -> Range<i32>;
 }
 
+#[cfg(feature = "java-data")]
 impl<T: LitTarget> Ground for T {
     fn state(&self, pos: IVec3) -> Option<u32> {
         self.block_at(pos)
@@ -165,6 +175,7 @@ impl<T: LitTarget> Ground for T {
 
 /// The world a feature runs on: the live blocks under what it wrote, in the
 /// Java states it works in.
+#[cfg(feature = "java-data")]
 pub(super) struct Plot<'a> {
     ground: &'a dyn Ground,
     cells: HashMap<IVec3, JavaState>,
@@ -175,6 +186,7 @@ pub(super) struct Plot<'a> {
     unloaded: bool,
 }
 
+#[cfg(feature = "java-data")]
 impl<'a> Plot<'a> {
     /// The plants on `cleared` are out of the way.
     fn new(ground: &'a dyn Ground, cleared: &[IVec3], seed: i64) -> Self {
@@ -210,10 +222,12 @@ impl<'a> Plot<'a> {
     }
 }
 
+#[cfg(feature = "java-data")]
 fn cell(pos: BlockPos) -> IVec3 {
     IVec3::new(pos.x, pos.y, pos.z)
 }
 
+#[cfg(feature = "java-data")]
 impl FeatureWorld for Plot<'_> {
     fn min_y(&self) -> i32 {
         self.ground.heights().start
@@ -299,6 +313,7 @@ pub(crate) enum NotBuilt {
 
 /// Grow `feature` at `origin` in place of the plants on `cleared`. Without
 /// room, or beside chunks that are not loaded, nothing changes. Whether it grew.
+#[cfg(feature = "java-data")]
 fn grow<T: LitTarget>(
     world: &mut T,
     feature: Feature,
@@ -316,6 +331,12 @@ fn grow<T: LitTarget>(
         rng,
     );
     grown.is_ok()
+}
+
+/// A missing feature leaves the plant in place.
+#[cfg(not(feature = "java-data"))]
+fn grow<T: LitTarget>(_: &mut T, _: Feature, _: IVec3, _: &[IVec3], _: &mut impl Rng) -> bool {
+    false
 }
 
 /// Chance that a tree grown beside a flower has a bee nest.
@@ -400,6 +421,7 @@ fn hang_nest<T: LitTarget>(world: &mut T, foot: IVec3, rng: &mut impl Rng) {
 /// Put what `place` makes at `origin` into the world, in place of the plants on
 /// `cleared`: all of it, or nothing. A feature that `digs` takes blocks away too, and goes
 /// round those that hold something.
+#[cfg(feature = "java-data")]
 pub(super) fn build<T: LitTarget>(
     world: &mut T,
     place: impl FnOnce(&mut Plot<'_>, &mut FeatureRandom, BlockPos) -> bool,

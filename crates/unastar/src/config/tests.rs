@@ -23,8 +23,6 @@ impl Drop for ConfigFile {
     }
 }
 
-/// The default generator is Java-style, which needs the `java-worldgen` templates.
-#[cfg(feature = "java-worldgen")]
 #[test]
 fn generated_and_shipped_configs_load_with_the_same_safe_defaults() {
     let file = ConfigFile::new();
@@ -32,6 +30,12 @@ fn generated_and_shipped_configs_load_with_the_same_safe_defaults() {
     let defaults = toml_edit::ser::to_string(&UnastarConfig::default()).unwrap();
     assert_eq!(toml_edit::ser::to_string(&generated).unwrap(), defaults);
     assert!(generated.server.online_mode);
+    assert_eq!(generated.server.compression_level, 4);
+    assert_eq!(generated.server.compression_threshold, 1);
+    assert_eq!(
+        generated.server.compression_algorithm,
+        CompressionAlgorithm::Snappy
+    );
 
     for sample in [
         include_str!("../../../../unastar.toml"),
@@ -45,6 +49,31 @@ fn generated_and_shipped_configs_load_with_the_same_safe_defaults() {
         assert_eq!(
             config.server_config().world,
             generated.server_config().world
+        );
+    }
+}
+
+#[test]
+fn compression_level_accepts_zero_and_rejects_ten() {
+    let mut config = UnastarConfig::default();
+    config.server.compression_level = 0;
+    config.server.compression_threshold = 0;
+    config.validate().unwrap();
+    config.server.compression_level = 10;
+    assert!(config.validate().unwrap_err().contains("compression_level"));
+}
+
+#[test]
+fn explicit_zlib_selects_raw_deflate() {
+    use jolyne::proto::batch::BatchCompression;
+
+    for name in ["zlib", "deflate"] {
+        let config: UnastarConfig =
+            toml_edit::de::from_str(&format!("[server]\ncompression_algorithm = '{name}'"))
+                .unwrap();
+        assert_eq!(
+            BatchCompression::from(config.server.compression_algorithm),
+            BatchCompression::Deflate
         );
     }
 }
@@ -110,18 +139,21 @@ fn newcomers_are_members_or_visitors() {
     assert!(error.contains("server.operators"), "{error}");
 }
 
-/// Without `java-worldgen` the default (Java-style) world is refused with an error that
-/// names the feature and the jar, instead of starting a world without structures.
+/// Explicit Java selection must never start a different generator.
 #[cfg(not(feature = "java-worldgen"))]
 #[test]
-fn default_java_world_requires_the_java_worldgen_feature() {
+fn java_world_requires_the_java_worldgen_feature() {
     let file = ConfigFile::new();
-    match UnastarConfig::load_or_create(&file.0) {
-        Err(ConfigError::Validation(message)) => {
-            assert!(message.contains("java-worldgen"), "{message}");
-            assert!(message.contains("UNASTAR_JAVA_SERVER_JAR"), "{message}");
-        }
-        other => panic!("default Java-style config loaded without java-worldgen: {other:?}"),
+    std::fs::write(&file.0, "[world.generator]\nkind = 'java'\n").unwrap();
+    let Err(ConfigError::Validation(message)) = UnastarConfig::load_or_create(&file.0) else {
+        panic!("Java-style config loaded without java-worldgen");
+    };
+    for input in [
+        "java-worldgen",
+        "UNASTAR_JAVA_DATA_DIR",
+        "UNASTAR_JAVA_SERVER_JAR",
+    ] {
+        assert!(message.contains(input), "{message}");
     }
 }
 
@@ -411,6 +443,7 @@ fn strict_world_variants_still_load_valid_options() {
                 platform_radius_chunks: 2,
             },
             WorldGenerator::Java { seed: 42 },
+            WorldGenerator::RuntimeOverworld { seed: 42 },
             WorldGenerator::bedrock(42),
         ] {
             let world = WorldConfig {
@@ -426,16 +459,13 @@ fn strict_world_variants_still_load_valid_options() {
 }
 
 #[test]
-fn bedrock_config_requires_the_build_time_pack_feature() {
-    // Start from a generator that needs no build-time game files, so the first check
-    // holds in every feature combination (the default Java-style world needs
-    // `java-worldgen`).
+fn bedrock_without_packs_requires_the_build_time_feature() {
     let mut config = UnastarConfig::default();
-    config.world.generator = crate::world::WorldGenerator::SuperFlat;
+    assert_eq!(config.world.generator, WorldGenerator::SuperFlat);
     assert!(config.validate().is_ok());
     config.world.generator = crate::world::WorldGenerator::bedrock(12345);
     assert_eq!(
-        config.validate().is_ok(),
+        config.validate_with_bds(None).is_ok(),
         cfg!(feature = "bedrock-worldgen")
     );
 }
@@ -592,7 +622,10 @@ fn the_nether_and_the_end_follow_the_overworld() {
     for (generator, others) in [
         (Generator::Java { seed: 42 }, Generator::Java { seed: 42 }),
         (Generator::bedrock(42), Generator::bedrock(42)),
+        #[cfg(feature = "java-data")]
         (Generator::SuperFlat, Generator::Java { seed: 0 }),
+        #[cfg(not(feature = "java-data"))]
+        (Generator::SuperFlat, Generator::RaisedFlat),
         (void, void),
     ] {
         let world = WorldConfig {
@@ -660,9 +693,14 @@ fn the_nether_and_the_end_have_tables_of_their_own() {
             other => panic!("{tables}: {other:?}"),
         }
     }
-    // The Bedrock-style ones need their build, as in the Overworld.
-    let bedrock = load("[world.nether]\ngenerator = { kind = 'bedrock', seed = 1 }");
-    assert_eq!(bedrock.is_ok(), cfg!(feature = "bedrock-worldgen"));
+    let bedrock: UnastarConfig = toml_edit::de::from_str(&format!(
+        "{VOID_WORLD}[world.nether]\ngenerator = {{ kind = 'bedrock', seed = 1 }}"
+    ))
+    .unwrap();
+    assert_eq!(
+        bedrock.validate_with_bds(None).is_ok(),
+        cfg!(feature = "bedrock-worldgen")
+    );
 }
 
 /// The second address is an IPv6 one with a port, or none.
@@ -691,4 +729,27 @@ fn the_ipv6_address_is_one() {
             Err(other) => panic!("unexpected error for {address}: {other}"),
         }
     }
+}
+
+#[test]
+fn runtime_overworld_config_is_overworld_only() {
+    let mut config:UnastarConfig=toml_edit::de::from_str(
+        "java_data_dir = 'reports'\njava_server_jar = 'server.jar'\n[world.generator]\nkind = 'runtime_overworld'\nseed = -17\n"
+    ).unwrap();
+    config.validate().unwrap();
+    assert_eq!(config.java_data_dir.as_deref(), Some(Path::new("reports")));
+    assert_eq!(
+        config.java_server_jar.as_deref(),
+        Some(Path::new("server.jar"))
+    );
+    assert_eq!(
+        config.world.generator,
+        WorldGenerator::RuntimeOverworld { seed: -17 }
+    );
+    assert_eq!(
+        config.world.generator.of_the_others(),
+        WorldGenerator::RaisedFlat
+    );
+    config.world.dimension = 1;
+    assert!(config.validate().is_err());
 }

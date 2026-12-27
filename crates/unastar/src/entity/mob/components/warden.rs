@@ -88,12 +88,32 @@ pub struct DigGoal {
     pub priority: i32,
     pub(crate) controls: GoalControls,
     pub when_named: bool,
+    pub digs_in_daylight: bool,
     pub ticks: u64,
     /// Undisturbed for this long, it digs.
     pub idle_ticks: u64,
     pub vibrations_disturb: bool,
     pub suspicions_disturb: bool,
     pub on_start: Option<SelfEvent>,
+}
+
+impl TryFrom<body::BehaviorDig> for DigGoal {
+    type Error = WardenError;
+
+    fn try_from(b: body::BehaviorDig) -> Result<Self, Self::Error> {
+        let stands = GoalControls::MOVE | GoalControls::LOOK;
+        Ok(Self {
+            priority: b.priority,
+            controls: controls(&b.control_flags, stands),
+            when_named: b.allow_dig_when_named,
+            digs_in_daylight: b.digs_in_daylight,
+            ticks: ticks(b.duration),
+            idle_ticks: ticks(b.idle_time),
+            vibrations_disturb: b.vibration_is_disturbance,
+            suspicions_disturb: b.suspicion_is_disturbance,
+            on_start: event(b.on_start)?,
+        })
+    }
 }
 
 /// `minecraft:behavior.emerge`: out of the ground.
@@ -222,18 +242,7 @@ pub fn register_component_kinds(
             entity.remove::<HeartbeatConfig>();
         },
     )?;
-    insert(builder, move |b: body::BehaviorDig| {
-        Ok::<_, WardenError>(DigGoal {
-            priority: b.priority,
-            controls: controls(&b.control_flags, stands),
-            when_named: b.allow_dig_when_named,
-            ticks: ticks(b.duration),
-            idle_ticks: ticks(b.idle_time),
-            vibrations_disturb: b.vibration_is_disturbance,
-            suspicions_disturb: b.suspicion_is_disturbance,
-            on_start: event(b.on_start)?,
-        })
-    })?;
+    insert(builder, <DigGoal as TryFrom<body::BehaviorDig>>::try_from)?;
     insert(builder, move |b: body::BehaviorEmerge| {
         Ok::<_, WardenError>(EmergeGoal {
             priority: b.priority,

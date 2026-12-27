@@ -368,12 +368,16 @@ impl Turn {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[cfg(feature = "java-data")]
     use unastar_noise::features::JavaState;
+    #[cfg(feature = "java-data")]
     use unastar_noise::java_blocks::JAVA_TO_BEDROCK;
+    #[cfg(feature = "java-data")]
     use unastar_noise::structures::transform::{Mirror, Rotation, mirror_state, rotate_state};
 
     /// States the mapping gives one value for every way a Java block can look,
     /// so that Java's turn says nothing about them.
+    #[cfg(feature = "java-data")]
     fn lost_in_the_mapping(entry: &BlockEntry, state: u32, name: &str) -> bool {
         let id = entry.string_id.as_str();
         match name {
@@ -395,6 +399,7 @@ mod tests {
 
     /// Every Java block state, turned by Java and then mapped, is the mapped
     /// state turned here.
+    #[cfg(feature = "java-data")]
     #[test]
     fn states_turn_as_java_turns_them() {
         let registry = BlockRegistry::vanilla();

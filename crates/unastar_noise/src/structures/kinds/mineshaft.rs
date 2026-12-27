@@ -37,7 +37,9 @@ use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::shape::supports_center;
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaBlock, JavaState};
 use crate::structures::context::StructureContext;
-use crate::structures::piece::{PieceBase, StructurePiece, is_replaceable_by_structures};
+use crate::structures::piece::{
+    PieceBase, PlacementState, StructurePiece, is_replaceable_by_structures,
+};
 use crate::structures::start::{GenContext, GenerationStub, StructureKind};
 use crate::structures::transform::BoundingBox;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1353,6 +1355,17 @@ fn can_hang_chain_below(s: JavaState) -> bool {
 }
 
 impl StructurePiece for MineshaftCorridor {
+    fn placement_state(&self) -> Option<PlacementState> {
+        self.has_placed_spider
+            .load(Ordering::Acquire)
+            .then_some(PlacementState::Spider)
+    }
+
+    fn restore_placement(&mut self, state: PlacementState) {
+        assert_eq!(state, PlacementState::Spider);
+        *self.has_placed_spider.get_mut() = true;
+    }
+
     fn base(&self) -> &PieceBase {
         &self.shaft.base
     }
@@ -1418,14 +1431,14 @@ impl StructurePiece for MineshaftCorridor {
             if rng.next_int_bounded(100) == 0 {
                 self.create_minecart_chest(world, bx, rng, 0, 0, o + 1);
             }
-            if self.spider_corridor && !self.has_placed_spider.load(Ordering::Relaxed) {
+            if self.spider_corridor && !self.has_placed_spider.load(Ordering::Acquire) {
                 let q = o - 1 + rng.next_int_bounded(3);
                 let pos = s.base.world_pos(1, 0, q);
                 if bx.is_inside(pos) && s.base.is_interior(world, 1, 0, q, bx) {
                     // Java sets the piece flag before attempting the block write.
                     // It survives every subsequent chunk's decoration and gates
                     // the nextInt(3) draw, not just placement of the spawner.
-                    self.has_placed_spider.store(true, Ordering::Relaxed);
+                    self.has_placed_spider.store(true, Ordering::Release);
                     if world.set_state(pos, states::SPAWNER) {
                         world.set_block_entity(pos, BlockEntityData::spawner(SPAWNER_ENTITY));
                     }
@@ -2038,7 +2051,7 @@ mod tests {
             (0, 1),
             BlockPos::new(0, 0, 16),
         );
-        assert!(corridor.has_placed_spider.load(Ordering::Relaxed));
+        assert!(corridor.has_placed_spider.load(Ordering::Acquire));
         assert_eq!(world.block_entities.len(), 1);
         let (spawner, data) = &world.block_entities[0];
         assert!(first_box.is_inside(*spawner));
@@ -2047,7 +2060,7 @@ mod tests {
         // A fresh loaded native piece with hps=true must consume the same
         // random stream as the piece mutated by the first chunk above.
         let loaded = spider_corridor();
-        loaded.has_placed_spider.store(true, Ordering::Relaxed);
+        loaded.has_placed_spider.store(true, Ordering::Release);
         let mut expected_world = world.clone();
         let mut rng = FeatureRandom::new(1);
         let mut expected_rng = rng.clone();
@@ -2087,7 +2100,7 @@ mod tests {
             (0, 1),
             BlockPos::new(0, 0, 16),
         );
-        assert!(corridor.has_placed_spider.load(Ordering::Relaxed));
+        assert!(corridor.has_placed_spider.load(Ordering::Acquire));
         assert!(world.blocks.is_empty());
         assert!(world.block_entities.is_empty());
     }
