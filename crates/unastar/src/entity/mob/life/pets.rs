@@ -32,12 +32,14 @@ use crate::entity::mob::ai;
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::combat::death::Dying;
 use crate::entity::mob::components::color::{ActorColor, color_of, set_color};
-use crate::entity::mob::components::{BreedableConfig, OffspringConfig, SelfEvent, SittableConfig};
+use crate::entity::mob::components::{
+    BreedableConfig, OffspringConfig, PanicGoal, SelfEvent, SittableConfig,
+};
 use crate::entity::mob::constants::{
     DEATH_TICKS, DYE_ITEMS, LAST_HIT_BY_PLAYER_TICKS, PET_STANDS_WHEN_TAMED,
 };
 use crate::entity::mob::interaction::fire_self_event;
-use crate::entity::mob::state::{LastAttack, Persistent};
+use crate::entity::mob::state::{Dead, LastAttack, Persistent};
 use crate::server::game::types::RecipeRegistryResource;
 
 /// `OwnerNew` of an actor nobody owns.
@@ -375,6 +377,22 @@ pub fn restore(
     Ok(())
 }
 
+/// Whether `hit` sends `mob` into a panic (`behavior.panic`).
+fn panics(world: &World, mob: Entity, hit: &Hit) -> bool {
+    world.get::<PanicGoal>(mob).is_some_and(|goal| {
+        let by_mob = hit.attacker.is_some();
+        let listed = goal
+            .damage_sources
+            .as_ref()
+            .is_none_or(|causes| causes.contains(&hit.cause));
+        if by_mob {
+            !goal.ignore_mob_damage
+        } else {
+            listed
+        }
+    })
+}
+
 /// The last time a pet hurt the mob, next to
 /// [`crate::entity::mob::state::LastPlayerHit`]: the packs tell the two apart
 /// (`killed_by_player` and `killed_by_player_or_pets`).
@@ -385,8 +403,16 @@ pub struct LastPetHit {
 }
 
 /// `hit` hurt `target`: a player's pets may join in, and a pet's hit is
-/// remembered on its victim. A pet that sits stays down.
+/// remembered on its victim. A pet that sits gets up when the hit makes it
+/// panic: on BDS 1.26.71 a cat by any hurt, a wolf by fire and not by magic or
+/// a bite.
 pub(crate) fn after_hit(world: &mut World, target: Entity, hit: &Hit) {
+    if world.get::<Sitting>(target).is_some()
+        && world.get::<Dead>(target).is_none()
+        && panics(world, target, hit)
+    {
+        set_sitting(world, target, false);
+    }
     let Some(attacker) = hit.attacker.filter(|attacker| *attacker != target) else {
         return;
     };

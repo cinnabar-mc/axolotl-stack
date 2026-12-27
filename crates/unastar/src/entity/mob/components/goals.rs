@@ -303,13 +303,15 @@ pub(super) fn compile_tempt(
         } else {
             b.stop_distance
         },
-        // Ticks: the published text says so of this goal and `float_tempt`, where that
-        // of every other `sound_interval` with a unit says seconds, and the wild cat's
-        // 0 to 100 fits Java Edition's, which begs every 100 ticks. The strider's 2 to 5
-        // is then many calls a second: BDS is to be asked (`minecraft:strider/behavior.tempt`).
+        // Seconds, whatever the published text says: four wild cats (0 to 100) that
+        // fish tempted for 700 ticks on BDS 1.26.71 were heard as it began, and one
+        // of them once more, 248 ticks later. In ticks it had been 14 times each.
         cry: b.tempt_sound.sound_name().map(|sound| Cry {
             sound: Arc::from(sound),
-            ticks: (b.sound_interval.min as i32, b.sound_interval.max as i32),
+            ticks: (
+                (b.sound_interval.min * constants::TICKS_PER_SECOND) as i32,
+                (b.sound_interval.max * constants::TICKS_PER_SECOND) as i32,
+            ),
         }),
     })
 }

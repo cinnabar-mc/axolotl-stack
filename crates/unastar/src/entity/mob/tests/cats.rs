@@ -119,7 +119,7 @@ fn fish_tempts_wild_cats_and_ocelots() {
 }
 
 /// `tempt_sound`: a wild cat is heard as the fish tempts it, and again after its
-/// `sound_interval` of up to 100 ticks; the ocelot has none.
+/// `sound_interval` of up to 100 seconds; the ocelot has none.
 #[test]
 fn a_tempted_cat_is_heard() {
     for (identifier, sounds) in [(CAT, true), (OCELOT, false)] {
@@ -143,7 +143,8 @@ fn a_tempted_cat_is_heard() {
         });
         let first = heard(&mut a);
         assert_eq!(first > 0, sounds, "{identifier}");
-        assert!(first < 40, "not every tick: {first}");
+        // BDS's four were heard five times in 700 ticks.
+        assert!(first <= 3, "too often: {first}");
     }
 }
 

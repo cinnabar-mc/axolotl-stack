@@ -1,12 +1,12 @@
 //! `minecraft:behavior.beg`: look at a player who holds food, head tilted.
 //!
 //! The goal starts when a player within `look_distance` holds one of its
-//! items and runs for a random `look_time` while that player stays near and
-//! keeps holding one. Meanwhile the `INTERESTED` actor flag is set, which
-//! makes the client tilt the wolf's head.
+//! items and runs while that player stays near and keeps holding one. Meanwhile
+//! the `INTERESTED` actor flag is set, which makes the client tilt the wolf's
+//! head: on BDS 1.26.71 for all of 400 ticks before four wolves, so the
+//! goal's `look_time` of 20 to 40 ticks shows nowhere and is not read.
 
 use bevy_ecs::prelude::Entity;
-use rand::Rng;
 
 use super::goals::GoalContext;
 use super::nearby::PlayerView;
@@ -18,7 +18,6 @@ use crate::entity::mob::events::held_item;
 #[derive(Debug, Default)]
 pub struct BegState {
     player: Option<Entity>,
-    ticks: i32,
 }
 
 impl GoalContext<'_> {
@@ -56,18 +55,11 @@ impl GoalContext<'_> {
         let (Some(goal), Some(player)) = (self.config::<BegGoal>(), self.begged_player()) else {
             return false;
         };
-        self.states.beg.ticks > 0
-            && player.feet.distance(self.body.feet) <= goal.look_distance
+        player.feet.distance(self.body.feet) <= goal.look_distance
             && self.tempts_begging(goal, player.entity)
     }
 
     pub(super) fn beg_start(&mut self) {
-        let (min, max) = self.config::<BegGoal>().map_or((0, 0), |g| g.look_ticks);
-        self.states.beg.ticks = if max > min {
-            self.rng.gen_range(min..=max)
-        } else {
-            min
-        };
         self.effects.interested = Some(true);
     }
 
@@ -75,7 +67,6 @@ impl GoalContext<'_> {
         if let Some(player) = self.begged_player() {
             self.look.look_at(player.eye, PET_HEAD_TURN);
         }
-        self.states.beg.ticks -= 1;
     }
 
     pub(super) fn beg_stop(&mut self) {

@@ -724,16 +724,37 @@ fn a_pet_spares_its_owner_and_the_owners_pets() {
     });
 }
 
-/// A wolf hit while it sits stays down (BDS 1.26.71, by magic and by its owner).
+/// A sitting pet gets up when what hurts it makes it panic: a cat always, a wolf
+/// by fire alone (BDS 1.26.71, six of each).
 #[test]
-fn a_hurt_pet_stays_down() {
-    let mut a = yard(11, GameMode::Creative);
-    let wolf = pet_wolf(&mut a, GROUND);
-    pets::set_sitting(a.world(), wolf, true);
-    combat::hurt_mob(a.world(), wolf, hit(wolf, 1.0));
-    punch(&mut a, wolf);
-    a.ticks(20);
-    assert!(flag(&mut a, wolf, actor_flags::SITTING));
+fn a_hurt_pet_gets_up_if_it_panics() {
+    let harm = |cause| combat::Hit {
+        cause,
+        attacker: None,
+        ..hit(Entity::PLACEHOLDER, 1.0)
+    };
+    for (identifier, treat, stays) in [
+        (WOLF, "minecraft:bone", true),
+        ("minecraft:cat", "minecraft:cod", false),
+    ] {
+        let mut a = yard(11, GameMode::Creative);
+        let pet = a.adult(identifier, GROUND);
+        settle(&mut a, pet);
+        tame(&mut a, pet, treat);
+        let cow = still(&mut a, COW, GROUND + DVec3::Z * 9.0);
+        for (hurt, stays) in [
+            (harm(ActorDamageCause::Magic), stays),
+            (hit(cow, 1.0), stays),
+            (harm(ActorDamageCause::Fire), false),
+        ] {
+            pets::set_sitting(a.world(), pet, true);
+            let cause = hurt.cause;
+            combat::hurt_mob(a.world(), pet, hurt);
+            let sits = flag(&mut a, pet, actor_flags::SITTING);
+            assert_eq!(sits, stays, "{identifier} by {cause:?}");
+            a.ticks(25);
+        }
+    }
 }
 
 /// `angry` (`broadcast_anger`), `on_target_acquired`, `behavior.hurt_by_target`:
@@ -852,6 +873,10 @@ fn a_wolf_begs_for_food() {
             let yaw = a.world().get::<Rotation>(wolf).unwrap().head_yaw;
             (yaw + 90.0).abs() < 5.0
         });
+        for _ in 0..100 {
+            a.ticks(1);
+            assert!(flag(&mut a, wolf, actor_flags::INTERESTED), "it goes on");
+        }
         a.hold("minecraft:dirt", 1);
         wait(&mut a, 5, "the wolf stops begging", |a| {
             !flag(a, wolf, actor_flags::INTERESTED)

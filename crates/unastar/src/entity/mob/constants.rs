@@ -1409,10 +1409,12 @@ pub const PET_NEVER_JOINS_AGAINST: [unastar_data::actor_identifiers::ActorType; 
     unastar_data::actor_identifiers::ActorType::Creeper,
     unastar_data::actor_identifiers::ActorType::Ghast,
 ];
-/// Mobs that stay on their feet when they are tamed: a wolf does, by the click
-/// of a bone as by a command, where a cat sits down.
-pub const PET_STANDS_WHEN_TAMED: [unastar_data::actor_identifiers::ActorType; 1] =
-    [unastar_data::actor_identifiers::ActorType::Wolf];
+/// Mobs that stay on their feet when they are tamed: wolves and parrots do,
+/// where a cat sits down (BDS 1.26.71: 9, 3 and 8 of them).
+pub const PET_STANDS_WHEN_TAMED: [unastar_data::actor_identifiers::ActorType; 2] = [
+    unastar_data::actor_identifiers::ActorType::Wolf,
+    unastar_data::actor_identifiers::ActorType::Parrot,
+];
 
 /// The cat and ocelot classes start with this `FALL_DAMAGE_MULTIPLIER` (BDS
 /// 1.26.51: their native summons).

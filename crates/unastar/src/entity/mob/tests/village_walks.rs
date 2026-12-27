@@ -388,7 +388,19 @@ fn a_cat_sleeps_by_its_owner_and_brings_one_present() {
                 Some(&LiesByOwner(player))
             );
             a.ticks(1);
-            assert!(flag(&mut a, cat, actor_flags::LAYING_DOWN));
+            assert!(flag(&mut a, cat, actor_flags::RESTING));
+        }
+        // As on BDS 1.26.71: told that the owner woke, it is beside them the next
+        // tick and has left its present, if it has one, two ticks later.
+        if !sits {
+            wait(&mut a, 400, "the morning", |a| {
+                a.world().get::<DropItemForGoal>(cat).is_some()
+                    || a.world().get::<Sleeping>(player).is_none()
+            });
+            let before = a.feet(cat);
+            a.ticks(4);
+            assert!(a.feet(cat).distance(before) > 2.0, "it teleports");
+            assert!(a.world().get::<DropItemForGoal>(cat).is_none());
         }
         let mut presents = 0;
         let mut seen = std::collections::HashSet::new();
@@ -408,7 +420,7 @@ fn a_cat_sleeps_by_its_owner_and_brings_one_present() {
         nights += usize::from(!sits);
         brought += presents;
         assert!(a.world().get::<DropItemForGoal>(cat).is_none());
-        assert!(!flag(&mut a, cat, actor_flags::LAYING_DOWN));
+        assert!(!flag(&mut a, cat, actor_flags::RESTING));
     }
     assert!((1..=nights).contains(&brought), "{brought} of {nights}");
 }
