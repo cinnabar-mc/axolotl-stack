@@ -69,8 +69,11 @@ fn server_does_not_contain_sample_tables() {
         .unwrap_or_else(|| {
             std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../unastar-data/data/vanilla_bp")
         });
-    if !samples.join("behavior_pack").is_dir() {
-        eprintln!("missing fixture: bedrock-samples at {}", samples.display());
+    if !samples.join("behavior_pack").is_dir() && !samples.join("behavior_packs").is_dir() {
+        eprintln!(
+            "missing fixture: samples or BDS packs at {}",
+            samples.display()
+        );
         assert!(unastar_data::actor_definitions::vanilla().is_empty());
         assert!(unastar_data::trades::vanilla().is_empty());
         assert!(unastar_data::recipes::decode_vanilla().unwrap().is_empty());
