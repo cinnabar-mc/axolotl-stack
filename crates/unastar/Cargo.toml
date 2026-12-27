@@ -5,13 +5,15 @@ edition.workspace = true
 
 [features]
 default = []
+# Shared noise, biome and decoration tables from UNASTAR_JAVA_DATA_DIR.
+java-data = ["unastar_noise/java-data"]
 # Bedrock-style world generator compiled from a local BDS 1.26.51 install.
 # Needs UNASTAR_BDS_DIR at build time (see README, "Bedrock-style generator").
-bedrock-worldgen = ["dep:unastar_bedrock_codegen", "dep:smallvec", "unastar_noise/bds-templates"]
+bedrock-worldgen = ["java-data", "dep:unastar_bedrock_codegen", "dep:smallvec", "unastar_noise/bds-templates"]
 # Java Edition structure templates for the Java-style generator, read at build
 # time from the server jar named by UNASTAR_JAVA_SERVER_JAR (Mojang assets,
 # never committed). Without it `world.generator.kind = "java"` is rejected.
-java-worldgen = ["unastar_noise/java-templates"]
+java-worldgen = ["java-data", "unastar_noise/java-templates"]
 # Opt-in instrumentation; ordinary builds have no timers or TLS callbacks.
 worldgen-profile = ["unastar_noise/worldgen-profile"]
 # Registry coverage of generated chunks, reported by java_canonical_compare.
@@ -78,3 +80,35 @@ tempfile = "3"
 [[example]]
 name = "bedrock_decoration_smoke"
 required-features = ["bedrock-worldgen"]
+
+[[example]]
+name = "debug_worldgen"
+required-features = ["java-data"]
+
+[[example]]
+name = "test_noise"
+required-features = ["java-data"]
+
+[[example]]
+name = "java_canonical_compare"
+required-features = ["java-data"]
+
+[[example]]
+name = "subchunk_roundtrip"
+required-features = ["java-data"]
+
+[[example]]
+name = "worldgen_parity_report"
+required-features = ["java-data"]
+
+[[example]]
+name = "worldgen_bench"
+required-features = ["java-data"]
+
+[[example]]
+name = "stream_bench"
+required-features = ["java-data"]
+
+[[example]]
+name = "test_density"
+required-features = ["java-data"]

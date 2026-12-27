@@ -1148,7 +1148,7 @@ impl StructurePiece for JungleTemplePiece {
 
 /// The id the runtime is given for the black cat of a swamp hut, which Java has as
 /// a `minecraft:cat` that knows the structure it is in.
-pub const SWAMP_HUT_CAT: &str = "swamp_hut:cat";
+pub use crate::features::entities::SWAMP_HUT_CAT;
 
 /// Java `SwampHutPiece` (7 x 7 x 9).
 #[derive(Debug)]

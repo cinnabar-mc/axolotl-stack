@@ -17,8 +17,10 @@ use jolyne::valentine::{
     MapInfoRequestPacket, McpePacket, McpePacketData,
 };
 
+#[cfg(feature = "java-data")]
+use super::data::Sought;
 use super::data::tests::Drawer;
-use super::data::{MapData, PIXELS, SIDE, Sought, pixel};
+use super::data::{MapData, PIXELS, SIDE, pixel};
 use super::frames::FramedMaps;
 use super::items::{shown, with_map};
 use super::record::StoredMap;
@@ -547,6 +549,7 @@ fn a_wall_of_maps_from_storage_is_shown_whole() {
 }
 
 /// A chest's map says where it leads only once a player looks at it.
+#[cfg(feature = "java-data")]
 #[test]
 fn an_explorer_map_leads_to_a_mineshaft_nobody_was_in() {
     use bevy_ecs::schedule::{IntoScheduleConfigs, Schedule};
@@ -601,6 +604,7 @@ fn an_explorer_map_leads_to_a_mineshaft_nobody_was_in() {
 }
 
 /// The next tick, without the rest of the server.
+#[cfg(feature = "java-data")]
 fn advance(h: &mut Replay) {
     let mut tick = h
         .world()

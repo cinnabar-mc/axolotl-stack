@@ -1,3 +1,4 @@
+#![cfg(feature = "java-data")]
 #![feature(portable_simd)]
 
 use std::cell::Cell;

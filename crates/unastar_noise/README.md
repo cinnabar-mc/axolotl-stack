@@ -1,14 +1,15 @@
 # unastar_noise — the worldgen AOT toolchain
 
-Everything worldgen derives from data is compiled here at build time into straight-line
-Rust (decision D6). Runtime generators live in `crates/unastar/src/world/generator/`.
+Default builds expose the shared geometry and actor types. The `java-data` feature
+compiles local generator inputs into Rust (decision D6). Runtime generators live in `crates/unastar/src/world/generator/`.
 
 ## Layout
 
 | Path | Role |
 |---|---|
-| `worldgen_data/` | The pinned Java version's `data/minecraft/worldgen` tree, unchanged (Java 1.21.11, see `java_data/README.md`). |
-| `java_data/` | Java reports and Java→Bedrock maps (block states, collisions, biome ids, biome parameter points, biome tags), written by `tools/import_java_data.py`. |
+| `$UNASTAR_JAVA_DATA_DIR/worldgen_data/` | Local Java 1.21.11 worldgen registries. |
+| `$UNASTAR_JAVA_DATA_DIR/java_data/` | Local block, biome and dimension reports and tags. |
+| [`java_data/`](java_data/README.md) | Geyser mappings, measured tables and local setup for `--features java-data`. |
 | `build.rs` | Orchestrates the phases below; reruns when any input or `codegen/` changes. |
 | `codegen/parser/<family>.rs` | Phase 1: JSON → IR (`serde`). Unknown or malformed input fails the build. |
 | `codegen/data/<family>.rs` | Phase 1 for non-worldgen tables (`java_blocks`: resolve Java block states to Bedrock runtime ids and block classes at build time). |
