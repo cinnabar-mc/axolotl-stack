@@ -11,10 +11,10 @@
 //! | rest | payload |
 
 use std::fs::{self, File, OpenOptions};
+use std::hash::{BuildHasher, RandomState};
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::UNIX_EPOCH;
 
 use sha2::{Digest, Sha256};
@@ -125,34 +125,50 @@ impl Cache {
         waiting.push(Waiting { kind, key, payload });
     }
 
-    /// Writes what was handed over. A reader sees an old file or a new one, never a part.
+    /// Writes what was handed over. A reader sees an old file or a new one, never a part. One
+    /// payload that fails does not keep the others back; the first error is returned.
     pub fn write(&self) -> io::Result<()> {
         let waiting = std::mem::take(&mut *self.waiting.lock().unwrap_or_else(|e| e.into_inner()));
         if waiting.is_empty() {
             return Ok(());
         }
         fs::create_dir_all(&self.folder)?;
-        for Waiting { kind, key, payload } in waiting {
-            static NEXT: AtomicU32 = AtomicU32::new(0);
-            let number = NEXT.fetch_add(1, Ordering::Relaxed);
-            let part = format!("{kind}.{}.{number}.part", std::process::id());
-            let part = self.folder.join(part);
-            let written = OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&part)
-                .and_then(|mut file| {
-                    file.write_all(&header(key, &payload))?;
-                    file.write_all(&payload)
-                })
-                .and_then(|()| fs::rename(&part, self.folder.join(kind)));
-            if written.is_err() {
-                let _ = fs::remove_file(&part);
-            }
-            written?;
-        }
-        Ok(())
+        let written: Vec<_> = waiting.iter().map(|next| self.replace(next)).collect();
+        written.into_iter().collect()
     }
+
+    fn replace(&self, Waiting { kind, key, payload }: &Waiting) -> io::Result<()> {
+        // Servers in containers can share the folder and their process id, so names are random.
+        let names = std::iter::repeat_with(|| RandomState::new().hash_one(kind)).take(16);
+        let (part, mut file) = create_part(&self.folder, kind, names)?;
+        let written = file
+            .write_all(&header(*key, payload))
+            .and_then(|()| file.write_all(payload));
+        drop(file);
+        let written = written.and_then(|()| fs::rename(&part, self.folder.join(kind)));
+        if written.is_err() {
+            let _ = fs::remove_file(&part);
+        }
+        written
+    }
+}
+
+/// A new file under the first of `names` that is free. Files that exist are another writer's.
+fn create_part(
+    folder: &Path,
+    kind: &str,
+    names: impl IntoIterator<Item = u64>,
+) -> io::Result<(PathBuf, File)> {
+    let mut taken = io::ErrorKind::AlreadyExists.into();
+    for name in names {
+        let part = folder.join(format!("{kind}.{name:016x}.part"));
+        match OpenOptions::new().write(true).create_new(true).open(&part) {
+            Ok(file) => return Ok((part, file)),
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => taken = error,
+            Err(error) => return Err(error),
+        }
+    }
+    Err(taken)
 }
 
 fn header(key: [u8; 32], payload: &[u8]) -> [u8; HEADER_BYTES] {
@@ -254,6 +270,34 @@ mod tests {
         }
         #[cfg(not(unix))]
         let _ = modified;
+    }
+
+    /// Two servers in containers have the same process id, so a name can be taken.
+    #[test]
+    fn the_part_of_another_writer_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = dir.path().join(format!("{KIND}.{:016x}.part", 7));
+        fs::write(&theirs, "half written").unwrap();
+        let (ours, _) = create_part(dir.path(), KIND, [7, 7, 8]).unwrap();
+        assert_ne!(ours, theirs);
+        let taken = create_part(dir.path(), KIND, [7, 8]).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&theirs).unwrap(), b"half written");
+        assert!(ours.exists());
+    }
+
+    #[test]
+    fn one_payload_that_fails_does_not_keep_the_others_back() {
+        let dir = tempfile::tempdir().unwrap();
+        // A file cannot take the place of a folder.
+        fs::create_dir_all(dir.path().join("blocked/full")).unwrap();
+        let cache = Cache::new(dir.path());
+        let key = Key::new("test");
+        cache.keep("blocked", &key, b"one".to_vec());
+        cache.keep(KIND, &key, b"two".to_vec());
+        assert!(cache.write().is_err());
+        assert_eq!(cache.read(KIND, &key, 3).unwrap(), b"two");
+        assert_eq!(dir.path().read_dir().unwrap().count(), 2, "no parts");
     }
 
     #[test]

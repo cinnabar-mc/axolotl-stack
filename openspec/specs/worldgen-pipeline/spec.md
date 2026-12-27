@@ -112,18 +112,22 @@ After a successful start the server SHALL keep the Overworld resources of a veri
 - **THEN** it reads the cached files instead of the JAR and the terrain search, and does not write them again
 
 #### Scenario: Changed input
-- **WHEN** the JAR, a pack file, a Java resource, the seed, the bounds or the binary changed
+- **WHEN** the JAR, a pack file, a Java resource, the seed, the generator's version, the bounds or the binary changed
 - **THEN** the server derives the value anew and replaces the file, after verifying the SHA-256 of a JAR it reads
 
 #### Scenario: Unusable cache
 - **WHEN** a cache file is damaged, cut off or larger than expected, or the folder cannot be written
 - **THEN** the server starts as without a cache, and logs a warning when it cannot write
 
+#### Scenario: Whole file with unusable resources
+- **WHEN** kept Java resources pass their checksum but do not compile
+- **THEN** the server logs a warning, reads and verifies the JAR, and replaces the file
+
 #### Scenario: Failed startup
 - **WHEN** startup fails, or `unastar --capabilities` runs
 - **THEN** no cache file was written
 
-Evidence: crates/unastar-packs/src/cache.rs, crates/unastar_noise/src/runtime/input.rs (`kept_resources_make_the_same_terrain_bit_for_bit`, `a_changed_jar_is_verified_again`, `a_damaged_cache_falls_back_to_the_jar`), crates/unastar/src/world/generator/runtime.rs (`a_kept_spawn_follows_the_terrain_the_seed_and_the_bounds`), crates/unastar/tests/startup_cache.rs, crates/unastar/tests/capabilities.rs
+Evidence: crates/unastar-packs/src/cache.rs, crates/unastar_noise/src/runtime/input.rs (`kept_resources_make_the_same_terrain_bit_for_bit`, `a_changed_jar_is_verified_again`, `a_damaged_cache_falls_back_to_the_jar`, `kept_resources_that_do_not_compile_are_read_from_the_jar_again`), crates/unastar/src/world/generator/runtime.rs (`a_kept_spawn_follows_the_terrain_the_seed_and_the_bounds`), crates/unastar/src/world/generator/bedrock/runtime/tests.rs (`each_version_of_a_seed_keeps_its_own_spawn`), crates/unastar/tests/startup_cache.rs, crates/unastar/tests/capabilities.rs
 
 ### Requirement: Unknown Java data constructs fail the build
 The Java toolchain SHALL parse vanilla data into closed, typed IR and MUST fail generation on an unknown feature type, placement modifier, config field, structure field, density-function reference or block actor id, never skipping it or substituting a default. A density input that would lose its vertical coordinate in a 2D cache MUST fail rather than sample at Y=0 (decision 0003).

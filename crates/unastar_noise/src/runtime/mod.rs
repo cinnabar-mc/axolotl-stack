@@ -13,6 +13,7 @@ use compile::{AXES, Id, Plan, Router, Settings};
 use eval::V;
 pub use input::{Resources, resolve_inputs};
 use std::path::Path;
+use unastar_packs::cache::Cache;
 
 /// Immutable, seed-specific instructions and sampler tables, shared by generation workers.
 pub struct Overworld {
@@ -36,16 +37,26 @@ impl Overworld {
     ) -> Result<Self, String> {
         let (dir, jar) = resolve_inputs(java_data_dir, java_server_jar);
         let resources = jar.map(|jar| Resources::read(&jar, None)).transpose()?;
-        Self::load_from(seed, dir.as_deref(), resources.as_ref())
+        Self::load_from(seed, dir.as_deref(), resources.as_ref(), None)
     }
 
-    /// Compile a seed from resources that were read before. The environment has no say.
+    /// Compile a seed from resources that were read before. The environment has no say. Resources
+    /// from `cache` that do not compile are read from their JAR again and replaced there.
     pub fn load_from(
         seed: i64,
         java_data_dir: Option<&Path>,
         resources: Option<&Resources>,
+        cache: Option<&Cache>,
     ) -> Result<Self, String> {
-        input::load(java_data_dir, resources, |input| Self::compile(seed, input))
+        let compile = |resources: Option<&Resources>| {
+            input::load(java_data_dir, resources, |input| Self::compile(seed, input))
+        };
+        compile(resources).or_else(|error| {
+            match resources.and_then(|kept| kept.reread(cache, &error)) {
+                Some(fresh) => compile(Some(&fresh?)),
+                None => Err(error),
+            }
+        })
     }
 
     /// SHA-256 of the names and contents this world was compiled from, without the seed.

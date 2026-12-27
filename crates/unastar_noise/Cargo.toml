@@ -34,6 +34,7 @@ md5 = { package = "md-5", version = "0.10" }
 serde = { workspace = true }
 serde_json = { workspace = true, features = ["float_roundtrip"] }
 sha2 = { workspace = true }
+tracing = { workspace = true }
 unastar-packs = { path = "../unastar-packs" }
 
 [dev-dependencies]

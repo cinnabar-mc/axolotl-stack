@@ -96,7 +96,11 @@ fn archive(bytes: &[u8]) -> Result<Archive<'_>, String> {
 }
 
 /// The Overworld resources of a verified game JAR. They are the same for every seed.
-pub struct Resources(BTreeMap<String, Vec<u8>>);
+pub struct Resources {
+    members: BTreeMap<String, Vec<u8>>,
+    /// The JAR and its game's SHA-256, when these came from the cache and not from the JAR.
+    kept: Option<(PathBuf, String)>,
+}
 
 impl Resources {
     const KIND: &str = "java-resources";
@@ -110,27 +114,59 @@ impl Resources {
     }
 
     fn read_as(game: &str, jar: &Path, cache: Option<&Cache>) -> Result<Self, String> {
-        let named = |e: String| format!("{}: {e}", jar.display());
-        let key = || Key::new(Self::MADE_BY).with(game).with_file(jar).ok();
-        let before = cache.and_then(|cache| Some((cache, key()?)));
-        if let Some((cache, key)) = &before
-            && let Some(kept) = cache.read(Self::KIND, key, Self::MAX_BYTES)
-            && let Ok(resources) = archive(&kept).and_then(|kept| Self::extract(&kept))
+        if let Some(cache) = cache
+            && let Some(key) = Self::key(game, jar)
+            && let Some(kept) = cache.read(Self::KIND, &key, Self::MAX_BYTES)
         {
-            return Ok(resources);
+            match archive(&kept).and_then(|kept| Self::extract(&kept)) {
+                Ok(resources) => {
+                    let kept = Some((jar.to_owned(), game.to_owned()));
+                    return Ok(Self { kept, ..resources });
+                }
+                Err(error) => Self::warn_unusable(&error),
+            }
         }
-        let game = game_jar(read(jar, MAX_JAR)?, game).map_err(named)?;
-        let resources = archive(&game)
+        Self::verify(game, jar, cache)
+    }
+
+    /// What the kept resources follow from: this program, which extracts them, and the JAR.
+    fn key(game: &str, jar: &Path) -> Option<Key> {
+        let key = Key::new(Self::MADE_BY).with(game).with_program().ok()?;
+        key.with_file(jar).ok()
+    }
+
+    /// Read the JAR itself, and hand what it has to `cache`.
+    fn verify(game: &str, jar: &Path, cache: Option<&Cache>) -> Result<Self, String> {
+        let named = |e: String| format!("{}: {e}", jar.display());
+        let before = cache.and_then(|cache| Some((cache, Self::key(game, jar)?)));
+        let bytes = game_jar(read(jar, MAX_JAR)?, game).map_err(named)?;
+        let resources = archive(&bytes)
             .and_then(|game| Self::extract(&game))
             .map_err(named)?;
         // A JAR replaced while it was read must not be kept as the new one.
         if let Some((cache, before)) = before
-            && key().is_some_and(|after| after.digest() == before.digest())
+            && Self::key(game, jar).is_some_and(|after| after.digest() == before.digest())
             && let Some(packed) = resources.pack()
         {
             cache.keep(Self::KIND, &before, packed);
         }
         Ok(resources)
+    }
+
+    /// The JAR's own, if these came from the cache. A checksum tells that a file is whole, not
+    /// that it has what the compiler needs, so whoever cannot use kept resources asks for these.
+    pub(super) fn reread(
+        &self,
+        cache: Option<&Cache>,
+        error: &str,
+    ) -> Option<Result<Self, String>> {
+        let (jar, game) = self.kept.as_ref()?;
+        Self::warn_unusable(error);
+        Some(Self::verify(game, jar, cache))
+    }
+
+    fn warn_unusable(error: &str) {
+        tracing::warn!(%error, "Cannot use the kept Java resources. Reading the server JAR again");
     }
 
     /// Take every member that [`Input`] can ask for.
@@ -153,13 +189,16 @@ impl Resources {
                 .ok_or("missing archive member")?;
             members.insert(entry.name.clone(), bytes);
         }
-        Ok(Self(members))
+        Ok(Self {
+            members,
+            kept: None,
+        })
     }
 
     /// The same members as a small archive, which is read under the rules of the JAR.
     fn pack(&self) -> Option<Vec<u8>> {
         let mut archive = Builder::new(Limits::default());
-        for (name, bytes) in &self.0 {
+        for (name, bytes) in &self.members {
             archive.add(name, bytes).ok()?;
         }
         Some(archive.finish())
@@ -252,7 +291,7 @@ impl<'a> Input<'a> {
         let limit = self.remaining.min(MAX_JSON);
         let found;
         let bytes = if let Some(jar) = self.jar {
-            let bytes = jar.0.get(&format!("{WORLDGEN}/{path}"));
+            let bytes = jar.members.get(&format!("{WORLDGEN}/{path}"));
             if bytes.is_some_and(|bytes| bytes.len() > limit) {
                 return Err(format!("worldgen/{path}: the file is too large"));
             }
@@ -287,7 +326,7 @@ impl<'a> Input<'a> {
                 Some(root) => file(root, key, MAX_REPORT)?,
                 None => None,
             };
-            let found = found.or_else(|| self.jar?.0.get(key).cloned());
+            let found = found.or_else(|| self.jar?.members.get(key).cloned());
             if let Some(bytes) = found {
                 self.note(key, &bytes);
                 return Ok(Some(bytes));
@@ -383,7 +422,7 @@ mod tests {
     }
 
     fn terrain(resources: &Resources) -> ([u8; 32], Vec<u64>) {
-        let world = super::super::Overworld::load_from(-7, None, Some(resources)).unwrap();
+        let world = super::super::Overworld::load_from(-7, None, Some(resources), None).unwrap();
         let mut densities = Vec::new();
         for (x, z) in [(0, 0), (-160, 48), (4096, -4096)] {
             world.fill_density(x, z, |_, _, _, values| {
@@ -402,17 +441,17 @@ mod tests {
         let cache = Cache::new(dir.path().join("cache"));
         let cold = Resources::read_as(&hash, &jar, Some(&cache)).unwrap();
         cache.write().unwrap();
-        assert_eq!(cold.0.len(), 3, "only what the Overworld can ask for");
+        assert_eq!(cold.members.len(), 3, "only what the Overworld can ask for");
 
         // Nothing but the cache can still know what was in the JAR.
-        let key = Key::new(Resources::MADE_BY).with(&hash);
-        let key = key.with_file(&jar).unwrap();
+        let key = Resources::key(&hash, &jar).unwrap();
         let kept = cache
             .read(Resources::KIND, &key, Resources::MAX_BYTES)
             .unwrap();
         let kept = Resources::extract(&archive(&kept).unwrap()).unwrap();
-        assert_eq!(kept.0, cold.0);
+        assert_eq!(kept.members, cold.members);
         let warm = Resources::read_as(&hash, &jar, Some(&cache)).unwrap();
+        assert!(warm.kept.is_some() && cold.kept.is_none());
         let none = Resources::read_as(&hash, &jar, None).unwrap();
         assert_eq!(terrain(&warm), terrain(&cold));
         assert_eq!(terrain(&none), terrain(&cold));
@@ -459,10 +498,49 @@ mod tests {
         for damaged in [&good[..good.len() / 2], b"", b"not a cache file"] {
             std::fs::write(&file, damaged).unwrap();
             let read = Resources::read_as(&hash, &jar, Some(&cache)).unwrap();
-            assert_eq!(read.0, cold.0);
+            assert_eq!(read.members, cold.members);
             cache.write().unwrap();
             assert_eq!(std::fs::read(&file).unwrap(), good, "it is made anew");
         }
+    }
+
+    /// Whole files with the right key, but not what the JAR has.
+    #[test]
+    fn kept_resources_that_do_not_compile_are_read_from_the_jar_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let (hash, bytes) = bundle(1.0);
+        let jar = dir.path().join("server.jar");
+        std::fs::write(&jar, bytes).unwrap();
+        let folder = dir.path().join("cache");
+        let cache = Cache::new(&folder);
+        let cold = Resources::read_as(&hash, &jar, Some(&cache)).unwrap();
+        cache.write().unwrap();
+        let file = folder.join(Resources::KIND);
+        let good = std::fs::read(&file).unwrap();
+        let settings = format!("{WORLDGEN}/noise_settings/overworld.json");
+        let noise = format!("{WORLDGEN}/noise/test.json");
+        for bad in [
+            Builder::new(Limits::default()).finish(),
+            zip(&noise, b"{}"),
+            zip(&settings, b"{\"noise\":"),
+            zip(&settings, &cold.members[&settings]),
+            b"no archive at all".to_vec(),
+        ] {
+            cache.keep(Resources::KIND, &Resources::key(&hash, &jar).unwrap(), bad);
+            cache.write().unwrap();
+            assert_ne!(std::fs::read(&file).unwrap(), good);
+            let kept = Resources::read_as(&hash, &jar, Some(&cache)).unwrap();
+            let world = super::super::Overworld::load_from(-7, None, Some(&kept), Some(&cache));
+            assert_eq!(world.unwrap().inputs(), terrain(&cold).0);
+            cache.write().unwrap();
+            assert_eq!(std::fs::read(&file).unwrap(), good, "it is made anew");
+        }
+        // An error that is not the cache's stays one, also with kept resources.
+        let kept = Resources::read_as(&hash, &jar, Some(&cache)).unwrap();
+        let report = dir.path().join("biome_parameters_overworld.json");
+        std::fs::write(report, "{").unwrap();
+        let world = super::super::Overworld::load_from(1, Some(dir.path()), Some(&kept), None);
+        assert!(world.err().unwrap().contains("missing climate axis"));
     }
 
     #[test]
@@ -482,7 +560,10 @@ mod tests {
         let error = Resources::extract(&archive(&data).unwrap()).err().unwrap();
         assert!(error.contains("large"), "{error}");
         let member = format!("{WORLDGEN}/noise/test.json");
-        let resources = Resources(BTreeMap::from([(member, vec![b' '; 100])]));
+        let resources = Resources {
+            members: BTreeMap::from([(member, vec![b' '; 100])]),
+            kept: None,
+        };
         let mut input = Input::new(None, Some(&resources));
         input.remaining = 99;
         let error = input.json::<serde_json::Value>("noise", "test");

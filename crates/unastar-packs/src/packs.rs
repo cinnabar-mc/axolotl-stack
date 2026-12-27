@@ -499,6 +499,8 @@ pub fn checked_type(root: &Path, path: &Path) -> Result<Option<FileType>> {
     Ok(kind)
 }
 
+/// On Windows a junction is a symlink here too. Other reparse points, such as files a sync client
+/// fetches when they are read, lead nowhere else and are allowed.
 fn check_kind(path: &Path, kind: FileType) -> Result<()> {
     if kind.is_symlink() {
         return Err(Error::data(path.display().to_string(), "symlink in pack"));
@@ -866,6 +868,32 @@ mod tests {
         std::fs::write(empty, "").unwrap();
         assert!(refusal(ROOM).to_string().contains("empty JSON document"));
         std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_junction_does_not_lead_out_of_the_pack() {
+        let (dir, _) = layered("junction");
+        let outside = scratch("junction-target");
+        std::fs::write(outside.join("coal.json"), feature("t:out", 1)).unwrap();
+        for link in ["features/linked", "__brarchive/features/linked", "features"] {
+            let pack = dir.join("behavior_packs/vanilla_1.19.0");
+            let link = pack.join(link);
+            std::fs::create_dir_all(link.parent().unwrap()).unwrap();
+            let made = std::process::Command::new("cmd")
+                .args(["/C", "mklink", "/J"])
+                .args([&link, &outside])
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+            let mut stack = PackStack::open(&dir).unwrap();
+            let error = stack.read(&[Family::Features], ROOM).unwrap_err();
+            assert!(error.to_string().contains("symlink"), "{error}");
+            std::fs::remove_dir(&link).unwrap();
+            std::fs::remove_dir_all(pack).unwrap();
+        }
+        std::fs::remove_dir_all(dir).unwrap();
+        std::fs::remove_dir_all(outside).unwrap();
     }
 
     #[test]

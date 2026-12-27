@@ -23,9 +23,10 @@ times that on a laptop. Which of it should a second start take from disk?
 Chosen option: what is small and slow. Reading each pack once, building only the documents that win and working in parallel brought
 the packs to some tens of milliseconds. A cache of them would still have to look at every file and decode what wins.
 
-- The JAR's resources are known by its path, size and times. Reading 56 MB, unpacking the game and hashing it is what is saved.
+- The JAR's resources are known by its path, size and times and by the server binary. Reading 56 MB, unpacking the game and hashing it is what is saved.
 - The spawn is known by the contents of all its inputs and by the server binary, so new code never meets an old result.
-- A start writes nothing before it has succeeded, and no state of the cache can stop one.
+- A start writes nothing before it has succeeded, and no state of the cache can stop one. A checksum only tells that a file is whole:
+  resources that do not compile are read from the JAR again.
 
 ### Consequences
 

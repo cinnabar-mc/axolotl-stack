@@ -26,7 +26,7 @@ use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
-use crate::world::generator::ahead::ReadAhead;
+use crate::world::generator::ahead::{Helper, ReadAhead};
 
 /// Tick rate (20 TPS = 50ms per tick).
 const TICK_DURATION: Duration = Duration::from_millis(50);
@@ -50,6 +50,8 @@ pub struct UnastarServer {
     packs: Vec<Arc<ResourcePack>>,
     /// Holds what this start derived until it has succeeded.
     cache: Option<Arc<Cache>>,
+    /// Ends with the server, also when it never runs.
+    _spawn_search: Helper,
 }
 
 /// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
@@ -127,6 +129,7 @@ impl UnastarServer {
             &level_files,
             &*level_records,
             &*provider,
+            cache.as_deref(),
         )
         .await
         .map_err(|e| format!("cannot load the world's level data: {e}"))?;
@@ -134,7 +137,7 @@ impl UnastarServer {
         let config = Arc::new(config);
         // An unreadable level.dat is an error once the level is opened.
         let saved = level_files.read().ok().flatten();
-        search_spawn_ahead(&config, saved.as_ref(), cache.clone());
+        let spawn_search = search_spawn_ahead(&config, saved.as_ref(), cache.clone());
 
         // The packs of the world: read once, before anything else knows its data.
         let world = world_directory.clone();
@@ -273,6 +276,7 @@ impl UnastarServer {
             plugin_manager,
             packs: offer.packs,
             cache,
+            _spawn_search: spawn_search,
         })
     }
 
@@ -325,6 +329,7 @@ impl UnastarServer {
                 &self.player_data_store,
                 None,
                 level_spawn,
+                self.cache.clone(),
             )
             .await
             .location

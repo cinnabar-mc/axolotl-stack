@@ -242,7 +242,7 @@ impl WorldGenerator {
         let mut generator =
             generator::bedrock::RuntimeBedrock::new(source, seed, dimension, version)?;
         if dimension == generator::JavaDimension::Overworld {
-            if let Some(terrain) = generator::RuntimeOverworld::optional(seed, dir, jar)? {
+            if let Some(terrain) = generator::RuntimeOverworld::optional(seed, dir, jar, None)? {
                 generator = generator.with_terrain(terrain);
             } else {
                 tracing::info!("No Java worldgen inputs configured. Using standalone BDS terrain.");
@@ -278,7 +278,7 @@ impl WorldGenerator {
                 return Err(crate::config::java_build_requirement("world.generator"));
             }
             Self::RuntimeOverworld { seed } => {
-                generator::RuntimeOverworld::prepare(seed, dir, jar)?
+                generator::RuntimeOverworld::prepare(seed, dir, jar, None)?
             }
             Self::Bedrock { seed, version, .. } => {
                 if let Some(runtime) =
@@ -373,19 +373,24 @@ impl WorldGenerator {
         bounds: WorldBounds,
         terrain: &Option<std::sync::Arc<generator::RuntimeOverworld>>,
     ) -> Option<unastar_packs::cache::Key> {
-        let mut key = unastar_packs::cache::Key::new("spawn 1")
+        let mut key = unastar_packs::cache::Key::new("spawn 2")
             .with_program()
             .ok()?
             .with(serde_json::to_vec(&(self, bounds)).ok()?);
         if let Some(terrain) = terrain {
             key = key.with(terrain.inputs());
         }
+        // Every field by name: what the config leaves out of its text has to be added here.
         if let Self::Bedrock {
-            bds_dir: Some(packs),
-            ..
+            seed: _,
+            bds_dir,
+            version,
         } = self
         {
-            key = key.with(packs.digest()?);
+            key = key.with(version.to_le_bytes());
+            if let Some(packs) = bds_dir {
+                key = key.with(packs.digest()?);
+            }
         }
         Some(key)
     }
@@ -413,12 +418,12 @@ impl WorldGenerator {
         let mut key = *self;
         let terrain = match &mut key {
             Self::RuntimeOverworld { seed } => {
-                generator::RuntimeOverworld::prepare(*seed, dir, jar).map(Some)
+                generator::RuntimeOverworld::prepare(*seed, dir, jar, cache).map(Some)
             }
             Self::Bedrock { seed, bds_dir, .. } => {
                 *bds_dir = self.runtime_source();
                 if bds_dir.is_some() {
-                    generator::RuntimeOverworld::optional(*seed, dir, jar)
+                    generator::RuntimeOverworld::optional(*seed, dir, jar, cache)
                 } else {
                     Ok(None)
                 }

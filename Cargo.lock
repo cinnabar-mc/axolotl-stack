@@ -5553,6 +5553,7 @@ dependencies = [
  "smallvec",
  "syn 2.0.112",
  "tempfile",
+ "tracing",
  "unastar-packs",
  "walkdir",
 ]
