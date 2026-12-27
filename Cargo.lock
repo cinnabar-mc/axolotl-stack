@@ -5351,6 +5351,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "bevy_utils",
+ "bincode",
  "bitflags 2.10.0",
  "bleveldb",
  "bytes",
@@ -5523,6 +5524,7 @@ name = "unastar_noise"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "lru",
  "md-5",
  "prettyplease",
  "proc-macro2",
@@ -5533,6 +5535,7 @@ dependencies = [
  "smallvec",
  "syn 2.0.112",
  "tempfile",
+ "tracing",
  "unastar-packs",
  "walkdir",
 ]

@@ -2157,9 +2157,11 @@ bastions where it has them, with their mobs. How bastions join their pieces, whe
 are not BDS's. `/locate structure` answers there as BDS did all 548 times it was asked.
 
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
-Native Java retains chronological source-world decoration; Bedrock retains
-independent cached decoration replay. Bedrock's proto stage uses shared
-noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
+Native Java keeps active neighbours pinned and spills idle source chunks beyond
+the pipeline capacity to a temporary LevelDB. Both editions keep evicted structure
+placements in temporary files. Allow temporary disk space for the explored area
+until the session ends. Bedrock replays cached decoration independently.
+Bedrock's proto stage uses shared noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
 surface builders and cave subsurface ranges, then runs compiled carver rules.
 Decoration places data-driven structure sets before feature passes. Height
 oracles use two bounded 128-entry single-flight caches of column heights.

@@ -172,7 +172,9 @@ impl ChunkPipeline {
 
     /// Pipeline caching up to `proto_capacity` protos and as many decorations.
     pub fn with_capacity(generator: Arc<dyn Generator>, proto_capacity: usize) -> Self {
-        let native = generator.decorates_in_order().then(NativeSession::default);
+        let native = generator
+            .decorates_in_order()
+            .then(|| NativeSession::new(proto_capacity));
         Self {
             generator,
             protos: ChunkCache::new(proto_capacity),
@@ -220,44 +222,55 @@ impl ChunkPipeline {
 
     /// Complete precisely one FEATURES origin. Native origins mutate their
     /// shared source world once; repeated requests preserve the existing state.
-    pub fn decorate_origin(&self, origin: ChunkPos) {
+    pub fn decorate_origin(&self, origin: ChunkPos) -> std::io::Result<()> {
         if let Some(session) = &self.native {
-            session.decorate(&*self.generator, origin);
+            session.decorate(&*self.generator, origin)
         } else {
             self.decoration(origin);
+            Ok(())
         }
     }
 
     /// Observe native state at the current request boundary, without completing
     /// new neighboring feature origins. Independent replay has no such world.
-    pub fn native_snapshot(&self, pos: ChunkPos) -> Option<Chunk> {
-        self.native.as_ref()?.snapshot(&*self.generator, pos)
+    pub fn native_snapshot(&self, pos: ChunkPos) -> std::io::Result<Option<Chunk>> {
+        let Some(session) = &self.native else {
+            return Ok(None);
+        };
+        session.snapshot(&*self.generator, pos)
     }
 
     /// Observe a native chunk as Java's FULL status saves it: the current
     /// request boundary with pending ProtoChunk actors promoted from the block
     /// now at their position. Completes no new feature origins.
-    pub fn native_full_snapshot(&self, pos: ChunkPos) -> Option<Chunk> {
+    pub fn native_full_snapshot(&self, pos: ChunkPos) -> std::io::Result<Option<Chunk>> {
         let chunk = self.native_snapshot(pos)?;
         #[cfg(feature = "java-data")]
-        let chunk = {
-            let mut chunk = chunk;
-            chunk.promote_java_pending_actors();
+        let chunk = chunk.map(|mut chunk| {
+            if chunk.state_space().is_java() {
+                chunk.promote_java_pending_actors();
+            }
             chunk
-        };
-        Some(chunk)
+        });
+        Ok(chunk)
     }
 
     /// WG maps freeze when CARVERS commits, while native FEATURES and later
     /// neighbor writes update the four final maps. Do not rescan finished blocks
     /// to invent new WG values at an observation boundary.
-    pub fn native_worldgen_heightmaps(&self, pos: ChunkPos) -> Option<[[i16; 256]; 2]> {
-        self.native.as_ref()?.worldgen_heightmaps(pos)
+    pub fn native_worldgen_heightmaps(
+        &self,
+        pos: ChunkPos,
+    ) -> std::io::Result<Option<[[i16; 256]; 2]>> {
+        let Some(session) = &self.native else {
+            return Ok(None);
+        };
+        session.worldgen_heightmaps(pos)
     }
 
     /// Finished chunk converted once to Bedrock state ids for storage/network consumers.
     pub fn generate(&self, pos: ChunkPos) -> std::io::Result<Chunk> {
-        let mut chunk = self.generate_native(pos);
+        let mut chunk = self.generate_native(pos)?;
         chunk.convert_to_bedrock()?;
         chunk.set_known_structures(self.generator.structures_in(pos).into());
         Ok(chunk)
@@ -268,7 +281,7 @@ impl ChunkPipeline {
     /// Blocks, biome ids and actor recipes retain their source-edition identities.
     /// Native chunks complete their FEATURES halo and FULL actor promotion here.
     /// All lossy adaptation happens in the final `generate` boundary.
-    pub fn generate_native(&self, pos: ChunkPos) -> Chunk {
+    pub fn generate_native(&self, pos: ChunkPos) -> std::io::Result<Chunk> {
         if let Some(session) = &self.native {
             // The target first, then its 3x3 halo in slot order.
             let origins: [ChunkPos; 10] = std::array::from_fn(|i| match i {
@@ -278,17 +291,17 @@ impl ChunkPipeline {
                     ChunkPos::new(pos.x + dx, pos.z + dz)
                 }
             });
-            session.decorate_all(&*self.generator, origins);
-            return self
-                .native_full_snapshot(pos)
-                .expect("completed native origin has no source chunk");
+            session.decorate_all(&*self.generator, origins)?;
+            return self.native_full_snapshot(pos)?.ok_or_else(|| {
+                std::io::Error::other("completed native origin has no source chunk")
+            });
         }
         let generator = &self.generator;
         if !generator.decorates() {
             let mut proto = generator.generate_proto(pos);
             proto.chunk.set_block_bounds(generator.world_bounds());
             proto.biomes.set_block_bounds(generator.world_bounds());
-            return self.finish(pos, proto.chunk, &proto.biomes);
+            return Ok(self.finish(pos, proto.chunk, &proto.biomes));
         }
         let proto = self.proto(pos);
         let mut chunk = proto.chunk.clone();
@@ -299,7 +312,7 @@ impl ChunkPipeline {
             // `pos` seen from `origin` is at (-dx, -dz).
             writes.apply_merged(-dx, -dz, &mut chunk, &proto.chunk, classes);
         }
-        self.finish(pos, chunk, &proto.biomes)
+        Ok(self.finish(pos, chunk, &proto.biomes))
     }
 
     /// Column biomes take precedence even when the pack has no active feature rules.
@@ -438,18 +451,24 @@ mod tests {
     /// Stone floor at y=0; decoration puts a 3-block pillar of dirt on the origin's
     /// (15, 15) corner column and a marker block just across the +x/+z border.
     struct PillarGenerator {
+        native: bool,
         protos_made: AtomicUsize,
     }
 
     impl PillarGenerator {
         fn new() -> Self {
             Self {
+                native: false,
                 protos_made: AtomicUsize::new(0),
             }
         }
     }
 
     impl Generator for PillarGenerator {
+        fn decorates_in_order(&self) -> bool {
+            self.native
+        }
+
         fn seed(&self) -> i64 {
             7
         }
@@ -501,6 +520,46 @@ mod tests {
             }
         }
         out
+    }
+
+    #[test]
+    fn sustained_native_exploration_bounds_residency_and_preserves_neighbours() {
+        let generator = || {
+            Arc::new(PillarGenerator {
+                native: true,
+                ..PillarGenerator::new()
+            })
+        };
+        let small = ChunkPipeline::with_capacity(generator(), 25);
+        let reference = ChunkPipeline::new(generator());
+        let session = small.native.as_ref().unwrap();
+        let origin = ChunkPos::new(-1, -1);
+        for pipeline in [&small, &reference] {
+            pipeline.decorate_origin(origin).unwrap();
+        }
+        let path = (1..=48).map(|x| ChunkPos::new(x, 2)).chain([
+            ChunkPos::new(0, 0),
+            origin,
+            ChunkPos::new(1, 2),
+        ]);
+        for pos in path {
+            let expected = reference.generate_native(pos).unwrap();
+            let actual = small.generate_native(pos).unwrap();
+            assert_eq!(
+                actual.stored_sections().collect::<Vec<_>>(),
+                expected.stored_sections().collect::<Vec<_>>()
+            );
+            assert_eq!(actual.encode_biomes_disk(), expected.encode_biomes_disk());
+            assert_eq!(
+                small.native_worldgen_heightmaps(pos).unwrap(),
+                reference.native_worldgen_heightmaps(pos).unwrap()
+            );
+            assert!(
+                session.resident_chunks() <= 25,
+                "{} resident chunks",
+                session.resident_chunks()
+            );
+        }
     }
 
     #[test]

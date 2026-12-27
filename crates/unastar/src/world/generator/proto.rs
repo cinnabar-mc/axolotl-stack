@@ -156,6 +156,15 @@ impl std::fmt::Debug for QuartBiomes {
 }
 
 impl QuartBiomes {
+    /// Restore all physical quarts, including padding outside the build bounds.
+    pub(super) fn from_source(ids: Vec<NativeBiome>, bounds: Range<i32>) -> std::io::Result<Self> {
+        let ids = ids
+            .into_boxed_slice()
+            .try_into()
+            .map_err(|_| std::io::Error::other("wrong native biome count"))?;
+        Ok(Self { ids, bounds })
+    }
+
     /// Every quart set to `biome`.
     pub fn filled(biome: NativeBiome) -> Self {
         Self {
