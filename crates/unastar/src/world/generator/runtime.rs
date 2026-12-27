@@ -11,49 +11,62 @@ use crate::world::{
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
-    sync::{Arc, LazyLock, OnceLock},
+    sync::{Arc, LazyLock, Mutex, Weak},
 };
 use unastar_noise::{block_class, runtime::Overworld};
 
-type Paths = (Option<PathBuf>, Option<PathBuf>);
-static PATHS: OnceLock<Paths> = OnceLock::new();
-static PREPARED: OnceLock<Arc<RuntimeOverworld>> = OnceLock::new();
+// The copyable WorldGenerator stores only the seed. Pipelines own the tables.
+static ACTIVE: LazyLock<Mutex<HashMap<i64, Weak<RuntimeOverworld>>>> =
+    LazyLock::new(Default::default);
 
-/// The server's single Overworld, seeded after the saved world has chosen its generator.
+/// Seeded terrain tables and the spawn points derived from them.
 pub struct RuntimeOverworld {
     seed: i64,
     tables: Overworld,
     biomes: HashMap<String, NativeBiome>,
+    dir: Option<PathBuf>,
+    jar: Option<PathBuf>,
+    spawns: Mutex<HashMap<WorldBounds, SpawnPoint>>,
 }
 
 impl RuntimeOverworld {
-    /// Set optional TOML overrides before resolving the saved generator.
-    pub fn configure(dir: Option<PathBuf>, jar: Option<PathBuf>) -> Result<(), String> {
-        PATHS
-            .set((dir, jar))
-            .map_err(|_| "runtime Overworld paths already configured".to_owned())
+    /// Keep the returned handle until the chunk pipeline owns the generator.
+    pub(crate) fn prepare(
+        seed: i64,
+        dir: Option<&Path>,
+        jar: Option<&Path>,
+    ) -> Result<Arc<Self>, String> {
+        let mut active = ACTIVE.lock().expect("runtime generator lock poisoned");
+        active.retain(|_, world| world.strong_count() != 0);
+        if let Some(world) = active.get(&seed).and_then(Weak::upgrade) {
+            if (world.dir.as_deref(), world.jar.as_deref()) != (dir, jar) {
+                return Err(format!(
+                    "runtime Overworld seed {seed} is active with different Java data paths"
+                ));
+            }
+            return Ok(world);
+        }
+        let world = Arc::new(Self::load(seed, dir, jar)?);
+        active.insert(seed, Arc::downgrade(&world));
+        Ok(world)
     }
 
-    /// Validate all required local data before committing a generator record.
-    pub(crate) fn prepare(seed: i64) -> Result<(), String> {
-        if PREPARED.get().is_none() {
-            let (dir, jar) = PATHS.get_or_init(Default::default);
-            let world = Self::load(seed, dir.as_deref(), jar.as_deref())?;
-            let _ = PREPARED.set(Arc::new(world));
-        }
-        if PREPARED.get().is_none_or(|w| w.seed != seed) {
-            return Err("another runtime Overworld seed is already active".into());
-        }
-        Ok(())
-    }
-
-    /// World startup calls prepare before the infallible chunk-pipeline factory.
+    /// Standalone callers without a server use the environment.
     pub(crate) fn prepared(seed: i64) -> Arc<Self> {
-        PREPARED
-            .get()
-            .filter(|w| w.seed == seed)
-            .expect("runtime Overworld must be prepared at startup")
-            .clone()
+        let active = ACTIVE.lock().expect("runtime generator lock poisoned");
+        if let Some(world) = active.get(&seed).and_then(Weak::upgrade) {
+            return world;
+        }
+        drop(active);
+        Self::prepare(seed, None, None).expect("runtime Overworld must be prepared at startup")
+    }
+
+    /// A later server can use different tables with the same seed.
+    pub(crate) fn spawn(self: &Arc<Self>, bounds: WorldBounds) -> SpawnPoint {
+        let mut spawns = self.spawns.lock().expect("spawn cache lock poisoned");
+        *spawns
+            .entry(bounds)
+            .or_insert_with(|| super::ChunkPipeline::new(self.clone()).find_spawn_within(bounds))
     }
 
     /// Load one independent generator for tools or the server.
@@ -82,6 +95,9 @@ impl RuntimeOverworld {
             seed,
             tables,
             biomes,
+            dir: java_data_dir.map(Path::to_owned),
+            jar: java_server_jar.map(Path::to_owned),
+            spawns: Mutex::default(),
         })
     }
 }
@@ -162,6 +178,32 @@ mod tests {
     use std::fs;
 
     #[tokio::test]
+    async fn runtime_overworld_uses_server_config_paths() {
+        let dir = tempfile::tempdir().unwrap();
+        for jar in [false, true] {
+            let mut config = crate::config::UnastarConfig::default();
+            let missing = dir
+                .path()
+                .join(if jar { "missing.jar" } else { "missing-data" });
+            config.server.level_name = dir.path().join("world").display().to_string();
+            config.players.data_dir = dir.path().join("players");
+            config.world.generator = crate::world::WorldGenerator::RuntimeOverworld { seed: 19 };
+            if jar {
+                config.java_server_jar = Some(missing.clone());
+            } else {
+                config.java_data_dir = Some(missing.clone());
+            }
+            let Err(error) = crate::UnastarServer::new(Arc::new(config)).await else {
+                panic!("accepted a missing data source");
+            };
+            assert!(
+                error.to_string().contains(&missing.display().to_string()),
+                "{error}"
+            );
+        }
+    }
+
+    #[tokio::test]
     async fn runtime_overworld_fills_the_default_pipeline() {
         use crate::storage::{
             LevelDBWorldProvider,
@@ -170,16 +212,19 @@ mod tests {
         use crate::world::{WorldConfig, WorldGenerator, made_by};
 
         let dir = tempfile::tempdir().unwrap();
-        RuntimeOverworld::configure(Some(dir.path().to_owned()), None).unwrap();
         let files = LevelFiles::new(dir.path().join("world"));
         let db = LevelDBWorldProvider::open(dir.path().join("db")).unwrap();
         let generator = WorldGenerator::RuntimeOverworld { seed: 7 };
-        let mut config = WorldConfig {
-            generator,
+        let mut config = crate::config::UnastarConfig {
+            java_data_dir: Some(dir.path().to_owned()),
+            world: WorldConfig {
+                generator,
+                ..Default::default()
+            },
             ..Default::default()
         };
         assert!(
-            made_by::settle(&mut config, &files, &db, &db)
+            made_by::settle_server(&mut config, &files, &db, &db)
                 .await
                 .is_err()
         );
@@ -188,7 +233,7 @@ mod tests {
         let settings = dir.path().join("noise_settings");
         fs::create_dir(&settings).unwrap();
         let gradient = json!({"type":"minecraft:y_clamped_gradient","from_y":0,"to_y":160,"from_value":1,"to_value":-1});
-        let data = json!({
+        let mut data = json!({
             "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},"sea_level":63,
             "noise_router":{"final_density":{"type":"minecraft:interpolated","argument":gradient},
                 "temperature":0,"vegetation":0,"continents":0,"erosion":0,"depth":0,"ridges":0}
@@ -197,15 +242,26 @@ mod tests {
         fs::write(dir.path().join("biome_parameters_overworld.json"),json!({
             "biomes":[{"biome":"minecraft:desert","parameters":{"temperature":0,"humidity":0,"continentalness":0,"erosion":0,"depth":0,"weirdness":0,"offset":0}}]
         }).to_string()).unwrap();
-        made_by::settle(&mut config, &files, &db, &db)
+        let prepared = made_by::settle_server(&mut config, &files, &db, &db)
             .await
+            .unwrap()
             .unwrap();
-        let mut reopened = WorldConfig::default();
-        made_by::settle(&mut reopened, &files, &db, &db)
+        let mut reopened = crate::config::UnastarConfig {
+            java_data_dir: config.java_data_dir.clone(),
+            ..Default::default()
+        };
+        let again = made_by::settle_server(&mut reopened, &files, &db, &db)
             .await
+            .unwrap()
             .unwrap();
-        assert_eq!(reopened.generator, generator);
-        let world = reopened.generator.build();
+        assert!(Arc::ptr_eq(&prepared, &again));
+        assert_eq!(reopened.world.generator, generator);
+        let world = reopened.world.generator.build();
+        let other = RuntimeOverworld::prepare(8, Some(dir.path()), None).unwrap();
+        assert_eq!(RuntimeOverworld::prepared(8).seed(), other.seed());
+        let next = tempfile::tempdir().unwrap();
+        let different = RuntimeOverworld::prepare(7, Some(next.path()), None);
+        assert!(matches!(different, Err(e) if e.contains("different Java data paths")));
         let pos = ChunkPos::new(-1, 3);
         let proto = world.generate_proto(pos);
         assert_eq!(proto.chunk.get_block(9, 79, 4), *blocks::STONE);
@@ -214,7 +270,18 @@ mod tests {
             proto.biomes.get(3, 7, 0),
             RuntimeOverworld::prepared(7).biomes["minecraft:desert"]
         );
+        drop((prepared, again));
         let pipeline = super::super::ChunkPipeline::new(world);
         assert_eq!(pipeline.find_spawn().y, 80);
+        assert_eq!(generator.spawn(WorldBounds::Infinite).y, 80);
+        drop(pipeline);
+
+        // A replacement server must not inherit the previous terrain's spawn.
+        data["noise_router"]["final_density"]["argument"]["to_y"] = json!(224);
+        let settings = next.path().join("noise_settings");
+        fs::create_dir(&settings).unwrap();
+        fs::write(settings.join("overworld.json"), data.to_string()).unwrap();
+        let _replacement = RuntimeOverworld::prepare(7, Some(next.path()), None).unwrap();
+        assert_eq!(generator.spawn(WorldBounds::Infinite).y, 112);
     }
 }

@@ -74,7 +74,7 @@ impl Graph {
                     let c = r[a].simd_clamp(s(-1.), s(1.));
                     c / s(2.) - c * c * c / s(24.)
                 }
-                Invert(a) => -r[a],
+                Invert(a) => s(1.) / r[a],
                 Range(a, lo, hi, yes, no) => {
                     (r[a].simd_ge(s(lo)) & r[a].simd_lt(s(hi))).select(r[yes], r[no])
                 }

@@ -255,7 +255,11 @@ impl Compiler<'_, '_> {
 
     /// Merge repeated operations after their children have been interned.
     fn emit(&mut self, op: Op) -> Result<Id, String> {
-        if let Some(index) = self.graph.ops.iter().position(|v| *v == op) {
+        // Reciprocal distinguishes constants with opposite zero signs.
+        if let Some(index) = self.graph.ops.iter().position(|&v| match (v, op) {
+            (Op::Const(a), Op::Const(b)) => a.to_bits() == b.to_bits(),
+            _ => v == op,
+        }) {
             return Ok(index);
         }
         let id = self.graph.ops.len();

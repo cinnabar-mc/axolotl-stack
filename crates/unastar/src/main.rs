@@ -66,11 +66,6 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
     let config_path = std::env::var("UNASTAR_CONFIG").unwrap_or_else(|_| "unastar.toml".into());
     let app_config = Arc::new(UnastarConfig::load_or_create(&config_path)?);
 
-    unastar::world::generator::RuntimeOverworld::configure(
-        app_config.java_data_dir.clone(),
-        app_config.java_server_jar.clone(),
-    )?;
-
     // Create and run server
     let mut server = UnastarServer::new(app_config).await?;
     server.run().await

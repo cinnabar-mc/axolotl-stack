@@ -1,6 +1,7 @@
 //! Chunk sampling keeps interpolation at its graph markers, before downstream nonlinear operations.
 
 use super::{Overworld, eval::V};
+use crate::native_density::interpolate_bulk_4;
 use crate::overworld_settings::{HEIGHT, MIN_Y};
 
 impl Overworld {
@@ -29,14 +30,12 @@ impl Overworld {
                 }
             }
         }
-        let lerp = |t: V, a: V, b: V| a + t * (b - a);
-        let s = V::splat;
         for dx in 0..16 {
             for dz in 0..16 {
                 let (bx, bz) = (x + dx as i32, z + dz as i32);
                 let (gx, gz) = (dx / self.width, dz / self.width);
-                let tx = s((dx % self.width) as f64 / self.width as f64);
-                let tz = s((dz % self.width) as f64 / self.width as f64);
+                let tx = (dx % self.width) as f64 / self.width as f64;
+                let tz = V::splat((dz % self.width) as f64 / self.width as f64);
                 graph.run(&self.material.column, &mut r, bx, [0; 4], bz);
                 for dy in (0..HEIGHT as usize).step_by(4) {
                     let ys = std::array::from_fn(|lane| MIN_Y + (dy + lane) as i32);
@@ -44,13 +43,20 @@ impl Overworld {
                         ((dy + lane) % self.height) as f64 / self.height as f64
                     }));
                     for (source, &id) in self.material.sources.iter().enumerate() {
-                        let edge = |u, w| {
-                            let at = index(u, w, source, dy / self.height);
-                            lerp(ty, s(grid[at]), s(grid[at + 1]))
-                        };
-                        let low = lerp(tx, edge(gx, gz), edge(gx + 1, gz));
-                        let high = lerp(tx, edge(gx, gz + 1), edge(gx + 1, gz + 1));
-                        r[id] = lerp(tz, low, high);
+                        let at = |u, w| index(u, w, source, dy / self.height);
+                        let (a, b) = (at(gx, gz), at(gx, gz + 1));
+                        let (c, d) = (at(gx + 1, gz), at(gx + 1, gz + 1));
+                        let corners = [
+                            grid[a],
+                            grid[b],
+                            grid[a + 1],
+                            grid[b + 1],
+                            grid[c],
+                            grid[d],
+                            grid[c + 1],
+                            grid[d + 1],
+                        ];
+                        r[id] = interpolate_bulk_4(&corners, tx, ty, tz);
                     }
                     graph.run(&self.material.batch, &mut r, bx, ys, bz);
                     set(dx as u8, ys[0], dz as u8, r[self.density].to_array());

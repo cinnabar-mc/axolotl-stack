@@ -208,6 +208,48 @@ fn tree_matches_exhaustive_search_for_both_report_formats() {
 }
 
 #[test]
+fn fill_uses_bulk_interpolation_order() {
+    use unastar_noise::native_density::interpolate_bulk;
+
+    let dir = fixture(json!({"type":"minecraft:interpolated","argument":{
+        "type":"minecraft:noise","noise":"minecraft:test","xz_scale":0.25,"y_scale":0.5
+    }}));
+    let world = Overworld::load(72, Some(dir.path()), None).unwrap();
+    let corners = std::array::from_fn(|i| {
+        let (x, y, z) = ((i & 4) as i32, (i & 2) as i32 * 4, (i & 1) as i32 * 4);
+        world.density4(x, [y; 4], z)[0]
+    });
+    let mut count = 0;
+    world.fill_density(0, 0, |x, y, z, values| {
+        if x < 4 && z < 4 && (0..8).contains(&y) {
+            for (lane, value) in values.into_iter().enumerate() {
+                let ty = f64::from(y + lane as i32) / 8.;
+                let expected = interpolate_bulk(&corners, f64::from(x) / 4., ty, f64::from(z) / 4.);
+                assert_eq!(value.to_bits(), expected.to_bits());
+                count += 1;
+            }
+        }
+    });
+    assert_eq!(count, 4 * 8 * 4);
+}
+
+#[test]
+fn invert_is_a_reciprocal_in_each_lane() {
+    let dir = fixture(json!({"type":"minecraft:invert","argument":{
+        "type":"minecraft:y_clamped_gradient","from_y":0,"to_y":8,"from_value":-1.0,"to_value":1.0
+    }}));
+    let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+    assert_eq!(
+        world.density4(0, [2, 4, 6, 8], 0),
+        [-2., f64::INFINITY, 2., 1.]
+    );
+
+    let dir = fixture(json!({"type":"minecraft:invert","argument":-0.0}));
+    let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+    assert_eq!(world.density4(0, [0; 4], 0), [f64::NEG_INFINITY; 4]);
+}
+
+#[test]
 fn nonlinear_material_follows_interpolation_and_ranges_are_half_open() {
     let gradient = json!({"type":"minecraft:y_clamped_gradient","from_y":0,"to_y":8,"from_value":-1.0,"to_value":1.0});
     let density = json!({"type":"minecraft:square","argument":{"type":"minecraft:interpolated","argument":gradient}});
@@ -216,7 +258,7 @@ fn nonlinear_material_follows_interpolation_and_ranges_are_half_open() {
     data["noise_router"]["barrier"] = json!({"type":"minecraft:range_choice","input":gradient,
         "min_inclusive":-0.5,"max_exclusive":0.5,"when_in_range":3.0,"when_out_of_range":-4.0});
     data["noise_router"]["preliminary_surface_level"] = json!({"type":"minecraft:find_top_surface",
-        "density":{"type":"minecraft:invert","argument":gradient},"upper_bound":32,"lower_bound":-64,"cell_height":2});
+        "density":gradient,"upper_bound":{"type":"minecraft:invert","argument":0.125},"lower_bound":-64,"cell_height":2});
     put(dir.path(), "noise_settings/overworld", data);
     let world = Overworld::load(0, Some(dir.path()), None).unwrap();
     assert_eq!(
@@ -225,7 +267,7 @@ fn nonlinear_material_follows_interpolation_and_ranges_are_half_open() {
     );
     assert_eq!(
         world.sample4("preliminary_surface_level", 0, [0; 4], 0),
-        Some([2.; 4])
+        Some([8.; 4])
     );
     let mut count = 0;
     world.fill_density(-16, 32, |_, y, _, batch| {

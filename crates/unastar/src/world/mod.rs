@@ -282,15 +282,17 @@ impl WorldGenerator {
         }
     }
 
-    /// World spawn chosen by this generator within `bounds` (chunks outside them count
-    /// as air). The search generates chunks, so it runs once per generator config, bounds
-    /// and process; later calls return the cached point.
+    /// Spawn within `bounds`, treating outside chunks as air.
+    /// Runtime terrain caches the point only for the lifetime of its tables.
     pub fn spawn(&self, bounds: WorldBounds) -> generator::SpawnPoint {
         use std::collections::HashMap;
         use std::sync::{Arc, LazyLock, Mutex, OnceLock};
         type Key = (WorldGenerator, WorldBounds);
         type Spawns = Mutex<HashMap<Key, Arc<OnceLock<generator::SpawnPoint>>>>;
         static SPAWNS: LazyLock<Spawns> = LazyLock::new(Default::default);
+        if let Self::RuntimeOverworld { seed } = *self {
+            return generator::RuntimeOverworld::prepared(seed).spawn(bounds);
+        }
         let cell = SPAWNS
             .lock()
             .expect("spawn cache lock poisoned")

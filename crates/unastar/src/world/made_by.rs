@@ -26,12 +26,14 @@
 //!
 //! The record counts before the config. Why: decision 0154.
 
+use std::{path::Path, sync::Arc};
 use tracing::{info, warn};
 
 use super::chunk::blocks;
+use super::generator::RuntimeOverworld;
 use super::level_data::LevelDataError;
 use super::{Chunk, OtherDimensionConfig, WorldBounds, WorldConfig, WorldGenerator};
-use crate::config::java_build_requirement;
+use crate::config::{UnastarConfig, java_build_requirement};
 use crate::dimension::Dimension;
 use crate::storage::WorldProvider;
 use crate::storage::level::dat::LevelDat;
@@ -74,15 +76,19 @@ fn fields(world: &WorldConfig) -> &'static [(&'static str, Dimension)] {
 
 /// What a build can make.
 #[derive(Debug, Clone, Copy)]
-struct Build {
+struct Build<'a> {
     /// The structure templates of the Java-style generators.
     java_templates: bool,
     bedrock: bool,
+    java_data_dir: Option<&'a Path>,
+    java_server_jar: Option<&'a Path>,
 }
 
-const THIS_BUILD: Build = Build {
+const THIS_BUILD: Build<'static> = Build {
     java_templates: cfg!(feature = "java-worldgen"),
     bedrock: cfg!(feature = "bedrock-worldgen"),
+    java_data_dir: None,
+    java_server_jar: None,
 };
 
 fn configured(world: &WorldConfig, dimension: Dimension) -> Option<WorldGenerator> {
@@ -199,12 +205,17 @@ fn old_flat(world: &mut WorldConfig, flat: WorldGenerator) {
 }
 
 /// Restore pre-record terrain when no saved chunk identified a flat floor.
-fn as_before(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), LevelDataError> {
+fn as_before(
+    world: &mut WorldConfig,
+    dat: &LevelDat,
+    flat: bool,
+    restore: bool,
+) -> Result<(), LevelDataError> {
     match world.generator {
-        WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat if flat => {
+        _ if restore && flat => {
             old_flat(world, WorldGenerator::RaisedFlat);
         }
-        WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat => {
+        _ if restore => {
             if dat.int("Generator")? != Some(1) {
                 return Err(LevelDataError::Invalid(
                     "missing or unknown Generator in level.dat. Configure the original generator and seed".into(),
@@ -304,16 +315,32 @@ pub async fn settle(
     records: &dyn LevelRecordStore,
     chunks: &dyn WorldProvider,
 ) -> Result<(), LevelDataError> {
-    settle_in(THIS_BUILD, world, files, records, chunks).await
+    settle_in(THIS_BUILD, world, files, records, chunks).await?;
+    Ok(())
+}
+
+/// Resolves the saved generator and holds its tables until the server builds its pipeline.
+pub(crate) async fn settle_server(
+    config: &mut UnastarConfig,
+    files: &LevelFiles,
+    records: &dyn LevelRecordStore,
+    chunks: &dyn WorldProvider,
+) -> Result<Option<Arc<RuntimeOverworld>>, LevelDataError> {
+    let build = Build {
+        java_data_dir: config.java_data_dir.as_deref(),
+        java_server_jar: config.java_server_jar.as_deref(),
+        ..THIS_BUILD
+    };
+    settle_in(build, &mut config.world, files, records, chunks).await
 }
 
 async fn settle_in(
-    build: Build,
+    build: Build<'_>,
     world: &mut WorldConfig,
     files: &LevelFiles,
     records: &dyn LevelRecordStore,
     chunks: &dyn WorldProvider,
-) -> Result<(), LevelDataError> {
+) -> Result<Option<Arc<RuntimeOverworld>>, LevelDataError> {
     let unreadable = |error| LevelDataError::Record {
         key: String::from_utf8_lossy(GENERATORS_KEY).into_owned(),
         error,
@@ -335,12 +362,16 @@ async fn settle_in(
         None => false,
     };
     let unsaid = missing.iter().any(|(_, of)| *of == Dimension::Overworld);
-    let asks_flat = matches!(
-        chosen.generator,
-        WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat
-    );
-    let floor = if unsaid && (called_flat || dat.is_none() || asks_flat) {
-        floor_of(chunks, world.dimension, dat.is_none() && asks_flat).await?
+    // Runtime terrain never predated the generator record.
+    let unrecorded_runtime =
+        unsaid && matches!(chosen.generator, WorldGenerator::RuntimeOverworld { .. });
+    let restore = unrecorded_runtime
+        || matches!(
+            chosen.generator,
+            WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat
+        );
+    let floor = if unsaid && (called_flat || dat.is_none() || restore) {
+        floor_of(chunks, world.dimension, dat.is_none() && restore).await?
     } else {
         None
     };
@@ -350,7 +381,7 @@ async fn settle_in(
         && records.saved_by_bds().await?
     {
         let flat = world.dimension == 0 && called_flat;
-        if flat && !build.bedrock {
+        if flat && !build.bedrock && !unrecorded_runtime {
             // Leave the record for a build that can restore the other dimensions.
             warn!("BDS made this flat world, and this build has no Bedrock-style generator");
             return can_be_built(build, world);
@@ -359,8 +390,8 @@ async fn settle_in(
     } else if let Some(flat) = floor {
         old_flat(&mut chosen, flat);
     } else if let Some(dat) = &dat {
-        as_before(&mut chosen, dat, called_flat || !unsaid)?;
-    } else if asks_flat {
+        as_before(&mut chosen, dat, called_flat || !unsaid, restore)?;
+    } else if restore {
         // A surviving Nether or End may be the only dimension with saved chunks.
         for &(_, dimension) in &missing {
             if configured(&chosen, dimension).is_none()
@@ -384,14 +415,18 @@ async fn settle_in(
             info!(field, ?generator, "The world's generator");
         }
     }
-    can_be_built(build, world)?;
+    let runtime = can_be_built(build, world)?;
     let record = (GENERATORS_KEY.to_vec(), write_record(&record));
     records.save_level_records(vec![record], Vec::new()).await?;
-    Ok(())
+    Ok(runtime)
 }
 
 /// Check saved generators before writing records or generating chunks.
-fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError> {
+fn can_be_built(
+    build: Build<'_>,
+    world: &WorldConfig,
+) -> Result<Option<Arc<RuntimeOverworld>>, LevelDataError> {
+    let mut runtime = None;
     for &(field, dimension) in fields(world) {
         let requirement = match of_config(world, dimension) {
             WorldGenerator::RuntimeOverworld { seed } => {
@@ -400,8 +435,10 @@ fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError>
                         "runtime_overworld cannot generate {field}"
                     )));
                 }
-                super::generator::RuntimeOverworld::prepare(seed)
-                    .map_err(LevelDataError::Invalid)?;
+                runtime = Some(
+                    RuntimeOverworld::prepare(seed, build.java_data_dir, build.java_server_jar)
+                        .map_err(LevelDataError::Invalid)?,
+                );
                 continue;
             }
             WorldGenerator::Bedrock { .. } if !build.bedrock => {
@@ -425,7 +462,7 @@ fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError>
             "the world was made with a generator this build does not have: {requirement}"
         )));
     }
-    Ok(())
+    Ok(runtime)
 }
 
 #[cfg(test)]
