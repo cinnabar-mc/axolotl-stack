@@ -1,7 +1,8 @@
 name: Update protocolgen
 
-# Advances the pinned protocolgen source, verifies its canonical manifest against
-# the pinned gophertunnel oracle, regenerates Valentine, and opens a reviewable PR.
+# Advances the pinned protocolgen source, regenerates Valentine, proves the new codec on
+# the packets recorded from BDS 1.26.71, and opens a reviewable PR. See the known gap at
+# that check.
 
 on:
   schedule:
@@ -45,13 +46,6 @@ jobs:
             git -C "$dir" checkout --quiet "$latest"
           fi
 
-      - uses: actions/setup-go@v5
-        if: steps.protocolgen.outputs.changed == 'true'
-        with:
-          go-version: "1.26.x"
-          cache: true
-          cache-dependency-path: crates/valentine_gen/protocolgen/go.sum
-
       - name: Install Rust from rust-toolchain.toml
         if: steps.protocolgen.outputs.changed == 'true'
         run: rustup show active-toolchain
@@ -59,20 +53,27 @@ jobs:
       - uses: Swatinem/rust-cache@v2
         if: steps.protocolgen.outputs.changed == 'true'
 
-      - name: Verify protocolgen against gophertunnel
-        if: steps.protocolgen.outputs.changed == 'true'
-        working-directory: crates/valentine_gen/protocolgen
-        run: |
-          go run ./cmd/protocolgen verify-gophertunnel \
-            -manifest generated/1.26.70/manifest.json \
-            -report "$RUNNER_TEMP/protocolgen-gophertunnel-report.json"
-
       - name: Regenerate Valentine
         if: steps.protocolgen.outputs.changed == 'true'
         run: |
           cargo run -p valentine_gen -- --latest
           cargo fmt --all
           cargo check -p valentine --no-default-features --features bedrock_1_26_70
+
+      # KNOWN GAP, as in wire-conformance.yml: this stands in for protocolgen's comparison of
+      # the whole manifest with gophertunnel (`verify-gophertunnel`), whose pin is of 1.26.60
+      # (protocol 2225) and refuses the 1.26.70 manifest (protocol 2259). Until protocolgen
+      # pins a gophertunnel that speaks 2259, only the packets recorded from BDS 1.26.71 are
+      # proven here: a layout that no recording has is checked by nothing. Bring the comparison
+      # back then (with actions/setup-go), and keep this step beside it. It comes after the
+      # regeneration, so that it reads with the new codec.
+      - name: Round-trip every packet recorded from BDS 1.26.71
+        if: steps.protocolgen.outputs.changed == 'true'
+        run: |
+          set -euo pipefail
+          cargo test -p bds-extractor --test captures -- \
+            --exact packets_of_1_26_71_round_trip | tee "$RUNNER_TEMP/round-trip.txt"
+          grep -q "1 passed" "$RUNNER_TEMP/round-trip.txt"
 
       - name: Open the regenerated protocol pull request
         if: steps.protocolgen.outputs.changed == 'true'
@@ -90,7 +91,7 @@ jobs:
           body: |
             The pinned protocolgen revision moved, so Valentine was regenerated from its updated canonical manifest.
 
-            The protocolgen gophertunnel oracle gate and the generated Valentine crate check passed. Review the protocolgen manifest and generated Rust changes together before merging.
+            The generated Valentine crate check passed, and every packet recorded from BDS 1.26.71 round-trips. Layouts that no recording has are not checked: protocolgen's comparison with gophertunnel does not speak protocol 2259 yet. Review the protocolgen manifest and generated Rust changes together before merging.
 
       - name: Report no change
         if: steps.protocolgen.outputs.changed != 'true'
