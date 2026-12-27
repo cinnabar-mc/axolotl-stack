@@ -190,14 +190,16 @@ impl MobFacts<'_> {
     }
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
-    /// rule of the living physics step), or rain or snow falls on it (BDS
-    /// 1.26.51 hurts an enderman in all three).
+    /// rule of the living physics step), or rain falls on it. Snowfall does not
+    /// count: on BDS 1.26.71 it hurts no enderman, blaze or snow golem, on flat
+    /// ice plains nor on natural ones (`testdata/bds-1.26.71-golems.json`),
+    /// where 1.26.51 hurt endermen.
     fn touches_water(&self, entity: Entity) -> Option<bool> {
-        Some(self.wades(entity)? || self.rained_or_snowed_on(entity).unwrap_or(false))
+        self.wet(entity)
     }
 
     /// Whether water overlaps the actor's box or rain falls on it, which is
-    /// what Impaling asks (snowfall is not measured for it: it does not count).
+    /// what Impaling asks too.
     pub(crate) fn wet(&self, entity: Entity) -> Option<bool> {
         Some(self.wades(entity)? || self.rained_on(entity).unwrap_or(false))
     }
@@ -227,13 +229,6 @@ impl MobFacts<'_> {
     /// Whether rain falls on the actor's head; snow does not count.
     fn rained_on(&self, entity: Entity) -> Option<bool> {
         Some(self.falls_on(entity)? == Some(Precipitation::Rain))
-    }
-
-    /// Whether rain or snow falls on the actor's head: an enderman on an ice
-    /// plain was hurt as fast as on plains, in a desert never
-    /// (`testdata/bds-1.26.51-enderman-more.json`).
-    fn rained_or_snowed_on(&self, entity: Entity) -> Option<bool> {
-        Some(self.falls_on(entity)?.is_some())
     }
 
     /// What falls from the sky on the actor's head.

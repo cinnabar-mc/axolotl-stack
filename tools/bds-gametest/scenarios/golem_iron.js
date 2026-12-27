@@ -163,6 +163,50 @@ for (const [n, difficulty] of ['Normal', 'Normal', 'Normal', 'Peaceful', 'Peacef
     }
   },
 };
+// The same players again, but each hits a villager once more before the golem's eyes, 100 ticks after it came: is it the standing, the fresh blow, or both?
+// At last the worst comes back, who does nothing.
+for (let n = 0; n < 4; n++) scenarios[`gap alarm ${n}`] = { time: 2000, rules: { doMobSpawning: true }, ticks: 1 }, scenarios[`alarm ${n}`] = {
+  time: 2000, size: [32, 8, 32], limit: 6000, each: clean, rules: { doMobSpawning: true },
+  run: async (a) => {
+    const people = settle(a);
+    await a.wait(300);
+    // Blows before there is a golem; the one before its eyes comes to it.
+    const all = [['0', 0], ['12', 12], ['13', 13], ['14', 14], ['15', 15], ['17', 17], ['24', 24], ['25 idle', 25]].map(([label, blows], i) => ({ label, blows, one: tough(a.player([10 + i * 2, 0, 16], { label })) }));
+    await a.wait(5);
+    for (const e of people) tough(e);
+    for (let n = 0; n < 25; n++) { all.forEach((p, i) => { if (n < p.blows) { refill(people[i]); p.one.attackEntity(people[i]); } }); await a.wait(11); }
+    const away = (p) => p.one.setGameMode('Spectator');
+    all.forEach(away);
+    a.note('golem', (await a.until(() => golems(a).length, 3000)) ? a.local(golems(a)[0].location) : null);
+    const [golem] = golems(a);
+    if (!golem) return;
+    tough(golem);
+    const watch = async (p, ticks) => {
+      for (let t = 0; t < ticks; t++) { refill(p.one); if (golem.target) return [t, said(a, golem)]; await a.wait(1); }
+      return null;
+    };
+    for (const p of [...all, all.at(-1)]) {
+      const near = golem.location;
+      p.one.teleport({ x: near.x + (near.x > a.origin.x + 16 ? -5 : 5), y: a.origin.y, z: near.z });
+      refill(p.one); p.one.setGameMode('Survival'); refill(p.one);
+      a.note('comes', p.label);
+      let took = await watch(p, 100);
+      a.note('idle', took);
+      if (!took && !p.label.includes('idle')) {
+        const victim = people.filter((e) => e.isValid)[0];
+        refill(victim);
+        const before = health(victim).currentValue;
+        p.one.attackEntity(victim);
+        a.note('blow', round(before - health(victim).currentValue));
+        took = await watch(p, 200);
+        a.note('after it', took);
+      }
+      if (took) await a.wait(40);
+      away(p);
+      await a.wait(20);
+    }
+  },
+};
 // What the village has on record (play it with `--keep-world`: nothing is taken away at the end, `records.py` reads the world), and that a golem, one of
 // nobody's village here, does turn on such a player who hits it.
 scenarios.records = {
