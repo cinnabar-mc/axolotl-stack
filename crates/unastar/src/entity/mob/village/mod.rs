@@ -9,7 +9,8 @@
 //! ticks ([`look_around`]):
 //! 1. a claim whose block is gone, or that another mob holds, is dropped. One
 //!    in an unloaded chunk is kept;
-//! 2. without a bed it claims the nearest free one;
+//! 2. without a bed it claims the nearest free one. The places of a villager that is not
+//!    loaded are not free ([`saved::is_kept`]);
 //! 3. with a bed, an adult that is no nitwit claims the nearest free job
 //!    site. Until someone traded with it any will do, and it takes up that
 //!    site's profession; later only one of its own profession;
@@ -19,13 +20,19 @@
 //! unskilled again and its offers are forgotten; one that has traded keeps its
 //! profession and looks for another site of it.
 //!
-//! The reach of a search and that a job needs a bed are the Minecraft Wiki's
-//! account of Bedrock; a villager is not asked for a way to the place, as
-//! that account has it. None of it is measured.
+//! What it does not find in its own reach it gets from its village, at most 64 blocks
+//! outside whose bounds it stands: a village knows every place one of its villagers ever had in reach, also when that one
+//! is gone.
+//!
+//! The reach of a search, which is one block shorter to the east, the south and up, and
+//! that a job needs a bed are BDS 1.26.51's (`measured/technical/village_reach.json`), and
+//! so is what a village knows (`village_pool.json`). BDS deals the known places out in no
+//! order we can see; here the nearest free one is taken. A villager is not asked for a
+//! way to the place, as the Minecraft Wiki has it.
 //!
 //! With its claims a villager joins or founds a village ([`settlement`]). One
-//! without a bed belongs to the village it stands in, and so does an iron
-//! golem a village made, until it strays [`GOLEM_LEASH`] blocks from it. What
+//! without a bed belongs to the village it stands in or near. An iron golem a village
+//! made belongs to the one it stands in, until it strays [`GOLEM_LEASH`] blocks from it. What
 //! villages count is in [`census`], what they think of players in
 //! [`standing`], and what makes villagers hide in [`alarm`]. Raids on villages are
 //! `mob::raid`.
@@ -59,17 +66,16 @@ use super::components::village::{DwellerConfig, DwellerRole};
 use super::events::{fire_event, fire_named, is_family};
 use super::interaction::interact::broadcast_actor_event;
 use super::state::Dead;
-use super::trade::{Customer, Trades};
+use super::trade::{self, Customer, Trades};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{Player, Position};
 use crate::entity::definition::events::EventHandle;
 use crate::entity::definition::flags::ActorFlags;
 
-/// How far (sideways, up and down) a villager looks for a bed or a job site,
-/// and for a bell.
+/// How far (sideways, up and down) a villager looks for a bed, a job site and a bell
+/// ([`PointsOfInterest::nearest`]).
 pub const PLACE_REACH: (i32, i32) = (16, 4);
-pub const BELL_REACH: (i32, i32) = (32, 12);
 /// Villagers that look around in one tick; the others wait for the next.
 const LOOKS_PER_TICK: usize = 8;
 /// How near a player must be. A guess: BDS's villager took a job with one 128
@@ -193,6 +199,7 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
     let settled = config.profession.as_deref().filter(|_| !novice);
     let before = world.get::<Claims>(mob).copied().unwrap_or_default();
     let watched = is_watched(world, feet);
+    saved::adopt(world);
     let mut claims = before;
     let mut site = None;
     let read = world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
@@ -200,6 +207,9 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         let holds = |points: &PointsOfInterest, place: IVec3, fits: &dyn Fn(Poi) -> bool| {
             points.holder(place).is_none_or(|holder| holder == mob)
                 && poi::at(world, points, place).is_none_or(|point| point.is_some_and(fits))
+        };
+        let is_free = |points: &PointsOfInterest, place: IVec3| {
+            points.holder(place).is_none() && !saved::is_kept(world, place)
         };
         claims.bed = claims
             .bed
@@ -212,9 +222,10 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         claims.bell = claims.bell.filter(|&bell| {
             poi::at(world, &points, bell).is_none_or(|point| point == Some(Poi::Bell))
         });
+        let own = home(world, claims, feet);
         if claims.bed.is_none() {
-            match points.nearest(world, feet, PLACE_REACH, |points, place, kind| {
-                kind == Poi::Bed && points.holder(place).is_none()
+            match search(world, &mut points, feet, own, |points, place, kind| {
+                kind == Poi::Bed && is_free(points, place)
             }) {
                 Search::Found(place, _) => claims.bed = Some(place),
                 Search::Nothing => {}
@@ -225,9 +236,9 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
             return true;
         }
         if works && claims.job.is_none() && watched {
-            match points.nearest(world, feet, PLACE_REACH, |points, place, kind| {
+            match search(world, &mut points, feet, own, |points, place, kind| {
                 matches!(kind, Poi::Job(gives) if settled.is_none_or(|own| own == gives))
-                    && points.holder(place).is_none()
+                    && is_free(points, place)
             }) {
                 Search::Found(place, Poi::Job(gives)) => {
                     claims.job = Some(place);
@@ -238,7 +249,9 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
             }
         }
         if claims.bell.is_none() {
-            match points.nearest(world, feet, BELL_REACH, |_, _, kind| kind == Poi::Bell) {
+            match search(world, &mut points, feet, own, |_, _, kind| {
+                kind == Poi::Bell
+            }) {
                 Search::Found(place, _) => claims.bell = Some(place),
                 Search::Nothing => {}
                 Search::Later => return false,
@@ -285,6 +298,14 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
             role: Role::Villager,
         }),
     );
+    if let Some(village) = village {
+        let seen = world.resource_scope(|world, mut points: Mut<PointsOfInterest>| {
+            points.seen(world, feet, PLACE_REACH)
+        });
+        if let Some(village) = world.resource_mut::<Villages>().get_mut(village) {
+            village.learn(seen);
+        }
+    }
     let trade = claims.job.and_then(|job| trade_at(world, job));
     let look = Look {
         role: Role::Villager,
@@ -301,6 +322,11 @@ fn look_around(world: &mut World, mob: Entity, config: &DwellerConfig) -> bool {
         if let Some(village) = world.resource_mut::<Villages>().get_mut(village) {
             village.standings.welcome(config.first_reward);
         }
+    }
+    if claims.job.is_some() {
+        // Those of every tier, whether anybody clicks it or not, as BDS 1.26.51's. The
+        // trade a site gives applies after this look: then with the next one.
+        trade::stock(world, mob);
     }
     if let Some(profession) = site {
         take_up(world, mob, profession);
@@ -325,7 +351,31 @@ pub fn is_watched(world: &mut World, block: IVec3) -> bool {
 fn home(world: &World, claims: Claims, feet: IVec3) -> Option<VillageId> {
     let villages = world.resource::<Villages>();
     let bed = claims.bed.and_then(|bed| villages.of_place(bed));
-    bed.or_else(|| villages.at(feet))
+    bed.or_else(|| villages.around(feet))
+}
+
+/// The nearest place `wanted` accepts in the reach of a villager that stands at `feet`,
+/// else the nearest of those its `village` knows.
+fn search(
+    world: &World,
+    points: &mut PointsOfInterest,
+    feet: IVec3,
+    village: Option<VillageId>,
+    wanted: impl Fn(&PointsOfInterest, IVec3, Poi) -> bool,
+) -> Search {
+    let found = points.nearest(world, feet, PLACE_REACH, &wanted);
+    if found != Search::Nothing {
+        return found;
+    }
+    let points = &*points;
+    village
+        .and_then(|village| world.resource::<Villages>().get(village))
+        .into_iter()
+        .flat_map(|village| village.known())
+        .filter_map(|place| Some((place, poi::at(world, points, place)??)))
+        .filter(|&(place, kind)| wanted(points, place, kind))
+        .min_by_key(|(place, _)| (place.distance_squared(feet), place.to_array()))
+        .map_or(Search::Nothing, |(place, kind)| Search::Found(place, kind))
 }
 
 /// The golem or cat `mob` belongs to the village it stands in.

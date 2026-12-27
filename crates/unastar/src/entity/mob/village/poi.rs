@@ -86,7 +86,7 @@ impl Claims {
     }
 
     /// The places nobody else may hold.
-    fn owned(self) -> impl Iterator<Item = IVec3> {
+    pub(super) fn owned(self) -> impl Iterator<Item = IVec3> {
         [self.bed, self.job].into_iter().flatten()
     }
 
@@ -136,7 +136,7 @@ fn hold(
         .filter(|place| !old.contains(place))
         .flatten()
     {
-        villages.claim(place);
+        villages.claim(place, after.bed == Some(place));
         if after.bed == Some(place) {
             founded = villages.found(place);
         }
@@ -251,7 +251,8 @@ impl PointsOfInterest {
     }
 
     /// The nearest point within `reach` (sideways, up and down) of `from` that
-    /// `wanted` accepts.
+    /// `wanted` accepts: so many blocks west, north and down, and one less east, south
+    /// and up.
     pub fn nearest(
         &mut self,
         world: &World,
@@ -259,9 +260,9 @@ impl PointsOfInterest {
         reach: (i32, i32),
         wanted: impl Fn(&Self, IVec3, Poi) -> bool,
     ) -> Search {
-        let (xz, y) = reach;
+        let xz = reach.0;
         let first = world_to_chunk_coords(from.x - xz, from.z - xz);
-        let last = world_to_chunk_coords(from.x + xz, from.z + xz);
+        let last = world_to_chunk_coords(from.x + xz - 1, from.z + xz - 1);
         let mut complete = true;
         for x in first.0..=last.0 {
             for z in first.1..=last.1 {
@@ -272,27 +273,47 @@ impl PointsOfInterest {
             return Search::Later;
         }
         let mut nearest: Option<(i32, IVec3, Poi)> = None;
-        for x in first.0..=last.0 {
-            for z in first.1..=last.1 {
-                let Some(column) = self.columns.get(&(x, z)) else {
-                    continue;
-                };
-                for &(place, kind) in &column.points {
-                    let way = (place - from).abs();
-                    if way.x > xz || way.z > xz || way.y > y {
-                        continue;
-                    }
-                    let distance = way.length_squared();
-                    if nearest.is_none_or(|(best, ..)| distance < best) && wanted(self, place, kind)
-                    {
-                        nearest = Some((distance, place, kind));
-                    }
-                }
+        for (place, kind) in self.within(from, reach) {
+            let distance = place.distance_squared(from);
+            if nearest.is_none_or(|(best, ..)| distance < best) && wanted(self, place, kind) {
+                nearest = Some((distance, place, kind));
             }
         }
         nearest.map_or(Search::Nothing, |(_, place, kind)| {
             Search::Found(place, kind)
         })
+    }
+
+    /// The points within `reach` of `from`, as [`Self::nearest`] counts it, in the
+    /// columns that were read.
+    fn within(&self, from: IVec3, reach: (i32, i32)) -> impl Iterator<Item = (IVec3, Poi)> {
+        let (xz, y) = reach;
+        let first = world_to_chunk_coords(from.x - xz, from.z - xz);
+        let last = world_to_chunk_coords(from.x + xz - 1, from.z + xz - 1);
+        let near = |way: i32, reach: i32| (-reach..reach).contains(&way);
+        let columns = &self.columns;
+        (first.0..=last.0)
+            .flat_map(move |x| (first.1..=last.1).map(move |z| (x, z)))
+            .filter_map(move |column| columns.get(&column))
+            .flat_map(|column| column.points.iter().copied())
+            .filter(move |(place, _)| {
+                let way = *place - from;
+                near(way.x, xz) && near(way.z, xz) && near(way.y, y)
+            })
+    }
+
+    /// The points within `reach` of `from`, those of columns this tick cannot read
+    /// any more left out.
+    pub fn seen(&mut self, world: &World, from: IVec3, reach: (i32, i32)) -> Vec<IVec3> {
+        let xz = reach.0;
+        let first = world_to_chunk_coords(from.x - xz, from.z - xz);
+        let last = world_to_chunk_coords(from.x + xz - 1, from.z + xz - 1);
+        for x in first.0..=last.0 {
+            for z in first.1..=last.1 {
+                self.read(world, (x, z));
+            }
+        }
+        self.within(from, reach).map(|(place, _)| place).collect()
     }
 
     /// How many points between `min` and `max` `wanted` accepts; `None` while

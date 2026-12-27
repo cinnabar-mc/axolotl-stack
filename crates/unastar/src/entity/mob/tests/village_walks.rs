@@ -321,13 +321,18 @@ fn a_village_gets_a_cat_for_four_owned_beds() {
     }
     a.world().resource_mut::<GameRules>().do_mob_spawning = true;
     let mut tries = 0;
-    while cats(&mut a).is_empty() {
+    // The village alone, on its own clock.
+    let pass = |a: &mut Arena| {
+        a.world().resource_mut::<TickCounter>().current += 1;
         a.world().run_system_once(tick_villages).unwrap();
+    };
+    while cats(&mut a).is_empty() {
+        pass(&mut a);
         tries += 1;
-        assert!(tries < 40_000, "no cat");
+        assert!(tries <= 1_200, "no cat");
     }
     for _ in 0..5_000 {
-        a.world().run_system_once(tick_villages).unwrap();
+        pass(&mut a);
     }
     a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let [cat] = cats(&mut a)[..] else {
