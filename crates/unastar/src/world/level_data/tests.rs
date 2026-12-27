@@ -668,6 +668,60 @@ async fn new_worlds_get_bds_fresh_level_dat_with_the_configuration() {
     );
 }
 
+#[tokio::test]
+async fn cheats_enabled_is_written_to_level_dat_and_config_wins_on_load() {
+    use crate::server::house_rules::cheats_allowed;
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        // Default harness config has allow_cheats = true.
+        assert!(cheats_allowed(h.world()));
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(1));
+
+        assert!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "changesetting allow-cheats false",
+            )
+            .is_success()
+        );
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+
+        assert!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "changesetting allow-cheats true",
+            )
+            .is_success()
+        );
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(1));
+    }
+
+    // Reload with explicit server.allow_cheats = false: config governs startup,
+    // and saving updates level.dat to match.
+    let provider = Arc::new(LevelDBWorldProvider::open(dir.path().join("db")).unwrap());
+    let mut h = loaded_harness();
+    h.world()
+        .resource_mut::<crate::server::game::ServerConfigResource>()
+        .0
+        .house
+        .allow_cheats = false;
+    load_into(&mut h, dir.path(), provider).await;
+    assert!(!cheats_allowed(h.world()));
+    save(&mut h).await;
+    let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+    assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+}
+
 /// Writes the world `tools/bds-sweep/level_data.py import` opens on BDS:
 /// the capture's set session run on unastar, saved into
 /// `UNASTAR_LEVEL_DATA_OUT`.
@@ -761,14 +815,21 @@ async fn a_world_bds_saved_is_saved_back_as_bds_wrote_it() {
 
     let theirs = LevelDat::read(&hex(bds()["saved"]["level.dat"].as_str().unwrap())).unwrap();
     let mut ours = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
-    // A start counts one more start; the save time and the difficulty
-    // (the configuration's, as BDS takes server.properties') are new.
+    // A start counts one more start; the save time, difficulty and
+    // cheatsEnabled (the configuration's, as BDS takes server.properties') are
+    // new.
     assert_eq!(
         ours.long("worldStartCount").unwrap().unwrap(),
         theirs.long("worldStartCount").unwrap().unwrap() - 1
     );
     assert_eq!(ours.int("Difficulty").unwrap(), Some(1));
-    for name in ["worldStartCount", "LastPlayed", "Difficulty"] {
+    assert_eq!(ours.byte("cheatsEnabled").unwrap(), Some(1));
+    for name in [
+        "worldStartCount",
+        "LastPlayed",
+        "Difficulty",
+        "cheatsEnabled",
+    ] {
         ours.set(name, theirs.root[name].clone());
     }
     assert_eq!(ours, theirs);
@@ -979,11 +1040,14 @@ async fn bds_reads_the_level_unastar_writes() {
     };
     let shown = &bds()["unastar_world"];
 
-    // The same level.dat but the save time, and the same records but the
-    // ticking areas' random uuids.
+    // The same level.dat but the save time and cheatsEnabled (persisted from
+    // allow_cheats), and the same records but the ticking areas' random uuids.
     let mut ours = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
     let theirs = LevelDat::read(&hex(shown["level.dat"].as_str().unwrap())).unwrap();
-    ours.set("LastPlayed", theirs.root["LastPlayed"].clone());
+    assert_eq!(ours.byte("cheatsEnabled").unwrap(), Some(1));
+    for name in ["LastPlayed", "cheatsEnabled"] {
+        ours.set(name, theirs.root[name].clone());
+    }
     assert_eq!(ours, theirs);
     let without_uuids = |records: Vec<(String, Vec<u8>)>| -> Vec<(String, Vec<u8>)> {
         let mut records: Vec<(String, Vec<u8>)> = records

@@ -260,10 +260,10 @@ pub async fn accept_join_sequence<T: Transport>(
         .and_then(|saved| saved.enchanting_seed)
         .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
     join_params.start_game.enchantment_seed = enchanting_seed as i32;
-    // The clock, difficulty and game rules as they are now, not as the
-    // template was built at startup.
-    world.state.apply(&mut join_params.start_game);
-    house.announce(&mut join_params.start_game);
+    // Apply static house rules first, then live world state overrides so
+    // runtime changes (such as `/changesetting allow-cheats`) win over startup
+    // config.
+    apply_world_settings(&house, world.state, &mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
     crate::server::game::join::announce_player(
@@ -357,6 +357,18 @@ pub async fn accept_join_sequence<T: Transport>(
         reservation,
         lease,
     })
+}
+
+/// Applies static house rules first, then live world state overrides (clock,
+/// difficulty, game rules, world spawn, and live `commands_enabled`) so runtime
+/// changes such as `/changesetting allow-cheats` win over startup config.
+pub(crate) fn apply_world_settings(
+    house: &crate::server::house_rules::HouseRules,
+    state: &crate::world::rules::StartGameWorldState,
+    start: &mut jolyne::valentine::StartGamePacket,
+) {
+    house.announce(start);
+    state.apply(start);
 }
 
 /// What a joining player carries: what its account `left` with while no save has

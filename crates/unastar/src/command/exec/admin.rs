@@ -15,8 +15,10 @@
 //! - `permission list` prints the `ops` and `permissions` data sets, `reload`
 //!   reloads both (two lines) and resends every player's abilities, `set`
 //!   changes an online player's level (see [`super::op`] for persistence);
-//! - `changesetting` answers `commands.change-setting.success [setting]` and
-//!   sends nothing (difficulty numbers above 3 are `num.tooBig`);
+//! - `changesetting` answers `commands.change-setting.success [setting]`
+//!   (difficulty numbers above 3 are `num.tooBig`); toggling `allow-cheats`
+//!   also broadcasts `SetCommandsEnabled` to connected players and updates
+//!   `StartGameWorldState` for subsequent joins;
 //! - `setmaxplayers` bounds the value to the players online and to 40
 //!   connections, with an extra line saying which bound applied;
 //! - `save hold` / `query` / `resume` answer `Saving...`, the file list,
@@ -36,10 +38,12 @@ use crate::command::prelude::*;
 use crate::entity::components::{Player, PlayerName, PlayerSession};
 use crate::server::autosave::Autosave;
 use crate::server::game::ServerConfigResource;
-use crate::world::rules::Difficulty;
+use crate::world::rules::{Difficulty, StartGameWorldState};
 use bevy_ecs::prelude::{Resource, With};
 use jolyne::valentine::types::EnumsShowStoreOfferRedirectType;
-use jolyne::valentine::{ShowStoreOfferPacket, TransferPacket};
+use jolyne::valentine::{
+    McpePacket, SetCommandsEnabledPacket, ShowStoreOfferPacket, TransferPacket,
+};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -266,7 +270,7 @@ overloads! {
 
 /// The server settings `/changesetting` changed since the start. BDS's manual says of it
 /// that it changes them "without having to restart the server" and leaves
-/// server.properties alone; no packet follows (measured), so nobody is told.
+/// server.properties alone.
 #[derive(Resource, Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ServerSettings {
     pub allow_cheats: Option<bool>,
@@ -277,9 +281,14 @@ pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) 
     let mut settings = *ctx
         .world
         .get_resource_or_insert_with(ServerSettings::default);
+    let mut broadcast_cheats = None;
     let name = match args {
-        ChangeSettingArgs::Bool { value, .. } => {
+        ChangeSettingArgs::Bool {
+            setting: BoolSetting::AllowCheats,
+            value,
+        } => {
             settings.allow_cheats = Some(value);
+            broadcast_cheats = Some(value);
             "allow-cheats"
         }
         ChangeSettingArgs::Difficulty { value, .. } => {
@@ -303,6 +312,15 @@ pub fn run_changesetting(ctx: &mut CommandContext<'_>, args: ChangeSettingArgs) 
         }
     };
     ctx.world.insert_resource(settings);
+    if let Some(enabled) = broadcast_cheats {
+        if let Some(state) = ctx.world.get_resource::<StartGameWorldState>() {
+            state.set_commands_enabled(enabled);
+        }
+        let packet = McpePacket::from(SetCommandsEnabledPacket {
+            commands_enabled: enabled,
+        });
+        crate::dimension::broadcast(ctx.world, &packet);
+    }
     if name == "difficulty" {
         ctx.world.insert_resource(match settings.difficulty {
             Some(0) => Difficulty::Peaceful,
@@ -752,6 +770,47 @@ mod tests {
         assert!(!list.admits("Alice", None));
         assert!(console(&mut h, "allowlist off").is_success());
         assert!(h.world().resource::<Allowlist>().admits("Anyone", None));
+    }
+
+    #[test]
+    fn changesetting_allow_cheats_broadcasts_and_updates_start_game() {
+        use crate::command::exec::test_support::Harness;
+        use crate::command::{CommandSource, execute};
+        use crate::server::house_rules::HouseRules;
+        use crate::world::rules::StartGameWorldState;
+        use jolyne::valentine::{McpePacketData, StartGamePacket};
+
+        let mut h = Harness::new();
+        h.world()
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .house
+            .allow_cheats = false;
+        let player = h.player("Alice", true);
+        h.sent(player);
+
+        for expected in [true, false] {
+            let line = format!("changesetting allow-cheats {expected}");
+            let output = execute(h.world(), CommandSource::server(), &line);
+            assert!(output.is_success(), "{line}: {output:?}");
+
+            let packets: Vec<bool> = h
+                .sent(player)
+                .into_iter()
+                .filter_map(|packet| match packet {
+                    McpePacketData::SetCommandsEnabledPacket(p) => Some(p.commands_enabled),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(packets, vec![expected], "{line}");
+
+            let mut start = StartGamePacket::default();
+            let house = HouseRules::of(h.world());
+            let state = h.world().resource::<StartGameWorldState>();
+            assert_eq!(state.commands_enabled(), Some(expected), "{line}");
+            crate::server::connect::apply_world_settings(&house, state, &mut start);
+            assert_eq!(start.settings.commands_enabled, expected, "{line}");
+        }
     }
 
     #[test]
