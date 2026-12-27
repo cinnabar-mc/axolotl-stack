@@ -8,7 +8,7 @@ use unastar_bedrock_codegen::blocks::{BlockPalette, IdSet, StateValue, parse_des
 use unastar_bedrock_codegen::ir::{self, Biome, Feature, Obj, Scatter};
 use unastar_bedrock_codegen::model::{Dimension, Model};
 use unastar_bedrock_codegen::molang::Expr;
-use unastar_bedrock_codegen::runtime::{self, TemplateFeature, Worldgen};
+use unastar_bedrock_codegen::runtime::{self, TemplateFeature, Unbound, Worldgen};
 use unastar_data::blocks::{ALL_BLOCKS, BlockId, StateValue as Value};
 use unastar_noise::block_class;
 
@@ -137,13 +137,19 @@ pub(super) enum Order {
     FirstFailure,
 }
 
+/// Resolve the packs of the install at `path` as far as that needs no installed base data.
+pub(in crate::world::generator) fn read_packs(path: &Path) -> Result<Unbound, String> {
+    let packs = || Ok::<_, anyhow::Error>(runtime::read(path, palette()?)?);
+    packs().map_err(|e| e.to_string())
+}
+
 impl Tables {
     /// Store typed operations and numeric targets. Chunk workers never traverse JSON.
-    pub(super) fn load(path: &Path) -> anyhow::Result<Self> {
+    pub(super) fn bind(packs: Unbound) -> anyhow::Result<Self> {
         let ids = unastar_data::biomes::iter()
             .map(|b| Ok((b.identifier.clone(), u16::try_from(b.id)?)))
             .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
-        let data = runtime::load(path, palette()?, &ids)?;
+        let data = packs.bind(&ids)?;
         let m = &data.model;
         let biomes = m
             .biomes

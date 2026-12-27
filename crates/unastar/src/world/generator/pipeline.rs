@@ -17,6 +17,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use super::proto::{NativeBiome, ProtoChunk};
 use super::region::{DecorationRegion, DecorationWrites, SLOT_OFFSETS};
+use unastar_packs::cache::{Cache, Key};
+
 use crate::world::chunk::Chunk;
 use crate::world::known_structures::KnownStructure;
 use crate::world::{ChunkPos, WorldBounds};
@@ -33,6 +35,23 @@ pub struct SpawnPoint {
     pub y: i32,
     /// Block z.
     pub z: i32,
+}
+
+impl SpawnPoint {
+    /// The point `cache` has for `key`, or else what `search` finds, for the next start.
+    pub(crate) fn kept(cache: &Cache, key: &Key, search: impl FnOnce() -> Self) -> Self {
+        const KIND: &str = "spawn";
+        if let Some(kept) = cache.read(KIND, key, 12)
+            && let ([x, y, z], []) = kept.as_chunks()
+        {
+            let [x, y, z] = [*x, *y, *z].map(i32::from_le_bytes);
+            return Self { x, y, z };
+        }
+        let found = search();
+        let bytes = [found.x, found.y, found.z].map(i32::to_le_bytes).concat();
+        cache.keep(KIND, key, bytes);
+        found
+    }
 }
 
 /// A world generator: terrain stages per chunk plus an optional 3x3 decoration stage.
@@ -151,6 +170,23 @@ impl<V> ChunkCache<V> {
     fn len(&self) -> usize {
         self.inner.lock().expect("chunk cache poisoned").map.len()
     }
+}
+
+/// Runs `work` for every item, on as many threads as there are cores to run them.
+fn on_all_cores<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
+    let cores = std::thread::available_parallelism().map_or(1, |cores| cores.get());
+    let threads = cores.min(items.len());
+    let items = Mutex::new(items.into_iter());
+    let next = || items.lock().expect("a worker panicked").next();
+    std::thread::scope(|scope| {
+        for _ in 0..threads {
+            scope.spawn(|| {
+                while let Some(item) = next() {
+                    work(item);
+                }
+            });
+        }
+    });
 }
 
 /// Default number of cached protos: a 32x32 chunk area.
@@ -361,11 +397,29 @@ impl ChunkPipeline {
     pub fn find_spawn_within(&self, bounds: WorldBounds) -> SpawnPoint {
         self.generator.find_spawn(
             &|pos| {
+                if bounds.contains(pos) {
+                    self.make_inputs(pos);
+                }
                 self.generate_within(bounds, pos)
                     .expect("spawn chunk contains an unrepresentable native actor")
             },
             bounds,
         )
+    }
+
+    /// Makes what [`Self::generate`] needs for `pos` on all cores, into the caches. Only one
+    /// chunk is wanted here, so the generation pool could not share the work.
+    fn make_inputs(&self, pos: ChunkPos) {
+        if self.native.is_some() || !self.generator.decorates() {
+            return;
+        }
+        let around = |reach: i32| {
+            (-reach..=reach).flat_map(move |dx| {
+                (-reach..=reach).map(move |dz| ChunkPos::new(pos.x + dx, pos.z + dz))
+            })
+        };
+        on_all_cores(around(2).collect(), |pos| drop(self.proto(pos)));
+        on_all_cores(around(1).collect(), |origin| drop(self.decoration(origin)));
     }
 
     /// Number of cached protos (for benchmarks and tests).
@@ -593,6 +647,43 @@ mod tests {
         pipeline.generate(ChunkPos::new(1, 0)).unwrap();
         // Only the new column of 5.
         assert_eq!(generator.protos_made.load(Ordering::SeqCst), 30);
+    }
+
+    #[test]
+    fn a_chunk_made_on_all_cores_is_the_same_and_made_once() {
+        let serial = ChunkPipeline::new(Arc::new(PillarGenerator::new()));
+        let generator = Arc::new(PillarGenerator::new());
+        let parallel = ChunkPipeline::new(generator.clone());
+        for pos in [ChunkPos::new(0, 0), ChunkPos::new(1, 0)] {
+            parallel.make_inputs(pos);
+            let made = generator.protos_made.load(Ordering::SeqCst);
+            assert_eq!(
+                snapshot(&parallel.generate(pos).unwrap()),
+                snapshot(&serial.generate(pos).unwrap())
+            );
+            assert_eq!(generator.protos_made.load(Ordering::SeqCst), made);
+        }
+        // As many as `protos_are_generated_once_per_position` counts.
+        assert_eq!(generator.protos_made.load(Ordering::SeqCst), 30);
+    }
+
+    #[test]
+    fn a_kept_spawn_is_found_without_a_search() {
+        let dir = tempfile::tempdir().unwrap();
+        let cache = Cache::new(dir.path());
+        let point = SpawnPoint {
+            x: -5,
+            y: 71,
+            z: i32::MAX,
+        };
+        let key = Key::new("test");
+        assert_eq!(SpawnPoint::kept(&cache, &key, || point), point);
+        cache.write().unwrap();
+        let kept = SpawnPoint::kept(&cache, &key, || panic!("searched again"));
+        assert_eq!(kept, point);
+        let other = SpawnPoint { x: 1, y: 2, z: 3 };
+        let next = Key::new("another test");
+        assert_eq!(SpawnPoint::kept(&cache, &next, || other), other);
     }
 
     #[test]

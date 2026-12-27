@@ -22,7 +22,10 @@ Leave both keys out to use `UNASTAR_JAVA_DATA_DIR` and
   Supply `noise_settings/overworld.json` and its `density_function/` and `noise/` dependencies.
 - A configured JAR supplies the registries instead. The loader reads the game archive
   directly or inside `META-INF/versions/`, verifies its pinned SHA-256 and reads
-  `data/minecraft/worldgen/` in memory. It runs no Java process and extracts no files.
+  `data/minecraft/worldgen/` in memory. It runs no Java process. The server keeps the
+  resources the Overworld needs in its [startup cache](../unastar/README.md), under its own
+  binary and the path, size and times of the JAR. When one of them changes, or what was kept
+  does not compile, it reads and verifies the JAR again.
 - The Overworld biome preset names a Java builder. For climate lookup supply
   `reports/biome_parameters/minecraft/overworld.json` from a local data report or
   `java_data/biome_parameters_overworld.json` from the importer under the directory.

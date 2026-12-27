@@ -90,6 +90,7 @@ snap = "1.1"
 # Utilities
 bitflags = { version = "2", features = ["serde"] }
 uuid = { version = "1", features = ["v4"] }
+rayon = "1.10"
 chrono = { version = "0.4", features = ["serde"] }
 glam = "0.30"
 

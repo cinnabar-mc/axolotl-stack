@@ -18,9 +18,10 @@ use compile::{AXES, Id, Router, Settings};
 use eval::Scratch;
 pub use fill::{CellBox, CellWrite, TerrainBlock};
 use fill::{CornerColumnCache, LayerSummary};
-pub use input::resolve_inputs;
+pub use input::{Resources, resolve_inputs};
 use plan::Plan;
 use std::path::Path;
+use unastar_packs::cache::Cache;
 
 #[derive(Clone, Copy)]
 enum ClimateMode {
@@ -48,6 +49,7 @@ pub struct Overworld {
     sea_level: i32,
     width: usize,
     height: usize,
+    inputs: [u8; 32],
 }
 
 impl Overworld {
@@ -57,9 +59,33 @@ impl Overworld {
         java_data_dir: Option<&Path>,
         java_server_jar: Option<&Path>,
     ) -> Result<Self, String> {
-        input::load(java_data_dir, java_server_jar, |input| {
-            Self::compile(seed, input)
+        let (dir, jar) = resolve_inputs(java_data_dir, java_server_jar);
+        let resources = jar.map(|jar| Resources::read(&jar, None)).transpose()?;
+        Self::load_from(seed, dir.as_deref(), resources.as_ref(), None)
+    }
+
+    /// Compile a seed from resources that were read before. The environment has no say. Resources
+    /// from `cache` that do not compile are read from their JAR again and replaced there.
+    pub fn load_from(
+        seed: i64,
+        java_data_dir: Option<&Path>,
+        resources: Option<&Resources>,
+        cache: Option<&Cache>,
+    ) -> Result<Self, String> {
+        let compile = |resources: Option<&Resources>| {
+            input::load(java_data_dir, resources, |input| Self::compile(seed, input))
+        };
+        compile(resources).or_else(|error| {
+            match resources.and_then(|kept| kept.reread(cache, &error)) {
+                Some(fresh) => compile(Some(&fresh?)),
+                None => Err(error),
+            }
         })
+    }
+
+    /// SHA-256 of the names and contents this world was compiled from, without the seed.
+    pub fn inputs(&self) -> [u8; 32] {
+        self.inputs
     }
 
     /// The source and decoded definitions can be dropped after this returns.
@@ -129,6 +155,7 @@ impl Overworld {
             sea_level: settings.sea_level,
             width,
             height,
+            inputs: input.digest(),
         })
     }
 

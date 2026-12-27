@@ -10,6 +10,7 @@ fn capabilities_need_no_config_and_create_no_files() {
         .arg("--capabilities")
         .current_dir(directory.path())
         .env("UNASTAR_CONFIG", "missing/unastar.toml")
+        .env("UNASTAR_CACHE_DIR", directory.path().join("cache"))
         .output()
         .unwrap();
 

@@ -18,14 +18,15 @@ use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use unastar_packs::brarchive;
-use unastar_packs::packs::{Document, Family, parse_document};
+use unastar_packs::packs::{Document, Family, in_order, parse_document};
 use unastar_packs::zip::checked_name;
 
 const MAX_ENTRY: u64 = 8 << 20;
 
 /// Limit loose files and nested gzip streams independently of archive metadata.
-pub(crate) fn read_limited(origin: &str, reader: impl Read) -> Result<Vec<u8>> {
-    let mut bytes = Vec::new();
+/// `expected` only makes room.
+pub(crate) fn read_limited(origin: &str, reader: impl Read, expected: u64) -> Result<Vec<u8>> {
+    let mut bytes = Vec::with_capacity(expected.min(MAX_ENTRY) as usize + 1);
     reader
         .take(MAX_ENTRY + 1)
         .read_to_end(&mut bytes)
@@ -102,19 +103,31 @@ pub struct Worldgen {
     pub model: Model,
     /// Biomes newer than the server registry, kept out of numeric lookups.
     pub unbound_biomes: Vec<Biome>,
+    /// SHA-256 of the names and contents of every file that was read.
+    pub digest: [u8; 32],
 }
 
 type Documents = BTreeMap<Family, BTreeMap<String, Document>>;
 
+/// Everything of an install but its biomes, which wait for the numbers of the server's registry.
+pub struct Unbound {
+    path: PathBuf,
+    biomes: BTreeMap<String, Document>,
+    worldgen: Worldgen,
+}
+
 /// Resolve the requested families against the server's block and biome registries.
 pub fn load(path: &Path, palette: BlockPalette, ids: &BTreeMap<String, u16>) -> Result<Worldgen> {
+    read(path, palette)?.bind(ids)
+}
+
+/// Resolve what needs only the block registry.
+pub fn read(path: &Path, palette: BlockPalette) -> Result<Unbound> {
     let inputs = Inputs::open(path)?;
     let version = Version::detect(path, &inputs)?;
+    let digest = inputs.digest();
     let mut docs = Documents::new();
-    let mut files = Templates {
-        paths: BTreeMap::new(),
-        bytes: BTreeMap::new(),
-    };
+    let (mut templates, mut template_bytes) = (BTreeMap::new(), BTreeMap::new());
     for (layer, entries) in inputs.layers {
         if let (Some(layer), Some(version)) = (&layer, version)
             && layer.as_slice() > version.release.as_slice()
@@ -122,6 +135,7 @@ pub fn load(path: &Path, palette: BlockPalette, ids: &BTreeMap<String, u16>) -> 
             continue;
         }
         let mut overrides = Documents::new();
+        let mut sources = Vec::new();
         let mut paths = BTreeMap::new();
         for (name, bytes) in entries {
             let path = name.strip_prefix("behavior_packs/").unwrap_or(&name);
@@ -133,9 +147,8 @@ pub fn load(path: &Path, palette: BlockPalette, ids: &BTreeMap<String, u16>) -> 
                 if paths.insert(key.to_owned(), PathBuf::from(&name)).is_some() {
                     return Err(Error::data(name, "duplicate template in one layer"));
                 }
-                files.bytes.insert(PathBuf::from(name), bytes);
+                template_bytes.insert(PathBuf::from(name), bytes);
             } else if let Some((family, entry)) = source::family(relative) {
-                let documents = overrides.entry(family).or_default();
                 let origin = format!("{layer}/{}", family.path());
                 if relative.starts_with("__brarchive/") {
                     let prefix = entry
@@ -144,41 +157,28 @@ pub fn load(path: &Path, palette: BlockPalette, ids: &BTreeMap<String, u16>) -> 
                     for member in archive_documents(&name, &bytes)? {
                         let key = checked_name(&member.name).map_err(|e| Error::data(&name, e))?;
                         if key.ends_with(".json") && !member.data.is_empty() {
-                            insert(
-                                documents,
-                                family,
-                                &format!("{origin}:{prefix}{key}"),
-                                &member.data,
-                            )?;
+                            sources.push((family, format!("{origin}:{prefix}{key}"), member.data));
                         }
                     }
                 } else {
-                    insert(documents, family, &format!("{origin}:{entry}"), &bytes)?;
+                    sources.push((family, format!("{origin}:{entry}"), bytes));
                 }
             }
+        }
+        let parsed = in_order(&sources, |(family, origin, bytes)| {
+            worldgen_document(*family, origin, bytes)
+        })?;
+        for ((family, origin, _), doc) in sources.iter().zip(parsed) {
+            insert(overrides.entry(*family).or_default(), origin, doc)?;
         }
         for (family, layer) in overrides {
             docs.entry(family).or_default().extend(layer);
         }
-        files.paths.extend(paths);
+        templates.extend(paths);
     }
+    let mut files = Templates::new(templates, template_bytes);
     let mut take = |family| docs.remove(&family).unwrap_or_default();
-    let mut biomes = Vec::new();
-    let mut unbound_biomes = Vec::new();
-    for doc in take(Family::Biomes).values() {
-        if ids.contains_key(&doc.identifier) {
-            biomes.push(Biome::parse_with(doc, &palette, ids, Schema::Runtime)?);
-        } else {
-            let unbound = BTreeMap::from([(doc.identifier.clone(), u16::MAX)]);
-            unbound_biomes.push(Biome::parse_with(doc, &palette, &unbound, Schema::Runtime)?);
-        }
-    }
-    if biomes.is_empty() {
-        return Err(Error::data(
-            path.display().to_string(),
-            "no BDS biomes match the server registry",
-        ));
-    }
+    let biomes = take(Family::Biomes);
     let rules = take(Family::FeatureRules)
         .into_iter()
         .map(|(key, doc)| Ok((key, FeatureRule::parse_with(&doc, Schema::Runtime)?)))
@@ -192,21 +192,51 @@ pub fn load(path: &Path, palette: BlockPalette, ids: &BTreeMap<String, u16>) -> 
         check_depth(feature, &features, &mut depths, 0)?;
     }
     let structures =
-        StructureData::resolve(&palette, &features, &files, |family| Ok(take(family)))?;
+        StructureData::resolve(&palette, &features, &mut files, |family| Ok(take(family)))?;
     let model = Model {
         palette,
-        biomes,
+        biomes: Vec::new(),
         rules,
         features,
         structures,
         spawn_rules: BTreeMap::new(),
         inputs: Vec::new(),
     };
-    Ok(Worldgen {
-        version,
-        model,
-        unbound_biomes,
+    Ok(Unbound {
+        path: path.to_owned(),
+        biomes,
+        worldgen: Worldgen {
+            version,
+            model,
+            unbound_biomes: Vec::new(),
+            digest,
+        },
     })
+}
+
+impl Unbound {
+    /// Number the biomes. Those the registry does not have are kept apart.
+    pub fn bind(self, ids: &BTreeMap<String, u16>) -> Result<Worldgen> {
+        let mut worldgen = self.worldgen;
+        let palette = &worldgen.model.palette;
+        for doc in self.biomes.values() {
+            if ids.contains_key(&doc.identifier) {
+                let biome = Biome::parse_with(doc, palette, ids, Schema::Runtime)?;
+                worldgen.model.biomes.push(biome);
+            } else {
+                let unbound = BTreeMap::from([(doc.identifier.clone(), u16::MAX)]);
+                let biome = Biome::parse_with(doc, palette, &unbound, Schema::Runtime)?;
+                worldgen.unbound_biomes.push(biome);
+            }
+        }
+        if worldgen.model.biomes.is_empty() {
+            return Err(Error::data(
+                self.path.display().to_string(),
+                "no BDS biomes match the server registry",
+            ));
+        }
+        Ok(worldgen)
+    }
 }
 
 /// Reject cycles and bound recursion before publishing the feature graph.
@@ -239,13 +269,8 @@ fn check_depth<'a>(
     Ok(depth)
 }
 
-/// Reject repeated identifiers within one layer before applying pack overrides.
-fn insert(
-    docs: &mut BTreeMap<String, Document>,
-    family: Family,
-    origin: &str,
-    bytes: &[u8],
-) -> Result<()> {
+/// Parse one document and check that its family can use it.
+fn worldgen_document(family: Family, origin: &str, bytes: &[u8]) -> Result<Document> {
     let doc = parse_document(origin, bytes)?;
     if doc.identifier.is_empty()
         || match family {
@@ -258,6 +283,11 @@ fn insert(
     {
         return Err(Error::data(origin, "invalid worldgen document"));
     }
+    Ok(doc)
+}
+
+/// Reject repeated identifiers within one layer before applying pack overrides.
+fn insert(docs: &mut BTreeMap<String, Document>, origin: &str, doc: Document) -> Result<()> {
     if let Some(previous) = docs.insert(doc.identifier.clone(), doc) {
         return Err(Error::data(
             origin,

@@ -8,10 +8,14 @@ use jolyne::stream::{Failed, Handshake, Play, Server, Transport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
 use jolyne::{BedrockStream, JolyneError, WorldTemplate};
 use p384::SecretKey;
+use std::sync::Arc;
+use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
 use crate::dimension::Dimension;
+use crate::storage::level::dat::LevelDat;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
+use crate::world::generator::ahead::Helper;
 
 /// Why a join sequence stopped. The client has been sent a disconnect.
 #[derive(Debug, thiserror::Error)]
@@ -196,6 +200,7 @@ pub async fn accept_join_sequence<T: Transport>(
         // Without a player database it still comes back where it left.
         saved_data.as_ref().or(left.as_deref()),
         world_spawn,
+        None,
     )
     .await;
     if let Some(saved) = &mut saved_data {
@@ -220,6 +225,7 @@ pub async fn accept_join_sequence<T: Transport>(
             player_data_store,
             None,
             world_spawn,
+            None,
         );
         at_spawn.await
             == JoinPlace {
@@ -440,9 +446,44 @@ pub async fn resolve_spawn_location(
     player_data_store: &PlayerDataStore,
     saved_data: Option<&PlayerData>,
 ) -> SpawnLocation {
-    resolve_join_place(config, uuid, template, player_data_store, saved_data, None)
-        .await
-        .location
+    let place = resolve_join_place(
+        config,
+        uuid,
+        template,
+        player_data_store,
+        saved_data,
+        None,
+        None,
+    );
+    place.await.location
+}
+
+/// Starts the search [`resolve_join_place`] ends with, if it will need one, so that the terrain
+/// is made while the registries compile. The point is found once and shared, whoever comes first.
+pub(crate) fn search_spawn_ahead(
+    config: &UnastarConfig,
+    saved: Option<&LevelDat>,
+    cache: Option<Arc<Cache>>,
+) -> Helper {
+    let set = saved.and_then(|dat| crate::world::level_data::saved_spawn(dat).ok()?);
+    let world = config.world;
+    if set.is_some()
+        || world.dimension != 0
+        || !world.generator.uses_generation_pool()
+        || config
+            .spawn_rules
+            .iter()
+            .any(|rule| rule.location.is_some())
+    {
+        return Helper::default();
+    }
+    let (dir, jar) = (config.java_data_dir.clone(), config.java_server_jar.clone());
+    // Without a thread, whoever asks for the place searches.
+    Helper::start("spawn-search", move || {
+        let (dir, jar) = (dir.as_deref(), jar.as_deref());
+        let generator = world.generator;
+        generator.spawn_with_data(world.bounds, dir, jar, cache.as_deref());
+    })
 }
 
 /// [`resolve_spawn_location`] in a world whose spawn a command set or the
@@ -453,6 +494,8 @@ pub async fn resolve_spawn_location(
 /// Only the previous position can be outside of the home dimension. The rule
 /// does not answer when the server does not run the dimension it names (any
 /// more), so the player spawns at home.
+///
+/// A generator's spawn comes from `cache` or goes there, if this is who finds it.
 pub async fn resolve_join_place(
     config: &UnastarConfig,
     uuid: Option<&str>,
@@ -460,6 +503,7 @@ pub async fn resolve_join_place(
     player_data_store: &PlayerDataStore,
     saved_data: Option<&PlayerData>,
     world_spawn: Option<glam::IVec3>,
+    cache: Option<Arc<Cache>>,
 ) -> JoinPlace {
     let runs = config.world.runs();
     let run = |wire: i32| runs.iter().copied().find(|runs| runs.wire() == wire);
@@ -546,9 +590,12 @@ pub async fn resolve_join_place(
                 return crate::world::generator::ChunkPipeline::new(generator)
                     .find_spawn_within(world.bounds);
             }
-            world
-                .generator
-                .spawn_with_data(world.bounds, dir.as_deref(), jar.as_deref())
+            world.generator.spawn_with_data(
+                world.bounds,
+                dir.as_deref(),
+                jar.as_deref(),
+                cache.as_deref(),
+            )
         })
         .await
         .expect("spawn search panicked");
@@ -667,7 +714,16 @@ mod tests {
             ..UnastarConfig::default()
         };
         let template = WorldTemplate::default();
-        resolve_join_place(&config, Some(UUID), &template, store, saved_data, None).await
+        resolve_join_place(
+            &config,
+            Some(UUID),
+            &template,
+            store,
+            saved_data,
+            None,
+            None,
+        )
+        .await
     }
 
     /// The previous position counts in every dimension the server runs, from
@@ -855,5 +911,48 @@ mod tests {
             UNREADABLE_PLAYER_DATA_MESSAGE,
             "Unable to load saved player data. Contact the server operator."
         );
+    }
+
+    /// The search ahead has no head start it could count on: whoever asks for the place first
+    /// has to use the cache as well.
+    #[tokio::test]
+    async fn the_spawn_is_kept_and_used_without_a_search_ahead() {
+        use crate::world::{WorldBounds, WorldGenerator};
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("noise_settings");
+        fs::create_dir(&settings).unwrap();
+        let slope = serde_json::json!({
+            "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},"sea_level":63,
+            "noise_router":{"final_density":{"type":"minecraft:y_clamped_gradient",
+                "from_y":0,"to_y":160,"from_value":1,"to_value":-1}}
+        });
+        fs::write(settings.join("overworld.json"), slope.to_string()).unwrap();
+        let mut config = UnastarConfig {
+            java_data_dir: Some(dir.path().to_owned()),
+            ..Default::default()
+        };
+        config.world.generator = WorldGenerator::RuntimeOverworld { seed: 387 };
+        config.world.bounds = WorldBounds::Infinite;
+        config.spawn_rules.clear();
+        let store = PlayerDataStore::new(dir.path().join("players"));
+        let folder = dir.path().join("cache");
+        let ask = async || {
+            let cache = Arc::new(Cache::new(&folder));
+            let template = WorldTemplate::default();
+            let ours = Some(cache.clone());
+            let place = resolve_join_place(&config, None, &template, &store, None, None, ours);
+            let place = place.await.location;
+            cache.write().unwrap();
+            place
+        };
+        let first = ask().await;
+        assert_eq!(first.y, 80.0);
+        let file = folder.join("spawn");
+        let written = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(ask().await, first);
+        let after = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(after, written, "it was searched and written again");
     }
 }

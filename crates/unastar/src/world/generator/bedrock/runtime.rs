@@ -11,13 +11,15 @@ use super::rng::BedrockRandom;
 use super::simplex::SimplexNoise;
 use super::{level_seed, mixed_level_seed};
 use crate::world::generator::{
-    DecorationRegion, Generator, JavaDimension, NativeBiome, ProtoChunk, SpawnPoint, WorldGenRegion,
+    DecorationRegion, Generator, JavaDimension, NativeBiome, ProtoChunk, SpawnPoint,
+    WorldGenRegion, ahead,
 };
 use crate::world::{ChunkPos, WorldBounds};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tables::Tables;
+pub(in crate::world::generator) use tables::read_packs;
 use unastar_bedrock_codegen::ir::{Biome, Materials, SurfaceBuilder};
 use unastar_bedrock_codegen::model::Dimension;
 use unastar_data::blocks::BlockId;
@@ -113,12 +115,18 @@ impl BdsSource {
         if let Some(tables) = &install.tables {
             return Ok(tables.clone());
         }
-        let tables =
-            Arc::new(Tables::load(&install.path).map_err(|e| {
-                format!("world.generator.bds_dir ({}): {e}", install.path.display())
-            })?);
+        let tables = ahead::packs(&install.path)
+            .and_then(|packs| Tables::bind(packs).map_err(|e| e.to_string()))
+            .map_err(|e| format!("world.generator.bds_dir ({}): {e}", install.path.display()))?;
+        let tables = Arc::new(tables);
         install.tables = Some(tables.clone());
         Ok(tables)
+    }
+
+    /// SHA-256 of the pack files, once they were loaded.
+    pub(crate) fn digest(self) -> Option<[u8; 32]> {
+        let installs = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
+        Some(installs[self.0].tables.as_ref()?.data.digest)
     }
 
     /// Resolve the installation before settling or writing the world's generator record.
