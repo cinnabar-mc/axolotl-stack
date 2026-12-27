@@ -37,7 +37,9 @@ use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::shape::supports_center;
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaBlock, JavaState};
 use crate::structures::context::StructureContext;
-use crate::structures::piece::{PieceBase, StructurePiece, is_replaceable_by_structures};
+use crate::structures::piece::{
+    PieceBase, PlacementState, StructurePiece, is_replaceable_by_structures,
+};
 use crate::structures::start::{GenContext, GenerationStub, StructureKind};
 use crate::structures::transform::BoundingBox;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1353,6 +1355,17 @@ fn can_hang_chain_below(s: JavaState) -> bool {
 }
 
 impl StructurePiece for MineshaftCorridor {
+    fn placement_state(&self) -> Option<PlacementState> {
+        self.has_placed_spider
+            .load(Ordering::Relaxed)
+            .then_some(PlacementState::Spider)
+    }
+
+    fn restore_placement(&mut self, state: PlacementState) {
+        assert_eq!(state, PlacementState::Spider);
+        *self.has_placed_spider.get_mut() = true;
+    }
+
     fn base(&self) -> &PieceBase {
         &self.shaft.base
     }

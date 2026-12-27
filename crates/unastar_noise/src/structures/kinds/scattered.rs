@@ -41,7 +41,7 @@ use crate::features::java_blocks::{blocks as b, states};
 use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaState};
 use crate::structures::context::StructureContext;
-use crate::structures::piece::{PieceBase, StructurePiece, create_chest_at};
+use crate::structures::piece::{PieceBase, PlacementState, StructurePiece, create_chest_at};
 use crate::structures::processor::Processor;
 use crate::structures::start::{GenContext, GenerationStub, StructureKind};
 use crate::structures::template_data;
@@ -413,6 +413,33 @@ macro_rules! scattered_piece_impl {
         }
         fn bbox(&self) -> BoundingBox {
             self.sf.current_bbox()
+        }
+        fn placement_state(&self) -> Option<PlacementState> {
+            let Live {
+                height_position,
+                dy,
+                flags,
+            } = self.sf.lock();
+            Some(PlacementState::Scattered {
+                height_position,
+                dy,
+                flags,
+            })
+        }
+        fn restore_placement(&mut self, state: PlacementState) {
+            let PlacementState::Scattered {
+                height_position,
+                dy,
+                flags,
+            } = state
+            else {
+                unreachable!("scattered piece changed type");
+            };
+            self.sf.store(Live {
+                height_position,
+                dy,
+                flags,
+            });
         }
     };
 }
@@ -1486,6 +1513,17 @@ fn igloo_data_marker(
 }
 
 impl StructurePiece for IglooPiece {
+    fn placement_state(&self) -> Option<PlacementState> {
+        Some(PlacementState::Igloo(self.moved.load(Ordering::Relaxed)))
+    }
+
+    fn restore_placement(&mut self, state: PlacementState) {
+        let PlacementState::Igloo(dy) = state else {
+            unreachable!("igloo piece changed type");
+        };
+        *self.moved.get_mut() = dy;
+    }
+
     fn base(&self) -> &PieceBase {
         &self.inner.base
     }
