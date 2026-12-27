@@ -199,7 +199,8 @@ def transport():
             if case.startswith('changed'):
                 first = starts[0]
                 end = next(v[0] for v in shown if v[2] == 'none' and v[0] > first[0])
-                held = value_at(next(iter(arena['tracks']['chests'].values())), end)
+                # The chest that was broken has nothing.
+                held = {} if 'broken' in case else value_at(next(iter(arena['tracks']['chests'].values())), end)
                 out['at the end'].setdefault(case, {'shows': first[2], 'ticks': [], 'left': held})['ticks'].append(end - first[0])
     out['visit ticks'] = counted(out['visit ticks'])
     # From the end of a look in vain to the next at the same chest, of golems that did not move meanwhile.

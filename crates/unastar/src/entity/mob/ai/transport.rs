@@ -65,6 +65,12 @@ const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
 /// [`CLOSING_TICKS`].
 const CLOSING: f64 = 1.0;
 const CLOSING_TICKS: u32 = 40;
+/// Into a pit it steps from its rim: from this far, at most so deep (a golem of BDS
+/// goes down to a chest whose lid is 3.05 below it; deeper was not asked).
+const CLOSING_DOWN: f64 = 1.7;
+const DEEPEST: f64 = 3.5;
+/// How far past its place, of the way to the container's middle.
+const CLOSING_PAST: f64 = 0.2;
 /// A path search does not reach as far as the goal looks: a long way is walked
 /// in legs, at most so many of them.
 const MOST_LEGS: u32 = 8;
@@ -264,17 +270,19 @@ impl GoalContext<'_> {
         }
     }
 
-    /// Whether `place` is the next step, on the mob's level.
+    /// Whether `place` is the next step, on the mob's level or down from it.
     fn closes_in_on(&self, place: DVec3) -> bool {
         let way = place - self.body.feet;
-        way.with_y(0.0).length() <= CLOSING && way.y.abs() < 0.6
+        let near = if way.y < -0.6 { CLOSING_DOWN } else { CLOSING };
+        way.with_y(0.0).length() <= near && (-DEEPEST..0.6).contains(&way.y)
     }
 
     /// Search the way to `place`, or its next leg.
     fn path_a_leg(&mut self, place: DVec3) -> bool {
         let way = place - self.body.feet;
         if way.length() <= GO_HOME_LEG {
-            self.path_to(place)
+            // Without a way down it goes to the rim.
+            self.path_to(place) || (way.y < -0.6 && self.path_toward(place))
         } else {
             self.path_toward(self.body.feet + way.normalize() * GO_HOME_LEG)
         }
@@ -339,7 +347,10 @@ impl GoalContext<'_> {
                 && self.states.transport.closing < CLOSING_TICKS
             {
                 self.states.transport.closing += 1;
-                self.movement.set_wanted(place, 1.0, true);
+                // It stops up to a third of a block short of where it wants to.
+                let past = centre.with_y(place.y);
+                self.movement
+                    .set_wanted(place.lerp(past, CLOSING_PAST), 1.0, true);
                 return;
             }
             self.states.transport.legs += 1;

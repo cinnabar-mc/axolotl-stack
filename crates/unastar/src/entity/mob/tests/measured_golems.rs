@@ -295,7 +295,11 @@ fn a_golem_hits_through_no_wall_as_on_bds() {
         let mut a = quiet(3);
         let golem = a.adult(IRON, DVec3::new(-1.5, SURFACE, 0.5));
         a.world().entity_mut(golem).remove::<RandomStrollGoal>();
-        let foe = dummy(&mut a, "minecraft:zombie_pigman", DVec3::new(2.5, SURFACE, 0.5));
+        let foe = dummy(
+            &mut a,
+            "minecraft:zombie_pigman",
+            DVec3::new(2.5, SURFACE, 0.5),
+        );
         let taken = (0..100).any(|_| {
             a.ticks(1);
             a.world().get::<AttackTarget>(golem).is_some()
@@ -308,7 +312,12 @@ fn a_golem_hits_through_no_wall_as_on_bds() {
         };
         if wall != "none" {
             let top = if wall == "oak_fence" { 64 } else { 69 };
-            fill(&mut a, IVec3::new(0, 64, -12), IVec3::new(0, top, 12), &wall);
+            fill(
+                &mut a,
+                IVec3::new(0, 64, -12),
+                IVec3::new(0, top, 12),
+                &wall,
+            );
         }
         a.world().entity_mut(foe).insert(Health::new(10_000.0));
         for _ in 0..180 {
@@ -460,10 +469,12 @@ fn blows_and_snowballs_are_heard_as_on_bds() {
 
     let at = GROUND + DVec3::Z * 3.0;
     let thrower = a.adult(SNOW, at);
+    let prey = dummy(&mut a, "minecraft:zombie", at + DVec3::X * 4.0);
     a.packets();
     let (mut shots, mut balls) = (0, 0);
     for _ in 0..200 {
         hold(&mut a, thrower, at);
+        hold(&mut a, prey, at + DVec3::X * 4.0);
         a.ticks(1);
         for packet in a.packets() {
             match packet {
@@ -477,7 +488,10 @@ fn blows_and_snowballs_are_heard_as_on_bds() {
             }
         }
     }
-    assert!(balls >= 3 && (balls - shots).abs() <= 1, "{balls} snowballs, {shots} shots");
+    assert!(
+        balls >= 3 && (balls - shots).abs() <= 1,
+        "{balls} snowballs, {shots} shots"
+    );
 }
 
 /// The offer events of `golem` among the packets: their data, a stop as -1.

@@ -39,9 +39,7 @@ impl GoalContext<'_> {
             let Some(candidate) = Candidate::of(self.world, mob.entity) else {
                 continue;
             };
-            if !candidate.aabb.intersects(&area)
-                || candidate.feet().y - self.body.feet.y > LEDGE
-            {
+            if !candidate.aabb.intersects(&area) || candidate.feet().y - self.body.feet.y > LEDGE {
                 continue;
             }
             if let Some(entry) = self.can_attack(&goal.base, &candidate, false) {

@@ -371,7 +371,8 @@ fn an_iron_golem_throws_monsters_up_and_spares_creepers() {
     for _ in 0..1200 {
         a.ticks(1);
         let now = lost(&mut a, monster);
-        if now > before {
+        // Landing from that high costs it one or two, as on BDS.
+        if now - before > 2.0 {
             hits.push(now - before);
         }
         before = now;
