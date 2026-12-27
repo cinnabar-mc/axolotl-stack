@@ -548,6 +548,11 @@ mod tests {
     async fn contained_panic_poisons_the_connection() {
         tokio::time::timeout(Duration::from_secs(30), async {
             let (mut a, mut b, _listener) = connected_pair(NetherNetStreamConfig::default()).await;
+            let monitor = a.monitor();
+            a.feed(Message::reliable(Bytes::from_static(b"pending")))
+                .await
+                .unwrap();
+            assert!(monitor.queued_bytes() > 0);
             let error = a
                 .connection
                 .with("test", |_, _| -> () { panic!("rtc exploded") })
@@ -559,6 +564,8 @@ mod tests {
                     ..
                 }
             ));
+            assert_eq!(monitor.queued_bytes(), 0);
+            assert_eq!(monitor.rtt(), None);
             match a.next().await {
                 Some(Err(NetherNetError::DependencyPanic { message, .. })) => {
                     assert_eq!(message, "rtc exploded")
@@ -696,6 +703,7 @@ mod tests {
             assert_eq!(peer.next().await.unwrap().unwrap().buffer, payload);
             sender.close().await.unwrap();
             assert_eq!(monitor.queued_bytes(), 0);
+            assert_eq!(monitor.rtt(), None);
         })
         .await
         .expect("SCTP queue did not drain");

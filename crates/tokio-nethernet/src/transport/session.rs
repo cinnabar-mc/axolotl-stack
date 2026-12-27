@@ -192,6 +192,9 @@ impl Session {
 
     /// SCTP smoothed RTT, `None` before the association exists or measures.
     pub(crate) fn rtt(&self) -> Option<std::time::Duration> {
+        if self.closed {
+            return None;
+        }
         let (_, association) = self.association.as_ref()?;
         Some(association.rtt()).filter(|rtt| !rtt.is_zero())
     }
@@ -698,6 +701,9 @@ impl Session {
 
     /// Unacknowledged bytes across both data channels.
     pub(super) fn buffered(&mut self) -> usize {
+        if self.closed {
+            return 0;
+        }
         let ids = [self.channels[0].id, self.channels[1].id];
         let Some((_, association)) = &mut self.association else {
             return 0;

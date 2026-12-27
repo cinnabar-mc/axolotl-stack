@@ -26,6 +26,7 @@ use uuid::Uuid;
 /// example in go-xsapi xal/sisu/session_test.go:publishSession is a separate,
 /// unsupported path and must not be advertised by this transport.
 const CONNECTION_TYPE_WEBRTC: i32 = 3;
+const GET_HANDLE: &str = "get handle";
 
 /// Session information for broadcasting.
 #[derive(Debug, Clone)]
@@ -787,7 +788,7 @@ impl SessionClient {
         let response = self.client.load()?.execute(request).await?;
         Self::sync_server_time(&response);
 
-        let json: serde_json::Value = response_json(response, "get handle").await?;
+        let json: serde_json::Value = response_json(response, GET_HANDLE).await?;
         Ok(json)
     }
 
@@ -813,7 +814,7 @@ impl SessionClient {
             Ok(handle) => handle,
             Err(XblError::HttpStatus {
                 status: reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE,
-                ..
+                operation: GET_HANDLE,
             }) => {
                 return Ok(HandleVerification {
                     handle_exists: false,
@@ -961,6 +962,18 @@ mod tests {
         }
         for error in [XblError::Http(None), XblError::InvalidToken] {
             assert!(SessionClient::classify_handle(Err(error), "ours").is_err());
+        }
+    }
+
+    #[test]
+    fn missing_signing_or_discovery_resource_is_not_a_missing_handle() {
+        for status in [reqwest::StatusCode::NOT_FOUND, reqwest::StatusCode::GONE] {
+            let error = XblError::HttpStatus {
+                status,
+                operation: "NSAL title discovery",
+            };
+            let result = SessionClient::classify_handle(Err(error), "ours");
+            assert_eq!(result.unwrap_err().status(), Some(status));
         }
     }
 

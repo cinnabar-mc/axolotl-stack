@@ -122,12 +122,10 @@ struct ConnectionState {
     response_sent: bool,
     /// Whether we've received a CONNECTREQUEST.
     request_received: bool,
-    /// Network IDs that have sent signals for this connection.
-    seen_network_ids: HashSet<String>,
+    /// All observed peers, including those with no errors.
+    errors_by_network: HashMap<String, u32>,
     /// Number of candidates received.
     candidate_count: u32,
-    /// Number of errors received.
-    error_count: u32,
     /// When this connection was first seen.
     first_seen: Instant,
 }
@@ -137,9 +135,8 @@ impl ConnectionState {
         Self {
             response_sent: false,
             request_received: false,
-            seen_network_ids: HashSet::new(),
+            errors_by_network: HashMap::new(),
             candidate_count: 0,
-            error_count: 0,
             first_seen: Instant::now(),
         }
     }
@@ -263,9 +260,9 @@ impl SignalMonitor {
             .or_insert_with(ConnectionState::new);
 
         // Track network IDs for this connection
-        let is_new_network = !state.seen_network_ids.contains(network_id);
-        if state.seen_network_ids.len() < MAX_NETWORKS_PER_CONNECTION {
-            state.seen_network_ids.insert(network_id.clone());
+        let is_new_network = !state.errors_by_network.contains_key(network_id);
+        if is_new_network && state.errors_by_network.len() < MAX_NETWORKS_PER_CONNECTION {
+            state.errors_by_network.insert(network_id.clone(), 0);
         }
 
         match signal.typ {
@@ -332,13 +329,19 @@ impl SignalMonitor {
                 }
             }
             SignalType::Error => {
-                state.error_count = state.error_count.saturating_add(1);
+                let error_count = state
+                    .errors_by_network
+                    .get_mut(network_id)
+                    .map_or(1, |count| {
+                        *count = count.saturating_add(1);
+                        *count
+                    });
 
                 {
                     let mut stats = self.stats.write().await;
                     stats.errors_received = stats.errors_received.saturating_add(1);
                 }
-                if state.error_count >= self.config.error_threshold {
+                if error_count >= self.config.error_threshold {
                     let code = parse_signal_error_code(&signal.data).unwrap_or(-1);
                     let name = SignalErrorCode::name(code);
                     let severity = match code {
@@ -351,8 +354,7 @@ impl SignalMonitor {
                         connection_id: conn_id,
                         network_id: network_id.clone(),
                         description: format!(
-                            "CONNECTERROR {code} ({name}) from {network_id} - {} errors for this connection",
-                            state.error_count
+                            "CONNECTERROR {code} ({name}) from {network_id} - {error_count} errors for this connection"
                         ),
                         timestamp: Instant::now(),
                         severity,
@@ -690,7 +692,10 @@ mod tests {
                 })
                 .await;
         }
-        assert!(monitor.connections.read().await[&0].seen_network_ids.len() <= 16);
+        assert!(
+            monitor.connections.read().await[&0].errors_by_network.len()
+                <= MAX_NETWORKS_PER_CONNECTION
+        );
     }
 
     #[tokio::test]
@@ -751,6 +756,27 @@ mod tests {
         let stats = monitor.get_stats().await;
         assert_eq!(stats.errors_received, 4);
         assert_eq!(stats.anomalies_detected, 2);
+    }
+
+    #[tokio::test]
+    async fn peers_reusing_a_connection_id_have_separate_error_thresholds() {
+        let monitor = SignalMonitor::new(SignalMonitorConfig {
+            enabled: true,
+            error_threshold: 2,
+            ..Default::default()
+        });
+        let mut signal = signal_error(13);
+        for peer in ["first", "second"] {
+            signal.network_id = peer.into();
+            assert!(monitor.process_incoming(&signal).await.is_empty());
+        }
+        for peer in ["first", "second"] {
+            signal.network_id = peer.into();
+            let alerts = monitor.process_incoming(&signal).await;
+            assert_eq!(alerts.len(), 1);
+            assert_eq!(alerts[0].network_id, peer);
+            assert!(alerts[0].description.contains("2 errors"));
+        }
     }
 
     #[tokio::test]
