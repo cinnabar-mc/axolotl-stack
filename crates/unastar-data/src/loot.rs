@@ -1,37 +1,33 @@
-//! Canonical loot JSON built from the pinned vanilla pack and the explicitly
-//! attributed block overrides, embedded and decoded once at startup (D2).
-//! The typed schema/evaluator lives in the bevy-free unastar-rules crate.
-
-use serde::Deserialize;
-use std::sync::LazyLock;
+//! Pack loot with measured block drops for blocks without a pack table.
+use unastar_packs::packs::{Family, PackStack};
 use unastar_rules::loot::{LootTable, LootTables, decode_table};
 
-pub const VANILLA_JSON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/loot_tables.json"));
-
-#[derive(Deserialize)]
-struct Row {
-    name: String,
-    source: String,
-    table: serde_json::Value,
-}
-
-static VANILLA: LazyLock<LootTables> = LazyLock::new(|| {
-    let rows: Vec<Row> = serde_json::from_slice(VANILLA_JSON).expect("embedded loot JSON");
+pub(crate) fn load(stack: &PackStack) -> Result<LootTables, String> {
     let mut tables = LootTables::default();
-    for row in rows {
-        let table = decode_table(&row.name, &row.source, &row.table)
-            .unwrap_or_else(|e| panic!("embedded loot table: {e}"));
-        assert!(
-            tables.insert(table).is_none(),
-            "duplicate embedded loot table {}",
-            row.name
+    let overrides: crate::runtime::Documents =
+        serde_json::from_str(include_str!("../data/overrides/loot_tables/blocks.json"))
+            .map_err(|e| e.to_string())?;
+    for (name, table) in overrides {
+        if name.starts_with("//") {
+            continue;
+        }
+        tables.insert(
+            decode_table(&name, "unastar_block_loot_override", &table)
+                .map_err(|e| e.to_string())?,
         );
     }
-    tables
-});
+    for (file, value) in crate::runtime::documents(stack, Family::LootTables)? {
+        let name = file.trim_end_matches(".json");
+        tables.insert(
+            decode_table(name, "vanilla_behavior_pack", &value)
+                .map_err(|e| format!("loot_tables/{file}: {e}"))?,
+        );
+    }
+    Ok(tables)
+}
 
 pub fn vanilla() -> &'static LootTables {
-    &VANILLA
+    &crate::runtime::data().loot
 }
 
 pub fn get(name: &str) -> Option<&'static LootTable> {

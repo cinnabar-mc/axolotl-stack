@@ -735,7 +735,7 @@ fn a_packs_player_is_followed_in_part() {
         let mut addons = read(&broken);
         problem(&addons, &["p/entities/player.json", component]);
         let vanilla = actor_definitions::get(PLAYER).unwrap();
-        assert_eq!(&*addons.player(), &**vanilla, "{component}");
+        assert_eq!(&*addons.player().unwrap(), &**vanilla, "{component}");
     }
 }
 

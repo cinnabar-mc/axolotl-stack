@@ -34,9 +34,42 @@ use crate::entity::spawning::{self, NaturalSpawnRules};
 use crate::registry::addons::Addons;
 use crate::registry::block::BlockNetworkIds;
 use crate::registry::cameras::Cameras;
-use crate::registry::entity::{ActorDefinitionRegistry, EntityRegistryResource};
+use crate::registry::entity::{
+    ActorDefinitionRegistry, ActorDefinitionRegistryBuilder, EntityRegistryResource,
+};
 use crate::registry::tables::Tables;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
+
+/// Report bad cross-references before the shared registries are frozen.
+pub(super) fn validate_base(
+    base: &unastar_data::runtime::Data,
+    recipes: Vec<unastar_data::recipes::PackRecipe>,
+    trims: &jolyne::valentine::TrimDataPacket,
+) -> Result<(), String> {
+    let mut items = ItemRegistry::new();
+    items
+        .load_base(base.items()?)
+        .map_err(|e| format!("items: {e}"))?;
+    StationRules::with_trims(&items, trims).map_err(|e| e.to_string())?;
+    let items = Arc::new(items);
+    let recipes = RecipeRegistry::from_recipes(recipes).map_err(|e| format!("recipes: {e}"))?;
+    let catalog = CraftingCatalog::new(&recipes, &items, BlockRegistry::vanilla())
+        .map_err(|e| format!("recipes: {e:#}"))?;
+    CraftingExecutor::new(&catalog, &items).map_err(|e| format!("recipes: {e:#}"))?;
+    unlocks::compile(&catalog, &items).map_err(|e| format!("recipes: {e}"))?;
+    let mut builder = ActorDefinitionRegistryBuilder::default();
+    for definition in base.actors() {
+        builder.register(definition.clone());
+    }
+    let definitions = builder.freeze();
+    ActorPropertyRegistry::compile(&definitions).map_err(|e| format!("entities: {e}"))?;
+    MobRegistry::compile_kinds(&definitions, &items).map_err(|e| format!("entities: {e}"))?;
+    if let Some(player) = definitions.get("minecraft:player") {
+        PlayerRules::compile(player).map_err(|e| format!("player.json: {e}"))?;
+        ExhaustionValues::of(player).map_err(|e| format!("player.json: {e}"))?;
+    }
+    Ok(())
+}
 
 #[derive(Clone)]
 pub(super) struct Content {
@@ -139,10 +172,18 @@ impl Content {
         Self {
             unlocks: unlocks::compile(&catalog, &items)
                 .expect("vanilla unlock conditions compile, and checked ones of packs"),
-            player: PlayerRules::compile(&player)
-                .expect("vanilla player definition, or a checked one"),
-            exhaustion: ExhaustionValues::of(&player)
-                .expect("vanilla player definition, or a checked one"),
+            player: player
+                .as_deref()
+                .map(PlayerRules::compile)
+                .transpose()
+                .expect("validated player rules")
+                .unwrap_or_else(PlayerRules::minimal),
+            exhaustion: player
+                .as_deref()
+                .map(ExhaustionValues::of)
+                .transpose()
+                .expect("validated player exhaustion")
+                .unwrap_or_default(),
             books: books::BookItems::resolve(&items)
                 .expect("vanilla book and quill and written book"),
             stations: StationRules::compile(&items)

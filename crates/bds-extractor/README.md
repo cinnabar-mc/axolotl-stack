@@ -104,7 +104,7 @@ than the player are only counted, under `excluded`) and
 `manifest.json` (size and SHA-256 of every file, phases, per-summon actor type
 and command feedback, per-command packet names). `.bin` is the packet header
 and payload, the same format as
-`crates/unastar/src/registry/testdata/bds-1.26.51-item-registry.bin`;
+`crates/bds-extractor/captures/1.26.51/member/join/00030-ItemRegistryPacket.bin`;
 `.json` is the packet's derived `Debug` form converted to JSON (`debug_json.rs`;
 NBT decoded with sorted keys, tag types dropped).
 

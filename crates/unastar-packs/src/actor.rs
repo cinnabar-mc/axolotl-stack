@@ -389,6 +389,15 @@ pub fn load(origin: &str, bytes: &[u8], parser: &ActorParser<'_>) -> Result<Load
 
 /// Load an already-parsed document.
 pub fn load_value(origin: &str, value: &Value, parser: &ActorParser<'_>) -> Result<Loaded> {
+    load_value_through(origin, value, parser, BASE_GAME_VERSION)
+}
+
+fn load_value_through(
+    origin: &str,
+    value: &Value,
+    parser: &ActorParser<'_>,
+    maximum: [u32; 3],
+) -> Result<Loaded> {
     let registry = parser.filters;
     let err = |e: ParseError| Error::data(origin, e.to_string());
     let mut diags = Diagnostics::default();
@@ -428,7 +437,7 @@ pub fn load_value(origin: &str, value: &Value, parser: &ActorParser<'_>) -> Resu
     let description =
         parse_description(identifier, &entity["description"], &mut diags).map_err(err)?;
     let version = parse_version(&format_version).map_err(|m| Error::data(origin, m))?;
-    if version > BASE_GAME_VERSION {
+    if version > maximum {
         return Err(Error::data(
             origin,
             format!("unsupported format_version {format_version}"),
@@ -980,6 +989,15 @@ fn float(v: f64) -> Value {
 /// identifier replaces the whole definition; two files with the same
 /// identifier in one layer are an error.
 pub fn resolve_stack(stack: &PackStack, parser: &ActorParser<'_>) -> Result<Resolved> {
+    resolve_stack_through(stack, parser, BASE_GAME_VERSION)
+}
+
+/// Select a base game version without changing the add-on parser's ceiling.
+pub fn resolve_stack_through(
+    stack: &PackStack,
+    parser: &ActorParser<'_>,
+    maximum: [u32; 3],
+) -> Result<Resolved> {
     let mut out = Resolved::default();
     let mut layer_seen: BTreeMap<String, String> = BTreeMap::new();
     let mut current_layer = String::new();
@@ -1015,7 +1033,7 @@ pub fn resolve_stack(stack: &PackStack, parser: &ActorParser<'_>) -> Result<Reso
         if let Loaded::Definition {
             definition,
             diagnostics,
-        } = load_value(&origin, &document, parser)?
+        } = load_value_through(&origin, &document, parser, maximum)?
         {
             out.definitions.insert(
                 identifier,
