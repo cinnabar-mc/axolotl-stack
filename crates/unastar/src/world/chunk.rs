@@ -579,6 +579,23 @@ pub enum PaletteSize {
     Bits16 = 16, // 65536 palette entries max
 }
 
+// Dispatch once per section so the word loops have constant shifts and strides.
+macro_rules! with_index_width {
+    ($size:expr, $function:ident($($arg:expr),+)) => {
+        match $size {
+            PaletteSize::Bits0 => unreachable!("uniform storage has no indices"),
+            PaletteSize::Bits1 => $function::<1>($($arg),+),
+            PaletteSize::Bits2 => $function::<2>($($arg),+),
+            PaletteSize::Bits3 => $function::<3>($($arg),+),
+            PaletteSize::Bits4 => $function::<4>($($arg),+),
+            PaletteSize::Bits5 => $function::<5>($($arg),+),
+            PaletteSize::Bits6 => $function::<6>($($arg),+),
+            PaletteSize::Bits8 => $function::<8>($($arg),+),
+            PaletteSize::Bits16 => $function::<16>($($arg),+),
+        }
+    };
+}
+
 impl PaletteSize {
     /// Number of u32 words needed for 4096 block indices.
     pub const fn word_count(self) -> usize {
@@ -608,6 +625,44 @@ impl PaletteSize {
             Self::Bits8 => 4,
             Self::Bits16 => 2,
         }
+    }
+
+    /// The rounded-up reciprocal is exact over all 4096 XZY indices.
+    #[inline]
+    fn location(self, index: usize) -> (usize, usize) {
+        const LAYOUT: [(u64, usize); 17] = {
+            let mut table = [(0, 0); 17];
+            let mut bits = 1;
+            while bits <= 16 {
+                let slots = 32 / bits;
+                table[bits] = ((1u64 << 32).div_ceil(slots as u64), slots);
+                bits += 1;
+            }
+            table
+        };
+        let (reciprocal, slots) = LAYOUT[self as usize];
+        let word = ((index as u64 * reciprocal) >> 32) as usize;
+        (word, (index - word * slots) * self as usize)
+    }
+
+    /// Start each word on a fresh index and zero its unused high bits.
+    fn pack(self, indices: &[u16; BLOCKS_PER_SUBCHUNK]) -> Vec<u32> {
+        fn words<const BITS: usize>(indices: &[u16]) -> Vec<u32> {
+            indices
+                .chunks(32 / BITS)
+                .map(|group| {
+                    let mut word = 0;
+                    for (i, &index) in group.iter().enumerate() {
+                        word |= u32::from(index) << (i * BITS);
+                    }
+                    word
+                })
+                .collect()
+        }
+        if self == Self::Bits0 {
+            return Vec::new();
+        }
+        with_index_width!(self, words(indices))
     }
 
     /// Minimum size needed for a palette length.
@@ -748,30 +803,61 @@ impl Chunk {
         state_space: BlockStateSpace,
         bounds: Range<i32>,
     ) -> Self {
+        Self::pack_dense(x, z, blocks, state_space, bounds, Default::default())
+    }
+
+    /// Edited sections retain their original palette followed by first writes.
+    pub(super) fn pack_dense(
+        x: i32,
+        z: i32,
+        blocks: &[u32],
+        state_space: BlockStateSpace,
+        bounds: Range<i32>,
+        palettes: [Option<Vec<u32>>; Self::SECTIONS],
+    ) -> Self {
         Self::assert_bounds(&bounds);
         assert_eq!(
             blocks.len(),
             SUBCHUNK_COUNT as usize * BLOCKS_PER_SUBCHUNK,
             "dense chunk has the wrong size"
         );
-        let sub_chunks = blocks
+        let sub_chunks: Vec<_> = blocks
             .chunks_exact(BLOCKS_PER_SUBCHUNK)
+            .zip(palettes)
             .enumerate()
-            .map(|(index, section)| {
+            .map(|(index, (section, palette))| {
+                let changed = palette.is_some();
                 let storage = if bounds.contains(&(MIN_Y + index as i32 * 16)) {
-                    PalettedStorage::from_dense_yzx(section)
+                    PalettedStorage::pack_yzx(section, palette.unwrap_or_default())
                 } else {
                     PalettedStorage::single_block(state_space.air())
                 };
-                SubChunk::with_storage(storage, None, state_space)
+                let non_air = if storage.size == PaletteSize::Bits0 {
+                    u16::from(!state_space.is_air(storage.palette[0])) * BLOCKS_PER_SUBCHUNK as u16
+                } else {
+                    section
+                        .iter()
+                        .filter(|&&id| !state_space.is_air(id))
+                        .count() as u16
+                };
+                SubChunk {
+                    storage,
+                    secondary: None,
+                    non_air,
+                    changed,
+                }
             })
             .collect();
         let mut height_map = HeightMap {
             data: [bounds.start as i16; 256],
         };
+        let end = sub_chunks
+            .iter()
+            .rposition(|sub| sub.non_air != 0)
+            .map_or(0, |i| (i + 1) * 16);
         for lz in 0..16usize {
             for lx in 0..16usize {
-                let top = ((bounds.start - MIN_Y) as usize..(bounds.end - MIN_Y) as usize)
+                let top = ((bounds.start - MIN_Y) as usize..end)
                     .rev()
                     .find(|&y| !state_space.is_air(blocks[(y * 16 + lz) * 16 + lx]));
                 if let Some(y) = top {
@@ -2259,15 +2345,11 @@ impl SubChunk {
                 .iter()
                 .map(|&state| space.is_air(state))
                 .collect();
-            let mut count = 0u16;
-            for x in 0..16 {
-                for y in 0..16 {
-                    for z in 0..16 {
-                        count += u16::from(!air[storage.get_palette_index(x, y, z) as usize]);
-                    }
-                }
-            }
-            count
+            storage
+                .unpack()
+                .iter()
+                .filter(|&&index| !air[usize::from(index)])
+                .count() as u16
         };
     }
 
@@ -2495,46 +2577,62 @@ impl PalettedStorage {
     /// Pack 4096 blocks given in `(y, z, x)` order (y outermost) into the `(x, z, y)` index
     /// layout, with the smallest palette width that fits.
     fn from_dense_yzx(blocks: &[u32]) -> Self {
+        Self::pack_yzx(blocks, Vec::new())
+    }
+
+    /// Preserve any entries appended before packing, including unused ones.
+    fn pack_yzx(blocks: &[u32], mut palette: Vec<u32>) -> Self {
         debug_assert_eq!(blocks.len(), BLOCKS_PER_SUBCHUNK);
-        let mut palette: Vec<u32> = Vec::new();
+        if palette.is_empty() && blocks.iter().all(|&id| id == blocks[0]) {
+            return Self::single_block(blocks[0]);
+        }
         let mut indices = [0u16; BLOCKS_PER_SUBCHUNK];
-        let mut last = (u32::MAX, 0u16);
+        // Verify the full state on a hit: unrelated states can share the low byte.
+        let mut recent = [u16::MAX; 256];
+        let mut last = (!blocks[0], 0u16);
         for (i, &block) in blocks.iter().enumerate() {
-            let index = if block == last.0 && !palette.is_empty() {
+            let index = if block == last.0 {
                 last.1
             } else {
-                let index = match palette.iter().position(|&p| p == block) {
-                    Some(index) => index as u16,
-                    None => {
-                        palette.push(block);
-                        (palette.len() - 1) as u16
-                    }
-                };
-                last = (block, index);
-                index
+                let cached = &mut recent[block as u8 as usize];
+                if palette.get(usize::from(*cached)) != Some(&block) {
+                    *cached = match palette.iter().position(|&p| p == block) {
+                        Some(index) => index as u16,
+                        None => {
+                            palette.push(block);
+                            (palette.len() - 1) as u16
+                        }
+                    };
+                }
+                last = (block, *cached);
+                *cached
             };
             let (y, z, x) = (i >> 8, (i >> 4) & 15, i & 15);
             indices[(x << 8) | (z << 4) | y] = index;
         }
         let size = PaletteSize::from_palette_len(palette.len());
-        if size == PaletteSize::Bits0 {
-            return Self {
-                palette,
-                size,
-                indices: vec![],
-            };
-        }
-        let bits = size as usize;
-        let per_word = size.indices_per_word();
-        let mut words = vec![0u32; size.word_count()];
-        for (i, &index) in indices.iter().enumerate() {
-            words[i / per_word] |= (index as u32) << ((i % per_word) * bits);
-        }
         Self {
             palette,
             size,
-            indices: words,
+            indices: size.pack(&indices),
         }
+    }
+
+    /// Expand XZY indices word by word, excluding padding and the unused tail.
+    fn unpack(&self) -> [u16; BLOCKS_PER_SUBCHUNK] {
+        fn expand<const BITS: usize>(words: &[u32], indices: &mut [u16]) {
+            let mask = (1 << BITS) - 1;
+            for (&word, group) in words.iter().zip(indices.chunks_mut(32 / BITS)) {
+                for (i, index) in group.iter_mut().enumerate() {
+                    *index = ((word >> (i * BITS)) & mask) as u16;
+                }
+            }
+        }
+        let mut indices = [0; BLOCKS_PER_SUBCHUNK];
+        if self.size != PaletteSize::Bits0 {
+            with_index_width!(self.size, expand(&self.indices, &mut indices));
+        }
+        indices
     }
 
     /// Fill an entire Y layer with a block.
@@ -2572,11 +2670,7 @@ impl PalettedStorage {
         // XZY order: (x << 8) | (z << 4) | y
         let block_idx = (x << 8) | (z << 4) | y;
         let bits = self.size as usize;
-        let indices_per_word = self.size.indices_per_word();
-
-        let word_idx = block_idx / indices_per_word;
-        let idx_in_word = block_idx % indices_per_word;
-        let bit_pos = idx_in_word * bits;
+        let (word_idx, bit_pos) = self.size.location(block_idx);
 
         let mask = (1u32 << bits) - 1;
         let word = self.indices.get(word_idx).copied().unwrap_or(0);
@@ -2607,11 +2701,7 @@ impl PalettedStorage {
     fn set_palette_index(&mut self, x: usize, y: usize, z: usize, index: u16) {
         let block_idx = (x << 8) | (z << 4) | y;
         let bits = self.size as usize;
-        let indices_per_word = self.size.indices_per_word();
-
-        let word_idx = block_idx / indices_per_word;
-        let idx_in_word = block_idx % indices_per_word;
-        let bit_pos = idx_in_word * bits;
+        let (word_idx, bit_pos) = self.size.location(block_idx);
 
         let mask = (1u32 << bits) - 1;
         let word = &mut self.indices[word_idx];
@@ -2651,29 +2741,8 @@ impl PalettedStorage {
             return;
         }
 
-        // Copy all indices to new storage
-        let old_indices = std::mem::take(&mut self.indices);
-        let old_bits = old_size as usize;
-        let old_ipw = old_size.indices_per_word();
-        let old_mask = (1u32 << old_bits) - 1;
-
+        self.indices = new_size.pack(&self.unpack());
         self.size = new_size;
-        self.indices = vec![0u32; new_size.word_count()];
-
-        for block_idx in 0..BLOCKS_PER_SUBCHUNK {
-            // Read from old
-            let old_word_idx = block_idx / old_ipw;
-            let old_idx_in_word = block_idx % old_ipw;
-            let old_bit_pos = old_idx_in_word * old_bits;
-            let old_word = old_indices.get(old_word_idx).copied().unwrap_or(0);
-            let palette_idx = ((old_word >> old_bit_pos) & old_mask) as u16;
-
-            // Write to new
-            let x = block_idx >> 8;
-            let z = (block_idx >> 4) & 0xF;
-            let y = block_idx & 0xF;
-            self.set_palette_index(x, y, z, palette_idx);
-        }
     }
 
     /// Calculate bits needed per block index.
@@ -2725,11 +2794,14 @@ impl PalettedStorage {
         }
         let mut seen = std::collections::HashSet::with_capacity(self.palette.len());
         let listed_twice = !self.palette.iter().all(|&state| seen.insert(state));
+        if !changed && !listed_twice {
+            return None;
+        }
+        let mut indices = self.unpack();
         let mut used = vec![!changed; self.palette.len()];
         if changed {
-            for index in 0..BLOCKS_PER_SUBCHUNK {
-                let (x, z, y) = (index >> 8, (index >> 4) & 0xF, index & 0xF);
-                used[usize::from(self.get_palette_index(x, y, z))] = true;
+            for &index in &indices {
+                used[usize::from(index)] = true;
             }
         }
         // Kept entries in their order; a state listed again maps to its first.
@@ -2750,19 +2822,14 @@ impl PalettedStorage {
             return None;
         }
         let size = PaletteSize::from_palette_len(palette.len());
-        let mut out = Self {
+        for index in &mut indices {
+            *index = remap[usize::from(*index)];
+        }
+        Some(Self {
             palette,
             size,
-            indices: vec![0; size.word_count()],
-        };
-        if size != PaletteSize::Bits0 {
-            for index in 0..BLOCKS_PER_SUBCHUNK {
-                let (x, z, y) = (index >> 8, (index >> 4) & 0xF, index & 0xF);
-                let old = usize::from(self.get_palette_index(x, y, z));
-                out.set_palette_index(x, y, z, remap[old]);
-            }
-        }
-        Some(out)
+            indices: size.pack(&indices),
+        })
     }
 
     /// Append this block storage in the persistent form BDS saves (header low
@@ -3553,6 +3620,41 @@ mod tests {
         assert_eq!(data[0], 9);
         assert_eq!(data[1], 1);
         assert_eq!(data[2] as i8, 0);
+    }
+
+    #[test]
+    fn palette_widths_match_scalar_xzy_words_and_edits() {
+        for len in [1, 2, 4, 8, 16, 32, 64, 256, 257] {
+            let palette: Vec<_> = (0..len).map(|i| u32::MAX - i as u32).collect();
+            let dense: Vec<_> = (0..BLOCKS_PER_SUBCHUNK).map(|i| palette[i % len]).collect();
+            let mut storage = PalettedStorage::from_dense_yzx(&dense);
+            assert_eq!(storage.palette, palette);
+            let bits = storage.size as usize;
+            if bits == 0 {
+                assert!(storage.indices.is_empty());
+                continue;
+            }
+            let n = 32 / bits;
+            let mut expected = vec![0; BLOCKS_PER_SUBCHUNK.div_ceil(n)];
+            let mut indices = [0u16; BLOCKS_PER_SUBCHUNK];
+            for (i, index) in indices.iter_mut().enumerate() {
+                let (x, z, y) = (i >> 8, (i >> 4) & 15, i & 15);
+                let yzx = (y << 8) | (z << 4) | x;
+                *index = (yzx % len) as u16;
+                expected[i / n] |= u32::from(*index) << ((i % n) * bits);
+                assert_eq!(storage.get_block(x, y, z), dense[yzx]);
+            }
+            assert_eq!(storage.indices, expected);
+            assert_eq!(storage.unpack(), indices);
+            for i in 0..BLOCKS_PER_SUBCHUNK {
+                let index = (i + 1) % len;
+                storage.set_palette_index(i >> 8, i & 15, (i >> 4) & 15, index as u16);
+                let shift = (i % n) * bits;
+                expected[i / n] &= !(((1u32 << bits) - 1) << shift);
+                expected[i / n] |= (index as u32) << shift;
+            }
+            assert_eq!(storage.indices, expected);
+        }
     }
 
     #[test]

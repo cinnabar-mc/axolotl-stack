@@ -71,6 +71,14 @@ pub trait Generator: Send + Sync + 'static {
     /// Terrain stages for one chunk: noise, aquifers, ore veins, 3D biomes, surface, carvers.
     fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk;
 
+    /// Unpacked Bedrock terrain for a following surface pass, without actors or extra layers.
+    fn dense_terrain(
+        &self,
+        _pos: ChunkPos,
+    ) -> Option<(super::proto::DenseBlocks, super::QuartBiomes)> {
+        None
+    }
+
     /// Whether [`Generator::decorate`] places anything. Generators without decoration
     /// (flat, void) skip the 3x3 stage entirely.
     fn decorates(&self) -> bool;

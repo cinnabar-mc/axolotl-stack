@@ -395,6 +395,14 @@ impl<'a> DecorationRegion<'a> {
         }
     }
 
+    /// Visible quart layers in one neighbor, including the clamped edges of a shorter biome buffer.
+    pub(super) fn biome_quarts(&self, dx: i32, dz: i32) -> &[NativeBiome] {
+        self.protos
+            .get(slot_of(dx, dz))
+            .biomes
+            .layers(self.bounds.clone())
+    }
+
     /// Recorded writes.
     pub fn into_writes(self) -> DecorationWrites {
         self.writes

@@ -10,7 +10,12 @@ use crate::world::block_entity::{BlockEntity, LootTable};
 use std::cell::Cell;
 use unastar_bedrock_codegen::model::Dimension;
 use unastar_bedrock_codegen::structures::{KEEP_LAYER, Template};
-use unastar_data::blocks::{BlockId, by_runtime_id};
+use unastar_data::blocks::BlockId;
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static RULES_STARTED: Cell<usize> = const { Cell::new(0) };
+}
 
 impl template::Shape for Template {
     fn size(&self) -> [i32; 3] {
@@ -81,15 +86,18 @@ impl Tables {
         dimension: Dimension,
         seed: i64,
         population: u32,
+        present: super::super::BiomeSet,
     ) {
         let origin = BlockPos::new(pos.x * 16, 0, pos.z * 16);
         for rule in &self.rules {
-            if rule.dimension != dimension {
+            if rule.dimension != dimension || !present.intersects(&rule.biomes.0) {
                 continue;
             }
+            #[cfg(test)]
+            RULES_STARTED.set(RULES_STARTED.get() + 1);
             let random = feature_rule_seed(population, rule.hash);
             let mut scatter = BedrockRandom::new(random);
-            let mut feature = BedrockRandom::new(random);
+            let mut feature = None;
             let mut ctx = Ctx {
                 world: &mut *world,
                 rng: &mut scatter,
@@ -110,7 +118,7 @@ impl Tables {
                     }
                     let mut ctx = Ctx {
                         world: &mut *ctx.world,
-                        rng: &mut feature,
+                        rng: feature.get_or_insert_with(|| BedrockRandom::new(random)),
                         noise: ctx.noise,
                         seed,
                     };
@@ -161,15 +169,10 @@ impl Tables {
                 p,
                 *count,
                 *discard,
-                |id| {
-                    replacements
-                        .iter()
-                        .find(|(set, _)| set.as_ref().is_none_or(|s| s.contains(id)))
-                        .map(|(_, id)| *id)
-                },
+                |id| replacements.get(id),
                 |id| id == BlockId::AIR.0,
             ),
-            Placement::Template(t) => {
+            Placement::Template(t, intersection) => {
                 let shape = &self.data.model.structures.templates[t.template as usize];
                 let params = template::Params {
                     template: t.template,
@@ -182,7 +185,7 @@ impl Tables {
                     grounded: t.grounded,
                     unburied: t.unburied,
                     leveled: t.leveled,
-                    intersection: t.intersection.as_ref().map(|(set, motion)| {
+                    intersection: intersection.as_ref().map(|(set, motion)| {
                         template::Intersection {
                             allowed: |id| set.contains(id),
                             motion_blocking_only: *motion,
@@ -260,10 +263,10 @@ impl Tables {
                     }
                     let support = at.offset(0, *dy, 0);
                     let id = ctx.get(support);
-                    if allowed.as_ref().map_or_else(
-                        || by_runtime_id(id).is_some_and(|b| b.solid),
-                        |s| s.contains(id),
-                    ) {
+                    if allowed
+                        .as_ref()
+                        .map_or_else(|| super::tables::solid(id), |s| s.contains(id))
+                    {
                         return child(*i, ctx, if *embed { support } else { at });
                     }
                     at = support;
