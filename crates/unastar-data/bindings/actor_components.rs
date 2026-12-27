@@ -8952,3779 +8952,3053 @@ pub mod body {
     }
     fn default_admire_item_cooldown_after_being_attacked() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_admire_item.json#/properties/cooldown_after_being_attacked/default",
+            "minecraft:admire_item#cooldown_after_being_attacked",
         )
     }
     fn default_admire_item_duration() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_admire_item.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:admire_item#duration")
     }
     fn default_anger_level_anger_decrement_interval() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_anger_level.json#/properties/anger_decrement_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:anger_level#anger_decrement_interval")
     }
     fn default_anger_level_angry_boost() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_anger_level.json#/properties/angry_boost/default",
-        )
+        crate::runtime::schema_default("minecraft:anger_level#angry_boost")
     }
     fn default_anger_level_angry_threshold() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_anger_level.json#/properties/angry_threshold/default",
-        )
+        crate::runtime::schema_default("minecraft:anger_level#angry_threshold")
     }
     fn default_anger_level_max_anger() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_anger_level.json#/properties/max_anger/default",
-        )
+        crate::runtime::schema_default("minecraft:anger_level#max_anger")
     }
     fn default_anger_level_remove_targets_below_angry_threshold() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_anger_level.json#/properties/remove_targets_below_angry_threshold/default",
+            "minecraft:anger_level#remove_targets_below_angry_threshold",
         )
     }
     fn default_barter_cooldown_after_being_attacked() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_barter.json#/properties/cooldown_after_being_attacked/default",
-        )
+        crate::runtime::schema_default("minecraft:barter#cooldown_after_being_attacked")
     }
     fn default_behavior_admire_item_on_admire_item_start() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.admire_item.json#/properties/on_admire_item_start/default",
+            "minecraft:behavior.admire_item#on_admire_item_start",
         )
     }
     fn default_behavior_admire_item_on_admire_item_stop() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.admire_item.json#/properties/on_admire_item_stop/default",
+            "minecraft:behavior.admire_item#on_admire_item_stop",
         )
     }
     fn default_behavior_admire_item_sound_interval() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.admire_item.json#/properties/sound_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.admire_item#sound_interval")
     }
     fn default_behavior_aquatic_charge_attack_attack_reach() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.aquatic_charge_attack.json#/properties/attack_reach/default",
+            "minecraft:behavior.aquatic_charge_attack#attack_reach",
         )
     }
     fn default_behavior_aquatic_charge_attack_charge_cooldown_time() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.aquatic_charge_attack.json#/properties/charge_cooldown_time/default",
+            "minecraft:behavior.aquatic_charge_attack#charge_cooldown_time",
         )
     }
     fn default_behavior_aquatic_charge_attack_charge_overshoot_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.aquatic_charge_attack.json#/properties/charge_overshoot_distance/default",
+            "minecraft:behavior.aquatic_charge_attack#charge_overshoot_distance",
         )
     }
     fn default_behavior_aquatic_charge_attack_charge_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.aquatic_charge_attack.json#/properties/charge_speed/default",
+            "minecraft:behavior.aquatic_charge_attack#charge_speed",
         )
     }
     fn default_behavior_aquatic_charge_attack_knockback_force() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.aquatic_charge_attack.json#/properties/knockback_force/default",
+            "minecraft:behavior.aquatic_charge_attack#knockback_force",
         )
     }
     fn default_behavior_aquatic_charge_attack_max_charge_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.aquatic_charge_attack.json#/properties/max_charge_distance/default",
+            "minecraft:behavior.aquatic_charge_attack#max_charge_distance",
         )
     }
     fn default_behavior_avoid_block_avoid_block_sound() -> LevelSoundEvent {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_block.json#/properties/avoid_block_sound/default",
+            "minecraft:behavior.avoid_block#avoid_block_sound",
         )
     }
     fn default_behavior_avoid_block_sound_interval() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_block.json#/properties/sound_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.avoid_block#sound_interval")
     }
     fn default_behavior_avoid_block_sprint_speed_modifier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_block.json#/properties/sprint_speed_modifier/default",
+            "minecraft:behavior.avoid_block#sprint_speed_modifier",
         )
     }
     fn default_behavior_avoid_block_target_selection_method() -> String {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_block.json#/properties/target_selection_method/default",
+            "minecraft:behavior.avoid_block#target_selection_method",
         )
     }
     fn default_behavior_avoid_block_tick_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_block.json#/properties/tick_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.avoid_block#tick_interval")
     }
     fn default_behavior_avoid_block_walk_speed_modifier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_block.json#/properties/walk_speed_modifier/default",
+            "minecraft:behavior.avoid_block#walk_speed_modifier",
         )
     }
     fn default_behavior_avoid_mob_type_avoid_mob_sound() -> LevelSoundEvent {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/avoid_mob_sound/default",
+            "minecraft:behavior.avoid_mob_type#avoid_mob_sound",
         )
     }
     fn default_behavior_avoid_mob_type_avoid_target_xz() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/avoid_target_xz/default",
+            "minecraft:behavior.avoid_mob_type#avoid_target_xz",
         )
     }
     fn default_behavior_avoid_mob_type_avoid_target_y() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/avoid_target_y/default",
+            "minecraft:behavior.avoid_mob_type#avoid_target_y",
         )
     }
     fn default_behavior_avoid_mob_type_entity_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/entity_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.avoid_mob_type#entity_types")
     }
     fn default_behavior_avoid_mob_type_max_dist() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/max_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.avoid_mob_type#max_dist")
     }
     fn default_behavior_avoid_mob_type_max_flee() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/max_flee/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.avoid_mob_type#max_flee")
     }
     fn default_behavior_avoid_mob_type_on_escape_event() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/on_escape_event/default",
+            "minecraft:behavior.avoid_mob_type#on_escape_event",
         )
     }
     fn default_behavior_avoid_mob_type_probability_per_strength() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/probability_per_strength/default",
+            "minecraft:behavior.avoid_mob_type#probability_per_strength",
         )
     }
     fn default_behavior_avoid_mob_type_river_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/river_speed_multiplier/default",
+            "minecraft:behavior.avoid_mob_type#river_speed_multiplier",
         )
     }
     fn default_behavior_avoid_mob_type_sound_interval() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/sound_interval/default",
+            "minecraft:behavior.avoid_mob_type#sound_interval",
         )
     }
     fn default_behavior_avoid_mob_type_sprint_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/sprint_distance/default",
+            "minecraft:behavior.avoid_mob_type#sprint_distance",
         )
     }
     fn default_behavior_avoid_mob_type_sprint_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/sprint_speed_multiplier/default",
+            "minecraft:behavior.avoid_mob_type#sprint_speed_multiplier",
         )
     }
     fn default_behavior_avoid_mob_type_walk_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.avoid_mob_type.json#/properties/walk_speed_multiplier/default",
+            "minecraft:behavior.avoid_mob_type#walk_speed_multiplier",
         )
     }
     fn default_behavior_beg_look_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.beg.json#/properties/look_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.beg#look_distance")
     }
     fn default_behavior_beg_look_time() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.beg.json#/properties/look_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.beg#look_time")
     }
     fn default_behavior_breed_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.90/minecraft_behavior.breed.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.breed#speed_multiplier")
     }
     fn default_behavior_celebrate_celebration_sound() -> LevelSoundEvent {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate.json#/properties/celebration_sound/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.celebrate#celebration_sound")
     }
     fn default_behavior_celebrate_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.celebrate#duration")
     }
     fn default_behavior_celebrate_jump_interval() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate.json#/properties/jump_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.celebrate#jump_interval")
     }
     fn default_behavior_celebrate_on_celebration_end_event() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate.json#/properties/on_celebration_end_event/default",
+            "minecraft:behavior.celebrate#on_celebration_end_event",
         )
     }
     fn default_behavior_celebrate_sound_interval() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate.json#/properties/sound_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.celebrate#sound_interval")
     }
     fn default_behavior_celebrate_survive_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate_survive.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.celebrate_survive#duration")
     }
     fn default_behavior_celebrate_survive_fireworks_interval() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate_survive.json#/properties/fireworks_interval/default",
+            "minecraft:behavior.celebrate_survive#fireworks_interval",
         )
     }
     fn default_behavior_celebrate_survive_on_celebration_end_event() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.celebrate_survive.json#/properties/on_celebration_end_event/default",
+            "minecraft:behavior.celebrate_survive#on_celebration_end_event",
         )
     }
     fn default_behavior_charge_attack_max_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.charge_attack.json#/properties/max_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.charge_attack#max_distance")
     }
     fn default_behavior_charge_attack_min_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.charge_attack.json#/properties/min_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.charge_attack#min_distance")
     }
     fn default_behavior_charge_attack_sound_event() -> LevelSoundEvent {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.charge_attack.json#/properties/sound_event/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.charge_attack#sound_event")
     }
     fn default_behavior_charge_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.charge_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.charge_attack#speed_multiplier",
         )
     }
     fn default_behavior_charge_attack_success_rate() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.charge_attack.json#/properties/success_rate/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.charge_attack#success_rate")
     }
     fn default_behavior_circle_around_anchor_angle_change() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/angle_change/default",
+            "minecraft:behavior.circle_around_anchor#angle_change",
         )
     }
     fn default_behavior_circle_around_anchor_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/goal_radius/default",
+            "minecraft:behavior.circle_around_anchor#goal_radius",
         )
     }
     fn default_behavior_circle_around_anchor_height_above_target_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/height_above_target_range/default",
+            "minecraft:behavior.circle_around_anchor#height_above_target_range",
         )
     }
     fn default_behavior_circle_around_anchor_height_adjustment_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/height_adjustment_chance/default",
+            "minecraft:behavior.circle_around_anchor#height_adjustment_chance",
         )
     }
     fn default_behavior_circle_around_anchor_height_offset_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/height_offset_range/default",
+            "minecraft:behavior.circle_around_anchor#height_offset_range",
         )
     }
     fn default_behavior_circle_around_anchor_radius_adjustment_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/radius_adjustment_chance/default",
+            "minecraft:behavior.circle_around_anchor#radius_adjustment_chance",
         )
     }
     fn default_behavior_circle_around_anchor_radius_change() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/radius_change/default",
+            "minecraft:behavior.circle_around_anchor#radius_change",
         )
     }
     fn default_behavior_circle_around_anchor_radius_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/radius_range/default",
+            "minecraft:behavior.circle_around_anchor#radius_range",
         )
     }
     fn default_behavior_circle_around_anchor_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.circle_around_anchor.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.circle_around_anchor#speed_multiplier",
         )
     }
     fn default_behavior_controlled_by_player_fractional_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.controlled_by_player.json#/properties/fractional_rotation/default",
+            "minecraft:behavior.controlled_by_player#fractional_rotation",
         )
     }
     fn default_behavior_controlled_by_player_fractional_rotation_limit() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.controlled_by_player.json#/properties/fractional_rotation_limit/default",
+            "minecraft:behavior.controlled_by_player#fractional_rotation_limit",
         )
     }
     fn default_behavior_controlled_by_player_mount_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.controlled_by_player.json#/properties/mount_speed_multiplier/default",
+            "minecraft:behavior.controlled_by_player#mount_speed_multiplier",
         )
     }
     fn default_behavior_croak_duration() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.croak.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.croak#duration")
     }
     fn default_behavior_croak_interval() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.croak.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.croak#interval")
     }
     fn default_behavior_defend_trusted_target_aggro_sound() -> LevelSoundEvent {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.defend_trusted_target.json#/properties/aggro_sound/default",
+            "minecraft:behavior.defend_trusted_target#aggro_sound",
         )
     }
     fn default_behavior_defend_trusted_target_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.defend_trusted_target.json#/properties/entity_types/default",
+            "minecraft:behavior.defend_trusted_target#entity_types",
         )
     }
     fn default_behavior_defend_trusted_target_must_see_forget_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.defend_trusted_target.json#/properties/must_see_forget_duration/default",
+            "minecraft:behavior.defend_trusted_target#must_see_forget_duration",
         )
     }
     fn default_behavior_defend_trusted_target_on_defend_start() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.defend_trusted_target.json#/properties/on_defend_start/default",
+            "minecraft:behavior.defend_trusted_target#on_defend_start",
         )
     }
     fn default_behavior_defend_village_target_attack_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.defend_village_target.json#/properties/attack_chance/default",
+            "minecraft:behavior.defend_village_target#attack_chance",
         )
     }
     fn default_behavior_defend_village_target_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.defend_village_target.json#/properties/entity_types/default",
+            "minecraft:behavior.defend_village_target#entity_types",
         )
     }
     fn default_behavior_defend_village_target_must_see_forget_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.defend_village_target.json#/properties/must_see_forget_duration/default",
+            "minecraft:behavior.defend_village_target#must_see_forget_duration",
         )
     }
     fn default_behavior_delayed_attack_attack_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/attack_duration/default",
+            "minecraft:behavior.delayed_attack#attack_duration",
         )
     }
     fn default_behavior_delayed_attack_hit_delay_pct() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/hit_delay_pct/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#hit_delay_pct")
     }
     fn default_behavior_delayed_attack_inner_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/inner_boundary_time_increase/default",
+            "minecraft:behavior.delayed_attack#inner_boundary_time_increase",
         )
     }
     fn default_behavior_delayed_attack_max_path_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/max_path_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#max_path_time")
     }
     fn default_behavior_delayed_attack_melee_fov() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/melee_fov/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#melee_fov")
     }
     fn default_behavior_delayed_attack_min_path_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/min_path_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#min_path_time")
     }
     fn default_behavior_delayed_attack_on_attack() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/on_attack/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#on_attack")
     }
     fn default_behavior_delayed_attack_on_kill() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/on_kill/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#on_kill")
     }
     fn default_behavior_delayed_attack_outer_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/outer_boundary_time_increase/default",
+            "minecraft:behavior.delayed_attack#outer_boundary_time_increase",
         )
     }
     fn default_behavior_delayed_attack_path_fail_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/path_fail_time_increase/default",
+            "minecraft:behavior.delayed_attack#path_fail_time_increase",
         )
     }
     fn default_behavior_delayed_attack_path_inner_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/path_inner_boundary/default",
+            "minecraft:behavior.delayed_attack#path_inner_boundary",
         )
     }
     fn default_behavior_delayed_attack_path_outer_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/path_outer_boundary/default",
+            "minecraft:behavior.delayed_attack#path_outer_boundary",
         )
     }
     fn default_behavior_delayed_attack_reach_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/reach_multiplier/default",
+            "minecraft:behavior.delayed_attack#reach_multiplier",
         )
     }
     fn default_behavior_delayed_attack_sound_event() -> LevelSoundEvent {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/sound_event/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#sound_event")
     }
     fn default_behavior_delayed_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.delayed_attack#speed_multiplier",
         )
     }
     fn default_behavior_delayed_attack_track_target() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/track_target/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.delayed_attack#track_target")
     }
     fn default_behavior_delayed_attack_x_max_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/x_max_rotation/default",
+            "minecraft:behavior.delayed_attack#x_max_rotation",
         )
     }
     fn default_behavior_delayed_attack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.delayed_attack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.delayed_attack#y_max_head_rotation",
         )
     }
     fn default_behavior_dig_on_start() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.dig.json#/properties/on_start/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dig#on_start")
     }
     fn default_behavior_dragonchargeplayer_active_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonchargeplayer.json#/properties/active_speed/default",
+            "minecraft:behavior.dragonchargeplayer#active_speed",
         )
     }
     fn default_behavior_dragonchargeplayer_continue_charge_threshold_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonchargeplayer.json#/properties/continue_charge_threshold_time/default",
+            "minecraft:behavior.dragonchargeplayer#continue_charge_threshold_time",
         )
     }
     fn default_behavior_dragonchargeplayer_flight_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonchargeplayer.json#/properties/flight_speed/default",
+            "minecraft:behavior.dragonchargeplayer#flight_speed",
         )
     }
     fn default_behavior_dragonchargeplayer_target_zone() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonchargeplayer.json#/properties/target_zone/default",
+            "minecraft:behavior.dragonchargeplayer#target_zone",
         )
     }
     fn default_behavior_dragonchargeplayer_turn_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonchargeplayer.json#/properties/turn_speed/default",
+            "minecraft:behavior.dragonchargeplayer#turn_speed",
         )
     }
     fn default_behavior_dragonflaming_cooldown_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/cooldown_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dragonflaming#cooldown_time")
     }
     fn default_behavior_dragonflaming_flame_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/flame_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dragonflaming#flame_time")
     }
     fn default_behavior_dragonflaming_ground_flame_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/ground_flame_count/default",
+            "minecraft:behavior.dragonflaming#ground_flame_count",
         )
     }
     fn default_behavior_dragonflaming_roar_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/roar_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dragonflaming#roar_time")
     }
     fn default_behavior_dragonflaming_smoke_color() -> String {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/smoke_color/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dragonflaming#smoke_color")
     }
     fn default_behavior_dragonflaming_smoke_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/smoke_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dragonflaming#smoke_radius")
     }
     fn default_behavior_dragonflaming_smoke_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.dragonflaming.json#/properties/smoke_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.dragonflaming#smoke_time")
     }
     fn default_behavior_dragonstrafeplayer_active_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/active_speed/default",
+            "minecraft:behavior.dragonstrafeplayer#active_speed",
         )
     }
     fn default_behavior_dragonstrafeplayer_fireball_range() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/fireball_range/default",
+            "minecraft:behavior.dragonstrafeplayer#fireball_range",
         )
     }
     fn default_behavior_dragonstrafeplayer_flight_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/flight_speed/default",
+            "minecraft:behavior.dragonstrafeplayer#flight_speed",
         )
     }
     fn default_behavior_dragonstrafeplayer_switch_direction_probability() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/switch_direction_probability/default",
+            "minecraft:behavior.dragonstrafeplayer#switch_direction_probability",
         )
     }
     fn default_behavior_dragonstrafeplayer_target_in_range_and_in_view_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/target_in_range_and_in_view_time/default",
+            "minecraft:behavior.dragonstrafeplayer#target_in_range_and_in_view_time",
         )
     }
     fn default_behavior_dragonstrafeplayer_target_zone() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/target_zone/default",
+            "minecraft:behavior.dragonstrafeplayer#target_zone",
         )
     }
     fn default_behavior_dragonstrafeplayer_turn_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/turn_speed/default",
+            "minecraft:behavior.dragonstrafeplayer#turn_speed",
         )
     }
     fn default_behavior_dragonstrafeplayer_view_angle() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.dragonstrafeplayer.json#/properties/view_angle/default",
+            "minecraft:behavior.dragonstrafeplayer#view_angle",
         )
     }
     fn default_behavior_drink_milk_cooldown_seconds() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.120/minecraft_behavior.drink_milk.json#/properties/cooldown_seconds/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.drink_milk#cooldown_seconds")
     }
     fn default_behavior_drop_item_for_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.drop_item_for#cooldown")
     }
     fn default_behavior_drop_item_for_drop_item_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/drop_item_chance/default",
+            "minecraft:behavior.drop_item_for#drop_item_chance",
         )
     }
     fn default_behavior_drop_item_for_entity_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/entity_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.drop_item_for#entity_types")
     }
     fn default_behavior_drop_item_for_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.drop_item_for#goal_radius")
     }
     fn default_behavior_drop_item_for_max_head_look_at_height() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/max_head_look_at_height/default",
+            "minecraft:behavior.drop_item_for#max_head_look_at_height",
         )
     }
     fn default_behavior_drop_item_for_minimum_teleport_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/minimum_teleport_distance/default",
+            "minecraft:behavior.drop_item_for#minimum_teleport_distance",
         )
     }
     fn default_behavior_drop_item_for_offering_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/offering_distance/default",
+            "minecraft:behavior.drop_item_for#offering_distance",
         )
     }
     fn default_behavior_drop_item_for_on_drop_attempt() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/on_drop_attempt/default",
+            "minecraft:behavior.drop_item_for#on_drop_attempt",
         )
     }
     fn default_behavior_drop_item_for_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.drop_item_for#search_height")
     }
     fn default_behavior_drop_item_for_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.drop_item_for#speed_multiplier",
         )
     }
     fn default_behavior_drop_item_for_target_range() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/target_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.drop_item_for#target_range")
     }
     fn default_behavior_drop_item_for_teleport_offset() -> Vec3 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/teleport_offset/default",
+            "minecraft:behavior.drop_item_for#teleport_offset",
         )
     }
     fn default_behavior_drop_item_for_time_of_day_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.drop_item_for.json#/properties/time_of_day_range/default",
+            "minecraft:behavior.drop_item_for#time_of_day_range",
         )
     }
     fn default_behavior_eat_block_eat_and_replace_block_pairs() -> Vec<
         EatAndReplaceBlockPair,
     > {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.eat_block.json#/properties/eat_and_replace_block_pairs/default",
+            "minecraft:behavior.eat_block#eat_and_replace_block_pairs",
         )
     }
     fn default_behavior_eat_block_on_eat() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.eat_block.json#/properties/on_eat/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_block#on_eat")
     }
     fn default_behavior_eat_block_success_chance() -> MolangValue {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.eat_block.json#/properties/success_chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_block#success_chance")
     }
     fn default_behavior_eat_block_time_until_eat() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.eat_block.json#/properties/time_until_eat/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_block#time_until_eat")
     }
     fn default_behavior_eat_mob_eat_animation_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.eat_mob.json#/properties/eat_animation_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_mob#eat_animation_time")
     }
     fn default_behavior_eat_mob_pull_in_force() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.eat_mob.json#/properties/pull_in_force/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_mob#pull_in_force")
     }
     fn default_behavior_eat_mob_reach_mob_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.eat_mob.json#/properties/reach_mob_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_mob#reach_mob_distance")
     }
     fn default_behavior_eat_mob_run_speed() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.eat_mob.json#/properties/run_speed/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.eat_mob#run_speed")
     }
     fn default_behavior_emerge_cooldown_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.emerge.json#/properties/cooldown_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.emerge#cooldown_time")
     }
     fn default_behavior_emerge_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.emerge.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.emerge#duration")
     }
     fn default_behavior_emerge_on_done() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.emerge.json#/properties/on_done/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.emerge#on_done")
     }
     fn default_behavior_explore_outskirts_dist_from_boundary() -> Vec3 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/dist_from_boundary/default",
+            "minecraft:behavior.explore_outskirts#dist_from_boundary",
         )
     }
     fn default_behavior_explore_outskirts_explore_dist() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/explore_dist/default",
+            "minecraft:behavior.explore_outskirts#explore_dist",
         )
     }
     fn default_behavior_explore_outskirts_max_travel_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/max_travel_time/default",
+            "minecraft:behavior.explore_outskirts#max_travel_time",
         )
     }
     fn default_behavior_explore_outskirts_min_dist_from_target() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/min_dist_from_target/default",
+            "minecraft:behavior.explore_outskirts#min_dist_from_target",
         )
     }
     fn default_behavior_explore_outskirts_min_perimeter() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/min_perimeter/default",
+            "minecraft:behavior.explore_outskirts#min_perimeter",
         )
     }
     fn default_behavior_explore_outskirts_min_wait_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/min_wait_time/default",
+            "minecraft:behavior.explore_outskirts#min_wait_time",
         )
     }
     fn default_behavior_explore_outskirts_next_xz() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/next_xz/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.explore_outskirts#next_xz")
     }
     fn default_behavior_explore_outskirts_next_y() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/next_y/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.explore_outskirts#next_y")
     }
     fn default_behavior_explore_outskirts_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.explore_outskirts#speed_multiplier",
         )
     }
     fn default_behavior_explore_outskirts_timer_ratio() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.explore_outskirts.json#/properties/timer_ratio/default",
+            "minecraft:behavior.explore_outskirts#timer_ratio",
         )
     }
     fn default_behavior_fertilize_farm_block_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/goal_radius/default",
+            "minecraft:behavior.fertilize_farm_block#goal_radius",
         )
     }
     fn default_behavior_fertilize_farm_block_max_fertilizer_usage() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/max_fertilizer_usage/default",
+            "minecraft:behavior.fertilize_farm_block#max_fertilizer_usage",
         )
     }
     fn default_behavior_fertilize_farm_block_search_cooldown_max_seconds() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/search_cooldown_max_seconds/default",
+            "minecraft:behavior.fertilize_farm_block#search_cooldown_max_seconds",
         )
     }
     fn default_behavior_fertilize_farm_block_search_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/search_count/default",
+            "minecraft:behavior.fertilize_farm_block#search_count",
         )
     }
     fn default_behavior_fertilize_farm_block_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/search_height/default",
+            "minecraft:behavior.fertilize_farm_block#search_height",
         )
     }
     fn default_behavior_fertilize_farm_block_search_range() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/search_range/default",
+            "minecraft:behavior.fertilize_farm_block#search_range",
         )
     }
     fn default_behavior_fertilize_farm_block_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.fertilize_farm_block.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.fertilize_farm_block#speed_multiplier",
         )
     }
     fn default_behavior_find_cover_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.find_cover.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.find_cover#speed_multiplier")
     }
     fn default_behavior_find_mount_max_failed_attempts() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.find_mount.json#/properties/max_failed_attempts/default",
+            "minecraft:behavior.find_mount#max_failed_attempts",
         )
     }
     fn default_behavior_find_mount_mount_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.find_mount.json#/properties/mount_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.find_mount#mount_distance")
     }
     fn default_behavior_find_underwater_treasure_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.find_underwater_treasure.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.find_underwater_treasure#speed_multiplier",
         )
     }
     fn default_behavior_find_underwater_treasure_stop_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.find_underwater_treasure.json#/properties/stop_distance/default",
+            "minecraft:behavior.find_underwater_treasure#stop_distance",
         )
     }
     fn default_behavior_fire_at_target_attack_cooldown() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/attack_cooldown/default",
+            "minecraft:behavior.fire_at_target#attack_cooldown",
         )
     }
     fn default_behavior_fire_at_target_attack_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/attack_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.fire_at_target#attack_range")
     }
     fn default_behavior_fire_at_target_max_head_rotation_x() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/max_head_rotation_x/default",
+            "minecraft:behavior.fire_at_target#max_head_rotation_x",
         )
     }
     fn default_behavior_fire_at_target_max_head_rotation_y() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/max_head_rotation_y/default",
+            "minecraft:behavior.fire_at_target#max_head_rotation_y",
         )
     }
     fn default_behavior_fire_at_target_owner_anchor() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/owner_anchor/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.fire_at_target#owner_anchor")
     }
     fn default_behavior_fire_at_target_owner_offset() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/owner_offset/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.fire_at_target#owner_offset")
     }
     fn default_behavior_fire_at_target_post_shoot_delay() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/post_shoot_delay/default",
+            "minecraft:behavior.fire_at_target#post_shoot_delay",
         )
     }
     fn default_behavior_fire_at_target_pre_shoot_delay() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/pre_shoot_delay/default",
+            "minecraft:behavior.fire_at_target#pre_shoot_delay",
         )
     }
     fn default_behavior_fire_at_target_ranged_fov() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/ranged_fov/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.fire_at_target#ranged_fov")
     }
     fn default_behavior_fire_at_target_target_anchor() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/target_anchor/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.fire_at_target#target_anchor")
     }
     fn default_behavior_fire_at_target_target_offset() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.fire_at_target.json#/properties/target_offset/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.fire_at_target#target_offset")
     }
     fn default_behavior_flee_sun_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.flee_sun.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.flee_sun#speed_multiplier")
     }
     fn default_behavior_float_chance_per_tick_to_float() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.float.json#/properties/chance_per_tick_to_float/default",
+            "minecraft:behavior.float#chance_per_tick_to_float",
         )
     }
     fn default_behavior_float_wander_float_duration() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/float_duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.float_wander#float_duration")
     }
     fn default_behavior_float_wander_float_wander_has_move_control() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/float_wander_has_move_control/default",
+            "minecraft:behavior.float_wander#float_wander_has_move_control",
         )
     }
     fn default_behavior_float_wander_surface_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/surface_xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.float_wander#surface_xz_dist")
     }
     fn default_behavior_float_wander_surface_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/surface_y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.float_wander#surface_y_dist")
     }
     fn default_behavior_float_wander_use_home_position_restriction() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/use_home_position_restriction/default",
+            "minecraft:behavior.float_wander#use_home_position_restriction",
         )
     }
     fn default_behavior_float_wander_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.float_wander#xz_dist")
     }
     fn default_behavior_float_wander_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.float_wander.json#/properties/y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.float_wander#y_dist")
     }
     fn default_behavior_follow_caravan_entity_count() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.follow_caravan.json#/properties/entity_count/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_caravan#entity_count")
     }
     fn default_behavior_follow_caravan_entity_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.follow_caravan.json#/properties/entity_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_caravan#entity_types")
     }
     fn default_behavior_follow_caravan_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.follow_caravan.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.follow_caravan#speed_multiplier",
         )
     }
     fn default_behavior_follow_mob_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.follow_mob.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_mob#speed_multiplier")
     }
     fn default_behavior_follow_owner_can_teleport() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_owner.json#/properties/can_teleport/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_owner#can_teleport")
     }
     fn default_behavior_follow_owner_max_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_owner.json#/properties/max_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_owner#max_distance")
     }
     fn default_behavior_follow_owner_post_teleport_distance() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_owner.json#/properties/post_teleport_distance/default",
+            "minecraft:behavior.follow_owner#post_teleport_distance",
         )
     }
     fn default_behavior_follow_owner_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_owner.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.follow_owner#speed_multiplier",
         )
     }
     fn default_behavior_follow_owner_start_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_owner.json#/properties/start_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_owner#start_distance")
     }
     fn default_behavior_follow_owner_stop_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_owner.json#/properties/stop_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.follow_owner#stop_distance")
     }
     fn default_behavior_follow_parent_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.follow_parent.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.follow_parent#speed_multiplier",
         )
     }
     fn default_behavior_follow_target_leader_search_cooldown() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.follow_target_leader.json#/properties/search_cooldown/default",
+            "minecraft:behavior.follow_target_leader#search_cooldown",
         )
     }
     fn default_behavior_follow_target_leader_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.follow_target_leader.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.follow_target_leader#speed_multiplier",
         )
     }
     fn default_behavior_go_and_give_items_to_noteblock_listen_time() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_noteblock.json#/properties/listen_time/default",
+            "minecraft:behavior.go_and_give_items_to_noteblock#listen_time",
         )
     }
     fn default_behavior_go_and_give_items_to_noteblock_reach_block_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_noteblock.json#/properties/reach_block_distance/default",
+            "minecraft:behavior.go_and_give_items_to_noteblock#reach_block_distance",
         )
     }
     fn default_behavior_go_and_give_items_to_noteblock_run_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_noteblock.json#/properties/run_speed/default",
+            "minecraft:behavior.go_and_give_items_to_noteblock#run_speed",
         )
     }
     fn default_behavior_go_and_give_items_to_noteblock_throw_force() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_noteblock.json#/properties/throw_force/default",
+            "minecraft:behavior.go_and_give_items_to_noteblock#throw_force",
         )
     }
     fn default_behavior_go_and_give_items_to_noteblock_throw_sound() -> LevelSoundEvent {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_noteblock.json#/properties/throw_sound/default",
+            "minecraft:behavior.go_and_give_items_to_noteblock#throw_sound",
         )
     }
     fn default_behavior_go_and_give_items_to_noteblock_vertical_throw_mul() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_noteblock.json#/properties/vertical_throw_mul/default",
+            "minecraft:behavior.go_and_give_items_to_noteblock#vertical_throw_mul",
         )
     }
     fn default_behavior_go_and_give_items_to_owner_reach_mob_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_owner.json#/properties/reach_mob_distance/default",
+            "minecraft:behavior.go_and_give_items_to_owner#reach_mob_distance",
         )
     }
     fn default_behavior_go_and_give_items_to_owner_run_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_owner.json#/properties/run_speed/default",
+            "minecraft:behavior.go_and_give_items_to_owner#run_speed",
         )
     }
     fn default_behavior_go_and_give_items_to_owner_throw_force() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_owner.json#/properties/throw_force/default",
+            "minecraft:behavior.go_and_give_items_to_owner#throw_force",
         )
     }
     fn default_behavior_go_and_give_items_to_owner_throw_sound() -> LevelSoundEvent {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_owner.json#/properties/throw_sound/default",
+            "minecraft:behavior.go_and_give_items_to_owner#throw_sound",
         )
     }
     fn default_behavior_go_and_give_items_to_owner_vertical_throw_mul() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_and_give_items_to_owner.json#/properties/vertical_throw_mul/default",
+            "minecraft:behavior.go_and_give_items_to_owner#vertical_throw_mul",
         )
     }
     fn default_behavior_go_home_calculate_new_path_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_home.json#/properties/calculate_new_path_radius/default",
+            "minecraft:behavior.go_home#calculate_new_path_radius",
         )
     }
     fn default_behavior_go_home_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_home.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.go_home#goal_radius")
     }
     fn default_behavior_go_home_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_home.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.go_home#interval")
     }
     fn default_behavior_go_home_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.go_home.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.go_home#speed_multiplier")
     }
     fn default_behavior_guardian_attack_elder_extra_magic_damage() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/elder_extra_magic_damage/default",
+            "minecraft:behavior.guardian_attack#elder_extra_magic_damage",
         )
     }
     fn default_behavior_guardian_attack_hard_mode_extra_magic_damage() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/hard_mode_extra_magic_damage/default",
+            "minecraft:behavior.guardian_attack#hard_mode_extra_magic_damage",
         )
     }
     fn default_behavior_guardian_attack_magic_damage() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/magic_damage/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.guardian_attack#magic_damage")
     }
     fn default_behavior_guardian_attack_min_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/min_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.guardian_attack#min_distance")
     }
     fn default_behavior_guardian_attack_sound_delay_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/sound_delay_time/default",
+            "minecraft:behavior.guardian_attack#sound_delay_time",
         )
     }
     fn default_behavior_guardian_attack_x_max_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/x_max_rotation/default",
+            "minecraft:behavior.guardian_attack#x_max_rotation",
         )
     }
     fn default_behavior_guardian_attack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.guardian_attack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.guardian_attack#y_max_head_rotation",
         )
     }
     fn default_behavior_harvest_farm_block_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/goal_radius/default",
+            "minecraft:behavior.harvest_farm_block#goal_radius",
         )
     }
     fn default_behavior_harvest_farm_block_max_seconds_before_search() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/max_seconds_before_search/default",
+            "minecraft:behavior.harvest_farm_block#max_seconds_before_search",
         )
     }
     fn default_behavior_harvest_farm_block_search_cooldown_max_seconds() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/search_cooldown_max_seconds/default",
+            "minecraft:behavior.harvest_farm_block#search_cooldown_max_seconds",
         )
     }
     fn default_behavior_harvest_farm_block_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/search_height/default",
+            "minecraft:behavior.harvest_farm_block#search_height",
         )
     }
     fn default_behavior_harvest_farm_block_search_range() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/search_range/default",
+            "minecraft:behavior.harvest_farm_block#search_range",
         )
     }
     fn default_behavior_harvest_farm_block_seconds_until_new_task() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/seconds_until_new_task/default",
+            "minecraft:behavior.harvest_farm_block#seconds_until_new_task",
         )
     }
     fn default_behavior_harvest_farm_block_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.harvest_farm_block.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.harvest_farm_block#speed_multiplier",
         )
     }
     fn default_behavior_hide_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.hide.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.hide#duration")
     }
     fn default_behavior_hide_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.hide.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.hide#speed_multiplier")
     }
     fn default_behavior_hide_timeout_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.hide.json#/properties/timeout_cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.hide#timeout_cooldown")
     }
     fn default_behavior_hold_ground_min_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.hold_ground.json#/properties/min_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.hold_ground#min_radius")
     }
     fn default_behavior_hold_ground_within_radius_event() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.hold_ground.json#/properties/within_radius_event/default",
+            "minecraft:behavior.hold_ground#within_radius_event",
         )
     }
     fn default_behavior_hurt_by_target_entity_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.hurt_by_target.json#/properties/entity_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.hurt_by_target#entity_types")
     }
     fn default_behavior_inspect_bookshelf_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.inspect_bookshelf.json#/properties/goal_radius/default",
+            "minecraft:behavior.inspect_bookshelf#goal_radius",
         )
     }
     fn default_behavior_inspect_bookshelf_search_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.inspect_bookshelf.json#/properties/search_count/default",
+            "minecraft:behavior.inspect_bookshelf#search_count",
         )
     }
     fn default_behavior_inspect_bookshelf_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.inspect_bookshelf.json#/properties/search_height/default",
+            "minecraft:behavior.inspect_bookshelf#search_height",
         )
     }
     fn default_behavior_inspect_bookshelf_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.inspect_bookshelf.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.inspect_bookshelf#speed_multiplier",
         )
     }
     fn default_behavior_investigate_suspicious_location_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.investigate_suspicious_location.json#/properties/goal_radius/default",
+            "minecraft:behavior.investigate_suspicious_location#goal_radius",
         )
     }
     fn default_behavior_investigate_suspicious_location_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_behavior.investigate_suspicious_location.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.investigate_suspicious_location#speed_multiplier",
         )
     }
     fn default_behavior_jump_around_target_entity_bounding_box_scale() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/entity_bounding_box_scale/default",
+            "minecraft:behavior.jump_around_target#entity_bounding_box_scale",
         )
     }
     fn default_behavior_jump_around_target_jump_angles() -> Vec<f32> {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/jump_angles/default",
+            "minecraft:behavior.jump_around_target#jump_angles",
         )
     }
     fn default_behavior_jump_around_target_jump_cooldown_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/jump_cooldown_duration/default",
+            "minecraft:behavior.jump_around_target#jump_cooldown_duration",
         )
     }
     fn default_behavior_jump_around_target_jump_cooldown_when_hurt_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/jump_cooldown_when_hurt_duration/default",
+            "minecraft:behavior.jump_around_target#jump_cooldown_when_hurt_duration",
         )
     }
     fn default_behavior_jump_around_target_landing_distance_from_target() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/landing_distance_from_target/default",
+            "minecraft:behavior.jump_around_target#landing_distance_from_target",
         )
     }
     fn default_behavior_jump_around_target_landing_position_spread_degrees() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/landing_position_spread_degrees/default",
+            "minecraft:behavior.jump_around_target#landing_position_spread_degrees",
         )
     }
     fn default_behavior_jump_around_target_last_hurt_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/last_hurt_duration/default",
+            "minecraft:behavior.jump_around_target#last_hurt_duration",
         )
     }
     fn default_behavior_jump_around_target_line_of_sight_obstruction_height_ignore() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/line_of_sight_obstruction_height_ignore/default",
+            "minecraft:behavior.jump_around_target#line_of_sight_obstruction_height_ignore",
         )
     }
     fn default_behavior_jump_around_target_max_jump_velocity() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/max_jump_velocity/default",
+            "minecraft:behavior.jump_around_target#max_jump_velocity",
         )
     }
     fn default_behavior_jump_around_target_prepare_jump_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/prepare_jump_duration/default",
+            "minecraft:behavior.jump_around_target#prepare_jump_duration",
         )
     }
     fn default_behavior_jump_around_target_required_vertical_space() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/required_vertical_space/default",
+            "minecraft:behavior.jump_around_target#required_vertical_space",
         )
     }
     fn default_behavior_jump_around_target_snap_to_surface_block_range() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/snap_to_surface_block_range/default",
+            "minecraft:behavior.jump_around_target#snap_to_surface_block_range",
         )
     }
     fn default_behavior_jump_around_target_valid_distance_to_target() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_around_target.json#/properties/valid_distance_to_target/default",
+            "minecraft:behavior.jump_around_target#valid_distance_to_target",
         )
     }
     fn default_behavior_jump_to_block_cooldown_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/cooldown_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.jump_to_block#cooldown_range")
     }
     fn default_behavior_jump_to_block_max_velocity() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/max_velocity/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.jump_to_block#max_velocity")
     }
     fn default_behavior_jump_to_block_minimum_distance() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/minimum_distance/default",
+            "minecraft:behavior.jump_to_block#minimum_distance",
         )
     }
     fn default_behavior_jump_to_block_minimum_path_length() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/minimum_path_length/default",
+            "minecraft:behavior.jump_to_block#minimum_path_length",
         )
     }
     fn default_behavior_jump_to_block_preferred_blocks_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/preferred_blocks_chance/default",
+            "minecraft:behavior.jump_to_block#preferred_blocks_chance",
         )
     }
     fn default_behavior_jump_to_block_scale_factor() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/scale_factor/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.jump_to_block#scale_factor")
     }
     fn default_behavior_jump_to_block_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.jump_to_block#search_height")
     }
     fn default_behavior_jump_to_block_search_width() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.jump_to_block.json#/properties/search_width/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.jump_to_block#search_width")
     }
     fn default_behavior_knockback_roar_attack_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/attack_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.knockback_roar#attack_time")
     }
     fn default_behavior_knockback_roar_cooldown_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/cooldown_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.knockback_roar#cooldown_time")
     }
     fn default_behavior_knockback_roar_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.knockback_roar#duration")
     }
     fn default_behavior_knockback_roar_knockback_damage() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/knockback_damage/default",
+            "minecraft:behavior.knockback_roar#knockback_damage",
         )
     }
     fn default_behavior_knockback_roar_knockback_height_cap() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/knockback_height_cap/default",
+            "minecraft:behavior.knockback_roar#knockback_height_cap",
         )
     }
     fn default_behavior_knockback_roar_knockback_horizontal_strength() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/knockback_horizontal_strength/default",
+            "minecraft:behavior.knockback_roar#knockback_horizontal_strength",
         )
     }
     fn default_behavior_knockback_roar_knockback_range() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/knockback_range/default",
+            "minecraft:behavior.knockback_roar#knockback_range",
         )
     }
     fn default_behavior_knockback_roar_knockback_vertical_strength() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/knockback_vertical_strength/default",
+            "minecraft:behavior.knockback_roar#knockback_vertical_strength",
         )
     }
     fn default_behavior_knockback_roar_on_roar_end() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.knockback_roar.json#/properties/on_roar_end/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.knockback_roar#on_roar_end")
     }
     fn default_behavior_lay_down_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.lay_down.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_down#interval")
     }
     fn default_behavior_lay_down_random_stop_interval() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.lay_down.json#/properties/random_stop_interval/default",
+            "minecraft:behavior.lay_down#random_stop_interval",
         )
     }
     fn default_behavior_lay_egg_egg_type() -> String {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/egg_type/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#egg_type")
     }
     fn default_behavior_lay_egg_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#goal_radius")
     }
     fn default_behavior_lay_egg_lay_egg_sound() -> LevelSoundEvent {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/lay_egg_sound/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#lay_egg_sound")
     }
     fn default_behavior_lay_egg_lay_seconds() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/lay_seconds/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#lay_seconds")
     }
     fn default_behavior_lay_egg_on_lay() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/on_lay/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#on_lay")
     }
     fn default_behavior_lay_egg_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#search_height")
     }
     fn default_behavior_lay_egg_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#speed_multiplier")
     }
     fn default_behavior_lay_egg_target_blocks() -> Vec<String> {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/target_blocks/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.lay_egg#target_blocks")
     }
     fn default_behavior_lay_egg_target_materials_above_block() -> Vec<String> {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/target_materials_above_block/default",
+            "minecraft:behavior.lay_egg#target_materials_above_block",
         )
     }
     fn default_behavior_lay_egg_use_default_animation() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.lay_egg.json#/properties/use_default_animation/default",
+            "minecraft:behavior.lay_egg#use_default_animation",
         )
     }
     fn default_behavior_leap_at_target_must_be_on_ground() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.leap_at_target.json#/properties/must_be_on_ground/default",
+            "minecraft:behavior.leap_at_target#must_be_on_ground",
         )
     }
     fn default_behavior_look_at_entity_angle_of_view_horizontal() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_entity.json#/properties/angle_of_view_horizontal/default",
+            "minecraft:behavior.look_at_entity#angle_of_view_horizontal",
         )
     }
     fn default_behavior_look_at_entity_angle_of_view_vertical() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_entity.json#/properties/angle_of_view_vertical/default",
+            "minecraft:behavior.look_at_entity#angle_of_view_vertical",
         )
     }
     fn default_behavior_look_at_entity_look_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_entity.json#/properties/look_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_entity#look_distance")
     }
     fn default_behavior_look_at_entity_look_time() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_entity.json#/properties/look_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_entity#look_time")
     }
     fn default_behavior_look_at_entity_probability() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_entity.json#/properties/probability/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_entity#probability")
     }
     fn default_behavior_look_at_player_angle_of_view_horizontal() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_player.json#/properties/angle_of_view_horizontal/default",
+            "minecraft:behavior.look_at_player#angle_of_view_horizontal",
         )
     }
     fn default_behavior_look_at_player_angle_of_view_vertical() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_player.json#/properties/angle_of_view_vertical/default",
+            "minecraft:behavior.look_at_player#angle_of_view_vertical",
         )
     }
     fn default_behavior_look_at_player_look_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_player.json#/properties/look_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_player#look_distance")
     }
     fn default_behavior_look_at_player_look_time() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_player.json#/properties/look_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_player#look_time")
     }
     fn default_behavior_look_at_player_probability() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_player.json#/properties/probability/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_player#probability")
     }
     fn default_behavior_look_at_target_angle_of_view_horizontal() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_target.json#/properties/angle_of_view_horizontal/default",
+            "minecraft:behavior.look_at_target#angle_of_view_horizontal",
         )
     }
     fn default_behavior_look_at_target_angle_of_view_vertical() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_target.json#/properties/angle_of_view_vertical/default",
+            "minecraft:behavior.look_at_target#angle_of_view_vertical",
         )
     }
     fn default_behavior_look_at_target_look_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_target.json#/properties/look_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_target#look_distance")
     }
     fn default_behavior_look_at_target_look_time() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_target.json#/properties/look_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_target#look_time")
     }
     fn default_behavior_look_at_target_probability() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_target.json#/properties/probability/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.look_at_target#probability")
     }
     fn default_behavior_look_at_trading_player_angle_of_view_horizontal() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_trading_player.json#/properties/angle_of_view_horizontal/default",
+            "minecraft:behavior.look_at_trading_player#angle_of_view_horizontal",
         )
     }
     fn default_behavior_look_at_trading_player_angle_of_view_vertical() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_trading_player.json#/properties/angle_of_view_vertical/default",
+            "minecraft:behavior.look_at_trading_player#angle_of_view_vertical",
         )
     }
     fn default_behavior_look_at_trading_player_look_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_trading_player.json#/properties/look_distance/default",
+            "minecraft:behavior.look_at_trading_player#look_distance",
         )
     }
     fn default_behavior_look_at_trading_player_look_time() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_trading_player.json#/properties/look_time/default",
+            "minecraft:behavior.look_at_trading_player#look_time",
         )
     }
     fn default_behavior_look_at_trading_player_probability() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.look_at_trading_player.json#/properties/probability/default",
+            "minecraft:behavior.look_at_trading_player#probability",
         )
     }
     fn default_behavior_melee_attack_cooldown_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/cooldown_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#cooldown_time")
     }
     fn default_behavior_melee_attack_inner_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/inner_boundary_time_increase/default",
+            "minecraft:behavior.melee_attack#inner_boundary_time_increase",
         )
     }
     fn default_behavior_melee_attack_max_path_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/max_path_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#max_path_time")
     }
     fn default_behavior_melee_attack_melee_fov() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/melee_fov/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#melee_fov")
     }
     fn default_behavior_melee_attack_min_path_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/min_path_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#min_path_time")
     }
     fn default_behavior_melee_attack_on_attack() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/on_attack/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#on_attack")
     }
     fn default_behavior_melee_attack_on_kill() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/on_kill/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#on_kill")
     }
     fn default_behavior_melee_attack_outer_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/outer_boundary_time_increase/default",
+            "minecraft:behavior.melee_attack#outer_boundary_time_increase",
         )
     }
     fn default_behavior_melee_attack_path_fail_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/path_fail_time_increase/default",
+            "minecraft:behavior.melee_attack#path_fail_time_increase",
         )
     }
     fn default_behavior_melee_attack_path_inner_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/path_inner_boundary/default",
+            "minecraft:behavior.melee_attack#path_inner_boundary",
         )
     }
     fn default_behavior_melee_attack_path_outer_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/path_outer_boundary/default",
+            "minecraft:behavior.melee_attack#path_outer_boundary",
         )
     }
     fn default_behavior_melee_attack_reach_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/reach_multiplier/default",
+            "minecraft:behavior.melee_attack#reach_multiplier",
         )
     }
     fn default_behavior_melee_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.melee_attack#speed_multiplier",
         )
     }
     fn default_behavior_melee_attack_x_max_rotation() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/x_max_rotation/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_attack#x_max_rotation")
     }
     fn default_behavior_melee_attack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_attack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.melee_attack#y_max_head_rotation",
         )
     }
     fn default_behavior_melee_box_attack_cooldown_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/cooldown_time/default",
+            "minecraft:behavior.melee_box_attack#cooldown_time",
         )
     }
     fn default_behavior_melee_box_attack_horizontal_reach() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/horizontal_reach/default",
+            "minecraft:behavior.melee_box_attack#horizontal_reach",
         )
     }
     fn default_behavior_melee_box_attack_inner_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/inner_boundary_time_increase/default",
+            "minecraft:behavior.melee_box_attack#inner_boundary_time_increase",
         )
     }
     fn default_behavior_melee_box_attack_max_path_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/max_path_time/default",
+            "minecraft:behavior.melee_box_attack#max_path_time",
         )
     }
     fn default_behavior_melee_box_attack_melee_fov() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/melee_fov/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_box_attack#melee_fov")
     }
     fn default_behavior_melee_box_attack_min_path_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/min_path_time/default",
+            "minecraft:behavior.melee_box_attack#min_path_time",
         )
     }
     fn default_behavior_melee_box_attack_on_attack() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/on_attack/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_box_attack#on_attack")
     }
     fn default_behavior_melee_box_attack_on_kill() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/on_kill/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.melee_box_attack#on_kill")
     }
     fn default_behavior_melee_box_attack_outer_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/outer_boundary_time_increase/default",
+            "minecraft:behavior.melee_box_attack#outer_boundary_time_increase",
         )
     }
     fn default_behavior_melee_box_attack_path_fail_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/path_fail_time_increase/default",
+            "minecraft:behavior.melee_box_attack#path_fail_time_increase",
         )
     }
     fn default_behavior_melee_box_attack_path_inner_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/path_inner_boundary/default",
+            "minecraft:behavior.melee_box_attack#path_inner_boundary",
         )
     }
     fn default_behavior_melee_box_attack_path_outer_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/path_outer_boundary/default",
+            "minecraft:behavior.melee_box_attack#path_outer_boundary",
         )
     }
     fn default_behavior_melee_box_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.melee_box_attack#speed_multiplier",
         )
     }
     fn default_behavior_melee_box_attack_x_max_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/x_max_rotation/default",
+            "minecraft:behavior.melee_box_attack#x_max_rotation",
         )
     }
     fn default_behavior_melee_box_attack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.melee_box_attack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.melee_box_attack#y_max_head_rotation",
         )
     }
     fn default_behavior_mingle_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.mingle.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.mingle#duration")
     }
     fn default_behavior_mingle_mingle_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.mingle.json#/properties/mingle_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.mingle#mingle_distance")
     }
     fn default_behavior_mingle_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.mingle.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.mingle#speed_multiplier")
     }
     fn default_behavior_mount_pathing_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.mount_pathing.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.mount_pathing#speed_multiplier",
         )
     }
     fn default_behavior_move_around_target_destination_pos_spread_degrees() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_around_target.json#/properties/destination_pos_spread_degrees/default",
+            "minecraft:behavior.move_around_target#destination_pos_spread_degrees",
         )
     }
     fn default_behavior_move_around_target_destination_position_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_around_target.json#/properties/destination_position_range/default",
+            "minecraft:behavior.move_around_target#destination_position_range",
         )
     }
     fn default_behavior_move_around_target_height_difference_limit() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_around_target.json#/properties/height_difference_limit/default",
+            "minecraft:behavior.move_around_target#height_difference_limit",
         )
     }
     fn default_behavior_move_around_target_horizontal_search_distance() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_around_target.json#/properties/horizontal_search_distance/default",
+            "minecraft:behavior.move_around_target#horizontal_search_distance",
         )
     }
     fn default_behavior_move_around_target_movement_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_around_target.json#/properties/movement_speed/default",
+            "minecraft:behavior.move_around_target#movement_speed",
         )
     }
     fn default_behavior_move_around_target_vertical_search_distance() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_around_target.json#/properties/vertical_search_distance/default",
+            "minecraft:behavior.move_around_target#vertical_search_distance",
         )
     }
     fn default_behavior_move_indoors_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_indoors.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_indoors#speed_multiplier",
         )
     }
     fn default_behavior_move_indoors_timeout_cooldown() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_indoors.json#/properties/timeout_cooldown/default",
+            "minecraft:behavior.move_indoors#timeout_cooldown",
         )
     }
     fn default_behavior_move_outdoors_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_outdoors.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_outdoors#goal_radius")
     }
     fn default_behavior_move_outdoors_search_count() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_outdoors.json#/properties/search_count/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_outdoors#search_count")
     }
     fn default_behavior_move_outdoors_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_outdoors.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_outdoors#search_height")
     }
     fn default_behavior_move_outdoors_search_range() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_outdoors.json#/properties/search_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_outdoors#search_range")
     }
     fn default_behavior_move_outdoors_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_outdoors.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_outdoors#speed_multiplier",
         )
     }
     fn default_behavior_move_outdoors_timeout_cooldown() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_outdoors.json#/properties/timeout_cooldown/default",
+            "minecraft:behavior.move_outdoors#timeout_cooldown",
         )
     }
     fn default_behavior_move_through_village_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_through_village.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_through_village#speed_multiplier",
         )
     }
     fn default_behavior_move_to_block_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_block#goal_radius")
     }
     fn default_behavior_move_to_block_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_block#search_height")
     }
     fn default_behavior_move_to_block_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_block#speed_multiplier",
         )
     }
     fn default_behavior_move_to_block_start_chance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/start_chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_block#start_chance")
     }
     fn default_behavior_move_to_block_target_offset() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/target_offset/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_block#target_offset")
     }
     fn default_behavior_move_to_block_target_selection_method() -> TargetSelectionMethod {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/target_selection_method/default",
+            "minecraft:behavior.move_to_block#target_selection_method",
         )
     }
     fn default_behavior_move_to_block_tick_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.move_to_block.json#/properties/tick_interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_block#tick_interval")
     }
     fn default_behavior_move_to_land_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_land.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_land#goal_radius")
     }
     fn default_behavior_move_to_land_search_count() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_land.json#/properties/search_count/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_land#search_count")
     }
     fn default_behavior_move_to_land_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_land.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_land#search_height")
     }
     fn default_behavior_move_to_land_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_land.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_land#speed_multiplier",
         )
     }
     fn default_behavior_move_to_lava_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_lava.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_lava#goal_radius")
     }
     fn default_behavior_move_to_lava_search_count() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_lava.json#/properties/search_count/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_lava#search_count")
     }
     fn default_behavior_move_to_lava_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_lava.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_lava#search_height")
     }
     fn default_behavior_move_to_lava_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_lava.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_lava#speed_multiplier",
         )
     }
     fn default_behavior_move_to_liquid_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_liquid.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_liquid#goal_radius")
     }
     fn default_behavior_move_to_liquid_material_type() -> LiquidMaterialType {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_liquid.json#/properties/material_type/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_liquid#material_type")
     }
     fn default_behavior_move_to_liquid_search_count() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_liquid.json#/properties/search_count/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_liquid#search_count")
     }
     fn default_behavior_move_to_liquid_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_liquid.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_liquid#search_height")
     }
     fn default_behavior_move_to_liquid_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_liquid.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_liquid#speed_multiplier",
         )
     }
     fn default_behavior_move_to_poi_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_to_poi.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_poi#speed_multiplier")
     }
     fn default_behavior_move_to_random_block_block_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_to_random_block.json#/properties/block_distance/default",
+            "minecraft:behavior.move_to_random_block#block_distance",
         )
     }
     fn default_behavior_move_to_random_block_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_to_random_block.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_random_block#speed_multiplier",
         )
     }
     fn default_behavior_move_to_village_cooldown_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_to_village.json#/properties/cooldown_time/default",
+            "minecraft:behavior.move_to_village#cooldown_time",
         )
     }
     fn default_behavior_move_to_village_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_to_village.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_village#goal_radius")
     }
     fn default_behavior_move_to_village_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_to_village.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_village#speed_multiplier",
         )
     }
     fn default_behavior_move_to_water_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_water.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_water#goal_radius")
     }
     fn default_behavior_move_to_water_search_count() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_water.json#/properties/search_count/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_water#search_count")
     }
     fn default_behavior_move_to_water_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_water.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.move_to_water#search_height")
     }
     fn default_behavior_move_to_water_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.move_to_water.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_to_water#speed_multiplier",
         )
     }
     fn default_behavior_move_towards_dwelling_restriction_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.move_towards_dwelling_restriction.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_towards_dwelling_restriction#speed_multiplier",
         )
     }
     fn default_behavior_move_towards_home_restriction_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.move_towards_home_restriction.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_towards_home_restriction#speed_multiplier",
         )
     }
     fn default_behavior_move_towards_target_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.move_towards_target.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.move_towards_target#speed_multiplier",
         )
     }
     fn default_behavior_nap_mob_detect_dist() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.nap.json#/properties/mob_detect_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.nap#mob_detect_dist")
     }
     fn default_behavior_nap_mob_detect_height() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.nap.json#/properties/mob_detect_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.nap#mob_detect_height")
     }
     fn default_behavior_nearest_attackable_target_attack_interval() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/attack_interval/default",
+            "minecraft:behavior.nearest_attackable_target#attack_interval",
         )
     }
     fn default_behavior_nearest_attackable_target_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/entity_types/default",
+            "minecraft:behavior.nearest_attackable_target#entity_types",
         )
     }
     fn default_behavior_nearest_attackable_target_must_see_forget_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/must_see_forget_duration/default",
+            "minecraft:behavior.nearest_attackable_target#must_see_forget_duration",
         )
     }
     fn default_behavior_nearest_attackable_target_scan_interval() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/scan_interval/default",
+            "minecraft:behavior.nearest_attackable_target#scan_interval",
         )
     }
     fn default_behavior_nearest_attackable_target_target_acquisition_probability() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/target_acquisition_probability/default",
+            "minecraft:behavior.nearest_attackable_target#target_acquisition_probability",
         )
     }
     fn default_behavior_nearest_attackable_target_target_invisible_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/target_invisible_multiplier/default",
+            "minecraft:behavior.nearest_attackable_target#target_invisible_multiplier",
         )
     }
     fn default_behavior_nearest_attackable_target_target_search_height() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/target_search_height/default",
+            "minecraft:behavior.nearest_attackable_target#target_search_height",
         )
     }
     fn default_behavior_nearest_attackable_target_target_sneak_visibility_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.nearest_attackable_target.json#/properties/target_sneak_visibility_multiplier/default",
+            "minecraft:behavior.nearest_attackable_target#target_sneak_visibility_multiplier",
         )
     }
     fn default_behavior_nearest_prioritized_attackable_target_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.nearest_prioritized_attackable_target.json#/properties/entity_types/default",
+            "minecraft:behavior.nearest_prioritized_attackable_target#entity_types",
         )
     }
     fn default_behavior_nearest_prioritized_attackable_target_must_see_forget_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.nearest_prioritized_attackable_target.json#/properties/must_see_forget_duration/default",
+            "minecraft:behavior.nearest_prioritized_attackable_target#must_see_forget_duration",
         )
     }
     fn default_behavior_nearest_prioritized_attackable_target_scan_interval() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.nearest_prioritized_attackable_target.json#/properties/scan_interval/default",
+            "minecraft:behavior.nearest_prioritized_attackable_target#scan_interval",
         )
     }
     fn default_behavior_nearest_prioritized_attackable_target_target_search_height() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.nearest_prioritized_attackable_target.json#/properties/target_search_height/default",
+            "minecraft:behavior.nearest_prioritized_attackable_target#target_search_height",
         )
     }
     fn default_behavior_ocelot_sit_on_block_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelot_sit_on_block.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.ocelot_sit_on_block#speed_multiplier",
         )
     }
     fn default_behavior_ocelotattack_cooldown_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/cooldown_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ocelotattack#cooldown_time")
     }
     fn default_behavior_ocelotattack_max_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/max_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ocelotattack#max_distance")
     }
     fn default_behavior_ocelotattack_max_sneak_range() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/max_sneak_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ocelotattack#max_sneak_range")
     }
     fn default_behavior_ocelotattack_max_sprint_range() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/max_sprint_range/default",
+            "minecraft:behavior.ocelotattack#max_sprint_range",
         )
     }
     fn default_behavior_ocelotattack_reach_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/reach_multiplier/default",
+            "minecraft:behavior.ocelotattack#reach_multiplier",
         )
     }
     fn default_behavior_ocelotattack_sneak_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/sneak_speed_multiplier/default",
+            "minecraft:behavior.ocelotattack#sneak_speed_multiplier",
         )
     }
     fn default_behavior_ocelotattack_sprint_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/sprint_speed_multiplier/default",
+            "minecraft:behavior.ocelotattack#sprint_speed_multiplier",
         )
     }
     fn default_behavior_ocelotattack_walk_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/walk_speed_multiplier/default",
+            "minecraft:behavior.ocelotattack#walk_speed_multiplier",
         )
     }
     fn default_behavior_ocelotattack_x_max_rotation() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/x_max_rotation/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ocelotattack#x_max_rotation")
     }
     fn default_behavior_ocelotattack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ocelotattack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.ocelotattack#y_max_head_rotation",
         )
     }
     fn default_behavior_offer_flower_chance_to_start() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.offer_flower.json#/properties/chance_to_start/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.offer_flower#chance_to_start")
     }
     fn default_behavior_offer_flower_max_head_rotation_y() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.offer_flower.json#/properties/max_head_rotation_y/default",
+            "minecraft:behavior.offer_flower#max_head_rotation_y",
         )
     }
     fn default_behavior_offer_flower_max_offer_flower_duration() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.offer_flower.json#/properties/max_offer_flower_duration/default",
+            "minecraft:behavior.offer_flower#max_offer_flower_duration",
         )
     }
     fn default_behavior_offer_flower_max_rotation_x() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.offer_flower.json#/properties/max_rotation_x/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.offer_flower#max_rotation_x")
     }
     fn default_behavior_offer_flower_search_area() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.offer_flower.json#/properties/search_area/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.offer_flower#search_area")
     }
     fn default_behavior_open_door_close_door_after() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.open_door.json#/properties/close_door_after/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.open_door#close_door_after")
     }
     fn default_behavior_owner_hurt_by_target_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.owner_hurt_by_target.json#/properties/entity_types/default",
+            "minecraft:behavior.owner_hurt_by_target#entity_types",
         )
     }
     fn default_behavior_owner_hurt_target_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.owner_hurt_target.json#/properties/entity_types/default",
+            "minecraft:behavior.owner_hurt_target#entity_types",
         )
     }
     fn default_behavior_pet_sleep_with_owner_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.pet_sleep_with_owner.json#/properties/goal_radius/default",
+            "minecraft:behavior.pet_sleep_with_owner#goal_radius",
         )
     }
     fn default_behavior_pet_sleep_with_owner_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.pet_sleep_with_owner.json#/properties/search_height/default",
+            "minecraft:behavior.pet_sleep_with_owner#search_height",
         )
     }
     fn default_behavior_pet_sleep_with_owner_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.pet_sleep_with_owner.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.pet_sleep_with_owner#speed_multiplier",
         )
     }
     fn default_behavior_pickup_items_can_pickup_to_hand_or_equipment() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/can_pickup_to_hand_or_equipment/default",
+            "minecraft:behavior.pickup_items#can_pickup_to_hand_or_equipment",
         )
     }
     fn default_behavior_pickup_items_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.pickup_items#goal_radius")
     }
     fn default_behavior_pickup_items_max_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/max_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.pickup_items#max_dist")
     }
     fn default_behavior_pickup_items_on_pickup_item_end() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/on_pickup_item_end/default",
+            "minecraft:behavior.pickup_items#on_pickup_item_end",
         )
     }
     fn default_behavior_pickup_items_on_pickup_item_start() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/on_pickup_item_start/default",
+            "minecraft:behavior.pickup_items#on_pickup_item_start",
         )
     }
     fn default_behavior_pickup_items_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.pickup_items#search_height")
     }
     fn default_behavior_pickup_items_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.pickup_items.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.pickup_items#speed_multiplier",
         )
     }
     fn default_behavior_place_block_affected_by_griefing_rule() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.place_block.json#/properties/affected_by_griefing_rule/default",
+            "minecraft:behavior.place_block#affected_by_griefing_rule",
         )
     }
     fn default_behavior_place_block_chance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.place_block.json#/properties/chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.place_block#chance")
     }
     fn default_behavior_place_block_on_place() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.place_block.json#/properties/on_place/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.place_block#on_place")
     }
     fn default_behavior_place_block_xz_range() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.place_block.json#/properties/xz_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.place_block#xz_range")
     }
     fn default_behavior_place_block_y_range() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.place_block.json#/properties/y_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.place_block#y_range")
     }
     fn default_behavior_play_chance_to_start() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/chance_to_start/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play#chance_to_start")
     }
     fn default_behavior_play_follow_distance() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/follow_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play#follow_distance")
     }
     fn default_behavior_play_friend_search_area() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/friend_search_area/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play#friend_search_area")
     }
     fn default_behavior_play_friend_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/friend_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play#friend_types")
     }
     fn default_behavior_play_max_play_duration_seconds() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/max_play_duration_seconds/default",
+            "minecraft:behavior.play#max_play_duration_seconds",
         )
     }
     fn default_behavior_play_random_pos_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/random_pos_search_height/default",
+            "minecraft:behavior.play#random_pos_search_height",
         )
     }
     fn default_behavior_play_random_pos_search_range() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/random_pos_search_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play#random_pos_search_range")
     }
     fn default_behavior_play_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play#speed_multiplier")
     }
     fn default_behavior_play_dead_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play_dead.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.play_dead#duration")
     }
     fn default_behavior_play_dead_random_damage_range() -> IntRange {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play_dead.json#/properties/random_damage_range/default",
+            "minecraft:behavior.play_dead#random_damage_range",
         )
     }
     fn default_behavior_play_dead_random_start_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.play_dead.json#/properties/random_start_chance/default",
+            "minecraft:behavior.play_dead#random_start_chance",
         )
     }
     fn default_behavior_raid_garden_eat_delay() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.raid_garden.json#/properties/eat_delay/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.raid_garden#eat_delay")
     }
     fn default_behavior_raid_garden_full_delay() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.raid_garden.json#/properties/full_delay/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.raid_garden#full_delay")
     }
     fn default_behavior_raid_garden_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.raid_garden.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.raid_garden#goal_radius")
     }
     fn default_behavior_raid_garden_max_to_eat() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.raid_garden.json#/properties/max_to_eat/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.raid_garden#max_to_eat")
     }
     fn default_behavior_raid_garden_search_height() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.raid_garden.json#/properties/search_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.raid_garden#search_height")
     }
     fn default_behavior_raid_garden_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.raid_garden.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.raid_garden#speed_multiplier")
     }
     fn default_behavior_ram_attack_baby_knockback_modifier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/baby_knockback_modifier/default",
+            "minecraft:behavior.ram_attack#baby_knockback_modifier",
         )
     }
     fn default_behavior_ram_attack_cooldown_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/cooldown_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#cooldown_range")
     }
     fn default_behavior_ram_attack_knockback_force() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/knockback_force/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#knockback_force")
     }
     fn default_behavior_ram_attack_knockback_height() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/knockback_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#knockback_height")
     }
     fn default_behavior_ram_attack_min_ram_distance() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/min_ram_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#min_ram_distance")
     }
     fn default_behavior_ram_attack_pre_ram_sound() -> LevelSoundEvent {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/pre_ram_sound/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#pre_ram_sound")
     }
     fn default_behavior_ram_attack_ram_distance() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/ram_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#ram_distance")
     }
     fn default_behavior_ram_attack_ram_impact_sound() -> LevelSoundEvent {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/ram_impact_sound/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#ram_impact_sound")
     }
     fn default_behavior_ram_attack_ram_speed() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/ram_speed/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#ram_speed")
     }
     fn default_behavior_ram_attack_run_speed() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.ram_attack.json#/properties/run_speed/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ram_attack#run_speed")
     }
     fn default_behavior_random_breach_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_breach.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_breach#interval")
     }
     fn default_behavior_random_breach_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_breach.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.random_breach#speed_multiplier",
         )
     }
     fn default_behavior_random_breach_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_breach.json#/properties/xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_breach#xz_dist")
     }
     fn default_behavior_random_breach_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_breach.json#/properties/y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_breach#y_dist")
     }
     fn default_behavior_random_fly_can_land_on_trees() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_fly.json#/properties/can_land_on_trees/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_fly#can_land_on_trees")
     }
     fn default_behavior_random_fly_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_fly.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_fly#speed_multiplier")
     }
     fn default_behavior_random_fly_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_fly.json#/properties/xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_fly#xz_dist")
     }
     fn default_behavior_random_fly_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_fly.json#/properties/y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_fly#y_dist")
     }
     fn default_behavior_random_hover_hover_height() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_hover.json#/properties/hover_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_hover#hover_height")
     }
     fn default_behavior_random_hover_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_hover.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_hover#interval")
     }
     fn default_behavior_random_hover_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_hover.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.random_hover#speed_multiplier",
         )
     }
     fn default_behavior_random_hover_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_hover.json#/properties/xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_hover#xz_dist")
     }
     fn default_behavior_random_hover_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_hover.json#/properties/y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_hover#y_dist")
     }
     fn default_behavior_random_look_around_look_time() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around.json#/properties/look_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_look_around#look_time")
     }
     fn default_behavior_random_look_around_max_angle_of_view_horizontal() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around.json#/properties/max_angle_of_view_horizontal/default",
+            "minecraft:behavior.random_look_around#max_angle_of_view_horizontal",
         )
     }
     fn default_behavior_random_look_around_min_angle_of_view_horizontal() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around.json#/properties/min_angle_of_view_horizontal/default",
+            "minecraft:behavior.random_look_around#min_angle_of_view_horizontal",
         )
     }
     fn default_behavior_random_look_around_probability() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around.json#/properties/probability/default",
+            "minecraft:behavior.random_look_around#probability",
         )
     }
     fn default_behavior_random_look_around_and_sit_max_angle_of_view_horizontal() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/max_angle_of_view_horizontal/default",
+            "minecraft:behavior.random_look_around_and_sit#max_angle_of_view_horizontal",
         )
     }
     fn default_behavior_random_look_around_and_sit_max_look_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/max_look_count/default",
+            "minecraft:behavior.random_look_around_and_sit#max_look_count",
         )
     }
     fn default_behavior_random_look_around_and_sit_max_look_time() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/max_look_time/default",
+            "minecraft:behavior.random_look_around_and_sit#max_look_time",
         )
     }
     fn default_behavior_random_look_around_and_sit_min_angle_of_view_horizontal() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/min_angle_of_view_horizontal/default",
+            "minecraft:behavior.random_look_around_and_sit#min_angle_of_view_horizontal",
         )
     }
     fn default_behavior_random_look_around_and_sit_min_look_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/min_look_count/default",
+            "minecraft:behavior.random_look_around_and_sit#min_look_count",
         )
     }
     fn default_behavior_random_look_around_and_sit_min_look_time() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/min_look_time/default",
+            "minecraft:behavior.random_look_around_and_sit#min_look_time",
         )
     }
     fn default_behavior_random_look_around_and_sit_probability() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_look_around_and_sit.json#/properties/probability/default",
+            "minecraft:behavior.random_look_around_and_sit#probability",
         )
     }
     fn default_behavior_random_search_and_dig_cooldown_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/cooldown_range/default",
+            "minecraft:behavior.random_search_and_dig#cooldown_range",
         )
     }
     fn default_behavior_random_search_and_dig_digging_duration_range() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/digging_duration_range/default",
+            "minecraft:behavior.random_search_and_dig#digging_duration_range",
         )
     }
     fn default_behavior_random_search_and_dig_find_valid_position_retries() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/find_valid_position_retries/default",
+            "minecraft:behavior.random_search_and_dig#find_valid_position_retries",
         )
     }
     fn default_behavior_random_search_and_dig_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/goal_radius/default",
+            "minecraft:behavior.random_search_and_dig#goal_radius",
         )
     }
     fn default_behavior_random_search_and_dig_on_digging_start() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/on_digging_start/default",
+            "minecraft:behavior.random_search_and_dig#on_digging_start",
         )
     }
     fn default_behavior_random_search_and_dig_on_fail_during_digging() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/on_fail_during_digging/default",
+            "minecraft:behavior.random_search_and_dig#on_fail_during_digging",
         )
     }
     fn default_behavior_random_search_and_dig_on_fail_during_searching() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/on_fail_during_searching/default",
+            "minecraft:behavior.random_search_and_dig#on_fail_during_searching",
         )
     }
     fn default_behavior_random_search_and_dig_on_item_found() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/on_item_found/default",
+            "minecraft:behavior.random_search_and_dig#on_item_found",
         )
     }
     fn default_behavior_random_search_and_dig_on_searching_start() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/on_searching_start/default",
+            "minecraft:behavior.random_search_and_dig#on_searching_start",
         )
     }
     fn default_behavior_random_search_and_dig_on_success() -> ActorDefinitionTrigger {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/on_success/default",
+            "minecraft:behavior.random_search_and_dig#on_success",
         )
     }
     fn default_behavior_random_search_and_dig_search_range_xz() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/search_range_xz/default",
+            "minecraft:behavior.random_search_and_dig#search_range_xz",
         )
     }
     fn default_behavior_random_search_and_dig_search_range_y() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/search_range_y/default",
+            "minecraft:behavior.random_search_and_dig#search_range_y",
         )
     }
     fn default_behavior_random_search_and_dig_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.random_search_and_dig#speed_multiplier",
         )
     }
     fn default_behavior_random_search_and_dig_target_dig_position_offset() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.random_search_and_dig.json#/properties/target_dig_position_offset/default",
+            "minecraft:behavior.random_search_and_dig#target_dig_position_offset",
         )
     }
     fn default_behavior_random_sitting_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_sitting.json#/properties/cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_sitting#cooldown")
     }
     fn default_behavior_random_sitting_min_sit_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_sitting.json#/properties/min_sit_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_sitting#min_sit_time")
     }
     fn default_behavior_random_sitting_start_chance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_sitting.json#/properties/start_chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_sitting#start_chance")
     }
     fn default_behavior_random_sitting_stop_chance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_sitting.json#/properties/stop_chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_sitting#stop_chance")
     }
     fn default_behavior_random_stroll_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_stroll.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_stroll#interval")
     }
     fn default_behavior_random_stroll_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_stroll.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.random_stroll#speed_multiplier",
         )
     }
     fn default_behavior_random_stroll_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_stroll.json#/properties/xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_stroll#xz_dist")
     }
     fn default_behavior_random_stroll_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.random_stroll.json#/properties/y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_stroll#y_dist")
     }
     fn default_behavior_random_swim_avoid_surface() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_swim.json#/properties/avoid_surface/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_swim#avoid_surface")
     }
     fn default_behavior_random_swim_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_swim.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_swim#interval")
     }
     fn default_behavior_random_swim_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_swim.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_swim#speed_multiplier")
     }
     fn default_behavior_random_swim_xz_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_swim.json#/properties/xz_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_swim#xz_dist")
     }
     fn default_behavior_random_swim_y_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.random_swim.json#/properties/y_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.random_swim#y_dist")
     }
     fn default_behavior_ranged_attack_attack_interval() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/attack_interval/default",
+            "minecraft:behavior.ranged_attack#attack_interval",
         )
     }
     fn default_behavior_ranged_attack_attack_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/attack_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ranged_attack#attack_range")
     }
     fn default_behavior_ranged_attack_burst_shots() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/burst_shots/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ranged_attack#burst_shots")
     }
     fn default_behavior_ranged_attack_in_range_movement_mode() -> RangedAttackGoalDefinitionInRangeMovementMode {
         crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/in_range_movement_mode/default",
+            "minecraft:behavior.ranged_attack#in_range_movement_mode",
         )
     }
     fn default_behavior_ranged_attack_ranged_fov() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/ranged_fov/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ranged_attack#ranged_fov")
     }
     fn default_behavior_ranged_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.ranged_attack#speed_multiplier",
         )
     }
     fn default_behavior_ranged_attack_target_in_sight_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/target_in_sight_time/default",
+            "minecraft:behavior.ranged_attack#target_in_sight_time",
         )
     }
     fn default_behavior_ranged_attack_x_max_rotation() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/x_max_rotation/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.ranged_attack#x_max_rotation")
     }
     fn default_behavior_ranged_attack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_behavior.ranged_attack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.ranged_attack#y_max_head_rotation",
         )
     }
     fn default_behavior_roll_probability() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.roll.json#/properties/probability/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.roll#probability")
     }
     fn default_behavior_run_around_like_crazy_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.run_around_like_crazy.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.run_around_like_crazy#speed_multiplier",
         )
     }
     fn default_behavior_share_items_entity_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.share_items.json#/properties/entity_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.share_items#entity_types")
     }
     fn default_behavior_share_items_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.share_items.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.share_items#goal_radius")
     }
     fn default_behavior_share_items_max_dist() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.share_items.json#/properties/max_dist/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.share_items#max_dist")
     }
     fn default_behavior_share_items_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.share_items.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.share_items#speed_multiplier")
     }
     fn default_behavior_skeleton_horse_trap_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.skeleton_horse_trap.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.skeleton_horse_trap#duration")
     }
     fn default_behavior_sleep_sleep_collider_height() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.sleep.json#/properties/sleep_collider_height/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sleep#sleep_collider_height")
     }
     fn default_behavior_sleep_sleep_collider_width() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.sleep.json#/properties/sleep_collider_width/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sleep#sleep_collider_width")
     }
     fn default_behavior_sleep_sleep_y_offset() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.sleep.json#/properties/sleep_y_offset/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sleep#sleep_y_offset")
     }
     fn default_behavior_sleep_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.sleep.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sleep#speed_multiplier")
     }
     fn default_behavior_sleep_timeout_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.sleep.json#/properties/timeout_cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sleep#timeout_cooldown")
     }
     fn default_behavior_slime_attack_grow_tired_cooldown_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_attack.json#/properties/grow_tired_cooldown_time/default",
+            "minecraft:behavior.slime_attack#grow_tired_cooldown_time",
         )
     }
     fn default_behavior_slime_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.slime_attack#speed_multiplier",
         )
     }
     fn default_behavior_slime_attack_x_max_rotation() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_attack.json#/properties/x_max_rotation/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.slime_attack#x_max_rotation")
     }
     fn default_behavior_slime_attack_y_max_rotation() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_attack.json#/properties/y_max_rotation/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.slime_attack#y_max_rotation")
     }
     fn default_behavior_slime_float_jump_chance_percentage() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_float.json#/properties/jump_chance_percentage/default",
+            "minecraft:behavior.slime_float#jump_chance_percentage",
         )
     }
     fn default_behavior_slime_float_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_float.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.slime_float#speed_multiplier")
     }
     fn default_behavior_slime_keep_on_jumping_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_keep_on_jumping.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.slime_keep_on_jumping#speed_multiplier",
         )
     }
     fn default_behavior_slime_random_direction_add_random_time_range() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_random_direction.json#/properties/add_random_time_range/default",
+            "minecraft:behavior.slime_random_direction#add_random_time_range",
         )
     }
     fn default_behavior_slime_random_direction_min_change_direction_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_random_direction.json#/properties/min_change_direction_time/default",
+            "minecraft:behavior.slime_random_direction#min_change_direction_time",
         )
     }
     fn default_behavior_slime_random_direction_turn_range() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.slime_random_direction.json#/properties/turn_range/default",
+            "minecraft:behavior.slime_random_direction#turn_range",
         )
     }
     fn default_behavior_snacking_snacking_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.snacking.json#/properties/snacking_cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.snacking#snacking_cooldown")
     }
     fn default_behavior_snacking_snacking_cooldown_min() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.snacking.json#/properties/snacking_cooldown_min/default",
+            "minecraft:behavior.snacking#snacking_cooldown_min",
         )
     }
     fn default_behavior_snacking_snacking_stop_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.snacking.json#/properties/snacking_stop_chance/default",
+            "minecraft:behavior.snacking#snacking_stop_chance",
         )
     }
     fn default_behavior_sneeze_drop_item_chance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.sneeze.json#/properties/drop_item_chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sneeze#drop_item_chance")
     }
     fn default_behavior_sneeze_entity_types() -> EntityTypes {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.sneeze.json#/properties/entity_types/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sneeze#entity_types")
     }
     fn default_behavior_sneeze_prepare_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.sneeze.json#/properties/prepare_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sneeze#prepare_time")
     }
     fn default_behavior_sneeze_probability() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.sneeze.json#/properties/probability/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sneeze#probability")
     }
     fn default_behavior_sniff_cooldown_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sniff.json#/properties/cooldown_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sniff#cooldown_range")
     }
     fn default_behavior_sniff_duration() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sniff.json#/properties/duration/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sniff#duration")
     }
     fn default_behavior_sniff_sniffing_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sniff.json#/properties/sniffing_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sniff#sniffing_radius")
     }
     fn default_behavior_sniff_suspicion_radius_horizontal() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sniff.json#/properties/suspicion_radius_horizontal/default",
+            "minecraft:behavior.sniff#suspicion_radius_horizontal",
         )
     }
     fn default_behavior_sniff_suspicion_radius_vertical() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sniff.json#/properties/suspicion_radius_vertical/default",
+            "minecraft:behavior.sniff#suspicion_radius_vertical",
         )
     }
     fn default_behavior_sonic_boom_attack_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sonic_boom.json#/properties/attack_cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sonic_boom#attack_cooldown")
     }
     fn default_behavior_sonic_boom_attack_damage() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sonic_boom.json#/properties/attack_damage/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sonic_boom#attack_damage")
     }
     fn default_behavior_sonic_boom_attack_range_horizontal() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sonic_boom.json#/properties/attack_range_horizontal/default",
+            "minecraft:behavior.sonic_boom#attack_range_horizontal",
         )
     }
     fn default_behavior_sonic_boom_attack_range_vertical() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sonic_boom.json#/properties/attack_range_vertical/default",
+            "minecraft:behavior.sonic_boom#attack_range_vertical",
         )
     }
     fn default_behavior_sonic_boom_duration_until_attack_sound() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sonic_boom.json#/properties/duration_until_attack_sound/default",
+            "minecraft:behavior.sonic_boom#duration_until_attack_sound",
         )
     }
     fn default_behavior_sonic_boom_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.sonic_boom.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.sonic_boom#speed_multiplier")
     }
     fn default_behavior_stalk_and_pounce_on_target_interest_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/interest_time/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#interest_time",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_leap_dist() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/leap_dist/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#leap_dist",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_leap_height() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/leap_height/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#leap_height",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_max_stalk_dist() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/max_stalk_dist/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#max_stalk_dist",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_pounce_max_dist() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/pounce_max_dist/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#pounce_max_dist",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_stalk_speed() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/stalk_speed/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#stalk_speed",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_strike_dist() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/strike_dist/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#strike_dist",
         )
     }
     fn default_behavior_stalk_and_pounce_on_target_stuck_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stalk_and_pounce_on_target.json#/properties/stuck_time/default",
+            "minecraft:behavior.stalk_and_pounce_on_target#stuck_time",
         )
     }
     fn default_behavior_stay_near_noteblock_listen_time() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.stay_near_noteblock.json#/properties/listen_time/default",
+            "minecraft:behavior.stay_near_noteblock#listen_time",
         )
     }
     fn default_behavior_stay_near_noteblock_speed() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.stay_near_noteblock.json#/properties/speed/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stay_near_noteblock#speed")
     }
     fn default_behavior_stay_near_noteblock_start_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.stay_near_noteblock.json#/properties/start_distance/default",
+            "minecraft:behavior.stay_near_noteblock#start_distance",
         )
     }
     fn default_behavior_stay_near_noteblock_stop_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.stay_near_noteblock.json#/properties/stop_distance/default",
+            "minecraft:behavior.stay_near_noteblock#stop_distance",
         )
     }
     fn default_behavior_stomp_attack_cooldown_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/cooldown_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_attack#cooldown_time")
     }
     fn default_behavior_stomp_attack_inner_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/inner_boundary_time_increase/default",
+            "minecraft:behavior.stomp_attack#inner_boundary_time_increase",
         )
     }
     fn default_behavior_stomp_attack_max_path_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/max_path_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_attack#max_path_time")
     }
     fn default_behavior_stomp_attack_min_path_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/min_path_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_attack#min_path_time")
     }
     fn default_behavior_stomp_attack_no_damage_range_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/no_damage_range_multiplier/default",
+            "minecraft:behavior.stomp_attack#no_damage_range_multiplier",
         )
     }
     fn default_behavior_stomp_attack_on_attack() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/on_attack/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_attack#on_attack")
     }
     fn default_behavior_stomp_attack_on_kill() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/on_kill/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_attack#on_kill")
     }
     fn default_behavior_stomp_attack_outer_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/outer_boundary_time_increase/default",
+            "minecraft:behavior.stomp_attack#outer_boundary_time_increase",
         )
     }
     fn default_behavior_stomp_attack_path_fail_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/path_fail_time_increase/default",
+            "minecraft:behavior.stomp_attack#path_fail_time_increase",
         )
     }
     fn default_behavior_stomp_attack_path_inner_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/path_inner_boundary/default",
+            "minecraft:behavior.stomp_attack#path_inner_boundary",
         )
     }
     fn default_behavior_stomp_attack_path_outer_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/path_outer_boundary/default",
+            "minecraft:behavior.stomp_attack#path_outer_boundary",
         )
     }
     fn default_behavior_stomp_attack_reach_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/reach_multiplier/default",
+            "minecraft:behavior.stomp_attack#reach_multiplier",
         )
     }
     fn default_behavior_stomp_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.stomp_attack#speed_multiplier",
         )
     }
     fn default_behavior_stomp_attack_stomp_range_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/stomp_range_multiplier/default",
+            "minecraft:behavior.stomp_attack#stomp_range_multiplier",
         )
     }
     fn default_behavior_stomp_attack_x_max_rotation() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/x_max_rotation/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_attack#x_max_rotation")
     }
     fn default_behavior_stomp_attack_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.stomp_attack.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.stomp_attack#y_max_head_rotation",
         )
     }
     fn default_behavior_stomp_turtle_egg_goal_radius() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.stomp_turtle_egg.json#/properties/goal_radius/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_turtle_egg#goal_radius")
     }
     fn default_behavior_stomp_turtle_egg_interval() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.stomp_turtle_egg.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.stomp_turtle_egg#interval")
     }
     fn default_behavior_stomp_turtle_egg_search_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.stomp_turtle_egg.json#/properties/search_count/default",
+            "minecraft:behavior.stomp_turtle_egg#search_count",
         )
     }
     fn default_behavior_stomp_turtle_egg_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.stomp_turtle_egg.json#/properties/search_height/default",
+            "minecraft:behavior.stomp_turtle_egg#search_height",
         )
     }
     fn default_behavior_stomp_turtle_egg_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.stomp_turtle_egg.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.stomp_turtle_egg#speed_multiplier",
         )
     }
     fn default_behavior_stroll_towards_village_cooldown_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.stroll_towards_village.json#/properties/cooldown_time/default",
+            "minecraft:behavior.stroll_towards_village#cooldown_time",
         )
     }
     fn default_behavior_stroll_towards_village_goal_radius() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.stroll_towards_village.json#/properties/goal_radius/default",
+            "minecraft:behavior.stroll_towards_village#goal_radius",
         )
     }
     fn default_behavior_stroll_towards_village_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.stroll_towards_village.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.stroll_towards_village#speed_multiplier",
         )
     }
     fn default_behavior_stroll_towards_village_start_chance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_behavior.stroll_towards_village.json#/properties/start_chance/default",
+            "minecraft:behavior.stroll_towards_village#start_chance",
         )
     }
     fn default_behavior_swell_start_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.swell.json#/properties/start_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swell#start_distance")
     }
     fn default_behavior_swell_stop_distance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.swell.json#/properties/stop_distance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swell#stop_distance")
     }
     fn default_behavior_swim_idle_idle_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_idle.json#/properties/idle_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_idle#idle_time")
     }
     fn default_behavior_swim_idle_success_rate() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_idle.json#/properties/success_rate/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_idle#success_rate")
     }
     fn default_behavior_swim_up_for_breath_material_type() -> String {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_up_for_breath.json#/properties/material_type/default",
+            "minecraft:behavior.swim_up_for_breath#material_type",
         )
     }
     fn default_behavior_swim_up_for_breath_search_height() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_up_for_breath.json#/properties/search_height/default",
+            "minecraft:behavior.swim_up_for_breath#search_height",
         )
     }
     fn default_behavior_swim_up_for_breath_search_radius() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_up_for_breath.json#/properties/search_radius/default",
+            "minecraft:behavior.swim_up_for_breath#search_radius",
         )
     }
     fn default_behavior_swim_up_for_breath_speed_mod() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_up_for_breath.json#/properties/speed_mod/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_up_for_breath#speed_mod")
     }
     fn default_behavior_swim_wander_interval() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_wander.json#/properties/interval/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_wander#interval")
     }
     fn default_behavior_swim_wander_look_ahead() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_wander.json#/properties/look_ahead/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_wander#look_ahead")
     }
     fn default_behavior_swim_wander_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_wander.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_wander#speed_multiplier")
     }
     fn default_behavior_swim_wander_wander_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swim_wander.json#/properties/wander_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swim_wander#wander_time")
     }
     fn default_behavior_swim_with_entity_catch_up_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/catch_up_multiplier/default",
+            "minecraft:behavior.swim_with_entity#catch_up_multiplier",
         )
     }
     fn default_behavior_swim_with_entity_catch_up_threshold() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/catch_up_threshold/default",
+            "minecraft:behavior.swim_with_entity#catch_up_threshold",
         )
     }
     fn default_behavior_swim_with_entity_chance_to_stop() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/chance_to_stop/default",
+            "minecraft:behavior.swim_with_entity#chance_to_stop",
         )
     }
     fn default_behavior_swim_with_entity_match_direction_threshold() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/match_direction_threshold/default",
+            "minecraft:behavior.swim_with_entity#match_direction_threshold",
         )
     }
     fn default_behavior_swim_with_entity_search_range() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/search_range/default",
+            "minecraft:behavior.swim_with_entity#search_range",
         )
     }
     fn default_behavior_swim_with_entity_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.swim_with_entity#speed_multiplier",
         )
     }
     fn default_behavior_swim_with_entity_state_check_interval() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/state_check_interval/default",
+            "minecraft:behavior.swim_with_entity#state_check_interval",
         )
     }
     fn default_behavior_swim_with_entity_stop_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/stop_distance/default",
+            "minecraft:behavior.swim_with_entity#stop_distance",
         )
     }
     fn default_behavior_swim_with_entity_success_rate() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.swim_with_entity.json#/properties/success_rate/default",
+            "minecraft:behavior.swim_with_entity#success_rate",
         )
     }
     fn default_behavior_swoop_attack_damage_reach() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swoop_attack.json#/properties/damage_reach/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swoop_attack#damage_reach")
     }
     fn default_behavior_swoop_attack_delay_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swoop_attack.json#/properties/delay_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.swoop_attack#delay_range")
     }
     fn default_behavior_swoop_attack_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.110/minecraft_behavior.swoop_attack.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.swoop_attack#speed_multiplier",
         )
     }
     fn default_behavior_take_block_affected_by_griefing_rule() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.take_block.json#/properties/affected_by_griefing_rule/default",
+            "minecraft:behavior.take_block#affected_by_griefing_rule",
         )
     }
     fn default_behavior_take_block_chance() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.take_block.json#/properties/chance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_block#chance")
     }
     fn default_behavior_take_block_on_take() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.take_block.json#/properties/on_take/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_block#on_take")
     }
     fn default_behavior_take_block_requires_line_of_sight() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.take_block.json#/properties/requires_line_of_sight/default",
+            "minecraft:behavior.take_block#requires_line_of_sight",
         )
     }
     fn default_behavior_take_block_xz_range() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.take_block.json#/properties/xz_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_block#xz_range")
     }
     fn default_behavior_take_block_y_range() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.take_block.json#/properties/y_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_block#y_range")
     }
     fn default_behavior_take_flower_max_head_rotation_y() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/max_head_rotation_y/default",
+            "minecraft:behavior.take_flower#max_head_rotation_y",
         )
     }
     fn default_behavior_take_flower_max_rotation_x() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/max_rotation_x/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_flower#max_rotation_x")
     }
     fn default_behavior_take_flower_max_wait_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/max_wait_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_flower#max_wait_time")
     }
     fn default_behavior_take_flower_min_distance_to_target() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/min_distance_to_target/default",
+            "minecraft:behavior.take_flower#min_distance_to_target",
         )
     }
     fn default_behavior_take_flower_min_wait_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/min_wait_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_flower#min_wait_time")
     }
     fn default_behavior_take_flower_on_take_flower() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/on_take_flower/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_flower#on_take_flower")
     }
     fn default_behavior_take_flower_search_area() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/search_area/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_flower#search_area")
     }
     fn default_behavior_take_flower_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.take_flower.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.take_flower#speed_multiplier")
     }
     fn default_behavior_target_when_pushed_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.target_when_pushed.json#/properties/entity_types/default",
+            "minecraft:behavior.target_when_pushed#entity_types",
         )
     }
     fn default_behavior_teleport_to_owner_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.teleport_to_owner.json#/properties/cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.teleport_to_owner#cooldown")
     }
     fn default_behavior_timer_flag1_cooldown_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_1.json#/properties/cooldown_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_1#cooldown_range")
     }
     fn default_behavior_timer_flag1_duration_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_1.json#/properties/duration_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_1#duration_range")
     }
     fn default_behavior_timer_flag1_on_end() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_1.json#/properties/on_end/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_1#on_end")
     }
     fn default_behavior_timer_flag1_on_start() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_1.json#/properties/on_start/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_1#on_start")
     }
     fn default_behavior_timer_flag2_cooldown_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_2.json#/properties/cooldown_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_2#cooldown_range")
     }
     fn default_behavior_timer_flag2_duration_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_2.json#/properties/duration_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_2#duration_range")
     }
     fn default_behavior_timer_flag2_on_end() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_2.json#/properties/on_end/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_2#on_end")
     }
     fn default_behavior_timer_flag2_on_start() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_2.json#/properties/on_start/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_2#on_start")
     }
     fn default_behavior_timer_flag3_cooldown_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_3.json#/properties/cooldown_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_3#cooldown_range")
     }
     fn default_behavior_timer_flag3_duration_range() -> FloatRange {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_3.json#/properties/duration_range/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_3#duration_range")
     }
     fn default_behavior_timer_flag3_on_end() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_3.json#/properties/on_end/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_3#on_end")
     }
     fn default_behavior_timer_flag3_on_start() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_behavior.timer_flag_3.json#/properties/on_start/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.timer_flag_3#on_start")
     }
     fn default_behavior_trade_interest_carried_item_switch_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.trade_interest.json#/properties/carried_item_switch_time/default",
+            "minecraft:behavior.trade_interest#carried_item_switch_time",
         )
     }
     fn default_behavior_trade_interest_cooldown() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.trade_interest.json#/properties/cooldown/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.trade_interest#cooldown")
     }
     fn default_behavior_trade_interest_interest_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.trade_interest.json#/properties/interest_time/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.trade_interest#interest_time")
     }
     fn default_behavior_trade_interest_remove_item_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.trade_interest.json#/properties/remove_item_time/default",
+            "minecraft:behavior.trade_interest#remove_item_time",
         )
     }
     fn default_behavior_trade_with_player_max_distance_from_player() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.trade_with_player.json#/properties/max_distance_from_player/default",
+            "minecraft:behavior.trade_with_player#max_distance_from_player",
         )
     }
     fn default_behavior_transport_items_idle_cooldown() -> u32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/idle_cooldown/default",
+            "minecraft:behavior.transport_items#idle_cooldown",
         )
     }
     fn default_behavior_transport_items_interaction_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/interaction_time/default",
+            "minecraft:behavior.transport_items#interaction_time",
         )
     }
     fn default_behavior_transport_items_max_stack_size() -> u32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/max_stack_size/default",
+            "minecraft:behavior.transport_items#max_stack_size",
         )
     }
     fn default_behavior_transport_items_max_visited_containers() -> u32 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/max_visited_containers/default",
+            "minecraft:behavior.transport_items#max_visited_containers",
         )
     }
     fn default_behavior_transport_items_place_strategy() -> BehaviorTransportItemsPlaceStrategy {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/place_strategy/default",
+            "minecraft:behavior.transport_items#place_strategy",
         )
     }
     fn default_behavior_transport_items_search_distance() -> Vec2 {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/search_distance/default",
+            "minecraft:behavior.transport_items#search_distance",
         )
     }
     fn default_behavior_transport_items_search_strategy() -> BehaviorTransportItemsSearchStrategy {
         crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_behavior.transport_items.json#/properties/search_strategy/default",
+            "minecraft:behavior.transport_items#search_strategy",
         )
     }
     fn default_behavior_use_kinetic_weapon_approach_distance() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/approach_distance/default",
+            "minecraft:behavior.use_kinetic_weapon#approach_distance",
         )
     }
     fn default_behavior_use_kinetic_weapon_cooldown_distance() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/cooldown_distance/default",
+            "minecraft:behavior.use_kinetic_weapon#cooldown_distance",
         )
     }
     fn default_behavior_use_kinetic_weapon_cooldown_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/cooldown_speed_multiplier/default",
+            "minecraft:behavior.use_kinetic_weapon#cooldown_speed_multiplier",
         )
     }
     fn default_behavior_use_kinetic_weapon_cooldown_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/cooldown_time/default",
+            "minecraft:behavior.use_kinetic_weapon#cooldown_time",
         )
     }
     fn default_behavior_use_kinetic_weapon_inner_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/inner_boundary_time_increase/default",
+            "minecraft:behavior.use_kinetic_weapon#inner_boundary_time_increase",
         )
     }
     fn default_behavior_use_kinetic_weapon_max_path_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/max_path_time/default",
+            "minecraft:behavior.use_kinetic_weapon#max_path_time",
         )
     }
     fn default_behavior_use_kinetic_weapon_melee_fov() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/melee_fov/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.use_kinetic_weapon#melee_fov")
     }
     fn default_behavior_use_kinetic_weapon_min_path_time() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/min_path_time/default",
+            "minecraft:behavior.use_kinetic_weapon#min_path_time",
         )
     }
     fn default_behavior_use_kinetic_weapon_on_attack() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/on_attack/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.use_kinetic_weapon#on_attack")
     }
     fn default_behavior_use_kinetic_weapon_on_kill() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/on_kill/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.use_kinetic_weapon#on_kill")
     }
     fn default_behavior_use_kinetic_weapon_outer_boundary_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/outer_boundary_time_increase/default",
+            "minecraft:behavior.use_kinetic_weapon#outer_boundary_time_increase",
         )
     }
     fn default_behavior_use_kinetic_weapon_path_fail_time_increase() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/path_fail_time_increase/default",
+            "minecraft:behavior.use_kinetic_weapon#path_fail_time_increase",
         )
     }
     fn default_behavior_use_kinetic_weapon_path_inner_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/path_inner_boundary/default",
+            "minecraft:behavior.use_kinetic_weapon#path_inner_boundary",
         )
     }
     fn default_behavior_use_kinetic_weapon_path_outer_boundary() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/path_outer_boundary/default",
+            "minecraft:behavior.use_kinetic_weapon#path_outer_boundary",
         )
     }
     fn default_behavior_use_kinetic_weapon_reposition_distance() -> FloatRange {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/reposition_distance/default",
+            "minecraft:behavior.use_kinetic_weapon#reposition_distance",
         )
     }
     fn default_behavior_use_kinetic_weapon_reposition_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/reposition_speed_multiplier/default",
+            "minecraft:behavior.use_kinetic_weapon#reposition_speed_multiplier",
         )
     }
     fn default_behavior_use_kinetic_weapon_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.use_kinetic_weapon#speed_multiplier",
         )
     }
     fn default_behavior_use_kinetic_weapon_weapon_min_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/weapon_min_speed_multiplier/default",
+            "minecraft:behavior.use_kinetic_weapon#weapon_min_speed_multiplier",
         )
     }
     fn default_behavior_use_kinetic_weapon_weapon_reach_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/weapon_reach_multiplier/default",
+            "minecraft:behavior.use_kinetic_weapon#weapon_reach_multiplier",
         )
     }
     fn default_behavior_use_kinetic_weapon_x_max_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/x_max_rotation/default",
+            "minecraft:behavior.use_kinetic_weapon#x_max_rotation",
         )
     }
     fn default_behavior_use_kinetic_weapon_y_max_head_rotation() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_behavior.use_kinetic_weapon.json#/properties/y_max_head_rotation/default",
+            "minecraft:behavior.use_kinetic_weapon#y_max_head_rotation",
         )
     }
     fn default_behavior_wither_target_highest_damage_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_behavior.wither_target_highest_damage.json#/properties/entity_types/default",
+            "minecraft:behavior.wither_target_highest_damage#entity_types",
         )
     }
     fn default_behavior_work_on_arrival() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work.json#/properties/on_arrival/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.work#on_arrival")
     }
     fn default_behavior_work_speed_multiplier() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work.json#/properties/speed_multiplier/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.work#speed_multiplier")
     }
     fn default_behavior_work_work_in_rain_tolerance() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work.json#/properties/work_in_rain_tolerance/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.work#work_in_rain_tolerance")
     }
     fn default_behavior_work_composter_block_interaction_max() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/block_interaction_max/default",
+            "minecraft:behavior.work_composter#block_interaction_max",
         )
     }
     fn default_behavior_work_composter_can_empty_composter() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/can_empty_composter/default",
+            "minecraft:behavior.work_composter#can_empty_composter",
         )
     }
     fn default_behavior_work_composter_can_fill_composter() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/can_fill_composter/default",
+            "minecraft:behavior.work_composter#can_fill_composter",
         )
     }
     fn default_behavior_work_composter_items_per_use_max() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/items_per_use_max/default",
+            "minecraft:behavior.work_composter#items_per_use_max",
         )
     }
     fn default_behavior_work_composter_min_item_count() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/min_item_count/default",
+            "minecraft:behavior.work_composter#min_item_count",
         )
     }
     fn default_behavior_work_composter_on_arrival() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/on_arrival/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.work_composter#on_arrival")
     }
     fn default_behavior_work_composter_speed_multiplier() -> f32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/speed_multiplier/default",
+            "minecraft:behavior.work_composter#speed_multiplier",
         )
     }
     fn default_behavior_work_composter_use_block_max() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/use_block_max/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.work_composter#use_block_max")
     }
     fn default_behavior_work_composter_use_block_min() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/use_block_min/default",
-        )
+        crate::runtime::schema_default("minecraft:behavior.work_composter#use_block_min")
     }
     fn default_behavior_work_composter_work_in_rain_tolerance() -> i32 {
         crate::runtime::schema_default(
-            "entity/1.26.10/minecraft_behavior.work_composter.json#/properties/work_in_rain_tolerance/default",
+            "minecraft:behavior.work_composter#work_in_rain_tolerance",
         )
     }
     fn default_boss_hud_range() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_boss.json#/properties/hud_range/default",
-        )
+        crate::runtime::schema_default("minecraft:boss#hud_range")
     }
     fn default_burns_in_daylight_protection_slot() -> EquipmentSlot {
-        crate::runtime::schema_default(
-            "entity/1.21.130/minecraft_burns_in_daylight.json#/properties/protection_slot/default",
-        )
+        crate::runtime::schema_default("minecraft:burns_in_daylight#protection_slot")
     }
     fn default_collision_box_height() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_collision_box.json#/properties/height/default",
-        )
+        crate::runtime::schema_default("minecraft:collision_box#height")
     }
     fn default_collision_box_width() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_collision_box.json#/properties/width/default",
-        )
+        crate::runtime::schema_default("minecraft:collision_box#width")
     }
     fn default_damage_over_time_damage_per_hurt() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_damage_over_time.json#/properties/damage_per_hurt/default",
-        )
+        crate::runtime::schema_default("minecraft:damage_over_time#damage_per_hurt")
     }
     fn default_exhaustion_values_attack() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/attack/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#attack")
     }
     fn default_exhaustion_values_damage() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/damage/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#damage")
     }
     fn default_exhaustion_values_heal() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/heal/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#heal")
     }
     fn default_exhaustion_values_jump() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/jump/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#jump")
     }
     fn default_exhaustion_values_lunge() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/lunge/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#lunge")
     }
     fn default_exhaustion_values_mine() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/mine/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#mine")
     }
     fn default_exhaustion_values_sprint() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/sprint/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#sprint")
     }
     fn default_exhaustion_values_sprint_jump() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/sprint_jump/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#sprint_jump")
     }
     fn default_exhaustion_values_swim() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_exhaustion_values.json#/properties/swim/default",
-        )
+        crate::runtime::schema_default("minecraft:exhaustion_values#swim")
     }
     fn default_experience_reward_on_bred() -> MolangValue {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_experience_reward.json#/properties/on_bred/default",
-        )
+        crate::runtime::schema_default("minecraft:experience_reward#on_bred")
     }
     fn default_experience_reward_on_death() -> MolangValue {
-        crate::runtime::schema_default(
-            "entity/1.26.0/minecraft_experience_reward.json#/properties/on_death/default",
-        )
+        crate::runtime::schema_default("minecraft:experience_reward#on_death")
     }
     fn default_flocking_cohesion_threshold() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_flocking.json#/properties/cohesion_threshold/default",
-        )
+        crate::runtime::schema_default("minecraft:flocking#cohesion_threshold")
     }
     fn default_flocking_cohesion_weight() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_flocking.json#/properties/cohesion_weight/default",
-        )
+        crate::runtime::schema_default("minecraft:flocking#cohesion_weight")
     }
     fn default_flocking_separation_threshold() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_flocking.json#/properties/separation_threshold/default",
-        )
+        crate::runtime::schema_default("minecraft:flocking#separation_threshold")
     }
     fn default_flocking_separation_weight() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_flocking.json#/properties/separation_weight/default",
-        )
+        crate::runtime::schema_default("minecraft:flocking#separation_weight")
     }
     fn default_game_event_movement_tracking_emit_move() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.50/GameEventMovementTrackingComponentDefinition.json#/properties/emit_move/default",
+            "minecraft:game_event_movement_tracking#emit_move",
         )
     }
     fn default_game_event_movement_tracking_emit_swim() -> bool {
         crate::runtime::schema_default(
-            "entity/1.26.50/GameEventMovementTrackingComponentDefinition.json#/properties/emit_swim/default",
+            "minecraft:game_event_movement_tracking#emit_swim",
         )
     }
     fn default_grows_crop_charges() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/GrowsCropComponentDefinition.json#/properties/charges/default",
-        )
+        crate::runtime::schema_default("minecraft:grows_crop#charges")
     }
     fn default_home_restriction_type() -> RestrictionType {
-        crate::runtime::schema_default(
-            "entity/1.26.50/HomeComponentDefinition.json#/properties/restriction_type/default",
-        )
+        crate::runtime::schema_default("minecraft:home#restriction_type")
     }
     fn default_insomnia_days_until_insomnia() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/InsomniaComponentDefinition.json#/properties/days_until_insomnia/default",
-        )
+        crate::runtime::schema_default("minecraft:insomnia#days_until_insomnia")
     }
     fn default_jump_dynamic_fast_skip_data() -> JumpDataDefinition {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_jump.dynamic.json#/properties/fast_skip_data/default",
-        )
+        crate::runtime::schema_default("minecraft:jump.dynamic#fast_skip_data")
     }
     fn default_jump_dynamic_regular_skip_data() -> JumpDataDefinition {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_jump.dynamic.json#/properties/regular_skip_data/default",
-        )
+        crate::runtime::schema_default("minecraft:jump.dynamic#regular_skip_data")
     }
     fn default_jump_static_jump_power() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_jump.static.json#/properties/jump_power/default",
-        )
+        crate::runtime::schema_default("minecraft:jump.static#jump_power")
     }
     fn default_on_death_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_death.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_death#target")
     }
     fn default_on_friendly_anger_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_friendly_anger.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_friendly_anger#target")
     }
     fn default_on_hurt_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_hurt.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_hurt#target")
     }
     fn default_on_hurt_by_player_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_hurt_by_player.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_hurt_by_player#target")
     }
     fn default_on_ignite_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_ignite.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_ignite#target")
     }
     fn default_on_start_landing_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_start_landing.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_start_landing#target")
     }
     fn default_on_start_takeoff_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_start_takeoff.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_start_takeoff#target")
     }
     fn default_on_target_acquired_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_target_acquired.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_target_acquired#target")
     }
     fn default_on_target_escape_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_target_escape.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_target_escape#target")
     }
     fn default_on_wake_with_owner_target() -> FilterSubject {
-        crate::runtime::schema_default(
-            "entity/1.26.40/minecraft_on_wake_with_owner.json#/properties/target/default",
-        )
+        crate::runtime::schema_default("minecraft:on_wake_with_owner#target")
     }
     fn default_physics_has_collision() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.50/PhysicsComponentDefinition.json#/properties/has_collision/default",
-        )
+        crate::runtime::schema_default("minecraft:physics#has_collision")
     }
     fn default_physics_has_gravity() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.50/PhysicsComponentDefinition.json#/properties/has_gravity/default",
-        )
+        crate::runtime::schema_default("minecraft:physics#has_gravity")
     }
     fn default_preferred_path_max_fall_blocks() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_preferred_path.json#/properties/max_fall_blocks/default",
-        )
+        crate::runtime::schema_default("minecraft:preferred_path#max_fall_blocks")
     }
     fn default_projectile_anchor() -> ProjectileAnchor {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/anchor/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#anchor")
     }
     fn default_projectile_gravity() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/gravity/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#gravity")
     }
     fn default_projectile_inertia() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/inertia/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#inertia")
     }
     fn default_projectile_isolated_physics() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/isolated_physics/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#isolated_physics")
     }
     fn default_projectile_liquid_inertia() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/liquid_inertia/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#liquid_inertia")
     }
     fn default_projectile_offset() -> Vec3 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/offset/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#offset")
     }
     fn default_projectile_on_fire_time() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/on_fire_time/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#on_fire_time")
     }
     fn default_projectile_particle() -> ParticleType {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/particle/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#particle")
     }
     fn default_projectile_potion_effect() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/potion_effect/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#potion_effect")
     }
     fn default_projectile_power() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/power/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#power")
     }
     fn default_projectile_shoot_target() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/shoot_target/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#shoot_target")
     }
     fn default_projectile_should_bounce() -> ShouldBounce {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/should_bounce/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#should_bounce")
     }
     fn default_projectile_splash_range() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_projectile.json#/properties/splash_range/default",
-        )
+        crate::runtime::schema_default("minecraft:projectile#splash_range")
     }
     fn default_spawn_on_death_additional_spawn_range() -> IntRange {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_spawn_on_death.json#/properties/additional_spawn_range/default",
-        )
+        crate::runtime::schema_default("minecraft:spawn_on_death#additional_spawn_range")
     }
     fn default_spawn_on_death_entity_to_spawn() -> String {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_spawn_on_death.json#/properties/entity_to_spawn/default",
-        )
+        crate::runtime::schema_default("minecraft:spawn_on_death#entity_to_spawn")
     }
     fn default_spawn_on_death_inherit_parent_name() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_spawn_on_death.json#/properties/inherit_parent_name/default",
-        )
+        crate::runtime::schema_default("minecraft:spawn_on_death#inherit_parent_name")
     }
     fn default_spawn_on_death_spawn_amount() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_spawn_on_death.json#/properties/spawn_amount/default",
-        )
+        crate::runtime::schema_default("minecraft:spawn_on_death#spawn_amount")
     }
     fn default_spawn_on_death_spawn_method() -> String {
-        crate::runtime::schema_default(
-            "entity/1.26.20/minecraft_spawn_on_death.json#/properties/spawn_method/default",
-        )
+        crate::runtime::schema_default("minecraft:spawn_on_death#spawn_method")
     }
     fn default_tamemount_attempt_temper_mod() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_tamemount.json#/properties/attempt_temper_mod/default",
-        )
+        crate::runtime::schema_default("minecraft:tamemount#attempt_temper_mod")
     }
     fn default_tamemount_max_temper() -> i32 {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_tamemount.json#/properties/max_temper/default",
-        )
+        crate::runtime::schema_default("minecraft:tamemount#max_temper")
     }
     fn default_tamemount_tame_event() -> ActorDefinitionTrigger {
-        crate::runtime::schema_default(
-            "entity/1.26.50/minecraft_tamemount.json#/properties/tame_event/default",
-        )
+        crate::runtime::schema_default("minecraft:tamemount#tame_event")
     }
     fn default_tick_world_distance_to_players() -> f32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_tick_world.json#/properties/distance_to_players/default",
-        )
+        crate::runtime::schema_default("minecraft:tick_world#distance_to_players")
     }
     fn default_tick_world_never_despawn() -> bool {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_tick_world.json#/properties/never_despawn/default",
-        )
+        crate::runtime::schema_default("minecraft:tick_world#never_despawn")
     }
     fn default_tick_world_radius() -> u32 {
-        crate::runtime::schema_default(
-            "entity/1.21.100/minecraft_tick_world.json#/properties/radius/default",
-        )
+        crate::runtime::schema_default("minecraft:tick_world#radius")
     }
     fn default_wither_target_highest_damage_entity_types() -> EntityTypes {
         crate::runtime::schema_default(
-            "entity/1.26.30/minecraft_wither_target_highest_damage.json#/properties/entity_types/default",
+            "minecraft:wither_target_highest_damage#entity_types",
         )
     }
     fn default_apply_knockback_rules_instance_extra_knockback_approach() -> ExtraKnockbackApproach {

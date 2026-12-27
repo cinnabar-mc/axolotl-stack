@@ -377,6 +377,10 @@ impl ItemRegistry {
     pub(crate) fn try_load_vanilla(&mut self) -> Result<(), String> {
         let pack_items =
             unastar_data::item_components::decode_vanilla().map_err(|e| e.to_string())?;
+        self.load_base(pack_items)
+    }
+
+    pub(crate) fn load_base(&mut self, pack_items: Vec<PackItem>) -> Result<(), String> {
         self.load_rows(
             unastar_data::items::vanilla()
                 .iter()

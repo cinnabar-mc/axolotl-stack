@@ -532,9 +532,13 @@ fn apply_component(
 
 /// Decode the runtime vanilla item documents, sorted by pack path.
 pub fn decode_vanilla() -> Result<Vec<PackItem>, PackItemError> {
-    crate::runtime::data()
-        .items
-        .iter()
+    decode_documents(&crate::runtime::data().items)
+}
+
+pub(crate) fn decode_documents(
+    docs: &crate::runtime::Documents,
+) -> Result<Vec<PackItem>, PackItemError> {
+    docs.iter()
         .map(|(origin, doc)| parse_item_document(origin, doc))
         .collect()
 }

@@ -176,15 +176,20 @@ struct Known {
     splines: CameraSplinePacket,
 }
 
-static VANILLA: LazyLock<Cameras> = LazyLock::new(|| {
+fn vanilla_cameras() -> Cameras {
     CameraDocuments::default()
         .compile(&mut Vec::new())
-        .expect("the captured presets of BDS are its six")
-});
+        .expect("validated camera presets")
+}
 
 impl Cameras {
     pub fn vanilla() -> Self {
-        VANILLA.clone()
+        static VANILLA: LazyLock<Cameras> = LazyLock::new(vanilla_cameras);
+        if join_data::installed() {
+            VANILLA.clone()
+        } else {
+            vanilla_cameras()
+        }
     }
 
     /// Those of `world`'s server.

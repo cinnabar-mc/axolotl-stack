@@ -58,7 +58,7 @@ pub fn families() -> Vec<PackFamily> {
         ),
         family(
             "actor_definitions",
-            source(Value::Array(data().actors.iter().map(|actor|actor.to_json()).collect())),
+            source(Value::Array(data().actors().iter().map(|actor|actor.to_json()).collect())),
             crate::actor_definitions::vanilla().len(),
         ),
         family(
@@ -75,7 +75,7 @@ pub fn families() -> Vec<PackFamily> {
         ),
         family(
             "component_schema_defaults",
-            source(json!(data().defaults)),
+            source(json!(data().schema.defaults)),
             crate::actor_definitions::component_defaults_count(),
         ),
         PackFamily {

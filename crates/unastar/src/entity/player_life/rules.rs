@@ -228,16 +228,7 @@ impl PlayerRules {
         for condition in hurt.conditions.iter() {
             check_filter(&condition.filter)?;
         }
-        let mut breathable: body::Breathable = component(definition)?;
-        if unastar_data::actor_definitions::component_defaults_count() == 0 {
-            let fields = &definition.components["minecraft:breathable"];
-            if fields.get("breathes_air").is_none() {
-                breathable.breathes_air = true;
-            }
-            if fields.get("breathes_lava").is_none() {
-                breathable.breathes_lava = true;
-            }
-        }
+        let breathable: body::Breathable = component(definition)?;
         let breath = BreathRules::compile(&breathable)?;
         let reward = loot::compile_experience_reward(component(definition)?)?;
         if let Some(expr) = &reward.on_death {

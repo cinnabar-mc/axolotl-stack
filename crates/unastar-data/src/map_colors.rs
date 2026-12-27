@@ -11,7 +11,7 @@ use std::collections::HashMap;
 use std::io::Read;
 use std::path::Path;
 use std::sync::LazyLock;
-use unastar_packs::packs::PackStack;
+use unastar_packs::packs::{ENTRY_LIMIT, PackStack, entries};
 
 use serde::Deserialize;
 
@@ -138,8 +138,8 @@ struct Image {
 }
 
 impl Image {
-    fn read(path: &Path) -> Result<Option<Self>, String> {
-        let Some(data) = read_optional(path, 4 << 20)? else {
+    fn read(root: &Path, path: &Path) -> Result<Option<Self>, String> {
+        let Some(data) = read_optional(root, path, 4 << 20)? else {
             return Ok(None);
         };
         let bad = |what: &str| format!("{}: {what}", path.display());
@@ -257,18 +257,15 @@ pub(crate) fn load(
     let mut table: Table =
         serde_json::from_slice(include_bytes!(concat!(env!("OUT_DIR"), "/map_colors.json")))
             .map_err(|e| e.to_string())?;
+    let mut left = 16 << 20;
+    let mut remaining = ENTRY_LIMIT;
     for layer in &stack.layers {
         let dir = layer.root.join("blocks");
-        if !dir.is_dir() {
-            continue;
-        }
-        let mut left = 16 << 20;
-        for file in std::fs::read_dir(&dir).map_err(|e| e.to_string())? {
-            let path = file.map_err(|e| e.to_string())?.path();
-            if path.extension().is_none_or(|ext| ext != "json") {
+        for (path, kind) in entries(&layer.root, &dir, &mut remaining).map_err(|e| e.to_string())? {
+            if !kind.is_file() || path.extension().is_none_or(|ext| ext != "json") {
                 continue;
             }
-            let Some(bytes) = read_optional(&path, left)? else {
+            let Some(bytes) = read_optional(&layer.root, &path, left)? else {
                 continue;
             };
             left -= bytes.len() as u64;
@@ -281,8 +278,7 @@ pub(crate) fn load(
                     .ok_or_else(|| format!("{}: missing block identifier", path.display()))?;
                 table
                     .blocks
-                    .entry(name.to_owned())
-                    .or_insert(Row::Color(rgb(name, color, false)?));
+                    .insert(name.to_owned(), Row::Color(rgb(name, color, false)?));
             }
         }
     }
@@ -293,7 +289,7 @@ pub(crate) fn load(
                     .join(dir)
                     .join("textures/colormap")
                     .join(format!("{name}.png"));
-                if let Some(image) = Image::read(&path)? {
+                if let Some(image) = Image::read(root, &path)? {
                     return Ok(Some(image));
                 }
             }
@@ -380,6 +376,28 @@ mod tests {
         super::biome(id)
             .expect("every native biome has tints")
             .of(tint)
+    }
+
+    #[test]
+    fn map_colors_use_sorted_files_in_layer_order() {
+        let dir = tempfile::tempdir().unwrap();
+        for (layer, name, color) in [
+            ("vanilla", "x", "#111111"),
+            ("vanilla_1.26.70", "z", "#222222"),
+            ("vanilla_1.26.70", "a", "#333333"),
+            ("vanilla_1.26.71", "z", "#444444"),
+        ] {
+            let blocks = dir.path().join("behavior_packs").join(layer).join("blocks");
+            std::fs::create_dir_all(&blocks).unwrap();
+            let doc = serde_json::json!({"minecraft:block":{"description":{"identifier":"fixture:block"},"components":{"minecraft:map_color":color}}});
+            std::fs::write(blocks.join(format!("{name}.json")), doc.to_string()).unwrap();
+        }
+        let stack = crate::runtime::stack(dir.path()).unwrap();
+        let colors = load(Some(dir.path()), &stack, &[]).unwrap();
+        assert!(matches!(
+            colors.blocks["fixture:block"],
+            Row::Color(0x222222)
+        ));
     }
 
     #[test]

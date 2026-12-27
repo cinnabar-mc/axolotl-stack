@@ -751,7 +751,13 @@ impl Emit<'_> {
         let mut items = TokenStream::new();
         let mut default_fns = TokenStream::new();
         let mut default_names = BTreeSet::new();
-        for definition in self.types.iter().filter(|definition| !definition.external) {
+        for (id, definition) in self
+            .types
+            .iter()
+            .enumerate()
+            .filter(|(_, definition)| !definition.external)
+        {
+            let component = components.iter().find(|(_, body, _)| *body == id);
             let name = format_ident!("{}", definition.name);
             let item = match &definition.kind {
                 Kind::Pending => panic!("{} was declared but never defined", definition.name),
@@ -792,7 +798,12 @@ impl Emit<'_> {
                                         "duplicate default function {function}"
                                     );
                                     let path = function.to_string();
-                                    let location = &field.location;
+                                    // Top-level defaults survive schema file renames. Nested and legacy
+                                    // fields have no component registry entry of their own.
+                                    let location = match component {
+                                        Some((name, _, body)) if body.schema["properties"].get(&field.json).is_some() => format!("{name}#{}", field.json),
+                                        _ => field.location.clone(),
+                                    };
                                     default_fns.extend(quote! {
                                         fn #function() -> #ty { crate::runtime::schema_default(#location) }
                                     });

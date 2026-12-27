@@ -12,13 +12,16 @@ The crate is the boundary between raw Bedrock data sources and the server runtim
    gameplay documents and schema defaults from the installation at startup.
 3. `runtime::install` accepts a samples checkout (`behavior_pack`, optional
    `resource_pack` and `metadata`), a direct behavior pack or a BDS root
-   (`behavior_packs/vanilla*`, loose files or `__brarchive`). Numeric layers
-   override earlier layers. A BDS install can omit schema defaults and contain
-   opaque MCB items or trades. The loader reports skipped records and newer
-   entries whose IDs are absent from the native registry.
+   (`behavior_packs/vanilla*`, loose files or `__brarchive`). Layers through
+   1.26.70 override earlier ones in version order. The loader reports opaque
+   MCB items and trades and newer entries missing from the native registry.
+   Component defaults follow the installed schema by component and field.
+   Without metadata, core physics and AI use engine defaults. Other generated
+   fields can fall back to their Rust type defaults.
 
 Pack inputs are limited to 16 MiB each, 32,768 files and 128 MiB per pass,
-including archive entries. Bad documents stop startup with their origin.
+including archive entries. Directory walks reject symlinks, more than 32 levels
+of nesting or more than 32,768 entries. Bad documents stop startup with their origin.
 For the full pack comparison, initialize `data/vanilla_bp` at the pinned revision
 and run `cargo test -p unastar-data`. The tests compare counts and SHA-256 values
 in `output/pack-manifest.json`. Set `UNASTAR_CHECK_BINDINGS` to the absolute

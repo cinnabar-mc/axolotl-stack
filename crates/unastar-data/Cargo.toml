@@ -8,6 +8,9 @@ build = "build.rs"
 [lib]
 path = "src/lib.rs"
 
+[features]
+test-samples = []
+
 [dependencies]
 serde = { workspace = true }
 rand = { workspace = true }

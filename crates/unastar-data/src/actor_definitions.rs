@@ -7,11 +7,11 @@ pub use unastar_packs::actor::{ActorDefinition, Description, PropertyDef, Proper
 
 /// Field fallback from the runtime schema, if supplied.
 pub fn component_field_default(component: &str, field: &str) -> Option<&'static serde_json::Value> {
-    data().defaults.get(component)?.get(field)
+    data().schema.defaults.get(component)?.get(field)
 }
 
 pub fn component_defaults_count() -> usize {
-    data().defaults.len()
+    data().schema.defaults.len()
 }
 
 pub fn parser() -> &'static actor::ActorParser<'static> {
@@ -20,7 +20,7 @@ pub fn parser() -> &'static actor::ActorParser<'static> {
 
 /// Decoded vanilla definitions in identifier order (shared for the process).
 pub fn vanilla() -> &'static [Arc<ActorDefinition>] {
-    &data().actors
+    data().actors()
 }
 
 pub fn get(identifier: &str) -> Option<&'static Arc<ActorDefinition>> {

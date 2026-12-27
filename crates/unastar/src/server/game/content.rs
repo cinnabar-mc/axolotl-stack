@@ -34,29 +34,37 @@ use crate::entity::spawning::{self, NaturalSpawnRules};
 use crate::registry::addons::Addons;
 use crate::registry::block::BlockNetworkIds;
 use crate::registry::cameras::Cameras;
-use crate::registry::entity::{ActorDefinitionRegistry, EntityRegistryResource};
+use crate::registry::entity::{
+    ActorDefinitionRegistry, ActorDefinitionRegistryBuilder, EntityRegistryResource,
+};
 use crate::registry::tables::Tables;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
 
 /// Report bad cross-references before the shared registries are frozen.
-pub(super) fn validate_base() -> Result<(), String> {
+pub(super) fn validate_base(
+    base: &unastar_data::runtime::Data,
+    recipes: Vec<unastar_data::recipes::PackRecipe>,
+    trims: &jolyne::valentine::TrimDataPacket,
+) -> Result<(), String> {
     let mut items = ItemRegistry::new();
     items
-        .try_load_vanilla()
+        .load_base(base.items()?)
         .map_err(|e| format!("items: {e}"))?;
-    check_station_rules(&items)?;
+    StationRules::with_trims(&items, trims).map_err(|e| e.to_string())?;
     let items = Arc::new(items);
-    let recipes = RecipeRegistry::vanilla().map_err(|e| format!("recipes: {e}"))?;
+    let recipes = RecipeRegistry::from_recipes(recipes).map_err(|e| format!("recipes: {e}"))?;
     let catalog = CraftingCatalog::new(&recipes, &items, BlockRegistry::vanilla())
         .map_err(|e| format!("recipes: {e:#}"))?;
     CraftingExecutor::new(&catalog, &items).map_err(|e| format!("recipes: {e:#}"))?;
     unlocks::compile(&catalog, &items).map_err(|e| format!("recipes: {e}"))?;
-    let definitions = ActorDefinitionRegistry::vanilla();
-    let properties =
-        ActorPropertyRegistry::compile(&definitions).map_err(|e| format!("entities: {e}"))?;
-    MobRegistry::compile(&definitions, &properties, &items)
-        .map_err(|e| format!("entities: {e}"))?;
-    if let Some(player) = unastar_data::actor_definitions::get("minecraft:player") {
+    let mut builder = ActorDefinitionRegistryBuilder::default();
+    for definition in base.actors() {
+        builder.register(definition.clone());
+    }
+    let definitions = builder.freeze();
+    ActorPropertyRegistry::compile(&definitions).map_err(|e| format!("entities: {e}"))?;
+    MobRegistry::compile_kinds(&definitions, &items).map_err(|e| format!("entities: {e}"))?;
+    if let Some(player) = definitions.get("minecraft:player") {
         PlayerRules::compile(player).map_err(|e| format!("player.json: {e}"))?;
         ExhaustionValues::of(player).map_err(|e| format!("player.json: {e}"))?;
     }

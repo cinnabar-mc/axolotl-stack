@@ -3,6 +3,7 @@ use std::fs;
 use std::path::Path;
 
 use serde_json::{Value, json};
+use unastar_data::actor_components::{body::Physics, decode};
 use unastar_data::{actor_definitions, biomes, lang, loot, recipes, runtime, trades};
 use unastar_packs::actor;
 
@@ -70,7 +71,22 @@ fn runtime_sample_pack_populates_existing_lookups() {
             "input":"minecraft:sand", "output":"minecraft:fixture_new_item"
         }}),
     );
+    let schemas = dir
+        .path()
+        .join("metadata/json_schemas/server/entity/1.26.70");
+    write(
+        &schemas,
+        "Entity component definitions.json",
+        json!({"x-format-version":"1.26.70","properties":{"minecraft:physics":{"$ref":"minecraft_physics.json"}}}),
+    );
+    write(
+        &schemas,
+        "minecraft_physics.json",
+        json!({"properties":{"has_gravity":{"default":true},"has_collision":{"default":false}}}),
+    );
     runtime::install(Some(dir.path())).unwrap();
+    let physics = decode::<Physics>(&serde_json::json!({})).unwrap();
+    assert!(physics.has_gravity && !physics.has_collision);
     assert_eq!(recipes::decode_vanilla().unwrap().len(), 1);
     // The 1.26.70.3 samples use 1.26.70 documents. Add-ons keep the prior version gate.
     assert_eq!(

@@ -564,11 +564,11 @@ pub struct MobRegistry {
 }
 
 impl MobRegistry {
-    pub fn compile(
+    /// Only family and component registration errors reject the entire pack.
+    pub(crate) fn compile_kinds(
         definitions: &ActorDefinitionRegistry,
-        properties: &ActorPropertyRegistry,
         items: &Arc<ItemRegistry>,
-    ) -> Result<Self, MobRegistryError> {
+    ) -> Result<(Arc<FamilyRegistry>, Arc<ComponentKinds>), MobRegistryError> {
         let mut family_builder = FamilyRegistryBuilder::default();
         // Sleeping also checks this family in worlds with no actor pack.
         family_builder.register("monster");
@@ -577,6 +577,15 @@ impl MobRegistry {
         }
         let families = family_builder.freeze();
         let kinds = component_kinds(&families, items)?;
+        Ok((families, kinds))
+    }
+
+    pub fn compile(
+        definitions: &ActorDefinitionRegistry,
+        properties: &ActorPropertyRegistry,
+        items: &Arc<ItemRegistry>,
+    ) -> Result<Self, MobRegistryError> {
+        let (families, kinds) = Self::compile_kinds(definitions, items)?;
         let mut archetypes = BTreeMap::new();
         let mut unsupported = BTreeMap::new();
         for source in definitions.iter() {

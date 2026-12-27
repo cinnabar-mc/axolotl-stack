@@ -60,6 +60,11 @@ impl UnastarServer {
                     .clone()
                     .filter(|p| !p.as_os_str().is_empty())
             });
+        if let Some(path) = &root
+            && !path.try_exists()?
+        {
+            warn!(path = %path.display(), "Base data directory does not exist, using minimal registries");
+        }
         super::game::join_data::install(root.as_deref())?;
         let player_data_store = Arc::new(PlayerDataStore::new(config.players.data_dir.clone()));
         if let Some(radius) = config.server.default_chunk_radius {

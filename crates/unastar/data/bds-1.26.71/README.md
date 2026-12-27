@@ -5,8 +5,9 @@ data directory. The loader also checks the root, `data/bds-1.26.71/` and
 `bds-1.26.71/` in that order. Each body must decode exactly and fit in 4 MiB.
 
 Without an override, the server builds network NBT from the four worldgen
-families. Empty packs still send all four lists before `StartGame`. Other
-missing packets use empty lists or the server's known camera names.
+families and derives armour trims from smithing recipes and item tags.
+Empty packs still send all four lists before `StartGame`. Other missing
+packets use empty lists or the server's camera and aim-assist preset names.
 
 The independent 1.26.71 member recording has these payload hashes.
 

@@ -9,7 +9,9 @@ use std::sync::{Arc, OnceLock};
 
 use serde_json::Value;
 use unastar_packs::actor::{self, ActorDefinition, ActorParser};
-use unastar_packs::packs::{BASE_GAME_VERSION, Family, PackStack, vanilla_pack_version};
+use unastar_packs::packs::{
+    BASE_GAME_VERSION, ENTRY_LIMIT, Family, PackStack, checked_type, entries, vanilla_pack_version,
+};
 use unastar_rules::filter::FilterRegistry;
 use unastar_rules::loot::LootTables;
 use unastar_rules::trade::TradeTable;
@@ -23,46 +25,61 @@ type Result<T> = std::result::Result<T, String>;
 pub(crate) type Documents = BTreeMap<String, Value>;
 const FILE_LIMIT: u64 = 16 << 20;
 const TOTAL_LIMIT: u64 = 128 << 20;
-const FILE_COUNT: usize = 32768;
+const PACK_VERSION: [u32; 3] = [1, 26, 70];
 
-pub(crate) struct Data {
+pub struct Data {
     root: Option<PathBuf>,
-    pub parser: ActorParser<'static>,
-    pub actors: Vec<Arc<ActorDefinition>>,
-    pub biomes: Vec<biomes::BiomeData>,
-    pub loot: LootTables,
-    pub trades: BTreeMap<String, TradeTable>,
-    pub items: Documents,
-    pub recipes: Documents,
-    pub spawn: Documents,
-    pub lang: String,
-    pub colors: map_colors::Table,
-    schemas: Documents,
-    pub defaults: BTreeMap<String, Documents>,
+    pub(crate) parser: ActorParser<'static>,
+    actors: Vec<Arc<ActorDefinition>>,
+    pub(crate) biomes: Vec<biomes::BiomeData>,
+    pub(crate) loot: LootTables,
+    pub(crate) trades: BTreeMap<String, TradeTable>,
+    pub(crate) items: Documents,
+    pub(crate) recipes: Documents,
+    pub(crate) spawn: Documents,
+    pub(crate) lang: String,
+    pub(crate) colors: map_colors::Table,
+    pub(crate) schema: Arc<schema::Schema>,
 }
 
 static BASE: OnceLock<Data> = OnceLock::new();
 
 /// Reject switching roots after any of the shared registries have been read.
 pub fn install(root: Option<&Path>) -> Result<()> {
-    if BASE.get().is_none() {
-        let data = Data::load(root).map_err(|e| match root {
-            Some(dir) => format!("base data at {}: {e}", dir.display()),
-            None => e,
-        })?;
-        let _ = BASE.set(data);
+    install_checked(root, |_| Ok(()))
+}
+
+/// Publish the base pack only after downstream cross-references have passed.
+pub fn install_checked<T>(
+    root: Option<&Path>,
+    check: impl FnOnce(&Data) -> Result<T>,
+) -> Result<T> {
+    let conflict = || "base data already initialized with another directory".to_string();
+    if let Some(data) = BASE.get() {
+        if data.root.as_deref() != root {
+            return Err(conflict());
+        }
+        return check(data);
     }
-    if data().root.as_deref() != root {
-        return Err("base data already initialized with another directory".into());
+    let candidate = Data::load(root).map_err(|e| match root {
+        Some(dir) => format!("base data at {}: {e}", dir.display()),
+        None => e,
+    })?;
+    let result = schema::with_schema(&candidate.schema, || check(&candidate))?;
+    if BASE.set(candidate).is_err() && data().root.as_deref() != root {
+        return Err(conflict());
     }
-    Ok(())
+    Ok(result)
 }
 
 /// Library callers without a server config get just the native registries.
 pub(crate) fn data() -> &'static Data {
     BASE.get_or_init(|| {
-        #[cfg(test)]
+        #[cfg(any(test, feature = "test-samples"))]
         {
+            if let Some(path) = std::env::var_os("UNASTAR_TEST_PACK") {
+                return Data::load(Some(Path::new(&path))).expect("UNASTAR_TEST_PACK");
+            }
             let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("data/vanilla_bp");
             if path.join("behavior_pack").is_dir() {
                 return Data::load(Some(&path)).expect("pinned sample pack");
@@ -72,20 +89,16 @@ pub(crate) fn data() -> &'static Data {
     })
 }
 
-/// Return the runtime schema's value, or the type's empty value without metadata.
-pub(crate) fn schema_default<T: serde::de::DeserializeOwned + Default>(key: &str) -> T {
-    let Some((file, pointer)) = key.split_once('#') else {
-        return T::default();
-    };
-    BASE.get()
-        .and_then(|data| data.schemas.get(file))
-        .and_then(|doc| doc.pointer(pointer))
-        .and_then(|value| T::deserialize(value).ok())
-        .unwrap_or_default()
-}
+pub(crate) use schema::schema_default;
 
 /// Read one optional file, even if it grows between metadata and read.
-pub fn read_optional(path: &Path, max_bytes: u64) -> Result<Option<Vec<u8>>> {
+pub fn read_optional(root: &Path, path: &Path, max_bytes: u64) -> Result<Option<Vec<u8>>> {
+    if checked_type(root, path)
+        .map_err(|e| e.to_string())?
+        .is_none()
+    {
+        return Ok(None);
+    }
     let err = |e: std::io::Error| format!("{}: {e}", path.display());
     let file = match fs::File::open(path) {
         Ok(file) => file,
@@ -105,15 +118,19 @@ pub fn read_optional(path: &Path, max_bytes: u64) -> Result<Option<Vec<u8>>> {
 /// Select all versioned vanilla layers in numeric order, excluding experiments.
 pub fn stack(root: &Path) -> Result<PackStack> {
     let packs = root.join("behavior_packs");
-    if packs.is_dir() {
+    if checked_type(root, &packs)
+        .map_err(|e| e.to_string())?
+        .is_some()
+    {
         let mut layers = Vec::new();
-        for entry in fs::read_dir(&packs).map_err(|e| format!("{}: {e}", packs.display()))? {
-            let entry = entry.map_err(|e| e.to_string())?;
-            let name = entry.file_name().to_string_lossy().into_owned();
+        let mut remaining = ENTRY_LIMIT;
+        for (path, kind) in entries(root, &packs, &mut remaining).map_err(|e| e.to_string())? {
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
             if let Some(version) = vanilla_pack_version(&name)
-                && entry.path().is_dir()
+                && version.as_slice() <= PACK_VERSION.as_slice()
+                && kind.is_dir()
             {
-                layers.push((version, name, entry.path()));
+                layers.push((version, name, path));
             }
         }
         layers.sort();
@@ -127,16 +144,23 @@ pub fn stack(root: &Path) -> Result<PackStack> {
     let pack = root.join("behavior_pack");
     Ok(PackStack::single_pack(
         "vanilla",
-        if pack.is_dir() { pack } else { root.to_owned() },
+        if checked_type(root, &pack)
+            .map_err(|e| e.to_string())?
+            .is_some()
+        {
+            pack
+        } else {
+            root.to_owned()
+        },
     ))
 }
 
 /// Charge both the input and expanded archive entries to the startup budget.
-fn check_inputs(stack: &PackStack, families: &[Family]) -> Result<()> {
+fn check_inputs(root: &Path, stack: &PackStack, families: &[Family]) -> Result<()> {
     let mut left = TOTAL_LIMIT;
-    let mut count = FILE_COUNT;
+    let mut count = ENTRY_LIMIT;
     for &family in families {
-        for path in stack.inputs(family) {
+        for path in stack.try_inputs(family).map_err(|e| e.to_string())? {
             let error = || {
                 format!(
                     "{} exceeds the base pack size or file count limit",
@@ -152,7 +176,7 @@ fn check_inputs(stack: &PackStack, families: &[Family]) -> Result<()> {
             left = left.checked_sub(size).ok_or_else(error)?;
             count = count.checked_sub(1).ok_or_else(error)?;
             if path.extension().is_some_and(|ext| ext == "brarchive") {
-                let bytes = read_optional(&path, FILE_LIMIT)?.ok_or_else(error)?;
+                let bytes = read_optional(root, &path, FILE_LIMIT)?.ok_or_else(error)?;
                 // Validate expansion before PackStack allocates the archive's entries.
                 if let Some(n) = bytes.get(8..12) {
                     let n = u32::from_le_bytes(n.try_into().unwrap()) as usize;
@@ -210,7 +234,7 @@ pub fn structures(root: &Path) -> Result<BTreeMap<String, Vec<Value>>> {
     use Family::*;
     let stack = stack(root)?;
     let families = [JigsawStructures, Processors, StructureSets, TemplatePools];
-    check_inputs(&stack, &families)?;
+    check_inputs(root, &stack, &families)?;
     let mut result = BTreeMap::new();
     for (family, key) in families.into_iter().zip(STRUCTURE_LISTS) {
         let docs = stack.resolve(family).map_err(|e| e.to_string())?;
@@ -263,6 +287,21 @@ fn named(stack: &PackStack, family: Family, layered: bool) -> Result<Documents> 
 }
 
 impl Data {
+    /// Resolved definitions in identifier order.
+    pub fn actors(&self) -> &[Arc<ActorDefinition>] {
+        &self.actors
+    }
+
+    /// Item components before registry freeze.
+    pub fn items(&self) -> Result<Vec<item_components::PackItem>> {
+        item_components::decode_documents(&self.items).map_err(|e| e.to_string())
+    }
+
+    /// The recipes selected by pack and format version.
+    pub fn recipes(&self) -> Result<Vec<recipes::PackRecipe>> {
+        recipes::decode_documents(&self.recipes).map_err(|e| e.to_string())
+    }
+
     fn load(root: Option<&Path>) -> Result<Self> {
         if let Some(path) = root
             && path.exists()
@@ -275,16 +314,20 @@ impl Data {
             None => PackStack { layers: Vec::new() },
         };
         use Family::*;
-        check_inputs(
-            &stack,
-            &[
-                Entities, Biomes, Items, LootTables, Trading, Recipes, SpawnRules,
-            ],
-        )?;
+        if let Some(root) = root {
+            check_inputs(
+                root,
+                &stack,
+                &[
+                    Entities, Biomes, Items, LootTables, Trading, Recipes, SpawnRules,
+                ],
+            )?;
+        }
         let schemas = schemas(root)?;
         let parser = parser(&schemas)?;
         let defaults = defaults(&schemas)?;
-        let resolved = actor::resolve_stack_through(&stack, &parser, [1, 26, 70])
+        let schema = Arc::new(schema::Schema { schemas, defaults });
+        let resolved = actor::resolve_stack_through(&stack, &parser, PACK_VERSION)
             .map_err(|e| e.to_string())?;
         if stack.layers.len() == 1
             && let Some((origin, reason)) = resolved.skipped.first()
@@ -296,7 +339,12 @@ impl Data {
             .into_values()
             .map(|d| Arc::from(d.definition))
             .collect();
-        let layered = root.is_some_and(|root| root.join("behavior_packs").is_dir());
+        let layered = stack.layers.first().is_some_and(|layer| {
+            layer
+                .root
+                .parent()
+                .is_some_and(|p| p.ends_with("behavior_packs"))
+        });
         let mut items = named(&stack, Items, layered)?;
         let mut recipes = named(&stack, Recipes, layered)?;
         let spawn = documents(&stack, SpawnRules)?;
@@ -333,16 +381,20 @@ impl Data {
                 skipped.len()
             );
         }
-        for (path, value) in &spawn {
-            spawn_rules::decode(path, value).map_err(|e| e.to_string())?;
-        }
+        schema::with_schema(&schema, || {
+            spawn.iter().try_for_each(|(path, value)| {
+                spawn_rules::decode(path, value)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            })
+        })?;
         let biomes = biomes::load(&stack)?;
         let colors = map_colors::load(root, &stack, &biomes)?;
         let mut lang = String::new();
         if let Some(root) = root {
             for dir in ["resource_pack", "resource_packs/vanilla"] {
                 let path = root.join(dir).join("texts/en_US.lang");
-                if let Some(bytes) = read_optional(&path, FILE_LIMIT)? {
+                if let Some(bytes) = read_optional(root, &path, FILE_LIMIT)? {
                     lang =
                         String::from_utf8(bytes).map_err(|e| format!("{}: {e}", path.display()))?;
                     break;
@@ -361,8 +413,7 @@ impl Data {
             spawn,
             lang,
             colors,
-            schemas,
-            defaults,
+            schema,
         })
     }
 }
@@ -403,6 +454,47 @@ mod tests {
         assert!(
             error.contains("broken.json") && error.contains("size"),
             "{error}"
+        );
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn reject_links_in_pack_trees_and_optional_inputs() {
+        use std::os::unix::fs::symlink;
+        let outside = tempfile::tempdir().unwrap();
+        let file = outside.path().join("outside.json");
+        fs::write(&file, r#"{"pools":[]}"#).unwrap();
+        for (path, target) in [
+            ("loot_tables/loop", Path::new(".")),
+            ("loot_tables/probe.json", file.as_path()),
+            ("behavior_pack", outside.path()),
+            ("behavior_packs/vanilla", outside.path()),
+            ("metadata", outside.path()),
+            ("resource_pack/texts", outside.path()),
+            ("blocks", outside.path()),
+            ("__brarchive", outside.path()),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let link = dir.path().join(path);
+            fs::create_dir_all(link.parent().unwrap()).unwrap();
+            symlink(target, &link).unwrap();
+            let error = Data::load(Some(dir.path())).err().unwrap_or_default();
+            assert!(
+                error.contains("symlink") && error.contains(path),
+                "{path}: {error}"
+            );
+        }
+    }
+
+    #[test]
+    fn reject_deep_tree_before_collecting_files() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::create_dir_all(dir.path().join("loot_tables").join("a/".repeat(33))).unwrap();
+        assert!(
+            Data::load(Some(dir.path()))
+                .err()
+                .unwrap_or_default()
+                .contains("depth")
         );
     }
 }

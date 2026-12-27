@@ -508,8 +508,13 @@ pub(crate) fn supported_result(mut recipe: PackRecipe) -> Result<bool, RecipeErr
 
 /// Decode and resolve the runtime vanilla recipes, sorted by identifier.
 pub fn decode_vanilla() -> Result<Vec<PackRecipe>, RecipeError> {
-    let recipes = crate::runtime::data()
-        .recipes
+    decode_documents(&crate::runtime::data().recipes)
+}
+
+pub(crate) fn decode_documents(
+    docs: &crate::runtime::Documents,
+) -> Result<Vec<PackRecipe>, RecipeError> {
+    let recipes = docs
         .iter()
         .map(|(origin, doc)| parse_recipe_document(origin, doc))
         .collect::<Result<Vec<_>, _>>()?;
