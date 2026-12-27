@@ -29,6 +29,13 @@ Unastar aims to be more than just "another server software." It is designed to b
 
 ## Configuration
 
+`unastar --capabilities` prints one JSON line and exits before reading
+`UNASTAR_CONFIG` or opening a world. It reports `protocol`, `game_version`,
+`generators` (the available `world.generator.kind` values) and `transports`
+(the accepted `server.transport` values). Default builds offer `super_flat`
+and `void_spawn_platform`. The `java-worldgen` and `bedrock-worldgen` features
+add `java` and `bedrock` respectively.
+
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
 template embedded in the binary; the workspace-root sample is an exact copy of it
@@ -394,15 +401,27 @@ over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 
-A world keeps the generators it began with (`src/world/made_by.rs`, decision 0154): its record `unastar_generators` names one for
-each dimension, with a version and a seed, and counts before the config, which chooses for new worlds. A world BDS made gets the
-Bedrock-style ones in a build that has them; one from before the record keeps the Java-style Nether and End.
+The `unastar_generators` record stores the generator, version and seed of each dimension.
+It takes precedence over the config (decision 0154). Non-flat worlds made by BDS require
+`bedrock-worldgen` and keep the seed from `level.dat`.
 
-`[world.generator]` selects the generator; new configs default to Java-style terrain:
+New worlds default to `super_flat`. New flat worlds have a flat Nether and End unless
+the build has `java-data`, which gives them Java terrain with seed 0.
+Flat worlds from before generator records keep their Java Nether and End.
+Both legacy and recorded Java secondary dimensions require `java-data` to reopen.
+
+Legacy Java terrain requires `java-worldgen` and keeps the seed from `level.dat`.
+If saved chunks have no recognizable flat floor and no generator record, restore
+a missing `level.dat` or configure the original generator and seed before starting.
+
+For either terrain generator prepare [the local inputs](../unastar_noise/java_data/README.md)
+and export `UNASTAR_JAVA_DATA_DIR`. A Java world also needs `--features java-worldgen`
+and `UNASTAR_JAVA_SERVER_JAR` pointing to the Java 1.21.11 server jar at build time.
 
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
-| `java` (default, `seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
+| `java` (`seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
+| `bedrock` | [Bedrock-style generator](#bedrock-style-generator) | Generator spawn |
 | `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
 
@@ -424,7 +443,7 @@ not whole neighbouring chunks or biome storage. Sparse block actors have an
 independent lazy overlay; ordered block/actor journals preserve the same
 invalidation and replay semantics. Native in-order sessions mutate their chunks
 directly.
-Legacy projection gates run through `cargo test -p unastar --test worldgen_parity`.
+Legacy projection gates run through `cargo test -p unastar --features java-worldgen --test worldgen_parity`.
 They cover terrain/surface metrics, projected proto voxels, biomes and spawn, not
 literal canonical Java-state equality. `worldgen_parity_report` prints those
 metrics; `worldgen_bench` reports performance separately (edition benchmarks
@@ -444,7 +463,7 @@ Use the canonical exporter on a stopped Java 1.21.11 reference world:
 
 ```text
 cargo run -p unastar --example java_worldgen_reference -- --canonical <world> <capture.json> minecraft:overworld minecraft:full "<actual tick and datapack controls>" -4:-4:3:3
-cargo run -p unastar --example java_canonical_compare -- <expected.json> <actual.json>
+cargo run -p unastar --features java-worldgen --example java_canonical_compare -- <expected.json> <actual.json>
 ```
 
 The exporter retains every property and every requested voxel, quart biome, saved
@@ -742,7 +761,7 @@ and all tracked decoration counts with `cargo test -p unastar --all-features
 
 ## Compatibility Evidence
 
-The server targets Bedrock 1.26.51 (protocol 2193). Game packet handlers use the
+Run `unastar --capabilities` for this build's Bedrock version and protocol. Game packet handlers use the
 canonical protocolgen enum names and required transaction/input collections.
 Subchunk heightmaps retain 16 columns per row in the generated `[Vec<i8>; 16]`
 representation; item-stack responses omit the optional redacted name when unused.
@@ -1416,7 +1435,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
-| `/place`, `/locate` | `/place feature` builds the 63 features the Java-style generator has too; jigsaw structures, feature rules and other features answer "not implemented". `/locate` answers when its search is done, one search a player ([0136](../../docs/decisions/0136-search-for-places-on-a-thread-of-its-own.md)) | BDS's search order and its answers to `/place` are not measured |
+| `/place`, `/locate` | With `java-data` alone, `/place feature` builds the 63 features the Java-style generator has too; jigsaw structures, feature rules and other features answer "not implemented". `/locate` answers when its search is done, one search a player ([0136](../../docs/decisions/0136-search-for-places-on-a-thread-of-its-own.md)) | BDS's search order and its answers to `/place` are not measured |
 | `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
 | `/gametest` | Answers as BDS does for a world without GameTests | No behaviour-pack scripts |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
@@ -1614,7 +1633,9 @@ they appear whole through the normal block writes, or not at all when they do no
 chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
 Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
 again later. Liquids and coral beside a plant react to it as to any other block.
-Not modelled: poplar saplings.
+Java feature placement, including `/place feature`, trees other than poplar, huge
+mushrooms, fungi and spreading vegetation with bone meal, requires `java-data`.
+Poplar growth uses Bedrock states directly.
 
 Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
 `doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
@@ -2071,7 +2092,7 @@ time from the vanilla packs of a local BDS install by `unastar_bedrock_codegen`;
 are under the Minecraft EULA and are never committed.
 
 ```sh
-UNASTAR_BDS_DIR=/path/to/bds/server cargo build -p unastar --features bedrock-worldgen
+UNASTAR_JAVA_DATA_DIR=/path/to/worldgen-inputs UNASTAR_BDS_DIR=/path/to/bds/server cargo build -p unastar --features bedrock-worldgen
 ```
 
 `UNASTAR_BDS_DIR` names the BDS server directory (the one containing `bedrock_server`,

@@ -12,18 +12,17 @@ use std::path::Path;
 
 use crate::catalog::{Domain, DomainRows};
 
-/// Every domain's rows, plus the Bedrock worldgen rows on their own (they
-/// also feed the committed snapshot) and whether those came from an install.
+/// Local sources also supply a fresh snapshot to compare or write.
 pub struct Generated {
     pub domains: Vec<DomainRows>,
-    pub bedrock_worldgen: Vec<crate::catalog::Row>,
-    pub bedrock_from_install: bool,
+    pub snapshots: [(worldgen::Source, Option<String>); 2],
 }
 
 pub fn generate(root: &Path) -> anyhow::Result<Generated> {
-    let (bedrock_worldgen, bedrock_from_install) = worldgen::bedrock_rows(root)?;
-    let mut worldgen_rows = worldgen::java_rows(root)?;
-    worldgen_rows.extend(bedrock_worldgen.iter().cloned());
+    let (mut worldgen_rows, java) = worldgen::JAVA.rows(root, worldgen::java_rows)?;
+    let (bedrock_rows, bedrock) =
+        worldgen::BEDROCK.rows(root, |dir| worldgen::bedrock_rows_from_install(root, dir))?;
+    worldgen_rows.extend(bedrock_rows);
     let domains = vec![
         DomainRows::new(Domain::Entities, entities::rows())?,
         DomainRows::new(Domain::Blocks, blocks::rows())?,
@@ -35,7 +34,6 @@ pub fn generate(root: &Path) -> anyhow::Result<Generated> {
     ];
     Ok(Generated {
         domains,
-        bedrock_worldgen,
-        bedrock_from_install,
+        snapshots: [(worldgen::JAVA, java), (worldgen::BEDROCK, bedrock)],
     })
 }

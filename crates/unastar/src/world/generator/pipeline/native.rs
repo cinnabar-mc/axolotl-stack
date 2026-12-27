@@ -249,6 +249,7 @@ impl NativeSession {
 }
 
 #[cfg(test)]
+#[cfg(feature = "java-data")]
 mod tests {
     use super::*;
     use crate::world::block_entity::BlockEntity;

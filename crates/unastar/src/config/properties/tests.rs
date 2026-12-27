@@ -228,7 +228,6 @@ fn a_new_unastar_toml_leaves_out_what_the_properties_set() {
     let new = properties.yield_to(DEFAULT_CONFIG_TOML).unwrap();
     for (line, key) in [
         ("max_players = 20", "max-players"),
-        ("seed = 12345", "level-seed"),
         ("bind_address = \"127.0.0.1:19132\"", "server-port"),
     ] {
         let comment = format!("\n# `{key}` in server.properties sets this:\n# {line}\n");
@@ -256,7 +255,7 @@ fn a_new_unastar_toml_leaves_out_what_the_properties_set() {
     assert_eq!(config.server.bind_address, "127.0.0.1:19140");
     // Without the properties again it is a config all the same.
     let alone: UnastarConfig = toml_edit::de::from_str(&new).unwrap();
-    assert_eq!(alone.world.generator, WorldGenerator::Java { seed: 12345 });
+    assert_eq!(alone.world.generator, WorldGenerator::SuperFlat);
 
     // That is what the first start writes, before it looks at anything else.
     let files = Files::new(text);

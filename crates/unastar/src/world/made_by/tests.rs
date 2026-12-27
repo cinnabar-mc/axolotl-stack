@@ -246,10 +246,171 @@ async fn a_build_without_the_worlds_generator_says_what_it_needs() {
             assert_eq!(world.record().await.is_some(), recorded);
         }
     }
-    // The Java-style Nether and End of a flat world only lack their structures.
+    // The implicit secondary dimensions of a new flat world must be available.
     let flat = Saved::new();
     flat.settle(DEFAULT, asking(FLAT)).await.unwrap();
     assert_eq!(flat.start(asking(FLAT)).await[0], FLAT);
+}
+
+/// Never replace an existing Java side dimension with new flat terrain.
+#[cfg(not(feature = "java-data"))]
+#[tokio::test]
+async fn a_saved_java_nether_requires_terrain_data() {
+    let world = Saved::new();
+    let mut original = asking(FLAT);
+    original.nether = Some(OtherDimensionConfig {
+        generator: Some(JAVA),
+        ..Default::default()
+    });
+    world.settle(FULL, original).await.unwrap();
+    let saved = world.record().await;
+    let error = world.settle(DEFAULT, asking(FLAT)).await.unwrap_err();
+    assert!(error.to_string().contains("UNASTAR_JAVA_DATA_DIR"));
+    assert_eq!(world.record().await, saved);
+}
+
+/// A failed upgrade must leave the Java Nether and End available on retry.
+#[tokio::test]
+async fn a_legacy_flat_world_keeps_its_java_dimensions() {
+    let at = ChunkPos::new(-3, 700);
+    let java = WorldGenerator::Java { seed: 0 };
+    let raised = Saved::new().with_chunk(FIRST_FLAT, at, 0).await;
+    let reopened = Saved::new()
+        .with_chunk(FIRST_FLAT, at, 0)
+        .await
+        .with_level(FLAT_OF_BDS)
+        .saved_by_bds()
+        .await;
+    let flat = Saved::new()
+        .with_chunk(FLAT, at, 0)
+        .await
+        .with_level(FLAT_OF_BDS);
+    for (world, overworld) in [
+        (Saved::new().with_level(FLAT_OF_BDS), FIRST_FLAT),
+        (raised, FIRST_FLAT),
+        (reopened, FIRST_FLAT),
+        (flat, FLAT),
+        (Saved::new().with_chunk(FLAT, at, 0).await, FLAT),
+    ] {
+        let start = world.settle(THIS_BUILD, WorldConfig::default()).await;
+        if cfg!(feature = "java-data") {
+            start.unwrap();
+        } else {
+            let message = start.unwrap_err().to_string();
+            assert!(message.contains("--features java-data"), "{message}");
+            assert!(message.contains("UNASTAR_JAVA_DATA_DIR"), "{message}");
+            assert_eq!(world.record().await, None);
+        }
+        let expected = [overworld, java, java];
+        assert_eq!(world.start(WorldConfig::default()).await, expected);
+        assert_eq!(world.start(asking(OTHER)).await, expected);
+    }
+}
+
+/// A legacy terrain world keeps its seed even when the server now defaults to flat.
+#[tokio::test]
+async fn legacy_java_terrain_keeps_the_saved_seed_in_every_dimension() {
+    for dimension in [0, 1, 2] {
+        let world = Saved::new().with_level(1);
+        let config = WorldConfig {
+            dimension,
+            ..WorldConfig::default()
+        };
+        if !cfg!(feature = "java-worldgen") {
+            let error = world.settle(THIS_BUILD, config).await.unwrap_err();
+            assert!(error.to_string().contains("java-worldgen"), "{error}");
+            assert_eq!(world.record().await, None);
+        }
+        let restored = world.settle(FULL, config).await.unwrap();
+        assert_eq!(restored.generator, JAVA);
+        if dimension == 0 {
+            assert_eq!(world.start(asking(OTHER)).await, [JAVA; 3]);
+        }
+        let restarted = world.settle(FULL, alone(dimension, OTHER)).await.unwrap();
+        assert_eq!(restarted.generator, JAVA);
+    }
+}
+
+/// The default cannot guess a missing generator or seed.
+#[tokio::test]
+async fn incomplete_legacy_terrain_stays_unrecorded() {
+    for field in ["Generator", "RandomSeed"] {
+        let world = Saved::new().with_level(1);
+        let mut dat = world.files.read().unwrap().unwrap();
+        dat.root.remove(field);
+        world.files.write(&dat, "world").unwrap();
+        let error = world
+            .settle(FULL, WorldConfig::default())
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(field), "{error}");
+        assert_eq!(world.record().await, None);
+    }
+}
+
+/// A missing level.dat cannot turn saved terrain into a new flat world.
+#[tokio::test]
+async fn terrain_without_level_data_refuses_the_flat_default() {
+    for dimension in [0, 1, 2] {
+        let world = Saved::new();
+        let at = ChunkPos::new(9, -4);
+        let mut chunk = Chunk::new(at.x, at.z);
+        chunk.fill_layers(0..1, *blocks::BEDROCK);
+        chunk.fill_layers(1..32, *blocks::STONE);
+        world
+            .records
+            .save_column(at, dimension, &ChunkColumn::new(chunk))
+            .await
+            .unwrap();
+        world.records.flush().await.unwrap();
+        for config in [
+            alone(dimension, FLAT),
+            WorldConfig::default(),
+            WorldConfig {
+                dimension,
+                bounds: WorldBounds::Radius { radius_chunks: 1 },
+                ..WorldConfig::default()
+            },
+        ] {
+            for build in [THIS_BUILD, FULL] {
+                let error = world.settle(build, config).await.unwrap_err();
+                assert!(error.to_string().contains("level.dat"), "{error}");
+                assert_eq!(world.record().await, None);
+            }
+        }
+        if dimension != 0 {
+            let mut config = WorldConfig::default();
+            let side = if dimension == 1 {
+                Dimension::Nether
+            } else {
+                Dimension::TheEnd
+            };
+            set(&mut config, side, JAVA);
+            let restored = world.settle(FULL, config).await.unwrap();
+            assert_eq!(of_config(&restored, side), JAVA);
+        }
+        assert_eq!(
+            world
+                .settle(FULL, alone(dimension, JAVA))
+                .await
+                .unwrap()
+                .generator,
+            JAVA
+        );
+    }
+}
+
+/// BDS terrain must never pick up flat chunks from a new server's default config.
+#[tokio::test]
+async fn a_non_flat_bds_world_requires_the_bedrock_generator() {
+    let world = Saved::new().with_level(1).saved_by_bds().await;
+    let error = world
+        .settle(DEFAULT, WorldConfig::default())
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("bedrock-worldgen"));
+    assert_eq!(world.record().await, None);
+    assert_eq!(world.start(WorldConfig::default()).await, [BEDROCK; 3]);
 }
 
 /// A build without the Bedrock-style generators leaves the choice in a world of BDS
@@ -261,8 +422,8 @@ async fn a_world_of_bds_waits_for_the_build_that_can_go_on_with_it() {
         bedrock: false,
         ..FULL
     };
-    let made = world.settle(java_only, asking(OTHER)).await.unwrap();
-    assert_eq!(made.generator, OTHER);
+    let error = world.settle(java_only, asking(OTHER)).await.unwrap_err();
+    assert!(error.to_string().contains("bedrock-worldgen"));
     assert_eq!(world.record().await, None);
     assert_eq!(world.start(asking(OTHER)).await, [BEDROCK; 3]);
 }
@@ -323,14 +484,13 @@ async fn an_old_flat_world_is_known_by_its_chunks() {
         let ours = ours().await.with_level(FLAT_OF_BDS);
         ours.saved_by_bds().await
     }
-    for (what, world, build) in [
-        ("no level.dat", ours().await, FULL),
-        ("ours", ours().await.with_level(FLAT_OF_BDS), FULL),
-        ("opened by BDS", by_bds().await, FULL),
-        ("opened by BDS, small build", by_bds().await, DEFAULT),
+    for (what, world) in [
+        ("no level.dat", ours().await),
+        ("ours", ours().await.with_level(FLAT_OF_BDS)),
+        ("opened by BDS", by_bds().await),
     ] {
         for asked in [FLAT, JAVA] {
-            let settled = world.settle(build, asking(asked)).await.unwrap();
+            let settled = world.settle(FULL, asking(asked)).await.unwrap();
             assert_eq!(settled.generator, FIRST_FLAT, "{what}, asked {asked:?}");
         }
         let record = world.record().await.unwrap();
@@ -353,12 +513,16 @@ async fn other_chunks_make_no_old_flat_world() {
     };
     for (what, generator, dimension) in [
         ("the height of BDS", FLAT, 0),
-        ("the void", void, 0),
         ("the Nether", FIRST_FLAT, 1),
     ] {
         let world = Saved::new().with_chunk(generator, at, dimension).await;
         assert_eq!(world.start(asking(FLAT)).await[0], FLAT, "{what}");
     }
+    let platform = Saved::new().with_chunk(void, at, 0).await;
+    assert!(platform.settle(FULL, asking(FLAT)).await.is_err());
+    assert_eq!(platform.record().await, None);
+    assert_eq!(platform.start(asking(void)).await, [void; 3]);
+
     let bds = Saved::new().with_chunk(FLAT, at, 0).await;
     let bds = bds.with_level(FLAT_OF_BDS).saved_by_bds().await;
     assert_eq!(bds.start(asking(OTHER)).await, [FLAT, BEDROCK, BEDROCK]);

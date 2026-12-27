@@ -173,18 +173,21 @@ mode = "infinite"
 [world.generator]
 # kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (the last two have a seed)
 # "super_flat" is BDS's flat world: one stands at y -60 (at 4 in a world saved when it lay there).
-# "bedrock" needs --features bedrock-worldgen and UNASTAR_BDS_DIR at build time.
+# Both terrain generators need UNASTAR_JAVA_DATA_DIR at build time.
+# "java" also needs --features java-worldgen and UNASTAR_JAVA_SERVER_JAR.
+# "bedrock" also needs --features bedrock-worldgen and UNASTAR_BDS_DIR.
 # Generator and seed count for a new world only: one that exists keeps those it was made
 # with (its record `unastar_generators`), and one BDS made gets BDS's seed.
-kind = "java"
-seed = 12345
+kind = "super_flat"
+# For "java" or "bedrock", set a seed here.
+# seed = 12345
 # For void worlds (kind = "void_spawn_platform"), generate a stone platform at chunk
 # coords [-r..r]:
 # platform_radius_chunks = 1
 
 # The Nether and the End beside the Overworld (only with dimension = 0). Everything
 # is optional: they are on, "java" and "bedrock" worlds get the Nether and End of their
-# kind and seed, "super_flat" ones the Java-style ones of seed 0 and void ones a platform. The
+# kind and seed, flat worlds get flat terrain (Java seed 0 with java-data) and void ones a platform. The
 # bounds of the End are [world.bounds], those of the Nether an eighth of them.
 # [world.nether]
 # enabled = true

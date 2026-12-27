@@ -21,6 +21,7 @@ Usage: coverage_report.py <server.jar> <surface-out-dir> <results.jsonl>... --ou
 import argparse
 import gzip
 import json
+import os
 import re
 import zipfile
 from collections import Counter
@@ -106,7 +107,7 @@ def inventories(jar, surface_dir):
         "biome": jar.registry("data/minecraft/worldgen/biome/"),
         "template": jar.registry("data/minecraft/structure/", ".nbt"),
     }
-    java_data = Path(__file__).resolve().parent.parent / "java_data"
+    java_data = Path(os.environ["UNASTAR_JAVA_DATA_DIR"]) / "java_data"
     biomes = {
         "overworld": set(json.loads((java_data / "biome_parameters_overworld.json").read_text())["biomes"]),
         "the_nether": {b["biome"] for b in json.loads((java_data / "biome_parameters_nether.json").read_text())["biomes"]},
