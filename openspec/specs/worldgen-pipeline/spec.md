@@ -25,6 +25,14 @@ Evidence: crates/unastar/src/world/mod.rs (`WorldGenerator`, `build`, `uses_gene
 - **WHEN** a default build validates `bedrock` without a runtime source
 - **THEN** validation names `bds_dir`, `UNASTAR_BDS_DIR` and `bedrock-worldgen`
 
+#### Scenario: Base data and runtime terrain together
+- **WHEN** startup has a base data directory and a runtime BDS source
+- **THEN** validation checks the path and the server installs base data before binding worldgen biome IDs
+
+#### Scenario: Standalone Nether or End
+- **WHEN** a standalone runtime Bedrock dimension has a generator record from a build that used Overworld terrain
+- **THEN** startup refuses to replace its terrain or rewrite the record
+
 #### Scenario: Explicit Java world without templates
 - **WHEN** a build without `java-worldgen` loads a config selecting `java`
 - **THEN** validation names the feature and its Java inputs

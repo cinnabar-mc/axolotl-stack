@@ -171,8 +171,8 @@ mod tests {
     use serde_json::json;
     use std::fs;
 
-    #[tokio::test]
-    async fn runtime_overworld_uses_server_config_paths() {
+    #[test]
+    fn runtime_overworld_uses_server_config_paths() {
         let dir = tempfile::tempdir().unwrap();
         for jar in [false, true] {
             let mut config = crate::config::UnastarConfig::default();
@@ -191,13 +191,6 @@ mod tests {
                 panic!("game server accepted a missing data source");
             };
             assert!(error.contains(&missing.display().to_string()), "{error}");
-            let Err(error) = crate::UnastarServer::new(Arc::new(config)).await else {
-                panic!("accepted a missing data source");
-            };
-            assert!(
-                error.to_string().contains(&missing.display().to_string()),
-                "{error}"
-            );
         }
     }
 

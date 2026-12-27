@@ -19,6 +19,16 @@ pub struct Generated {
 }
 
 pub fn generate(root: &Path) -> anyhow::Result<Generated> {
+    let samples = std::env::var_os("UNASTAR_DATA_DIR")
+        .filter(|path| !path.is_empty())
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| root.join("crates/unastar-data/data/vanilla_bp"));
+    anyhow::ensure!(
+        samples.join("behavior_pack/entities").is_dir(),
+        "missing bedrock-samples at {} (initialize vanilla_bp or set UNASTAR_DATA_DIR)",
+        samples.display()
+    );
+    unastar_data::runtime::install(Some(&samples)).map_err(anyhow::Error::msg)?;
     let (mut worldgen_rows, java) = worldgen::JAVA.rows(root, worldgen::java_rows)?;
     let (bedrock_rows, bedrock) =
         worldgen::BEDROCK.rows(root, |dir| worldgen::bedrock_rows_from_install(root, dir))?;

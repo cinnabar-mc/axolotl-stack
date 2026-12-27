@@ -138,11 +138,12 @@ def crate_notices(messages):
         package = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]
         crate = f"{package['name']} {package['version']}"
         prefixes = ("license", "licence", "copying", "notice", "copyright")
-        names = {
-            p for p in root.iterdir() if p.is_file() and p.name.lower().startswith(prefixes)
-        }
-        for directory in ("licenses", "LICENSES"):
-            names.update(p for p in (root / directory).rglob("*") if p.is_file())
+        names = set()
+        for entry in root.iterdir():
+            if entry.is_file() and entry.name.lower().startswith(prefixes):
+                names.add(entry)
+            elif entry.is_dir() and entry.name.lower() == "licenses":
+                names.update(p for p in entry.rglob("*") if p.is_file())
         if "license-file" in package:
             names.add(root / package["license-file"])
         if not names and not package.get("license"):

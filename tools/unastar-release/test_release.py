@@ -46,6 +46,8 @@ class ReleaseTests(unittest.TestCase):
             crate.mkdir()
             (crate / "NOTICE").write_bytes(b"Demo copyright")
             (crate / "terms").write_bytes(b"Custom terms")
+            (crate / "Licenses").mkdir()
+            (crate / "Licenses" / "MIT").write_bytes(b"Nested license")
             (crate / "Cargo.toml").write_text(
                 '[package]\nname="demo"\nversion="1.0.0"\nlicense="MIT"\nlicense-file="terms"\n'
             )
@@ -110,6 +112,7 @@ class ReleaseTests(unittest.TestCase):
             self.assertIn(b"demo 1.0.0: MIT", files["notices/rust-crates.txt"])
             self.assertIn(b"Demo copyright", files["notices/rust-crates.txt"])
             self.assertIn(b"Custom terms", files["notices/rust-crates.txt"])
+            self.assertEqual(files["notices/rust-crates.txt"].count(b"demo 1.0.0/Licenses/MIT"), 1)
 
     @staticmethod
     def contents(path):

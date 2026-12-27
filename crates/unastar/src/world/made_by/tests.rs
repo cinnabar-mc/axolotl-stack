@@ -828,3 +828,31 @@ async fn the_level_dat_says_where_a_flat_world_lies() {
         }
     }
 }
+
+#[tokio::test]
+async fn standalone_bedrock_never_switches_legacy_overworld_terrain() {
+    let dir = runtime_install();
+    for (dimension, field) in [(1, "NetherAlone"), (2, "TheEndAlone")] {
+        let saved = Saved::new();
+        let config = alone(dimension, runtime(&dir, SEED));
+        saved.settle(DEFAULT, config).await.unwrap();
+        let mut record = saved.record().await.unwrap();
+        let reopened = saved.settle(DEFAULT, config).await.unwrap();
+        assert_eq!(reopened.generator, config.generator);
+        let mut legacy = record.compound(field).unwrap().clone();
+        legacy.insert("Generator".into(), Tag::String("bedrock_runtime".into()));
+        for version in 1..=BEDROCK_VERSION {
+            legacy.insert("Version".into(), Tag::Int(version as i32));
+            record.insert(field.into(), Tag::Compound(legacy.clone()));
+            let entry = (GENERATORS_KEY.to_vec(), write_record(&record));
+            saved
+                .records
+                .save_level_records(vec![entry], Vec::new())
+                .await
+                .unwrap();
+            let error = saved.settle(DEFAULT, config).await.unwrap_err();
+            assert!(error.to_string().contains("Overworld terrain"));
+            assert_eq!(saved.record().await.as_ref(), Some(&record));
+        }
+    }
+}

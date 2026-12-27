@@ -91,6 +91,21 @@ impl BdsSource {
             .map(|p| PathBuf::from(p).into())
     }
 
+    /// Binding biome IDs must wait until the server has installed its base data.
+    pub(crate) fn check_path(self) -> Result<(), String> {
+        let path = PathBuf::from(self);
+        if path.is_file()
+            || path.join("definitions").is_dir()
+            || path.join("behavior_packs").is_dir()
+        {
+            return Ok(());
+        }
+        Err(format!(
+            "world.generator.bds_dir ({}): expected a BDS directory or ZIP",
+            path.display()
+        ))
+    }
+
     /// Publish only a complete load. Failed installations can be repaired and retried.
     fn tables(self) -> Result<Arc<Tables>, String> {
         let mut installs = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());

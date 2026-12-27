@@ -127,6 +127,18 @@ fn main() -> miette::Result<()> {
         .as_ref()
         .map(|path| resolve_cli_path(&manifest_dir, path));
     let write_manifest = |bds_extraction_path: Option<&std::path::Path>| {
+        let samples = vanilla_path
+            .parent()
+            .and_then(std::path::Path::parent)
+            .ok_or_else(|| miette::miette!("expected a behavior_pack/entities path"))?;
+        if !samples.join("behavior_pack/entities").is_dir() {
+            return Err(miette::miette!(
+                "missing sample pack at {}",
+                samples.display()
+            ));
+        }
+        unastar_data::runtime::install(Some(samples))
+            .map_err(|error| miette::miette!("{error}"))?;
         manifest::write_manifest(
             &output_path,
             &manifest::ManifestInputs {

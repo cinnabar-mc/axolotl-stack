@@ -35,8 +35,20 @@ Unastar aims to be more than just "another server software." It is designed to b
 (the accepted `server.transport` values). Default builds advertise `bedrock` and
 `runtime_overworld` even before their local inputs are installed.
 For worlds that need no worldgen data at startup, the default choices are `super_flat`
-and `void_spawn_platform`. The `java-worldgen` and `bedrock-worldgen` features
-add `java` and `bedrock` respectively.
+and `void_spawn_platform`. The `java-worldgen` feature adds `java`, while
+`bedrock-worldgen` bakes in the default packs for `bedrock`.
+The boolean `runtime_data` reports support
+for loading packs independently of generator selection.
+
+Set `server.data_dir` or `UNASTAR_DATA_DIR` to a BDS install, a bedrock-samples
+checkout, or a behavior pack. A nonempty environment value takes precedence.
+Relative paths start at the working directory. The process loads the base once,
+before worlds and listeners. Restart to change it.
+
+With no directory, a missing path or an empty pack, flat and void worlds use
+native registries and minimal join packets. Pack-dependent mechanics, including
+mob definitions, recipe documents, trades and localized text, need the pack.
+See [base data](../unastar-data/README.md) and [optional join packet bodies](data/bds-1.26.71/README.md).
 
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
@@ -840,7 +852,7 @@ The identifier registry joins pack metadata to the measured BDS 1.26.51
 identifier capture (137 entries, including item/falling-block/painting/leash-knot
 actors without pack JSON). Its cached `AvailableActorIdentifiers` includes all
 five captured NBT fields and preserves BDS row/member order. The independent
-fixture is `src/registry/testdata/bds-1.26.51-actor-identifiers.bin`, captured by
+fixture is `../bds-extractor/captures/1.26.51/member/join/00041-AvailableActorIdentifiersPacket.bin`, captured by
 TOOLING (`bds-extractor` capture commit `cbeabd2`).
 
 Actor definitions, biomes and loot are build-generated from pinned submodules
@@ -2112,6 +2124,8 @@ startup. Keep the same terrain provider when reopening a world.
 With no `bds_dir`, a default build reads `UNASTAR_BDS_DIR`. A build with
 `bedrock-worldgen` uses its baked data unless `bds_dir` explicitly selects
 runtime packs. Runtime packs cannot continue imported or legacy BDS terrain.
+Standalone Nether and End saves that used Overworld terrain require the
+original build.
 
 ### Ahead-of-time Bedrock generation
 

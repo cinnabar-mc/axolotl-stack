@@ -49,6 +49,9 @@ fn refresh_hint(family: &PackFamily) -> String {
 
 #[test]
 fn build_generated_pack_data_matches_committed_manifest() {
+    if !common::samples() {
+        return;
+    }
     let manifest: serde_json::Value =
         serde_json::from_str(include_str!("../output/pack-manifest.json")).unwrap();
     let families = families();
@@ -74,6 +77,7 @@ fn build_generated_pack_data_matches_committed_manifest() {
 
 #[test]
 fn generated_source_failures_name_the_generator_and_formatter_versions() {
+    let _ = common::samples();
     let families = families();
     let bodies = families
         .iter()
@@ -94,6 +98,9 @@ fn generated_source_failures_name_the_generator_and_formatter_versions() {
 
 #[test]
 fn actor_components_have_no_invented_defaults() {
+    if !common::samples() {
+        return;
+    }
     let arrow = actor_definitions::get("minecraft:arrow").unwrap();
     assert!(!arrow.components.contains_key("minecraft:health"));
     assert!(!arrow.components.contains_key("minecraft:inventory"));
@@ -105,3 +112,5 @@ fn actor_components_have_no_invented_defaults() {
         serde_json::json!(["cow", "mob"])
     );
 }
+
+mod common;

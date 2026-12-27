@@ -210,7 +210,7 @@ impl WorldGenerator {
         env: Option<generator::bedrock::BdsSource>,
     ) -> Result<(), String> {
         match self.bds_source(cfg!(feature = "bedrock-worldgen"), env) {
-            Some(source) => source.validate(),
+            Some(source) => source.check_path(),
             None if matches!(self, Self::Bedrock { .. }) && !cfg!(feature = "bedrock-worldgen") => {
                 Err(BEDROCK_BUILD_REQUIREMENT.to_owned())
             }

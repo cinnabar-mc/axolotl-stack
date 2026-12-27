@@ -17,6 +17,9 @@
 # java_server_jar = "server.jar"
 
 [server]
+# Optional BDS or bedrock-samples root. UNASTAR_DATA_DIR takes precedence.
+# data_dir = "data"
+
 # What players connect over: "nethernet" (HTTP at the TCP port of `bind_address`, then
 # WebRTC at the UDP ports below) or "raknet" (UDP at the addresses below), which Minecraft
 # no longer speaks since 1.26.70 and tools of ours still do.

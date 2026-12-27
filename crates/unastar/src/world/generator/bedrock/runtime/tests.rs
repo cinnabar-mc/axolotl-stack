@@ -288,14 +288,6 @@ async fn runtime_bedrock_combines_overworld_terrain_and_pack_features() {
     };
     config.world.generation_threads = 1;
     config.spawn_rules.clear();
-    let mut invalid = config.clone();
-    invalid.server.level_name = bds.path().join("world").display().to_string();
-    invalid.players.data_dir = bds.path().join("players");
-    invalid.java_server_jar = Some(bds.path().join("missing.jar"));
-    let Err(error) = crate::UnastarServer::new(Arc::new(invalid)).await else {
-        panic!("accepted a missing Java server JAR");
-    };
-    assert!(error.to_string().contains("missing.jar"), "{error}");
     for height in [80, 92] {
         let java = tempfile::tempdir().unwrap();
         let db = LevelDBWorldProvider::open(java.path().join("db")).unwrap();

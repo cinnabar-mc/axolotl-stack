@@ -29,7 +29,8 @@ use crate::error::{Error, Result};
 use crate::json;
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::fs::{self, FileType};
+use std::path::{Component, Path, PathBuf};
 
 /// Base game version unastar's Bedrock-style generator reproduces.
 pub const BASE_GAME_VERSION: [u32; 3] = [1, 26, 51];
@@ -199,8 +200,9 @@ impl PackStack {
     /// The origin names layer, family and entry, e.g. `vanilla_1.26.50/entities:cow.json`.
     pub fn files(&self, family: Family) -> Result<Vec<PackFile>> {
         let mut out = Vec::new();
+        let mut remaining = ENTRY_LIMIT;
         for layer in &self.layers {
-            for (path, source) in layer_sources(layer, family) {
+            for (path, source) in layer_sources(layer, family, &mut remaining)? {
                 for (entry_name, bytes) in source.read(&path, layer, family)? {
                     if !entry_name.ends_with(".json") || bytes.is_empty() {
                         continue;
@@ -219,21 +221,28 @@ impl PackStack {
 
     /// Every file this stack reads for `family`, for `rerun-if-changed`.
     pub fn inputs(&self, family: Family) -> Vec<PathBuf> {
+        self.try_inputs(family).expect("valid build inputs")
+    }
+
+    /// Enumerate runtime inputs before reading or expanding any archive.
+    pub fn try_inputs(&self, family: Family) -> Result<Vec<PathBuf>> {
         let mut out = Vec::new();
+        let mut remaining = ENTRY_LIMIT;
         for layer in &self.layers {
-            for (path, _) in layer_sources(layer, family) {
+            for (path, _) in layer_sources(layer, family, &mut remaining)? {
                 out.push(path);
             }
         }
-        out
+        Ok(out)
     }
 
     /// Resolve `family` over the stack: the last layer defining an identifier wins.
     pub fn resolve(&self, family: Family) -> Result<BTreeMap<String, Document>> {
         let mut resolved = BTreeMap::new();
+        let mut remaining = ENTRY_LIMIT;
         for layer in &self.layers {
             let mut in_layer: BTreeMap<String, String> = BTreeMap::new();
-            for (path, source) in layer_sources(layer, family) {
+            for (path, source) in layer_sources(layer, family, &mut remaining)? {
                 for (entry_name, bytes) in source.read(&path, layer, family)? {
                     let origin = format!("{}/{}:{}", layer.name, family.path(), entry_name);
                     if !entry_name.ends_with(".json") || bytes.is_empty() {
@@ -313,38 +322,132 @@ impl SourceKind {
     }
 }
 
-fn layer_sources(layer: &Layer, family: Family) -> Vec<(PathBuf, SourceKind)> {
+pub const ENTRY_LIMIT: usize = 32_768;
+const DEPTH_LIMIT: usize = 32;
+
+/// Resolve optional pack inputs without following links below the selected root.
+pub fn checked_type(root: &Path, path: &Path) -> Result<Option<FileType>> {
+    let outside = || Error::data(path.display().to_string(), "outside pack root");
+    let mut current = root.to_owned();
+    let mut kind = None;
+    for part in path.strip_prefix(root).map_err(|_| outside())?.components() {
+        let Component::Normal(name) = part else {
+            return Err(outside());
+        };
+        current.push(name);
+        match fs::symlink_metadata(&current) {
+            Ok(meta) => {
+                check_kind(&current, meta.file_type())?;
+                kind = Some(meta.file_type());
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(Error::io(&current, e)),
+        }
+    }
+    let base = root.canonicalize().map_err(|e| Error::io(root, e))?;
+    if !path
+        .canonicalize()
+        .map_err(|e| Error::io(path, e))?
+        .starts_with(base)
+    {
+        return Err(outside());
+    }
+    Ok(kind)
+}
+
+fn check_kind(path: &Path, kind: FileType) -> Result<()> {
+    if kind.is_symlink() {
+        return Err(Error::data(path.display().to_string(), "symlink in pack"));
+    }
+    if !kind.is_file() && !kind.is_dir() {
+        return Err(Error::data(
+            path.display().to_string(),
+            "expected regular file or directory",
+        ));
+    }
+    Ok(())
+}
+
+/// Charge every entry, including directories and files with unrelated extensions.
+pub fn entries(root: &Path, dir: &Path, remaining: &mut usize) -> Result<Vec<(PathBuf, FileType)>> {
+    let mut entries = Vec::new();
+    if checked_type(root, dir)?.is_none() {
+        return Ok(entries);
+    }
+    for entry in fs::read_dir(dir).map_err(|e| Error::io(dir, e))? {
+        let entry = entry.map_err(|e| Error::io(dir, e))?;
+        *remaining = remaining
+            .checked_sub(1)
+            .ok_or_else(|| Error::data(dir.display().to_string(), "pack entry limit exceeded"))?;
+        let kind = entry.file_type().map_err(|e| Error::io(entry.path(), e))?;
+        check_kind(&entry.path(), kind)?;
+        entries.push((entry.path(), kind));
+    }
+    entries.sort_by(|a, b| a.0.cmp(&b.0));
+    Ok(entries)
+}
+
+fn layer_sources(
+    layer: &Layer,
+    family: Family,
+    remaining: &mut usize,
+) -> Result<Vec<(PathBuf, SourceKind)>> {
     let mut out = Vec::new();
     if !layer.is_definitions {
         let archive_root = layer.root.join("__brarchive");
         let archive = archive_root.join(format!("{}.brarchive", family.path()));
-        if archive.is_file() {
+        if checked_type(&layer.root, &archive)?.is_some_and(|kind| kind.is_file()) {
+            *remaining = remaining.checked_sub(1).ok_or_else(|| {
+                Error::data(archive.display().to_string(), "pack entry limit exceeded")
+            })?;
             out.push((archive, SourceKind::Archive));
         }
         let mut nested = Vec::new();
-        collect_files(&archive_root.join(family.path()), "brarchive", &mut nested);
+        collect_files(
+            &layer.root,
+            &archive_root.join(family.path()),
+            "brarchive",
+            &mut nested,
+            0,
+            remaining,
+        )?;
         out.extend(nested.into_iter().map(|p| (p, SourceKind::Archive)));
     }
     let mut loose = Vec::new();
-    collect_files(&layer.root.join(family.path()), "json", &mut loose);
+    collect_files(
+        &layer.root,
+        &layer.root.join(family.path()),
+        "json",
+        &mut loose,
+        0,
+        remaining,
+    )?;
     out.extend(loose.into_iter().map(|p| (p, SourceKind::LooseJson)));
-    out
+    Ok(out)
 }
 
-/// Recursively collect files with `extension` below `dir`, sorted for determinism.
-fn collect_files(dir: &Path, extension: &str, out: &mut Vec<PathBuf>) {
-    let Ok(read) = std::fs::read_dir(dir) else {
-        return;
-    };
-    let mut entries: Vec<PathBuf> = read.filter_map(|e| e.ok().map(|e| e.path())).collect();
-    entries.sort();
-    for path in entries {
-        if path.is_dir() {
-            collect_files(&path, extension, out);
+fn collect_files(
+    root: &Path,
+    dir: &Path,
+    extension: &str,
+    out: &mut Vec<PathBuf>,
+    depth: usize,
+    remaining: &mut usize,
+) -> Result<()> {
+    if depth > DEPTH_LIMIT {
+        return Err(Error::data(
+            dir.display().to_string(),
+            "pack depth limit exceeded",
+        ));
+    }
+    for (path, kind) in entries(root, dir, remaining)? {
+        if kind.is_dir() {
+            collect_files(root, &path, extension, out, depth + 1, remaining)?;
         } else if path.extension().is_some_and(|ext| ext == extension) {
             out.push(path);
         }
     }
+    Ok(())
 }
 
 /// Split a pack document into identifier, schema key and body.
@@ -413,6 +516,19 @@ mod tests {
         std::fs::create_dir_all(dir.join("definitions/features")).unwrap();
         std::fs::create_dir_all(dir.join("behavior_packs/vanilla")).unwrap();
         dir
+    }
+
+    #[test]
+    fn collection_budget_counts_subdirectories_and_non_json_files() {
+        let root = scratch("budget");
+        let family = root.join("definitions/features");
+        std::fs::create_dir(family.join("a")).unwrap();
+        std::fs::write(family.join("a/file.txt"), "").unwrap();
+        let mut remaining = 1;
+        let error =
+            collect_files(&root, &family, "json", &mut Vec::new(), 0, &mut remaining).unwrap_err();
+        std::fs::remove_dir_all(root).unwrap();
+        assert!(error.to_string().contains("entry limit"));
     }
 
     #[test]

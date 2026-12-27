@@ -8,7 +8,7 @@
 //! | Field | Holds |
 //! |---|---|
 //! | `Overworld`, `Nether`, `TheEnd` | `Generator` (`java`, `runtime_overworld`, `bedrock`, `bedrock_runtime`, `bedrock_runtime_overworld`, `flat`), `Version`, `Seed`; none for a platform in the void |
-//! | `NetherAlone`, `TheEndAlone` | the same for a server that runs only that dimension (`world.dimension` 1 or 2), which makes other terrain in it |
+//! | `NetherAlone`, `TheEndAlone` | the same for a server that runs only that dimension (`world.dimension` 1 or 2). Runtime BDS uses `bedrock_runtime_dimension` here |
 //!
 //! It is written before the world's first chunk. A world without it is
 //!
@@ -139,7 +139,9 @@ fn entry(build: Build<'_>, field: &str, generator: WorldGenerator) -> Option<Tag
         WorldGenerator::RuntimeOverworld { seed } => ("runtime_overworld", RUNTIME_VERSION, seed),
         WorldGenerator::Bedrock { seed, version, .. } => {
             let name = if build.source(generator).is_some() {
-                if build.uses_java_terrain(field) {
+                if matches!(field, "NetherAlone" | "TheEndAlone") {
+                    "bedrock_runtime_dimension"
+                } else if build.uses_java_terrain(field) {
                     "bedrock_runtime_overworld"
                 } else {
                     "bedrock_runtime"
@@ -173,8 +175,18 @@ fn generator(
         "flat" => (FLAT_VERSION, WorldGenerator::SuperFlat),
         "java" => (JAVA_VERSION, WorldGenerator::Java { seed }),
         "runtime_overworld" => (RUNTIME_VERSION, WorldGenerator::RuntimeOverworld { seed }),
-        "bedrock" | "bedrock_runtime" | "bedrock_runtime_overworld" => {
+        "bedrock"
+        | "bedrock_runtime"
+        | "bedrock_runtime_overworld"
+        | "bedrock_runtime_dimension" => {
             let bds_dir = if name != "bedrock" {
+                if matches!(field, "NetherAlone" | "TheEndAlone")
+                    != (name == "bedrock_runtime_dimension")
+                {
+                    return Err(RecordError::Invalid(format!(
+                        "{field}: cannot switch between legacy Overworld terrain and dimension-specific terrain. Use the original build or create a new world"
+                    )));
+                }
                 let java = name == "bedrock_runtime_overworld";
                 if java != build.uses_java_terrain(field) {
                     let reason = if java {
