@@ -304,14 +304,6 @@ mod tests {
     /// nine chunks are those of the rule as written.
     #[test]
     fn veins_match_the_rule_as_written() {
-        type Placer = fn(
-            &mut Ctx<'_, RegionWorld<'_, DecorationRegion<'_>>>,
-            BlockPos,
-            i32,
-            f32,
-            fn(u32) -> Option<u32>,
-            fn(u32) -> bool,
-        ) -> Option<BlockPos>;
         const VEINS: [(i32, i32); 9] = [
             (1, 30),
             (4, -60),
@@ -346,7 +338,7 @@ mod tests {
                 // Every rule meets every chance in one of the worlds.
                 let discard = [0.0, 0.5, 1.0][(world_index + rule) % 3];
                 let maps_known = world_index % 2 == 0;
-                let run = |place: Placer| {
+                let run = |as_written: bool| {
                     let mut region =
                         DecorationRegion::new(seed, origin, protos.each_ref(), classes);
                     let mut heights = Vec::new();
@@ -374,7 +366,11 @@ mod tests {
                             seed,
                         };
                         let at = BlockPos::new(x * 16 + dx, y, z * 16 + dz);
-                        let placed = place(&mut ctx, at, count, discard, replace, is_air);
+                        let placed = if as_written {
+                            place_reference(&mut ctx, at, count, discard, replace, is_air)
+                        } else {
+                            place(&mut ctx, at, count, discard, replace, is_air)
+                        };
                         results.push((placed, rng.next_u32()));
                         for (x, z) in square(48, 5) {
                             let (x, z) = (corner.0 + x, corner.1 + z);
@@ -387,8 +383,8 @@ mod tests {
                     }
                     (results, heights, region.into_writes())
                 };
-                let expected = run(|c, p, n, d, r, a| place_reference(c, p, n, d, r, a));
-                let actual = run(|c, p, n, d, r, a| place(c, p, n, d, r, a));
+                let expected = run(true);
+                let actual = run(false);
                 let case = format!("seed {seed}, rule {rule}, discard {discard}");
                 assert_eq!(actual.0, expected.0, "results and random: {case}");
                 assert!(actual.1 == expected.1, "heights: {case}");
