@@ -554,6 +554,9 @@ def fixture(first: Path, second: Path) -> None:
         raise RuntimeError('a name exists for the console only')
     out, usual = [], {(case['who'], case['line']): case['answer'] for case in kept if case['state'] == 'data'}
     for case in kept:
+        # `/tellraw` hands a client its quotes with backslashes, so this is not what it typed.
+        if '"' in case['line'] and case['who'] != 'console' and 'request' not in case:
+            continue
         if case['state'] == 'data, feedback off' and usual.get((case['who'], case['line'])) == case['answer']:
             continue
         if case['state'] == 'names' and case['line'] in unknown['HcOp']:

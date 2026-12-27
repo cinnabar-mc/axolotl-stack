@@ -13,8 +13,8 @@
 //! - `listd` is `/list` and a line of JSON about every player, account ids included;
 //! - `gettopsolidblock <position>` wants an actor as its context, else
 //!   `commands.generic.invalidcontext`. It says whether it found one, not where. What it
-//!   looks for, going down from the block under the position, is a solid block with air on
-//!   it; glass, ice, leaves and cactus are not solid to it;
+//!   looks for, going down from the position, is the first solid block below the first air;
+//!   water or grass may lie between. Glass, ice, leaves and cactus are not solid to it;
 //! - `clearrealmevents` prints nothing and counts no success: `/execute` says it failed;
 //! - `agent` wants a player as its context, else `commands.generic.player.notFound`. For
 //!   one it makes and moves an agent, an actor we do not have.
@@ -171,13 +171,13 @@ pub fn run_gettopsolidblock(
     let heights = dimension::build_range(ctx.world);
     // Everything above the world is air.
     let start = at.y.clamp(heights.start, heights.end);
-    let mut above_is_air = start == heights.end || is_air(ctx, at.with_y(start));
+    let mut met_air = start == heights.end || is_air(ctx, at.with_y(start));
     for y in (heights.start..start).rev() {
         let pos = at.with_y(y);
-        if above_is_air && is_solid(ctx, pos) {
+        if met_air && is_solid(ctx, pos) {
             return Ok(CommandOutput::default().with_count(1));
         }
-        above_is_air = is_air(ctx, pos);
+        met_air |= is_air(ctx, pos);
     }
     failure!("commands.gettopsolidblock.notfound")
 }
