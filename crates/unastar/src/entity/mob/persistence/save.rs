@@ -4,28 +4,36 @@ use std::collections::HashMap;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::types::DataItemEntryPayload;
+use jolyne::valentine::{actor_data_i_ds as ids, actor_flags};
 use zuri_nbt::{NBTTag, tag};
 
 use crate::dimension::Dimension;
 use crate::dimension::portal::passers::CameThrough;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{Health, OnGround, Position, Rotation, Tags, Velocity};
+use crate::entity::components::{AirSupply, OnGround, Position, Rotation, Tags, Velocity};
 use crate::entity::definition::DefinitionState;
+use crate::entity::definition::attributes::ActorAttributes;
+use crate::entity::definition::flags::ActorFlags;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
-use crate::entity::mob::MobKind;
 use crate::entity::mob::components::spawn_entity::SpawnEntityTimers;
-use crate::entity::mob::components::{NameableConfig, Timer, TransformationDue};
-use crate::entity::mob::interaction::naming::CustomName;
+use crate::entity::mob::components::variant::appearance_id;
+use crate::entity::mob::components::{
+    BreedableConfig, ExperienceRewardConfig, NameableConfig, Timer, TransformationDue,
+};
+use crate::entity::mob::interaction::bribe;
+use crate::entity::mob::interaction::naming::{CustomName, NameShown};
 use crate::entity::mob::life::ageing::BabyAge;
+use crate::entity::mob::life::pets;
 use crate::entity::mob::state::{BreedCooldown, InLove, Persistent};
+use crate::entity::mob::{MobArchetype, MobKind};
+use crate::entity::spawning::{NaturalMob, SurfaceMob};
 use crate::item::nbt::{COMPONENTS, write_sorted};
 
 use super::{
-    DIMENSION, FOLLOW_RANGE_ATTRIBUTE, HEALTH_ATTRIBUTE, KNOCKBACK_RESISTANCE_ATTRIBUTE,
-    PORTAL_COOLDOWN, SPAWN_BONUS_MODIFIER, SPAWN_BONUS_UUID, TIMER_FIRED, TIMER_REMAINING,
-    TIMER_SPAN, TRANSFORMATION,
+    DIMENSION, PORTAL_COOLDOWN, TIMER_AT, TIMER_FIRED, TIMER_REMAINING, TIMER_SPAN, TRANSFORMATION,
 };
-use crate::entity::mob::attributes::{FollowRange, KnockbackResistance};
 
 pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTTag {
     NBTTag::List(tag::List(values.into_iter().map(Into::into).collect()))
@@ -33,7 +41,8 @@ pub(super) fn list<T: Into<NBTTag>>(values: impl IntoIterator<Item = T>) -> NBTT
 
 /// Tags a record goes without when the actor has nothing to put there: one
 /// that is missing was dropped, not forgotten, so [`KeptTags`] leaves it out.
-const OPTIONAL_TAGS: [&str; 17] = [
+const OPTIONAL_TAGS: [&str; 20] = [
+    "ActiveEffects",
     "Age",
     "BreedCooldown",
     "ChestItems",
@@ -46,8 +55,10 @@ const OPTIONAL_TAGS: [&str; 17] = [
     "LeasherID",
     "LinksTag",
     PORTAL_COOLDOWN,
+    "Persistent",
     "Tags",
     "entries",
+    TIMER_AT,
     TIMER_FIRED,
     TIMER_REMAINING,
     TIMER_SPAN,
@@ -110,10 +121,12 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     let state = world
         .get::<DefinitionState>(mob)
         .expect("every mob has a definition");
-    let position = world
+    let mut position = world
         .get::<Position>(mob)
         .expect("every mob has a position")
         .0;
+    let above_feet = super::above_feet(&archetype.identifier);
+    position.y += above_feet;
     let rotation = world
         .get::<Rotation>(mob)
         .expect("every mob has a rotation");
@@ -132,6 +145,9 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         "Pos",
         list(position.to_array().map(|v| tag::Float(v as f32))),
     );
+    if above_feet > 0.0 {
+        put(super::AT_ORIGIN, NBTTag::Byte(1.into()));
+    }
     put(
         "Rotation",
         list([tag::Float(rotation.yaw), tag::Float(rotation.pitch)]),
@@ -156,36 +172,7 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
                 .map(tag::String),
         ),
     );
-    let mut attributes = Vec::new();
-    if let Some(health) = world.get::<Health>(mob) {
-        attributes.push(
-            tag::Compound::builder()
-                .with_string("Name", HEALTH_ATTRIBUTE)
-                .with_float("Base", health.max)
-                .with_float("Current", health.current)
-                .with_float("Max", health.max)
-                .with_float("Min", 0.0)
-                .with_float("DefaultMax", health.max)
-                .with_float("DefaultMin", 0.0)
-                .build(),
-        );
-    }
-    // The classes that roll spawn bonuses save both attributes (the follow
-    // range also without a bonus), as BDS 1.26.51 does.
-    if let Some(resistance) = world.get::<KnockbackResistance>(mob)
-        && let Some(bonus) = resistance.spawn_bonus
-    {
-        attributes.push(spawn_bonus_resistance(resistance.base, bonus));
-    }
-    if archetype.native.follow_range_bonus {
-        let range = world
-            .get::<FollowRange>(mob)
-            .copied()
-            .unwrap_or(FollowRange::DEFAULT);
-        attributes.push(follow_range(range));
-    }
-    // What a horse drew for itself.
-    attributes.extend(crate::entity::mob::mounts::stats::save(world, mob));
+    let attributes = super::attributes::save(world, mob);
     if !attributes.is_empty() {
         put("Attributes", list(attributes));
     }
@@ -202,12 +189,19 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         }
         put("properties", NBTTag::Compound(saved.into()));
     }
-    put(
-        "Persistent",
-        NBTTag::Byte(u8::from(world.get::<Persistent>(mob).is_some()).into()),
-    );
+    if let Some(air) = world.get::<AirSupply>(mob) {
+        let (least, most) = (i32::from(i16::MIN), i32::from(i16::MAX));
+        let left = air.current_ticks.clamp(least, most) as i16;
+        put("Air", NBTTag::Short(left.into()));
+    }
+    if world.get::<Persistent>(mob).is_some() {
+        put("Persistent", NBTTag::Byte(1.into()));
+    }
     if let Some(colour) = crate::entity::mob::components::color::color_of(world, mob) {
         put("Color", NBTTag::Byte(colour.into()));
+    }
+    for (name, value) in nature(world, mob, archetype) {
+        put(name, value);
     }
     let now = current_tick(world);
     if let Some(love) = world.get::<InLove>(mob)
@@ -240,11 +234,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         put("entries", timers.to_nbt(now));
     }
     if let Some(timer) = world.get::<Timer>(mob) {
-        put(
-            TIMER_REMAINING,
-            NBTTag::Int(remaining_ticks(timer.deadline, now).into()),
-        );
-        put(TIMER_SPAN, NBTTag::Int(timer.span_ticks.into()));
+        let at = i64::try_from(timer.deadline).unwrap_or(i64::MAX);
+        put(TIMER_AT, NBTTag::Long(at.into()));
         put(TIMER_FIRED, NBTTag::Byte(u8::from(timer.fired).into()));
     }
     if let Some(due) = world.get::<TransformationDue>(mob) {
@@ -255,6 +246,21 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     }
     for (name, value) in crate::entity::mob::gear::persist::save(world, mob) {
         put(name, value);
+    }
+    if let Some((name, value)) = super::effects::save(world, mob) {
+        put(name, value);
+    }
+    let shorn = world
+        .get::<ActorFlags>(mob)
+        .is_some_and(|flags| flags.get(actor_flags::SHEARED).unwrap_or(false));
+    put("Sheared", NBTTag::Byte(u8::from(shorn).into()));
+    if archetype.native.slime.is_some()
+        && let Some(size) = world
+            .get::<EntityMetadata>(mob)
+            .and_then(|metadata| appearance_id(metadata, ids::VARIANT))
+    {
+        let size = u8::try_from(size).unwrap_or(u8::MAX);
+        put("Size", NBTTag::Byte(size.into()));
     }
     for (name, value) in crate::entity::mob::life::wild_records::save(world, mob) {
         put(name, value);
@@ -289,14 +295,17 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some(name) = world.get::<CustomName>(mob) {
         let shown = world
             .get::<NameableConfig>(mob)
-            .is_some_and(|config| config.always_show);
+            .is_some_and(|config| config.always_show)
+            || world.get::<NameShown>(mob).is_some();
         put("CustomName", NBTTag::String(name.0.as_str().into()));
         put("CustomNameVisible", NBTTag::Byte(u8::from(shown).into()));
     }
     if let Some(holder) = crate::entity::mob::leash::stored_holder(world, mob) {
         put("LeasherID", NBTTag::Long(holder.into()));
     }
-    for (name, value) in crate::entity::mob::life::pets::save(world, mob) {
+    // BDS writes who owns it into every record.
+    put("OwnerNew", NBTTag::Long(pets::NOBODY.into()));
+    for (name, value) in pets::save(world, mob) {
         put(name, value);
     }
     for (name, value) in crate::entity::mob::life::home::save(world, mob) {
@@ -340,61 +349,71 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     out
 }
 
-/// A spawn knockback resistance as BDS saves it: the attribute at its base
-/// (0 for every class that rolls one) with one `RandomSpawnBonus` addition.
-pub(super) fn spawn_bonus_resistance(base: f32, amount: f32) -> tag::Compound {
-    let modifier = tag::Compound::builder()
-        .with_string("Name", SPAWN_BONUS_MODIFIER)
-        .with_float("Amount", amount)
-        .with_int("Operation", 0)
-        .with_int("Operand", 2)
-        .with_long("UUIDMost", SPAWN_BONUS_UUID.0)
-        .with_long("UUIDLeast", SPAWN_BONUS_UUID.1)
-        .build();
-    tag::Compound::builder()
-        .with_string("Name", KNOCKBACK_RESISTANCE_ATTRIBUTE)
-        .with_float("Base", base)
-        .with_float("Current", base + amount)
-        .with_float("Max", 1.0)
-        .with_float("Min", -2.0)
-        .with_float("DefaultMax", 1.0)
-        .with_float("DefaultMin", -2.0)
-        .with_list("Modifiers", tag::List(vec![NBTTag::Compound(modifier)]))
-        .build()
-}
-
-/// A zombie class's follow range as BDS 1.26.51 saves it: its base (16, the
-/// default: these classes set none), and with a spawn bonus one
-/// `RandomSpawnBonus` multiplier (`Operation` 2: base × (1 + amount)) with
-/// the spawn-bonus modifier id.
-pub(super) fn follow_range(range: FollowRange) -> tag::Compound {
-    let (base, bonus) = (range.base, range.spawn_bonus);
-    let mut attribute = tag::Compound::builder()
-        .with_string("Name", FOLLOW_RANGE_ATTRIBUTE)
-        .with_float("Base", base)
-        .with_float("Current", base * (1.0 + bonus.unwrap_or(0.0)))
-        .with_float("Max", 2048.0)
-        .with_float("Min", 0.0)
-        .with_float("DefaultMax", 2048.0)
-        .with_float("DefaultMin", 0.0);
-    if let Some(amount) = bonus {
-        let modifier = tag::Compound::builder()
-            .with_string("Name", SPAWN_BONUS_MODIFIER)
-            .with_float("Amount", amount)
-            .with_int("Operation", 2)
-            .with_int("Operand", 2)
-            .with_long("UUIDMost", SPAWN_BONUS_UUID.0)
-            .with_long("UUIDLeast", SPAWN_BONUS_UUID.1)
-            .build();
-        attribute = attribute.with_list("Modifiers", tag::List(vec![NBTTag::Compound(modifier)]));
-    }
-    attribute.build()
-}
-
 pub(super) fn current_tick(world: &World) -> u64 {
     world
         .get_resource::<TickCounter>()
         .map_or(0, |tick| tick.current)
+}
+
+/// What BDS says of every living mob, whatever it is: most of it follows from the groups
+/// in `definitions`, but BDS takes what is missing for 0.
+fn nature(world: &World, mob: Entity, archetype: &MobArchetype) -> Vec<(&'static str, NBTTag)> {
+    let mut out = Vec::new();
+    let byte = |value: bool| NBTTag::Byte(u8::from(value).into());
+    let int = |value: i32| NBTTag::Int(value.into());
+    let living = world
+        .get::<ActorAttributes>(mob)
+        .is_some_and(|attributes| !attributes.layout().is_empty());
+    let (Some(flags), Some(metadata), true) = (
+        world.get::<ActorFlags>(mob),
+        world.get::<EntityMetadata>(mob),
+        living,
+    ) else {
+        return out;
+    };
+    for (name, flag) in [
+        ("Chested", actor_flags::CHESTED),
+        ("IsAngry", actor_flags::ANGRY),
+        ("IsBaby", actor_flags::BABY),
+        ("IsIllagerCaptain", actor_flags::IS_ILLAGER_CAPTAIN),
+        ("IsPregnant", actor_flags::IS_PREGNANT),
+        ("IsTamed", actor_flags::TAMED),
+        ("Saddled", actor_flags::SADDLED),
+    ] {
+        out.push((name, byte(flags.get(flag).unwrap_or(false))));
+    }
+    for (name, key) in [
+        ("MarkVariant", ids::MARK_VARIANT),
+        ("SkinID", ids::SKIN_ID),
+        ("Strength", ids::STRENGTH),
+        ("StrengthMax", ids::STRENGTH_MAX),
+        ("Variant", ids::VARIANT),
+    ] {
+        out.push((name, int(appearance_id(metadata, key).unwrap_or(0))));
+    }
+    if let Some(DataItemEntryPayload::DataItemBytePayload(colour)) =
+        metadata.get(ids::COLOR_2_INDEX)
+    {
+        out.push(("Color2", NBTTag::Byte((colour.value as u8).into())));
+    }
+    out.push(("NaturalSpawn", byte(world.get::<NaturalMob>(mob).is_some())));
+    out.push(("Surface", byte(world.get::<SurfaceMob>(mob).is_some())));
+    if world.get::<ExperienceRewardConfig>(mob).is_some() {
+        out.push(("expDropEnabled", byte(true)));
+    }
+    if world.get::<BreedableConfig>(mob).is_some() {
+        // Whoever fed it is not remembered.
+        out.push(("LoveCause", NBTTag::Long(0.into())));
+        out.push(("InLove", int(0)));
+        out.push(("BreedCooldown", int(0)));
+    }
+    if let Some(left) = bribe::time_left(world, mob) {
+        out.push((bribe::BRIBE_TIME, int(left)));
+    }
+    if let Some(class) = archetype.native.guardian {
+        out.push(("Elder", byte(class.elder)));
+    }
+    out
 }
 
 /// Ticks from `now` until the deadline `until_tick`, as BDS stores timers.

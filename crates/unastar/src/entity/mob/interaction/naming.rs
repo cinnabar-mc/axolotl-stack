@@ -37,6 +37,21 @@ pub const NAME_TAG: &str = "minecraft:name_tag";
 #[derive(Component, Debug, Clone, PartialEq, Eq)]
 pub struct CustomName(pub String);
 
+/// The record the actor came from says that its name shows from afar
+/// (`CustomNameVisible`), as BDS writes of every mob `/summon` named: a save says
+/// it again.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct NameShown;
+
+/// Show the name of `mob` from afar, now and when it comes back.
+pub(crate) fn show_name(mob: &mut EntityWorldMut<'_>) {
+    if let Some(mut metadata) = mob.get_mut::<EntityMetadata>() {
+        metadata.set_byte(ids::NAMETAG_ALWAYS_SHOW, 1);
+    }
+    mob.insert(NameShown);
+}
+
 /// Name the mob `name`, show it and keep the mob from despawning. An empty
 /// name changes nothing.
 pub fn set_custom_name(mob: &mut EntityWorldMut<'_>, name: &str) {
