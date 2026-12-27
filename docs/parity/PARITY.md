@@ -283,6 +283,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a golem belongs to the village it stands in until it is 16 blocks outside it: `minecraft:iron_golem/dweller`
 - a guardian that is not swimming has its spikes out and hurts who hits it by hand by 2, on Hard by 3 (the Minecraft Wiki); while it swims it shows MOVING and does not: `minecraft:elder_guardian`, `minecraft:guardian`
 - a harmless bolt falls and three more horsemen come, their skeletons in iron helmets without enchantments: `minecraft:skeleton_horse/behavior.skeleton_horse_trap`
+- a heard vibration uses its own disturbance setting even when it also reveals a location: `minecraft:warden/behavior.dig`
 - a hit is fatal (has_damage) by the hurt timer, Resistance and absorption, without what the mob wears: `minecraft:villager_v2/damage_sensor`
 - a hit on its head counts in full; which part a blow meets follows from where the player stands and looks, and an explosion never meets the head: `minecraft:ender_dragon`
 - a hit rocks it for 10 ticks; a creative hit breaks it at once without an item (that BDS does was seen, not compared): `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:hopper_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
@@ -474,6 +475,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - damage adds up for the wither's whole life, over the 32 attackers that did most; an empty entity_types means anyone: `minecraft:wither/behavior.wither_target_highest_damage`
 - damage_modifier is added before damage_multiplier applies: half of what is left after one point: `minecraft:armadillo/damage_sensor`
 - daylight that comes in from the side loses a level a block and what each block dampens: `minecraft:bogged/behavior.flee_sun`, `minecraft:drowned/behavior.flee_sun`, `minecraft:parched/behavior.flee_sun`, `minecraft:skeleton/behavior.flee_sun`, `minecraft:stray/behavior.flee_sun`, `minecraft:zombie_villager_v2/behavior.flee_sun`
+- daylight uses the flee-sun open-sky check and bypasses only the idle timer: `minecraft:warden/behavior.dig`
 - deaf for 40 ticks after each (Java Edition): `minecraft:warden/vibration_listener`
 - deny_parents_variant gives the calf of two of one colour the other one: `minecraft:mooshroom/offspring`
 - dropped items and orbs around it are destroyed, but not what the struck mobs drop: `minecraft:lightning_bolt`
