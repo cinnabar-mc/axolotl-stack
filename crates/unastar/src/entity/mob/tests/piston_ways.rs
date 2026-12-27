@@ -1,6 +1,7 @@
 //! Who a piston moves otherwise than the rest, against BDS 1.26.51
 //! (`unastar-data/data/measured/mobs/pushed.json`, `pistons`): a bat and an NPC, a
-//! shulker, a cushion, and an arrow or a trident that sticks in a block.
+//! shulker (from below and by slime against BDS 1.26.71), a cushion, and an arrow or a
+//! trident that sticks in a block.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -173,69 +174,72 @@ fn a_head_at_rest_stops_a_push_and_a_walk() {
     assert_eq!(pushed, walked);
 }
 
-/// A head that comes into its cell makes it jump a whole cell at once; one from below
-/// sends it down into the piston, where it still is when the head is gone again.
+/// The cells a shulker that sits on `seat` goes when a piston's `by` comes `way`, on BDS
+/// 1.26.71 (`testdata/bds-1.26.71-shulkers.json`, `pistons`).
+fn shulker_goes(seat: &str, way: &str, by: &str) -> IVec3 {
+    let table: Value =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.71-shulkers.json")).unwrap();
+    let rows = table["pistons"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|row| row["seat"] == seat && row["way"] == way && row["by"] == by)
+        .unwrap_or_else(|| panic!("{seat}, {way} by {by}"));
+    let to = numbers(row["to"].as_array().unwrap());
+    DVec3::new(to[0], to[1], to[2]).as_ivec3()
+}
+
+/// A head that comes into its cell makes it jump a whole cell at once, and it stays there when
+/// the head is gone again; one beside it does nothing. From below it jumps up, off its wall:
+/// BDS 1.26.51 had it go down into the piston it sat on, 1.26.71 does not ("east wall", "up"
+/// by "head"), and on a piston it does not even sit there (`solids`, `shuts_in`).
 #[test]
 fn a_shulker_jumps_before_a_piston_as_on_bds() {
-    for (way, dir, z) in [
-        ("straight on", IVec3::X, 0.5),
-        ("at its edge", IVec3::X, 1.5),
-        ("from below", IVec3::Y, 0.5),
-    ] {
+    for (way, z) in [("straight on", 0.5), ("at its edge", 1.5)] {
         let mut a = floor(502, Difficulty::Normal, GameMode::Creative);
         let bds = numbers(&recorded("shulker", way));
-        let axis = usize::from(dir == IVec3::Y);
-        let head = if axis == 1 { HEAD + IVec3::Y } else { HEAD };
-        let mut feet = HEAD.as_dvec3() + DVec3::new(0.5, 0.0, z);
-        feet[axis] = HEAD.as_dvec3()[axis] + bds[0];
-        let power = piston(&mut a, head, dir);
+        let feet = HEAD.as_dvec3() + DVec3::new(bds[0], 0.0, z);
+        let power = piston(&mut a, HEAD, IVec3::X);
         let shulker = still(&mut a, "shulker", feet);
         a.ticks(2);
         assert_eq!(a.feet(shulker), feet, "{way}: it sits there");
         let ours = places(&mut a, shulker, feet, power);
-        assert_along(&format!("shulker {way}"), &ours, axis, &bds);
+        assert_along(&format!("shulker {way}"), &ours, 0, &bds);
         let there = *ours.last().unwrap();
         change(&mut a, power, "minecraft:air");
         a.ticks(12);
         assert_eq!(a.feet(shulker), there, "{way}: it stays");
     }
+
+    let mut a = floor(502, Difficulty::Normal, GameMode::Creative);
+    let cell = HEAD + IVec3::Y;
+    // It has its wall there and where it comes to.
+    a.set_block(cell + IVec3::X, "minecraft:stone");
+    a.set_block(cell + IVec3::X + IVec3::Y, "minecraft:stone");
+    let feet = cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
+    let power = piston(&mut a, cell, IVec3::Y);
+    let shulker = still(&mut a, "shulker", feet);
+    a.ticks(2);
+    let ours = places(&mut a, shulker, feet, power);
+    let went = (*ours.last().unwrap() - feet).as_ivec3();
+    assert_eq!(went, shulker_goes("east wall", "up", "head"), "{ours:?}");
 }
 
-/// Slime that lands in its cell leaves it there at first. It is hurt by it, and then it
-/// goes.
+/// Slime a piston moves into its cell takes it a cell along, unhurt. On BDS 1.26.51 it stayed
+/// in the slime and was hurt by it; on 1.26.71, whose pack gives it
+/// `minecraft:pushable_by_block`, it goes ("ground", "east" by "slime").
 #[test]
-fn a_shulker_leaves_the_slime_in_its_cell_once_it_hurts() {
-    let bds = numbers(&recorded("shulker", "by slime"));
-    assert!(
-        bds.len() >= 4 && bds.iter().all(|x| *x == bds[0]),
-        "{bds:?}"
-    );
+fn a_shulker_is_carried_by_slime_as_on_bds() {
     let mut a = floor(507, Difficulty::Normal, GameMode::Creative);
-    let feet = HEAD.as_dvec3() + DVec3::new(bds[0], 0.0, 0.5);
+    let feet = HEAD.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
     let shulker = still(&mut a, "shulker", feet);
-    let health = 10_000.0;
-    a.world().entity_mut(shulker).insert(Health::new(health));
+    let health = a.world().get::<Health>(shulker).unwrap().current;
     let head = slime(&mut a);
     let power = piston(&mut a, head, IVec3::X);
-    change(&mut a, power, "minecraft:redstone_block");
-    let mut lands = None;
-    let mut hurts = None;
-    let leaves = (0..2000).find(|tick| {
-        a.ticks(1);
-        if a.world().block_at(HEAD) == Some(block("minecraft:slime")) {
-            lands.get_or_insert(*tick);
-        }
-        if a.world().get::<Health>(shulker).unwrap().current < health {
-            hurts.get_or_insert(*tick);
-        }
-        a.feet(shulker) != feet
-    });
-    let (lands, hurts) = (lands.expect("the slime comes"), hurts.expect("it hurts"));
-    let leaves = leaves.expect("it leaves");
-    assert!(
-        lands <= hurts && hurts < leaves,
-        "comes {lands}, hurts {hurts}, leaves {leaves}"
-    );
+    let ours = places(&mut a, shulker, feet, power);
+    let went = (*ours.last().unwrap() - feet).as_ivec3();
+    assert_eq!(went, shulker_goes("ground", "east", "slime"), "{ours:?}");
+    let left = a.world().get::<Health>(shulker).unwrap().current;
+    assert!((left - health).abs() < f32::EPSILON, "{left} of {health}");
 }
 
 /// The first push that touches it breaks it: the head's, or that of the block before it.

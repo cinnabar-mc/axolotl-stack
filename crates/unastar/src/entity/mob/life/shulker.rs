@@ -331,6 +331,14 @@ fn after_pistons(world: &World, cell: IVec3, face: Face, comers: &[Comer]) -> IV
     if free(instead) { instead } else { cell }
 }
 
+/// Whether the block at `cell` is one a piston moves right now.
+fn on_the_way(world: &World, cell: IVec3) -> bool {
+    world.block_at(cell).is_some_and(|state| {
+        let entry = world.registry().get_by_runtime_id(state);
+        entry.is_some_and(|entry| entry.string_id == "minecraft:moving_block")
+    })
+}
+
 /// Whether a shell stays where it is. Of what came into its own cell only a liquid moves it;
 /// a block does not, only hurts it ([`after_hurt`]).
 fn stays(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool {
@@ -361,8 +369,12 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[Co
     if !rides {
         let from = cell;
         cell = after_pistons(world, cell, shell.face, comers);
-        // One that was pushed looks for a hold in the next tick.
+        // One that was pushed looks for a hold in the next tick, and one whose holder is on
+        // its way, or a block into its own cell, waits for it.
         if cell == from
+            && ![cell, cell + shell.face.offset()]
+                .into_iter()
+                .any(|cell| on_the_way(world, cell))
             && let Some(around) = surroundings(world, cell, shell.face)
             && shell.fits != Some(around)
         {

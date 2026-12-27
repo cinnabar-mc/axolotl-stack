@@ -39,16 +39,13 @@ teleports. A block comes into its cell and hurts it, and it teleports; going wes
 - **Courses**: along one axis for 10, 20, 30, 40 or 50 ticks, or until it is in the target's cell on that axis. A player's cell is that of its **eyes**.
   The first course may be along any axis, also into the open from a wall. Nearer than 2 to the middle of the target's cell it goes straight for a point half the **diagonal** of the target's width and height over that cell's floor
   (14 kinds of mob and the player within 0.01; the creeper did not fit, with seven shots).
-- **Obstacles**: it sees none in its way. East and west it takes its way for blocked when the block **under** it is one that holds a shulker; north, south and
-  up nothing beside it matters, nor a block over it on the way north.
+- **Obstacles**: it picks no way whose next cell is not air. On its way it looks for a block that holds a shulker, but always in one place for an axis, as if the axis'
+  number were a side's: east and west **below** it, up and down **above** it, north and south to the **north**. So over the ground every way east or west ends after a
+  step; northward 27 of 27 turned in the cell before a pillar; southward and westward they flew into one.
 - **Target dead or gone**: it falls 0.04 more each tick and keeps its way; the pack says 0.05.
 - **Hit**: 4, Levitation I for 200 ticks, also when it costs nothing (armour stand, shut shulker). It breaks boats and sets off end crystals.
 - **Broken** by a fist (`LevelEvent` 2012, 15, no sound) and by an explosion (nothing shown). Arrows and snowballs pass.
 - **Its own shooter** it never hits: 40 of 40 that came down on theirs went through it to the floor.
-
-## For `docs/quirks/bds.md`
-
-Hurt shulkers teleport on the spot; copies have no colour; bullets mind the ground on the way east and west only; they aim by a diagonal.
 
 ## Not measured
 

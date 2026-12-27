@@ -12,7 +12,8 @@
 //!   the target.
 //! - It speeds up by [`GAIN`] a tick and turns to its course by [`TURN`] of the
 //!   difference; drag and gravity do not act on it.
-//! - It does not see a block in its way ([`blocked`]) and breaks on it.
+//! - It takes no way whose next cell is not air. Once on its way it looks for a block in the
+//!   wrong place ([`looks_at`]) and may break on one.
 //! - Once its target is dead or gone it falls by [`FALL`] a tick and keeps its way.
 //!
 //! BDS's flies until it hits something; ours ends after [`LIFETIME`]
@@ -140,8 +141,9 @@ enum Ways {
     Any,
 }
 
-/// The ways on from `at` to `target`, not along the axis of `avoid`.
-fn ways(target: &Candidate, at: DVec3, avoid: Option<Face>) -> Ways {
+/// The ways on from `at` to `target`, not along the axis of `avoid`. `free` says of each of
+/// [`FACES`] whether the cell there is air: only such a one leads nearer.
+fn ways(target: &Candidate, at: DVec3, avoid: Option<Face>, free: [bool; 6]) -> Ways {
     let height = aim_height(target);
     let goal = (target.pos + DVec3::Y * height).floor();
     if (goal + DVec3::splat(0.5)).distance(at) < STRAIGHT_RANGE {
@@ -150,7 +152,9 @@ fn ways(target: &Candidate, at: DVec3, avoid: Option<Face>) -> Ways {
     let toward = goal.as_ivec3() - at.floor().as_ivec3();
     let nearer: Vec<Face> = FACES
         .into_iter()
-        .filter(|&face| toward.dot(face.offset()) > 0 && !along(avoid, face))
+        .zip(free)
+        .filter(|&(face, free)| free && toward.dot(face.offset()) > 0 && !along(avoid, face))
+        .map(|(face, _)| face)
         .collect();
     if nearer.is_empty() {
         Ways::Any
@@ -164,9 +168,9 @@ fn choose(world: &mut World, homing: &mut Homing, at: DVec3, avoid: Option<Face>
     let Some(target) = followed(world, homing.target) else {
         return;
     };
-    let ways = ways(&target, at, avoid);
     let cell = at.floor().as_ivec3();
     let free = FACES.map(|face| world.block_at(cell + face.offset()) == Some(*blocks::AIR));
+    let ways = ways(&target, at, avoid, free);
     let rng = &mut world.resource_mut::<EntityRandom>().0;
     let mut any = rng.gen_range(0..FACES.len());
     let (way, point) = match ways {
@@ -210,14 +214,25 @@ pub(super) fn steer(
     velocity + (course - velocity) * TURN
 }
 
-/// Whether BDS takes the way along `way` from `cell` for blocked. It asks about the
-/// block under it, whether that is one that holds a shulker, and only on the way east or
-/// west: a block in its way is not seen.
+/// The cell BDS looks into, from the one a projectile is in, to see whether its way along
+/// `way` is blocked: always the same one for an axis, whatever the way. (As if the number of
+/// the axis were that of a side: x 0, down; y 1, up; z 2, north.) So one that flies north
+/// turns before a pillar, one that flies south, east or west goes into it, and over the
+/// ground each way east and west ends at once.
+fn looks_at(way: Face) -> Face {
+    match way {
+        Face::West | Face::East => Face::Down,
+        Face::Down | Face::Up => Face::Up,
+        Face::North | Face::South => Face::North,
+    }
+}
+
+/// Whether BDS takes the way along `way` from `cell` for blocked: by a block that holds a
+/// shulker.
 fn blocked(world: &World, cell: IVec3, way: Face) -> bool {
-    way.offset().x != 0
-        && world
-            .block_at(cell - IVec3::Y)
-            .is_some_and(|state| holds(world, state))
+    world
+        .block_at(cell + looks_at(way).offset())
+        .is_some_and(|state| holds(world, state))
 }
 
 /// Whether a projectile at `at` that flies along `way` is to pick another.

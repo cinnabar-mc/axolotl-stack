@@ -90,6 +90,8 @@ struct Flights {
     target: [i32; 3],
     player: bool,
     floor: bool,
+    #[serde(default)]
+    blocks: Vec<[i32; 3]>,
     paths: Vec<Vec<[f64; 3]>>,
 }
 
@@ -364,6 +366,9 @@ fn bullets_fly_as_on_bds() {
         let (holder, away) = (IVec3::from(bds.holder), IVec3::from(bds.target));
         a.set_block(cell + holder, "minecraft:stone");
         a.set_block(cell + away - IVec3::Y, "minecraft:stone");
+        for block in &bds.blocks {
+            a.set_block(cell + IVec3::from(*block), "minecraft:stone");
+        }
         let middle = DVec3::new(0.5, 0.0, 0.5);
         let shooter = dummy(&mut a, SHULKER, cell.as_dvec3() + middle);
         let face = FACES.into_iter().find(|face| face.offset() == holder);
@@ -957,7 +962,9 @@ fn copies(others: &[IVec3], hits: u32) -> u32 {
         if a.feet(mob) != home {
             // The copy found no other cell and it did.
             left += 1;
-            a.world().entity_mut(mob).insert(Position(home));
+            a.world()
+                .entity_mut(mob)
+                .insert((Position(home), AttackTarget(cow)));
         }
         let new: Vec<Entity> = all(&mut a, SHULKER)
             .into_iter()
@@ -994,7 +1001,8 @@ fn bullets_multiply_open_shulkers_as_often_as_on_bds() {
             .collect()
     };
     for (kind, bds) in recorded().crowd {
-        assert!(kind == "ground" || bds.moved <= 1, "{kind}");
+        // Now and then the copy found no cell in time, and the first one did.
+        assert!(kind == "ground" || bds.moved * 10 <= bds.hits, "{kind}");
         let others = match kind.split_once(' ') {
             Some(("side", away)) => side(away.parse().unwrap()),
             Some(("over", away)) => over(away.parse().unwrap()),

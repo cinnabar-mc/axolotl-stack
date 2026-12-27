@@ -77,6 +77,24 @@ def flights():
     for k, c in load(runs('shots')[-1]).items():
         dx, dz = map(int, k.split()[1:])
         if k in ('shots 4 0', 'shots 8 0', 'shots 15 0'): add(f'at a player {dx} away', [0, -1, 0], [-dx, 0, -dz], True, True, c, (dx, 0, dz))
+    # Past a pillar and under a roof, from the GameTest scenes (one place a tick).
+    SCENES = {'north': ([8, 5, 13], [5, 5, 4], [[8, 5, 8]]), 'south': ([8, 5, 2], [5, 5, 11], [[8, 5, 7]]), 'up': ([8, 2, 13], [5, 9, 5], [[x, 6, z] for x in (7, 8) for z in range(10, 14)])}
+    f = sorted(glob.glob(os.environ['BDS_RUNTIME']+'/captures/*/gametest/pillars-*.json'))[-1]
+    for name, (one, cow, blocks) in SCENES.items():
+        paths, seen = [], set()
+        for k, a in load(f)['arenas'].items():
+            if k.split('@')[0] != f'pillars {name}': continue
+            for l, tr in a['tracks'].items():
+                q = [r for r in tr.get('pos', []) if r[1]]
+                if 'bullet' not in l or len(q) < 8: continue
+                # A bullet that stood still or was not read every tick is left out.
+                if any(b[0] - c[0] != 1 for c, b in zip(q, q[1:])): continue
+                way = [[round((r[1][i] - one[i]) * 1000) for i in range(3)] for r in q]
+                step = math.dist(way[0], way[1])
+                if step < 45: way = way[1:]
+                if str(way) not in seen: seen.add(str(way)); paths.append(way)
+        rel = lambda c: [c[i] - one[i] for i in range(3)]
+        res.append({'scene': f'{name}, with stone about', 'holder': [0, -1, 0], 'target': rel(cow), 'player': False, 'floor': False, 'blocks': [rel(b) for b in blocks], 'paths': paths[:12]})
     return res
 
 def lost():
