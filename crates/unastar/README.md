@@ -113,14 +113,13 @@ No setting gives anybody rights or lifts the limits below.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets). The
-tick loop applies at most 64 packets per session per tick, oldest first, and leaves
-the rest queued for the next tick, so a legitimate burst is delayed, never dropped
-or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
-tick are applied by the game tick before the player is saved and despawned; what it
-still had queued beyond that tick's budget is dropped (the count is logged at debug),
-since the client has gone and there is no prediction left to keep in step.
+Each session queues up to 2,048 decoded packets. The tick rotates the first session and
+routes each session's batches in order. Once it has routed 256 packets for that session,
+it finishes the batch and leaves the next one for the next tick. A batch can contain
+1,600 packets. A session waiting for decoded bytes or holding shared bytes across a stalled
+write can release a partial batch so the tick can free those bytes.
+A leaving player gets the same turn before the server saves and despawns them.
+The server drops any remaining backlog and logs its size at debug.
 
 An account plays in one session at a time. A join leases the account before it reads the player's record, and the
 tick loop gives it back once the leaving player is despawned and its record kept for the next save. Until then another login with that account
@@ -139,8 +138,8 @@ not settings.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays
 connected, so a slow tick delays players instead of disconnecting them. Two things no honest
-client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
-real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+client does end the connection with a `Disconnect`: sending more than 3,200 packets ahead of 1,280 per second
+of real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
 "Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
 dropped by RakNet at 2 MiB or 1,024 messages.
 

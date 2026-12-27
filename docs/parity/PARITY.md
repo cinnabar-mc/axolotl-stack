@@ -2030,6 +2030,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the name beside an override's number is the one of public server software: `PlayerUpdateEntityOverridesPacket`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `LevelSoundEventPacket`
 - the packet as a whole: none of BDS's was compared: `ClientboundMapItemDataPacket`
+- the packet flood thresholds are ours: `DisconnectPacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 - the reach in survival is 8 blocks: BDS answered at 8.00 and not at 8.64 (protocol/open-rows): `ActorPickRequestPacket`
 - the removals other players get when a score is reset are ours, not compared: `SetScorePacket`
@@ -2060,6 +2061,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
 - 128 requests at once and one more a tick; a map in full again after 100 ticks: `MapInfoRequestPacket`
+- 2,048 queued packets per session, a soft 256 per tick and a burst of 3,200 at 1,280 packets per second: `DisconnectPacket`
 - BDS shows forms for scripts only, here plugins do; a form has at most 32 KiB, a player at most 8 open: `ModalFormRequestPacket`
 - a bite names what the server has in the player's hand, where BDS passes on whatever the client names: `ActorEventPacket`
 - a client may owe an answer for 1 MiB or 4096 blobs or sub-chunks; past that it is sent the terrain itself: `ClientCacheStatusPacket`
