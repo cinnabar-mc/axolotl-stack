@@ -536,6 +536,73 @@ fn pushing_matches_bds_reach_strength_and_minimum_distance() {
     }
 }
 
+/// The pushes of `push_apart` with every pair compared.
+fn pushes_of_every_pair(pushers: &[super::Pusher]) -> Vec<DVec3> {
+    let reach = DVec3::new(super::ENTITY_PUSH_REACH, 0.0, super::ENTITY_PUSH_REACH);
+    let mut impulses = vec![DVec3::ZERO; pushers.len()];
+    for (i, pusher) in pushers.iter().enumerate() {
+        let area = pusher.aabb.inflate(reach);
+        for (j, other) in pushers.iter().enumerate() {
+            let kicked =
+                pusher.ball && other.entity.is_none() || other.ball && pusher.entity.is_none();
+            if i == j || !other.pushable || !area.intersects(&other.aabb) || kicked {
+                continue;
+            }
+            let Some(push) = super::push_impulse(other.centre, pusher.centre) else {
+                continue;
+            };
+            if !(other.steady && pusher.ball) {
+                impulses[j] += push;
+            }
+            if pusher.pushable && !(pusher.steady && other.ball) {
+                impulses[i] -= push;
+            }
+        }
+    }
+    impulses
+}
+
+/// Crowded, spread and lined up actors of every size, some far wider than those
+/// after them, are pushed as when every pair is compared, to the last bit.
+#[test]
+fn the_push_sweep_gives_the_pushes_of_every_pair() {
+    use rand::Rng;
+    let mut random = EntityRandom::seeded(41).0;
+    let (mut ends, mut impulses) = (Vec::new(), Vec::new());
+    let mut pushed = 0;
+    for round in 0..400 {
+        let spread = [0.0, 0.3, 4.0, 40.0, 4000.0][round % 5];
+        let mut pushers: Vec<super::Pusher> = (0..random.gen_range(2..120))
+            .map(|_| {
+                let mut along = || match random.gen_range(0..4) {
+                    // On a grid, so that boxes touch and share their ends.
+                    0 => (random.gen_range(-spread..=spread) * 2.0_f64).round() / 2.0,
+                    _ => random.gen_range(-spread..=spread),
+                };
+                let centre = DVec3::new(along(), along().clamp(-1.0, 1.0), along() / 8.0);
+                let width = [0.0, 0.25, 0.6, 0.9, 1.4, 4.0, 16.0][random.gen_range(0..7)];
+                super::Pusher {
+                    entity: random.gen_bool(0.8).then_some(Entity::PLACEHOLDER),
+                    aabb: Aabb::from_feet(centre, width, random.gen_range(0.2..3.0)),
+                    centre,
+                    pushable: random.gen_bool(0.8),
+                    ball: random.gen_bool(0.1),
+                    steady: random.gen_bool(0.1),
+                }
+            })
+            .collect();
+        pushers.sort_by(|a, b| a.aabb.min.x.total_cmp(&b.aabb.min.x));
+        super::push_apart(&pushers, &mut ends, &mut impulses);
+        let bits = |pushes: &[DVec3]| -> Vec<[u64; 3]> {
+            let bits = |push: &DVec3| push.to_array().map(f64::to_bits);
+            pushes.iter().map(bits).collect()
+        };
+        assert_eq!(bits(&impulses), bits(&pushes_of_every_pair(&pushers)));
+        pushed += impulses.iter().filter(|push| **push != DVec3::ZERO).count();
+    }
+    assert!(pushed > 1000, "{pushed} pushes");
+}
+
 #[test]
 fn tempted_cows_follow_a_walking_player_without_stacking_and_spread_around_them() {
     let mut terrain = Terrain::new(35, Terrain::grass());
