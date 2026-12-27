@@ -761,10 +761,8 @@ async fn streamed_spawn_keeps_the_spawn_deadline_and_runtime_id_check() {
 /// (`InitialConnection-90`) on a `ResourcePacksInfo` whose world template
 /// version was `""`: since 26.50 that field is a validated cereal
 /// `SemVersion`. Pins the payloads the server sends between the encryption
-/// handshake and the client's first pack response to BDS 1.26.51's bytes
-/// (captured with `tools/client-diff/gt-client`). `ResourcePackStack` keeps
-/// the base game version the pre-sans-IO server sent to accepted clients
-/// (BDS sends `*`).
+/// handshake and the client's first pack response to those BDS 1.26.71 sent a
+/// joining member.
 #[tokio::test]
 async fn post_encryption_packets_match_bds_bytes() {
     use McpePacketName as N;
@@ -778,19 +776,31 @@ async fn post_encryption_packets_match_bds_bytes() {
         .iter()
         .position(|(name, _)| *name == N::ServerToClientHandshakePacket)
         .expect("handshake sent");
-    let mut bds_info = vec![0u8; 4]; // required, addons, scripts, vibrant visuals
-    bds_info.extend([0u8; 16]); // nil world template UUID
-    bds_info.extend(b"\x050.0.0"); // world template version
-    bds_info.push(0); // no packs (varuint count)
-    let mut stack = vec![0u8, 0]; // not required, no packs
-    stack.extend(b"\x071.26.70"); // base game version
-    stack.extend([0, 0, 0, 0, 0, 0]); // no experiments, never toggled, no editor packs
+    // A recorded packet is its one-byte header (the packet ID) and the payload.
+    macro_rules! bds {
+        ($file:literal) => {
+            include_bytes!(concat!(
+                "../../../bds-extractor/captures/1.26.71/member/join/",
+                $file
+            ))[1..]
+                .to_vec()
+        };
+    }
     assert_eq!(
         sent[handshake + 1..handshake + 4],
         [
-            (N::PlayStatusPacket, vec![0, 0, 0, 0]), // LoginSuccess (i32 BE)
-            (N::ResourcePacksInfoPacket, bds_info),
-            (N::ResourcePackStackPacket, stack),
+            (
+                N::PlayStatusPacket,
+                bds!("00005-PlayStatusPacket.bin") // LoginSuccess
+            ),
+            (
+                N::ResourcePacksInfoPacket,
+                bds!("00006-ResourcePacksInfoPacket.bin")
+            ),
+            (
+                N::ResourcePackStackPacket,
+                bds!("00009-ResourcePackStackPacket.bin")
+            ),
         ]
     );
 }

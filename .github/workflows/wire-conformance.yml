@@ -9,8 +9,10 @@ on:
   pull_request:
     paths:
       - "crates/valentine_gen/**"
-      - "crates/bds-extractor/captures/1.26.71/**"
+      - "crates/bds-extractor/captures/**"
       - "crates/bds-extractor/tests/captures.rs"
+      - "crates/valentine/bedrock_core/**"
+      - "crates/valentine/recordings/**"
       - "crates/valentine/bedrock_versions/v1_26_70/**"
       - "crates/valentine/src/bedrock/**"
       - ".github/workflows/wire-conformance.yml"
@@ -18,8 +20,10 @@ on:
     branches: [main]
     paths:
       - "crates/valentine_gen/**"
-      - "crates/bds-extractor/captures/1.26.71/**"
+      - "crates/bds-extractor/captures/**"
       - "crates/bds-extractor/tests/captures.rs"
+      - "crates/valentine/bedrock_core/**"
+      - "crates/valentine/recordings/**"
       - "crates/valentine/bedrock_versions/v1_26_70/**"
       - "crates/valentine/src/bedrock/**"
   workflow_dispatch:
@@ -59,6 +63,10 @@ jobs:
           cargo test -p bds-extractor --test captures -- \
             --exact packets_of_1_26_71_round_trip | tee "$RUNNER_TEMP/round-trip.txt"
           grep -q "1 passed" "$RUNNER_TEMP/round-trip.txt"
+
+      # Also in `test.yml`, which runs on pull requests into main only.
+      - name: Read the recordings of BDS 1.26.51 in the layout of 2259
+        run: cargo test -p bedrock-recordings -p bds-extractor
 
       - name: Regenerate Valentine and reject drift
         run: |
