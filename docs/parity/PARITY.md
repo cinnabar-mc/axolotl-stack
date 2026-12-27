@@ -1939,6 +1939,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
 - a honey bottle ends as other drinks do (method 3): `CompletedUsingItemPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
+- a live view change is published in the tick of the request: `NetworkChunkPublisherUpdatePacket`
 - a map the player neither carries nor sees in a frame gets no answer: `MapInfoRequestPacket`
 - a mob's hit, and a shot, name the attacker's type before the push, as a player's melee hit does (Mojang's protocol docs; only melee hits of players are measured): `SetLastHurtByPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
@@ -2033,6 +2034,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the reach in survival is 8 blocks: BDS answered at 8.00 and not at 8.64 (protocol/open-rows): `ActorPickRequestPacket`
 - the removals other players get when a score is reset are ours, not compared: `SetScorePacket`
 - the score of an actor that dies is not removed for the players who see it: `SetScorePacket`
+- the server can grant a live view beyond the client's chunk generation hint: `RequestChunkRadiusPacket`
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 - the slot of a piece that wore without breaking is not sent beside it: `PlayerArmorDamagePacket`

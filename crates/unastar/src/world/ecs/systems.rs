@@ -206,7 +206,7 @@ pub fn send_chunk_publisher_updates(
         {
             continue;
         }
-        debug!(player=?player_entity, old_pos = ?(publisher_state.chunk_x, publisher_state.chunk_z), new_pos = ?(chunk_x, chunk_z), "Player moved, sending NetworkChunkPublisherUpdate");
+        debug!(player=?player_entity, old_pos = ?(publisher_state.chunk_x, publisher_state.chunk_z), new_pos = ?(chunk_x, chunk_z), "View changed, sending NetworkChunkPublisherUpdate");
         let sent = session.send(McpePacket::from(NetworkChunkPublisherUpdatePacket {
             newpositionforview: BlockPos {
                 x: position.0.x.floor() as i32,
@@ -234,8 +234,7 @@ pub fn send_chunk_publisher_updates(
 //
 // The initialization logic that was here is now in GameServer::spawn_player().
 
-/// System: Update ChunkLoaders when players move.
-/// Evicts old chunks and queues new ones.
+/// Apply movement and radius changes before publishing or streaming the view.
 pub fn update_chunk_loaders(
     chunk_manager: Res<ChunkManager>,
     mut players: Query<(Entity, &Position, &ChunkRadius, &mut ChunkLoader), With<Player>>,
@@ -254,28 +253,11 @@ pub fn update_chunk_loaders(
             "Update chunk loaders - checking position"
         );
 
-        // Check if player crossed into a new chunk
-        if current_pos == (chunk_x, chunk_z) {
+        if current_pos == (chunk_x, chunk_z) && loader.radius() == radius.0 {
             continue;
         }
 
-        // Update loader position - this evicts out-of-range chunks
-        let evicted = loader.move_to(chunk_x, chunk_z);
-
-        // Handle radius changes
-        if loader.radius() != radius.0 {
-            let radius_evicted = loader.set_radius(radius.0);
-            for pos in radius_evicted {
-                if !evicted.contains(&pos)
-                    && let Some(chunk_entity) = chunk_manager.get_by_coords(pos.0, pos.1)
-                    && let Ok(mut viewers) = chunks.get_mut(chunk_entity)
-                {
-                    viewers.remove(player_entity);
-                }
-            }
-        }
-
-        // Remove player as viewer from evicted chunks
+        let evicted = loader.set_view((chunk_x, chunk_z), radius.0);
         for (ex, ez) in &evicted {
             if let Some(chunk_entity) = chunk_manager.get_by_coords(*ex, *ez)
                 && let Ok(mut viewers) = chunks.get_mut(chunk_entity)
@@ -300,7 +282,8 @@ pub fn update_chunk_loaders(
             to = ?(chunk_x, chunk_z),
             pending = loader.queue_len(),
             evicted = evicted.len(),
-            "Player crossed chunk boundary - queuing new chunks"
+            radius = loader.radius(),
+            "Player view changed - queuing new chunks"
         );
     }
 }
@@ -1306,7 +1289,6 @@ pub fn register_chunk_systems(schedule: &mut bevy_ecs::schedule::Schedule) {
             // their structures.
             (restore_loaded_chunk_actors, move_in).chain(),
             send_spawn_status, // after the first view and chunks
-            handle_radius_changes,
             stage_marker("chunks: unloads"),
             schedule_chunk_unloads,
             cancel_chunk_unloads,

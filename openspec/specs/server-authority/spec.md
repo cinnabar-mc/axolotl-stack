@@ -568,13 +568,17 @@ A command that runs later than it was given, a queued request or a scheduled fun
 Evidence: crates/unastar/src/command/context.rs (`CommandSource::resumed`), crates/unastar/src/command/exec/function.rs (`run_due`), crates/unastar/src/server/game/commands.rs (`run_player_request`), crates/unastar/src/command/exec/kick.rs (`kick_player`), crates/unastar/src/server/game/packets.rs (`route_packet`), crates/unastar/src/server/game/privilege_tests.rs (`a_scheduled_function_keeps_no_rights_its_operator_lost`, `a_queued_command_loses_the_rights_its_sender_lost`, `a_kicked_operator_runs_nothing_more`, `an_operator_a_plugin_kicks_runs_nothing_more`)
 
 ### Requirement: Chunk radius requests are clamped
-A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius, client max)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
+A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
 
 #### Scenario: Oversized request
 - **WHEN** a client asks for radius 64 on a server whose `max_chunk_radius` is 12
 - **THEN** the player's chunk radius becomes 12 and `ChunkRadiusUpdated` says 12
 
-Evidence: crates/unastar/src/server/game/chunks.rs (`handle_chunk_radius_request`, `granted_chunk_radius`, test `chunk_radius_requests_are_clamped`)
+#### Scenario: Live view exceeds the client generation hint
+- **WHEN** a stationary player requests 120 chunks with a generation hint of 28 and a server limit of 255
+- **THEN** `ChunkRadiusUpdated` grants 120 and `NetworkChunkPublisherUpdate` announces 1920 blocks in the same tick
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`chunk_radius_requests_are_clamped`, `live_chunk_radius_exceeds_the_generation_hint`, `live_chunk_radius_respects_the_server_limit`)
 
 ### Requirement: Command lines cannot exhaust the stack
 Parsing a command line and running it SHALL NOT recurse per subcommand or per nested command: the parser MUST check a line of any length, nested `run` lines included, with a stack of its own, and `/execute` MUST run its chain and the `/execute` lines it runs on a stack of its own. A chain whose contexts would run through more than 640 subcommands, counting those of the `/execute` lines it runs, MUST answer one failure and nothing else. See decision 0058.

@@ -297,6 +297,9 @@ is resent after it initializes; jolyne's receive path enforces
 initialization until their announced view has loaded (BDS-style, Cinnabar)
 therefore never wait on terrain that is not coming.
 
+After joining, a new view distance uses the same server cap. The server publishes
+the changed view in the request tick, even if the player stands still.
+
 Chunk streaming (`world::ecs::streaming`) reads, generates and encodes columns in
 the background and never on the tick. Each column is encoded once per revision and
 the encoding is shared by every player and sub-chunk answer. Each player's view is
