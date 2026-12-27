@@ -668,6 +668,70 @@ async fn new_worlds_get_bds_fresh_level_dat_with_the_configuration() {
     );
 }
 
+#[tokio::test]
+async fn commands_enabled_is_written_to_level_dat_and_config_wins_on_load() {
+    use crate::server::house_rules::cheats_allowed;
+
+    let mut disabled_config = crate::server::ServerConfig::default();
+    disabled_config.house.allow_cheats = false;
+    let fresh_disabled = LevelDat::fresh(&new_world(&disabled_config));
+    assert_eq!(fresh_disabled.byte("commandsEnabled").unwrap(), Some(0));
+    assert_eq!(fresh_disabled.byte("cheatsEnabled").unwrap(), Some(0));
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        // Default harness config has allow_cheats = true.
+        assert!(cheats_allowed(h.world()));
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+
+        assert!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "changesetting allow-cheats false",
+            )
+            .is_success()
+        );
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(0));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+
+        assert!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "changesetting allow-cheats true",
+            )
+            .is_success()
+        );
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+    }
+
+    // Reload with explicit server.allow_cheats = false: config governs startup,
+    // and saving updates level.dat to match.
+    let provider = Arc::new(LevelDBWorldProvider::open(dir.path().join("db")).unwrap());
+    let mut h = loaded_harness();
+    h.world()
+        .resource_mut::<crate::server::game::ServerConfigResource>()
+        .0
+        .house
+        .allow_cheats = false;
+    load_into(&mut h, dir.path(), provider).await;
+    assert!(!cheats_allowed(h.world()));
+    save(&mut h).await;
+    let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+    assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(0));
+    assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+}
+
 /// Writes the world `tools/bds-sweep/level_data.py import` opens on BDS:
 /// the capture's set session run on unastar, saved into
 /// `UNASTAR_LEVEL_DATA_OUT`.

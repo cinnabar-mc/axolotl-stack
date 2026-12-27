@@ -57,6 +57,7 @@ impl Saved {
             generator,
             game_type: 0,
             difficulty: 1,
+            commands_enabled: true,
             raised: false,
         });
         self.files.write(&dat, "world").unwrap();
