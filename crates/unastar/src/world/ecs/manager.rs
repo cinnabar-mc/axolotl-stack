@@ -152,6 +152,8 @@ fn spawn_held_column(world: &mut World, held: HeldColumn) -> Entity {
 pub struct ChunkManager {
     /// Map from chunk coordinates to ECS entity.
     chunks: HashMap<(i32, i32), Entity>,
+    /// Residency and encoding changes since the last streaming pass.
+    pub(super) changed: Vec<(i32, i32)>,
     /// World configuration for generation.
     world_config: WorldConfig,
     /// Optional world provider for loading chunks from disk.
@@ -204,6 +206,7 @@ impl ChunkManager {
 
         Self {
             chunks: HashMap::new(),
+            changed: Vec::new(),
             world_config,
             provider: None,
             added_blocks: None,
@@ -230,6 +233,7 @@ impl ChunkManager {
         };
         Self {
             chunks: HashMap::new(),
+            changed: Vec::new(),
             provider: self.provider.clone(),
             added_blocks: self.added_blocks.clone(),
             pipeline: Arc::new(ChunkPipeline::new(
@@ -354,16 +358,19 @@ impl ChunkManager {
     /// Insert a chunk entity mapping.
     pub fn insert(&mut self, pos: ChunkPosition, entity: Entity) {
         self.chunks.insert((pos.x, pos.z), entity);
+        self.changed.push((pos.x, pos.z));
     }
 
     /// Remove a chunk entity mapping and return the entity if it existed.
     pub fn remove(&mut self, pos: &ChunkPosition) -> Option<Entity> {
-        self.chunks.remove(&(pos.x, pos.z))
+        self.remove_by_coords(pos.x, pos.z)
     }
 
     /// Remove a chunk entity mapping by raw coordinates.
     pub fn remove_by_coords(&mut self, x: i32, z: i32) -> Option<Entity> {
-        self.chunks.remove(&(x, z))
+        let entity = self.chunks.remove(&(x, z))?;
+        self.changed.push((x, z));
+        Some(entity)
     }
 
     /// Get the entity for a chunk position.

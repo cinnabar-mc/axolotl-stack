@@ -792,6 +792,8 @@ pub struct ColumnLoads {
     /// budget).
     ready: std::collections::VecDeque<LoadedColumn>,
     state: HashMap<(i32, i32), LoadState>,
+    /// Load changes since the last streaming pass.
+    pub(super) changed: Vec<(i32, i32)>,
     reads: usize,
     /// Pool generations in flight, also those of storage reads that missed.
     generating: Arc<AtomicUsize>,
@@ -831,6 +833,7 @@ impl ColumnLoads {
             deferred: Vec::new(),
             ready: std::collections::VecDeque::new(),
             state: HashMap::new(),
+            changed: Vec::new(),
             reads: 0,
             generating: Arc::new(AtomicUsize::new(0)),
             ahead: Arc::new(AtomicUsize::new(0)),
@@ -855,6 +858,11 @@ impl ColumnLoads {
 
     pub fn state(&self, pos: (i32, i32)) -> Option<LoadState> {
         self.state.get(&pos).copied()
+    }
+
+    /// Columns already known to the loader when a view opens.
+    pub(super) fn positions(&self) -> impl ExactSizeIterator<Item = (i32, i32)> + '_ {
+        self.state.keys().copied()
     }
 
     pub fn reads_in_flight(&self) -> usize {
@@ -920,6 +928,7 @@ impl ColumnLoads {
                 LoadEvent::Missing(pos) => {
                     self.reads -= 1;
                     self.retries.remove(&pos);
+                    self.changed.push(pos);
                     self.state.insert(pos, LoadState::Missing);
                 }
                 // Not a failure: it can be asked for again from now on.
@@ -946,6 +955,7 @@ impl ColumnLoads {
             if retry.due.is_some_and(|due| due <= self.drains) {
                 retry.due = None;
                 if self.state.get(&pos) == Some(&LoadState::Failed) {
+                    self.changed.push(pos);
                     self.state.remove(&pos);
                     drained.retry.push(pos);
                 }
@@ -960,6 +970,7 @@ impl ColumnLoads {
         let loaded = self.ready.pop_front()?;
         self.requested.remove(&loaded.pos);
         if self.state.get(&loaded.pos) == Some(&LoadState::Ready) {
+            self.changed.push(loaded.pos);
             self.state.remove(&loaded.pos);
         }
         Some(loaded)
@@ -972,6 +983,7 @@ impl ColumnLoads {
 
     fn finish(&mut self, pos: (i32, i32)) {
         self.requested.remove(&pos);
+        self.changed.push(pos);
         match self.state.remove(&pos) {
             Some(LoadState::Reading) => self.reads -= 1,
             Some(LoadState::Saving) => self.saves -= 1,
@@ -1032,6 +1044,7 @@ impl ColumnLoads {
             return;
         };
         let dimension = manager.dimension();
+        self.changed.push(pos);
         self.state.insert(pos, LoadState::Saving);
         self.saves += 1;
         let mut job = SaveJob {
@@ -1076,6 +1089,7 @@ impl ColumnLoads {
     /// Columns whose unload write failed, for the world to take back.
     pub fn take_held(&mut self) -> Vec<HeldColumn> {
         for held in &self.held {
+            self.changed.push(held.pos);
             self.state.remove(&held.pos);
         }
         std::mem::take(&mut self.held)
@@ -1084,6 +1098,7 @@ impl ColumnLoads {
     /// Takes back `pos` if its unload write failed.
     pub fn take_held_at(&mut self, pos: (i32, i32)) -> Option<HeldColumn> {
         let index = self.held.iter().position(|held| held.pos == pos)?;
+        self.changed.push(pos);
         self.state.remove(&pos);
         Some(self.held.swap_remove(index))
     }
@@ -1127,7 +1142,11 @@ impl ColumnLoads {
     /// failed column is asked for again only after it left every view.
     pub fn forget_unwanted(&mut self, mut wanted: impl FnMut((i32, i32)) -> bool) {
         self.state.retain(|&pos, state| {
-            !matches!(state, LoadState::Missing | LoadState::Failed) || wanted(pos)
+            let keep = !matches!(state, LoadState::Missing | LoadState::Failed) || wanted(pos);
+            if !keep {
+                self.changed.push(pos);
+            }
+            keep
         });
         self.retries.retain(|&pos, _| wanted(pos));
         self.requested.retain(|pos| self.state.contains_key(pos));
@@ -1202,6 +1221,7 @@ impl ColumnLoads {
         let encoding = self.encoding(ids);
         let tx = self.tx.clone();
         let stats = stats.clone();
+        self.changed.push(pos);
         self.state.insert(pos, LoadState::Reading);
         self.reads += 1;
         let load = async move {
@@ -1258,6 +1278,7 @@ impl ColumnLoads {
         };
         let tx = self.tx.clone();
         let stats = stats.clone();
+        self.changed.push(pos);
         self.state.insert(pos, LoadState::Generating);
         let storage = Storage {
             provider: manager.provider(),
@@ -1956,6 +1977,81 @@ mod tests {
             .current((3, -7), &chunk, &mut loads, None, ids, &stats)
             .expect("encoded on the caller instead of waiting again");
         assert!(served.is_current(&chunk));
+    }
+
+    /// The indexed queues agree with a full scan through moves, retries and late completions.
+    #[test]
+    fn indexed_column_order_follows_the_view() {
+        use crate::world::ecs::{ChunkLoader, ChunkPosition};
+
+        let mut manager = ChunkManager::new(crate::world::WorldConfig::void_spawn_platform(1));
+        let mut loads = ColumnLoads::default();
+        let mut loader = ChunkLoader::new_at(16, (-6, 4));
+        let check =
+            |loader: &mut ChunkLoader, manager: &mut ChunkManager, loads: &mut ColumnLoads| {
+                loader.index_work(manager, loads);
+                manager.changed.clear();
+                loads.changed.clear();
+                let mut cursor = 0;
+                let queue = &loader.load_queue;
+                let resident = std::iter::from_fn(|| queue.next_resident(&mut cursor));
+                let all = loader.queue().iter().copied();
+                let in_memory = |&(x, z): &(i32, i32)| manager.contains_coords(x, z);
+                assert!(resident.eq(all.clone().filter(in_memory)));
+                let rest = all.filter(|pos| !in_memory(pos));
+                assert!(
+                    queue
+                        .unasked()
+                        .eq(rest.clone().filter(|&pos| loads.state(pos).is_none()))
+                );
+                assert!(
+                    queue
+                        .misses()
+                        .eq(rest.filter(|&pos| loads.state(pos) == Some(LoadState::Missing)))
+                );
+            };
+        let original = loader.queue().to_vec();
+        for &pos in original.iter().step_by(3) {
+            loads.state.insert(pos, LoadState::Reading);
+            loads.reads += 1;
+            loads.tx.send(LoadEvent::Missing(pos)).unwrap();
+        }
+        check(&mut loader, &mut manager, &mut loads);
+        loads.drain(0);
+        for &(x, z) in original.iter().rev().step_by(5) {
+            manager.insert(ChunkPosition::new(x, z), Entity::PLACEHOLDER);
+        }
+        check(&mut loader, &mut manager, &mut loads);
+        for &(x, z) in original.iter().rev().step_by(10) {
+            manager.remove_by_coords(x, z);
+        }
+        let failed = original[63];
+        let error = StorageError::Database("shut".into());
+        loads
+            .tx
+            .send(LoadEvent::Failed(failed, error.into()))
+            .unwrap();
+        assert_eq!(loads.drain(0).failed, [failed]);
+        loader.dequeue(failed);
+        loader.mark_loaded(original[64].0, original[64].1);
+        check(&mut loader, &mut manager, &mut loads);
+        for _ in 1..LOAD_RETRY_TICKS {
+            assert!(loads.drain(0).retry.is_empty());
+        }
+        assert_eq!(loads.drain(0).retry, [failed]);
+        loader.requeue(failed);
+        loader.requeue(failed);
+        let mut expected = original;
+        expected.drain(63..=64);
+        expected.push(failed);
+        assert_eq!(loader.queue(), expected);
+        check(&mut loader, &mut manager, &mut loads);
+        loader.observe_position(0., 0.);
+        loader.observe_position(4., 2.);
+        for (center, radius) in [((-5, 4), 8), ((-5, 4), 20), ((100, 0), 6)] {
+            loader.set_view(center, radius);
+            check(&mut loader, &mut manager, &mut loads);
+        }
     }
 
     /// A failed load is not asked for again while it is wanted, and is
