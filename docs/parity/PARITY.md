@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 137 | 0 | 10 | 54 | 69 | 4 | 92.5% | 69 | 51.9% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 27 | 2828 | 1082 | 145 | 99.3% | 1082 | 27.5% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4082 | 0 | 27 | 2829 | 1081 | 145 | 99.3% | 1081 | 27.5% |
 | [Blocks](#blocks) | 1477 | 0 | 11 | 574 | 725 | 167 | 99.2% | 725 | 55.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |

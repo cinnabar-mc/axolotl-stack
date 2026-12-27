@@ -146,6 +146,8 @@
 "hurt":[[7,2],[17,2],[27,2]]},{"block":"grass_path",
 "hurt":[[21,2],[31,2],[41,2]]},{"block":"sand",
 "hurt":[[7,2],[17,2],[27,2]]}],
+"player_in_stone":[[[7,2],[17,2],[27,2],[37,2]],[[7,2],[17,2],[27,2],[37,2]]],
+"pillager_told":{"golem":0,"nobody":0,"player":2},
 "barter":[{"players":[],"after":163,
 "from":[0.0,1,0.0],
 "velocity":[-0.0043,0.3,0.0381]},{"players":[],"after":163,

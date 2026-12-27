@@ -18,7 +18,8 @@ Velocities are blocks a tick.
   its end (7.4; 8.2 was drawn).
 - Without a target it falls at `(v + 0.08) × 0.98 × 0.6` a tick, 0.1142 in the end.
 - `on_hurt` and `on_hurt_by_player` both fire for a player's fist and arrow, and neither for an iron golem's blows and
-  arrow, magic, a hit without attacker, or an egg or snowball that is a player's.
+  arrow, magic, a hit without attacker, or an egg or snowball that is a player's. A pillager's do the same for a golem, for
+  nobody and for a player.
 - One hurt by a ghast takes no revenge (`cannot_be_attacked`), and an iron golem ignores a ghast and takes the blaze.
 
 ## Ghast
@@ -40,13 +41,14 @@ BDS lets nobody summon them; one that a mob shot was taken and sent off again.
   nothing. Neither hits nor shots do anything to a small fireball, though it authors `reflect_on_hurt` as well.
 - A player's fireball does 1000 damage to a ghast. Any other pair does the authored 6. It explodes in the tick after the
   hit.
+- A small fireball that hits somebody fire cannot hurt (ghast, vex, zombified piglin) is gone and hurts nobody.
 - Mobs push a fireball that is in them by 0.05 a tick: the ghast its own as it leaves. Ours are not pushed
   (`differences-found.md`).
 
 ## Buried mobs
 
 2 damage every 10 ticks, the first in the seventh tick inside the block, for all 24 kinds tried, those that breathe water
-and those without `minecraft:breathable` too. Stone, sand, soul sand and dirt paths do it; ice, glass and farmland do not.
+and those without `minecraft:breathable` (blaze, strider) too, and for a player. Stone, sand, soul sand and dirt paths do it; ice, glass and farmland do not.
 
 ## Piglins, brutes and hoglins
 
@@ -66,6 +68,8 @@ and those without `minecraft:breathable` too. Stone, sand, soul sand and dirt pa
 - After 19 of 262 hunts everybody in reach danced, after the others nobody; 201 ticks either way.
 - A brute takes a player 10 blocks away before a wither 5 away, and keeps whom it has. It walks 38 blocks home without a
   stop, to 0.3 blocks from the place.
+- From around a corner every one of them hits exactly when the line from eye to eye is free, but for the baby zoglin: BDS's hits
+  over a whole block at its feet, where ours, looking from 0.72 up, does not.
 - An adult hoglin and a zoglin knock back like everybody: 0.4 and 0.4. Nobody is flung.
 - A crossbow's shot sounds `shoot`, on piglin and pillager.
 - What turns stays for ever if it did before, and else not: with a player 128 blocks off it was gone at once.

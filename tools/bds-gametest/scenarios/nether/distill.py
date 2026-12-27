@@ -183,6 +183,10 @@ def main(folder: Path, out: Path, *captures: str) -> None:
     table['buried'] = [{'mob': m[1], 'hurt': [[t - a.noted('buried'), e['damage']] for t, e in a.hurts('mob') if e['cause'] == 'suffocation'][:4]} for a, m in named('buried (.*)')]
     table['ghast_inside'] = [{'block': m[1], 'hurt': [[t - 2, e['damage']] for t, e in a.hurts('ghast')][:3]} for a, m in named('ghast inside (.*)')]
 
+    table['player_in_stone'] = [[[t - a.noted('buried'), e['damage']] for t, e in a.hurts('player')] for a, _ in named('player in stone')]
+    a = named('pillager told')[0][0]
+    table['pillager_told'] = {what: sum(e['event'] == 'minecraft:ranged_mode' and a.noted(what) <= t < a.noted(what) + 30 for t, _, e in a.events('dataDrivenEntityTrigger')) for what in ('golem', 'nobody', 'player')}
+
     # --- piglins and hoglins
     rows = []
     for a, m in named(r'barter (thrown player|handed|two players)(.*)'):
