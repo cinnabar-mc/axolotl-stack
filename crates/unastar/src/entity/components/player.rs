@@ -137,6 +137,23 @@ impl PlayerSession {
         }
     }
 
+    /// Sends all of `packets`, or none of them when the outbound queue has no room for
+    /// all. None counts as dropped then: their sender tries again. A `RemoveActor` is not
+    /// kept here.
+    pub fn send_all(&self, packets: &[McpePacket]) -> bool {
+        let mut owed = self.owed_removals.lock();
+        if !self.settle(&mut owed) {
+            return false;
+        }
+        let Ok(rooms) = self.outbound_tx.try_reserve_many(packets.len()) else {
+            return false;
+        };
+        for (room, packet) in rooms.zip(packets) {
+            room.send(packet.clone());
+        }
+        true
+    }
+
     /// Room for one packet in the outbound queue, if there is any: for a packet whose
     /// sender must not go on as if it was sent when it was not.
     pub fn reserve(&self) -> Option<mpsc::Permit<'_, McpePacket>> {
@@ -149,7 +166,12 @@ impl PlayerSession {
 
     /// Whether the outbound queue takes another packet now.
     pub fn has_room(&self) -> bool {
-        self.outbound_tx.capacity() > 0
+        self.has_room_for(1)
+    }
+
+    /// Whether the outbound queue takes `packets` more now, after the removals it is owed.
+    pub fn has_room_for(&self, packets: usize) -> bool {
+        self.outbound_tx.capacity() >= packets + self.owed_removals.lock().len()
     }
 
     /// Sends the removals a full queue kept back, as far as there is room. Every tick does
@@ -161,8 +183,14 @@ impl PlayerSession {
     /// [`Self::send_owed`]; returns whether none is left.
     fn settle(&self, owed: &mut BTreeSet<i64>) -> bool {
         while let Some(&actor_unique_id) = owed.first() {
-            let Ok(room) = self.outbound_tx.try_reserve() else {
-                return false;
+            let room = match self.outbound_tx.try_reserve() {
+                Ok(room) => room,
+                Err(mpsc::error::TrySendError::Full(())) => return false,
+                // Nobody is there any more to be told.
+                Err(mpsc::error::TrySendError::Closed(())) => {
+                    owed.clear();
+                    return true;
+                }
             };
             let target_actor_id = ActorUniqueId { actor_unique_id };
             room.send(McpePacket::from(RemoveActorPacket { target_actor_id }));
@@ -639,6 +667,45 @@ mod tests {
             McpePacketData::ChunkRadiusUpdatedPacket(other) => Err(other.chunk_radius),
             packet => panic!("{packet:?}"),
         })
+    }
+
+    /// Packets that belong together go out together, after what is owed, or not at all.
+    #[test]
+    fn packets_sent_together_need_room_for_all() {
+        let (tx, mut rx) = mpsc::channel(3);
+        let session = PlayerSession::new(1, "slow".into(), None, None, tx);
+        assert!(session.send(other(1)) && session.send(other(2)));
+        let pair = [other(3), other(4)];
+        assert!(session.has_room() && !session.has_room_for(2));
+        assert!(!session.send_all(&pair));
+        assert!(session.send(other(5)));
+        session.send(removal(7));
+        assert_eq!(next(&mut rx), Some(Err(1)));
+        assert_eq!(next(&mut rx), Some(Err(2)));
+        assert!(
+            session.has_room() && !session.has_room_for(2),
+            "one is owed"
+        );
+        assert!(!session.send_all(&pair));
+        assert_eq!(next(&mut rx), Some(Err(5)));
+        assert!(session.has_room_for(2) && session.send_all(&pair));
+        let sent: Vec<_> = std::iter::from_fn(|| next(&mut rx)).collect();
+        assert_eq!(sent, [Ok(7), Err(3), Err(4)]);
+        assert_eq!(session.packets_dropped(), 0);
+    }
+
+    /// A client that is gone is owed nothing, and its queue does not count as full.
+    #[test]
+    fn a_closed_queue_forgets_what_it_owes() {
+        let (tx, rx) = mpsc::channel(1);
+        let session = PlayerSession::new(1, "gone".into(), None, None, tx);
+        assert!(session.send(other(1)));
+        session.send(removal(7));
+        drop(rx);
+        assert!(!session.send(other(2)));
+        session.send(removal(8));
+        assert_eq!(session.packets_dropped(), 0);
+        assert!(session.owed_removals.lock().is_empty());
     }
 
     /// A removal the full queue has no room for is kept, once, and nothing sent later

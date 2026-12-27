@@ -16,8 +16,8 @@
 //! viewer out of range gets `RemoveActor` one tick later.
 //!
 //! What changed is sent once. A viewer whose full queue had no room for it is
-//! remembered (`MobNetState::behind`) and told the mob's whole state when it
-//! has some; the others are not told again.
+//! remembered (`MobNetState::behind`) and told nothing more of the mob until its
+//! queue has room for the whole state; the others are not told again.
 //!
 //! Movement follows BDS 1.26.51 (`docs/quirks/bds.md`, "Entities / movement
 //! replication"). One movement state per mob is "last sent": a
@@ -53,10 +53,16 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::definition::properties::ActorProperties;
 use crate::entity::mob::components::{BandwidthOptimization, BandwidthValues};
 use crate::entity::mob::gear::{MobEquipment, replicate};
+use crate::entity::mob::mounts::storage::ArmourShown;
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::send_range::{Candidates, ViewerChanges, everywhere};
 use crate::entity::vehicle::Vehicle;
 use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
+
+/// Room a viewer that missed an update needs to be told the whole state: actor data,
+/// attributes, three packets of equipment and two of movement, and then two of this tick's
+/// movement. With less it would miss that one again at once.
+const CATCH_UP_ROOM: usize = 9;
 
 /// The movement state last sent to at least one viewer, shared by all of
 /// them, and when each viewer last got a position update.
@@ -559,7 +565,11 @@ pub fn sync_mob_viewers(
         &mut MobNetState,
         Option<&mut MobEquipment>,
         Option<&BandwidthOptimization>,
-        (Option<&PhysicsBody>, Option<&Vehicle>),
+        (
+            Option<&PhysicsBody>,
+            Option<&Vehicle>,
+            Option<&mut ArmourShown>,
+        ),
     )>,
 ) {
     let block_ids = config
@@ -581,6 +591,9 @@ pub fn sync_mob_viewers(
     let send = |viewer: Entity, packet: &McpePacket| {
         session_of(viewer).is_some_and(|session| session.send(packet.clone()))
     };
+    let send_all = |viewer: Entity, packets: &[McpePacket]| {
+        session_of(viewer).is_some_and(|session| session.send_all(packets))
+    };
     for (
         mob,
         kind,
@@ -596,7 +609,7 @@ pub fn sync_mob_viewers(
         mut net,
         mut gear,
         bandwidth,
-        (body, vehicle),
+        (body, vehicle, mut armour),
     ) in &mut mobs
     {
         // Clients are told of a vehicle's middle, not its feet.
@@ -651,16 +664,34 @@ pub fn sync_mob_viewers(
         {
             replicate::changed_packets(runtime_id.0, gear, &items.0, block_ids, &mut updates);
         }
-        let mut missed = Vec::new();
+        // A client that predicts its mount or steers a boat is only told where
+        // it is wrong (`mob::mounts::steer`, `entity::vehicle::steer`), and
+        // where the mount is once it stops.
+        let pilot = vehicle.and_then(|vehicle| vehicle.pilot);
+        let (predicting, mut movers): (Vec<Entity>, Vec<Entity>) =
+            viewers.viewers.iter().copied().partition(|viewer| {
+                pilot == Some(*viewer)
+                    || drivers
+                        .get(*viewer)
+                        .is_ok_and(|driving| driving.predicts(mob))
+            });
+        net.predicted_by(predicting, &movers);
+
         net.behind.retain(|viewer| viewers.viewers.contains(viewer));
-        for viewer in &viewers.viewers {
-            if !net.behind.contains(viewer) && !updates.iter().all(|packet| send(*viewer, packet)) {
-                missed.push(*viewer);
+        if !updates.is_empty() {
+            let mut missed = Vec::new();
+            for viewer in &viewers.viewers {
+                if !net.behind.contains(viewer) && !send_all(*viewer, &updates) {
+                    missed.push(*viewer);
+                }
             }
+            net.missed_by(missed);
         }
         // The whole state instead, for those who missed an earlier one.
-        let has_room = |viewer: &Entity| session_of(*viewer).is_some_and(PlayerSession::has_room);
-        if net.behind.iter().any(has_room) {
+        let has_room = |viewer: Entity| {
+            session_of(viewer).is_some_and(|session| session.has_room_for(CATCH_UP_ROOM))
+        };
+        if net.behind.iter().copied().any(has_room) {
             let mut state = vec![
                 McpePacket::from(SetActorDataPacket {
                     target_runtime_id: rid.clone(),
@@ -679,17 +710,19 @@ pub fn sync_mob_viewers(
                     replicate::inventory_packets(runtime_id.0, gear, &items.0, block_ids);
                 state.extend(equipment);
             }
-            let movement = net.whole_movement(&rid);
+            let unmoved = state.len();
+            state.extend(net.whole_movement(&rid));
             let mut behind = std::mem::take(&mut net.behind);
-            behind.retain(|viewer| {
+            behind.retain(|&viewer| {
                 // One that predicts the mob knows better where it is.
-                let movement: &[McpePacket] = if net.predicting.contains(viewer) {
-                    &[]
-                } else {
-                    &movement
-                };
-                let mut packets = state.iter().chain(movement);
-                !packets.all(|packet| send(*viewer, packet))
+                let predicts = net.predicting.contains(&viewer);
+                let told = if predicts { &state[..unmoved] } else { &state };
+                let caught_up = has_room(viewer) && send_all(viewer, told);
+                // Its equipment came with nothing on the body: `show_body_armour` follows.
+                if caught_up && let Some(armour) = &mut armour {
+                    armour.forget(viewer);
+                }
+                !caught_up
             });
             net.behind = behind;
         }
@@ -697,18 +730,6 @@ pub fn sync_mob_viewers(
         // New viewers get the full current state, or in the spawn tick the
         // state the mob spawned with followed by this tick's movement.
         let spawn_tick = net.in_spawn_tick();
-        // A client that predicts its mount or steers a boat is only told where
-        // it is wrong (`mob::mounts::steer`, `entity::vehicle::steer`), and
-        // where the mount is once it stops.
-        let pilot = vehicle.and_then(|vehicle| vehicle.pilot);
-        let (predicting, mut movers): (Vec<Entity>, Vec<Entity>) =
-            viewers.viewers.iter().copied().partition(|viewer| {
-                pilot == Some(*viewer)
-                    || drivers
-                        .get(*viewer)
-                        .is_ok_and(|driving| driving.predicts(mob))
-            });
-        net.predicted_by(predicting, &movers);
         if !changes.fresh.is_empty() {
             let (shown_position, shown_velocity, shown_rotation) =
                 net.shown(position.0 + rise, velocity.0, *rotation);
@@ -733,13 +754,12 @@ pub fn sync_mob_viewers(
                     replicate::inventory_packets(runtime_id.0, gear, &items.0, block_ids)
                 });
             for viewer in changes.fresh {
-                if let Ok((_, session, _)) = sessions.get(viewer)
-                    && session.send(spawn.clone())
-                {
+                if send(viewer, &spawn) {
                     viewers.viewers.push(viewer);
-                    let mut equipment = equipment.iter().flatten();
-                    if !equipment.all(|packet| session.send(packet.clone())) {
-                        missed.push(viewer);
+                    if let Some(equipment) = &equipment
+                        && !send_all(viewer, equipment)
+                    {
+                        net.missed_by(vec![viewer]);
                     }
                     if spawn_tick {
                         movers.push(viewer);
@@ -749,6 +769,9 @@ pub fn sync_mob_viewers(
         }
         net.end_spawn_tick();
 
+        // A move would take the room a viewer that is behind waits for.
+        movers.retain(|viewer| !net.behind.contains(viewer));
+        let mut missed = Vec::new();
         replicate_movement(
             &mut net,
             &Movement::new(
@@ -782,8 +805,90 @@ mod tests {
 
     use super::*;
     use crate::entity::components::Player;
+    use crate::entity::mob::gear::body::BodyGear;
+    use crate::entity::mob::mounts::storage::show_body_armour;
     use crate::entity::mob::{SpawnCause, spawn_mob};
+    use crate::item::test_support::stack;
     use crate::server::{GameServer, ServerConfig};
+
+    const FEET: DVec3 = DVec3::new(8.5, 64.0, 8.5);
+
+    /// A mob and players beside it who were told of it, with outbound queues of 16 packets.
+    /// Nothing but [`Stage::sync`] runs.
+    struct Stage {
+        server: GameServer,
+        mob: Entity,
+        viewers: Vec<(Entity, mpsc::Receiver<McpePacket>)>,
+    }
+
+    impl Stage {
+        fn new(identifier: &str, viewers: u64) -> Self {
+            let mut server = GameServer::with_config(ServerConfig {
+                world: crate::world::WorldConfig::void_spawn_platform(1),
+                ..ServerConfig::default()
+            });
+            let world = server.ecs.world_mut();
+            let viewers = (0..viewers).map(|id| {
+                let (tx, rx) = mpsc::channel(16);
+                let session = PlayerSession::new(id, format!("viewer{id}"), None, None, tx);
+                (world.spawn((Player, Position(FEET), session)).id(), rx)
+            });
+            let viewers = viewers.collect();
+            let mob = spawn_mob(world, identifier, FEET, 0.0, SpawnCause::Spawned).unwrap();
+            let mut stage = Self {
+                server,
+                mob,
+                viewers,
+            };
+            stage.sync();
+            stage.sync();
+            for viewer in 0..stage.viewers.len() {
+                let packets = stage.drain(viewer);
+                assert!(matches!(packets[0], McpePacketData::AddActorPacket(_)));
+            }
+            stage
+        }
+
+        fn mob(&mut self) -> EntityWorldMut<'_> {
+            self.server.ecs.world_mut().entity_mut(self.mob)
+        }
+
+        fn sync(&mut self) {
+            let world = self.server.ecs.world_mut();
+            world.resource_mut::<TickCounter>().current += 1;
+            world.run_system_once(sync_mob_viewers).unwrap();
+            world.run_system_once(show_body_armour).unwrap();
+        }
+
+        fn session(&self, viewer: usize) -> &PlayerSession {
+            let world = self.server.ecs.world();
+            world.get(self.viewers[viewer].0).unwrap()
+        }
+
+        fn fill(&self, viewer: usize) {
+            let filler = McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
+            let queue = &self.session(viewer).outbound_tx;
+            while queue.try_send(filler.clone()).is_ok() {}
+        }
+
+        /// What `viewer` was sent, but for the filler.
+        fn drain(&mut self, viewer: usize) -> Vec<McpePacketData> {
+            let rx = &mut self.viewers[viewer].1;
+            std::iter::from_fn(|| Some(rx.try_recv().ok()?.data))
+                .filter(|packet| !matches!(packet, McpePacketData::ChunkRadiusUpdatedPacket(_)))
+                .collect()
+        }
+
+        fn set_air(&mut self, air: i16) {
+            let mut mob = self.mob();
+            let mut metadata = mob.get_mut::<EntityMetadata>().unwrap();
+            metadata.set_short(AIR_SUPPLY, air);
+        }
+
+        fn rise(&mut self, by: f64) {
+            self.mob().get_mut::<Position>().unwrap().0.y += by;
+        }
+    }
 
     fn air(packet: &McpePacketData) -> Option<i16> {
         let McpePacketData::SetActorDataPacket(data) = packet else {
@@ -796,55 +901,41 @@ mod tests {
         }
     }
 
+    /// The height a `MoveActorDelta` moves the mob to.
+    fn height(packet: &McpePacketData) -> Option<f32> {
+        match packet {
+            McpePacketData::MoveActorDeltaPacket(moved) => moved.move_data.new_position_y,
+            _ => None,
+        }
+    }
+
+    /// The network id of what the last `MobArmorEquipment` puts on the mob's body.
+    fn on_body(packets: &[McpePacketData]) -> Option<i32> {
+        packets.iter().rev().find_map(|packet| match packet {
+            McpePacketData::MobArmorEquipmentPacket(worn) => Some(i32::from(worn.body.id)),
+            _ => None,
+        })
+    }
+
     /// What changed while a viewer's queue was full reaches it once there is room: the
     /// mob's data, attributes and place. A viewer that got it is not told again.
     #[test]
     fn a_viewer_with_a_full_queue_catches_up() {
-        let mut server = GameServer::with_config(ServerConfig {
-            world: crate::world::WorldConfig::void_spawn_platform(1),
-            ..ServerConfig::default()
-        });
-        let world = server.ecs.world_mut();
-        let feet = DVec3::new(8.5, 64.0, 8.5);
-        let mut viewer = |id: u64| {
-            let (tx, rx) = mpsc::channel(16);
-            let session = PlayerSession::new(id, format!("viewer{id}"), None, None, tx);
-            (world.spawn((Player, Position(feet), session)).id(), rx)
-        };
-        let ((slow, mut slow_rx), (_, mut quick_rx)) = (viewer(1), viewer(2));
-        let cow = spawn_mob(world, "minecraft:cow", feet, 0.0, SpawnCause::Spawned).unwrap();
-        let sync = |world: &mut World| world.run_system_once(sync_mob_viewers).unwrap();
-        let drain = |rx: &mut mpsc::Receiver<McpePacket>| -> Vec<McpePacketData> {
-            std::iter::from_fn(|| Some(rx.try_recv().ok()?.data)).collect()
-        };
-        sync(world);
-        sync(world);
-        for rx in [&mut slow_rx, &mut quick_rx] {
-            let packets = drain(rx);
-            assert!(matches!(packets[0], McpePacketData::AddActorPacket(_)));
-        }
-
-        let queue = &world.get::<PlayerSession>(slow).unwrap().outbound_tx;
-        let filler = McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
-        while queue.try_send(filler.clone()).is_ok() {}
-        let mut mob = world.entity_mut(cow);
-        mob.get_mut::<EntityMetadata>()
-            .unwrap()
-            .set_short(AIR_SUPPLY, 123);
+        const SLOW: usize = 0;
+        const QUICK: usize = 1;
+        let mut stage = Stage::new("minecraft:cow", 2);
+        stage.fill(SLOW);
+        stage.set_air(123);
+        let mut mob = stage.mob();
         mob.get_mut::<ActorAttributes>().unwrap().mark_all_changed();
-        mob.get_mut::<Position>().unwrap().0.y += 2.0;
-        sync(world);
-        let told = drain(&mut quick_rx);
+        stage.rise(2.0);
+        stage.sync();
+        let told = stage.drain(QUICK);
         assert_eq!(told.iter().find_map(air), Some(123));
-        let missed = drain(&mut slow_rx);
-        assert!(
-            missed
-                .iter()
-                .all(|p| matches!(p, McpePacketData::ChunkRadiusUpdatedPacket(_)))
-        );
+        assert!(stage.drain(SLOW).is_empty());
 
-        sync(world);
-        let caught_up = drain(&mut slow_rx);
+        stage.sync();
+        let caught_up = stage.drain(SLOW);
         assert_eq!(caught_up.iter().find_map(air), Some(123));
         let attributes = |packets: &[McpePacketData]| {
             packets.iter().find_map(|packet| match packet {
@@ -854,12 +945,94 @@ mod tests {
         };
         assert!(attributes(&told).is_some());
         assert_eq!(attributes(&caught_up), attributes(&told));
-        assert!(caught_up.iter().any(|packet| matches!(packet,
-            McpePacketData::MoveActorDeltaPacket(moved)
-                if moved.move_data.new_position_y == Some(66.0))));
-        assert!(drain(&mut quick_rx).is_empty());
+        assert_eq!(caught_up.iter().find_map(height), Some(66.0));
+        assert!(stage.drain(QUICK).is_empty());
 
-        sync(world);
-        assert!(drain(&mut slow_rx).is_empty(), "told once");
+        stage.sync();
+        assert!(stage.drain(SLOW).is_empty(), "told once");
+    }
+
+    /// With one more packet leaving its queue a tick a viewer catches up as well, though the
+    /// mob goes on moving: nothing goes out in part, to be sent again.
+    #[test]
+    fn a_viewer_with_one_free_slot_a_tick_catches_up() {
+        let mut stage = Stage::new("minecraft:cow", 1);
+        stage.fill(0);
+        stage.set_air(123);
+        stage.sync();
+        let mut got = Vec::new();
+        for _ in 0..24 {
+            stage.rise(0.1);
+            got.push(stage.viewers[0].1.try_recv().expect("it is full").data);
+            stage.sync();
+        }
+        got.extend(stage.drain(0));
+        assert_eq!(got.iter().filter_map(air).collect::<Vec<_>>(), [123]);
+        let attributes =
+            |packet: &&McpePacketData| matches!(packet, McpePacketData::UpdateAttributesPacket(_));
+        assert_eq!(got.iter().filter(attributes).count(), 1);
+        let at = stage.mob().get::<Position>().unwrap().0.y as f32;
+        assert_eq!(got.iter().rev().find_map(height), Some(at));
+        assert_eq!(stage.session(0).packets_dropped(), 0);
+    }
+
+    /// What a mob wears on its body stays on it for a viewer that catches up, and one whose
+    /// queue was full when it was put on or taken off is told so later.
+    #[test]
+    fn body_armour_outlives_a_full_queue() {
+        let wear = |stage: &mut Stage, harness: &str| {
+            let harness = BodyGear(stack(harness, 1));
+            stage.mob().insert(harness);
+        };
+        let mut stage = Stage::new("minecraft:happy_ghast", 1);
+        // A mob that was loaded has slots for armour too.
+        stage.mob().insert(MobEquipment::default());
+        wear(&mut stage, "minecraft:blue_harness");
+        stage.sync();
+        let blue = on_body(&stage.drain(0)).expect("shown");
+        assert_ne!(blue, 0);
+
+        stage.fill(0);
+        stage.set_air(123);
+        stage.sync();
+        assert!(stage.drain(0).is_empty());
+        stage.sync();
+        let caught_up = stage.drain(0);
+        assert_eq!(caught_up.iter().find_map(air), Some(123));
+        assert_eq!(on_body(&caught_up), Some(blue));
+
+        stage.fill(0);
+        wear(&mut stage, "minecraft:red_harness");
+        stage.sync();
+        assert_eq!(on_body(&stage.drain(0)), None);
+        stage.sync();
+        let red = on_body(&stage.drain(0)).expect("told later");
+        assert!(red != 0 && red != blue);
+
+        stage.fill(0);
+        stage.mob().remove::<BodyGear>();
+        stage.sync();
+        assert_eq!(on_body(&stage.drain(0)), None);
+        stage.sync();
+        assert_eq!(on_body(&stage.drain(0)), Some(0));
+        stage.sync();
+        assert_eq!(on_body(&stage.drain(0)), None, "told once");
+    }
+
+    /// A viewer that catches up in the tick it takes the helm is not told where the boat
+    /// was: its client moves it by itself from then on.
+    #[test]
+    fn a_new_pilot_that_catches_up_is_not_moved() {
+        let mut stage = Stage::new("minecraft:boat", 1);
+        stage.fill(0);
+        stage.set_air(123);
+        stage.sync();
+        assert!(stage.drain(0).is_empty());
+        let pilot = stage.viewers[0].0;
+        stage.mob().get_mut::<Vehicle>().unwrap().pilot = Some(pilot);
+        stage.sync();
+        let caught_up = stage.drain(0);
+        assert_eq!(caught_up.iter().find_map(air), Some(123));
+        assert_eq!(caught_up.iter().find_map(height), None);
     }
 }

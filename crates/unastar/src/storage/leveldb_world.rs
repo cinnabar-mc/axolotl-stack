@@ -33,6 +33,9 @@ use zuri_nbt::NBTTag;
 pub struct LevelDBWorldProvider {
     db: Arc<Database>,
     other_keys: Arc<OtherKeys>,
+    /// Held by a save from its first look at what is stored to its write. Two saves of a
+    /// chunk that both compared with the same records would leave a mix of theirs.
+    saving: Arc<Mutex<()>>,
 }
 
 /// The records of actors read from this world that are not under the key BDS
@@ -67,6 +70,7 @@ impl LevelDBWorldProvider {
         Ok(Self {
             db: Arc::new(db),
             other_keys: Arc::default(),
+            saving: Arc::default(),
         })
     }
 
@@ -807,7 +811,9 @@ impl WorldProvider for LevelDBWorldProvider {
         let other_keys = self.other_keys.clone();
         let known = col.chunk.known_structures().map(<[_]>::to_vec);
 
+        let saving = self.saving.clone();
         self.blocking(move |db| {
+            let _saving = saving.lock();
             if let Some(known) = known {
                 put_structures(db, &mut records, pos, dim, &known)?;
             }
@@ -1056,6 +1062,47 @@ mod tests {
         );
         assert_eq!(loaded.chunk.get_block(3, 70, 5), *blocks::DIRT);
         assert_eq!(loaded.actors, column.actors);
+        Ok(())
+    }
+
+    /// Saves of one chunk at once leave all that one of them had, not the records one
+    /// changed beside those another did.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn saves_of_a_chunk_at_once_do_not_mix() -> StorageResult<()> {
+        let directory = tempfile::tempdir().unwrap();
+        let provider = Arc::new(LevelDBWorldProvider::open(directory.path())?);
+        let pos = ChunkPos::new(2, 3);
+        let mut flat = ChunkColumn::new(Chunk::new(pos.x, pos.z));
+        flat.chunk.fill_layers(-64..200, *blocks::STONE);
+        // They are compared after the ground, so the saves are sure to overlap.
+        flat.actors = (1..=1000).map(cow).collect();
+        // Each changes a section of its own, the last the height map too.
+        let edits = [-60, 20, 100, 200].map(|y| {
+            let mut column = flat.clone();
+            column.chunk.set_block(1, y, 1, *blocks::DIRT);
+            Arc::new(column)
+        });
+        let ground = |column: &ChunkColumn| {
+            let sections: Vec<_> = column.chunk.stored_sections().collect();
+            (sections, column.chunk.encode_biomes_disk())
+        };
+        let whole = edits.each_ref().map(|column| ground(column));
+        for round in 0..10 {
+            provider.save_column(pos, 0, &flat).await?;
+            let saves = edits.clone().map(|column| {
+                let provider = provider.clone();
+                tokio::spawn(async move { provider.save_column(pos, 0, &column).await })
+            });
+            for save in saves {
+                save.await.unwrap()?;
+            }
+            let stored = provider.load_column(pos, 0).await?.unwrap();
+            assert!(whole.contains(&ground(&stored)), "mixed in round {round}");
+        }
+        drop(provider);
+        let provider = LevelDBWorldProvider::open(directory.path())?;
+        let stored = provider.load_column(pos, 0).await?.unwrap();
+        assert!(whole.contains(&ground(&stored)));
         Ok(())
     }
 

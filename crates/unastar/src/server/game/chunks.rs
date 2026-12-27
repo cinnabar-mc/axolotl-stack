@@ -76,6 +76,10 @@ struct Tally {
     named: HashSet<[i32; 3]>,
     /// Something of the player's waits, so later requests wait too.
     waits: bool,
+    /// The columns something was sent of.
+    answered: Vec<(i32, i32)>,
+    /// The columns something still waits of.
+    waiting: HashSet<(i32, i32)>,
     /// First answers left.
     first_answers: usize,
     /// Answers to repeats and refusals left.
@@ -87,6 +91,8 @@ impl Default for Tally {
         Self {
             named: HashSet::new(),
             waits: false,
+            answered: Vec::new(),
+            waiting: HashSet::new(),
             first_answers: MAX_ANSWERS_PER_TICK,
             spare_answers: MAX_ANSWERS_PER_TICK,
         }
@@ -138,9 +144,9 @@ pub fn apply_chunk_requests(
     let _span = tracing::info_span!("apply_chunk_requests", count = queue.0.len()).entered();
     // Requests that wait (an edited column being encoded again, the player's
     // transport holding its terrain budget, or its outbound queue being full)
-    // are retried next tick,
-    // before that tick's new ones; once one of a player's requests waits, the
-    // later ones wait too, so the player's requests are answered in order.
+    // are retried next tick, before that tick's new ones; once one of a
+    // player's requests waits, the later ones wait too, so the player's
+    // requests are answered in order.
     //
     // What waits is bounded by what the player can see: sub-chunks outside
     // its view or the world are answered at once, as BDS 1.26.51 answers far
@@ -186,11 +192,31 @@ pub fn apply_chunk_requests(
         };
         if !rest.is_empty() {
             tally.waits = true;
+            let waiting = rest.iter().map(|offset| absolute(&req.center_pos, offset));
+            tally.waiting.extend(waiting.map(|[x, _, z]| (x, z)));
             req.sub_chunk_position_offset_list = rest;
             deferred.push((entity, ChunkAction::WaitingSubchunks(req)));
         }
     }
     queue.0.extend(deferred);
+    // A column is acknowledged when nothing of it waits, whichever request asked for it.
+    let now = Instant::now();
+    for (entity, mut tally) in tallies {
+        tally
+            .answered
+            .retain(|column| !tally.waiting.contains(column));
+        if tally.answered.is_empty() {
+            continue;
+        }
+        let Ok(mut loader) = loaders.get_mut(entity) else {
+            continue;
+        };
+        for column in tally.answered {
+            if let Some(delay) = loader.window_mut().ack(column, now) {
+                stats.acked.record(delay);
+            }
+        }
+    }
 }
 
 /// The sub-chunk `offset` names from `center`.
@@ -326,21 +352,21 @@ fn by_id(
 }
 
 /// Sends `entries` as answers to `req`: the terrain itself or, to a client
-/// with a blob cache that has room for it, its ids. Returns the entries that did
-/// not go out, since the player's outbound queue is full.
+/// with a blob cache that has room for it, its ids. Returns how many of them, from
+/// the first, went out before the player's outbound queue was full.
 fn send_answer(
     session: &PlayerSession,
     req: &SubChunkRequestPacket,
     entries: Vec<SubChunkPacketPayloadSubChunkPacketData>,
     mut cache: Option<&mut BlobCache>,
-) -> Vec<SubChunkPacketPayloadSubChunkPacketData> {
-    let mut packets = split_answer(entries).into_iter();
-    while let Some(mut sub_chunk_data) = packets.next() {
+) -> usize {
+    let mut sent = 0;
+    for mut sub_chunk_data in split_answer(entries) {
         // First of all: the blob cache remembers what it offers as sent.
         let Some(room) = session.reserve() else {
-            sub_chunk_data.extend(packets.flatten());
-            return sub_chunk_data;
+            break;
         };
+        sent += sub_chunk_data.len();
         let cache_enabled = cache
             .as_deref_mut()
             .is_some_and(|cache| by_id(&req.center_pos, &sub_chunk_data, cache));
@@ -359,7 +385,7 @@ fn send_answer(
         };
         room.send(McpePacket::from(answer));
     }
-    Vec::new()
+    sent
 }
 
 fn handle_chunk_radius_request(
@@ -389,9 +415,9 @@ fn granted_chunk_radius(requested: i32, server_max: i32) -> i32 {
 }
 
 /// Answers the `wanted` sub-chunks of `req` from the columns' shared
-/// encodings, column by column in request order, and acknowledges the
-/// answered columns in the player's send window. Returns the offsets that
-/// must wait for a later tick, each sub-chunk once:
+/// encodings, column by column in request order, and notes the columns it sent
+/// something of in `tally`. Returns the offsets that must wait for a later tick,
+/// each sub-chunk once:
 ///
 /// - all of them while a named column is being encoded again after an edit,
 ///   so an answer never shows a column as it was before an edit the client
@@ -401,7 +427,6 @@ fn granted_chunk_radius(requested: i32, server_max: i32) -> i32 {
 ///   the tick. One request can name megabytes of dense terrain, so it is
 ///   split between columns rather than answered whole;
 /// - the sub-chunks whose packets the player's outbound queue has no room for.
-///   A column with one of them is not acknowledged yet.
 ///
 /// Repeats are answered in their place, each charged like a first answer,
 /// and left out when they don't fit.
@@ -526,28 +551,26 @@ fn handle_subchunk_request(
         }
     }
 
-    let mut unsent = HashSet::new();
-    if let Ok(session) = sessions.get(entity) {
+    let offsets = entries.iter().map(|entry| &entry.sub_chunk_pos_offset);
+    let places: Vec<[i32; 3]> = offsets
+        .map(|offset| absolute(&req.center_pos, offset))
+        .collect();
+    let sent = sessions.get(entity).map_or(0, |session| {
         let mut cache = blob_caches.get_mut(entity).ok();
-        let left = send_answer(session, req, entries, cache.as_deref_mut());
-        let offsets = left.iter().map(|entry| &entry.sub_chunk_pos_offset);
-        unsent.extend(offsets.map(|offset| absolute(&req.center_pos, offset)));
-    }
-    let waiting: HashSet<_> = unsent.iter().map(|[x, _, z]| (*x, *z)).collect();
+        send_answer(session, req, entries, cache.as_deref_mut())
+    });
+    let (sent, unsent) = places.split_at(sent);
+    let served: HashSet<_> = sent.iter().map(|[x, _, z]| (*x, *z)).collect();
+    let unsent: HashSet<_> = unsent.iter().collect();
 
-    // Add player as viewer for served chunks and acknowledge the whole ones.
-    for &(cx, cz) in &order[..answering.len()] {
+    // Add player as viewer for the chunks it was sent something of.
+    for &(cx, cz) in order.iter().filter(|column| served.contains(column)) {
         if let Some(chunk_entity) = chunk_manager.get_by_coords(cx, cz)
             && let Ok(mut viewers) = chunk_viewers_q.get_mut(chunk_entity)
         {
             viewers.insert(entity);
         }
-        if !waiting.contains(&(cx, cz))
-            && let Some(loader) = loader.as_mut()
-            && let Some(delay) = loader.window_mut().ack((cx, cz), now)
-        {
-            stats.acked.record(delay);
-        }
+        tally.answered.push((cx, cz));
     }
 
     stats.answered.record(started.elapsed());
@@ -1368,5 +1391,77 @@ mod tests {
         assert_eq!(answered.len(), in_view.len(), "each is answered once");
         let answered: HashSet<_> = answered.into_iter().map(|(pos, _)| pos).collect();
         assert_eq!(answered, in_view);
+    }
+    /// A request for the sub-chunks at `heights` of `columns`, one column after the other.
+    fn columns(
+        columns: impl IntoIterator<Item = (i32, i32)>,
+        heights: Range<i32>,
+    ) -> SubChunkRequestPacket {
+        let mut request = flood([0, 0, 0], 0);
+        for (x, z) in columns {
+            let offsets = heights
+                .clone()
+                .map(|y| SubChunkPacketPayloadSubChunkPosOffset {
+                    subchunk_offset_x: x as i8,
+                    subchunk_offset_y: y as i8,
+                    subchunk_offset_z: z as i8,
+                });
+            request.sub_chunk_position_offset_list.extend(offsets);
+        }
+        request
+    }
+
+    /// A column is acknowledged when all that was asked of it is answered, also when its
+    /// heights come in two requests and there was only room for the first.
+    #[test]
+    fn a_column_is_not_acknowledged_while_a_part_of_it_waits() {
+        let mut client = Flooded::with_queue(4, 1);
+        let player = client.player;
+        let window = |client: &mut Flooded| {
+            let mut loader = client.world.get_mut::<ChunkLoader>(player).unwrap();
+            loader.window_mut().in_flight()
+        };
+        let mut loader = client.world.get_mut::<ChunkLoader>(player).unwrap();
+        loader.window_mut().sent((0, 0), true, Instant::now());
+        client.ask([columns([(0, 0)], -4..2), columns([(0, 0)], 2..8)]);
+        assert_eq!(client.tick().len(), 6);
+        assert_eq!(client.waiting().len(), 6);
+        assert_eq!(window(&mut client), 1);
+        assert_eq!(client.tick().len(), 6);
+        assert!(client.waiting().is_empty());
+        assert_eq!(window(&mut client), 0);
+    }
+
+    /// The player is a viewer of the columns it was sent something of, not of those that
+    /// still wait whole.
+    #[test]
+    fn a_column_nothing_was_sent_of_has_no_viewer() {
+        let mut client = Flooded::with_queue(4, 1);
+        let in_view: Vec<(i32, i32)> = (-4..=4)
+            .flat_map(|x| (-4..=4).map(move |z| (x, z)))
+            .filter(|(x, z)| ChunkLoader::is_in_view_range(*x, *z, 4))
+            .collect();
+        let mut load = |(x, z): (i32, i32)| {
+            let chunk = (ChunkData::new(Chunk::new(x, z)), ChunkViewers::default());
+            let chunk = client.world.spawn(chunk).id();
+            let position = crate::world::ecs::ChunkPosition::new(x, z);
+            let mut chunks = client.world.resource_mut::<ChunkManager>();
+            chunks.insert(position, chunk);
+            chunk
+        };
+        let (first, last) = (load(in_view[0]), load(in_view[in_view.len() - 1]));
+        client.ask([columns(in_view, -4..20)]);
+        let player = client.player;
+        let viewed = |client: &Flooded, chunk| {
+            let viewers = client.world.get::<ChunkViewers>(chunk).unwrap();
+            viewers.contains(player)
+        };
+        assert!(!client.tick().is_empty() && !client.waiting().is_empty());
+        assert_eq!(
+            (viewed(&client, first), viewed(&client, last)),
+            (true, false)
+        );
+        client.settle();
+        assert!(viewed(&client, last));
     }
 }
