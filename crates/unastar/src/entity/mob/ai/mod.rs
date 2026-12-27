@@ -111,7 +111,7 @@ pub use self::climb::sync_wall_climbing;
 pub use self::flight::FlightBudget;
 pub(crate) use self::fly::solid;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
-pub use self::path::{PathBlockTable, WalkBudget};
+pub use self::path::{PathBlockTable, PathfinderScratch, WalkBudget};
 pub use self::vex::tick_charge_hits;
 pub(crate) use self::wither::SkullShot;
 
@@ -214,10 +214,16 @@ impl MobBrain {
         self.states.searches
     }
 
-    /// The walk searches it got of those (tests).
+    /// The walks it got an answer for of those (tests).
     #[cfg(test)]
     pub fn served(&self) -> u32 {
         self.states.served
+    }
+
+    /// The walk searches made for those answers (tests).
+    #[cfg(test)]
+    pub fn walk_searches(&self) -> u32 {
+        self.states.walk_searches
     }
 
     /// The float control's state (tests).
@@ -257,6 +263,7 @@ pub struct AiScratch {
     deferred: Deferred,
     /// Door collision boxes for [`break_door`].
     boxes: Vec<Aabb>,
+    paths: PathfinderScratch,
 }
 
 /// What a mob does with an item it admires this tick.
@@ -438,6 +445,7 @@ pub fn tick_mob_ai(
                     &mut rng,
                     tick,
                     &scratch.nearby,
+                    &mut scratch.paths,
                 );
                 if turn == Turn::Die {
                     world.entity_mut(entity).remove::<MobBrain>();
@@ -630,6 +638,7 @@ fn think(
     rng: &mut EntityRandom,
     tick: u64,
     nearby: &Nearby,
+    paths: &mut PathfinderScratch,
 ) -> Option<Output> {
     let mob = world.entity(entity);
     let kind = mob.get::<MobKind>()?;
@@ -732,6 +741,7 @@ fn think(
             effects.standing = Some(false);
         }
         states.targets.reset();
+        states.failed.forget();
     }
     let mut ctx = GoalContext {
         world,
@@ -749,6 +759,7 @@ fn think(
         rng: &mut rng.0,
         nearby,
         states: &mut *states,
+        scratch: paths,
         nav: &mut *nav,
         movement: &mut *movement,
         look: &mut *look,
