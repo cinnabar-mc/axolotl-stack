@@ -12,6 +12,8 @@
 //! closed doors. Everything else meets a door's collision shape as it is:
 //! a closed door is a wall, an open one leaves its doorway free.
 
+use std::cell::Cell;
+use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -36,13 +38,15 @@ use crate::entity::navigation::{
 };
 use crate::entity::systems::physics::contact::{lava_feet, standing_top};
 use crate::entity::systems::physics::{
-    BlockSource, LayeredBlocks, cell_liquid, collect_block_boxes, collides_with_blocks,
+    BlockSource, LayeredBlocks, cell_liquid, chunk_layer, collect_block_boxes, collides_with_blocks,
 };
 use crate::registry::BlockRegistry;
 use crate::registry::block::BlockId;
 use crate::registry::block::{LiquidKind, StateValue};
 use crate::registry::collision::Aabb;
+use crate::world::chunk::ChunkRevision;
 use crate::world::chunk::blocks::AIR;
+use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 
 /// Retained nodes per path search. A bound on search work, not a behaviour
 /// value: a breadth-first search over the whole [`PATH_MAX_RANGE`] square
@@ -56,6 +60,17 @@ const ASIDE: i32 = 4;
 /// Search nodes all walkers of a tick share, but for what the last search of it
 /// goes over: a bound on search work, not a behaviour value.
 const WALK_NODES_PER_TICK: usize = 4 * PATH_NODE_BUDGET;
+/// Ticks a failed search stands while nothing changes that it is known to
+/// depend on.
+const FAILED_SEARCH_TICKS: u64 = 100;
+/// The same for a mob that has moved within its block since: from there it may
+/// fit through where it did not.
+const MOVED_SEARCH_TICKS: u64 = 20;
+/// Failed searches a mob remembers. A chase makes up to five in a tick.
+const FAILED_SEARCHES_KEPT: usize = 8;
+/// Chunks to each side of its own that a walk search from anywhere in it reads.
+const CHUNKS_ASIDE: i32 = 2;
+const CHUNKS_ACROSS: usize = 2 * CHUNKS_ASIDE as usize + 1;
 
 const WATER: u8 = 1;
 const DAMAGING: u8 = 2;
@@ -148,7 +163,7 @@ impl PathBlockTable {
 
 /// The walk policy of one search: which states the body may occupy or stand
 /// on.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct WalkPolicy<'a> {
     pub avoid_water: bool,
     pub avoid_damage_blocks: bool,
@@ -189,6 +204,24 @@ impl WalkPolicy<'_> {
             can_swim: walk.is_some_and(|w| w.can_swim),
             can_breach: walk.is_some_and(|w| w.can_breach),
             can_walk: walk.is_some_and(|w| w.can_walk),
+            shuns: None,
+        }
+    }
+
+    /// This policy but for the blocks it shuns.
+    fn without_shuns(self) -> WalkPolicy<'static> {
+        WalkPolicy {
+            avoid_water: self.avoid_water,
+            avoid_damage_blocks: self.avoid_damage_blocks,
+            can_jump: self.can_jump,
+            jump_height: self.jump_height,
+            can_pass_doors: self.can_pass_doors,
+            can_open_doors: self.can_open_doors,
+            can_open_iron_doors: self.can_open_iron_doors,
+            door_breaker: self.door_breaker,
+            can_swim: self.can_swim,
+            can_breach: self.can_breach,
+            can_walk: self.can_walk,
             shuns: None,
         }
     }
@@ -391,6 +424,200 @@ fn cheapest_between(
         }
     }
     if cheapest.is_finite() { cheapest } else { 0.0 }
+}
+
+/// Search buffers the mobs of a dimension share, as they think one after another.
+#[derive(Debug, Default)]
+pub struct PathfinderScratch {
+    pub(super) walk: NavigationScratch,
+    pub(super) swim: SwimScratch,
+}
+
+fn loaded_chunk(world: &World, (x, z): (i32, i32)) -> Option<&ChunkData> {
+    let chunk = world.get_resource::<ChunkManager>()?.get_by_coords(x, z)?;
+    world.get(chunk)
+}
+
+/// The blocks of `world` as one walk search reads them: it looks up each chunk
+/// once, and which it read is known afterwards.
+pub(super) struct SearchedBlocks<'w> {
+    world: &'w World,
+    registry: &'w BlockRegistry,
+    corner: (i32, i32),
+    /// By x, then z, from `corner`: `None` until read.
+    chunks: [Cell<Option<Option<&'w ChunkData>>>; CHUNKS_ACROSS * CHUNKS_ACROSS],
+    /// Whether it read a block outside of them.
+    strayed: Cell<bool>,
+}
+
+impl<'w> SearchedBlocks<'w> {
+    pub(super) fn around(world: &'w World, start: DVec3) -> Self {
+        let block = start.floor().as_ivec3();
+        let (x, z) = world_to_chunk_coords(block.x, block.z);
+        Self {
+            world,
+            registry: world.registry(),
+            corner: (x - CHUNKS_ASIDE, z - CHUNKS_ASIDE),
+            chunks: Default::default(),
+            strayed: Cell::new(false),
+        }
+    }
+
+    fn chunk(&self, at: (i32, i32)) -> Option<&'w ChunkData> {
+        let across = 0..CHUNKS_ACROSS as i32;
+        let (x, z) = (at.0 - self.corner.0, at.1 - self.corner.1);
+        if !across.contains(&x) || !across.contains(&z) {
+            self.strayed.set(true);
+            return loaded_chunk(self.world, at);
+        }
+        let slot = &self.chunks[x as usize * CHUNKS_ACROSS + z as usize];
+        slot.get().unwrap_or_else(|| {
+            let chunk = loaded_chunk(self.world, at);
+            slot.set(Some(chunk));
+            chunk
+        })
+    }
+
+    /// The chunks it read and what they held.
+    fn read(&self) -> impl Iterator<Item = ((i32, i32), Option<ChunkRevision>)> {
+        self.chunks.iter().enumerate().filter_map(|(slot, chunk)| {
+            let x = self.corner.0 + (slot / CHUNKS_ACROSS) as i32;
+            let z = self.corner.1 + (slot % CHUNKS_ACROSS) as i32;
+            Some(((x, z), chunk.get()?.map(|chunk| chunk.inner.revision())))
+        })
+    }
+}
+
+impl BlockSource for SearchedBlocks<'_> {
+    fn block_at(&self, pos: IVec3) -> Option<u32> {
+        let chunk = self.chunk(world_to_chunk_coords(pos.x, pos.z))?;
+        Some(chunk_layer(chunk, pos, 0))
+    }
+
+    fn registry(&self) -> &BlockRegistry {
+        self.registry
+    }
+
+    fn brightness_at(&self, pos: IVec3) -> Option<u8> {
+        self.world.brightness_at(pos)
+    }
+
+    fn build_range(&self) -> Range<i32> {
+        self.world.build_range()
+    }
+}
+
+/// What a walk search goes by besides its ends and the blocks. What it shuns and
+/// prefers comes from the mob's definition ([`FailedSearches::forget`]).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Walker {
+    body: PhysicsBody,
+    policy: WalkPolicy<'static>,
+    in_water: bool,
+}
+
+/// The walk searches of a mob that found no way. A stuck one asks for the same
+/// place on every tick, and each search that fails looks everywhere.
+#[derive(Debug, Default)]
+pub(super) struct FailedSearches {
+    walker: Option<Walker>,
+    searches: Vec<FailedSearch>,
+}
+
+#[derive(Debug)]
+struct FailedSearch {
+    tick: u64,
+    start: DVec3,
+    goal: DVec3,
+    /// It got away from its start: what it found holds for the whole block.
+    left_start: bool,
+    /// The chunks it read.
+    chunks: Vec<((i32, i32), Option<ChunkRevision>)>,
+}
+
+impl FailedSearch {
+    fn holds(&self, world: &World, tick: u64, start: DVec3) -> bool {
+        let stands = if start == self.start {
+            FAILED_SEARCH_TICKS
+        } else if self.left_start && self.starts_in_block_of(start) && start.y == self.start.y {
+            MOVED_SEARCH_TICKS
+        } else {
+            return false;
+        };
+        let unchanged = |&(at, revision): &((i32, i32), Option<ChunkRevision>)| {
+            loaded_chunk(world, at).map(|chunk| chunk.inner.revision()) == revision
+        };
+        tick.saturating_sub(self.tick) < stands && self.chunks.iter().all(unchanged)
+    }
+
+    fn starts_in_block_of(&self, start: DVec3) -> bool {
+        self.start.floor() == start.floor()
+    }
+}
+
+impl FailedSearches {
+    /// The mob's definition changed.
+    pub(super) fn forget(&mut self) {
+        self.searches.clear();
+    }
+
+    /// The next searches are of such a walker: what another could not do says
+    /// nothing about it.
+    pub(super) fn walk_as(&mut self, body: &PhysicsBody, policy: WalkPolicy<'_>, in_water: bool) {
+        let walker = Walker {
+            body: *body,
+            policy: policy.without_shuns(),
+            in_water,
+        };
+        if self.walker != Some(walker) {
+            self.walker = Some(walker);
+            self.searches.clear();
+        }
+    }
+
+    /// Whether a search from `start` to `goal` in `tick` is known to fail.
+    pub(super) fn knows(&self, world: &World, tick: u64, start: DVec3, goal: DVec3) -> bool {
+        let mut searches = self.searches.iter();
+        searches.any(|known| known.goal == goal && known.holds(world, tick, start))
+    }
+
+    /// Remember that the search over `blocks` failed after it kept `nodes`.
+    pub(super) fn note(
+        &mut self,
+        blocks: &SearchedBlocks<'_>,
+        tick: u64,
+        (start, goal): (DVec3, DVec3),
+        nodes: usize,
+    ) {
+        if blocks.strayed.get() {
+            return;
+        }
+        let same = |known: &FailedSearch| known.goal == goal && known.starts_in_block_of(start);
+        let slot = if let Some(slot) = self.searches.iter().position(same) {
+            slot
+        } else if self.searches.len() < FAILED_SEARCHES_KEPT {
+            self.searches.push(FailedSearch {
+                tick,
+                start,
+                goal,
+                left_start: false,
+                chunks: Vec::new(),
+            });
+            self.searches.len() - 1
+        } else {
+            let oldest = self.searches.iter().enumerate();
+            oldest
+                .min_by_key(|(_, known)| known.tick)
+                .map_or(0, |(slot, _)| slot)
+        };
+        let known = &mut self.searches[slot];
+        known.tick = tick;
+        known.start = start;
+        known.goal = goal;
+        known.left_start = nodes > 1;
+        known.chunks.clear();
+        known.chunks.extend(blocks.read());
+    }
 }
 
 /// The search nodes the walkers of a tick have kept.
@@ -735,6 +962,10 @@ mod tests {
     use super::*;
     use crate::entity::mob::components::blocks::ShunnedBlocks;
     use crate::entity::systems::physics::tests::TestBlocks;
+    use crate::server::game::types::BlockRegistryResource;
+    use crate::world::WorldConfig;
+    use crate::world::chunk::Chunk;
+    use crate::world::ecs::{ChunkPosition, world_to_local_coords};
 
     fn policy(
         door_breaker: bool,
@@ -1041,6 +1272,174 @@ mod tests {
             let (plain, weighed) = (nodes(None), nodes(Some(&preferred)));
             assert!(weighed <= 3 * plain.max(40), "{name}: {plain}, {weighed}");
         }
+    }
+
+    fn put(world: &mut World, pos: IVec3, name: &str) {
+        let state = BlockRegistry::vanilla().default_state_id_by_name(name);
+        let (cx, cz) = world_to_chunk_coords(pos.x, pos.z);
+        let manager = world.resource::<ChunkManager>();
+        let chunk = manager.get_by_coords(cx, cz).unwrap();
+        let (x, y, z) = world_to_local_coords(pos.x, pos.y, pos.z);
+        let mut chunk = world.get_mut::<ChunkData>(chunk).unwrap();
+        chunk.inner.set_block(x, y, z, state.unwrap());
+    }
+
+    fn load(world: &mut World, x: i32, z: i32) {
+        let chunk = world.spawn(ChunkData::new(Chunk::new(x, z))).id();
+        let mut manager = world.resource_mut::<ChunkManager>();
+        manager.insert(ChunkPosition::new(x, z), chunk);
+    }
+
+    /// A walker shut in where four chunks meet, on either side of the axes, and
+    /// a goal outside: its failed search is not made again, until a block of a
+    /// chunk it read changes, a chunk loads, it leaves its block or the goal
+    /// does, or its time is up.
+    #[test]
+    fn a_failed_search_stands_until_something_it_went_by_changes() {
+        let table = PathBlockTable::new(BlockRegistry::vanilla());
+        let body = PhysicsBody::living(0.6, 1.9);
+        let walk = policy(false, true, false, false);
+        for corner in [
+            IVec3::ZERO,
+            IVec3::new(-48, 0, 32),
+            IVec3::new(-16, 0, -160),
+        ] {
+            let mut world = World::new();
+            world.insert_resource(BlockRegistryResource(BlockRegistry::shared_vanilla()));
+            world.insert_resource(ChunkManager::new(WorldConfig::void_spawn_platform(1)));
+            let own = world_to_chunk_coords(corner.x, corner.z);
+            for x in own.0 - 3..=own.0 + 3 {
+                for z in own.1 - 1..=own.1 {
+                    load(&mut world, x, z);
+                }
+            }
+            for x in -3..=9 {
+                for z in -3..=3 {
+                    put(&mut world, corner + IVec3::new(x, 60, z), "minecraft:stone");
+                    if x.abs().max(z.abs()) == 3 {
+                        for y in 61..=63 {
+                            put(&mut world, corner + IVec3::new(x, y, z), "minecraft:stone");
+                        }
+                    }
+                }
+            }
+            let start = corner.as_dvec3() + DVec3::new(-0.5, 61.0, -0.5);
+            let goal = corner.as_dvec3() + DVec3::new(6.5, 61.0, 0.5);
+            let mut scratch = PathfinderScratch::default();
+            let mut search = |world: &World, failed: &mut FailedSearches, tick| {
+                failed.walk_as(&body, walk, false);
+                let blocks = SearchedBlocks::around(world, start);
+                let mut out = WalkNavigation::default();
+                let walk_scratch = &mut scratch.walk;
+                let found = find_path(
+                    &blocks,
+                    &table,
+                    &body,
+                    walk,
+                    None,
+                    false,
+                    start,
+                    goal,
+                    walk_scratch,
+                    &mut out,
+                );
+                if !found {
+                    failed.note(&blocks, tick, (start, goal), walk_scratch.nodes_kept());
+                }
+                found
+            };
+            let mut failed = FailedSearches::default();
+            assert!(!failed.knows(&world, 10, start, goal));
+            assert!(!search(&world, &mut failed, 10));
+            assert!(failed.knows(&world, 10, start, goal));
+            assert!(failed.knows(&world, 9 + FAILED_SEARCH_TICKS, start, goal));
+            assert!(!failed.knows(&world, 10 + FAILED_SEARCH_TICKS, start, goal));
+
+            // It is pushed about its block, out of it, and up.
+            let pushed = start + DVec3::new(0.2, 0.0, -0.1);
+            assert!(failed.knows(&world, 9 + MOVED_SEARCH_TICKS, pushed, goal));
+            assert!(!failed.knows(&world, 10 + MOVED_SEARCH_TICKS, pushed, goal));
+            assert!(!failed.knows(&world, 11, start + DVec3::X, goal));
+            assert!(!failed.knows(&world, 11, start + DVec3::Y * 0.25, goal));
+            assert!(!failed.knows(&world, 11, start, goal + DVec3::Z));
+
+            // Far from what it read a block changes nothing, near it does, whichever
+            // of the four chunks it is in.
+            put(
+                &mut world,
+                corner + IVec3::new(-40, 60, 0),
+                "minecraft:stone",
+            );
+            assert!(failed.knows(&world, 11, start, goal));
+            for (x, z) in [(-1, -1), (-1, 0), (0, -1), (0, 0)] {
+                assert!(!search(&world, &mut failed, 11));
+                put(&mut world, corner + IVec3::new(x, 70, z), "minecraft:stone");
+                assert!(!failed.knows(&world, 11, start, goal), "{corner}: {x}, {z}");
+            }
+            // The wall opens: the way out is found.
+            assert!(!search(&world, &mut failed, 11));
+            for y in 61..=62 {
+                put(&mut world, corner + IVec3::new(3, y, 0), "minecraft:air");
+            }
+            assert!(!failed.knows(&world, 11, start, goal));
+            assert!(search(&world, &mut failed, 11));
+
+            // Another body, policy or medium is another search.
+            put(&mut world, corner + IVec3::new(3, 61, 0), "minecraft:stone");
+            put(&mut world, corner + IVec3::new(3, 62, 0), "minecraft:stone");
+            let dry = WalkPolicy {
+                avoid_water: true,
+                ..walk
+            };
+            let small = PhysicsBody::living(0.3, 0.9);
+            for (body, policy, in_water) in [
+                (&small, walk, false),
+                (&body, dry, false),
+                (&body, walk, true),
+            ] {
+                assert!(!search(&world, &mut failed, 12));
+                failed.walk_as(body, policy, in_water);
+                assert!(!failed.knows(&world, 12, start, goal));
+            }
+        }
+    }
+
+    /// A search that ran into the end of the loaded world is made again when it
+    /// goes on there.
+    #[test]
+    fn a_failed_search_does_not_outlast_a_chunk_that_was_missing() {
+        let table = PathBlockTable::new(BlockRegistry::vanilla());
+        let body = PhysicsBody::living(0.6, 1.9);
+        let mut world = World::new();
+        world.insert_resource(BlockRegistryResource(BlockRegistry::shared_vanilla()));
+        world.insert_resource(ChunkManager::new(WorldConfig::void_spawn_platform(1)));
+        load(&mut world, -1, -1);
+        for x in -8..0 {
+            put(&mut world, IVec3::new(x, 60, -8), "minecraft:stone");
+        }
+        let (start, goal) = (DVec3::new(-6.5, 61.0, -7.5), DVec3::new(4.5, 61.0, -7.5));
+        let blocks = SearchedBlocks::around(&world, start);
+        let walk = policy(false, true, false, false);
+        let mut scratch = PathfinderScratch::default();
+        let mut out = WalkNavigation::default();
+        assert!(!find_path(
+            &blocks,
+            &table,
+            &body,
+            walk,
+            None,
+            false,
+            start,
+            goal,
+            &mut scratch.walk,
+            &mut out,
+        ));
+        let mut failed = FailedSearches::default();
+        failed.walk_as(&body, walk, false);
+        failed.note(&blocks, 0, (start, goal), scratch.walk.nodes_kept());
+        assert!(failed.knows(&world, 1, start, goal));
+        load(&mut world, 0, -1);
+        assert!(!failed.knows(&world, 1, start, goal));
     }
 
     /// 300 mobs that search on every tick, each time in vain, and one at their end
