@@ -1514,7 +1514,7 @@ fn igloo_data_marker(
 
 impl StructurePiece for IglooPiece {
     fn placement_state(&self) -> Option<PlacementState> {
-        Some(PlacementState::Igloo(self.moved.load(Ordering::Relaxed)))
+        Some(PlacementState::Igloo(self.moved.load(Ordering::Acquire)))
     }
 
     fn restore_placement(&mut self, state: PlacementState) {
@@ -1534,7 +1534,7 @@ impl StructurePiece for IglooPiece {
         self.inner.translate(dx, dy, dz);
     }
     fn placed_bbox(&self) -> BoundingBox {
-        let dy = self.moved.load(Ordering::Relaxed);
+        let dy = self.moved.load(Ordering::Acquire);
         self.inner.base.bbox.moved(0, dy, 0)
     }
 
@@ -1552,7 +1552,7 @@ impl StructurePiece for IglooPiece {
         let probe = self.inner.template_position.offset(rel.x, rel.y, rel.z);
         let surface = world.get_height(Heightmap::WorldSurfaceWg, probe.x, probe.z);
         let dy = surface - IGLOO_GENERATION_HEIGHT - 1;
-        self.moved.store(dy, Ordering::Relaxed);
+        self.moved.store(dy, Ordering::Release);
         let lowered = TemplatePiece {
             base: self.inner.base,
             template: self.inner.template,

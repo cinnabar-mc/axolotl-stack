@@ -109,7 +109,7 @@ impl Cells {
         if chunk.is_none() && !create {
             return Ok(None);
         }
-        self.trim(self.capacity - 1)?;
+        self.trim(self.capacity.saturating_sub(1))?;
         let cell = Arc::new(Mutex::new(chunk));
         self.resident.put(pos, cell.clone());
         Ok(Some(cell))

@@ -89,20 +89,21 @@ impl StructureManager {
     /// `createStructures` for one chunk: at most one start per set.
     pub fn starts_in_chunk(&self, ctx: &dyn StructureContext, cx: i32, cz: i32) -> ChunkStarts {
         let pos = (cx, cz);
-        let slot = self
-            .cache
-            .lock()
-            .expect("structure cache")
-            .slot(pos)
-            .expect("spill structure history");
+        let (slot, failure) = self.cache.lock().expect("structure cache").slot(pos);
+        if let Some(((x, z), error)) = failure {
+            tracing::warn!(x, z, %error, "Keeping structure starts in memory after checkpoint failure");
+        }
         slot.get_or_init(|| {
-            let history = self
-                .cache
-                .lock()
-                .expect("structure cache")
-                .load(pos)
-                .expect("read structure history");
-            self.build(ctx, cx, cz, history)
+            let history = self.cache.lock().expect("structure cache").load(pos);
+            match history {
+                Ok(history) => self.build(ctx, cx, cz, history),
+                Err(error) => {
+                    // This slot is pinned until initialization finishes. Retry on the next lookup.
+                    self.cache.lock().expect("structure cache").slots.pop(&pos);
+                    tracing::warn!(cx, cz, %error, "Skipping starts with an unreadable structure checkpoint");
+                    cache::Entry { starts: self.empty_starts.clone(), biomes: Vec::new() }
+                }
+            }
         })
         .starts
         .clone()
@@ -574,8 +575,8 @@ mod tests {
         );
     }
 
-    #[test]
-    fn an_evicted_hut_keeps_its_level_and_biome_choice() {
+    /// Only the origin can start a hut, so the surrounding scans evict it reliably.
+    fn swamp_hut() -> (StructureManager, Plains) {
         let ctx = Plains {
             seed: 7,
             biome: biome_index("minecraft:swamp").unwrap(),
@@ -589,6 +590,52 @@ mod tests {
                 biome_at_corner: false,
             })
         });
+        (manager, ctx)
+    }
+
+    #[test]
+    fn checkpoint_write_failure_keeps_the_live_hut_until_retry() {
+        let (manager, ctx) = swamp_hut();
+        let original = Arc::downgrade(&manager.starts_in_chunk(&ctx, 0, 0));
+        let path = manager.cache.lock().unwrap().checkpoint_path((0, 0));
+        // A directory in place of the file blocks writes even when running as root.
+        std::fs::create_dir(&path).unwrap();
+        for x in 1..=cache::CAPACITY as i32 {
+            manager.starts_in_chunk(&ctx, x, 0);
+        }
+        assert!(Arc::ptr_eq(
+            &original.upgrade().unwrap(),
+            &manager.starts_in_chunk(&ctx, 0, 0)
+        ));
+        assert!(manager.known_chunks() <= cache::CAPACITY);
+        std::fs::remove_dir(&path).unwrap();
+        for x in 1..=cache::CAPACITY as i32 {
+            manager.starts_in_chunk(&ctx, x, 1);
+        }
+        assert!(original.upgrade().is_none());
+        assert!(path.is_file());
+        assert_eq!(manager.starts_in_chunk(&plains(ctx.seed), 0, 0).len(), 1);
+    }
+
+    #[test]
+    fn checkpoint_read_failure_does_not_cache_a_missing_hut() {
+        let (manager, ctx) = swamp_hut();
+        manager.starts_in_chunk(&ctx, 0, 0);
+        for x in 1..=cache::CAPACITY as i32 {
+            manager.starts_in_chunk(&ctx, x, 0);
+        }
+        let path = manager.cache.lock().unwrap().checkpoint_path((0, 0));
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        assert!(manager.starts_in_chunk(&ctx, 0, 0).is_empty());
+        assert!(manager.starts_in_chunk(&ctx, -1, 0).is_empty());
+        std::fs::write(&path, saved).unwrap();
+        assert_eq!(manager.starts_in_chunk(&plains(ctx.seed), 0, 0).len(), 1);
+    }
+
+    #[test]
+    fn an_evicted_hut_keeps_its_level_and_biome_choice() {
+        let (manager, ctx) = swamp_hut();
         let starts = manager.starts_in_chunk(&ctx, 0, 0);
         let before = starts[0].pieces[0].bbox();
         let mut world = TestWorld::flat(62);

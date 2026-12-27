@@ -120,6 +120,21 @@ enum WriteCommand {
     Close(oneshot::Sender<StorageResult<()>>),
 }
 
+/// Concurrent closers need their own error, including the original OS code when available.
+fn copy_close_error(error: &StorageError) -> StorageError {
+    use std::io::Error;
+    match error {
+        StorageError::Io(e) => StorageError::Io(match e.raw_os_error() {
+            Some(code) => Error::from_raw_os_error(code),
+            None => Error::new(e.kind(), e.to_string()),
+        }),
+        StorageError::Database(s) => StorageError::Database(s.clone()),
+        StorageError::Serialization(s) => StorageError::Serialization(s.clone()),
+        StorageError::Deserialization(s) => StorageError::Deserialization(s.clone()),
+        StorageError::NotFound => StorageError::NotFound,
+    }
+}
+
 /// BlazeDB world provider.
 pub struct BlazeDBProvider {
     /// Path to the database directory.
@@ -500,7 +515,7 @@ impl BlazeDBProvider {
         let mut pending = VecDeque::with_capacity(MAX_BATCH_WRITES);
         let mut bytes = 0;
         let mut deadline = Instant::now();
-        let mut close = None;
+        let mut closers = Vec::new();
         loop {
             let command = if pending.is_empty() {
                 Ok(rx.recv().await)
@@ -527,14 +542,17 @@ impl BlazeDBProvider {
                 Ok(Some(WriteCommand::Close(reply))) => {
                     // Drain saves already admitted behind Close before acknowledging it.
                     rx.close();
-                    close.get_or_insert(reply);
+                    closers.push(reply);
                     continue;
                 }
                 Ok(None) => {
                     let result = provider.flush_pending(&mut pending);
                     drop(provider);
-                    if let Some(reply) = close {
-                        let _ = reply.send(result);
+                    if let Some(last) = closers.pop() {
+                        for reply in closers {
+                            let _ = reply.send(result.as_ref().copied().map_err(copy_close_error));
+                        }
+                        let _ = last.send(result);
                     } else if let Err(e) = result {
                         error!("Error flushing writes on shutdown: {e}");
                     }
@@ -1238,6 +1256,36 @@ mod tests {
         tokio::task::yield_now().await;
         assert_eq!(provider.index.read().len(), 1);
         provider.close().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_close_callers_share_the_final_flush_result() {
+        for fail in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).unwrap();
+            if fail {
+                *provider.data_file.lock() = File::open(dir.path().join("chunks.dat")).unwrap();
+            }
+            let pos = ChunkPos::new(0, 0);
+            provider
+                .save_column(pos, 0, &test_column(pos))
+                .await
+                .unwrap();
+            let (first, second) = tokio::join!(provider.close(), provider.close());
+            if fail {
+                let (StorageError::Io(a), StorageError::Io(b)) =
+                    (first.unwrap_err(), second.unwrap_err())
+                else {
+                    panic!("both callers must see the write error");
+                };
+                assert_eq!(a.kind(), b.kind());
+                assert_eq!(a.to_string(), b.to_string());
+            } else {
+                first.unwrap();
+                second.unwrap();
+                assert_eq!(provider.index.read().len(), 1);
+            }
+        }
     }
 
     #[tokio::test(start_paused = true)]

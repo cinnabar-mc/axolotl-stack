@@ -5,6 +5,7 @@ use crate::features::{Heightmap, JavaState};
 use crate::structures::piece::PlacementState;
 use lru::LruCache;
 use std::io;
+use std::sync::atomic::{Ordering, fence};
 use std::sync::{Arc, Mutex, OnceLock};
 
 type Pos = (i32, i32);
@@ -38,43 +39,46 @@ impl Cache {
         }
     }
 
-    /// An outstanding reference pins the one shared instance of a mutable piece.
-    pub(super) fn slot(&mut self, pos: Pos) -> io::Result<Slot> {
+    #[cfg(test)]
+    pub(super) fn checkpoint_path(&mut self, pos: Pos) -> std::path::PathBuf {
+        self.directory
+            .get_or_insert_with(|| tempfile::tempdir().unwrap())
+            .path()
+            .join(filename(pos))
+    }
+
+    /// Live references pin their placement state. Report a failed spill after unlocking.
+    pub(super) fn slot(&mut self, pos: Pos) -> (Slot, Option<(Pos, io::Error)>) {
         if let Some(slot) = self.slots.get(&pos) {
-            return Ok(slot.clone());
+            return (slot.clone(), None);
         }
+        let mut failure = None;
         while self.slots.len() >= CAPACITY {
-            let Some((&key, entry)) = self.slots.iter().rev().find_map(|(key, slot)| {
-                let entry = slot.get()?;
-                (Arc::strong_count(slot) == 1
-                    && (entry.starts.is_empty() || Arc::strong_count(&entry.starts) == 1))
+            let Some((&key, entry)) = self.slots.iter_mut().rev().find_map(|(key, slot)| {
+                let entry = Arc::get_mut(slot)?.get()?;
+                if failure.is_some() && !entry.biomes.is_empty() {
+                    return None;
+                }
+                (entry.starts.is_empty() || Arc::strong_count(&entry.starts) == 1)
                     .then_some((key, entry))
             }) else {
                 break;
             };
-            if !entry.biomes.is_empty() {
-                if self.directory.is_none() {
-                    self.directory = Some(tempfile::tempdir()?);
-                }
-                let path = self.directory.as_ref().unwrap().path().join(filename(key));
-                let pieces = entry
-                    .starts
-                    .iter()
-                    .flat_map(|s| &s.pieces)
-                    .enumerate()
-                    .filter_map(|(i, piece)| piece.placement_state().map(|state| (i, state)))
-                    .collect();
-                let history = History {
-                    biomes: entry.biomes.clone(),
-                    pieces,
-                };
-                std::fs::write(path, serde_json::to_vec(&history)?)?;
+            // Pair the relaxed count with the last placement worker's release drop.
+            fence(Ordering::Acquire);
+            if !entry.biomes.is_empty()
+                && let Err(error) = checkpoint(&mut self.directory, key, entry)
+            {
+                // Keep the only live copy. Evict clean entries until the next miss retries I/O.
+                failure = Some((key, error));
+                self.slots.promote(&key);
+                continue;
             }
             self.slots.pop(&key);
         }
         let slot = Slot::default();
         self.slots.put(pos, slot.clone());
-        Ok(slot)
+        (slot, failure)
     }
 
     /// An untouched position has no history.
@@ -88,6 +92,33 @@ impl Cache {
             Err(e) => Err(e),
         }
     }
+}
+
+/// Only a successful write allows the caller to release the source entry.
+fn checkpoint(
+    directory: &mut Option<tempfile::TempDir>,
+    key: Pos,
+    entry: &Entry,
+) -> io::Result<()> {
+    let directory = match directory {
+        Some(dir) => dir,
+        None => directory.insert(tempfile::tempdir()?),
+    };
+    let pieces = entry
+        .starts
+        .iter()
+        .flat_map(|s| &s.pieces)
+        .enumerate()
+        .filter_map(|(i, piece)| piece.placement_state().map(|state| (i, state)))
+        .collect();
+    let history = History {
+        biomes: entry.biomes.clone(),
+        pieces,
+    };
+    std::fs::write(
+        directory.path().join(filename(key)),
+        serde_json::to_vec(&history)?,
+    )
 }
 
 /// Signed chunk coordinates within a single dimension.
