@@ -199,7 +199,7 @@ The Java-style generator SHALL report `decorates_in_order()` true and MUST decor
 Evidence: crates/unastar/src/world/generator/terrain.rs (`decorates_in_order`), crates/unastar/src/world/generator/pipeline.rs (`decorate_origin`, `generate_native`, `native_full_snapshot`), crates/unastar/src/world/generator/pipeline/native.rs (`NativeSession`, `finished_native_actor_saves_match_actual_full_promotion`), crates/unastar/tests/fixtures/native_pending_full_actor_save_boundaries_1_21_11.json, docs/decisions/0031-parallel-chunk-generation-is-allowed.md, docs/decisions/0034-bound-the-java-native-session.md
 
 ### Requirement: Generation pool loads before it generates
-`ChunkGenerationWorker` SHALL run on a fixed number of worker threads with 16 MiB stacks, and MUST generate a chunk only after an explicit storage miss; a storage read error MUST be returned to the caller and never replaced by generated terrain. A missing chunk outside `world.bounds` MUST be generated as all air. A configured thread count of 0 MUST mean every available core but one, and at least one.
+`ChunkGenerationWorker` SHALL run on a fixed number of worker threads with 16 MiB stacks, and MUST generate a chunk only after an explicit storage miss; a storage read error MUST be returned to the caller and never replaced by generated terrain. A missing chunk outside `world.bounds` MUST be generated as all air. A configured thread count of 0 MUST mean every available core but one, clamped to `1..=32`.
 
 #### Scenario: Missing chunk is generated
 - **WHEN** the pool is asked for a chunk with no provider
@@ -211,12 +211,12 @@ Evidence: crates/unastar/src/world/generator/terrain.rs (`decorates_in_order`), 
 
 #### Scenario: Automatic thread count
 - **WHEN** `generation_threads(0)` and `generation_threads(3)` are called
-- **THEN** the first is one less than the available cores, at least 1, and the second is `3`
+- **THEN** the first is one less than the available cores, within `1..=32`, and the second is `3`
 
 Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`generation_threads`, `run_worker`, `pool_generates_requested_chunks`, `pool_generates_air_outside_world_bounds`, `auto_thread_count_leaves_a_core_to_the_tick`), crates/unastar/src/world/generator/pipeline.rs (`ChunkPipeline::generate_within`), crates/unastar/src/world/ecs/manager.rs
 
 ### Requirement: Generation workers do not wait for a tick
-A generation worker SHALL take its next request as soon as it finished the last. Every tick MUST rank the requests that still wait by how near a player wants the chunk, and workers MUST serve them in that order. A request that no longer has a rank MUST be dropped without being generated. The columns a dimension has waiting, generating or finished but not spawned MUST stay within a fixed bound.
+A generation worker SHALL take its next request as soon as it finished the last. Every tick MUST rank the requests that still wait by how near a player wants the chunk, and workers MUST serve them in that order. A request without a rank, or that nobody waits for any more, MUST be dropped without being generated. The columns a dimension has waiting, generating or generated but not spawned MUST stay within one fixed bound, whether a tick, a storage miss or the game asked for them.
 
 #### Scenario: More chunks than workers in one tick
 - **WHEN** one tick asks for 400 chunks of a world with two workers and no other tick follows
@@ -226,7 +226,15 @@ A generation worker SHALL take its next request as soon as it finished the last.
 - **WHEN** a waiting chunk is no longer in or ahead of a player's view, kept or asked for by the game
 - **THEN** it is not generated, and it can be asked for again
 
-Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`Rank`, `rank`, `waiting_requests_follow_the_latest_ranking`), crates/unastar/src/world/ecs/loader.rs (`ranks_follow_the_view_then_the_way_ahead`), crates/unastar/src/world/ecs/streaming.rs (`MAX_GENERATIONS_AHEAD`), crates/unastar/src/world/ecs/systems.rs (`one_tick_keeps_the_generation_pool_busy_for_hundreds_of_chunks`, `columns_that_left_every_view_are_not_generated`)
+#### Scenario: Requested chunk without room
+- **WHEN** the game asks for a missing chunk while the bound is reached
+- **THEN** the request stays loading, and the chunk is queued before those of the views once there is room
+
+#### Scenario: World dropped with chunks waiting
+- **WHEN** a world is dropped while its chunks wait and the runtime goes on
+- **THEN** no waiting chunk is generated and the workers end
+
+Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`Rank`, `rank`, `waiting_requests_follow_the_latest_ranking`), crates/unastar/src/world/ecs/loader.rs (`ranks_follow_the_view_then_the_way_ahead`), crates/unastar/src/world/ecs/streaming.rs (`MAX_GENERATIONS_AHEAD`), crates/unastar/src/world/ecs/systems.rs (`one_tick_keeps_the_generation_pool_busy_for_hundreds_of_chunks`, `columns_that_left_every_view_are_not_generated`, `missing_columns_of_a_stored_world_stay_within_the_bound`, `requested_columns_wait_for_room_and_come_before_the_views`, `a_dropped_world_leaves_its_waiting_columns_ungenerated`)
 
 ### Requirement: The spawn search stays inside the world bounds
 For the Java-style and Bedrock-style generators, `ChunkPipeline::find_spawn_within` SHALL centre the spawn search on the chunk inside `world.bounds` nearest to the climate start, and MUST search only chunks from `generate_within`, so chunks outside the bounds are air and the spawn is inside the bounds. Flat and void return a fixed spawn; `server-config` refuses startup when it is outside the bounds.

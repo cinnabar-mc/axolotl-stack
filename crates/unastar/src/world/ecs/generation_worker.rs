@@ -32,6 +32,10 @@ pub type ChunkLoadResult = StorageResult<(ChunkColumn, bool)>;
 
 const CHUNK_GENERATION_STACK_SIZE: usize = 16 * 1024 * 1024;
 
+/// Most worker threads picked automatically: each has a stack of its own, and
+/// they share the bounded chunk caches of a generator.
+const MAX_AUTO_THREADS: usize = 32;
+
 /// Chebyshev distance at which two requests touch disjoint source chunks: a
 /// finished chunk decorates the 3x3 around it, and each of those decorations
 /// locks its own 3x3, so a request uses the 5x5 around its position.
@@ -187,7 +191,7 @@ impl Drop for InFlight<'_> {
 }
 
 /// Handle to the chunk generation pool. Dropping every handle stops the workers once
-/// queued requests are done.
+/// the queued requests somebody still waits for are done.
 #[derive(Clone)]
 pub struct ChunkGenerationWorker {
     shared: Arc<Shared>,
@@ -195,12 +199,14 @@ pub struct ChunkGenerationWorker {
     threads: usize,
 }
 
-/// Worker count for a configured value (0 = every core but the one the tick needs).
+/// Worker count for a configured value (0 = every core but the one the tick needs,
+/// 1..=32).
 pub fn generation_threads(configured: usize) -> usize {
     if configured > 0 {
         return configured;
     }
-    std::thread::available_parallelism().map_or(1, |cores| cores.get().saturating_sub(1).max(1))
+    let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
+    cores.saturating_sub(1).clamp(1, MAX_AUTO_THREADS)
 }
 
 impl ChunkGenerationWorker {
@@ -301,10 +307,22 @@ impl ChunkGenerationWorker {
         self.shared.lock().pending.len()
     }
 
+    /// Those of them that somebody still waits for.
+    #[cfg(test)]
+    pub(crate) fn wanted(&self) -> usize {
+        let queue = self.shared.lock();
+        let open = |request: &&ChunkGenRequest| !request.response_tx.is_closed();
+        queue.pending.iter().filter(open).count()
+    }
+
     /// The next request to serve, marked in flight; `None` once closed and drained.
+    /// Requests nobody waits for any more are discarded.
     fn next_request(shared: &Shared) -> Option<(ChunkGenRequest, InFlight<'_>)> {
         let mut queue = shared.lock();
         loop {
+            queue
+                .pending
+                .retain(|request| !request.response_tx.is_closed());
             if !queue.pending.is_empty() {
                 let index = pick(
                     queue.pending.iter().map(ChunkGenRequest::place),
@@ -509,8 +527,35 @@ mod tests {
     #[test]
     fn auto_thread_count_leaves_a_core_to_the_tick() {
         let cores = std::thread::available_parallelism().map_or(1, |n| n.get());
-        assert_eq!(generation_threads(0), (cores - 1).max(1));
+        assert_eq!(generation_threads(0), (cores - 1).clamp(1, 32));
         assert_eq!(generation_threads(3), 3);
+    }
+
+    /// A closed pool still serves who waits, and nobody else.
+    #[tokio::test]
+    async fn requests_without_a_receiver_are_not_generated() {
+        let generator = Arc::new(GatedGenerator::default());
+        let source = ColumnSource {
+            dimension: 0,
+            pipeline: Arc::new(ChunkPipeline::new(generator.clone())),
+            bounds: WorldBounds::Infinite,
+        };
+        let worker = ChunkGenerationWorker::spawn(1);
+        let ask = |x| worker.generate(x, 0, None, source.clone()).unwrap();
+        let first = ask(1000);
+        generator.wait_for_start();
+        // 20 chunks apart, so none is skipped for being close to another.
+        let (kept, orphaned): (Vec<_>, Vec<_>) = (0..40)
+            .map(|i| (i, ask(i * 20)))
+            .partition(|(i, _)| i % 10 == 9);
+        drop(orphaned);
+        drop(worker);
+        generator.open();
+        first.await.unwrap().unwrap();
+        for (_, request) in kept {
+            request.await.unwrap().unwrap();
+        }
+        assert_eq!(generator.made(), [1000, 180, 380, 580, 780].map(|x| (x, 0)));
     }
 
     /// A deep queue follows the latest ranking, whatever order it was filled in,

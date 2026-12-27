@@ -6,6 +6,7 @@
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::collections::{BTreeMap, VecDeque};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -109,11 +110,34 @@ fn even_side(name: &str, chunks: usize) -> Result<i32> {
     Ok(i32::try_from(side)?)
 }
 
+/// Chunks around a square that its generation may read.
+const MARGIN: i64 = 64;
+
 /// Row-major positions of the even-sided square whose middle is the north-west
-/// corner of chunk `center`.
-fn square((x, z): (i32, i32), side: i32) -> impl Iterator<Item = ChunkPos> {
-    let half = side / 2;
-    (z - half..z + half).flat_map(move |z| (x - half..x + half).map(move |x| ChunkPos::new(x, z)))
+/// corner of chunk `center`. Fails if a block of it, or next to it, has no
+/// coordinate.
+fn square(
+    name: &'static str,
+    center: (i64, i64),
+    side: i32,
+) -> Result<impl Iterator<Item = ChunkPos>> {
+    let half = i64::from(side / 2);
+    let span = |center: i64| -> Result<Range<i32>> {
+        if side == 0 {
+            return Ok(0..0);
+        }
+        let (start, end) = (center - half, center + half);
+        for edge in [start - MARGIN, end + MARGIN] {
+            let block = edge.checked_mul(16).map(i32::try_from);
+            ensure!(
+                matches!(block, Some(Ok(_))),
+                "{name} reaches too far: chunk {edge} has no block coordinates"
+            );
+        }
+        Ok(i32::try_from(start)?..i32::try_from(end)?)
+    };
+    let (xs, zs) = (span(center.0)?, span(center.1)?);
+    Ok(zs.flat_map(move |z| xs.clone().map(move |x| ChunkPos::new(x, z))))
 }
 
 impl Options {
@@ -708,19 +732,20 @@ fn chunk_digest(chunk: &Chunk) -> [u8; 32] {
 }
 
 /// Generates `positions` on `pool`, keeping only a few requests per worker in
-/// flight so finished chunks never pile up. Returns the chunks' digests in the
-/// order of `positions`, if wanted.
+/// flight so finished chunks never pile up. Returns how many it generated and, if
+/// wanted, their digests in the order of `positions`.
 async fn generate_all(
     pool: &ChunkGenerationWorker,
     source: &ColumnSource,
     positions: impl Iterator<Item = ChunkPos>,
     hash: bool,
-) -> Result<Vec<[u8; 32]>> {
+) -> Result<(usize, Vec<[u8; 32]>)> {
     const REQUESTS_PER_WORKER: usize = 8;
     let mut positions = positions.fuse();
     let mut requests = VecDeque::new();
     let mut digests = VecDeque::new();
     let mut done = Vec::new();
+    let mut generated = 0;
     loop {
         while requests.len() < pool.threads() * REQUESTS_PER_WORKER
             && let Some(pos) = positions.next()
@@ -735,6 +760,7 @@ async fn generate_all(
         };
         let (column, loaded) = request.await.context("generation worker panicked")??;
         ensure!(!loaded, "cold benchmark unexpectedly loaded storage");
+        generated += 1;
         if hash {
             digests.push_back(tokio::task::spawn_blocking(move || {
                 chunk_digest(&column.chunk)
@@ -751,7 +777,7 @@ async fn generate_all(
     for digest in digests {
         done.push(digest.await?);
     }
-    Ok(done)
+    Ok((generated, done))
 }
 
 #[derive(Serialize)]
@@ -789,6 +815,11 @@ fn runtime(options: &Options) -> Result<()> {
         even_side("--chunks", chunks)?,
         even_side("--warmup", warmup)?,
     );
+    // Before any work, so a square past the edge fails at once.
+    let center = (i64::from(center.0), i64::from(center.1));
+    let away = i64::from(side / 2 + warm_side / 2) + i64::from(WARMUP_GAP);
+    let measured = square("--chunks", center, side)?;
+    let warm = square("--warmup", (center.0 + away, center.1), warm_side)?;
     let started = Instant::now();
     let source = ColumnSource {
         dimension: 0,
@@ -802,25 +833,25 @@ fn runtime(options: &Options) -> Result<()> {
         .build()?;
     let (warmup_ms, generation_ms, digests) = runtime.block_on(async {
         let pool = ChunkGenerationWorker::spawn(threads);
-        let away = side / 2 + WARMUP_GAP + warm_side / 2;
         let started = Instant::now();
-        generate_all(
-            &pool,
-            &source,
-            square((center.0 + away, center.1), warm_side),
-            false,
-        )
-        .await?;
+        let (warmed, _) = generate_all(&pool, &source, warm, false).await?;
         let warmup_ms = started.elapsed().as_secs_f64() * 1e3;
+        ensure!(warmed == warmup, "warmed {warmed} of {warmup} chunks");
         let started = Instant::now();
-        let digests = generate_all(&pool, &source, square(center, side), hash).await?;
+        let (generated, digests) = generate_all(&pool, &source, measured, hash).await?;
         let generation_ms = started.elapsed().as_secs_f64() * 1e3;
+        ensure!(
+            generated == chunks,
+            "generated {generated} of {chunks} chunks"
+        );
+        let expected = if hash { chunks } else { 0 };
+        ensure!(digests.len() == expected, "hashed {} chunks", digests.len());
         Ok::<_, anyhow::Error>((warmup_ms, generation_ms, digests))
     })?;
     let result = RuntimeResult {
         mode: options.mode.clone(),
         seed,
-        center,
+        center: options.runtime.center,
         chunks,
         warmup,
         threads,

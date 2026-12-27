@@ -39,7 +39,7 @@ The world config SHALL select one generator per dimension. `world.generator.kind
 Evidence: crates/unastar/src/world/mod.rs (`WorldGenerator`, `build`, `uses_generation_pool`), crates/unastar/src/config/tests.rs (`strict_world_variants_still_load_valid_options`), docs/decisions/0018-ship-java-style-and-bedrock-style-generators.md
 
 ### Requirement: Generation pool loads before it generates
-One `ChunkGenerationWorker` SHALL serve every dimension of a server on a fixed number of worker threads with 16 MiB stacks, and MUST generate a chunk only after an explicit storage miss; a storage read error MUST be returned to the caller and never replaced by generated terrain. A missing chunk outside the bounds of its dimension MUST be generated as all air. A configured thread count of 0 MUST mean every available core but one, and at least one.
+One `ChunkGenerationWorker` SHALL serve every dimension of a server on a fixed number of worker threads with 16 MiB stacks, and MUST generate a chunk only after an explicit storage miss; a storage read error MUST be returned to the caller and never replaced by generated terrain. A missing chunk outside the bounds of its dimension MUST be generated as all air. A configured thread count of 0 MUST mean every available core but one, clamped to `1..=32`.
 
 #### Scenario: Missing chunk is generated
 - **WHEN** the pool is asked for a chunk with no provider
@@ -51,7 +51,7 @@ One `ChunkGenerationWorker` SHALL serve every dimension of a server on a fixed n
 
 #### Scenario: Automatic thread count
 - **WHEN** `generation_threads(0)` and `generation_threads(3)` are called
-- **THEN** the first is one less than the available cores, at least 1, and the second is `3`
+- **THEN** the first is one less than the available cores, within `1..=32`, and the second is `3`
 
 #### Scenario: Requests of two dimensions
 - **WHEN** the columns (0, 0) of the Overworld and of the Nether are requested together

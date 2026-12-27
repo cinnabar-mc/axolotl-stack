@@ -565,17 +565,60 @@ impl SendWindow {
 /// radius-12 view in three ticks without flooding the blocking pool.
 pub const MAX_STORAGE_READS: usize = 256;
 
-/// Columns a dimension has generating, waiting for it or finished but not
-/// spawned yet. Only a tick asks for more, so this many per tick is the most
-/// that can be made; it bounds the memory finished columns take when they come
-/// faster than the tick spawns them. A long queue does not delay a moving
-/// player's nearest chunks: they are ranked first ([`ColumnLoads::rank`]).
+/// Columns a dimension has generating, waiting for it or generated but not
+/// spawned yet, whoever asked for them ([`Slot`]). It bounds the memory finished
+/// columns take when they come faster than the tick spawns them. A long queue
+/// does not delay a moving player's nearest chunks: they are ranked first
+/// ([`ColumnLoads::rank`]).
 pub const MAX_GENERATIONS_AHEAD: usize = 256;
 
 /// Generations per pool worker that storage misses start by themselves, so a
-/// new world begins before the next tick. The tick asks for the rest, or they
-/// would hold the read slots that stored columns need.
+/// new world begins before the next tick. The tick asks for the rest.
 const DIRECT_GENERATIONS_PER_WORKER: usize = 3;
+
+/// Most of them however many workers there are: each holds its read slot, which
+/// stored columns need.
+const MAX_DIRECT_GENERATIONS: usize = MAX_STORAGE_READS / 4;
+
+/// One place among a limited number, free again once dropped.
+#[derive(Debug)]
+struct Slot(Arc<AtomicUsize>);
+
+impl Slot {
+    /// `None` while `limit` are taken.
+    fn take(taken: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
+        taken
+            .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
+                (n < limit).then_some(n + 1)
+            })
+            .ok()?;
+        Some(Self(taken.clone()))
+    }
+}
+
+impl Drop for Slot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// What a generation takes up from before it is queued.
+struct PoolSlots {
+    /// Among [`MAX_GENERATIONS_AHEAD`], until the column is spawned.
+    ahead: Slot,
+    /// Among the generations in the pool, until this one ends there.
+    generating: Slot,
+}
+
+impl PoolSlots {
+    /// `None` without room for one more, or with `most` in the pool.
+    fn take(ahead: &Arc<AtomicUsize>, generating: &Arc<AtomicUsize>, most: usize) -> Option<Self> {
+        Some(Self {
+            ahead: Slot::take(ahead, MAX_GENERATIONS_AHEAD)?,
+            generating: Slot::take(generating, most)?,
+        })
+    }
+}
 
 /// Outcome of one background load.
 enum LoadEvent {
@@ -585,6 +628,8 @@ enum LoadEvent {
         encoded: Arc<EncodedColumn>,
         /// Loaded from storage (`false`: generated).
         stored: bool,
+        /// Its place, if the pool made it.
+        ahead: Option<Slot>,
     },
     /// Storage has no such column; the generation pool must make it.
     Missing((i32, i32)),
@@ -693,6 +738,18 @@ pub struct LoadedColumn {
     pub column: ChunkColumn,
     pub encoded: Arc<EncodedColumn>,
     pub stored: bool,
+    /// Its place among [`MAX_GENERATIONS_AHEAD`], if the pool made it.
+    _ahead: Option<Slot>,
+}
+
+/// What became of asking the pool for a column.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Admission {
+    Queued,
+    /// [`MAX_GENERATIONS_AHEAD`] are under way: ask again next tick.
+    Full,
+    /// There is no pool, or it shut down.
+    Unavailable,
 }
 
 /// What [`ColumnLoads::drain`] collected this tick besides finished columns
@@ -736,10 +793,10 @@ pub struct ColumnLoads {
     ready: std::collections::VecDeque<LoadedColumn>,
     state: HashMap<(i32, i32), LoadState>,
     reads: usize,
-    /// Pool generations in flight, also taken by storage reads that miss.
+    /// Pool generations in flight, also those of storage reads that missed.
     generating: Arc<AtomicUsize>,
-    /// Columns in [`LoadState::Generating`].
-    asked: usize,
+    /// See [`MAX_GENERATIONS_AHEAD`].
+    ahead: Arc<AtomicUsize>,
     /// Columns [`request_column`](super::systems::request_column) waits for,
     /// outside every view.
     requested: HashSet<(i32, i32)>,
@@ -776,7 +833,7 @@ impl ColumnLoads {
             state: HashMap::new(),
             reads: 0,
             generating: Arc::new(AtomicUsize::new(0)),
-            asked: 0,
+            ahead: Arc::new(AtomicUsize::new(0)),
             requested: HashSet::new(),
             cancelled: HashSet::new(),
             saves: 0,
@@ -810,7 +867,7 @@ impl ColumnLoads {
 
     /// Columns that count towards [`MAX_GENERATIONS_AHEAD`].
     pub fn generations_ahead(&self) -> usize {
-        self.asked + self.ready.len()
+        self.ahead.load(Ordering::Acquire)
     }
 
     /// Unloaded columns still being written.
@@ -847,6 +904,7 @@ impl ColumnLoads {
                     column,
                     encoded,
                     stored,
+                    ahead,
                 } => {
                     self.finish(pos);
                     self.retries.remove(&pos);
@@ -856,6 +914,7 @@ impl ColumnLoads {
                         column: *column,
                         encoded,
                         stored,
+                        _ahead: ahead,
                     });
                 }
                 LoadEvent::Missing(pos) => {
@@ -899,6 +958,7 @@ impl ColumnLoads {
     /// The next finished column to spawn, oldest first.
     pub fn next_ready(&mut self) -> Option<LoadedColumn> {
         let loaded = self.ready.pop_front()?;
+        self.requested.remove(&loaded.pos);
         if self.state.get(&loaded.pos) == Some(&LoadState::Ready) {
             self.state.remove(&loaded.pos);
         }
@@ -915,8 +975,13 @@ impl ColumnLoads {
         match self.state.remove(&pos) {
             Some(LoadState::Reading) => self.reads -= 1,
             Some(LoadState::Saving) => self.saves -= 1,
-            Some(LoadState::Generating) => self.asked -= 1,
-            Some(LoadState::Missing | LoadState::Ready | LoadState::Held | LoadState::Failed)
+            Some(
+                LoadState::Generating
+                | LoadState::Missing
+                | LoadState::Ready
+                | LoadState::Held
+                | LoadState::Failed,
+            )
             | None => {}
         }
     }
@@ -1073,6 +1138,14 @@ impl ColumnLoads {
         self.requested.insert(pos);
     }
 
+    /// The requested columns that are not stored and still wait for room.
+    pub(super) fn requested_missing(&self) -> Vec<(i32, i32)> {
+        let missing = |pos: &&(i32, i32)| self.state(**pos) == Some(LoadState::Missing);
+        let mut columns: Vec<_> = self.requested.iter().filter(missing).copied().collect();
+        columns.sort_unstable();
+        columns
+    }
+
     /// Orders the columns waiting for the pool by `rank`, requested ones first,
     /// and gives up those without one that nobody requested.
     pub fn rank(
@@ -1098,10 +1171,10 @@ impl ColumnLoads {
     /// go straight to generation.
     ///
     /// A storage miss is generated right away: inline for cheap generators,
-    /// or by the pool when a generation slot is free (a fresh world then
+    /// or by the pool while few generations are under way (a fresh world then
     /// starts generating without waiting a tick). Otherwise the column is
     /// reported [`LoadState::Missing`] and the tick asks for it in priority
-    /// order once slots free up.
+    /// order once there is room.
     pub fn start_read(
         &mut self,
         pos: (i32, i32),
@@ -1113,8 +1186,10 @@ impl ColumnLoads {
         let on_miss = match manager.generation_pool() {
             Some(pool) => OnMiss::Pool {
                 pool,
-                slots: self.generating.clone(),
-                cap: manager.generation_threads() * DIRECT_GENERATIONS_PER_WORKER,
+                ahead: self.ahead.clone(),
+                generating: self.generating.clone(),
+                cap: (manager.generation_threads() * DIRECT_GENERATIONS_PER_WORKER)
+                    .min(MAX_DIRECT_GENERATIONS),
                 source: manager.column_source(),
             },
             None => OnMiss::Inline {
@@ -1129,7 +1204,7 @@ impl ColumnLoads {
         let stats = stats.clone();
         self.state.insert(pos, LoadState::Reading);
         self.reads += 1;
-        spawn_job(manager.runtime(), async move {
+        let load = async move {
             let started = Instant::now();
             let stored = match &provider {
                 Some(provider) => {
@@ -1139,10 +1214,10 @@ impl ColumnLoads {
                 }
                 None => Ok(None),
             };
-            let event = match stored {
+            match stored {
                 Ok(Some(column)) => {
                     stats.read.record(started.elapsed());
-                    ready(pos, column, true, build, encoding, stats).await
+                    ready(pos, column, true, None, build, encoding, stats).await
                 }
                 Ok(None) => {
                     stats.missed.record(started.elapsed());
@@ -1155,45 +1230,55 @@ impl ColumnLoads {
                         .await
                 }
                 Err(error) => LoadEvent::Failed(pos, error.into()),
-            };
-            let _ = tx.send(event);
-        });
+            }
+        };
+        spawn_job(manager.runtime(), report(tx, load));
     }
 
-    /// Asks the generation pool for `pos`. Returns `false` when the pool is
-    /// unavailable.
+    /// Asks the generation pool for `pos`, if there is room.
     pub fn start_generation(
         &mut self,
         pos: (i32, i32),
         manager: &ChunkManager,
         ids: BlockNetworkIds,
         stats: &StreamStats,
-    ) -> bool {
+    ) -> Admission {
         let Some(pool) = manager.generation_pool() else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
-            return false;
+            return Admission::Unavailable;
+        };
+        let Some(slots) = PoolSlots::take(&self.ahead, &self.generating, usize::MAX) else {
+            return Admission::Full;
         };
         let build = manager.build_range();
         let encoding = self.encoding(ids);
         let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.column_source()) else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
-            return false;
+            return Admission::Unavailable;
         };
         let tx = self.tx.clone();
         let stats = stats.clone();
-        let slots = self.generating.clone();
-        slots.fetch_add(1, Ordering::AcqRel);
         self.state.insert(pos, LoadState::Generating);
-        self.asked += 1;
         let storage = Storage {
             provider: manager.provider(),
             dimension: manager.dimension(),
         };
-        spawn_job(manager.runtime(), async move {
-            let event = pool_column(pos, receiver, &storage, &slots, build, encoding, stats).await;
+        let load = async move {
+            pool_column(pos, receiver, &storage, slots, build, encoding, stats).await
+        };
+        spawn_job(manager.runtime(), report(tx, load));
+        Admission::Queued
+    }
+}
+
+/// Sends the outcome of `load`, or drops it with everything it waits for once
+/// the world it is for is gone.
+async fn report(tx: mpsc::UnboundedSender<LoadEvent>, load: impl Future<Output = LoadEvent>) {
+    tokio::select! {
+        event = load => {
             let _ = tx.send(event);
-        });
-        true
+        }
+        () = tx.closed() => {}
     }
 }
 
@@ -1241,7 +1326,9 @@ enum OnMiss {
     },
     Pool {
         pool: ChunkGenerationWorker,
-        slots: Arc<AtomicUsize>,
+        ahead: Arc<AtomicUsize>,
+        generating: Arc<AtomicUsize>,
+        /// Generations in the pool above which a miss is left to the tick.
         cap: usize,
         source: ColumnSource,
     },
@@ -1267,7 +1354,7 @@ impl OnMiss {
                         if let Err(error) = storage.people(&mut column).await {
                             return LoadEvent::Failed(pos, error.into());
                         }
-                        ready(pos, column, false, build, encoding, stats).await
+                        ready(pos, column, false, None, build, encoding, stats).await
                     }
                     Ok(Err(failure)) => LoadEvent::Failed(pos, failure),
                     Err(error) => {
@@ -1277,26 +1364,21 @@ impl OnMiss {
             }
             Self::Pool {
                 pool,
-                slots,
+                ahead,
+                generating,
                 cap,
                 source,
             } => {
-                let reserved = slots
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |n| {
-                        (n < cap).then_some(n + 1)
-                    })
-                    .is_ok();
-                if !reserved {
+                let Some(slots) = PoolSlots::take(&ahead, &generating, cap) else {
                     return LoadEvent::Missing(pos);
-                }
+                };
                 let Some(receiver) = pool.generate(pos.0, pos.1, None, source) else {
-                    slots.fetch_sub(1, Ordering::AcqRel);
                     return LoadEvent::Failed(
                         pos,
                         LoadFailure::Generation("the generation pool shut down".into()),
                     );
                 };
-                pool_column(pos, receiver, storage, &slots, build, encoding, stats).await
+                pool_column(pos, receiver, storage, slots, build, encoding, stats).await
             }
         }
     }
@@ -1318,26 +1400,27 @@ impl Storage {
     }
 }
 
-/// Waits for a pool generation, frees its slot, and encodes the column.
+/// Waits for a pool generation and encodes the column, which keeps its place
+/// among those ahead.
 async fn pool_column(
     pos: (i32, i32),
     receiver: tokio::sync::oneshot::Receiver<super::generation_worker::ChunkLoadResult>,
     storage: &Storage,
-    slots: &AtomicUsize,
+    PoolSlots { ahead, generating }: PoolSlots,
     build: Range<i32>,
     encoding: ColumnEncoding,
     stats: StreamStats,
 ) -> LoadEvent {
     let started = Instant::now();
     let result = receiver.await;
-    slots.fetch_sub(1, Ordering::AcqRel);
+    drop(generating);
     match result {
         Ok(Ok((mut column, stored))) => {
             stats.generated.record(started.elapsed());
             if !stored && let Err(error) = storage.people(&mut column).await {
                 return LoadEvent::Failed(pos, error.into());
             }
-            ready(pos, column, stored, build, encoding, stats).await
+            ready(pos, column, stored, Some(ahead), build, encoding, stats).await
         }
         Ok(Err(error)) => LoadEvent::Failed(pos, LoadFailure::Generation(error.to_string())),
         Err(_) => LoadEvent::Failed(
@@ -1380,6 +1463,7 @@ async fn ready(
     pos: (i32, i32),
     mut column: ChunkColumn,
     stored: bool,
+    ahead: Option<Slot>,
     build: Range<i32>,
     encoding: ColumnEncoding,
     stats: StreamStats,
@@ -1402,6 +1486,7 @@ async fn ready(
             column: Box::new(column),
             encoded: Arc::new(encoded),
             stored,
+            ahead,
         },
         Err(error) => LoadEvent::Failed(pos, LoadFailure::Encoding(error.to_string())),
     }
@@ -1929,6 +2014,28 @@ mod tests {
         let damaged = StorageError::Deserialization("bad palette".into());
         fail(&mut loads, (2, 2), damaged);
         assert_eq!(ticks_until_retry(&mut loads), None);
+    }
+
+    #[test]
+    fn a_column_is_not_requested_any_more_once_it_was_taken() {
+        let mut loads = ColumnLoads::default();
+        let pos = (3, 4);
+        let chunk = sample_chunk();
+        let encoded = Arc::new(EncodedColumn::encode(&chunk, BlockNetworkIds::Hashed));
+        let event = LoadEvent::Ready {
+            pos,
+            column: Box::new(ChunkColumn::new(chunk)),
+            encoded,
+            stored: true,
+            ahead: None,
+        };
+        loads.request(pos);
+        assert!(loads.tx.send(event).is_ok());
+        loads.drain(0);
+        // Asked for again while it waits to be spawned.
+        loads.request(pos);
+        assert!(loads.next_ready().is_some());
+        assert!(loads.requested.is_empty());
     }
 
     /// An unload write whose job ends without a result (its task panicked)
