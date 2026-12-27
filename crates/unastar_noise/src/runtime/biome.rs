@@ -1,4 +1,4 @@
-//! Reuse the AOT builder's stable splits with cache-friendly nodes and per-column R-tree search.
+//! Reuse the AOT builder's stable splits and keep equal-fitness winners across a fill.
 
 use super::parameters::{BiomeParameters, Node, Point, Span, build, quantize};
 use serde::Deserialize;
@@ -78,30 +78,33 @@ pub(super) struct Tree {
     nodes: Vec<Branch>,
 }
 
-/// Compact 64-byte (single cache line) R-tree node in preorder layout.
-#[repr(C)]
+/// Compact 64-byte, cache-line-aligned R-tree node in preorder layout.
+#[repr(C, align(64))]
 struct Branch {
     space: [(i32, i32); 7],
     end: u32,
     biome: u32,
 }
 
-const _: () = assert!(std::mem::size_of::<Branch>() == 64);
+const _: () = assert!(std::mem::size_of::<Branch>() == 64 && std::mem::align_of::<Branch>() == 64);
 
-/// Quantize a climate coordinate to the clamped `i64` domain used by R-tree distances.
+/// Quantize a climate coordinate to the clamped domain used by R-tree distances.
+///
+/// The clamped range `[-1_000_000_000, 1_000_000_000]` fits losslessly in `i32`.
 #[inline]
-pub(super) fn quantize_clamped(v: f64) -> i64 {
-    quantize(v as f32).clamp(-1_000_000_000, 1_000_000_000)
+pub(super) fn quantize_clamped(v: f64) -> i32 {
+    quantize(v as f32).clamp(-1_000_000_000, 1_000_000_000) as i32
 }
 
 #[inline(always)]
-fn axis_gap_sq(lo: i32, hi: i32, v: i64) -> i64 {
+fn axis_gap_sq(lo: i32, hi: i32, v: i32) -> i64 {
+    let v = i64::from(v);
     let gap = (i64::from(lo) - v).max(v - i64::from(hi)).max(0);
     gap * gap
 }
 
 #[inline(always)]
-fn distance_7(space: &[(i32, i32); 7], target: &[i64; 7]) -> i64 {
+fn distance_7(space: &[(i32, i32); 7], target: &[i32; 7]) -> i64 {
     axis_gap_sq(space[0].0, space[0].1, target[0])
         + axis_gap_sq(space[1].0, space[1].1, target[1])
         + axis_gap_sq(space[2].0, space[2].1, target[2])
@@ -109,17 +112,6 @@ fn distance_7(space: &[(i32, i32); 7], target: &[i64; 7]) -> i64 {
         + axis_gap_sq(space[4].0, space[4].1, target[4])
         + axis_gap_sq(space[5].0, space[5].1, target[5])
         + axis_gap_sq(space[6].0, space[6].1, target[6])
-}
-
-#[inline]
-fn distance_except(space: &[(i32, i32); 7], target: &[i64; 7], skip_axis: usize) -> i64 {
-    let mut total = 0;
-    for dim in 0..7 {
-        if dim != skip_axis {
-            total += axis_gap_sq(space[dim].0, space[dim].1, target[dim]);
-        }
-    }
-    total
 }
 
 fn compact_space(space: &[Span; 7]) -> Result<[(i32, i32); 7], String> {
@@ -180,114 +172,53 @@ impl Tree {
         })
     }
 
-    /// Cold search at raw floating-point climate coordinates (exact preorder tie-breaking).
-    pub(super) fn find(&self, climate: [f64; 6]) -> &str {
-        let mut target = [0i64; 7];
+    /// Search at raw floating-point climate coordinates, retaining `previous` on equal fitness.
+    pub(super) fn find(&self, climate: [f64; 6], previous: &mut Option<usize>) -> &str {
+        let mut target = [0i32; 7];
         for (out, v) in target.iter_mut().zip(climate) {
             *out = quantize_clamped(v);
         }
-        self.find_seeded_quantized(&target, None).1
+        self.find_quantized(&target, previous)
     }
 
-    /// Seeded search at pre-quantized 7D coordinates.
-    ///
-    /// Uses the previous winning leaf as an initial upper bound while strictly preserving
-    /// exact preorder tie-breaking parity with an uncached cold search (`seed = None`):
-    /// a tying subtree at index `i` is pruned only when `i >= winner`.
+    /// Return the biome name for an already-selected leaf node index.
     #[inline]
-    pub(super) fn find_seeded_quantized(
-        &self,
-        target: &[i64; 7],
-        seed: Option<usize>,
-    ) -> (usize, &str) {
-        let (winner, best) = match seed {
-            Some(idx) => (idx, distance_7(&self.nodes[idx].space, target)),
-            None => (usize::MAX, i64::MAX),
+    pub(super) fn leaf_name(&self, leaf: usize) -> &str {
+        &self.names[self.nodes[leaf].biome as usize]
+    }
+
+    /// Stateful search at pre-quantized 7D coordinates, retaining `previous` on equal fitness.
+    #[inline]
+    pub(super) fn find_quantized(&self, target: &[i32; 7], previous: &mut Option<usize>) -> &str {
+        let mut best = match *previous {
+            Some(idx) => {
+                let d = distance_7(&self.nodes[idx].space, target);
+                if d == 0 {
+                    return self.leaf_name(idx);
+                }
+                d
+            }
+            None => i64::MAX,
         };
-        self.search_from(target, winner, best)
-    }
-
-    #[inline]
-    fn search_from(&self, target: &[i64; 7], mut winner: usize, mut best: i64) -> (usize, &str) {
         let mut i = 0;
         let len = self.nodes.len();
         while i < len {
             let node = &self.nodes[i];
             let d = distance_7(&node.space, target);
-            if d > best || (d == best && i >= winner) {
+            if d >= best {
                 i = node.end as usize;
                 continue;
             }
             if node.biome != INTERNAL_BIOME {
                 best = d;
-                winner = i;
+                *previous = Some(i);
+                if best == 0 {
+                    break;
+                }
             }
             i += 1;
         }
-        let biome = self.nodes[winner].biome as usize;
-        (winner, &self.names[biome])
-    }
-
-    /// Search an entire vertical quart column where 5 climate axes are constant and only
-    /// `var_axis` varies with Y.
-    ///
-    /// Reuses the previous `qy`'s winning leaf as a search seed, caches its constant-axis
-    /// distance, and short-circuits repeated values and root-clamped sky/deep bands in O(1),
-    /// while preserving 100% exact tie-breaking parity with cold `Tree::find`.
-    pub(super) fn find_column_1d(
-        &self,
-        fixed_target: [i64; 7],
-        var_axis: usize,
-        ys: &[i64],
-        mut visit: impl FnMut(usize, &str),
-    ) {
-        let root_span = self.nodes[0].space[var_axis];
-        let root_lo = i64::from(root_span.0);
-        let root_hi = i64::from(root_span.1);
-        let mut target = fixed_target;
-        let mut prev_leaf: Option<usize> = None;
-        let mut prev_v: i64 = 0;
-        let mut prev_base_dist: i64 = i64::MAX;
-        let mut prev_var_lo: i64 = 0;
-        let mut prev_var_hi: i64 = 0;
-
-        for (qy, &v) in ys.iter().enumerate() {
-            if let Some(leaf) = prev_leaf {
-                let same_value = v == prev_v;
-                let clamped_sky = prev_v <= root_lo
-                    && v <= root_lo
-                    && prev_base_dist == 0
-                    && prev_var_lo == root_lo;
-                let clamped_deep = prev_v >= root_hi
-                    && v >= root_hi
-                    && prev_base_dist == 0
-                    && prev_var_hi == root_hi;
-                if same_value || clamped_sky || clamped_deep {
-                    prev_v = v;
-                    let biome = self.nodes[leaf].biome as usize;
-                    visit(qy, &self.names[biome]);
-                    continue;
-                }
-            }
-
-            target[var_axis] = v;
-            let (winner, name) = if let Some(leaf) = prev_leaf {
-                let gap = (prev_var_lo - v).max(v - prev_var_hi).max(0);
-                let seed_dist = prev_base_dist + gap * gap;
-                self.search_from(&target, leaf, seed_dist)
-            } else {
-                self.search_from(&target, usize::MAX, i64::MAX)
-            };
-
-            if prev_leaf != Some(winner) {
-                prev_leaf = Some(winner);
-                let space = &self.nodes[winner].space;
-                prev_var_lo = i64::from(space[var_axis].0);
-                prev_var_hi = i64::from(space[var_axis].1);
-                prev_base_dist = distance_except(space, &target, var_axis);
-            }
-            prev_v = v;
-            visit(qy, name);
-        }
+        let winner = previous.expect("nonempty tree always selects a leaf");
+        self.leaf_name(winner)
     }
 }

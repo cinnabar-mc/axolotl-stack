@@ -344,8 +344,15 @@ pub(super) fn double_perlin_max_value(amplitudes: &[f64]) -> f64 {
 /// and divided by `512 * 128 = 65536`.
 pub(super) fn blended_max_value(y_scale: f64, smear_scale_multiplier: f64) -> f64 {
     const BASE_SCALE: f64 = 684.412;
-    let limit_smear = (BASE_SCALE * y_scale * smear_scale_multiplier).abs();
-    if !limit_smear.is_finite() {
+    if !y_scale.is_finite()
+        || !smear_scale_multiplier.is_finite()
+        || y_scale < 0.0
+        || smear_scale_multiplier < 0.0
+    {
+        return f64::INFINITY;
+    }
+    let limit_smear = BASE_SCALE * y_scale * smear_scale_multiplier;
+    if !limit_smear.is_finite() || limit_smear < 0.0 {
         return f64::INFINITY;
     }
     let bound = 2.0 + (16.0 * 1.0e-7 * limit_smear) / 65536.0 + 1.0e-4;
@@ -419,6 +426,8 @@ fn eval_spline(coord_iv: Interval, knots: &[Knot], bounds: &[Interval]) -> Inter
         true
     };
 
+    const MAX_SAFE_F32: f64 = 1.0e30;
+
     // Left extrapolation (`x < knots[0].at`).
     let first = knots[0];
     if x_lo < first.at {
@@ -426,11 +435,22 @@ fn eval_spline(coord_iv: Interval, knots: &[Knot], bounds: &[Interval]) -> Inter
         let tail = if first.slope == 0.0 {
             v0
         } else if x_lo.is_finite() {
-            let dx = Interval::new(
-                f64::from(x_lo) - f64::from(first.at),
-                f64::from(x_hi.min(first.at)) - f64::from(first.at),
-            );
-            widen_f32(v0.add(Interval::point(f64::from(first.slope)).mul(dx)))
+            let dx_lo = x_lo - first.at;
+            let dx_hi = x_hi.min(first.at) - first.at;
+            let prod_lo = first.slope * dx_lo;
+            let prod_hi = first.slope * dx_hi;
+            if !dx_lo.is_finite()
+                || !dx_hi.is_finite()
+                || !prod_lo.is_finite()
+                || !prod_hi.is_finite()
+                || f64::from(prod_lo).abs() > MAX_SAFE_F32
+                || f64::from(prod_hi).abs() > MAX_SAFE_F32
+            {
+                Interval::ANY
+            } else {
+                let dx = Interval::new(f64::from(dx_lo), f64::from(dx_hi));
+                widen_f32(v0.add(Interval::point(f64::from(first.slope)).mul(dx)))
+            }
         } else {
             Interval::ANY
         };
@@ -450,10 +470,24 @@ fn eval_spline(coord_iv: Interval, knots: &[Knot], bounds: &[Interval]) -> Inter
         if !va.is_finite() || !vb.is_finite() {
             return Interval::ANY;
         }
-        let w = f64::from(b.at) - f64::from(a.at);
-        if !w.is_finite() || w <= 0.0 {
+        let w_f32 = b.at - a.at;
+        let da_w = a.slope * w_f32;
+        let db_w = -b.slope * w_f32;
+        let dx_lo = x_lo.max(a.at) - a.at;
+        let dx_hi = x_hi.min(b.at) - a.at;
+        if !w_f32.is_finite()
+            || w_f32 <= 0.0
+            || f64::from(w_f32) > MAX_SAFE_F32
+            || !da_w.is_finite()
+            || !db_w.is_finite()
+            || f64::from(da_w).abs() > MAX_SAFE_F32
+            || f64::from(db_w).abs() > MAX_SAFE_F32
+            || !dx_lo.is_finite()
+            || !dx_hi.is_finite()
+        {
             return Interval::ANY;
         }
+        let w = f64::from(w_f32);
         let delta = vb.sub(va);
         let p = Interval::point(f64::from(a.slope) * w).sub(delta);
         let q = Interval::point(-f64::from(b.slope) * w).add(delta);
@@ -471,11 +505,22 @@ fn eval_spline(coord_iv: Interval, knots: &[Knot], bounds: &[Interval]) -> Inter
         let tail = if last.slope == 0.0 {
             vl
         } else if x_hi.is_finite() {
-            let dx = Interval::new(
-                f64::from(x_lo.max(last.at)) - f64::from(last.at),
-                f64::from(x_hi) - f64::from(last.at),
-            );
-            widen_f32(vl.add(Interval::point(f64::from(last.slope)).mul(dx)))
+            let dx_lo = x_lo.max(last.at) - last.at;
+            let dx_hi = x_hi - last.at;
+            let prod_lo = last.slope * dx_lo;
+            let prod_hi = last.slope * dx_hi;
+            if !dx_lo.is_finite()
+                || !dx_hi.is_finite()
+                || !prod_lo.is_finite()
+                || !prod_hi.is_finite()
+                || f64::from(prod_lo).abs() > MAX_SAFE_F32
+                || f64::from(prod_hi).abs() > MAX_SAFE_F32
+            {
+                Interval::ANY
+            } else {
+                let dx = Interval::new(f64::from(dx_lo), f64::from(dx_hi));
+                widen_f32(vl.add(Interval::point(f64::from(last.slope)).mul(dx)))
+            }
         } else {
             Interval::ANY
         };
@@ -518,20 +563,33 @@ impl Graph {
                 Interval::range_choice(bounds[a], lo, hi, bounds[yes], bounds[no])
             }
             Gradient(from_y, to_y, a, b) => eval_gradient(from_y, to_y, a, b, y_range),
-            Noise(n, _, _) => {
+            Noise(n, xz, ys) => {
+                const MAX_SAFE_SCALE: f64 = 1.0e250;
                 let m = self.noise_bounds[n];
-                if m.is_finite() {
+                if m.is_finite()
+                    && xz.is_finite()
+                    && ys.is_finite()
+                    && xz.abs() <= MAX_SAFE_SCALE
+                    && ys.abs() <= MAX_SAFE_SCALE
+                {
                     Interval::new(-m, m)
                 } else {
                     Interval::ANY
                 }
             }
-            Shifted(n, _, _, [sx, sy, sz]) => {
+            Shifted(n, xz, ys, [sx, sy, sz]) => {
+                const MAX_SAFE_SCALE: f64 = 1.0e250;
+                let safe_shift =
+                    |iv: Interval| iv.is_finite() && iv.lo.abs().max(iv.hi.abs()) <= MAX_SAFE_SCALE;
                 let m = self.noise_bounds[n];
                 if m.is_finite()
-                    && bounds[sx].is_finite()
-                    && bounds[sy].is_finite()
-                    && bounds[sz].is_finite()
+                    && xz.is_finite()
+                    && ys.is_finite()
+                    && xz.abs() <= MAX_SAFE_SCALE
+                    && ys.abs() <= MAX_SAFE_SCALE
+                    && safe_shift(bounds[sx])
+                    && safe_shift(bounds[sy])
+                    && safe_shift(bounds[sz])
                 {
                     Interval::new(-m, m)
                 } else {

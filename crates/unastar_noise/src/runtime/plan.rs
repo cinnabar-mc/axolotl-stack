@@ -315,7 +315,16 @@ impl Graph {
         bounds: &[Interval],
     ) -> Program {
         let mut instrs = Vec::new();
-        self.emit_block(roots, in_scope, available, folded, bounds, &mut instrs);
+        let mut budget = MAX_PROGRAM_INSTRS;
+        self.emit_block(
+            roots,
+            in_scope,
+            available,
+            folded,
+            bounds,
+            &mut budget,
+            &mut instrs,
+        );
         let mut counts = vec![0u32; self.ops.len()];
         for instr in &instrs {
             let id = match *instr {
@@ -348,6 +357,7 @@ impl Graph {
         Program { instrs, uses_memo }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn emit_block(
         &self,
         targets: &[Id],
@@ -355,10 +365,11 @@ impl Graph {
         available: &[bool],
         folded: &[Option<Id>],
         bounds: &[Interval],
+        budget: &mut usize,
         out: &mut Vec<Instr>,
     ) {
         let len = self.ops.len();
-        let lazy_allowed = out.len() < MAX_PROGRAM_INSTRS;
+        let lazy_allowed = *budget > 0;
         let mut req = vec![false; len];
         let mut guards: Vec<Option<GuardSpec>> = vec![None; len];
         let mut stack: Vec<Id> = Vec::new();
@@ -437,16 +448,34 @@ impl Graph {
                 continue;
             }
             if let Some(src) = folded[id] {
+                *budget = budget.saturating_sub(1);
                 out.push(Instr::Copy { id, src });
                 avail[id] = true;
                 continue;
             }
             match self.ops[id] {
                 Op::Range(input, lo, hi, yes, no) if lazy_allowed => {
+                    *budget = budget.saturating_sub(1);
                     let mut yes_instrs = Vec::new();
-                    self.emit_block(&[yes], in_scope, &avail, folded, bounds, &mut yes_instrs);
+                    self.emit_block(
+                        &[yes],
+                        in_scope,
+                        &avail,
+                        folded,
+                        bounds,
+                        budget,
+                        &mut yes_instrs,
+                    );
                     let mut no_instrs = Vec::new();
-                    self.emit_block(&[no], in_scope, &avail, folded, bounds, &mut no_instrs);
+                    self.emit_block(
+                        &[no],
+                        in_scope,
+                        &avail,
+                        folded,
+                        bounds,
+                        budget,
+                        &mut no_instrs,
+                    );
                     out.push(Instr::Range {
                         id,
                         input,
@@ -463,6 +492,7 @@ impl Graph {
                 }
                 Op::Min(a, b) | Op::Max(a, b) if guards[id].is_some() => {
                     let spec = guards[id].unwrap();
+                    *budget = budget.saturating_sub(1);
                     if avail[spec.second] {
                         out.push(Instr::Op(id));
                     } else {
@@ -473,6 +503,7 @@ impl Graph {
                             &avail,
                             folded,
                             bounds,
+                            budget,
                             &mut body_instrs,
                         );
                         if body_instrs.is_empty() {
@@ -492,7 +523,10 @@ impl Graph {
                         }
                     }
                 }
-                _ => out.push(Instr::Op(id)),
+                _ => {
+                    *budget = budget.saturating_sub(1);
+                    out.push(Instr::Op(id));
+                }
             }
             avail[id] = true;
         }

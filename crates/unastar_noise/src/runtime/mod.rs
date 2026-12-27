@@ -96,12 +96,10 @@ impl Overworld {
                     .slot;
             }
             let plan = router.graph.plan(&slots, false);
-            let mut varying = [false; 6];
             let mut varying_count = 0usize;
             let mut first_varying = 0usize;
             for (axis, &slot) in slots.iter().enumerate() {
                 if plan.varies[slot] {
-                    varying[axis] = true;
                     varying_count += 1;
                     first_varying = axis;
                 }
@@ -223,50 +221,72 @@ impl Overworld {
         Some(
             climate
                 .tree
-                .find(climate.slots.map(|slot| scratch.regs[slot][0])),
+                .find(climate.slots.map(|slot| scratch.regs[slot][0]), &mut None),
         )
     }
 
-    /// Visit every quart biome in the chunk, computing constant climate axes once per `(qx, qz)`
-    /// column and seeding R-tree searches with the previous `qy` winner (preserving exact
-    /// tie-breaking parity with uncached `biome()`).
+    /// Visit quart biomes in ascending section, X, Y, Z order, retaining the previous winner.
+    ///
+    /// Samples and quantizes all Y-invariant climate axes once per `(qx, qz)` column into
+    /// compact stack storage, then searches the R-tree in native tie-breaking order.
     pub fn fill_biomes(&self, x: i32, z: i32, mut set: impl FnMut(usize, usize, usize, &str)) {
         let Some(climate) = &self.climate else {
             return;
         };
         let mut scratch = self.scratch();
         let graph = &self.router.graph;
-        let quarts_y = crate::overworld_settings::HEIGHT as usize / 4;
+        let sections = crate::overworld_settings::HEIGHT as usize / 16;
+        let quarts_y = sections * 4;
         let slots = climate.slots;
         let plan = &climate.plan;
         let tree = &climate.tree;
+        let mut previous = None;
+        let mut prev_target: Option<[i32; 7]> = None;
 
-        for qx in 0..4 {
-            for qz in 0..4 {
-                let (bx, bz) = (x + qx as i32 * 4, z + qz as i32 * 4);
-                graph.run(&plan.column, &mut scratch, bx, [0; 4], bz);
-
-                match climate.mode {
-                    ClimateMode::AllConstant => {
-                        let mut target = [0i64; 7];
+        match climate.mode {
+            ClimateMode::AllConstant => {
+                let mut fixed = [[[0i32; 7]; 4]; 4];
+                for (qx, row) in fixed.iter_mut().enumerate() {
+                    for (qz, cell) in row.iter_mut().enumerate() {
+                        let (bx, bz) = (x + qx as i32 * 4, z + qz as i32 * 4);
+                        graph.run(&plan.column, &mut scratch, bx, [0; 4], bz);
                         for (axis, &slot) in slots.iter().enumerate() {
-                            target[axis] = quantize_clamped(scratch.regs[slot][0]);
-                        }
-                        let (_, name) = tree.find_seeded_quantized(&target, None);
-                        for qy in 0..quarts_y {
-                            set(qx, qy, qz, name);
+                            cell[axis] = quantize_clamped(scratch.regs[slot][0]);
                         }
                     }
-                    ClimateMode::SingleVarying(var_axis) => {
-                        let mut fixed = [0i64; 7];
-                        for (axis, &slot) in slots.iter().enumerate() {
-                            if axis != var_axis {
-                                fixed[axis] = quantize_clamped(scratch.regs[slot][0]);
+                }
+                for section in 0..sections {
+                    for (qx, row) in fixed.iter().enumerate() {
+                        for ly in 0..4 {
+                            let qy = section * 4 + ly;
+                            for (qz, target) in row.iter().enumerate() {
+                                let name = if prev_target == Some(*target) {
+                                    tree.leaf_name(previous.unwrap())
+                                } else {
+                                    prev_target = Some(*target);
+                                    tree.find_quantized(target, &mut previous)
+                                };
+                                set(qx, qy, qz, name);
                             }
                         }
-                        let var_slot = slots[var_axis];
-                        let mut var_ys = [0i64; 96];
-                        debug_assert_eq!(quarts_y, var_ys.len());
+                    }
+                }
+            }
+            ClimateMode::SingleVarying(var_axis) => {
+                let mut fixed = [[[0i32; 7]; 4]; 4];
+                let mut var_vals = [[[0i32; 96]; 4]; 4];
+                debug_assert_eq!(quarts_y, 96);
+                let var_slot = slots[var_axis];
+                for qx in 0..4 {
+                    for qz in 0..4 {
+                        let (bx, bz) = (x + qx as i32 * 4, z + qz as i32 * 4);
+                        graph.run(&plan.column, &mut scratch, bx, [0; 4], bz);
+                        for (axis, &slot) in slots.iter().enumerate() {
+                            if axis != var_axis {
+                                fixed[qx][qz][axis] = quantize_clamped(scratch.regs[slot][0]);
+                            }
+                        }
+                        let col = &mut var_vals[qx][qz];
                         for qy_base in (0..quarts_y).step_by(4) {
                             let ys = std::array::from_fn(|lane| {
                                 crate::overworld_settings::MIN_Y + (qy_base + lane) as i32 * 4
@@ -274,40 +294,113 @@ impl Overworld {
                             graph.run(&plan.batch, &mut scratch, bx, ys, bz);
                             let vals = scratch.regs[var_slot].to_array();
                             for lane in 0..4 {
-                                var_ys[qy_base + lane] = quantize_clamped(vals[lane]);
+                                col[qy_base + lane] = quantize_clamped(vals[lane]);
                             }
                         }
-                        tree.find_column_1d(fixed, var_axis, &var_ys[..quarts_y], |qy, name| {
-                            set(qx, qy, qz, name);
-                        });
                     }
-                    ClimateMode::MultiVarying => {
-                        let mut target = [0i64; 7];
-                        for (axis, &slot) in slots.iter().enumerate() {
-                            if !plan.varies[slot] {
-                                target[axis] = quantize_clamped(scratch.regs[slot][0]);
-                            }
-                        }
-                        let mut previous = None;
-                        for qy_base in (0..quarts_y).step_by(4) {
-                            let ys = std::array::from_fn(|lane| {
-                                crate::overworld_settings::MIN_Y + (qy_base + lane) as i32 * 4
-                            });
-                            graph.run(&plan.batch, &mut scratch, bx, ys, bz);
-                            for lane in 0..4 {
-                                for (axis, &slot) in slots.iter().enumerate() {
-                                    if plan.varies[slot] {
-                                        target[axis] = quantize_clamped(scratch.regs[slot][lane]);
-                                    }
-                                }
-                                let (winner, name) = tree.find_seeded_quantized(&target, previous);
-                                previous = Some(winner);
-                                set(qx, qy_base + lane, qz, name);
+                }
+                for section in 0..sections {
+                    for qx in 0..4 {
+                        for ly in 0..4 {
+                            let qy = section * 4 + ly;
+                            for qz in 0..4 {
+                                let mut target = fixed[qx][qz];
+                                target[var_axis] = var_vals[qx][qz][qy];
+                                let name = if prev_target == Some(target) {
+                                    tree.leaf_name(previous.unwrap())
+                                } else {
+                                    prev_target = Some(target);
+                                    tree.find_quantized(&target, &mut previous)
+                                };
+                                set(qx, qy, qz, name);
                             }
                         }
                     }
                 }
             }
+            ClimateMode::MultiVarying => {
+                let mut targets = vec![[0i32; 7]; sections * 64];
+                for qx in 0..4 {
+                    for qz in 0..4 {
+                        let (bx, bz) = (x + qx as i32 * 4, z + qz as i32 * 4);
+                        graph.run(&plan.column, &mut scratch, bx, [0; 4], bz);
+                        let mut base_target = [0i32; 7];
+                        for (axis, &slot) in slots.iter().enumerate() {
+                            if !plan.varies[slot] {
+                                base_target[axis] = quantize_clamped(scratch.regs[slot][0]);
+                            }
+                        }
+                        for (section, chunk) in targets.chunks_exact_mut(64).enumerate() {
+                            let ys = std::array::from_fn(|lane| {
+                                crate::overworld_settings::MIN_Y
+                                    + section as i32 * 16
+                                    + lane as i32 * 4
+                            });
+                            graph.run(&plan.batch, &mut scratch, bx, ys, bz);
+                            for lane in 0..4 {
+                                let mut t = base_target;
+                                for (axis, &slot) in slots.iter().enumerate() {
+                                    if plan.varies[slot] {
+                                        t[axis] = quantize_clamped(scratch.regs[slot][lane]);
+                                    }
+                                }
+                                chunk[qx * 16 + lane * 4 + qz] = t;
+                            }
+                        }
+                    }
+                }
+                for (i, target) in targets.iter().enumerate() {
+                    let name = if prev_target == Some(*target) {
+                        tree.leaf_name(previous.unwrap())
+                    } else {
+                        prev_target = Some(*target);
+                        tree.find_quantized(target, &mut previous)
+                    };
+                    set(i / 16 % 4, i / 64 * 4 + i / 4 % 4, i % 4, name);
+                }
+            }
+        }
+    }
+
+    /// Reference base `fill_biomes` (eager naive tape + per-quart `f64` target table + stateful
+    /// `section -> X -> Y -> Z` search) for exact parity tests and vs-base benchmarking.
+    #[cfg(test)]
+    pub(super) fn fill_biomes_naive(
+        &self,
+        x: i32,
+        z: i32,
+        mut set: impl FnMut(usize, usize, usize, &str),
+    ) {
+        let Some(climate) = &self.climate else {
+            return;
+        };
+        let mut previous = None;
+        let mut r = vec![eval::V::splat(0.); self.router.graph.ops.len()];
+        let graph = &self.router.graph;
+        let sections = crate::overworld_settings::HEIGHT as usize / 16;
+        let mut targets = vec![[0.; 6]; sections * 64];
+        for qx in 0..4 {
+            for qz in 0..4 {
+                let (bx, bz) = (x + qx as i32 * 4, z + qz as i32 * 4);
+                graph.run_naive(&climate.plan.naive_column, &mut r, bx, [0; 4], bz);
+                for (section, targets) in targets.chunks_exact_mut(64).enumerate() {
+                    let ys = std::array::from_fn(|lane| {
+                        crate::overworld_settings::MIN_Y + section as i32 * 16 + lane as i32 * 4
+                    });
+                    graph.run_naive(&climate.plan.naive_batch, &mut r, bx, ys, bz);
+                    for lane in 0..4 {
+                        targets[qx * 16 + lane * 4 + qz] = climate.slots.map(|id| r[id][lane]);
+                    }
+                }
+            }
+        }
+        for (i, target) in targets.into_iter().enumerate() {
+            set(
+                i / 16 % 4,
+                i / 64 * 4 + i / 4 % 4,
+                i % 4,
+                climate.tree.find(target, &mut previous),
+            );
         }
     }
 

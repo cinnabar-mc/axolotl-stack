@@ -82,7 +82,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         shifted_2d("minecraft:ridge"),
     );
 
-    // Offset spline shaped by continentalness and erosion.
     put(
         dir.path(),
         "density_function/offset_spline",
@@ -109,7 +108,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         }),
     );
 
-    // Depth varies linearly with Y plus the 2D offset spline.
     put(
         dir.path(),
         "density_function/depth",
@@ -126,7 +124,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         }),
     );
 
-    // Expensive 3D cave subgraph gated by RangeChoice and Min BoundGuard.
     put(
         dir.path(),
         "density_function/spaghetti_caves",
@@ -190,7 +187,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         }),
     );
 
-    // Base sloped cheese terrain with top & bottom slides so sky above ~232 is guaranteed air.
     let blended = json!({
         "type": "minecraft:old_blended_noise",
         "xz_scale": 0.25,
@@ -220,8 +216,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         }
     });
 
-    // Combine base terrain with top/bottom slides.
-    // Above y=232, `top_slide` pulls density <= -2.5 (guaranteeing hi <= 0.0 for pre_sky_top).
     let with_slides = json!({
         "type": "minecraft:add",
         "argument1": {
@@ -245,7 +239,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
     });
     put(dir.path(), "density_function/sloped_cheese", with_slides);
 
-    // RangeChoice gates cave evaluation on sloped_cheese, plus a bounded Min with noodles.
     let raw_final = json!({
         "type": "minecraft:min",
         "argument1": {
@@ -263,7 +256,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         "argument2": "minecraft:noodle_caves"
     });
 
-    // Post-interpolation material: mul(0.64) -> squeeze -> clamp + small gradient.
     let final_density = json!({
         "type": "minecraft:clamp",
         "min": -64.0,
@@ -299,7 +291,6 @@ fn overworld_like_fixture() -> tempfile::TempDir {
         }),
     );
 
-    // Multi-biome parameter table covering surface, oceans, peaks, caves, and deep dark.
     let biome_table = json!({
         "biomes": [
             {"biome": "minecraft:ocean", "parameters": {"temperature": [-1.0, 1.0], "humidity": [-1.0, 1.0], "continentalness": [-1.0, -0.2], "erosion": [-1.0, 1.0], "depth": 0.0, "weirdness": [-1.0, 1.0], "offset": 0.0}},
@@ -348,21 +339,20 @@ fn naive_blocks(world: &Overworld, x: i32, z: i32) -> Vec<TerrainBlock> {
 fn full_chunk_bit_exact_density_block_and_biome_parity_across_seeds_and_coords() {
     let dir = overworld_like_fixture();
     let h = HEIGHT as usize;
-    let quarts_y = h / 4;
 
     for seed in SEEDS {
         let world = Overworld::load(seed, Some(dir.path()), None).unwrap();
 
-        // Confirm pre-sky-top pruning and lazy Range/BoundGuard compilation actually engaged.
         assert!(
             world.pre_sky_top_y() < MIN_Y + HEIGHT,
             "seed={seed}: expected pre_sky_top_y < 320, got {}",
             world.pre_sky_top_y()
         );
         assert!(
-            world.corners.batch.instrs.iter().any(
-                |i| matches!(i, Instr::Range { yes_len, no_len, .. } if *yes_len > 0 || *no_len > 0)
-            ),
+            world.corners.batch.instrs.iter().any(|i| matches!(
+                i,
+                Instr::Range { yes_len, no_len, .. } if *yes_len > 0 || *no_len > 0
+            )),
             "expected lazy Instr::Range with deferred branch ops"
         );
         assert!(
@@ -443,43 +433,99 @@ fn full_chunk_bit_exact_density_block_and_biome_parity_across_seeds_and_coords()
                 "block mismatch at seed={seed}, chunk=({cx},{cz})"
             );
 
-            // Also test fill_blocks convenience helper.
             let mut flat_blocks = vec![TerrainBlock::Air; 16 * 16 * h];
             world.fill_blocks(ox, oz, &mut flat_blocks);
             assert_eq!(flat_blocks, expected_blocks);
 
-            // 3. Exact biome-by-biome parity vs cold uncached `Overworld::biome`.
-            let mut opt_biomes = vec![String::new(); 4 * quarts_y * 4];
-            let mut biome_count = 0usize;
+            // 3. Exact sequence + biome parity vs base stateful `fill_biomes_naive`.
+            let mut opt_biomes = Vec::with_capacity(1536);
             world.fill_biomes(ox, oz, |qx, qy, qz, name| {
-                let idx = (qx * 4 + qz) * quarts_y + qy;
-                assert!(
-                    opt_biomes[idx].is_empty(),
-                    "duplicate quart ({qx},{qy},{qz})"
-                );
-                opt_biomes[idx] = name.to_owned();
-                biome_count += 1;
+                opt_biomes.push((qx, qy, qz, name.to_owned()));
             });
-            assert_eq!(biome_count, 4 * quarts_y * 4);
-            for qx in 0..4 {
-                for qz in 0..4 {
-                    for qy in 0..quarts_y {
-                        let expected = world
-                            .biome(
-                                ox + qx as i32 * 4,
-                                MIN_Y + qy as i32 * 4,
-                                oz + qz as i32 * 4,
-                            )
-                            .unwrap();
-                        let actual = &opt_biomes[(qx * 4 + qz) * quarts_y + qy];
-                        assert_eq!(
-                            actual, expected,
-                            "biome mismatch at seed={seed} chunk=({cx},{cz}) quart=({qx},{qy},{qz})"
-                        );
-                    }
-                }
-            }
+            let mut naive_biomes = Vec::with_capacity(1536);
+            world.fill_biomes_naive(ox, oz, |qx, qy, qz, name| {
+                naive_biomes.push((qx, qy, qz, name.to_owned()));
+            });
+            assert_eq!(
+                opt_biomes, naive_biomes,
+                "biome mismatch at seed={seed} chunk=({cx},{cz})"
+            );
         }
+    }
+}
+
+#[test]
+fn nested_shared_range_choices_respect_instruction_budget_and_stay_bit_exact() {
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        "noise/base",
+        json!({"firstOctave": -4, "amplitudes": [1.0]}),
+    );
+    let y_grad = json!({
+        "type": "minecraft:y_clamped_gradient",
+        "from_y": -64,
+        "to_y": 320,
+        "from_value": -1.0,
+        "to_value": 1.0
+    });
+    put(
+        dir.path(),
+        "density_function/r_0",
+        json!({
+            "type": "minecraft:noise",
+            "noise": "minecraft:base",
+            "xz_scale": 0.25,
+            "y_scale": 0.25
+        }),
+    );
+    // 30 nested shared-branch RangeChoice nodes (would emit >2^30 instructions without a shared budget).
+    for i in 1..=30 {
+        let prev = format!("minecraft:r_{}", i - 1);
+        let threshold = -0.9 + (i as f64) * 0.06;
+        put(
+            dir.path(),
+            &format!("density_function/r_{i}"),
+            json!({
+                "type": "minecraft:range_choice",
+                "input": y_grad,
+                "min_inclusive": threshold,
+                "max_exclusive": threshold + 0.5,
+                "when_in_range": {"type": "minecraft:add", "argument1": prev, "argument2": 0.01},
+                "when_out_of_range": {"type": "minecraft:add", "argument1": prev, "argument2": -0.01}
+            }),
+        );
+    }
+    put(
+        dir.path(),
+        "noise_settings/overworld",
+        json!({
+            "noise": {"min_y": -64, "height": 384, "size_horizontal": 1, "size_vertical": 2},
+            "sea_level": 63,
+            "noise_router": {
+                "final_density": "minecraft:r_30"
+            }
+        }),
+    );
+
+    let started = Instant::now();
+    let world = Overworld::load(7, Some(dir.path()), None).unwrap();
+    let plan = &world.router.roots["final_density"].plan;
+    assert!(
+        plan.batch.instrs.len() < 32_768,
+        "expected bounded instruction count, got {} (in {:?})",
+        plan.batch.instrs.len(),
+        started.elapsed()
+    );
+
+    let graph = &world.router.graph;
+    for ys in [[-64, -16, 40, 200], [-32, 0, 64, 319], [10, 11, 12, 13]] {
+        let opt = world.density4(17, ys, -29);
+        let mut r = vec![super::eval::V::splat(0.); graph.ops.len()];
+        graph.run_naive(&plan.naive_column, &mut r, 17, [0; 4], -29);
+        graph.run_naive(&plan.naive_batch, &mut r, 17, ys, -29);
+        let naive = r[world.density].to_array();
+        assert_eq!(opt.map(f64::to_bits), naive.map(f64::to_bits), "ys={ys:?}");
     }
 }
 
@@ -497,8 +543,6 @@ fn lazy_range_shared_dag_memo_and_static_folds_match_naive_bit_for_bit() {
         json!({"firstOctave": -3, "amplitudes": [1.0]}),
     );
 
-    // Shared expensive subgraph referenced inside TWO different RangeChoice branches (exercises MemoOp),
-    // plus a statically folded RangeChoice (always in range) and statically folded Min/Max.
     put(
         dir.path(),
         "density_function/shared_branch",
@@ -525,7 +569,6 @@ fn lazy_range_shared_dag_memo_and_static_folds_match_naive_bit_for_bit() {
         "when_in_range": "minecraft:shared_branch",
         "when_out_of_range": 2.5
     });
-    // Always-true range (clamped to [0, 1] inside [-2, 2)) and dominated Min/Max.
     let folded_range = json!({
         "type": "minecraft:range_choice",
         "input": {"type": "minecraft:clamp", "input": "minecraft:shared_branch", "min": 0.0, "max": 1.0},
@@ -571,7 +614,6 @@ fn lazy_range_shared_dag_memo_and_static_folds_match_naive_bit_for_bit() {
         "statically dominated Range/Min should emit Instr::Copy"
     );
 
-    // Verify all 4-lane combinations: all-out, straddling lo, all-in, overlap, straddling hi.
     let graph = &world.router.graph;
     for ys in [
         [-4, -2, 0, 1],
@@ -592,6 +634,113 @@ fn lazy_range_shared_dag_memo_and_static_folds_match_naive_bit_for_bit() {
 }
 
 #[test]
+fn negative_smear_extreme_spline_and_extreme_noise_scales_fall_back_soundly() {
+    let dir = tempfile::tempdir().unwrap();
+    put(
+        dir.path(),
+        "noise/detail",
+        json!({"firstOctave": -3, "amplitudes": [1.0]}),
+    );
+
+    // 1. Negative smear_scale_multiplier (-100) can exceed 2.0 in smeared Perlin noise;
+    // interval analysis must fall back to ANY so pruning never misclassifies blocks.
+    put(
+        dir.path(),
+        "noise_settings/overworld",
+        json!({
+            "noise": {"min_y": -64, "height": 384, "size_horizontal": 1, "size_vertical": 2},
+            "sea_level": 63,
+            "noise_router": {
+                "final_density": {
+                    "type": "minecraft:add",
+                    "argument1": -2.1,
+                    "argument2": {
+                        "type": "minecraft:old_blended_noise",
+                        "xz_scale": 0.25,
+                        "y_scale": 0.125,
+                        "xz_factor": 80.0,
+                        "y_factor": 160.0,
+                        "smear_scale_multiplier": -100.0
+                    }
+                }
+            }
+        }),
+    );
+    let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+    assert!(
+        world.router.graph.all_intervals(None)[world.density].may_be_nan,
+        "negative smear_scale_multiplier must widen BlendedNoise to Interval::ANY"
+    );
+    let expected = naive_blocks(&world, 0, 0);
+    let mut actual = vec![TerrainBlock::Air; expected.len()];
+    world.fill_blocks(0, 0, &mut actual);
+    assert_eq!(actual, expected);
+
+    // 2. Spline whose f32 width (`b.at - a.at`) or `slope * width` overflows f32 must widen to ANY.
+    put(
+        dir.path(),
+        "noise_settings/overworld",
+        json!({
+            "noise": {"min_y": -64, "height": 384, "size_horizontal": 1, "size_vertical": 2},
+            "sea_level": 63,
+            "noise_router": {
+                "final_density": {
+                    "type": "minecraft:spline",
+                    "spline": {
+                        "coordinate": {"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": -1.0, "to_value": 1.0},
+                        "points": [
+                            {"location": -2.0e38, "derivative": 1.0e30, "value": 1.0},
+                            {"location": 2.0e38, "derivative": -1.0e30, "value": 1.0}
+                        ]
+                    }
+                }
+            }
+        }),
+    );
+    let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+    assert!(
+        world.router.graph.all_intervals(None)[world.density].may_be_nan,
+        "f32-overflowing spline segment must widen to Interval::ANY"
+    );
+    let expected = naive_blocks(&world, 0, 0);
+    let mut actual = vec![TerrainBlock::Air; expected.len()];
+    world.fill_blocks(0, 0, &mut actual);
+    assert_eq!(actual, expected);
+
+    // 3. Extreme finite Noise scale (`1e308`) overflows coord * scale -> wrap(inf) = NaN;
+    // must widen to ANY so cell proving never assumes finite bounds.
+    put(
+        dir.path(),
+        "noise_settings/overworld",
+        json!({
+            "noise": {"min_y": -64, "height": 384, "size_horizontal": 1, "size_vertical": 2},
+            "sea_level": 63,
+            "noise_router": {
+                "final_density": {
+                    "type": "minecraft:add",
+                    "argument1": 100.0,
+                    "argument2": {
+                        "type": "minecraft:noise",
+                        "noise": "minecraft:detail",
+                        "xz_scale": 1.0e308,
+                        "y_scale": 1.0
+                    }
+                }
+            }
+        }),
+    );
+    let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+    assert!(
+        world.router.graph.all_intervals(None)[world.density].may_be_nan,
+        "extreme noise scale must widen to Interval::ANY"
+    );
+    let expected = naive_blocks(&world, 16, 16);
+    let mut actual = vec![TerrainBlock::Air; expected.len()];
+    world.fill_blocks(16, 16, &mut actual);
+    assert_eq!(actual, expected);
+}
+
+#[test]
 fn non_interpolated_material_noise_and_nan_corners_stay_sound() {
     let dir = tempfile::tempdir().unwrap();
     put(
@@ -599,7 +748,6 @@ fn non_interpolated_material_noise_and_nan_corners_stay_sound() {
         "noise/detail",
         json!({"firstOctave": -3, "amplitudes": [1.0]}),
     );
-    // Post-interpolation material adds a non-interpolated 3D noise + Invert that can hit 0.
     put(
         dir.path(),
         "noise_settings/overworld",
@@ -635,7 +783,6 @@ fn non_interpolated_material_noise_and_nan_corners_stay_sound() {
     world.fill_blocks(-16, 32, &mut actual);
     assert_eq!(actual, expected);
 
-    // Graph with Invert crossing zero (produces +/-inf corners and NaN on inf - inf).
     put(
         dir.path(),
         "noise_settings/overworld",
@@ -667,7 +814,7 @@ fn non_interpolated_material_noise_and_nan_corners_stay_sound() {
 }
 
 #[test]
-fn per_column_biomes_preserve_exact_uncached_tie_breaking_in_all_modes() {
+fn fill_biomes_preserves_native_stateful_section_tie_breaking_in_all_modes() {
     let dir = tempfile::tempdir().unwrap();
     put(
         dir.path(),
@@ -675,14 +822,15 @@ fn per_column_biomes_preserve_exact_uncached_tie_breaking_in_all_modes() {
         json!({"firstOctave": -5, "amplitudes": [1.0]}),
     );
 
-    // Adversarial biome table with intentionally overlapping boxes AND exact midpoint ties!
+    // Biome table designed so stateful section->X->Y->Z tie-breaking differs from cold search:
+    // adjacent qz quarts move from `high_a` (depth=1.0) onto the exact tie midpoint (depth=0.5)
+    // between `low_a` (depth=0.0) and `high_a` (depth=1.0), where stateful search retains `high_a`.
     let tie_table = json!({
         "biomes": [
-            {"biome": "minecraft:first_overlap", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 0.0, "weirdness": 0.0, "offset": 0.0}},
-            {"biome": "minecraft:second_overlap", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 0.0, "weirdness": 0.0, "offset": 0.0}},
-            {"biome": "minecraft:mid_a", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 0.5, "weirdness": 0.0, "offset": 0.0}},
-            {"biome": "minecraft:mid_b", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 1.0, "weirdness": 0.0, "offset": 0.0}},
-            {"biome": "minecraft:deep_tie_a", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 1.0, "weirdness": 0.0, "offset": 0.0}}
+            {"biome": "minecraft:low_a", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 0.0, "weirdness": 0.0, "offset": 0.0}},
+            {"biome": "minecraft:low_overlap", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 0.0, "weirdness": 0.0, "offset": 0.0}},
+            {"biome": "minecraft:high_a", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 1.0, "weirdness": 0.0, "offset": 0.0}},
+            {"biome": "minecraft:high_overlap", "parameters": {"temperature": [-1.0, 1.0], "humidity": 0.0, "continentalness": 0.0, "erosion": 0.0, "depth": 1.0, "weirdness": 0.0, "offset": 0.0}}
         ]
     });
     fs::write(
@@ -691,22 +839,22 @@ fn per_column_biomes_preserve_exact_uncached_tie_breaking_in_all_modes() {
     )
     .unwrap();
 
-    let quarts_y = HEIGHT as usize / 4;
     let modes: [(&str, Value, Value); 3] = [
         (
             "single_varying_depth",
             json!({"type": "minecraft:noise", "noise": "minecraft:t", "xz_scale": 0.25, "y_scale": 0.0}),
-            json!({"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": 1.5, "to_value": -1.5}),
+            // Moves from depth=1.0 (bottom) through exact midpoint depth=0.5 to depth=0.0 (top).
+            json!({"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": 1.0, "to_value": 0.0}),
         ),
         (
             "all_constant",
             json!({"type": "minecraft:noise", "noise": "minecraft:t", "xz_scale": 0.25, "y_scale": 0.0}),
-            json!(0.25), // Exact midpoint between depth=0.0 and depth=0.5!
+            json!(0.5),
         ),
         (
             "multi_varying",
             json!({"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": -1.0, "to_value": 1.0}),
-            json!({"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": 1.5, "to_value": -1.5}),
+            json!({"type": "minecraft:y_clamped_gradient", "from_y": -64, "to_y": 320, "from_value": 1.0, "to_value": 0.0}),
         ),
     ];
 
@@ -729,27 +877,36 @@ fn per_column_biomes_preserve_exact_uncached_tie_breaking_in_all_modes() {
             }),
         );
         let world = Overworld::load(42, Some(dir.path()), None).unwrap();
-        let mut got = vec![String::new(); 4 * quarts_y * 4];
+        let mut opt = Vec::with_capacity(1536);
         world.fill_biomes(-16, 32, |qx, qy, qz, name| {
-            got[(qx * 4 + qz) * quarts_y + qy] = name.to_owned();
+            opt.push((qx, qy, qz, name.to_owned()));
         });
-        for qx in 0..4 {
-            for qz in 0..4 {
-                for qy in 0..quarts_y {
-                    let expected = world
-                        .biome(
-                            -16 + qx as i32 * 4,
-                            MIN_Y + qy as i32 * 4,
-                            32 + qz as i32 * 4,
-                        )
-                        .unwrap();
-                    assert_eq!(
-                        got[(qx * 4 + qz) * quarts_y + qy],
-                        expected,
-                        "tie-break mismatch in mode={label} quart=({qx},{qy},{qz})"
-                    );
+        let mut naive = Vec::with_capacity(1536);
+        world.fill_biomes_naive(-16, 32, |qx, qy, qz, name| {
+            naive.push((qx, qy, qz, name.to_owned()));
+        });
+        assert_eq!(opt, naive, "stateful tie-break mismatch in mode={label}");
+
+        // Confirm the single-varying fixture actually exercises a stateful tie that differs from cold search!
+        if label == "single_varying_depth" {
+            let mut saw_stateful_diff = false;
+            for &(qx, qy, qz, ref name) in &opt {
+                let cold = world
+                    .biome(
+                        -16 + qx as i32 * 4,
+                        MIN_Y + qy as i32 * 4,
+                        32 + qz as i32 * 4,
+                    )
+                    .unwrap();
+                if name != cold {
+                    saw_stateful_diff = true;
+                    break;
                 }
             }
+            assert!(
+                saw_stateful_diff,
+                "expected fixture to exercise a stateful tie differing from cold search"
+            );
         }
     }
 }
@@ -760,8 +917,6 @@ fn shared_corner_cache_matches_naive_across_adjacent_and_concurrent_chunks() {
     let world = Arc::new(Overworld::load(42, Some(dir.path()), None).unwrap());
     let h = HEIGHT as usize;
 
-    // Interleave fill_blocks (partial rows) and fill_density (full rows) across a 3x3 chunk grid
-    // so cached boundary columns are hit, upgraded from partial->full, and reused.
     for cx in -1..=1 {
         for cz in -1..=1 {
             let (ox, oz) = (cx * 16, cz * 16);
@@ -787,7 +942,6 @@ fn shared_corner_cache_matches_naive_across_adjacent_and_concurrent_chunks() {
         }
     }
 
-    // Multi-threaded concurrent access across overlapping adjacent chunks.
     let expected_origin = naive_blocks(&world, 0, 0);
     let expected_east = naive_blocks(&world, 16, 0);
     std::thread::scope(|scope| {
@@ -843,41 +997,32 @@ fn measure_overworld_like_chunk_speedup() {
     }
     let opt_elapsed = t1.elapsed();
 
-    // Measure biome fill speedup vs cold uncached per-quart search.
-    let quarts_y = h / 4;
+    // Measure biome fill speedup directly against base stateful `fill_biomes_naive`.
     let t2 = Instant::now();
-    let mut cold_biomes = 0usize;
-    for i in 0..chunks.min(16) {
-        let (ox, oz) = ((i % 4) * 16, (i / 4) * 16);
-        for qx in 0..4 {
-            for qz in 0..4 {
-                for qy in 0..quarts_y {
-                    cold_biomes += world
-                        .biome(ox + qx * 4, MIN_Y + qy as i32 * 4, oz + qz * 4)
-                        .unwrap()
-                        .len();
-                }
-            }
-        }
+    let mut base_biomes = 0usize;
+    for i in 0..chunks {
+        let (ox, oz) = ((i % 8) * 16, (i / 8) * 16);
+        world.fill_biomes_naive(ox, oz, |_, _, _, name| {
+            base_biomes += name.len();
+        });
     }
-    let cold_biome_elapsed = t2.elapsed();
+    let base_biome_elapsed = t2.elapsed();
 
     let t3 = Instant::now();
     let mut fast_biomes = 0usize;
-    for i in 0..chunks.min(16) {
-        let (ox, oz) = ((i % 4) * 16, (i / 4) * 16);
+    for i in 0..chunks {
+        let (ox, oz) = ((i % 8) * 16, (i / 8) * 16);
         world.fill_biomes(ox, oz, |_, _, _, name| {
             fast_biomes += name.len();
         });
     }
     let fast_biome_elapsed = t3.elapsed();
 
-    assert_eq!(cold_biomes, fast_biomes);
-    assert!(naive_sum > 0 && opt_sum > 0);
+    assert_eq!(base_biomes, fast_biomes);
+    assert_eq!(naive_sum, opt_sum);
     eprintln!(
-        "{chunks} chunks terrain: naive={naive_elapsed:?}, fill_blocks={opt_elapsed:?} ({:.2}x); biomes ({} chunks): cold={cold_biome_elapsed:?}, fill_biomes={fast_biome_elapsed:?} ({:.2}x)",
+        "{chunks} chunks terrain: base={naive_elapsed:?}, fill_blocks={opt_elapsed:?} ({:.2}x); biomes ({chunks} chunks): base={base_biome_elapsed:?}, fill_biomes={fast_biome_elapsed:?} ({:.2}x)",
         naive_elapsed.as_secs_f64() / opt_elapsed.as_secs_f64().max(1e-9),
-        chunks.min(16),
-        cold_biome_elapsed.as_secs_f64() / fast_biome_elapsed.as_secs_f64().max(1e-9),
+        base_biome_elapsed.as_secs_f64() / fast_biome_elapsed.as_secs_f64().max(1e-9),
     );
 }
