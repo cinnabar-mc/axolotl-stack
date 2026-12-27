@@ -199,7 +199,7 @@ fn a_panda_fetches_a_snack_and_eats_it() {
     let feet = a.feet(panda);
     let next = spawn_item_drop(a.world(), feet + DVec3::X * 0.8, stack, None).unwrap();
     // It has lain there for a while.
-    a.world().entity_mut(next).insert(PickupDelay(0));
+    a.world().get_mut::<PickupDelay>(next).unwrap().0 = 0;
     wait(&mut a, 30, "another one", |a| {
         mainhand(a.world(), panda).is_some()
     });
