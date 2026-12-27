@@ -315,7 +315,10 @@ per tick: a send window of unacknowledged columns and a 512 KiB budget on what t
 RakNet session still holds bound it. That is an intended deviation from BDS's
 bursts of 20 `LevelChunk`s (see `docs/quirks/bds.md`). Unloaded chunks are written
 in the background; a column whose write fails comes back loaded and is retried.
-The generation pool stays three requests deep per worker, and Java terrain is
+Up to 256 columns per dimension are queued, generating or generated and not spawned
+yet, so a generation worker takes the next one as soon as it finished the last. Every
+tick asks for more, first for columns the game waits for, ranks the waiting columns
+by how near a player wants them and drops those that left every view. Java terrain is
 generated in parallel (one lock per chunk; see `world::generator::pipeline`).
 Load timings, method and history are in
 [`tools/perf/README.md`](../../tools/perf/README.md).
@@ -456,7 +459,7 @@ at 0, their lowest block.
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.
 Java-style chunks are generated on a bounded pool of `world.generation_threads`
-workers (0 = half the cores, 1..=16), off the ECS tick thread. Chunk biomes are 3D
+workers (0 = all cores but one, 1..=32), off the ECS tick thread. Chunk biomes are 3D
 (4x4x4 quarts) on the wire and in storage (`Data3D`).
 
 Generation runs through `world::generator::ChunkPipeline`: per-chunk terrain stages

@@ -508,8 +508,8 @@ pub struct WorldConfig {
     pub storage_provider: StorageProvider,
     /// BlazeDB cache capacity in chunks (default: 4096).
     pub blazedb_cache_chunks: usize,
-    /// Chunk generation worker threads; 0 picks half the available cores (at least 1,
-    /// at most 16).
+    /// Chunk generation worker threads; 0 picks all available cores but one (at least 1,
+    /// at most 32).
     pub generation_threads: usize,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub nether: Option<OtherDimensionConfig>,

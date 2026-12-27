@@ -35,9 +35,9 @@ impl NoiseRandom for Xoroshiro128 {
 /// 3D Perlin noise generator - cubiomes-accurate implementation.
 #[derive(Debug, Clone)]
 pub struct PerlinNoise {
-    /// Permutation table (257 entries for wrapping).
-    /// Stored as i32 for efficient SIMD gather operations.
-    pub d: [i32; 257],
+    /// Permutation of 0..256, written twice: a sum of two entries plus one
+    /// indexes it without wrapping.
+    pub d: [u8; 512],
     /// X offset
     pub a: f64,
     /// Y offset
@@ -48,8 +48,8 @@ pub struct PerlinNoise {
     pub amplitude: f64,
     /// Lacunarity (frequency multiplier)
     pub lacunarity: f64,
-    /// Precomputed floor(b) mod 256 (as i32 for SIMD compatibility)
-    h2: i32,
+    /// Precomputed floor(b) mod 256
+    h2: u8,
     /// Precomputed b - floor(b)
     d2: f64,
     /// Precomputed smoothstep(d2)
@@ -59,13 +59,13 @@ pub struct PerlinNoise {
 impl Default for PerlinNoise {
     fn default() -> Self {
         Self {
-            d: [0i32; 257],
+            d: [0; 512],
             a: 0.0,
             b: 0.0,
             c: 0.0,
             amplitude: 1.0,
             lacunarity: 1.0,
-            h2: 0i32,
+            h2: 0,
             d2: 0.0,
             t2: 0.0,
         }
@@ -80,26 +80,18 @@ impl PerlinNoise {
         let b = rng.noise_next_double() * 256.0;
         let c = rng.noise_next_double() * 256.0;
 
-        // Initialize permutation table as i32 for SIMD gather operations
-        let mut d = [0i32; 257];
-
         // Initialize with identity
-        for (i, slot) in d.iter_mut().enumerate().take(256) {
-            *slot = i as i32;
-        }
+        let mut d: [u8; 512] = std::array::from_fn(|i| i as u8);
 
         // Fisher-Yates shuffle
         for i in 0..256 {
             let j = rng.noise_next_int(256 - i as u32) as usize + i;
             d.swap(i, j);
         }
-        // Wrap around for easier indexing
-        d[256] = d[0];
+        d.copy_within(..256, 256);
 
         // Precompute y-related values
-        let i2 = b.floor();
-        let d2 = b - i2;
-        let h2 = (i2 as i32) & 255;
+        let (h2, d2) = cell(b);
         let t2 = d2 * d2 * d2 * (d2 * (d2 * 6.0 - 15.0) + 10.0);
 
         Self {
@@ -134,64 +126,46 @@ impl PerlinNoise {
         let (d2, h2, t2) = if y == 0.0 {
             (self.d2, self.h2, self.t2)
         } else {
-            let y = y + self.b;
-            let i2 = y.floor();
-            let d2 = y - i2;
-            let h2 = (i2 as i32) & 255;
+            let (h2, d2) = cell(y + self.b);
             let t2 = d2 * d2 * d2 * (d2 * (d2 * 6.0 - 15.0) + 10.0);
             (d2, h2, t2)
         };
 
-        let d1 = x + self.a;
-        let d3 = z + self.c;
-
-        let i1 = d1.floor();
-        let i3 = d3.floor();
-        let d1 = d1 - i1;
-        let d3 = d3 - i3;
-
-        let h1 = (i1 as i32) & 255;
-        let h3 = (i3 as i32) & 255;
+        let (h1, d1) = cell(x + self.a);
+        let (h3, d3) = cell(z + self.c);
 
         let t1 = d1 * d1 * d1 * (d1 * (d1 * 6.0 - 15.0) + 10.0);
         let t3 = d3 * d3 * d3 * (d3 * (d3 * 6.0 - 15.0) + 10.0);
 
-        let idx = &self.d;
+        let corners = self.corners(self.edges(h1), h2, h3);
+        interpolate::<FUSED>(corners, [d1, d2, d3], [t1, t2, t3])
+    }
 
-        // Calculate hash indices using i32 arithmetic with masking
-        let a1 = (idx[h1 as usize] + h2) & 255;
-        let b1 = (idx[((h1 + 1) & 255) as usize] + h2) & 255;
+    /// Permutation entries of a cell's two X edges.
+    #[inline(always)]
+    fn edges(&self, xi: u8) -> [u8; 2] {
+        let xi = usize::from(xi);
+        [self.d[xi], self.d[xi + 1]]
+    }
 
-        let a2 = (idx[a1 as usize] + h3) & 255;
-        let a3 = (idx[((a1 + 1) & 255) as usize] + h3) & 255;
-        let b2 = (idx[b1 as usize] + h3) & 255;
-        let b3 = (idx[((b1 + 1) & 255) as usize] + h3) & 255;
-
-        // Calculate gradients and interpolate
-        let l1 = indexed_lerp(idx[a2 as usize] & 15, d1, d2, d3);
-        let l2 = indexed_lerp(idx[b2 as usize] & 15, d1 - 1.0, d2, d3);
-        let l3 = indexed_lerp(idx[a3 as usize] & 15, d1, d2 - 1.0, d3);
-        let l4 = indexed_lerp(idx[b3 as usize] & 15, d1 - 1.0, d2 - 1.0, d3);
-        let l5 = indexed_lerp(idx[((a2 + 1) & 255) as usize] & 15, d1, d2, d3 - 1.0);
-        let l6 = indexed_lerp(idx[((b2 + 1) & 255) as usize] & 15, d1 - 1.0, d2, d3 - 1.0);
-        let l7 = indexed_lerp(idx[((a3 + 1) & 255) as usize] & 15, d1, d2 - 1.0, d3 - 1.0);
-        let l8 = indexed_lerp(
-            idx[((b3 + 1) & 255) as usize] & 15,
-            d1 - 1.0,
-            d2 - 1.0,
-            d3 - 1.0,
-        );
-
-        // Trilinear interpolation
-        let l1 = lerp_with::<FUSED>(t1, l1, l2);
-        let l3 = lerp_with::<FUSED>(t1, l3, l4);
-        let l5 = lerp_with::<FUSED>(t1, l5, l6);
-        let l7 = lerp_with::<FUSED>(t1, l7, l8);
-
-        let l1 = lerp_with::<FUSED>(t2, l1, l3);
-        let l5 = lerp_with::<FUSED>(t2, l5, l7);
-
-        lerp_with::<FUSED>(t3, l1, l5)
+    /// Gradient hashes of a cell's corners: X varies fastest, then Y, then Z.
+    #[inline(always)]
+    fn corners(&self, [low, high]: [u8; 2], yi: u8, zi: u8) -> [u8; 8] {
+        let d = &self.d;
+        let sum = |a: u8, b: u8| usize::from(a) + usize::from(b);
+        let (a, b) = (sum(low, yi), sum(high, yi));
+        let (a0, a1) = (sum(d[a], zi), sum(d[a + 1], zi));
+        let (b0, b1) = (sum(d[b], zi), sum(d[b + 1], zi));
+        [
+            d[a0],
+            d[b0],
+            d[a1],
+            d[b1],
+            d[a0 + 1],
+            d[b0 + 1],
+            d[a1 + 1],
+            d[b1 + 1],
+        ]
     }
 
     /// Sample 2D noise (y=0).
@@ -238,19 +212,9 @@ impl PerlinNoise {
         y_orig: f64,
     ) -> f64 {
         // Add offsets (only to the sampling coordinates, NOT to y_orig)
-        let d1 = x + self.a;
-        let d2_raw = y + self.b; // Java: j = e + this.yo
-        let d3 = z + self.c;
-
-        // Floor
-        let i1 = d1.floor();
-        let i2 = d2_raw.floor(); // Java: m = Mth.floor(j)
-        let i3 = d3.floor();
-
-        // Fractional parts
-        let d1 = d1 - i1;
-        let d2 = d2_raw - i2; // Java: p = j - m (fractional y after offset)
-        let d3 = d3 - i3;
+        let (h1, d1) = cell(x + self.a);
+        let (h2, d2) = cell(y + self.b); // Java: j = e + this.yo, m = Mth.floor(j), p = j - m
+        let (h3, d3) = cell(z + self.c);
 
         // h in Java is NOT offset by yo - it's used directly for comparison
         // y_orig is the unmodified h value (e.g., h*o or e*o from BlendedNoise)
@@ -275,218 +239,76 @@ impl PerlinNoise {
         // d2 (original) is used for smoothstep
         let d2_smeared = d2 - s;
 
-        let h1 = (i1 as i32) & 255;
-        let h2 = (i2 as i32) & 255;
-        let h3 = (i3 as i32) & 255;
-
         // Smoothstep uses ORIGINAL d2 (not smeared)
         let t1 = d1 * d1 * d1 * (d1 * (d1 * 6.0 - 15.0) + 10.0);
         let t2 = d2 * d2 * d2 * (d2 * (d2 * 6.0 - 15.0) + 10.0); // original d2
         let t3 = d3 * d3 * d3 * (d3 * (d3 * 6.0 - 15.0) + 10.0);
 
-        let idx = &self.d;
-
-        // Calculate hash indices
-        let a1 = (idx[h1 as usize] + h2) & 255;
-        let b1 = (idx[((h1 + 1) & 255) as usize] + h2) & 255;
-
-        let a2 = (idx[a1 as usize] + h3) & 255;
-        let a3 = (idx[((a1 + 1) & 255) as usize] + h3) & 255;
-        let b2 = (idx[b1 as usize] + h3) & 255;
-        let b3 = (idx[((b1 + 1) & 255) as usize] + h3) & 255;
-
         // Gradients use SMEARED d2
-        let l1 = indexed_lerp(idx[a2 as usize] & 15, d1, d2_smeared, d3);
-        let l2 = indexed_lerp(idx[b2 as usize] & 15, d1 - 1.0, d2_smeared, d3);
-        let l3 = indexed_lerp(idx[a3 as usize] & 15, d1, d2_smeared - 1.0, d3);
-        let l4 = indexed_lerp(idx[b3 as usize] & 15, d1 - 1.0, d2_smeared - 1.0, d3);
-        let l5 = indexed_lerp(
-            idx[((a2 + 1) & 255) as usize] & 15,
-            d1,
-            d2_smeared,
-            d3 - 1.0,
-        );
-        let l6 = indexed_lerp(
-            idx[((b2 + 1) & 255) as usize] & 15,
-            d1 - 1.0,
-            d2_smeared,
-            d3 - 1.0,
-        );
-        let l7 = indexed_lerp(
-            idx[((a3 + 1) & 255) as usize] & 15,
-            d1,
-            d2_smeared - 1.0,
-            d3 - 1.0,
-        );
-        let l8 = indexed_lerp(
-            idx[((b3 + 1) & 255) as usize] & 15,
-            d1 - 1.0,
-            d2_smeared - 1.0,
-            d3 - 1.0,
-        );
-
-        // Trilinear interpolation
-        let l1 = lerp_with::<FUSED>(t1, l1, l2);
-        let l3 = lerp_with::<FUSED>(t1, l3, l4);
-        let l5 = lerp_with::<FUSED>(t1, l5, l6);
-        let l7 = lerp_with::<FUSED>(t1, l7, l8);
-
-        let l1 = lerp_with::<FUSED>(t2, l1, l3);
-        let l5 = lerp_with::<FUSED>(t2, l5, l7);
-
-        lerp_with::<FUSED>(t3, l1, l5)
+        let corners = self.corners(self.edges(h1), h2, h3);
+        interpolate::<FUSED>(corners, [d1, d2_smeared, d3], [t1, t2, t3])
     }
 
-    /// Sample 4 noise values with Y-smearing using portable SIMD.
+    /// [`Self::sample_smeared`] at four heights of one X and Z.
     ///
-    /// This is the SIMD version of `sample_smeared`, used by BlendedNoise.
-    /// The smearing quantizes the Y fractional part to reduce noise sensitivity
-    /// to Y changes, creating vertical stretching in terrain.
-    ///
-    /// # Arguments
-    /// * `x` - X coordinate (splatted for same X across all lanes)
-    /// * `y` - 4 Y coordinates
-    /// * `z` - Z coordinate (splatted for same Z across all lanes)
     /// * `y_scale` - Smear scale (same for all lanes)
     /// * `y_orig` - Original Y values for clamping comparison (NOT offset by yo)
     #[inline]
-    pub fn sample_smeared_4(
-        &self,
-        x: f64x4,
-        y: f64x4,
-        z: f64x4,
-        y_scale: f64,
-        y_orig: f64x4,
-    ) -> f64x4 {
+    pub fn sample_smeared_4(&self, x: f64, y: f64x4, z: f64, y_scale: f64, y_orig: f64x4) -> f64x4 {
         self.sample_smeared_4_with_lerp::<true>(x, y, z, y_scale, y_orig)
     }
 
     #[inline]
     fn sample_smeared_4_with_lerp<const FUSED: bool>(
         &self,
-        x: f64x4,
+        x: f64,
         y: f64x4,
-        z: f64x4,
+        z: f64,
         y_scale: f64,
         y_orig: f64x4,
     ) -> f64x4 {
-        let one = f64x4::splat(1.0);
-        let zero = f64x4::splat(0.0);
-        let mask_255 = i32x4::splat(255);
-        let mask_15 = i32x4::splat(15);
-
-        // Offset coordinates
-        let d1_vec = x + f64x4::splat(self.a);
-        let d2_raw = y + f64x4::splat(self.b);
-        let d3_vec = z + f64x4::splat(self.c);
-
-        // Floor
-        let i1_vec = d1_vec.floor();
-        let i2_vec = d2_raw.floor();
-        let i3_vec = d3_vec.floor();
-
-        // Fractional parts
-        let d1 = d1_vec - i1_vec;
-        let d2 = d2_raw - i2_vec; // Original fractional Y (for smoothstep)
-        let d3 = d3_vec - i3_vec;
-
-        // Compute smeared d2 for gradient computation
-        // Java: if (h >= 0.0 && h < p) r = h; else r = p;
-        // Java: s = floor(r / g + epsilon) * g
-        let d2_smeared = if y_scale != 0.0 {
-            let y_scale_v = f64x4::splat(y_scale);
+        self.sample_column::<FUSED>(x, y, z, |d2| {
+            if y_scale == 0.0 {
+                return d2;
+            }
+            // Java: if (h >= 0.0 && h < p) r = h; else r = p;
+            // Java: s = floor(r / g + epsilon) * g
+            let scale = f64x4::splat(y_scale);
             let epsilon = f64x4::splat(if FUSED { 1.0e-7 } else { f64::from(1.0e-7_f32) });
-
-            // Mask: h >= 0.0 && h < d2
-            let mask_ge_zero = y_orig.simd_ge(zero);
-            let mask_lt_d2 = y_orig.simd_lt(d2);
-            let use_y_orig = mask_ge_zero & mask_lt_d2;
-
-            // r = use_y_orig ? y_orig : d2
+            let use_y_orig = y_orig.simd_ge(f64x4::splat(0.0)) & y_orig.simd_lt(d2);
             let r = use_y_orig.select(y_orig, d2);
+            d2 - (r / scale + epsilon).floor() * scale
+        })
+    }
 
-            // s = floor(r / y_scale + epsilon) * y_scale
-            let s = ((r / y_scale_v) + epsilon).floor() * y_scale_v;
-
-            d2 - s
-        } else {
-            d2
-        };
-
-        // Hash indices (cast to i32, mask to 0-255)
-        let h1 = i1_vec.cast::<i32>() & mask_255;
-        let h2 = i2_vec.cast::<i32>() & mask_255;
-        let h3 = i3_vec.cast::<i32>() & mask_255;
-
-        // Compute smoothstep using ORIGINAL d2 (not smeared)
-        let t1 = smoothstep_simd::<FUSED>(d1);
-        let t2 = smoothstep_simd::<FUSED>(d2); // Original d2 for smoothstep
-        let t3 = smoothstep_simd::<FUSED>(d3);
-
-        // --- HASHING using gather ---
-        let d_slice = &self.d;
-
-        let gather_d = |idx: i32x4| -> i32x4 {
-            let safe_idx = idx & mask_255;
-            let indices = safe_idx.cast::<usize>();
-            Simd::gather_or_default(d_slice, indices)
-        };
-
-        // Layer 1: h1 lookups
-        let a1_base = gather_d(h1);
-        let b1_base = gather_d(h1 + i32x4::splat(1));
-
-        // Add h2
-        let a1 = a1_base + h2;
-        let b1 = b1_base + h2;
-
-        // Layer 2: resolve a1, b1
-        let a2_base = gather_d(a1);
-        let a3_base = gather_d(a1 + i32x4::splat(1));
-        let b2_base = gather_d(b1);
-        let b3_base = gather_d(b1 + i32x4::splat(1));
-
-        // Add h3 to get final indices
-        let a2 = a2_base + h3;
-        let a3 = a3_base + h3;
-        let b2 = b2_base + h3;
-        let b3 = b3_base + h3;
-
-        // Final gradient lookups
-        let grad_a2 = gather_d(a2) & mask_15;
-        let grad_b2 = gather_d(b2) & mask_15;
-        let grad_a3 = gather_d(a3) & mask_15;
-        let grad_b3 = gather_d(b3) & mask_15;
-
-        let grad_a2p1 = gather_d(a2 + i32x4::splat(1)) & mask_15;
-        let grad_b2p1 = gather_d(b2 + i32x4::splat(1)) & mask_15;
-        let grad_a3p1 = gather_d(a3 + i32x4::splat(1)) & mask_15;
-        let grad_b3p1 = gather_d(b3 + i32x4::splat(1)) & mask_15;
-
-        // --- INTERPOLATION using SMEARED d2 for gradients ---
-        let d1_m1 = d1 - one;
-        let d2_smeared_m1 = d2_smeared - one;
-        let d3_m1 = d3 - one;
-
-        let l1 = indexed_lerp_simd(grad_a2, d1, d2_smeared, d3);
-        let l2 = indexed_lerp_simd(grad_b2, d1_m1, d2_smeared, d3);
-        let l3 = indexed_lerp_simd(grad_a3, d1, d2_smeared_m1, d3);
-        let l4 = indexed_lerp_simd(grad_b3, d1_m1, d2_smeared_m1, d3);
-        let l5 = indexed_lerp_simd(grad_a2p1, d1, d2_smeared, d3_m1);
-        let l6 = indexed_lerp_simd(grad_b2p1, d1_m1, d2_smeared, d3_m1);
-        let l7 = indexed_lerp_simd(grad_a3p1, d1, d2_smeared_m1, d3_m1);
-        let l8 = indexed_lerp_simd(grad_b3p1, d1_m1, d2_smeared_m1, d3_m1);
-
-        // Trilinear interpolation using ORIGINAL d2's smoothstep
-        let l1 = lerp_simd::<FUSED>(t1, l1, l2);
-        let l3 = lerp_simd::<FUSED>(t1, l3, l4);
-        let l5 = lerp_simd::<FUSED>(t1, l5, l6);
-        let l7 = lerp_simd::<FUSED>(t1, l7, l8);
-
-        let l1 = lerp_simd::<FUSED>(t2, l1, l3);
-        let l5 = lerp_simd::<FUSED>(t2, l5, l7);
-
-        lerp_simd::<FUSED>(t3, l1, l5)
+    /// Four heights of one X and Z. The cell's X and Z lookups and fades are
+    /// shared by all lanes, and lanes in the same cell share its gradients.
+    /// `smear` maps the fractional Y to the one the gradients see.
+    #[inline]
+    fn sample_column<const FUSED: bool>(
+        &self,
+        x: f64,
+        y: f64x4,
+        z: f64,
+        smear: impl Fn(f64x4) -> f64x4,
+    ) -> f64x4 {
+        let (h1, d1) = cell(x + self.a);
+        let (h2, d2) = cells(y + f64x4::splat(self.b));
+        let (h3, d3) = cell(z + self.c);
+        let edges = self.edges(h1);
+        let at = [f64x4::splat(d1), smear(d2), f64x4::splat(d3)];
+        let fades = [
+            f64x4::splat(smoothstep::<FUSED>(d1)),
+            smoothstep_simd::<FUSED>(d2),
+            f64x4::splat(smoothstep::<FUSED>(d3)),
+        ];
+        if h2 == [h2[0]; 4] {
+            let corners = self.corners(edges, h2[0], h3);
+            let corners = corners.map(|hash| u64x4::splat(hash.into()));
+            return interpolate_simd::<FUSED>(corners, at, fades);
+        }
+        let corners = by_corner(h2.map(|h2| self.corners(edges, h2, h3)));
+        interpolate_simd::<FUSED>(corners, at, fades)
     }
 
     /// Sample 4 noise values simultaneously using portable SIMD.
@@ -508,100 +330,18 @@ impl PerlinNoise {
 
     #[inline]
     fn sample_4_with_lerp<const FUSED: bool>(&self, x: f64x4, y: f64x4, z: f64x4) -> f64x4 {
-        let one = f64x4::splat(1.0);
-        let mask_255 = i32x4::splat(255);
-        let mask_15 = i32x4::splat(15);
-
-        // Offset coordinates
-        let d1_vec = x + f64x4::splat(self.a);
-        let y_vec = y + f64x4::splat(self.b);
-        let d3_vec = z + f64x4::splat(self.c);
-
-        // Floor
-        let i1_vec = d1_vec.floor();
-        let i2_vec = y_vec.floor();
-        let i3_vec = d3_vec.floor();
-
-        // Fractional parts
-        let d1 = d1_vec - i1_vec;
-        let d2 = y_vec - i2_vec;
-        let d3 = d3_vec - i3_vec;
-
-        // Hash indices (cast to i32, mask to 0-255)
-        let h1 = i1_vec.cast::<i32>() & mask_255;
-        let h2 = i2_vec.cast::<i32>() & mask_255;
-        let h3 = i3_vec.cast::<i32>() & mask_255;
-
-        // Compute smoothstep
-        let t1 = smoothstep_simd::<FUSED>(d1);
-        let t2 = smoothstep_simd::<FUSED>(d2);
-        let t3 = smoothstep_simd::<FUSED>(d3);
-
-        // --- HASHING using gather ---
-        let d_slice = &self.d;
-
-        // Helper for gathering from permutation table
-        let gather_d = |idx: i32x4| -> i32x4 {
-            let safe_idx = idx & mask_255;
-            let indices = safe_idx.cast::<usize>();
-            Simd::gather_or_default(d_slice, indices)
-        };
-
-        // Layer 1: h1 lookups
-        let a1_base = gather_d(h1);
-        let b1_base = gather_d(h1 + i32x4::splat(1));
-
-        // Add h2
-        let a1 = a1_base + h2;
-        let b1 = b1_base + h2;
-
-        // Layer 2: resolve a1, b1
-        let a2_base = gather_d(a1);
-        let a3_base = gather_d(a1 + i32x4::splat(1));
-        let b2_base = gather_d(b1);
-        let b3_base = gather_d(b1 + i32x4::splat(1));
-
-        // Add h3 to get final indices
-        let a2 = a2_base + h3;
-        let a3 = a3_base + h3;
-        let b2 = b2_base + h3;
-        let b3 = b3_base + h3;
-
-        // Final gradient lookups
-        let grad_a2 = gather_d(a2) & mask_15;
-        let grad_b2 = gather_d(b2) & mask_15;
-        let grad_a3 = gather_d(a3) & mask_15;
-        let grad_b3 = gather_d(b3) & mask_15;
-
-        let grad_a2p1 = gather_d(a2 + i32x4::splat(1)) & mask_15;
-        let grad_b2p1 = gather_d(b2 + i32x4::splat(1)) & mask_15;
-        let grad_a3p1 = gather_d(a3 + i32x4::splat(1)) & mask_15;
-        let grad_b3p1 = gather_d(b3 + i32x4::splat(1)) & mask_15;
-
-        // --- INTERPOLATION ---
-        let d1_m1 = d1 - one;
-        let d2_m1 = d2 - one;
-        let d3_m1 = d3 - one;
-
-        let l1 = indexed_lerp_simd(grad_a2, d1, d2, d3);
-        let l2 = indexed_lerp_simd(grad_b2, d1_m1, d2, d3);
-        let l3 = indexed_lerp_simd(grad_a3, d1, d2_m1, d3);
-        let l4 = indexed_lerp_simd(grad_b3, d1_m1, d2_m1, d3);
-        let l5 = indexed_lerp_simd(grad_a2p1, d1, d2, d3_m1);
-        let l6 = indexed_lerp_simd(grad_b2p1, d1_m1, d2, d3_m1);
-        let l7 = indexed_lerp_simd(grad_a3p1, d1, d2_m1, d3_m1);
-        let l8 = indexed_lerp_simd(grad_b3p1, d1_m1, d2_m1, d3_m1);
-
-        // Trilinear interpolation
-        let l1 = lerp_simd::<FUSED>(t1, l1, l2);
-        let l3 = lerp_simd::<FUSED>(t1, l3, l4);
-        let l5 = lerp_simd::<FUSED>(t1, l5, l6);
-        let l7 = lerp_simd::<FUSED>(t1, l7, l8);
-
-        let l1 = lerp_simd::<FUSED>(t2, l1, l3);
-        let l5 = lerp_simd::<FUSED>(t2, l5, l7);
-
-        lerp_simd::<FUSED>(t3, l1, l5)
+        if let (Some(x), Some(z)) = (uniform(x), uniform(z)) {
+            return self.sample_column::<FUSED>(x, y, z, |d2| d2);
+        }
+        let (h1, d1) = cells(x + f64x4::splat(self.a));
+        let (h2, d2) = cells(y + f64x4::splat(self.b));
+        let (h3, d3) = cells(z + f64x4::splat(self.c));
+        let corners = std::array::from_fn(|i| self.corners(self.edges(h1[i]), h2[i], h3[i]));
+        interpolate_simd::<FUSED>(
+            by_corner(corners),
+            [d1, d2, d3],
+            [d1, d2, d3].map(smoothstep_simd::<FUSED>),
+        )
     }
 
     /// Convenience: sample 4 points with arrays (converts to SIMD internally).
@@ -615,6 +355,46 @@ impl PerlinNoise {
 // =============================================================================
 // SIMD Helper Functions (Portable)
 // =============================================================================
+
+/// The lattice cell of a coordinate modulo 256, and the position inside it.
+#[inline(always)]
+fn cells(value: f64x4) -> ([u8; 4], f64x4) {
+    let floor = value.floor();
+    let cell = floor.cast::<i32>().to_array();
+    (cell.map(|cell| cell as u8), value - floor)
+}
+
+/// The value all four lanes hold, if it is the same to the bit.
+#[inline(always)]
+fn uniform(value: f64x4) -> Option<f64> {
+    let bits = value.to_bits();
+    (bits == u64x4::splat(bits[0])).then_some(value[0])
+}
+
+/// Turns each lane's corner hashes into each corner's lanes.
+#[inline(always)]
+fn by_corner(lanes: [[u8; 8]; 4]) -> [u64x4; 8] {
+    std::array::from_fn(|corner| u64x4::from_array(lanes.map(|lane| lane[corner].into())))
+}
+
+/// Trilinear interpolation of the corners' gradients at `x, y, z` in the cell.
+#[inline(always)]
+fn interpolate_simd<const FUSED: bool>(
+    corners: [u64x4; 8],
+    [x, y, z]: [f64x4; 3],
+    [t1, t2, t3]: [f64x4; 3],
+) -> f64x4 {
+    let one = f64x4::splat(1.0);
+    let (x1, y1, z1) = (x - one, y - one, z - one);
+    let edge = |corner: usize, y: f64x4, z: f64x4| {
+        let low = indexed_lerp_simd(corners[corner], x, y, z);
+        let high = indexed_lerp_simd(corners[corner + 1], x1, y, z);
+        lerp_simd::<FUSED>(t1, low, high)
+    };
+    let near = lerp_simd::<FUSED>(t2, edge(0, y, z), edge(2, y1, z));
+    let far = lerp_simd::<FUSED>(t2, edge(4, y, z1), edge(6, y1, z1));
+    lerp_simd::<FUSED>(t3, near, far)
+}
 
 /// Smoothstep: t³(t(6t - 15) + 10)
 #[inline(always)]
@@ -644,56 +424,67 @@ fn lerp_simd<const FUSED: bool>(t: f64x4, a: f64x4, b: f64x4) -> f64x4 {
     }
 }
 
-/// Branchless gradient selection (SIMD).
+/// Branchless gradient selection (SIMD) by the low four bits of `h`.
 ///
 /// Logic matches standard Perlin:
 /// - u = (h < 8) ? x : y
 /// - v = (h < 4) ? y : ((h == 12 || h == 14) ? x : z)
 /// - result = ((h & 1) ? -u : u) + ((h & 2) ? -v : v)
 #[inline(always)]
-fn indexed_lerp_simd(idx: i32x4, x: f64x4, y: f64x4, z: f64x4) -> f64x4 {
-    // Note: idx is already masked to & 15 by caller
-    // Convert to i64 since f64's mask type is i64
-    let idx64: i64x4 = idx.cast();
-
-    let one = i64x4::splat(1);
-    let two = i64x4::splat(2);
-    let four = i64x4::splat(4);
-    let eight = i64x4::splat(8);
-    let twelve = i64x4::splat(12);
-    let fourteen = i64x4::splat(14);
-
-    // u = h < 8 ? x : y
-    let mask_u = idx64.simd_lt(eight);
-    let u = mask_u.select(x, y);
-
-    // v = h < 4 ? y : ((h == 12 || h == 14) ? x : z)
-    let mask_less_4 = idx64.simd_lt(four);
-    let mask_12 = idx64.simd_eq(twelve);
-    let mask_14 = idx64.simd_eq(fourteen);
-    let mask_12_or_14 = mask_12 | mask_14;
-
-    let v_inner = mask_12_or_14.select(x, z);
-    let v = mask_less_4.select(y, v_inner);
-
-    // If (idx & 1) != 0, negate u
-    let mask_neg_u = (idx64 & one).simd_ne(i64x4::splat(0));
-    let u_final = mask_neg_u.select(-u, u);
-
-    // If (idx & 2) != 0, negate v
-    let mask_neg_v = (idx64 & two).simd_ne(i64x4::splat(0));
-    let v_final = mask_neg_v.select(-v, v);
-
-    u_final + v_final
+fn indexed_lerp_simd(h: u64x4, x: f64x4, y: f64x4, z: f64x4) -> f64x4 {
+    let splat = u64x4::splat;
+    let zero = splat(0);
+    let u = (h & splat(8)).simd_eq(zero).select(x, y);
+    let v = (h & splat(13)).simd_eq(splat(12)).select(x, z);
+    let v = (h & splat(12)).simd_eq(zero).select(y, v);
+    // Move the sign choices, bits 0 and 1, to the sign bit.
+    let negate_u = h << splat(63);
+    let negate_v = (h >> splat(1)) << splat(63);
+    f64x4::from_bits(u.to_bits() ^ negate_u) + f64x4::from_bits(v.to_bits() ^ negate_v)
 }
 
 // =============================================================================
 // Scalar Helper Functions
 // =============================================================================
 
+/// The lattice cell of a coordinate modulo 256, and the position inside it.
+#[inline(always)]
+fn cell(value: f64) -> (u8, f64) {
+    let floor = value.floor();
+    (floor as i32 as u8, value - floor)
+}
+
+/// Scalar twin of [`smoothstep_simd`], fused in the same place.
+#[inline(always)]
+fn smoothstep<const FUSED: bool>(d: f64) -> f64 {
+    let inner = if FUSED {
+        (d * 6.0 - 15.0).mul_add(d, 10.0)
+    } else {
+        (d * 6.0 - 15.0) * d + 10.0
+    };
+    d * d * d * inner
+}
+
+/// Trilinear interpolation of the corners' gradients at `x, y, z` in the cell.
+#[inline(always)]
+fn interpolate<const FUSED: bool>(
+    corners: [u8; 8],
+    [x, y, z]: [f64; 3],
+    [t1, t2, t3]: [f64; 3],
+) -> f64 {
+    let edge = |corner: usize, y: f64, z: f64| {
+        let low = indexed_lerp(corners[corner] & 15, x, y, z);
+        let high = indexed_lerp(corners[corner + 1] & 15, x - 1.0, y, z);
+        lerp_with::<FUSED>(t1, low, high)
+    };
+    let near = lerp_with::<FUSED>(t2, edge(0, y, z), edge(2, y - 1.0, z));
+    let far = lerp_with::<FUSED>(t2, edge(4, y, z - 1.0), edge(6, y - 1.0, z - 1.0));
+    lerp_with::<FUSED>(t3, near, far)
+}
+
 /// Indexed gradient function (scalar).
 #[inline(always)]
-fn indexed_lerp(idx: i32, x: f64, y: f64, z: f64) -> f64 {
+fn indexed_lerp(idx: u8, x: f64, y: f64, z: f64) -> f64 {
     let u = if idx < 8 { x } else { y };
     let v = if idx < 4 {
         y
@@ -702,9 +493,9 @@ fn indexed_lerp(idx: i32, x: f64, y: f64, z: f64) -> f64 {
     } else {
         z
     };
-    let u_final = if (idx & 1) != 0 { -u } else { u };
-    let v_final = if (idx & 2) != 0 { -v } else { v };
-    u_final + v_final
+    // Flipping sign bits keeps the random hash out of the branch predictor.
+    let sign = |bit: u8| u64::from(idx >> bit) << 63;
+    f64::from_bits(u.to_bits() ^ sign(0)) + f64::from_bits(v.to_bits() ^ sign(1))
 }
 
 #[inline(always)]
@@ -1177,18 +968,18 @@ impl BlendedNoise {
         let zero = f64x4::splat(0.0);
 
         // Scale coordinates by base multiplier (684.412 * scale)
-        let dx = f64x4::splat(x * self.xz_multiplier);
+        let dx = x * self.xz_multiplier;
         let dy = y * f64x4::splat(self.y_multiplier);
-        let dz = f64x4::splat(z * self.xz_multiplier);
+        let dz = z * self.xz_multiplier;
 
         // Coarser scale for main noise (divide by factor)
-        let gx = f64x4::splat(x * self.xz_multiplier / self.xz_factor);
+        let gx = dx / self.xz_factor;
         let gy = if FUSED {
             y * f64x4::splat(self.y_multiplier / self.y_factor)
         } else {
             dy / f64x4::splat(self.y_factor)
         };
-        let gz = f64x4::splat(z * self.xz_multiplier / self.xz_factor);
+        let gz = dz / self.xz_factor;
 
         // Sample main noise (8 octaves) - determines the blend factor
         let mut n = f64x4::splat(0.0);
@@ -1198,9 +989,9 @@ impl BlendedNoise {
                 let o_v = f64x4::splat(o);
                 // Main noise uses smeared sampling with k*o as smear scale, gy*o as y_orig
                 let sampled = self.main.octaves[p].sample_smeared_4_with_lerp::<FUSED>(
-                    wrap_coord_simd_with::<FUSED>(gx * o_v),
+                    wrap_coord_with::<FUSED>(gx * o),
                     wrap_coord_simd_with::<FUSED>(gy * o_v),
-                    wrap_coord_simd_with::<FUSED>(gz * o_v),
+                    wrap_coord_with::<FUSED>(gz * o),
                     self.main_smear_scale * o, // k * o
                     gy * o_v,                  // h * o (not wrapped, used for clamping)
                 );
@@ -1218,6 +1009,7 @@ impl BlendedNoise {
         let use_min_only = q.simd_le(zero);
         let need_min = !use_max_only;
         let need_max = !use_min_only;
+        let (any_min, any_max) = (need_min.any(), need_max.any());
 
         // Sample limit noises (16 octaves each)
         let mut l = f64x4::splat(0.0); // minLimitNoise sum
@@ -1228,28 +1020,25 @@ impl BlendedNoise {
             let o_v = f64x4::splat(o);
             let inv_o = f64x4::splat(1.0 / o);
 
+            // Both limits sample the same coordinates.
+            let orig = dy * o_v; // e * o (not wrapped)
+            let wx = wrap_coord_with::<FUSED>(dx * o);
+            let wy = wrap_coord_simd_with::<FUSED>(orig);
+            let wz = wrap_coord_with::<FUSED>(dz * o);
+            let smear = self.limit_smear_scale * o; // j * o
+
             // Sample min_limit noise if any lane needs it
-            if r < self.min_limit.octaves.len() && need_min.any() {
-                let sample = self.min_limit.octaves[r].sample_smeared_4_with_lerp::<FUSED>(
-                    wrap_coord_simd_with::<FUSED>(dx * o_v),
-                    wrap_coord_simd_with::<FUSED>(dy * o_v),
-                    wrap_coord_simd_with::<FUSED>(dz * o_v),
-                    self.limit_smear_scale * o, // j * o
-                    dy * o_v,                   // e * o (not wrapped)
-                );
+            if r < self.min_limit.octaves.len() && any_min {
+                let sample = self.min_limit.octaves[r]
+                    .sample_smeared_4_with_lerp::<FUSED>(wx, wy, wz, smear, orig);
                 // Only accumulate for lanes that need min
                 l = need_min.select(l + sample * inv_o, l);
             }
 
             // Sample max_limit noise if any lane needs it
-            if r < self.max_limit.octaves.len() && need_max.any() {
-                let sample = self.max_limit.octaves[r].sample_smeared_4_with_lerp::<FUSED>(
-                    wrap_coord_simd_with::<FUSED>(dx * o_v),
-                    wrap_coord_simd_with::<FUSED>(dy * o_v),
-                    wrap_coord_simd_with::<FUSED>(dz * o_v),
-                    self.limit_smear_scale * o, // j * o
-                    dy * o_v,                   // e * o (not wrapped)
-                );
+            if r < self.max_limit.octaves.len() && any_max {
+                let sample = self.max_limit.octaves[r]
+                    .sample_smeared_4_with_lerp::<FUSED>(wx, wy, wz, smear, orig);
                 // Only accumulate for lanes that need max
                 m = need_max.select(m + sample * inv_o, m);
             }
@@ -1279,15 +1068,25 @@ fn wrap_coord(value: f64) -> f64 {
     value - ((value / RANGE).floor() * RANGE)
 }
 
+/// Below this magnitude [`wrap_coord_java`] returns its argument. Half its range
+/// would be too much: just under it `value / RANGE + 0.5` rounds up to one.
+const UNWRAPPED: f64 = 16_777_215.0;
+
 /// Native centered wrapping, kept separate from the calibrated fused backend.
 #[inline]
 fn wrap_coord_java(value: f64) -> f64 {
     const RANGE: f64 = 33_554_432.0;
+    if value.abs() < UNWRAPPED {
+        return value;
+    }
     value - (value / RANGE + 0.5).floor() * RANGE
 }
 
 #[inline]
 fn wrap_coord_java_simd(value: f64x4) -> f64x4 {
+    if value.abs().simd_lt(f64x4::splat(UNWRAPPED)).all() {
+        return value;
+    }
     let range = f64x4::splat(33_554_432.0);
     value - (value / range + f64x4::splat(0.5)).floor() * range
 }
@@ -1772,22 +1571,254 @@ mod tests {
     }
 
     #[test]
-    fn test_permutation_table_i32() {
-        // Verify the permutation table contains valid values
-        let mut rng = Xoroshiro128::from_seed(54321);
-        let noise = PerlinNoise::new(&mut rng);
+    fn the_permutation_table_is_a_permutation_written_twice() {
+        let noise = PerlinNoise::new(&mut Xoroshiro128::from_seed(54321));
+        let mut sorted = noise.d[..256].to_vec();
+        sorted.sort_unstable();
+        assert!(sorted.into_iter().eq(0..=255));
+        assert_eq!(noise.d[..256], noise.d[256..]);
+    }
 
-        // All values should be in 0..256 range
-        for &val in &noise.d[..256] {
-            assert!(
-                (0..256).contains(&val),
-                "Invalid permutation value: {}",
-                val
-            );
+    /// Coordinates where a shared-cell kernel could go wrong: cell borders,
+    /// signed zeros, both wrapping limits and beyond, and random ones between.
+    struct Coordinates(Xoroshiro128);
+
+    impl Coordinates {
+        fn one(&mut self) -> f64 {
+            const EDGES: [f64; 7] = [
+                0.0,
+                1.0,
+                255.0,
+                256.0,
+                UNWRAPPED,
+                16_777_216.0,
+                33_554_432.0,
+            ];
+            let value = match self.0.next_int(6) {
+                0 => {
+                    let edge = EDGES[self.0.next_int(7) as usize];
+                    // Up to three representable values away.
+                    f64::from_bits(
+                        edge.to_bits()
+                            .saturating_add_signed(i64::from(self.0.next_int(7)) - 3),
+                    )
+                }
+                1 => f64::from(self.0.next_int(4096)) * 0.25,
+                2 => self.0.next_double() * 1.0e-12,
+                3 => self.0.next_double() * 5.0e9,
+                4 => self.0.next_double() * 3.0e7,
+                _ => self.0.next_double() * 600.0,
+            };
+            if self.0.next_int(2) == 0 {
+                value
+            } else {
+                -value
+            }
         }
 
-        // Wrap value should match first value
-        assert_eq!(noise.d[256], noise.d[0]);
+        /// Heights in one cell, in different cells, all equal or unrelated.
+        fn lanes(&mut self) -> [f64; 4] {
+            let first = self.one();
+            let step = [0.0, 0.015625, 0.3, 8.0][self.0.next_int(4) as usize];
+            match self.0.next_int(3) {
+                0 => [first; 4].map(|_| self.one()),
+                _ => std::array::from_fn(|lane| first + lane as f64 * step),
+            }
+        }
+    }
+
+    /// One lane of the four-lane samplers as Java writes `ImprovedNoise`, every
+    /// lookup wrapped and nothing shared.
+    fn reference<const FUSED: bool>(
+        noise: &PerlinNoise,
+        [x, y, z]: [f64; 3],
+        smear: Option<(f64, f64)>,
+    ) -> f64 {
+        let split = |value: f64| (value.floor() as i32, value - value.floor());
+        let ((xi, x), (yi, y), (zi, z)) =
+            (split(x + noise.a), split(y + noise.b), split(z + noise.c));
+        let smeared = match smear {
+            Some((scale, h)) if scale != 0.0 => {
+                let r = if h >= 0.0 && h < y { h } else { y };
+                let epsilon = if FUSED { 1.0e-7 } else { f64::from(1.0e-7_f32) };
+                y - (r / scale + epsilon).floor() * scale
+            }
+            _ => y,
+        };
+        let p = |i: i32| i32::from(noise.d[(i & 255) as usize]);
+        let gradient = |dx: i32, dy: i32, dz: i32| {
+            // Cells past the range of an `i32` saturate, then wrap.
+            let next = |cell: i32, d: i32| cell.wrapping_add(d) & 255;
+            let hash = p(p(p(next(xi, dx)) + next(yi, dy)) + next(zi, dz)) & 15;
+            let (x, y, z) = (
+                x - f64::from(dx),
+                smeared - f64::from(dy),
+                z - f64::from(dz),
+            );
+            let u = if hash < 8 { x } else { y };
+            let v = match hash {
+                0..4 => y,
+                12 | 14 => x,
+                _ => z,
+            };
+            (if hash & 1 == 0 { u } else { -u }) + (if hash & 2 == 0 { v } else { -v })
+        };
+        let lerp = |t: f64, a: f64, b: f64| {
+            if FUSED {
+                t.mul_add(b - a, a)
+            } else {
+                a + t * (b - a)
+            }
+        };
+        let fade = |t: f64| {
+            let inner = t * 6.0 - 15.0;
+            t * t
+                * t
+                * if FUSED {
+                    inner.mul_add(t, 10.0)
+                } else {
+                    inner * t + 10.0
+                }
+        };
+        let edge = |dy, dz| lerp(fade(x), gradient(0, dy, dz), gradient(1, dy, dz));
+        let face = |dz| lerp(fade(y), edge(0, dz), edge(1, dz));
+        lerp(fade(z), face(0), face(1))
+    }
+
+    fn perlin_lanes_match_the_reference<const FUSED: bool>() {
+        let mut at = Coordinates(Xoroshiro128::from_seed(1));
+        for seed in 0..40 {
+            let noise = PerlinNoise::new(&mut Xoroshiro128::from_seed(seed));
+            for _ in 0..500 {
+                let (x, z, ys, hs) = (at.one(), at.one(), at.lanes(), at.lanes());
+                let y = f64x4::from_array(ys);
+                let expected = ys.map(|y| reference::<FUSED>(&noise, [x, y, z], None).to_bits());
+                let column = noise.sample_4_with_lerp::<FUSED>(f64x4::splat(x), y, f64x4::splat(z));
+                assert_eq!(column.to_bits().to_array(), expected, "{x} {ys:?} {z}");
+
+                let (xs, zs) = (at.lanes(), at.lanes());
+                let mixed: [u64; 4] = std::array::from_fn(|i| {
+                    reference::<FUSED>(&noise, [xs[i], ys[i], zs[i]], None).to_bits()
+                });
+                let lanes = noise.sample_4_with_lerp::<FUSED>(xs.into(), y, zs.into());
+                assert_eq!(lanes.to_bits().to_array(), mixed, "{xs:?} {ys:?} {zs:?}");
+
+                let scale = [0.0, 0.125, 4.277575, 684.412][at.0.next_int(4) as usize];
+                let expected: [u64; 4] = std::array::from_fn(|i| {
+                    reference::<FUSED>(&noise, [x, ys[i], z], Some((scale, hs[i]))).to_bits()
+                });
+                let smeared = noise.sample_smeared_4_with_lerp::<FUSED>(x, y, z, scale, hs.into());
+                assert_eq!(
+                    smeared.to_bits().to_array(),
+                    expected,
+                    "{x} {ys:?} {z} scale {scale} from {hs:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn shared_cells_match_the_scalar_reference_to_the_bit() {
+        perlin_lanes_match_the_reference::<false>();
+        perlin_lanes_match_the_reference::<true>();
+    }
+
+    /// Java's own scalar path wraps, sums and blends the same way.
+    #[test]
+    fn native_octave_lanes_match_their_scalar_samplers_to_the_bit() {
+        let mut at = Coordinates(Xoroshiro128::from_seed(2));
+        for seed in 0..20 {
+            let mut rng = Xoroshiro128::from_seed(seed);
+            let normal = NativeDoublePerlinNoise::new_java(&mut rng, &[1.5, 0.0, 1.0, 0.7], -5);
+            let blended = BlendedNoise::new(&mut rng, 0.25, 0.125, 80.0, 160.0, 8.0);
+            for _ in 0..200 {
+                let (x, z, ys) = (at.one(), at.one(), at.lanes());
+                let y = f64x4::from_array(ys);
+                let expected = ys.map(|y| normal.sample_java(x, y, z).to_bits());
+                let column = normal.sample_java_4(f64x4::splat(x), y, f64x4::splat(z));
+                assert_eq!(column.to_bits().to_array(), expected, "{x} {ys:?} {z}");
+
+                let (xs, zs) = (at.lanes(), at.lanes());
+                let mixed: [u64; 4] =
+                    std::array::from_fn(|i| normal.sample_java(xs[i], ys[i], zs[i]).to_bits());
+                let lanes = normal.sample_java_4(xs.into(), y, zs.into());
+                assert_eq!(lanes.to_bits().to_array(), mixed, "{xs:?} {ys:?} {zs:?}");
+
+                let expected = ys.map(|y| blended.sample_java(x, y, z).to_bits());
+                let column = blended.sample_java_4(x, y, z);
+                assert_eq!(column.to_bits().to_array(), expected, "{x} {ys:?} {z}");
+            }
+        }
+    }
+
+    /// The unwrapped range must end before Java's formula first wraps, which is
+    /// just below 2^24 and not at it.
+    #[test]
+    fn small_coordinates_skip_only_wraps_that_change_nothing() {
+        const RANGE: f64 = 33_554_432.0;
+        let java = |value: f64| value - (value / RANGE + 0.5).floor() * RANGE;
+        let below = 16_777_216.0_f64.next_down();
+        assert_ne!(java(below), below);
+
+        let mut at = Coordinates(Xoroshiro128::from_seed(3));
+        let edges = [
+            0.0,
+            below,
+            UNWRAPPED,
+            UNWRAPPED.next_down(),
+            UNWRAPPED.next_up(),
+        ];
+        let random = (0..20_000).map(|_| at.one());
+        for value in edges.into_iter().flat_map(|v| [v, -v]).chain(random) {
+            let expected = java(value).to_bits();
+            assert_eq!(wrap_coord_java(value).to_bits(), expected, "{value}");
+            for other in [1.0, RANGE] {
+                let lanes = wrap_coord_java_simd(f64x4::from_array([other, value, other, value]));
+                assert_eq!(lanes[1].to_bits(), expected, "{value} beside {other}");
+            }
+        }
+    }
+
+    /// Digests recorded from the gather kernels that sampled every lane apart.
+    #[test]
+    fn samplers_keep_their_recorded_bits() {
+        const RECORDED: [u64; 6] = [
+            0x8ca9_e336_91c3_f89a,
+            0x4a07_8166_8047_150f,
+            0x2449_b61d_0656_6102,
+            0x35b7_2321_3712_2162,
+            0xe43e_afd8_722a_9cbb,
+            0x0aa8_3e79_3924_22e6,
+        ];
+        let mut rng = Xoroshiro128::from_seed(114_862_964_781_274_189);
+        let perlin = PerlinNoise::new(&mut rng);
+        let blended = BlendedNoise::new(&mut rng, 0.25, 0.375, 80.0, 60.0, 8.0);
+        let digest = |sample: &dyn Fn(f64, f64x4, f64) -> f64x4| {
+            let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+            for column in -40..40 {
+                let (x, z) = (
+                    f64::from(column) * 1021.3,
+                    f64::from(column * column) * -77.7,
+                );
+                for batch in 0..12 {
+                    let y = std::array::from_fn(|i| f64::from(batch * 4 + i as i32) * 8.0 - 64.0);
+                    for bits in sample(x, f64x4::from_array(y), z).to_bits().to_array() {
+                        hash = (hash ^ bits).wrapping_mul(0x0100_0000_01b3);
+                    }
+                }
+            }
+            hash
+        };
+        let splat = f64x4::splat;
+        let actual = [
+            digest(&|x, y, z| perlin.sample_4(splat(x), y * splat(0.01), splat(z))),
+            digest(&|x, y, z| perlin.sample_4(splat(x) + y, y, splat(z) - y)),
+            digest(&|x, y, z| perlin.sample_java_4(splat(x), y * splat(0.01), splat(z))),
+            digest(&|x, y, z| perlin.sample_java_4(splat(x) + y, y, splat(z) - y)),
+            digest(&|x, y, z| blended.sample_4(x, y, z)),
+            digest(&|x, y, z| blended.sample_java_4(x, y, z)),
+        ];
+        assert_eq!(actual, RECORDED);
     }
 
     #[test]

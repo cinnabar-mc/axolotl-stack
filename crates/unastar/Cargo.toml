@@ -108,10 +108,6 @@ name = "worldgen_parity_report"
 required-features = ["java-data"]
 
 [[example]]
-name = "worldgen_bench"
-required-features = ["java-data"]
-
-[[example]]
 name = "stream_bench"
 required-features = ["java-data"]
 
