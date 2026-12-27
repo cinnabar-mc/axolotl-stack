@@ -139,6 +139,9 @@ pub struct NativeTraits {
     /// An adult's melee hit throws its target up and away on top of the
     /// knockback (`mob::combat::throw`): the hoglin and the zoglin.
     pub throws_target: bool,
+    /// Its melee hit lifts the target on top of the knockback
+    /// (`mob::combat::throw`): the iron golem.
+    pub tosses_target: bool,
     /// The guardian classes: see [`GuardianClass`].
     pub guardian: Option<GuardianClass>,
     /// The allay class: see `mob::life::allay`.
@@ -365,6 +368,7 @@ impl NativeTraits {
             _ => None,
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
+        let tosses_target = matches!(actor_type, ActorType::IronGolem);
         let allay = matches!(actor_type, ActorType::Allay);
         let imitates = matches!(actor_type, ActorType::Parrot);
         let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
@@ -474,6 +478,7 @@ impl NativeTraits {
                 fall_damage_share,
                 witch,
                 throws_target,
+                tosses_target,
                 guardian,
                 allay,
                 dance,
@@ -538,6 +543,7 @@ impl NativeTraits {
                 fall_damage_share,
                 witch,
                 throws_target,
+                tosses_target,
                 guardian,
                 allay,
                 dance,

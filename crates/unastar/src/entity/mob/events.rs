@@ -365,10 +365,12 @@ impl MobFacts<'_> {
         Some(now.saturating_sub(since))
     }
 
-    /// `is_temperature_value`: the temperature of the biome at the feet.
-    /// Provisional: BDS may cool it with height, as its snowfall does.
+    /// `is_temperature_value`: the temperature of the biome at the feet, which
+    /// falls with the height.
     fn temperature(&self, entity: Entity) -> Option<f32> {
-        Some(self.biome(entity)?.climate.as_ref()?.temperature)
+        let y = self.world.get::<Position>(entity)?.0.y.floor() as i32;
+        let climate = self.biome(entity)?.climate.as_ref()?;
+        Some(sky::temperature(climate, y))
     }
 
     /// `has_component`: the actor has the component, or for the

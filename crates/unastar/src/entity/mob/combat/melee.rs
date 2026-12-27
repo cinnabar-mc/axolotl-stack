@@ -2,8 +2,8 @@
 //! dealt after the AI tick that decided it.
 //!
 //! In native order: viewers see `ActorEvent` StartAttacking (twice when the
-//! mob holds something); the damage is a uniform draw from the `attack`
-//! range plus the held weapon's damage and its enchantments', raised by
+//! mob holds something); the damage is a uniform draw of whole steps from the
+//! `attack` range plus the held weapon's damage and its enchantments', raised by
 //! Strength and lowered by Weakness; the hit (cause `entity_attack`, knocking
 //! the target away from the mob) goes through [`enchant::deal`]. When it
 //! hurt, Fire Aspect and Bane of Arthropods follow, a burning
@@ -160,10 +160,11 @@ pub(super) fn attack_damage(
     target: Entity,
 ) -> f32 {
     let base = if attack.damage_max > attack.damage_min {
-        world
-            .resource_mut::<EntityRandom>()
-            .0
-            .gen_range(attack.damage_min..=attack.damage_max)
+        // In whole steps, each as likely: 165 blows of BDS 1.26.71's iron
+        // golem (`testdata/bds-1.26.71-golems.json`).
+        let steps = (attack.damage_max - attack.damage_min) as u32;
+        let step = world.resource_mut::<EntityRandom>().0.gen_range(0..=steps);
+        attack.damage_min + step as f32
     } else {
         attack.damage_min
     };

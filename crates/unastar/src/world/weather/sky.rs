@@ -49,11 +49,18 @@ pub fn biome_at(world: &World, pos: IVec3) -> Option<&'static BiomeData> {
         .find(|row| row.id == id)
 }
 
-/// Whether it is cold enough at height `y` of a biome for snow and ice. The
-/// generator's snow line is ragged by a noise this leaves out.
-pub fn is_cold(climate: &BiomeClimate, y: i32) -> bool {
+/// The temperature at height `y` of a biome. BDS 1.26.71 melts snow golems in a
+/// savanna up to 238 or 246 and lets them lay snow in a jungle from 194 up, where
+/// this says 239 and 193 (`mob/testdata/bds-1.26.71-golems.json`): the rest is a
+/// noise this leaves out. In its flat worlds it cools from about 20 up.
+pub fn temperature(climate: &BiomeClimate, y: i32) -> f32 {
     let above = (y - COOLING_START_Y).max(0) as f32;
-    climate.temperature - above * COOLING_PER_BLOCK < FREEZE_TEMPERATURE
+    climate.temperature - above * COOLING_PER_BLOCK
+}
+
+/// Whether it is cold enough at height `y` of a biome for snow and ice.
+pub fn is_cold(climate: &BiomeClimate, y: i32) -> bool {
+    temperature(climate, y) < FREEZE_TEMPERATURE
 }
 
 /// The lowest position of the column at `x`, `z` with nothing above it that

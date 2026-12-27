@@ -272,6 +272,11 @@ pub const THROW_AWAY_MIN: f64 = 0.2;
 pub const THROW_AWAY_MAX: f64 = 0.7;
 /// … and up, uniform below this; provisional: Java Edition, `U × 0.5`.
 pub const THROW_UP_MAX: f64 = 0.5;
+/// What an iron golem's blow adds upwards to its authored knockback, scaled
+/// by the target's resistance with it (BDS 1.26.71
+/// `testdata/bds-1.26.71-golems.json`: a monster on the ground leaves at
+/// 0.8288, one in the air 0.868 over half its fall).
+pub const GOLEM_TOSS: f64 = 0.4;
 
 // --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
 

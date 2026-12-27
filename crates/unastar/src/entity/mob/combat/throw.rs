@@ -7,6 +7,10 @@
 //! measured on BDS, so the strength is Java Edition's
 //! ([`THROW_AWAY_MIN`](constants::THROW_AWAY_MIN) and its neighbours), added to
 //! the knockback of the hit. Knockback resistance scales it with the rest.
+//!
+//! An iron golem's blow (`NativeTraits::tosses_target`) always adds
+//! [`GOLEM_TOSS`](constants::GOLEM_TOSS) upwards to what its rules give, over
+//! their cap, as measured on BDS 1.26.71.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;
@@ -21,6 +25,16 @@ use crate::entity::mob::constants;
 /// The knockback of a hit by `attacker`, whose rules give `power`, with its
 /// throw added.
 pub fn thrown(world: &mut World, attacker: Entity, power: KnockbackPower) -> KnockbackPower {
+    let tosses = world
+        .get::<MobKind>(attacker)
+        .is_some_and(|kind| kind.0.native.tosses_target);
+    if tosses {
+        return KnockbackPower {
+            vertical: power.vertical + constants::GOLEM_TOSS / constants::KNOCKBACK_VERTICAL_SCALE,
+            vertical_cap: power.vertical_cap + constants::GOLEM_TOSS,
+            ..power
+        };
+    }
     let throws = world
         .get::<MobKind>(attacker)
         .is_some_and(|kind| kind.0.native.throws_target)

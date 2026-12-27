@@ -25,6 +25,7 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     DroppedItem, GameMode, Health, ItemEntityStack, PlayerUuid, Position, RuntimeId,
 };
+use crate::entity::mob::ai::defend::SHUNNED;
 use crate::entity::mob::ai::flower::Offers;
 use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::RandomStrollGoal;
@@ -38,7 +39,7 @@ use crate::entity::mob::village::census::{LastWorked, tick_villages};
 use crate::entity::mob::village::poi::{Claims, set_claims};
 use crate::entity::mob::village::saved;
 use crate::entity::mob::village::settlement::{Member, Role, VillageId, Villages};
-use crate::entity::mob::village::standing::{HOSTILE, Who};
+use crate::entity::mob::village::standing::Who;
 use crate::entity::mob::*;
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
@@ -650,24 +651,25 @@ fn a_village_thinks_of_players_as_on_bds() {
     }
 }
 
-/// `behavior.defend_village_target`: the golem a village made turns on who
-/// hurts a villager and on players in bad standing; one a player built and one
-/// whose village thinks better of the player do not. No golem attacks a
-/// creative player, nor any player on Peaceful.
+/// `behavior.defend_village_target`: the golem a village made turns on players
+/// in very bad standing; one a player built and one whose village thinks better
+/// of the player do not, whomever the player hurts. No golem attacks a creative
+/// player, nor any player on Peaceful.
 #[test]
 fn village_golems_defend_their_village() {
     const SURVIVAL: (GameMode, Difficulty) = (GameMode::Survival, Difficulty::Normal);
     const CREATIVE: (GameMode, Difficulty) = (GameMode::Creative, Difficulty::Normal);
     const PEACEFUL: (GameMode, Difficulty) = (GameMode::Survival, Difficulty::Peaceful);
     for (event, hurts, standing_change, (mode, difficulty), attacks) in [
-        (FROM_VILLAGE, true, 0, SURVIVAL, true),
+        // BDS: who hurts a villager before its eyes is let be.
+        (FROM_VILLAGE, true, 0, SURVIVAL, false),
         ("minecraft:from_player", true, 0, SURVIVAL, false),
-        (FROM_VILLAGE, false, HOSTILE, SURVIVAL, true),
-        (FROM_VILLAGE, false, HOSTILE + 1, SURVIVAL, false),
+        (FROM_VILLAGE, false, SHUNNED, SURVIVAL, true),
+        (FROM_VILLAGE, false, SHUNNED + 1, SURVIVAL, false),
         // BDS: a golem nobody's village made goes for no one, not even at -30.
         ("minecraft:from_player", false, -60, SURVIVAL, false),
-        (FROM_VILLAGE, true, HOSTILE, CREATIVE, false),
-        (FROM_VILLAGE, true, HOSTILE, PEACEFUL, false),
+        (FROM_VILLAGE, true, SHUNNED, CREATIVE, false),
+        (FROM_VILLAGE, true, SHUNNED, PEACEFUL, false),
     ] {
         let mut a = village(43, WORK);
         let player = steve(&mut a);
@@ -743,7 +745,7 @@ fn a_child_goes_to_the_golems_poppy() {
     };
     a.packets();
     wait(&mut a, 40, "it offers the child one", |a| {
-        a.world().get::<Offers>(golem) == Some(&Offers(child))
+        a.world().get::<Offers>(golem).is_some()
     });
     assert!(shown(&mut a, EnumsActorEvent::StartOfferFlower));
     a.world().get_mut::<OfferFlowerGoal>(golem).unwrap().chance = 0.0;

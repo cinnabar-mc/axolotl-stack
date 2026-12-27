@@ -2,18 +2,18 @@
 //! snow layers; the component is compiled in `mob::components::golem`).
 //!
 //! Each tick, while `mobGriefing` is on, a living mob whose `spawn_filter`
-//! passes puts its `block_type` into the block at its feet plus
-//! `spawn_offset`, when that block is air and what is below can hold it. What
-//! holds a snow layer is measured (`minecraft:snow_layer/down` of
-//! `support_holders.json`): a golem in mid-air or on ice leaves none.
-//! Provisional: BDS was not asked how often it places one, nor whether it
-//! covers more than the feet block (Java Edition's snow golem covers the four
-//! blocks under its corners).
+//! passes puts its `block_type` into every block its box stands in, up to four at
+//! a corner of blocks, plus `spawn_offset`, where that block is air and what is
+//! below can hold it. What holds a snow layer is measured
+//! (`minecraft:snow_layer/down` of `support_holders.json`): a golem in mid-air or
+//! on ice leaves none. Measured on BDS 1.26.71
+//! (`mob/testdata/bds-1.26.71-golems.json`), but for the offset, which no vanilla
+//! mob has.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 
-use crate::entity::components::{Position, Rotation};
+use crate::entity::components::{PhysicsBody, Position, Rotation};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::TrailConfig;
 use crate::entity::mob::events::MobFacts;
@@ -31,7 +31,7 @@ use crate::world::rules::GameRules;
 pub fn tick_trails(
     world: &mut World,
     mobs: &mut QueryState<
-        (Entity, &TrailConfig, &Position, &Rotation),
+        (Entity, &TrailConfig, &Position, &Rotation, &PhysicsBody),
         (With<MobKind>, Without<Dead>),
     >,
     mut due: Local<Vec<(Entity, IVec3)>>,
@@ -45,9 +45,16 @@ pub fn tick_trails(
     // A mob that has not left its block finds its own trail there.
     due.extend(
         mobs.iter(world)
-            .map(|(mob, trail, position, rotation)| {
+            .flat_map(|(mob, trail, position, rotation, body)| {
                 let at = position.0 + turned(trail.offset, rotation.yaw);
-                (mob, at.floor().as_ivec3())
+                let half = DVec3::new(body.width / 2.0, 0.0, body.width / 2.0);
+                let (low, high) = (
+                    (at - half).floor().as_ivec3(),
+                    (at + half).floor().as_ivec3(),
+                );
+                (low.x..=high.x).flat_map(move |x| {
+                    (low.z..=high.z).map(move |z| (mob, IVec3::new(x, low.y, z)))
+                })
             })
             .filter(|&(_, pos)| world.block_at(pos) == Some(*AIR)),
     );

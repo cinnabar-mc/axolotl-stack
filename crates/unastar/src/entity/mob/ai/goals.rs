@@ -1171,7 +1171,7 @@ pub struct Effects {
     /// What the mob does at the containers it carries items between.
     pub transport: Vec<super::transport::TransportWork>,
     /// Whom the mob holds a flower out to changes.
-    pub offers: Option<Option<Entity>>,
+    pub offers: Option<super::flower::FlowerWork>,
     /// The sleeping owner the pet lies by changes.
     pub lies_by: Option<Option<Entity>>,
     /// Whom the mob drops its present for.

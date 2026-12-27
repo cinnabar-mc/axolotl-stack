@@ -170,11 +170,11 @@ fn a_golem_puts_items_with_their_like_only() {
     });
 }
 
-/// `search_distance` is farther than one path search: a golem walks to a chest
-/// 28 blocks away, and leaves one alone that is 34 blocks away.
+/// `search_distance`: a golem walks to a chest 16 blocks away, half of what is
+/// authored, and leaves one alone that is 18 blocks away.
 #[test]
 fn a_golem_walks_to_a_chest_far_away() {
-    for (x, goes) in [(28, true), (34, false)] {
+    for (x, goes) in [(16, true), (18, false)] {
         let mut a = quiet(7, GameMode::Creative);
         chest(
             &mut a,
@@ -220,7 +220,7 @@ fn golems_loaded_together_search_in_turns() {
             brain.searches() == 0
         });
         let searched = before - waiting.len();
-        assert!(searched <= 4, "{searched} in one tick");
+        assert!(searched <= 8, "{searched} in one tick");
     }
     assert!(waiting.is_empty(), "{} never searched", waiting.len());
 }

@@ -25,7 +25,7 @@ mod climb;
 pub(in crate::entity::mob) mod control;
 mod courtship;
 pub(crate) mod crossbow;
-mod defend;
+pub(crate) mod defend;
 mod deliver;
 mod dig;
 mod dolphin;
@@ -1530,13 +1530,8 @@ fn apply(world: &mut World, entity: Entity, output: Output, deferred: &mut Defer
             None => pet.remove::<pet_night::LiesByOwner>(),
         };
     }
-    if let Some(offers) = effects.offers {
-        flower::show(world, entity, offers.is_some());
-        let mut mob = world.entity_mut(entity);
-        match offers {
-            Some(other) => mob.insert(flower::Offers(other)),
-            None => mob.remove::<flower::Offers>(),
-        };
+    if let Some(work) = effects.offers {
+        flower::finish(world, entity, work);
     }
     if effects.swell_hiss
         && let Some(head) = super::life::anger::head(world, entity)

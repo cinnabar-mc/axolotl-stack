@@ -1,17 +1,19 @@
 //! A poppy from an iron golem: `minecraft:behavior.offer_flower` and
 //! `minecraft:behavior.take_flower`.
 //!
-//! With its chance a tick an iron golem stops to hold a poppy out to a mob
-//! near it that would take one, for at most `max_offer_flower_duration`. The
-//! mob looks on for its `min_wait_time` to `max_wait_time`, walks up and has
-//! it: its `on_take_flower` fires and the golem stops.
+//! With its chance a tick an iron golem stops to hold a poppy out for
+//! `max_offer_flower_duration`, whoever is near. A mob that would take one looks
+//! on for its `min_wait_time` to `max_wait_time`, walks up and has it: its
+//! `on_take_flower` fires. The golem stands there until its time is over.
 //!
 //! Clients show the golem's arm and the flower from the actor event
-//! `StartOfferFlower` to `StopOfferFlower` (the `offer_flower_tick` of its animations).
-//! The child has no animation for one.
+//! `StartOfferFlower` to `StopOfferFlower` (the `offer_flower_tick` of its animations):
+//! that comes when the flower is taken, and again when the golem's time is over.
 //!
-//! Provisional: that the golem only offers one to somebody who may take it, and that
-//! those two events are what BDS sends.
+//! Measured on BDS 1.26.71 (`testdata/bds-1.26.71-golems.json`): golems alone, beside
+//! children, grown villagers and copper golems all offer them. Its 29 offers in
+//! 368,000 golem ticks are fewer than the authored one in 8,000 gives (46): what keeps
+//! a golem from it is not known.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::EnumsActorEvent;
@@ -42,10 +44,36 @@ pub struct FlowerState {
     until: u64,
 }
 
-/// The mob holds a flower out to another.
+/// The mob holds a flower out, and nobody has taken it.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
-pub struct Offers(pub Entity);
+pub struct Offers;
+
+/// What the flower goals ask of the world.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FlowerWork {
+    HoldOut,
+    PutAway,
+    /// The mob has the flower of this one.
+    TakeFrom(Entity),
+}
+
+/// Do what a flower goal of `mob` asked for.
+pub(super) fn finish(world: &mut World, mob: Entity, work: FlowerWork) {
+    let giver = match work {
+        FlowerWork::HoldOut | FlowerWork::PutAway => mob,
+        FlowerWork::TakeFrom(giver) => giver,
+    };
+    let holds = work == FlowerWork::HoldOut;
+    show(world, giver, holds);
+    if let Ok(mut giver) = world.get_entity_mut(giver) {
+        if holds {
+            giver.insert(Offers);
+        } else {
+            giver.remove::<Offers>();
+        }
+    }
+}
 
 /// Tells the viewers of `mob` that it starts or ends to hold a flower out: BDS 1.26.51
 /// sends the start with the ticks of the goal, 400 for an iron golem.
@@ -81,6 +109,7 @@ impl GoalContext<'_> {
         {
             return false;
         }
+        // Whom it looks at.
         let feet = self.body.feet;
         self.states.flower.other = self
             .nearby
@@ -97,7 +126,7 @@ impl GoalContext<'_> {
                     .total_cmp(&b.feet.distance_squared(feet))
             })
             .map(|mob| mob.entity);
-        self.states.flower.other.is_some()
+        true
     }
 
     pub(super) fn offer_start(&mut self) {
@@ -106,21 +135,16 @@ impl GoalContext<'_> {
             .map_or(0, |goal| goal.ticks);
         self.nav.stop(self.movement);
         self.states.flower.until = self.tick + ticks;
-        self.effects.offers = Some(self.states.flower.other);
+        self.effects.offers = Some(FlowerWork::HoldOut);
     }
 
     pub(super) fn offer_can_continue(&self) -> bool {
         self.tick < self.states.flower.until
-            && self.states.flower.other.is_some_and(|other| {
-                self.world
-                    .get::<TakeFlowerGoal>(other)
-                    .is_some_and(|take| passes(self.world, other, take.filter.as_ref()))
-            })
     }
 
     pub(super) fn offer_stop(&mut self) {
         self.states.flower = FlowerState::default();
-        self.effects.offers = Some(None);
+        self.effects.offers = Some(FlowerWork::PutAway);
     }
 
     /// Look at the other mob of the flower; how far it is.
@@ -135,10 +159,9 @@ impl GoalContext<'_> {
         self.look_at_flower();
     }
 
-    /// Whether `giver` still holds a flower out to this mob.
+    /// Whether `giver` still holds a flower out.
     fn offered_by(&self, giver: Entity) -> bool {
-        self.world.get::<Offers>(giver) == Some(&Offers(self.entity))
-            && self.world.get::<Dead>(giver).is_none()
+        self.world.get::<Offers>(giver).is_some() && self.world.get::<Dead>(giver).is_none()
     }
 
     pub(super) fn take_flower_can_start(&mut self) -> bool {
@@ -187,7 +210,7 @@ impl GoalContext<'_> {
         }
         if away <= goal.touch {
             self.effects.events.extend(goal.on_take.clone());
-            self.states.flower.other = None;
+            self.effects.offers = self.states.flower.other.take().map(FlowerWork::TakeFrom);
         } else if self.nav.is_done() {
             let giver = self.states.flower.other;
             if let Some(place) = giver.and_then(|giver| self.world.get::<Position>(giver)) {
