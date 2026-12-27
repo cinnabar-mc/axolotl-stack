@@ -187,23 +187,24 @@ impl WorldGenerator {
         }
     }
 
-    /// A baked build keeps its installed generator unless TOML explicitly selects runtime data.
-    fn bds_source(self) -> Option<generator::bedrock::BdsSource> {
-        match self {
-            Self::Bedrock {
-                bds_dir: Some(source),
-                ..
-            } => Some(source),
-            Self::Bedrock { .. } if !cfg!(feature = "bedrock-worldgen") => {
-                generator::bedrock::BdsSource::environment()
-            }
-            _ => None,
-        }
+    /// A baked build uses runtime data only when TOML explicitly selects it.
+    fn bds_source(
+        self,
+        baked: bool,
+        env: Option<generator::bedrock::BdsSource>,
+    ) -> Option<generator::bedrock::BdsSource> {
+        let Self::Bedrock { bds_dir, .. } = self else {
+            return None;
+        };
+        bds_dir.or(if baked { None } else { env })
     }
 
     /// Check assets while configuration errors can still be reported at startup.
-    pub(crate) fn validate_bedrock(self) -> Result<(), String> {
-        match self.bds_source() {
+    pub(crate) fn validate_bedrock(
+        self,
+        env: Option<generator::bedrock::BdsSource>,
+    ) -> Result<(), String> {
+        match self.bds_source(cfg!(feature = "bedrock-worldgen"), env) {
             Some(source) => source.validate(),
             None if matches!(self, Self::Bedrock { .. }) && !cfg!(feature = "bedrock-worldgen") => {
                 Err(BEDROCK_BUILD_REQUIREMENT.to_owned())
@@ -219,9 +220,12 @@ impl WorldGenerator {
         let Self::Bedrock { seed, version, .. } = self else {
             return None;
         };
-        let generator =
-            generator::bedrock::RuntimeBedrock::new(self.bds_source()?, seed, dimension, version)
-                .expect("BDS assets validated at startup");
+        let source = self.bds_source(
+            cfg!(feature = "bedrock-worldgen"),
+            generator::bedrock::BdsSource::environment(),
+        )?;
+        let generator = generator::bedrock::RuntimeBedrock::new(source, seed, dimension, version)
+            .expect("BDS assets validated at startup");
         Some(std::sync::Arc::new(generator))
     }
 

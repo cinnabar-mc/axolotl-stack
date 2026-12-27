@@ -97,7 +97,7 @@ pub(super) enum Placement {
     Scatter(Box<Scatter>, usize),
     Weighted(Vec<(usize, f32)>, bool),
     Group(Vec<usize>, Order),
-    Conditional(Vec<(Option<Expr>, usize)>),
+    Conditional(Vec<(Option<Expr>, usize)>, EarlyOut),
     Threshold(i32, usize),
     Snap {
         range: i32,
@@ -107,6 +107,13 @@ pub(super) enum Placement {
         child: usize,
     },
     Unavailable,
+}
+
+#[derive(PartialEq, Eq)]
+pub(super) enum EarlyOut {
+    None,
+    ConditionSuccess,
+    PlacementSuccess,
 }
 
 #[derive(PartialEq, Eq)]
@@ -333,6 +340,12 @@ fn bind(
             Placement::Weighted(choices, integral)
         }
         "minecraft:conditional_list" => {
+            let early_out = match o.str_or("early_out_scheme", "none")? {
+                "none" => EarlyOut::None,
+                "condition_success" => EarlyOut::ConditionSuccess,
+                "placement_success" => EarlyOut::PlacementSuccess,
+                value => anyhow::bail!("{origin}: unknown early_out_scheme {value:?}"),
+            };
             let mut items = Vec::new();
             for item in o.array("conditional_features")? {
                 let child = Obj::new(origin, item)?;
@@ -344,7 +357,7 @@ fn bind(
                     lookup(child.str("places_feature")?),
                 ));
             }
-            Placement::Conditional(items)
+            Placement::Conditional(items, early_out)
         }
         "minecraft:surface_relative_threshold_feature" => Placement::Threshold(
             o.i32("minimum_distance_below_surface")?,

@@ -15,7 +15,7 @@
 //! - an **old flat world of ours** when its saved chunks have the raised floor of
 //!   version 1 ([`floor_of`]), even if BDS saved it later;
 //! - **BDS's** when it has a record BDS puts into every world. Non-flat BDS worlds
-//!   require runtime packs or `bedrock-worldgen` and use the seed in `level.dat`;
+//!   require `bedrock-worldgen` and use the seed in `level.dat`;
 //! - **new** when it has neither `level.dat` nor saved chunks;
 //! - **from before the record** otherwise. A flat floor or flat `level.dat` identifies
 //!   a flat world. Legacy Java terrain needs its saved seed. An explicit Bedrock
@@ -29,6 +29,7 @@
 use tracing::{info, warn};
 
 use super::chunk::blocks;
+use super::generator::bedrock::BdsSource;
 use super::level_data::LevelDataError;
 use super::{Chunk, OtherDimensionConfig, WorldBounds, WorldConfig, WorldGenerator};
 use crate::config::java_build_requirement;
@@ -76,11 +77,32 @@ struct Build {
     /// The structure templates of the Java-style generators.
     java_templates: bool,
     bedrock: bool,
+    bds_env: Option<BdsSource>,
+}
+
+impl Build {
+    fn source(self, generator: WorldGenerator) -> Option<BdsSource> {
+        generator.bds_source(self.bedrock, self.bds_env)
+    }
+
+    /// Imported and pre-record terrain must keep its original generator.
+    fn require_original(self, world: &WorldConfig) -> Result<(), LevelDataError> {
+        if fields(world)
+            .iter()
+            .any(|&(_, dimension)| self.source(of_config(world, dimension)).is_some())
+        {
+            return Err(LevelDataError::Invalid(
+                "runtime Bedrock generation cannot continue imported or legacy terrain. Use the original bedrock-worldgen build or create a new world".into()
+            ));
+        }
+        Ok(())
+    }
 }
 
 const THIS_BUILD: Build = Build {
     java_templates: cfg!(feature = "java-worldgen"),
     bedrock: cfg!(feature = "bedrock-worldgen"),
+    bds_env: None,
 };
 
 fn configured(world: &WorldConfig, dimension: Dimension) -> Option<WorldGenerator> {
@@ -108,14 +130,14 @@ fn set(world: &mut WorldConfig, dimension: Dimension, generator: WorldGenerator)
         .generator = Some(generator);
 }
 
-fn entry(generator: WorldGenerator) -> Option<Tag> {
+fn entry(build: Build, generator: WorldGenerator) -> Option<Tag> {
     let (name, version, seed) = match generator {
         WorldGenerator::VoidSpawnPlatform { .. } => return None,
         WorldGenerator::SuperFlat => ("flat", FLAT_VERSION, 0),
         WorldGenerator::RaisedFlat => ("flat", 1, 0),
         WorldGenerator::Java { seed } => ("java", JAVA_VERSION, seed),
         WorldGenerator::Bedrock { seed, version, .. } => {
-            let name = if generator.bds_source().is_some() {
+            let name = if build.source(generator).is_some() {
                 "bedrock_runtime"
             } else {
                 "bedrock"
@@ -133,7 +155,11 @@ fn entry(generator: WorldGenerator) -> Option<Tag> {
     ))
 }
 
-fn generator(entry: &Compound, asked: WorldGenerator) -> Result<WorldGenerator, RecordError> {
+fn generator(
+    build: Build,
+    entry: &Compound,
+    asked: WorldGenerator,
+) -> Result<WorldGenerator, RecordError> {
     let (name, seed) = (entry.string("Generator")?, entry.long("Seed")?);
     let version = entry.int("Version")?;
     let (newest, generator) = match name {
@@ -141,25 +167,19 @@ fn generator(entry: &Compound, asked: WorldGenerator) -> Result<WorldGenerator, 
         "flat" => (FLAT_VERSION, WorldGenerator::SuperFlat),
         "java" => (JAVA_VERSION, WorldGenerator::Java { seed }),
         "bedrock" | "bedrock_runtime" => {
-            let bds_dir = if name == "bedrock_runtime" {
-                Some(
-                    asked
-                        .bds_source()
-                        .or_else(super::generator::bedrock::BdsSource::environment)
-                        .ok_or_else(|| {
-                            RecordError::Invalid(super::BEDROCK_BUILD_REQUIREMENT.into())
-                        })?,
-                )
-            } else {
-                if asked.bds_source().is_some()
-                    || WorldGenerator::bedrock(seed).bds_source().is_some()
-                {
-                    return Err(RecordError::Invalid(
-                        "this world needs its original baked bedrock-worldgen generator".into(),
-                    ));
-                }
-                None
-            };
+            let bds_dir =
+                if name == "bedrock_runtime" {
+                    Some(build.source(asked).or(build.bds_env).ok_or_else(|| {
+                        RecordError::Invalid(super::BEDROCK_BUILD_REQUIREMENT.into())
+                    })?)
+                } else {
+                    if build.source(asked).is_some() || !build.bedrock {
+                        return Err(RecordError::Invalid(
+                            "this world needs its original baked bedrock-worldgen generator".into(),
+                        ));
+                    }
+                    None
+                };
             (
                 BEDROCK_VERSION,
                 WorldGenerator::Bedrock {
@@ -181,6 +201,7 @@ fn generator(entry: &Compound, asked: WorldGenerator) -> Result<WorldGenerator, 
 
 /// Puts the generators the record has into `world`, and says which are missing.
 fn apply(
+    build: Build,
     world: &mut WorldConfig,
     record: &Compound,
 ) -> Result<Vec<(&'static str, Dimension)>, RecordError> {
@@ -197,7 +218,7 @@ fn apply(
             missing.push((field, dimension));
             continue;
         }
-        let made = generator(record.compound(field)?, asked)?;
+        let made = generator(build, record.compound(field)?, asked)?;
         if made != asked {
             warn!(
                 field,
@@ -227,7 +248,13 @@ fn old_flat(world: &mut WorldConfig, flat: WorldGenerator) {
 }
 
 /// Restore pre-record terrain when no saved chunk identified a flat floor.
-fn as_before(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), LevelDataError> {
+fn as_before(
+    build: Build,
+    world: &mut WorldConfig,
+    dat: &LevelDat,
+    flat: bool,
+) -> Result<(), LevelDataError> {
+    build.require_original(world)?;
     match world.generator {
         WorldGenerator::SuperFlat | WorldGenerator::RaisedFlat if flat => {
             old_flat(world, WorldGenerator::RaisedFlat);
@@ -249,7 +276,7 @@ fn as_before(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), 
             world.generator = WorldGenerator::Bedrock {
                 seed,
                 version: 1,
-                bds_dir: world.generator.bds_source(),
+                bds_dir: None,
             };
             for dimension in [Dimension::Nether, Dimension::TheEnd] {
                 if matches!(of_config(world, dimension), WorldGenerator::Bedrock { .. }) {
@@ -263,21 +290,26 @@ fn as_before(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), 
 }
 
 /// Even a flat BDS world has ordinary Bedrock terrain in its Nether and End.
-fn as_bds(world: &mut WorldConfig, dat: &LevelDat, flat: bool) -> Result<(), LevelDataError> {
+fn as_bds(
+    build: Build,
+    world: &mut WorldConfig,
+    dat: &LevelDat,
+    flat: bool,
+) -> Result<(), LevelDataError> {
     if matches!(world.generator, WorldGenerator::VoidSpawnPlatform { .. }) {
         return Ok(());
     }
     let bedrock = WorldGenerator::Bedrock {
         seed: dat.long("RandomSeed")?.unwrap_or(0),
         version: BEDROCK_VERSION,
-        bds_dir: world.generator.bds_source(),
+        bds_dir: build.source(world.generator),
     };
+    world.generator = bedrock;
     default_others(world, bedrock);
-    world.generator = if flat {
-        WorldGenerator::SuperFlat
-    } else {
-        bedrock
-    };
+    build.require_original(world)?;
+    if flat {
+        world.generator = WorldGenerator::SuperFlat;
+    }
     Ok(())
 }
 
@@ -340,7 +372,11 @@ pub async fn settle(
     records: &dyn LevelRecordStore,
     chunks: &dyn WorldProvider,
 ) -> Result<(), LevelDataError> {
-    settle_in(THIS_BUILD, world, files, records, chunks).await
+    let build = Build {
+        bds_env: BdsSource::environment(),
+        ..THIS_BUILD
+    };
+    settle_in(build, world, files, records, chunks).await
 }
 
 async fn settle_in(
@@ -360,7 +396,7 @@ async fn settle_in(
         Some((_, record)) => read_record(record).map_err(|error| unreadable(error.into()))?,
         None => Compound::new(),
     };
-    let missing = apply(world, &record).map_err(unreadable)?;
+    let missing = apply(build, world, &record).map_err(unreadable)?;
     if missing.is_empty() {
         return can_be_built(build, world);
     }
@@ -386,20 +422,16 @@ async fn settle_in(
         && records.saved_by_bds().await?
     {
         let flat = world.dimension == 0 && called_flat;
-        if flat
-            && !build.bedrock
-            && chosen.generator.bds_source().is_none()
-            && WorldGenerator::bedrock(0).bds_source().is_none()
-        {
+        as_bds(build, &mut chosen, dat, flat)?;
+        if flat && !build.bedrock {
             // Leave the record for a build that can restore the other dimensions.
             warn!("BDS made this flat world, and this build has no Bedrock-style generator");
             return can_be_built(build, world);
         }
-        as_bds(&mut chosen, dat, flat)?;
     } else if let Some(flat) = floor {
         old_flat(&mut chosen, flat);
     } else if let Some(dat) = &dat {
-        as_before(&mut chosen, dat, called_flat || !unsaid)?;
+        as_before(build, &mut chosen, dat, called_flat || !unsaid)?;
     } else if asks_flat {
         // A surviving Nether or End may be the only dimension with saved chunks.
         for &(_, dimension) in &missing {
@@ -419,7 +451,7 @@ async fn settle_in(
             chosen => chosen,
         };
         set(world, dimension, generator);
-        if let Some(entry) = entry(generator) {
+        if let Some(entry) = entry(build, generator) {
             record.insert(field.to_owned(), entry);
             info!(field, ?generator, "The world's generator");
         }
@@ -435,7 +467,7 @@ fn can_be_built(build: Build, world: &WorldConfig) -> Result<(), LevelDataError>
     for &(field, dimension) in fields(world) {
         let requirement = match of_config(world, dimension) {
             generator @ WorldGenerator::Bedrock { .. } => {
-                if let Some(source) = generator.bds_source() {
+                if let Some(source) = build.source(generator) {
                     source.validate().map_err(LevelDataError::Invalid)?;
                     continue;
                 }

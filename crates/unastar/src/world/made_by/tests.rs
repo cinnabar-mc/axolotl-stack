@@ -21,10 +21,12 @@ const FIRST_FLAT: WorldGenerator = WorldGenerator::RaisedFlat;
 const FULL: Build = Build {
     java_templates: true,
     bedrock: true,
+    bds_env: None,
 };
 const DEFAULT: Build = Build {
     java_templates: false,
     bedrock: false,
+    bds_env: None,
 };
 
 /// A world's folder with its database open.
@@ -114,8 +116,7 @@ fn alone(dimension: i32, generator: WorldGenerator) -> WorldConfig {
     }
 }
 
-#[tokio::test]
-async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
+fn runtime_install() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("definitions/biomes");
     std::fs::create_dir_all(&root).unwrap();
@@ -128,22 +129,113 @@ async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
     }}"#,
     )
     .unwrap();
-    let runtime = |seed| WorldGenerator::Bedrock {
+    dir
+}
+
+fn runtime(dir: &tempfile::TempDir, seed: i64) -> WorldGenerator {
+    WorldGenerator::Bedrock {
         seed,
         version: BEDROCK_VERSION,
         bds_dir: Some(dir.path().to_owned().into()),
-    };
+    }
+}
+
+fn with_env(dir: &tempfile::TempDir) -> Build {
+    Build {
+        bds_env: Some(dir.path().to_owned().into()),
+        ..DEFAULT
+    }
+}
+
+#[tokio::test]
+async fn imported_bds_rejects_runtime_before_recording() {
+    let dir = runtime_install();
+    for (build, requested) in [
+        (DEFAULT, runtime(&dir, SEED)),
+        (FULL, runtime(&dir, SEED)),
+        (with_env(&dir), BEDROCK),
+        (with_env(&dir), FLAT),
+    ] {
+        for kind in [1, FLAT_OF_BDS] {
+            let imported = Saved::new().with_level(kind).saved_by_bds().await;
+            let result = imported.settle(build, asking(requested)).await;
+            assert_eq!(imported.record().await, None);
+            assert!(result.unwrap_err().to_string().contains("runtime"));
+            imported.settle(FULL, asking(BEDROCK)).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn legacy_bedrock_rejects_runtime_before_recording() {
+    let dir = runtime_install();
+    for (build, requested) in [
+        (DEFAULT, runtime(&dir, SEED)),
+        (FULL, runtime(&dir, SEED)),
+        (with_env(&dir), BEDROCK),
+    ] {
+        for dimension in [0, 1, 2] {
+            let old = Saved::new().with_level(1);
+            let result = old.settle(build, alone(dimension, requested)).await;
+            assert_eq!(old.record().await, None);
+            assert!(result.unwrap_err().to_string().contains("runtime"));
+            let restored = old.settle(FULL, alone(dimension, BEDROCK)).await.unwrap();
+            assert_eq!(restored.generator, FIRST_BEDROCK);
+        }
+    }
+}
+
+#[tokio::test]
+async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
+    let dir = runtime_install();
     let saved = Saved::new();
-    let world = saved.settle(DEFAULT, asking(runtime(SEED))).await.unwrap();
-    assert_eq!(world.generator, runtime(SEED));
-    let reopened = saved.settle(DEFAULT, asking(runtime(44))).await.unwrap();
-    assert_eq!(reopened.generator, runtime(SEED));
-    if super::super::generator::bedrock::BdsSource::environment().is_none() {
-        let error = saved.settle(FULL, asking(BEDROCK)).await.unwrap_err();
-        assert!(error.to_string().contains("bds_dir"));
-        let baked = Saved::new();
-        baked.settle(FULL, asking(BEDROCK)).await.unwrap();
-        assert!(baked.settle(DEFAULT, asking(runtime(SEED))).await.is_err());
+    let selected = runtime(&dir, SEED);
+    let world = saved.settle(DEFAULT, asking(selected)).await.unwrap();
+    assert_eq!(world.generator, selected);
+    let reopened = saved
+        .settle(DEFAULT, asking(runtime(&dir, 44)))
+        .await
+        .unwrap();
+    assert_eq!(reopened.generator, selected);
+    let error = saved.settle(FULL, asking(BEDROCK)).await.unwrap_err();
+    assert!(error.to_string().contains("bds_dir"));
+    let baked = Saved::new();
+    baked.settle(FULL, asking(BEDROCK)).await.unwrap();
+    assert!(baked.settle(DEFAULT, asking(selected)).await.is_err());
+    assert!(baked.settle(with_env(&dir), asking(FLAT)).await.is_err());
+}
+
+#[tokio::test]
+async fn environment_fallback_only_selects_runtime_on_an_unbaked_build() {
+    let dir = runtime_install();
+    for (build, name) in [
+        (with_env(&dir), "bedrock_runtime"),
+        (
+            Build {
+                bds_env: with_env(&dir).bds_env,
+                ..FULL
+            },
+            "bedrock",
+        ),
+    ] {
+        let saved = Saved::new();
+        saved.settle(build, asking(BEDROCK)).await.unwrap();
+        let record = saved.record().await.unwrap();
+        for (field, _) in fields(&asking(BEDROCK)) {
+            assert_eq!(
+                record.compound(field).unwrap().string("Generator").unwrap(),
+                name
+            );
+        }
+        let reopened = saved.settle(build, asking(FLAT)).await.unwrap();
+        assert_eq!(
+            reopened.generator,
+            if build.bedrock {
+                BEDROCK
+            } else {
+                runtime(&dir, SEED)
+            }
+        );
     }
 }
 
@@ -465,7 +557,7 @@ async fn a_world_of_bds_waits_for_the_build_that_can_go_on_with_it() {
 #[tokio::test]
 async fn a_generator_from_the_future_stops_the_start() {
     let world = Saved::new();
-    let mut entry = entry(JAVA).unwrap();
+    let mut entry = entry(FULL, JAVA).unwrap();
     let Tag::Compound(fields) = &mut entry else {
         unreachable!()
     };

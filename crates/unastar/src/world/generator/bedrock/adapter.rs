@@ -47,7 +47,6 @@ impl<'a, R: WorldGenRegion> RegionWorld<'a, R> {
     }
 
     /// With the origin chunk's biomes per block column (`z * 16 + x`).
-    #[cfg(feature = "bedrock-worldgen")]
     pub(super) fn with_column_biomes(mut self, biomes: [u16; 256]) -> Self {
         self.column_biomes = Some(biomes);
         self

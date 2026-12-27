@@ -17,8 +17,9 @@ bds_dir = "/path/to/bedrock-server-1.26.70.3.zip"
 Without `bds_dir`, a default build uses `UNASTAR_BDS_DIR`. A build with
 `bedrock-worldgen` keeps baked generation unless TOML selects runtime packs.
 Startup validates and shares the installation across workers and dimensions.
-Restart to pick up pack changes. Saved worlds distinguish runtime and baked
-generators. Keep the same pack version with the world.
+Restart to pick up pack changes. Use a new world or one created with runtime
+packs, keeping its original pack version. Imported BDS worlds and legacy
+Bedrock terrain require the baked generator.
 
 `runtime::load` resolves the vanilla pack stack, template palettes, rules and
 biome materials against caller-supplied registries. Unknown biome IDs stay

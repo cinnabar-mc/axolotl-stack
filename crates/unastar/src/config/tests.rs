@@ -427,13 +427,13 @@ fn strict_world_variants_still_load_valid_options() {
 }
 
 #[test]
-fn bedrock_config_requires_the_build_time_pack_feature() {
+fn bedrock_without_packs_requires_the_build_time_feature() {
     let mut config = UnastarConfig::default();
     assert_eq!(config.world.generator, WorldGenerator::SuperFlat);
     assert!(config.validate().is_ok());
     config.world.generator = crate::world::WorldGenerator::bedrock(12345);
     assert_eq!(
-        config.validate().is_ok(),
+        config.validate_with_bds(None).is_ok(),
         cfg!(feature = "bedrock-worldgen")
     );
 }
@@ -661,9 +661,14 @@ fn the_nether_and_the_end_have_tables_of_their_own() {
             other => panic!("{tables}: {other:?}"),
         }
     }
-    // The Bedrock-style ones need their build, as in the Overworld.
-    let bedrock = load("[world.nether]\ngenerator = { kind = 'bedrock', seed = 1 }");
-    assert_eq!(bedrock.is_ok(), cfg!(feature = "bedrock-worldgen"));
+    let bedrock: UnastarConfig = toml_edit::de::from_str(&format!(
+        "{VOID_WORLD}[world.nether]\ngenerator = {{ kind = 'bedrock', seed = 1 }}"
+    ))
+    .unwrap();
+    assert_eq!(
+        bedrock.validate_with_bds(None).is_ok(),
+        cfg!(feature = "bedrock-worldgen")
+    );
 }
 
 /// The second address is an IPv6 one with a port, or none.

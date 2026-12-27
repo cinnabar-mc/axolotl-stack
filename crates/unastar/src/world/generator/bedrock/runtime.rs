@@ -220,8 +220,15 @@ impl RuntimeBedrock {
         proto
     }
 
+    /// Unaddressable biome IDs must not wrap into a supported biome.
+    fn columns(&self, pos: ChunkPos) -> Option<[u16; 256]> {
+        self.column_biomes(pos)
+            .map(|ids| ids.map(|id| u16::try_from(id).unwrap_or(u16::MAX)))
+    }
+
     /// Replace the exposed foundation using the surface biome of each column.
     fn surface(&self, proto: &mut ProtoChunk) {
+        let columns = self.columns(proto.pos);
         let bounds = proto.chunk.block_bounds();
         for x in 0..16u8 {
             for z in 0..16u8 {
@@ -232,13 +239,20 @@ impl RuntimeBedrock {
                 }) else {
                     continue;
                 };
-                let id = proto.biomes.at_block(x, y, z);
+                let id = match &columns {
+                    Some(ids) => ids[usize::from(z) * 16 + usize::from(x)],
+                    None => proto.biomes.at_block(x, y, z),
+                };
                 let Some(biome) = self.tables.biome(id) else {
                     continue;
                 };
                 let Some(materials) = materials(biome) else {
                     continue;
                 };
+                let block = proto.chunk.get_block(x, y as i16, z);
+                if block == BlockId::BEDROCK.0 || block != materials.foundation {
+                    continue;
+                }
                 let sea = if self.dimension == JavaDimension::Nether {
                     32
                 } else {
@@ -287,7 +301,12 @@ impl Generator for RuntimeBedrock {
         self.seed
     }
     fn world_bounds(&self) -> std::ops::Range<i32> {
-        self.dimension.block_bounds()
+        self.terrain
+            .as_ref()
+            .map_or_else(|| self.dimension.block_bounds(), |base| base.world_bounds())
+    }
+    fn column_biomes(&self, pos: ChunkPos) -> Option<[u32; 256]> {
+        self.terrain.as_ref()?.column_biomes(pos)
     }
     fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
         let mut proto = match &self.terrain {
@@ -306,13 +325,12 @@ impl Generator for RuntimeBedrock {
             .wrapping_mul(self.multipliers[0])
             .wrapping_add((pos.z as u32).wrapping_mul(self.multipliers[1]))
             ^ self.level;
-        self.tables.decorate(
-            &mut RegionWorld::new(region),
-            pos,
-            self.pack_dimension(),
-            self.seed,
-            seed,
-        );
+        let mut world = RegionWorld::new(region);
+        if let Some(ids) = self.columns(pos) {
+            world = world.with_column_biomes(ids);
+        }
+        self.tables
+            .decorate(&mut world, pos, self.pack_dimension(), self.seed, seed);
     }
     fn block_classes(&self) -> &'static [u8] {
         &tables::CLASSES

@@ -1,6 +1,6 @@
 use super::*;
 use crate::config::UnastarConfig;
-use crate::world::generator::{ChunkPipeline, FlatGenerator};
+use crate::world::generator::ChunkPipeline;
 use serde_json::json;
 use std::fs;
 use zuri_nbt::{NBTTag, encoding::LittleEndian, tag::Compound};
@@ -106,6 +106,124 @@ fn install(root: &Path) {
 }
 
 #[test]
+fn unknown_conditional_scheme_fails_during_binding() {
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path());
+    fs::write(
+        dir.path().join("definitions/features/bad.json"),
+        serde_json::to_vec(&json!({
+            "minecraft:conditional_list":{
+                "description":{"identifier":"test:bad"},"early_out_scheme":"unknown",
+                "conditional_features":[{"places_feature":"test:block"}]
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(RuntimeBedrock::load(7,dir.path()),Err(e) if e.contains("early_out_scheme")));
+}
+
+#[test]
+fn conditional_lists_distinguish_condition_and_placement_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    install(root);
+    let write = |path: &str, value| {
+        fs::write(root.join(path), serde_json::to_vec(&value).unwrap()).unwrap()
+    };
+    write(
+        "definitions/features/blocked.json",
+        json!({"minecraft:single_block_feature":{
+            "description":{"identifier":"test:blocked"},"places_block":"minecraft:stone",
+            "may_replace":["minecraft:stone"]
+        }}),
+    );
+    for (x, scheme) in [
+        (7, "condition_success"),
+        (8, "placement_success"),
+        (9, "none"),
+    ] {
+        let id = format!("test:{scheme}");
+        write(
+            &format!("definitions/features/{scheme}.json"),
+            json!({"minecraft:conditional_list":{
+                "description":{"identifier":id},"early_out_scheme":scheme,
+                "conditional_features":[
+                    {"condition":false,"places_feature":"test:marker"},
+                    {"condition":true,"places_feature":"test:blocked"},
+                    {"condition":true,"places_feature":"test:block"},
+                    {"condition":true,"places_feature":"test:marker"}
+                ]
+            }}),
+        );
+        write(
+            &format!("definitions/feature_rules/{scheme}.json"),
+            json!({"minecraft:feature_rules":{
+                "description":{"identifier":id,"places_feature":id},
+                "conditions":{"placement_pass":"surface_pass"},
+                "distribution":{"iterations":1,"x":x,"y":100,"z":3}
+            }}),
+        );
+    }
+    let generator = RuntimeBedrock::load(7, root).unwrap();
+    let chunk = ChunkPipeline::new(Arc::new(generator))
+        .generate(ChunkPos::new(0, 0))
+        .unwrap();
+    assert_eq!(chunk.get_block(7, 100, 3), BlockId::AIR.0);
+    assert_eq!(chunk.get_block(8, 100, 3), BlockId::DIAMOND_BLOCK.0);
+    assert_eq!(chunk.get_block(9, 100, 3), BlockId::GOLD_BLOCK.0);
+}
+
+/// A shallow stone shelf with exposed bedrock, an existing block and finer biome columns.
+struct Shelf;
+
+impl Generator for Shelf {
+    fn seed(&self) -> i64 {
+        7
+    }
+    fn world_bounds(&self) -> std::ops::Range<i32> {
+        0..128
+    }
+
+    fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
+        let mut proto = ProtoChunk::empty(pos, 0);
+        proto.chunk.set_block_bounds(self.world_bounds());
+        proto.biomes.set_block_bounds(self.world_bounds());
+        proto.chunk.fill_layers(0..1, BlockId::BEDROCK.0);
+        proto.chunk.fill_layers(1..4, BlockId::STONE.0);
+        for y in 1..4 {
+            proto.chunk.set_block(1, y, 0, BlockId::AIR.0);
+        }
+        proto.chunk.set_block(2, 3, 0, BlockId::GRASS_BLOCK.0);
+        proto
+    }
+
+    fn column_biomes(&self, _: ChunkPos) -> Option<[u32; 256]> {
+        let mut ids = [1; 256];
+        ids[3] = 0;
+        Some(ids)
+    }
+
+    fn decorates(&self) -> bool {
+        false
+    }
+    fn decorate(&self, _: &mut DecorationRegion<'_>) {}
+    fn block_classes(&self) -> &'static [u8] {
+        &[]
+    }
+    fn bedrock_biome(&self, biome: NativeBiome) -> u32 {
+        biome.into()
+    }
+    fn find_spawn(
+        &self,
+        _: &dyn Fn(ChunkPos) -> crate::world::Chunk,
+        _: WorldBounds,
+    ) -> SpawnPoint {
+        unreachable!()
+    }
+}
+
+#[test]
 fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
     let dir = tempfile::tempdir().unwrap();
     let source = format!(
@@ -118,7 +236,7 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
     config.validate().unwrap();
     let runtime = RuntimeBedrock::load(7, dir.path())
         .unwrap()
-        .with_terrain(Arc::new(FlatGenerator::RAISED));
+        .with_terrain(Arc::new(Shelf));
     assert_eq!(
         runtime
             .tables
@@ -130,6 +248,8 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
     );
     dir.close().unwrap();
     let pos = ChunkPos::new(0, 0);
+    assert_eq!(runtime.world_bounds(), Shelf.world_bounds());
+    assert_eq!(runtime.column_biomes(pos), Shelf.column_biomes(pos));
     for (supplied, generator) in [
         (false, config.world.generator.build()),
         (true, Arc::new(runtime)),
@@ -138,6 +258,9 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
         assert_eq!(chunk.get_block(2, 100, 3), BlockId::GOLD_BLOCK.0);
         assert_eq!(chunk.get_block(5, 100, 3), BlockId::DIAMOND_BLOCK.0);
         if supplied {
+            assert_eq!(chunk.get_block(1, 0, 0), BlockId::BEDROCK.0);
+            assert_eq!(chunk.get_block(2, 3, 0), BlockId::GRASS_BLOCK.0);
+            assert_eq!(chunk.get_block(3, 3, 0), BlockId::STONE.0);
             assert_eq!(chunk.get_block(0, 3, 0), BlockId::GRAVEL.0);
             assert_eq!(chunk.get_block(0, 62, 0), BlockId::WATER.0);
         } else {

@@ -4,7 +4,7 @@ use super::super::features::{ore, structure_template as template};
 use super::super::molang_noise::MolangNoise;
 use super::super::rng::{BedrockRandom, feature_rule_seed};
 use super::super::world::{BlockPos, BlockWorld, Ctx, OUT_OF_BOUNDS};
-use super::tables::{Order, Placement, Tables};
+use super::tables::{EarlyOut, Order, Placement, Tables};
 use crate::world::ChunkPos;
 use crate::world::block_entity::{BlockEntity, LootTable};
 use std::cell::Cell;
@@ -221,14 +221,20 @@ impl Tables {
                 }
                 last
             }
-            Placement::Conditional(items) => {
+            Placement::Conditional(items, early_out) => {
                 let mut last = None;
                 for (condition, i) in items.iter().take_while(|_| remaining.get() > 0) {
                     if condition
                         .as_ref()
                         .is_none_or(|e| self.eval(e, ctx, p, p) != 0.)
                     {
-                        last = child(*i, ctx, p).or(last);
+                        let placed = child(*i, ctx, p);
+                        if *early_out == EarlyOut::ConditionSuccess
+                            || (*early_out == EarlyOut::PlacementSuccess && placed.is_some())
+                        {
+                            return placed;
+                        }
+                        last = placed.or(last);
                     }
                 }
                 last

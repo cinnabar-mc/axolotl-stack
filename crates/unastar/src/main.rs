@@ -84,7 +84,7 @@ fn advertised_generators_match_config_validation() {
         WorldGenerator::bedrock(0),
     ] {
         config.world.generator = generator;
-        if config.validate().is_ok() {
+        if config.validate_with_bds(None).is_ok() {
             supported.push(serde_json::to_value(generator).unwrap()["kind"].clone());
         }
     }

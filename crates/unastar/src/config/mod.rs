@@ -12,6 +12,7 @@ use crate::command::exec::PermissionLevel;
 use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
 use crate::server::house_rules::{ChatRestriction, HouseRules};
+use crate::world::generator::bedrock::BdsSource;
 use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -180,7 +181,12 @@ impl UnastarConfig {
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        self.world.generator.validate_bedrock()?;
+        self.validate_with_bds(BdsSource::environment())
+    }
+
+    /// Validate with a supplied fallback for `UNASTAR_BDS_DIR`. Pass `None` for the build alone.
+    pub fn validate_with_bds(&self, bds_env: Option<BdsSource>) -> Result<(), String> {
+        self.world.generator.validate_bedrock(bds_env)?;
         if self.spawn_rules.is_empty() {
             return Err("config requires at least one `[[spawn_rules]]` rule".into());
         }
@@ -262,7 +268,9 @@ impl UnastarConfig {
                 check_bounds(&format!("{name}.bounds"), bounds)?;
             }
             match other.generator {
-                Some(generator @ WorldGenerator::Bedrock { .. }) => generator.validate_bedrock()?,
+                Some(generator @ WorldGenerator::Bedrock { .. }) => {
+                    generator.validate_bedrock(bds_env)?
+                }
                 Some(WorldGenerator::Java { .. }) => {
                     check_java_templates(&format!("{name}.generator"))?;
                 }
