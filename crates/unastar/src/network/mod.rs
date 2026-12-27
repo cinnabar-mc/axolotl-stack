@@ -14,7 +14,7 @@ use tracing::{info, trace, warn};
 
 // Re-export types
 pub use events::{NetworkEvent, SessionId};
-use inbound::{Admitted, Inbound, InboundGate, SessionBudget};
+use inbound::{Inbound, InboundGate, InboundSender, SessionBudget};
 pub use inbound::{InboundPacket, InboundQueues};
 
 /// Reason and message of a `Disconnect`, so the player and the operator can see why the
@@ -106,7 +106,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     stream: BedrockStream<Play, ServerRole, T>,
     session_id: SessionId,
     event_tx: mpsc::Sender<NetworkEvent>,
-    inbound_tx: mpsc::Sender<Admitted<InboundPacket>>,
+    inbound_tx: InboundSender,
     budget: SessionBudget,
     mut outbound_rx: mpsc::Receiver<McpePacket>,
     mut tick_rx: broadcast::Receiver<()>,

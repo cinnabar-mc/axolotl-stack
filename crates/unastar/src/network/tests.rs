@@ -6,7 +6,8 @@ use std::sync::Arc;
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use jolyne::config::{BedrockListenerConfig, ClientConfig, FlushMode};
+use jolyne::config::{BedrockListenerConfig, ClientConfig};
+use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::stream::transport::{Datagram, Framing, Transmit};
 use jolyne::stream::{Client, Handshake, Transport};
@@ -109,13 +110,14 @@ async fn session() -> Session {
         rx: client_rx,
     };
     let address = io.peer_addr();
-    let (client, _) =
-        BedrockStream::<Handshake, Client, _>::from_transport(io, ClientConfig::default())
-            .await
-            .unwrap()
-            .join(ClientHandshakeConfig::random(address, "Tester"))
-            .await
-            .unwrap();
+    let mut config = ClientConfig::default();
+    config.connection.max_packets_per_outbound_batch = DEFAULT_MAX_PACKETS_PER_BATCH;
+    let (client, _) = BedrockStream::<Handshake, Client, _>::from_transport(io, config)
+        .await
+        .unwrap()
+        .join(ClientHandshakeConfig::random(address, "Tester"))
+        .await
+        .unwrap();
     let server = server.await.unwrap().unwrap();
 
     let budget = InboundBudget::default().session();
@@ -357,23 +359,96 @@ fn a_guests_large_login_does_not_end_its_hosts_session() {
     });
 }
 
+/// Send a single wire batch and sample every tick until it reaches the game.
+async fn assert_atomic_batch(packets: Vec<McpePacket>) {
+    let mut session = session().await;
+    let before = session.client.metrics().batches_out;
+    session.client.send_batch(&packets, true).await.unwrap();
+    assert_eq!(session.client.metrics().batches_out, before + 1);
+    let expected: Vec<_> = packets.iter().map(|p| p.header.id).collect();
+    timeout(TIMEOUT, async {
+        loop {
+            tokio::task::yield_now().await;
+            let mut arrived = Vec::new();
+            session.queues.drain_tick(|_, (_, packet)| {
+                let id = packet.packet_id();
+                if expected.contains(&id) {
+                    arrived.push(id);
+                }
+            });
+            session.queues.release_routed();
+            assert!(
+                !session.task.is_finished(),
+                "a legal batch ended the session"
+            );
+            if !arrived.is_empty() {
+                assert_eq!(arrived.len(), expected.len(), "tick took a partial batch");
+                assert_eq!(arrived, expected);
+                break;
+            }
+        }
+    })
+    .await
+    .expect("the batch reaches the tick loop");
+}
+
+#[test]
+fn a_full_wire_batch_reaches_one_tick() {
+    on_big_stack(|| {
+        assert_atomic_batch(vec![
+            AnimatePacket::default().into();
+            DEFAULT_MAX_PACKETS_PER_BATCH
+        ])
+    });
+}
+
+#[test]
+fn a_combat_batch_reaches_one_tick() {
+    use jolyne::valentine::types::{
+        EnumsItemUseOnActorInventoryTransactionActionType as Action,
+        InventoryTransactionPacketTransaction as Transaction, ItemUseOnActorInventoryTransaction,
+    };
+    use jolyne::valentine::{
+        InventoryTransactionPacket, ItemStackRequestPacket, MobEquipmentPacket,
+        PlayerAuthInputPacket,
+    };
+    on_big_stack(|| async {
+        let attack = ItemUseOnActorInventoryTransaction {
+            action_type: Action::Attack,
+            ..Default::default()
+        };
+        let group: [McpePacket; 4] = [
+            MobEquipmentPacket::default().into(),
+            InventoryTransactionPacket {
+                transaction: Transaction::ItemUseOnActorInventoryTransaction(attack),
+                ..Default::default()
+            }
+            .into(),
+            ItemStackRequestPacket::default().into(),
+            PlayerAuthInputPacket::default().into(),
+        ];
+        assert_atomic_batch(group.into_iter().cycle().take(200).collect()).await;
+    });
+}
+
 #[test]
 fn a_flood_of_packets_is_refused_with_a_reason() {
     on_big_stack(|| async {
         let mut session = session().await;
-        session
-            .client
-            .set_flush_mode(FlushMode::Manual)
-            .await
-            .unwrap();
-        for _ in 0..700 {
-            session
-                .client
-                .send_packet(AnimatePacket::default().into())
-                .await
-                .unwrap();
+        let batch = vec![AnimatePacket::default().into(); DEFAULT_MAX_PACKETS_PER_BATCH];
+        for _ in 0..3 {
+            session.client.send_batch(&batch, true).await.unwrap();
         }
-        session.client.flush().await.unwrap();
+        // Backpressure can stop reads before the third batch reaches the flood gauge.
+        timeout(TIMEOUT, async {
+            while !session.task.is_finished() {
+                session.queues.drain_tick(|_, _| {});
+                session.queues.release_routed();
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the flood ends the session");
         assert_eq!(
             session.disconnect().await,
             (

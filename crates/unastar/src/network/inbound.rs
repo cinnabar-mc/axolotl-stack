@@ -1,10 +1,9 @@
 //! Per-session inbound packet queues between network tasks and the tick loop, and the
 //! memory a client can make the server hold on that path.
 //!
-//! Each joined session gets its own bounded queue of decoded packets. The tick loop
-//! applies at most [`MAX_PACKETS_PER_SESSION_PER_TICK`] packets per session per tick and
-//! leaves the rest queued, in order, for the next tick. The session that goes first
-//! rotates each tick, so no session always wins races decided within a tick.
+//! Sessions take turns going first. Each routes whole batches until it reaches
+//! [`PACKETS_PER_SESSION_PER_TICK`]. Only a wait for decoded bytes can expose a
+//! partial batch, so it can release the very permits the next packet needs.
 //!
 //! # Memory
 //!
@@ -30,10 +29,12 @@ use std::collections::BTreeMap;
 use std::future::Future;
 use std::pin::Pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Instant;
 
 use jolyne::config::ConnectionOptions;
 use jolyne::proto::batch::BatchLimits;
+use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::raw::RawPacket;
 use jolyne::stream::{Play, Server as ServerRole, Transport};
 use jolyne::valentine::types::SubChunkPacketPayloadSubChunkPacketData;
@@ -47,17 +48,14 @@ use valentine::bedrock::codec::BedrockString;
 
 use super::SessionId;
 
-/// Packets one session may have waiting for the tick loop (eight ticks of budget); its
-/// network task stops reading while they do. It is also how many packets a client may
-/// send ahead of the per-tick budget before it counts as flooding.
-pub const INBOUND_PACKETS_PER_SESSION: usize = 512;
+/// The network task stops reading while this many packets wait for a tick.
+pub const INBOUND_PACKETS_PER_SESSION: usize = 2_048;
 
-/// Packets from one session applied to game state in a single tick. Packets over the
-/// budget are deferred to the next tick, never dropped.
-pub const MAX_PACKETS_PER_SESSION_PER_TICK: usize = 64;
+/// Stop starting batches once a session has routed this many packets in a tick.
+pub const PACKETS_PER_SESSION_PER_TICK: usize = 256;
 
-// A queue must outlast a few ticks of legitimate burst before it counts as flooding.
-const _: () = assert!(INBOUND_PACKETS_PER_SESSION >= 4 * MAX_PACKETS_PER_SESSION_PER_TICK);
+// A batch must never need one of its own queue slots to finish.
+const _: () = assert!(INBOUND_PACKETS_PER_SESSION >= DEFAULT_MAX_PACKETS_PER_BATCH);
 
 const MIB: usize = 1024 * 1024;
 
@@ -84,8 +82,7 @@ pub const LARGEST_PACKET_BYTES: usize = 2 * MIB;
 pub const DEFERRED_PACKETS: usize = 1024;
 pub const DEFERRED_BYTES: usize = MIB;
 
-/// Decoded bytes each session may hold whatever other sessions do. A full queue of
-/// movement inputs (about 110 bytes, so a cost of 7.3 KB each) fits in it.
+/// Decoded bytes each session may hold even when other sessions fill the shared pool.
 pub const SESSION_RESERVE_BYTES: usize = 4 * MIB;
 /// Decoded bytes one session may hold beyond its reserve: one packet of the largest size,
 /// so a session can always make progress. A packet that costs more is refused.
@@ -184,20 +181,54 @@ pub fn nethernet_config() -> NetherNetStreamConfig {
 /// One decoded client packet waiting to be routed.
 pub type InboundPacket = (McpePacketArgs, Box<BorrowedMcpePacket>);
 
-/// A queued packet and the room it takes.
+/// The network task is the only writer of the unfinished tail. The tick can
+/// consume only the published prefix, even if it runs in the middle of a send.
+#[derive(Debug, Default)]
+struct Progress {
+    partial: AtomicUsize,
+    ready: AtomicUsize,
+}
+
+impl Progress {
+    /// Publishes the unfinished tail plus the packet that ended it, if any.
+    fn publish(&self, last: usize) {
+        let packets = self.partial.swap(0, Ordering::Relaxed) + last;
+        self.ready.fetch_add(packets, Ordering::Release);
+    }
+}
+
 #[derive(Debug)]
-pub struct Admitted<T> {
+struct Admitted<T> {
     packet: T,
     charge: Charge,
+    batch_end: bool,
+}
+
+/// The network task's end of one session's inbound queue.
+#[derive(Debug, Clone)]
+pub struct InboundSender<T = InboundPacket> {
+    tx: mpsc::Sender<Admitted<T>>,
+    progress: Arc<Progress>,
 }
 
 /// The tick loop's end of one session's inbound queue.
-pub type InboundReceiver<T = InboundPacket> = mpsc::Receiver<Admitted<T>>;
+#[derive(Debug)]
+pub struct InboundReceiver<T = InboundPacket> {
+    rx: mpsc::Receiver<Admitted<T>>,
+    progress: Arc<Progress>,
+}
 
-/// A new session's inbound queue. The network task keeps the sender; the receiver goes
-/// to the tick loop with the session's `Joined` event.
-pub fn session_inbound<T>() -> (mpsc::Sender<Admitted<T>>, InboundReceiver<T>) {
-    mpsc::channel(INBOUND_PACKETS_PER_SESSION)
+/// Creates a bounded queue shared by one network task and the tick loop.
+pub fn session_inbound<T>() -> (InboundSender<T>, InboundReceiver<T>) {
+    let (tx, rx) = mpsc::channel(INBOUND_PACKETS_PER_SESSION);
+    let progress = Arc::new(Progress::default());
+    (
+        InboundSender {
+            tx,
+            progress: progress.clone(),
+        },
+        InboundReceiver { rx, progress },
+    )
 }
 
 /// Decoded bytes all sessions may hold. One per server.
@@ -236,6 +267,21 @@ pub struct SessionBudget {
 }
 
 impl SessionBudget {
+    /// A cooperative scheduler yield alone must never break a batch.
+    fn try_charge(&self, bytes: usize) -> Option<Charge> {
+        let bytes = u32::try_from(bytes).ok()?;
+        if let Ok(own) = self.reserve.clone().try_acquire_many_owned(bytes) {
+            return Some(Charge {
+                _own: own,
+                _shared: None,
+            });
+        }
+        Some(Charge {
+            _own: self.burst.clone().try_acquire_many_owned(bytes).ok()?,
+            _shared: Some(self.shared.clone().try_acquire_many_owned(bytes).ok()?),
+        })
+    }
+
     /// Waits for room for `bytes`, which must not be over [`SESSION_BURST_BYTES`].
     async fn charge(self, bytes: usize) -> Charge {
         let Self {
@@ -287,6 +333,8 @@ struct Charge {
 pub struct Admission<T = InboundPacket> {
     place: mpsc::OwnedPermit<Admitted<T>>,
     charge: Charge,
+    progress: Arc<Progress>,
+    batch_end: bool,
 }
 
 impl<T> Admission<T> {
@@ -295,24 +343,43 @@ impl<T> Admission<T> {
         self.place.send(Admitted {
             packet,
             charge: self.charge,
+            batch_end: self.batch_end,
         });
+        if self.batch_end {
+            self.progress.publish(1);
+        } else {
+            self.progress.partial.fetch_add(1, Ordering::Relaxed);
+        }
     }
 }
 
 /// Waits until `queue` has a place and `budget` has room for a packet of `bytes`. `None`
 /// once the tick loop has dropped the queue.
 pub(crate) async fn admit<T>(
-    queue: mpsc::Sender<Admitted<T>>,
+    queue: InboundSender<T>,
     budget: SessionBudget,
     bytes: usize,
+    batch_end: bool,
 ) -> Option<Admission<T>> {
-    let place = queue.reserve_owned().await.ok()?;
-    let charge = budget.charge(bytes).await;
-    Some(Admission { place, charge })
+    let place = queue.tx.reserve_owned().await.ok()?;
+    let progress = queue.progress;
+    let charge = match budget.try_charge(bytes) {
+        Some(charge) => charge,
+        None => {
+            // This batch may hold the bytes it is waiting for, even across sessions.
+            progress.publish(0);
+            budget.charge(bytes).await
+        }
+    };
+    Some(Admission {
+        place,
+        charge,
+        progress,
+        batch_end,
+    })
 }
 
-/// How far a client's packets are ahead of the per-tick budget, by the clock and not by
-/// the ticks that ran: a server that falls behind does not make its clients flooders.
+/// Real time keeps a slow tick from turning a client into a flooder.
 #[derive(Debug)]
 struct FloodGauge {
     /// The connection's packet count at `at`.
@@ -322,8 +389,8 @@ struct FloodGauge {
 }
 
 impl FloodGauge {
-    /// The budget in packets per second, at 20 ticks a second.
-    const PER_SECOND: f64 = (MAX_PACKETS_PER_SESSION_PER_TICK * 20) as f64;
+    const PER_SECOND: f64 = 1_280.0;
+    const BURST: usize = 2 * DEFAULT_MAX_PACKETS_PER_BATCH;
 
     fn new(packets_in: u64, now: Instant) -> Self {
         Self {
@@ -341,7 +408,7 @@ impl FloodGauge {
         self.ahead = (self.ahead - elapsed * Self::PER_SECOND).max(0.0) + arrived as f64;
         self.packets_in = packets_in;
         self.at = now;
-        self.ahead > INBOUND_PACKETS_PER_SESSION as f64
+        self.ahead > Self::BURST as f64
     }
 }
 
@@ -363,7 +430,7 @@ type Waiting = Pin<Box<dyn Future<Output = Option<(RawPacket, Admission)>> + Sen
 /// The network task's end of its session's inbound queue: reads a packet only when the
 /// one before it has found room.
 pub struct InboundGate {
-    queue: mpsc::Sender<Admitted<InboundPacket>>,
+    queue: InboundSender,
     budget: SessionBudget,
     flood: FloodGauge,
     /// A packet waiting for room. Kept here so that dropping `receive` loses neither the
@@ -373,11 +440,7 @@ pub struct InboundGate {
 
 impl InboundGate {
     /// A gate for a connection that has received `packets_in` packets so far.
-    pub fn new(
-        queue: mpsc::Sender<Admitted<InboundPacket>>,
-        budget: SessionBudget,
-        packets_in: u64,
-    ) -> Self {
+    pub fn new(queue: InboundSender, budget: SessionBudget, packets_in: u64) -> Self {
         Self {
             queue,
             budget,
@@ -406,7 +469,12 @@ impl InboundGate {
                 if cost > SESSION_BURST_BYTES {
                     return Ok(Inbound::TooLarge(packet.payload_len()));
                 }
-                let room = admit(self.queue.clone(), self.budget.clone(), cost);
+                let room = admit(
+                    self.queue.clone(),
+                    self.budget.clone(),
+                    cost,
+                    packet.batch_end(),
+                );
                 self.waiting.insert(Box::pin(async move {
                     let room = room.await?;
                     // Its own copy: a slice would keep the whole batch alive.
@@ -450,8 +518,7 @@ impl<T> InboundQueues<T> {
         self.sessions.insert(session_id, receiver);
     }
 
-    /// One tick: hand each session's oldest packets, at most
-    /// [`MAX_PACKETS_PER_SESSION_PER_TICK`] per session, to `route` in arrival order.
+    /// Routes each session in order, checking its budget between batches.
     /// Sessions are visited in id order from a starting session that moves on by one
     /// each tick. Returns how many packets were routed. They keep their room until
     /// [`Self::release_routed`].
@@ -491,9 +558,9 @@ impl<T> InboundQueues<T> {
         let Some(mut receiver) = self.sessions.remove(&session_id) else {
             return 0;
         };
-        receiver.close();
+        receiver.rx.close();
         let mut dropped = 0;
-        while receiver.try_recv().is_ok() {
+        while receiver.rx.try_recv().is_ok() {
             dropped += 1;
         }
         if dropped > 0 {
@@ -517,26 +584,42 @@ impl<T> InboundQueues<T> {
     }
 }
 
-/// Route one session's oldest packets, at most [`MAX_PACKETS_PER_SESSION_PER_TICK`], and
-/// keep their room in `routed`.
+/// Snapshots the published prefix so a concurrent producer cannot extend this turn.
 fn drain_session<T>(
     session_id: SessionId,
     receiver: &mut InboundReceiver<T>,
     routed: &mut Vec<Charge>,
     route: &mut impl FnMut(SessionId, T),
 ) {
-    for _ in 0..MAX_PACKETS_PER_SESSION_PER_TICK {
-        let Ok(Admitted { packet, charge }) = receiver.try_recv() else {
+    let ready = receiver.progress.ready.load(Ordering::Acquire);
+    let mut drained = 0;
+    while drained < ready {
+        let Ok(Admitted {
+            packet,
+            charge,
+            batch_end,
+        }) = receiver.rx.try_recv()
+        else {
             break;
         };
         routed.push(charge);
         route(session_id, packet);
+        drained += 1;
+        if batch_end && drained >= PACKETS_PER_SESSION_PER_TICK {
+            break;
+        }
     }
-    if !receiver.is_empty() {
+    if drained != 0 {
+        receiver
+            .progress
+            .ready
+            .fetch_sub(drained, Ordering::Relaxed);
+    }
+    if drained < ready {
         tracing::trace!(
             session_id,
-            deferred = receiver.len(),
-            "deferring inbound packets over the per-tick session budget"
+            deferred = ready - drained,
+            "deferring inbound batches"
         );
     }
 }

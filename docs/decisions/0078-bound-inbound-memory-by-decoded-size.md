@@ -44,7 +44,7 @@ checking the packet has the bytes for it, and in protocol 2193 no entry of any p
 32 bytes per wire byte except a `SubChunk` entry. With allocator overhead and the packet's own
 bytes that is 48 per byte (96 for `SubChunk`) and 2 KiB per packet.
 
-Queueing raw packets looks simpler but is not enough: the tick decodes 64 packets per session
+Queueing raw packets looks simpler but is not enough: the tick would decode whole batches
 into its own queues, so it needs the same ceiling there, the packet checks of decision 0064 need
 the decoded packet before the queue, and decoding would move onto the tick thread.
 
@@ -95,14 +95,18 @@ the JWT header is capped, the signature is checked over the received text, and o
 payload parsed, into our own struct. A JWT library's `decode` also reads the claims it knows
 (`iss`, `aud`) and an embedded key into free-form values, 72 bytes per byte of JSON.
 
-A session without room stops reading. The reserve is never lent out, so an ordinary player's
-packets find room while others hold the whole pool; a full queue of movement inputs fits in it.
-The largest charge a session may take is that of a 2 MiB packet, so whatever is not refused for
-its size is admitted sooner or later.
+A session without room stops reading. Its reserve remains available when others hold the whole pool.
+A queue of 2,048 movement inputs can also draw from the pool.
 
-Nobody is disconnected for a slow server: a full queue also only stops reads now, and a flood is
-judged by the clock (512 packets ahead of 64 per 50 ms). RakNet then holds up to 1,024 unread
-messages (it was 128), about 50 seconds of an honest client.
+The network task publishes a batch to the tick after its last packet. The queue holds more than
+one full batch (1,600 packets), so only an earlier batch can block it on slots. Decoded bytes are
+different. A batch can exceed its own budget, or several unfinished batches can fill the pool.
+Before waiting for bytes the task publishes its queued prefix so the next tick can release those
+charges. A scheduler yield or a wait for slots leaves the batch intact.
+
+The tick finishes the current batch once a session reaches 256 packets. The independent flood
+bucket allows 3,200 packets ahead of 1,280 per second of real time. A slow tick alone costs no
+extra allowance. RakNet holds up to 1,024 unread messages.
 
 ### Consequences
 
