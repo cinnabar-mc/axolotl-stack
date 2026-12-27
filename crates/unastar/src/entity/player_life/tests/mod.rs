@@ -8,6 +8,7 @@ mod appearance;
 mod authority;
 mod boats;
 mod boots;
+mod border;
 mod breath;
 mod death;
 mod doors;
