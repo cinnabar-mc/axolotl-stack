@@ -30,7 +30,6 @@ fn fixture() -> &'static serde_json::Value {
     })
 }
 
-/// Decode one recorded packet (header and payload, no batch length).
 use crate::server::game::capture_replay::decode;
 
 fn decoded(phase: &str, field: &str) -> Vec<McpePacketData> {

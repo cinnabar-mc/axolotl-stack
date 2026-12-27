@@ -3,40 +3,10 @@ name: Test
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - "README.md"
-      - "AGENTS.md"
-      - "CLAUDE.md"
-      - "LICENSE*"
-      - "docs/README.md"
-      - "docs/audits/**"
-      - "docs/decisions/**"
-      - "docs/guides/**"
-      - "docs/quirks/**"
-      - "docs/research/**"
-      - "docs/solutions/**"
-      - "openspec/**"
-      - ".claude/**"
   pull_request:
     # Only pull requests into main: the organisation shares one small pool of runners, and a staging
     # branch is checked by its own pull request (docs/guides/agent-workflow.md).
-    # Pure documentation PRs still run knowledge.yml; docs/parity/** stays included here because
-    # lint runs `cargo run -p parity -- check`.
     branches: [main]
-    paths-ignore:
-      - "README.md"
-      - "AGENTS.md"
-      - "CLAUDE.md"
-      - "LICENSE*"
-      - "docs/README.md"
-      - "docs/audits/**"
-      - "docs/decisions/**"
-      - "docs/guides/**"
-      - "docs/quirks/**"
-      - "docs/research/**"
-      - "docs/solutions/**"
-      - "openspec/**"
-      - ".claude/**"
   merge_group:
 
 # A new push to a pull request replaces its running checks. Pushes to main all run.
@@ -190,6 +160,10 @@ jobs:
         with:
           cache-key: ${{ matrix.cache }}
 
+      - name: Check examples (Windows)
+        if: matrix.part == 'programs' && runner.os == 'Windows'
+        run: cargo check -p unastar --examples
+
       - name: Test
         run: cargo test -p unastar ${{ matrix.test }}
 
@@ -219,6 +193,51 @@ jobs:
           go vet ./...
           go test ./...
 
+  knowledge:
+    # The project knowledge system (AGENTS.md, openspec/, docs/, agent skills); see docs/README.md.
+    runs-on: ubuntu-latest
+    env:
+      OPENSPEC_TELEMETRY: "0"
+
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.4
+
+      - name: OpenSpec project config parses
+        # openspec only warns on a broken config and then ignores the project rules.
+        run: |
+          bun -e 'const c = Bun.YAML.parse(await Bun.file("openspec/config.yaml").text());
+          for (const k of ["context", "rules", "operations"]) if (!c[k]) throw new Error("openspec/config.yaml: missing " + k);'
+
+      - name: OpenSpec specs and changes
+        run: bunx @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive
+
+      - name: Agent script tests
+        run: bun test tools/agents
+
+      - name: Agent skills mirrored to .claude/skills
+        run: bash tools/agents/sync-skills.sh --check
+
+      - name: Relative Markdown links resolve
+        run: bun tools/agents/check-links.ts
+
+      - name: No redacted BDS-internal names in tracked files
+        run: bun tools/agents/check-redactions.ts
+
+      - name: No references to the removed thoughts/ folder
+        # Historical mentions are fine when the same line says the file was removed
+        # (e.g. `origin: thoughts/... (removed; see git history)`).
+        run: |
+          if git grep -n -I 'thoughts/' -- ':!*.lock' ':!.github' | grep -v -i 'removed'; then
+            echo "thoughts/ was replaced by docs/ and openspec/ (see docs/README.md)" >&2
+            exit 1
+          fi
+
   mutation-test:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
@@ -234,7 +253,7 @@ jobs:
           cache-key: mutation-test
 
       - name: Install cargo-mutants
-        uses: taiki-e/install-action@v2
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
         with:
           tool: cargo-mutants@27.1.0
 
