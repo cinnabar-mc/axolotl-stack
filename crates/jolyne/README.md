@@ -303,7 +303,8 @@ Client data must be ES384-signed by the token's `cpk` identity key, and an
 skin/cape/animation byte sizes equal to width × height × 4, base64 JSON
 geometry and resource patch, non-empty SkinId, UIProfile 0–2, lower-case hex
 PlayFabId). Unlike gophertunnel, `ServerAddress` is checked syntactically and
-never resolved through DNS.
+never resolved through DNS. NetherNet HTTP(S) URLs accept a joined port alone
+or a probe port followed by the joined port. Each must be in 1–65535.
 
 Online mode rejects Guest/SelfSigned authentication types, including
 Mojang-rooted legacy chains, which gophertunnel still accepts: BDS 1.26.51 no
