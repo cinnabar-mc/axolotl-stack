@@ -103,7 +103,7 @@ A baby pig, panda, chicken, bear, cat or wolf is given its voice (`ambient.baby`
 
 - **Rabbit**: a hop moves by movement x `distance_scale` x 1.5, whatever the goal's speed. Setting out it takes the fast one if the
   goal's multiplier is over 0.6 (0.75 yes, 0.6 no), then regular ones with one tick on the ground. Onto a block it jumps with 0.4. Two on
-  their way to each other rested 15 ticks instead. In the last ticks of a hop it does not push itself on; ours does and gets a twentieth farther. A ladder did not get one up. Kits from an egg on a golden rabbit: 134 of 168
+  their way to each other rested 15 ticks instead. In the last ticks of a hop it does not push itself on; ours does and gets six hundredths farther. A ladder did not get one up. Kits from an egg on a golden rabbit: 134 of 168
   were golden, as with one in five drawing its own coat.
 - **Goat, ram**: its target is gone when it sets out. It stands, then gains speed over ten ticks as any walking mob: 0.508 (k/10)² blocks a tick more each tick.
   Hit in the 14th; the target leaves at 1.975 across, 0.41 up.

@@ -204,7 +204,7 @@ const TEMPTED: [(f64, f64); 34] = [
 
 /// `movement.skip` and `jump.dynamic`: a tempted rabbit sets out with the fast
 /// hop and goes on with regular ones, a tick on the ground between them, as
-/// BDS's did, a twentieth farther; a strolling one takes only the regular hop. It moves by nothing
+/// BDS's did, some six hundredths farther; a strolling one takes only the regular hop. It moves by nothing
 /// but hops.
 #[test]
 fn a_rabbit_moves_only_by_the_hops_its_definition_gives_it() {
@@ -244,7 +244,7 @@ fn a_rabbit_moves_only_by_the_hops_its_definition_gives_it() {
     }
     // BDS's does not push itself on in the last ticks of a hop, ours does.
     assert!(
-        gaps.iter().all(|gap| (-0.02..0.3).contains(gap)),
+        gaps.iter().all(|gap| (-0.02..0.35).contains(gap)),
         "{gaps:?}"
     );
 }

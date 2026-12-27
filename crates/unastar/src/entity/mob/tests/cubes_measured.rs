@@ -10,7 +10,7 @@ use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE, block};
 use super::sulfur_cube::{BLOCKS, filled, hit_from_the_west, quiet};
-use crate::entity::components::{GameMode, PlayerInput, Position, Velocity};
+use crate::entity::components::{GameMode, OnGround, PlayerInput, Position, Velocity};
 
 /// Where a cube was, tick by tick, on the axes that matter.
 #[derive(Deserialize)]
@@ -77,6 +77,7 @@ fn replay(scene: &str, build: impl Fn(IVec3) -> Option<u32>) {
             motion.y = resting;
         }
         world.get_mut::<Velocity>(cube).unwrap().0 = motion;
+        world.get_mut::<OnGround>(cube).unwrap().0 = from.y == 0.0;
         let mut worst = (0.0, 0);
         for tick in 1..way.undisturbed() {
             step(&mut a, &way, tick, start.x - from.x);

@@ -528,7 +528,18 @@ fn food_heals_and_is_taken_as_on_bds() {
                 world.entity_mut(mob).remove::<MobBrain>();
                 mob
             } else {
-                adult(&mut h, &identifier, BESIDE)
+                // The helper knows grown ones by whom they lead, and the turtle's
+                // young lead nobody either.
+                loop {
+                    let mob = adult(&mut h, &identifier, BESIDE);
+                    let world = h.world();
+                    apply_pending_definitions(world);
+                    let flags = world.get::<ActorFlags>(mob).expect("flags");
+                    if !flags.get(actor_flags::BABY).expect("a known flag") {
+                        break mob;
+                    }
+                    world.despawn(mob);
+                }
             };
             // What it has before the first meal it has here too.
             if let Some(Some(health)) = meal.health.first()

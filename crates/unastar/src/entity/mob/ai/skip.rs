@@ -16,7 +16,8 @@
 //! their speeds to four digits, their heights and their ticks. Provisional:
 //! that a regular hop's delay is kept for the end of a way. Two rabbits on
 //! their way to each other rested 15 ticks between their hops, and nobody
-//! knows why they did.
+//! knows why they did. BDS's rabbit does not push itself on in the last ticks
+//! of a hop; ours does, and gets six hundredths farther.
 
 use super::control::{Body, MoveControl};
 use crate::entity::mob::components::DynamicJump;

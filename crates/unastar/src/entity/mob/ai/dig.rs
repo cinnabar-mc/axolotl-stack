@@ -34,7 +34,7 @@ use super::land::LandWork;
 use super::path::ground_below;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::dig::SearchAndDigGoal;
-use crate::entity::mob::constants::{DIG_MEMORY, DIG_SEARCH_MOST_TICKS};
+use crate::entity::mob::constants::{DIG_MEMORY, DIG_SEARCH_MOST_TICKS, GO_HOME_LEG};
 use crate::entity::systems::BlockSource;
 
 /// Where the mob is in its search.
@@ -159,6 +159,19 @@ impl GoalContext<'_> {
         self.worth_digging(goal, block).then_some(block)
     }
 
+    /// The way to `block`, or to a place on the way there: a path search does
+    /// not reach as far as the sniffer looks.
+    fn path_to_dig(&mut self, block: IVec3) -> bool {
+        let place = top_of(block);
+        let way = place - self.body.feet;
+        let far = way.with_y(0.0).length() / GO_HOME_LEG;
+        self.path_toward(if far > 1.0 {
+            self.body.feet + way / far
+        } else {
+            place
+        })
+    }
+
     pub(super) fn search_dig_can_start(&mut self) -> bool {
         let Some(goal) = self.config::<SearchAndDigGoal>() else {
             return false;
@@ -173,7 +186,7 @@ impl GoalContext<'_> {
         let Some(block) = (0..goal.retries).find_map(|_| self.dig_place(goal)) else {
             return false;
         };
-        if !self.path_toward(top_of(block)) {
+        if !self.path_to_dig(block) {
             return false;
         }
         self.states.dig.phase = Phase::Searching {
@@ -210,8 +223,13 @@ impl GoalContext<'_> {
         };
         match self.states.dig.phase {
             Phase::Searching { block, .. } => {
-                if self.nav.is_done() {
+                if !self.nav.is_done() {
+                    return;
+                }
+                if self.reaches_dig(goal, block) || !self.path_to_dig(block) {
                     self.begin_digging(goal, block);
+                } else {
+                    self.follow_staged(goal.speed_multiplier);
                 }
             }
             Phase::Digging {
