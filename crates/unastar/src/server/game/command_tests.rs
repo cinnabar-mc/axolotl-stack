@@ -184,17 +184,6 @@ fn start_game_is_the_one_of_bds() {
     assert_eq!(ours.server_block_type_registry_checksum, 0);
     ours.settings.seed = bds.settings.seed;
     ours.server_block_type_registry_checksum = bds.server_block_type_registry_checksum;
-    // The rule 1.26.71 has more than our rules, which are still those of 1.26.51. This fails
-    // once it is among ours: then the lines go.
-    let hidden = |start: &StartGamePacket| {
-        let rules = &start.settings.rule_data.rules_list;
-        rules
-            .iter()
-            .position(|rule| &*rule.rule_name == "invisibleArmor")
-    };
-    assert_eq!(hidden(&ours), None);
-    let rule = hidden(&bds).expect("recorded");
-    bds.settings.rule_data.rules_list.remove(rule);
     // In a test of their own.
     ours.block_properties.clear();
     bds.block_properties.clear();

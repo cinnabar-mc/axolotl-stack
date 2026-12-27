@@ -9,12 +9,7 @@ use unastar_data::blocks;
 use unastar_data::shapes::{self, ShapeBox, ShapeRef};
 
 fn protocolgen_data() -> PathBuf {
-    std::env::var_os("UNASTAR_SHAPE_CATALOG")
-        .map(PathBuf::from)
-        .unwrap_or_else(|| {
-            Path::new(env!("CARGO_MANIFEST_DIR"))
-                .join("../valentine_gen/protocolgen/generated/data")
-        })
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("../valentine_gen/protocolgen/generated/data")
 }
 
 fn read(path: &Path) -> String {
@@ -147,26 +142,6 @@ fn bits(boxes: &[ShapeBox]) -> Vec<[u32; 6]> {
 
 #[test]
 fn shape_table_equals_protocolgen_catalog_for_every_state() {
-    // Protocolgen now generates 2259. This table still belongs to the 2193 palette.
-    let release: serde_json::Value =
-        serde_json::from_str(&read(&protocolgen_data().join("release.json"))).unwrap();
-    if release["protocol_version"] != 2193 && std::env::var_os("UNASTAR_SHAPE_CATALOG").is_none() {
-        use sha2::{Digest, Sha256};
-        let digest = format!(
-            "{:x}",
-            Sha256::digest(read(
-                &Path::new(env!("CARGO_MANIFEST_DIR")).join("output/shapes.json")
-            ))
-        );
-        assert!(unastar_data::SOURCE_MANIFEST_KDL.contains(&format!(
-            "artifact \"shapes\" path=\"shapes.json\" hash=\"{digest}\""
-        )));
-        assert_eq!(shapes::TABLE.state_count(), 22_091);
-        eprintln!(
-            "missing fixture: set UNASTAR_SHAPE_CATALOG to protocolgen 7b2e47c generated/data for the 2193 comparison"
-        );
-        return;
-    }
     let catalog = catalog();
     assert_eq!(catalog.states.len(), 25_047);
     assert_eq!(shapes::TABLE.state_count(), 25_047);

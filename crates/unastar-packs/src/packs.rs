@@ -878,7 +878,8 @@ mod tests {
         std::fs::write(outside.join("coal.json"), feature("t:out", 1)).unwrap();
         for link in ["features/linked", "__brarchive/features/linked", "features"] {
             let pack = dir.join("behavior_packs/vanilla_1.19.0");
-            let link = pack.join(link);
+            // `mklink` takes a slash for a switch.
+            let link: PathBuf = pack.join(link).components().collect();
             std::fs::create_dir_all(link.parent().unwrap()).unwrap();
             let made = std::process::Command::new("cmd")
                 .args(["/C", "mklink", "/J"])

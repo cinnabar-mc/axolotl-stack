@@ -1,6 +1,8 @@
 //! What BDS 1.26.71 tells a joining player (`crates/bds-extractor/captures/1.26.71`)
 //! against our tables: items, biomes and the definitions of the packs' blocks.
 
+mod common;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
@@ -54,6 +56,10 @@ fn the_items_are_those_bds_registers() {
 
 #[test]
 fn the_biomes_are_those_bds_lists() {
+    // Their tags are in the packs.
+    if !common::samples() {
+        return;
+    }
     let McpePacketData::BiomeDefinitionListPacket(packet) =
         recorded("00041-BiomeDefinitionListPacket.bin")
     else {

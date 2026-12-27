@@ -59,7 +59,7 @@ fn runtime_sample_pack_populates_existing_lookups() {
     write(
         &pack,
         "items/current.json",
-        json!({"format_version":"1.26.70","minecraft:item":{
+        json!({"format_version":"1.26.80","minecraft:item":{
             "description":{"identifier":"minecraft:fixture_new_item"},"components":{}
         }}),
     );
@@ -88,14 +88,17 @@ fn runtime_sample_pack_populates_existing_lookups() {
     let physics = decode::<Physics>(&serde_json::json!({})).unwrap();
     assert!(physics.has_gravity && !physics.has_collision);
     assert_eq!(recipes::decode_vanilla().unwrap().len(), 1);
-    // The 1.26.70.3 samples use 1.26.70 documents. Add-ons keep the prior version gate.
+    // Add-ons may use the documents of our own version, and none of a later one.
     assert_eq!(
         actor_definitions::get("fixture:current")
             .unwrap()
             .format_version,
         "1.26.70"
     );
-    assert!(actor::load_value("addon", &current, actor_definitions::parser()).is_err());
+    assert!(actor::load_value("addon", &current, actor_definitions::parser()).is_ok());
+    let mut later = current;
+    later["format_version"] = json!("1.26.71");
+    assert!(actor::load_value("addon", &later, actor_definitions::parser()).is_err());
 
     assert_eq!(
         actor_definitions::get("fixture:probe").unwrap().components["minecraft:health"]["value"],

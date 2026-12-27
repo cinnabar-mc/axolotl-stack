@@ -28,8 +28,6 @@ For the full pack comparison, initialize `data/vanilla_bp` (`v1.26.70.3`) at the
 and run `cargo test -p unastar-data`. The tests compare counts and SHA-256 values
 in `output/pack-manifest.json`. Set `UNASTAR_CHECK_BINDINGS` to the absolute
 samples path during `cargo check -p unastar-data` to check both Rust bindings.
-For the shape comparison, set `UNASTAR_SHAPE_CATALOG` to the `generated/data`
-directory from protocolgen `7b2e47c`.
 
 What came with 1.26.70, what it has no table for and what is still that of 1.26.51:
 [game-data-1.26.70.md](../../docs/research/game-data-1.26.70.md).
