@@ -247,6 +247,24 @@ fn invert_is_a_reciprocal_in_each_lane() {
     let dir = fixture(json!({"type":"minecraft:invert","argument":-0.0}));
     let world = Overworld::load(0, Some(dir.path()), None).unwrap();
     assert_eq!(world.density4(0, [0; 4], 0), [f64::NEG_INFINITY; 4]);
+
+    let gradient = |a: f64, b: f64| {
+        json!({"type":"minecraft:invert","argument":{
+            "type":"minecraft:y_clamped_gradient","from_y":0,"to_y":8,"from_value":a,"to_value":b
+        }})
+    };
+    let mut data = settings(gradient(-0.0, 0.0));
+    data["noise_router"]["barrier"] = gradient(0.0, 0.0);
+    data["noise_router"]["erosion"] = gradient(0.0, -0.0);
+    put(dir.path(), "noise_settings/overworld", data);
+    let world = Overworld::load(0, Some(dir.path()), None).unwrap();
+    let (pos, neg) = (f64::INFINITY, f64::NEG_INFINITY);
+    let ys = [-1, 0, 8, 9];
+    assert_eq!(world.density4(0, ys, 0), [neg, neg, pos, pos]);
+    assert_eq!(
+        world.sample4("erosion", 0, ys, 0),
+        Some([pos, pos, neg, neg])
+    );
 }
 
 #[test]

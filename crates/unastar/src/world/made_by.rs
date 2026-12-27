@@ -307,8 +307,8 @@ fn flat_floor(chunk: &Chunk) -> Option<WorldGenerator> {
     }
 }
 
-/// Settles which generators make the world of `files` and `records`, before its
-/// first chunk, and writes that down where it was not.
+/// Resolve and record generators using environment inputs for runtime terrain.
+/// This validates then releases the tables. Use [`settle_server`] to retain configured inputs.
 pub async fn settle(
     world: &mut WorldConfig,
     files: &LevelFiles,
@@ -320,7 +320,7 @@ pub async fn settle(
 }
 
 /// Resolves the saved generator and holds its tables until the server builds its pipeline.
-pub(crate) async fn settle_server(
+pub async fn settle_server(
     config: &mut UnastarConfig,
     files: &LevelFiles,
     records: &dyn LevelRecordStore,

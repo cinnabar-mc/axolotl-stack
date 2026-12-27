@@ -114,7 +114,7 @@ impl UnastarServer {
         crate::server::packs::log_left_out(&left_out);
 
         // Create ECS-based game server
-        let mut server = GameServer::with_addons(config.server_config(), addons);
+        let mut server = GameServer::try_with_addons(config.server_config(), addons)?;
         drop(runtime);
         server.ecs.world_mut().insert_resource(offer.active);
         if config.players.save_previous_position {

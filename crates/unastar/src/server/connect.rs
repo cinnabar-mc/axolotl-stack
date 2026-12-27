@@ -540,9 +540,12 @@ pub async fn resolve_join_place(
     // (terrain), computed once on a blocking thread.
     if config.world.generator.uses_generation_pool() {
         let (generator, bounds) = (config.world.generator, config.world.bounds);
-        let spawn = tokio::task::spawn_blocking(move || generator.spawn(bounds))
-            .await
-            .expect("spawn search panicked");
+        let (dir, jar) = (config.java_data_dir.clone(), config.java_server_jar.clone());
+        let spawn = tokio::task::spawn_blocking(move || {
+            generator.spawn_with_data(bounds, dir.as_deref(), jar.as_deref())
+        })
+        .await
+        .expect("spawn search panicked");
         return at_home(SpawnLocation {
             x: spawn.x as f32 + 0.5,
             y: spawn.y as f32,

@@ -255,9 +255,12 @@ impl Compiler<'_, '_> {
 
     /// Merge repeated operations after their children have been interned.
     fn emit(&mut self, op: Op) -> Result<Id, String> {
-        // Reciprocal distinguishes constants with opposite zero signs.
+        // Reciprocal distinguishes opposite zero signs.
         if let Some(index) = self.graph.ops.iter().position(|&v| match (v, op) {
             (Op::Const(a), Op::Const(b)) => a.to_bits() == b.to_bits(),
+            (Op::Gradient(x, y, a, b), Op::Gradient(u, w, c, d)) => {
+                [x, y, a, b].map(f64::to_bits) == [u, w, c, d].map(f64::to_bits)
+            }
             _ => v == op,
         }) {
             return Ok(index);

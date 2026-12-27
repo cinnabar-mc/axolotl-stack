@@ -181,6 +181,8 @@ impl UnastarConfig {
             simulation_distance: self.server.tick_distance,
             // Use defaults for new fields not in config file yet
             chunk_unload_ticks: defaults.chunk_unload_ticks,
+            java_data_dir: self.java_data_dir.clone(),
+            java_server_jar: self.java_server_jar.clone(),
             world: self.world,
         }
     }

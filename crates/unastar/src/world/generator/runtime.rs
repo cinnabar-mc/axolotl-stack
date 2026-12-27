@@ -15,8 +15,15 @@ use std::{
 };
 use unastar_noise::{block_class, runtime::Overworld};
 
-// The copyable WorldGenerator stores only the seed. Pipelines own the tables.
-static ACTIVE: LazyLock<Mutex<HashMap<i64, Weak<RuntimeOverworld>>>> =
+// Settlement, chunk generation and spawn search share only identical inputs.
+#[derive(PartialEq, Eq, Hash)]
+struct Source {
+    seed: i64,
+    dir: Option<PathBuf>,
+    jar: Option<PathBuf>,
+}
+
+static ACTIVE: LazyLock<Mutex<HashMap<Source, Weak<RuntimeOverworld>>>> =
     LazyLock::new(Default::default);
 
 /// Seeded terrain tables and the spawn points derived from them.
@@ -24,8 +31,6 @@ pub struct RuntimeOverworld {
     seed: i64,
     tables: Overworld,
     biomes: HashMap<String, NativeBiome>,
-    dir: Option<PathBuf>,
-    jar: Option<PathBuf>,
     spawns: Mutex<HashMap<WorldBounds, SpawnPoint>>,
 }
 
@@ -36,29 +41,19 @@ impl RuntimeOverworld {
         dir: Option<&Path>,
         jar: Option<&Path>,
     ) -> Result<Arc<Self>, String> {
+        let source = Source {
+            seed,
+            dir: dir.map(Path::to_owned),
+            jar: jar.map(Path::to_owned),
+        };
         let mut active = ACTIVE.lock().expect("runtime generator lock poisoned");
         active.retain(|_, world| world.strong_count() != 0);
-        if let Some(world) = active.get(&seed).and_then(Weak::upgrade) {
-            if (world.dir.as_deref(), world.jar.as_deref()) != (dir, jar) {
-                return Err(format!(
-                    "runtime Overworld seed {seed} is active with different Java data paths"
-                ));
-            }
+        if let Some(world) = active.get(&source).and_then(Weak::upgrade) {
             return Ok(world);
         }
         let world = Arc::new(Self::load(seed, dir, jar)?);
-        active.insert(seed, Arc::downgrade(&world));
+        active.insert(source, Arc::downgrade(&world));
         Ok(world)
-    }
-
-    /// Standalone callers without a server use the environment.
-    pub(crate) fn prepared(seed: i64) -> Arc<Self> {
-        let active = ACTIVE.lock().expect("runtime generator lock poisoned");
-        if let Some(world) = active.get(&seed).and_then(Weak::upgrade) {
-            return world;
-        }
-        drop(active);
-        Self::prepare(seed, None, None).expect("runtime Overworld must be prepared at startup")
     }
 
     /// A later server can use different tables with the same seed.
@@ -95,8 +90,6 @@ impl RuntimeOverworld {
             seed,
             tables,
             biomes,
-            dir: java_data_dir.map(Path::to_owned),
-            jar: java_server_jar.map(Path::to_owned),
             spawns: Mutex::default(),
         })
     }
@@ -193,6 +186,10 @@ mod tests {
             } else {
                 config.java_data_dir = Some(missing.clone());
             }
+            let Err(error) = crate::GameServer::try_with_config(config.server_config()) else {
+                panic!("game server accepted a missing data source");
+            };
+            assert!(error.contains(&missing.display().to_string()), "{error}");
             let Err(error) = crate::UnastarServer::new(Arc::new(config)).await else {
                 panic!("accepted a missing data source");
             };
@@ -200,6 +197,50 @@ mod tests {
                 error.to_string().contains(&missing.display().to_string()),
                 "{error}"
             );
+        }
+    }
+
+    #[tokio::test]
+    async fn runtime_overworld_game_servers_keep_their_own_tables() {
+        use crate::world::{ChunkManager, WorldGenerator};
+        let make = |top: i32| {
+            let dir = tempfile::tempdir().unwrap();
+            let mut config = crate::config::UnastarConfig {
+                java_data_dir: Some(dir.path().to_owned()),
+                ..Default::default()
+            };
+            config.world.generator = WorldGenerator::RuntimeOverworld { seed: 118 };
+            config.world.generation_threads = 1;
+            config.spawn_rules.clear();
+            config.players.data_dir = dir.path().join("players");
+            let settings = dir.path().join("noise_settings");
+            fs::create_dir(&settings).unwrap();
+            let data = json!({
+                "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},"sea_level":63,
+                "noise_router":{"final_density":{"type":"minecraft:y_clamped_gradient",
+                    "from_y":0,"to_y":top,"from_value":1,"to_value":-1}}
+            });
+            fs::write(settings.join("overworld.json"), data.to_string()).unwrap();
+            let server = crate::GameServer::with_config(config.server_config());
+            (dir, config, server)
+        };
+        let (_low, low_config, low) = make(160);
+        let (_high, high_config, high) = make(224);
+        for (config, server, y) in [(low_config, low, 80), (high_config, high, 112)] {
+            let chunks = server.ecs.world().resource::<ChunkManager>();
+            let chunk = chunks.generate_chunk(0, 0);
+            assert_eq!(chunk.get_block(0, y - 1, 0), *blocks::STONE);
+            assert_eq!(chunk.get_block(0, y, 0), *blocks::AIR);
+            let store = crate::config::PlayerDataStore::new(config.players.data_dir.clone());
+            let spawn = crate::server::resolve_spawn_location(
+                &config,
+                None,
+                &jolyne::WorldTemplate::default(),
+                &store,
+                None,
+            )
+            .await;
+            assert_eq!(spawn.y, f32::from(y));
         }
     }
 
@@ -256,24 +297,31 @@ mod tests {
             .unwrap();
         assert!(Arc::ptr_eq(&prepared, &again));
         assert_eq!(reopened.world.generator, generator);
-        let world = reopened.world.generator.build();
+        let world = reopened
+            .world
+            .generator
+            .build_with_data(reopened.java_data_dir.as_deref(), None)
+            .unwrap();
         let other = RuntimeOverworld::prepare(8, Some(dir.path()), None).unwrap();
-        assert_eq!(RuntimeOverworld::prepared(8).seed(), other.seed());
+        assert_eq!(other.seed(), 8);
         let next = tempfile::tempdir().unwrap();
-        let different = RuntimeOverworld::prepare(7, Some(next.path()), None);
-        assert!(matches!(different, Err(e) if e.contains("different Java data paths")));
         let pos = ChunkPos::new(-1, 3);
         let proto = world.generate_proto(pos);
         assert_eq!(proto.chunk.get_block(9, 79, 4), *blocks::STONE);
         assert_eq!(proto.chunk.get_block(9, 80, 4), *blocks::AIR);
         assert_eq!(
             proto.biomes.get(3, 7, 0),
-            RuntimeOverworld::prepared(7).biomes["minecraft:desert"]
+            prepared.biomes["minecraft:desert"]
         );
         drop((prepared, again));
         let pipeline = super::super::ChunkPipeline::new(world);
         assert_eq!(pipeline.find_spawn().y, 80);
-        assert_eq!(generator.spawn(WorldBounds::Infinite).y, 80);
+        assert_eq!(
+            generator
+                .spawn_with_data(WorldBounds::Infinite, Some(dir.path()), None)
+                .y,
+            80
+        );
         drop(pipeline);
 
         // A replacement server must not inherit the previous terrain's spawn.
@@ -282,6 +330,11 @@ mod tests {
         fs::create_dir(&settings).unwrap();
         fs::write(settings.join("overworld.json"), data.to_string()).unwrap();
         let _replacement = RuntimeOverworld::prepare(7, Some(next.path()), None).unwrap();
-        assert_eq!(generator.spawn(WorldBounds::Infinite).y, 112);
+        assert_eq!(
+            generator
+                .spawn_with_data(WorldBounds::Infinite, Some(next.path()), None)
+                .y,
+            112
+        );
     }
 }

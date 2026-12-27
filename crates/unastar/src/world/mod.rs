@@ -189,9 +189,19 @@ impl WorldGenerator {
         }
     }
 
-    /// Instantiate the generator this config selects.
+    /// Build with environment inputs for runtime terrain.
     pub fn build(&self) -> std::sync::Arc<dyn generator::Generator> {
-        match *self {
+        self.build_with_data(None, None)
+            .expect("cannot build world generator")
+    }
+
+    /// Build with the configured Java input paths, validating runtime tables first.
+    pub fn build_with_data(
+        &self,
+        dir: Option<&std::path::Path>,
+        jar: Option<&std::path::Path>,
+    ) -> Result<std::sync::Arc<dyn generator::Generator>, String> {
+        Ok(match *self {
             Self::SuperFlat => std::sync::Arc::new(generator::FlatGenerator::BDS),
             Self::RaisedFlat => std::sync::Arc::new(generator::FlatGenerator::RAISED),
             Self::VoidSpawnPlatform {
@@ -202,11 +212,12 @@ impl WorldGenerator {
             #[cfg(feature = "java-data")]
             Self::Java { seed } => std::sync::Arc::new(generator::JavaGenerator::new(seed)),
             #[cfg(not(feature = "java-data"))]
-            Self::Java { .. } => panic!(
-                "{}",
-                crate::config::java_build_requirement("world.generator")
-            ),
-            Self::RuntimeOverworld { seed } => generator::RuntimeOverworld::prepared(seed),
+            Self::Java { .. } => {
+                return Err(crate::config::java_build_requirement("world.generator"));
+            }
+            Self::RuntimeOverworld { seed } => {
+                generator::RuntimeOverworld::prepare(seed, dir, jar)?
+            }
             Self::Bedrock { seed, version } => {
                 #[cfg(feature = "bedrock-worldgen")]
                 {
@@ -217,10 +228,10 @@ impl WorldGenerator {
                 #[cfg(not(feature = "bedrock-worldgen"))]
                 {
                     let _ = (seed, version);
-                    panic!("{BEDROCK_BUILD_REQUIREMENT}")
+                    return Err(BEDROCK_BUILD_REQUIREMENT.to_owned());
                 }
             }
-        }
+        })
     }
 
     const FLAT_SECONDARY: Self = Self::Java { seed: 0 };
@@ -285,13 +296,25 @@ impl WorldGenerator {
     /// Spawn within `bounds`, treating outside chunks as air.
     /// Runtime terrain caches the point only for the lifetime of its tables.
     pub fn spawn(&self, bounds: WorldBounds) -> generator::SpawnPoint {
+        self.spawn_with_data(bounds, None, None)
+    }
+
+    /// Search the same terrain that the server validated at startup.
+    pub(crate) fn spawn_with_data(
+        &self,
+        bounds: WorldBounds,
+        dir: Option<&std::path::Path>,
+        jar: Option<&std::path::Path>,
+    ) -> generator::SpawnPoint {
         use std::collections::HashMap;
         use std::sync::{Arc, LazyLock, Mutex, OnceLock};
         type Key = (WorldGenerator, WorldBounds);
         type Spawns = Mutex<HashMap<Key, Arc<OnceLock<generator::SpawnPoint>>>>;
         static SPAWNS: LazyLock<Spawns> = LazyLock::new(Default::default);
         if let Self::RuntimeOverworld { seed } = *self {
-            return generator::RuntimeOverworld::prepared(seed).spawn(bounds);
+            return generator::RuntimeOverworld::prepare(seed, dir, jar)
+                .expect("runtime Overworld must be prepared at startup")
+                .spawn(bounds);
         }
         let cell = SPAWNS
             .lock()
