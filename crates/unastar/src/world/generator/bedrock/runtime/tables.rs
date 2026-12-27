@@ -1,6 +1,6 @@
 //! Bind the worldgen IR to this server's block and biome registries once.
 
-use crate::world::generator::bedrock::BiomeSet;
+use crate::world::generator::bedrock::{BiomeSet, world::OUT_OF_BOUNDS};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::LazyLock;
@@ -80,11 +80,104 @@ fn palette() -> anyhow::Result<BlockPalette> {
     Ok(BlockPalette::from_parts(states, tags)?)
 }
 
+/// Only allocate words spanning the predicate's first and last states.
+pub(super) struct BlockSet {
+    first_word: u32,
+    words: Box<[u64]>,
+}
+
+impl From<IdSet> for BlockSet {
+    fn from(set: IdSet) -> Self {
+        let ranges = set.ranges();
+        let first_word = ranges.first().map_or(0, |r| r.start() / 64);
+        let end = ranges.last().map_or(0, |r| r.end() / 64 + 1);
+        let mut words = vec![0; (end - first_word) as usize];
+        for id in set.iter() {
+            words[(id / 64 - first_word) as usize] |= 1 << (id % 64);
+        }
+        Self {
+            first_word,
+            words: words.into_boxed_slice(),
+        }
+    }
+}
+
+impl BlockSet {
+    /// Unknown states, including out-of-region reads, never match.
+    #[inline]
+    pub(super) fn contains(&self, id: u32) -> bool {
+        let word = (id / 64).wrapping_sub(self.first_word);
+        self.words
+            .get(word as usize)
+            .is_some_and(|bits| bits & (1 << (id % 64)) != 0)
+    }
+}
+
+/// Predicates and surfaces use the solid flag of the enclosing block.
+pub(super) fn solid(id: u32) -> bool {
+    static SOLID: LazyLock<BlockSet> = LazyLock::new(|| {
+        IdSet::from_ids(
+            ALL_BLOCKS
+                .iter()
+                .filter(|b| b.solid)
+                .flat_map(|b| b.min_state_id..=b.max_state_id),
+        )
+        .into()
+    });
+    SOLID.contains(id)
+}
+
+pub(super) struct Replacements {
+    first: u32,
+    states: Box<[u32]>,
+    fallback: Option<u32>,
+}
+
+impl Replacements {
+    /// Earlier rules win, including an unconditional replacement anywhere in the list.
+    fn new(rules: &[(Option<IdSet>, u32)]) -> Self {
+        let ranges = rules
+            .iter()
+            .filter_map(|(s, _)| s.as_ref())
+            .flat_map(IdSet::ranges);
+        let first = ranges.clone().map(|r| *r.start()).min().unwrap_or(0);
+        let end = ranges.map(|r| r.end() + 1).max().unwrap_or(0);
+        let mut states = vec![OUT_OF_BOUNDS; (end - first) as usize];
+        let mut fallback = None;
+        for (set, replacement) in rules {
+            let Some(set) = set else {
+                fallback = Some(*replacement);
+                break;
+            };
+            for id in set.iter() {
+                let slot = &mut states[(id - first) as usize];
+                if *slot == OUT_OF_BOUNDS {
+                    *slot = *replacement;
+                }
+            }
+        }
+        Self {
+            first,
+            states: states.into_boxed_slice(),
+            fallback,
+        }
+    }
+
+    /// Preserve the unconditional rule for states outside the indexed range.
+    pub(super) fn get(&self, id: u32) -> Option<u32> {
+        self.states
+            .get(id.wrapping_sub(self.first) as usize)
+            .copied()
+            .filter(|&state| state != OUT_OF_BOUNDS)
+            .or(self.fallback)
+    }
+}
+
 pub(super) struct Tables {
     pub data: Worldgen,
     pub rules: Vec<Rule>,
     pub features: Vec<Placement>,
-    biomes: HashMap<u16, usize>,
+    biomes: Vec<Option<usize>>,
 }
 
 pub(super) struct Rule {
@@ -98,15 +191,15 @@ pub(super) struct Rule {
 pub(super) enum Placement {
     Block {
         candidates: Vec<(u32, i32)>,
-        replace: Option<IdSet>,
-        support: Option<IdSet>,
+        replace: Option<BlockSet>,
+        support: Option<BlockSet>,
     },
     Ore {
         count: i32,
         discard: f32,
-        replacements: Vec<(Option<IdSet>, u32)>,
+        replacements: Replacements,
     },
-    Template(TemplateFeature),
+    Template(TemplateFeature, Option<(BlockSet, bool)>),
     Scatter(Box<Scatter>, usize),
     Weighted(Vec<(usize, f32)>, bool),
     Group(Vec<usize>, Order),
@@ -116,7 +209,7 @@ pub(super) enum Placement {
         range: i32,
         dy: i32,
         embed: bool,
-        allowed: Option<IdSet>,
+        allowed: Option<BlockSet>,
         child: usize,
     },
     Unavailable,
@@ -145,12 +238,14 @@ impl Tables {
             .collect::<anyhow::Result<BTreeMap<_, _>>>()?;
         let data = runtime::load(path, palette()?, &ids)?;
         let m = &data.model;
-        let biomes = m
-            .biomes
-            .iter()
-            .enumerate()
-            .map(|(i, b)| (b.id, i))
-            .collect();
+        let mut biomes = Vec::new();
+        for (index, biome) in m.biomes.iter().enumerate() {
+            let id = usize::from(biome.id);
+            if id >= biomes.len() {
+                biomes.resize(id + 1, None);
+            }
+            biomes[id] = Some(index);
+        }
         let indices: HashMap<_, _> = m
             .features
             .keys()
@@ -209,11 +304,13 @@ impl Tables {
 
     /// The biome from the winning pack, if the server can address it.
     pub(super) fn biome(&self, id: u16) -> Option<&Biome> {
-        self.biomes.get(&id).map(|&i| &self.data.model.biomes[i])
+        self.biomes
+            .get(usize::from(id))?
+            .map(|i| &self.data.model.biomes[i])
     }
 }
 
-/// Compile composition edges to indices and block predicates to palette ranges.
+/// Compile composition edges to indices and block predicates to bitsets.
 fn bind(
     m: &Model,
     feature: &Feature,
@@ -222,10 +319,15 @@ fn bind(
     let origin = feature.source.as_str();
     let o = Obj::new(origin, &feature.body)?;
     let palette = &m.palette;
-    let set = |v: &serde_json::Value| ir::block_set(palette, origin, v);
+    let set = |v: &serde_json::Value| ir::block_set(palette, origin, v).map(BlockSet::from);
     Ok(match feature.kind.as_str() {
         "minecraft:structure_template_feature" => {
-            Placement::Template(runtime::template_feature(m, &o)?)
+            let mut template = runtime::template_feature(m, &o)?;
+            let intersection = template
+                .intersection
+                .take()
+                .map(|(set, motion)| (set.into(), motion));
+            Placement::Template(template, intersection)
         }
         "minecraft:single_block_feature" => {
             let candidates = match o.req("places_block")? {
@@ -288,7 +390,9 @@ fn bind(
             for item in o.array("replace_rules")? {
                 let r = Obj::new(origin, item)?;
                 replacements.push((
-                    r.opt("may_replace").map(set).transpose()?,
+                    r.opt("may_replace")
+                        .map(|v| ir::block_set(palette, origin, v))
+                        .transpose()?,
                     ir::block(palette, origin, r.req("places_block")?)?,
                 ));
             }
@@ -296,7 +400,7 @@ fn bind(
             Placement::Ore {
                 count,
                 discard,
-                replacements,
+                replacements: Replacements::new(&replacements),
             }
         }
         "minecraft:scatter_feature" => {
@@ -403,4 +507,34 @@ fn bind(
         }
         _ => Placement::Unavailable,
     })
+}
+
+#[test]
+fn compiled_predicates_match_ranges_and_first_ore_replacement() {
+    let rules = [
+        (Some(IdSet::from_ids([63, 64, 65, 130])), 8),
+        (Some(IdSet::from_ids([64, 66, 128])), 9),
+        (None, 10),
+        (Some(IdSet::from_ids([129])), 11),
+    ];
+    for prefix in 1..=rules.len() {
+        let rules = &rules[..prefix];
+        let replacements = Replacements::new(rules);
+        let sets: Vec<_> = rules
+            .iter()
+            .filter_map(|(set, _)| set.as_ref())
+            .map(|s| (s, BlockSet::from(s.clone())))
+            .collect();
+        for id in (0..=140).chain([OUT_OF_BOUNDS]) {
+            for (set, compiled) in &sets {
+                assert_eq!(compiled.contains(id), set.contains(id));
+            }
+            let expected = rules
+                .iter()
+                .find(|(set, _)| set.as_ref().is_none_or(|s| s.contains(id)))
+                .map(|&(_, state)| state);
+            assert_eq!(replacements.get(id), expected);
+        }
+    }
+    assert!(!BlockSet::from(IdSet::default()).contains(0));
 }

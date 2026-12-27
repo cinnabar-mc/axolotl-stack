@@ -9,12 +9,17 @@ mod tests;
 use super::adapter::RegionWorld;
 use super::rng::BedrockRandom;
 use super::simplex::SimplexNoise;
-use super::{level_seed, mixed_level_seed};
+use super::{BiomeSet, level_seed, mixed_level_seed};
 use crate::world::generator::{
     DecorationRegion, Generator, JavaDimension, NativeBiome, ProtoChunk, SpawnPoint, WorldGenRegion,
 };
-use crate::world::{ChunkPos, WorldBounds};
+use crate::world::{
+    Chunk, ChunkPos, WorldBounds,
+    chunk::{BlockStateSpace, MIN_Y},
+    generator::{QuartBiomes, proto::DenseBlocks},
+};
 use serde::{Deserialize, Serialize};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use tables::Tables;
@@ -41,7 +46,7 @@ pub(super) mod bb {
 pub(super) mod props {
     /// Use the same registry that provided the template palette.
     pub fn is_solid(id: u32) -> bool {
-        unastar_data::blocks::by_runtime_id(id).is_some_and(|b| b.solid)
+        super::tables::solid(id)
     }
 
     /// Test the block material for template intersection constraints.
@@ -127,6 +132,98 @@ impl BdsSource {
     }
 }
 
+/// Other terrain providers can supply already packed chunks with actors and liquid layers.
+trait Surface {
+    fn bounds(&self) -> Range<i32>;
+    fn height(&self, x: u8, z: u8) -> i32;
+    fn read(&self, x: u8, y: i16, z: u8) -> u32;
+    fn write(&mut self, x: u8, y: i16, z: u8, id: u32);
+}
+
+impl Surface for Chunk {
+    fn bounds(&self) -> Range<i32> {
+        self.block_bounds()
+    }
+    fn height(&self, x: u8, z: u8) -> i32 {
+        self.height_map().at(x, z).into()
+    }
+    fn read(&self, x: u8, y: i16, z: u8) -> u32 {
+        self.get_block(x, y, z)
+    }
+    fn write(&mut self, x: u8, y: i16, z: u8, id: u32) {
+        self.set_block(x, y, z, id);
+    }
+}
+
+struct DenseSurface {
+    blocks: DenseBlocks,
+    top: i32,
+    palettes: [Option<Vec<u32>>; Chunk::SECTIONS],
+}
+
+impl DenseSurface {
+    /// Bound the downward scans once, before any surface writes.
+    fn new(blocks: DenseBlocks) -> Self {
+        let top = (0..Chunk::SECTIONS)
+            .rev()
+            .find(|&i| blocks.section(i).iter().any(|&id| id != BlockId::AIR.0))
+            .map_or(MIN_Y, |i| MIN_Y + (i as i32 + 1) * 16);
+        Self {
+            blocks,
+            top,
+            palettes: Default::default(),
+        }
+    }
+
+    /// Standalone terrain starts with air in every palette, even for solid sections.
+    fn fill_layers(&mut self, y: Range<i32>, id: u32) {
+        if y.is_empty() {
+            return;
+        }
+        self.top = self.top.max(y.end);
+        for i in (y.start - MIN_Y) / 16..=(y.end - 1 - MIN_Y) / 16 {
+            let palette = self.palettes[i as usize].get_or_insert_with(|| vec![BlockId::AIR.0]);
+            if !palette.contains(&id) {
+                palette.push(id);
+            }
+        }
+        self.blocks.fill_box(0..16, y, 0..16, id);
+    }
+}
+
+impl Surface for DenseSurface {
+    fn bounds(&self) -> Range<i32> {
+        self.blocks.block_bounds()
+    }
+    fn height(&self, _: u8, _: u8) -> i32 {
+        self.top
+    }
+    fn read(&self, x: u8, y: i16, z: u8) -> u32 {
+        self.blocks.get_block(x, y, z)
+    }
+    fn write(&mut self, x: u8, y: i16, z: u8, id: u32) {
+        if self.read(x, y, z) == id {
+            return;
+        }
+        let index = ((i32::from(y) - MIN_Y) / 16) as usize;
+        // Capture the original YZX order once, then append edits in surface traversal order.
+        let palette = self.palettes[index].get_or_insert_with(|| {
+            let mut palette = Vec::new();
+            for &block in self.blocks.section(index) {
+                if !palette.contains(&block) {
+                    palette.push(block);
+                }
+            }
+            palette
+        });
+        if !palette.contains(&id) {
+            palette.push(id);
+        }
+        self.top = self.top.max(i32::from(y) + 1);
+        self.blocks.set_block(x, y, z, id);
+    }
+}
+
 /// A world shares immutable BDS assets across its dimensions and generation workers.
 pub struct RuntimeBedrock {
     tables: Arc<Tables>,
@@ -196,7 +293,7 @@ impl RuntimeBedrock {
     }
 
     /// The standalone substrate uses a seed field when no density provider was supplied.
-    fn substrate(&self, pos: ChunkPos) -> ProtoChunk {
+    fn substrate(&self, pos: ChunkPos) -> (DenseSurface, QuartBiomes) {
         let dim = self.pack_dimension();
         let biome = self
             .tables
@@ -206,20 +303,22 @@ impl RuntimeBedrock {
             .find(|b| b.id == crate::world::chunk::DEFAULT_BIOME_ID as u16)
             .or_else(|| self.tables.data.model.biomes_in(dim).next())
             .unwrap_or(&self.tables.data.model.biomes[0]);
-        let mut proto = ProtoChunk::empty(pos, biome.id);
         let bounds = self.world_bounds();
-        proto.chunk.set_block_bounds(bounds.clone());
-        proto.biomes.set_block_bounds(bounds.clone());
+        let mut biomes = QuartBiomes::filled(biome.id);
+        biomes.set_block_bounds(bounds.clone());
+        let mut surface = DenseSurface::new(DenseBlocks::filled_with_bounds(
+            BlockId::AIR.0,
+            BlockStateSpace::Bedrock,
+            bounds.clone(),
+        ));
         let foundation = match dim {
             Dimension::Overworld => BlockId::STONE,
             Dimension::Nether => BlockId::NETHERRACK,
             Dimension::End => BlockId::END_STONE,
         };
-        proto.chunk.fill_layers(bounds.start..52, foundation.0);
+        surface.fill_layers(bounds.start..52, foundation.0);
         if dim != Dimension::End {
-            proto
-                .chunk
-                .fill_layers(bounds.start..bounds.start + 1, BlockId::BEDROCK.0);
+            surface.fill_layers(bounds.start..bounds.start + 1, BlockId::BEDROCK.0);
         }
         for x in 0..16u8 {
             for z in 0..16u8 {
@@ -228,11 +327,11 @@ impl RuntimeBedrock {
                 let n = self.noise.get_value_2d(wx as f32 / 96., wz as f32 / 96.);
                 let height = 64 + (n * 12.) as i32;
                 for y in 52..height {
-                    proto.chunk.set_block(x, y as i16, z, foundation.0);
+                    surface.write(x, y as i16, z, foundation.0);
                 }
             }
         }
-        proto
+        (surface, biomes)
     }
 
     /// Unaddressable biome IDs must not wrap into a supported biome.
@@ -242,21 +341,21 @@ impl RuntimeBedrock {
     }
 
     /// Replace the exposed foundation using the surface biome of each column.
-    fn surface(&self, proto: &mut ProtoChunk) {
-        let columns = self.columns(proto.pos);
-        let bounds = proto.chunk.block_bounds();
+    fn surface(&self, pos: ChunkPos, biomes: &QuartBiomes, surface: &mut impl Surface) {
+        let columns = self.columns(pos);
+        let bounds = surface.bounds();
         for x in 0..16u8 {
             for z in 0..16u8 {
-                let height = i32::from(proto.chunk.height_map().at(x, z));
-                let Some(y) = (bounds.start..height.min(bounds.end)).rev().find(|&y| {
-                    unastar_data::blocks::by_runtime_id(proto.chunk.get_block(x, y as i16, z))
-                        .is_some_and(|block| block.solid)
-                }) else {
+                let height = surface.height(x, z);
+                let Some(y) = (bounds.start..height.min(bounds.end))
+                    .rev()
+                    .find(|&y| tables::solid(surface.read(x, y as i16, z)))
+                else {
                     continue;
                 };
                 let id = match &columns {
                     Some(ids) => ids[usize::from(z) * 16 + usize::from(x)],
-                    None => proto.biomes.at_block(x, y, z),
+                    None => biomes.at_block(x, y, z),
                 };
                 let Some(biome) = self.tables.biome(id) else {
                     continue;
@@ -270,11 +369,11 @@ impl RuntimeBedrock {
                     63
                 };
                 for fill in y + 1..sea.min(bounds.end) {
-                    if proto.chunk.get_block(x, fill as i16, z) == BlockId::AIR.0 {
-                        proto.chunk.set_block(x, fill as i16, z, materials.sea);
+                    if surface.read(x, fill as i16, z) == BlockId::AIR.0 {
+                        surface.write(x, fill as i16, z, materials.sea);
                     }
                 }
-                let block = proto.chunk.get_block(x, y as i16, z);
+                let block = surface.read(x, y as i16, z);
                 if block == BlockId::BEDROCK.0 || block != materials.foundation {
                     continue;
                 }
@@ -284,7 +383,7 @@ impl RuntimeBedrock {
                 } else {
                     materials.top
                 };
-                proto.chunk.set_block(x, y as i16, z, top);
+                surface.write(x, y as i16, z, top);
                 let depth = if submerged {
                     materials.sea_floor_depth
                 } else {
@@ -292,14 +391,33 @@ impl RuntimeBedrock {
                 };
                 for dy in 1..=depth.min(y - bounds.start) {
                     let at = (y - dy) as i16;
-                    if proto.chunk.get_block(x, at, z) != materials.foundation {
+                    if surface.read(x, at, z) != materials.foundation {
                         break;
                     }
-                    proto.chunk.set_block(x, at, z, materials.mid);
+                    surface.write(x, at, z, materials.mid);
                 }
             }
         }
     }
+}
+
+/// Match the region adapter: finer columns replace only the origin's quarts.
+fn present_biomes(region: &DecorationRegion<'_>, columns: Option<&[u16; 256]>) -> BiomeSet {
+    let mut present = BiomeSet::default();
+    for (dx, dz) in crate::world::generator::region::SLOT_OFFSETS {
+        let ids = match (dx, dz, columns) {
+            (0, 0, Some(ids)) => &ids[..],
+            _ => region.biome_quarts(dx, dz),
+        };
+        let mut previous = u16::MAX;
+        for &id in ids {
+            if id != previous && id < 256 {
+                present.insert(id);
+            }
+            previous = id;
+        }
+    }
+    present
 }
 
 /// The overworld-family builders share a common material stack.
@@ -326,12 +444,23 @@ impl Generator for RuntimeBedrock {
         self.terrain.as_ref()?.column_biomes(pos)
     }
     fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
-        let mut proto = match &self.terrain {
-            Some(base) => base.generate_proto(pos),
+        let (mut surface, biomes) = match &self.terrain {
+            Some(base) => match base.dense_terrain(pos) {
+                Some((blocks, biomes)) => (DenseSurface::new(blocks), biomes),
+                None => {
+                    let mut proto = base.generate_proto(pos);
+                    self.surface(pos, &proto.biomes, &mut proto.chunk);
+                    return proto;
+                }
+            },
             None => self.substrate(pos),
         };
-        self.surface(&mut proto);
-        proto
+        self.surface(pos, &biomes, &mut surface);
+        ProtoChunk {
+            pos,
+            chunk: surface.blocks.pack_edited(pos, surface.palettes),
+            biomes,
+        }
     }
     fn decorates(&self) -> bool {
         !self.tables.rules.is_empty()
@@ -342,12 +471,20 @@ impl Generator for RuntimeBedrock {
             .wrapping_mul(self.multipliers[0])
             .wrapping_add((pos.z as u32).wrapping_mul(self.multipliers[1]))
             ^ self.level;
+        let columns = self.columns(pos);
+        let present = present_biomes(region, columns.as_ref());
         let mut world = RegionWorld::new(region);
-        if let Some(ids) = self.columns(pos) {
+        if let Some(ids) = columns {
             world = world.with_column_biomes(ids);
         }
-        self.tables
-            .decorate(&mut world, pos, self.pack_dimension(), self.seed, seed);
+        self.tables.decorate(
+            &mut world,
+            pos,
+            self.pack_dimension(),
+            self.seed,
+            seed,
+            present,
+        );
     }
     fn block_classes(&self) -> &'static [u8] {
         &tables::CLASSES

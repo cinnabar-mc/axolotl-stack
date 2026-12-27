@@ -6,14 +6,14 @@ use super::{
 };
 use crate::world::{
     Chunk, ChunkPos, WorldBounds, WorldGenerator,
-    chunk::{BlockStateSpace, DEFAULT_BIOME_ID, MIN_Y, blocks},
+    chunk::{BlockStateSpace, DEFAULT_BIOME_ID, blocks},
 };
 use std::{
     collections::HashMap,
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, Weak},
 };
-use unastar_noise::runtime::{Overworld, resolve_inputs};
+use unastar_noise::runtime::{CellWrite, Overworld, TerrainBlock, resolve_inputs};
 
 // Settlement, chunk generation and spawn search share only identical inputs.
 #[derive(PartialEq, Eq, Hash)]
@@ -110,14 +110,40 @@ impl RuntimeOverworld {
             spawns: Mutex::default(),
         })
     }
-}
 
-impl Generator for RuntimeOverworld {
-    fn seed(&self) -> i64 {
-        self.seed
+    /// All workers use the corner cache owned by the same seeded tables.
+    fn terrain(&self, pos: ChunkPos) -> (DenseBlocks, QuartBiomes) {
+        let (x, z) = (pos.x * 16, pos.z * 16);
+        let mut dense = DenseBlocks::filled(*blocks::AIR, BlockStateSpace::Bedrock);
+        let (stone, water, bedrock) = (*blocks::STONE, *blocks::WATER, *blocks::BEDROCK);
+        let material = |block| match block {
+            TerrainBlock::Air => *blocks::AIR,
+            TerrainBlock::Stone => stone,
+            TerrainBlock::Water => water,
+            TerrainBlock::Bedrock => bedrock,
+        };
+        self.tables.fill_cells(x, z, |write| match write {
+            CellWrite::Box(_, TerrainBlock::Air)
+            | CellWrite::Block {
+                block: TerrainBlock::Air,
+                ..
+            } => {}
+            CellWrite::Box(b, block) => {
+                dense.fill_box(b.x0..b.x1, b.y0..b.y1, b.z0..b.z1, material(block))
+            }
+            CellWrite::Block { x, y, z, block } => dense.set_block(x, y as i16, z, material(block)),
+        });
+        let mut biomes = QuartBiomes::filled(DEFAULT_BIOME_ID as NativeBiome);
+        self.tables.fill_biomes(x, z, |qx, qy, qz, name| {
+            biomes.set(qx, qy, qz, self.biomes[name])
+        });
+        (dense, biomes)
     }
 
-    fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
+    /// Scalar material selection before the runtime started accepting uniform boxes.
+    #[cfg(test)]
+    pub(super) fn density_reference(&self, pos: ChunkPos) -> ProtoChunk {
+        use crate::world::chunk::MIN_Y;
         let (x, z) = (pos.x * 16, pos.z * 16);
         let mut dense = DenseBlocks::filled(*blocks::AIR, BlockStateSpace::Bedrock);
         let (stone, water, bedrock) = (*blocks::STONE, *blocks::WATER, *blocks::BEDROCK);
@@ -145,6 +171,25 @@ impl Generator for RuntimeOverworld {
             chunk: dense.to_chunk(pos),
             biomes,
         }
+    }
+}
+
+impl Generator for RuntimeOverworld {
+    fn seed(&self) -> i64 {
+        self.seed
+    }
+
+    fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
+        let (dense, biomes) = self.terrain(pos);
+        ProtoChunk {
+            pos,
+            chunk: dense.to_chunk(pos),
+            biomes,
+        }
+    }
+
+    fn dense_terrain(&self, pos: ChunkPos) -> Option<(DenseBlocks, QuartBiomes)> {
+        Some(self.terrain(pos))
     }
 
     fn decorates(&self) -> bool {

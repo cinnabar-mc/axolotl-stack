@@ -36,6 +36,8 @@ pub struct DenseBlocks {
 }
 
 thread_local! {
+    #[cfg(test)]
+    pub(super) static SINGLE_WRITES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static SPARE_BLOCKS: std::cell::Cell<Option<Box<[u32]>>> = const { std::cell::Cell::new(None) };
 }
 
@@ -99,7 +101,50 @@ impl DenseBlocks {
         if !self.bounds.contains(&i32::from(y)) {
             return;
         }
+        #[cfg(test)]
+        SINGLE_WRITES.set(SINGLE_WRITES.get() + 1);
         self.blocks[Self::index(x, y, z)] = block;
+    }
+
+    /// Fill a box of local X/Z and absolute Y coordinates inside the build bounds.
+    pub(super) fn fill_box(&mut self, x: Range<u8>, y: Range<i32>, z: Range<u8>, id: u32) {
+        debug_assert!(self.bounds.start <= y.start && y.end <= self.bounds.end);
+        debug_assert!(x.end <= 16 && z.end <= 16);
+        let layers =
+            &mut self.blocks[(y.start - MIN_Y) as usize * 256..(y.end - MIN_Y) as usize * 256];
+        if x == (0..16) && z == (0..16) {
+            layers.fill(id);
+        } else {
+            for layer in layers.chunks_exact_mut(256) {
+                for row in
+                    layer[usize::from(z.start) * 16..usize::from(z.end) * 16].chunks_exact_mut(16)
+                {
+                    row[usize::from(x.start)..usize::from(x.end)].fill(id);
+                }
+            }
+        }
+    }
+
+    /// Dense section in the order used to assign palette entries.
+    pub(super) fn section(&self, index: usize) -> &[u32] {
+        let n = crate::world::chunk::BLOCKS_PER_SUBCHUNK;
+        &self.blocks[index * n..(index + 1) * n]
+    }
+
+    /// Keep the palette history of edits made before the first pack.
+    pub(super) fn pack_edited(
+        &self,
+        pos: ChunkPos,
+        palettes: [Option<Vec<u32>>; Chunk::SECTIONS],
+    ) -> Chunk {
+        Chunk::pack_dense(
+            pos.x,
+            pos.z,
+            &self.blocks,
+            self.state_space,
+            self.bounds.clone(),
+            palettes,
+        )
     }
 
     /// Logical build/storage blocks, independent of the fixed physical working buffer.
@@ -202,6 +247,13 @@ impl QuartBiomes {
     pub fn set_block_bounds(&mut self, bounds: Range<i32>) {
         assert_storage_bounds(&bounds);
         self.bounds = bounds;
+    }
+
+    /// Quarts reachable by clamped reads within a block range.
+    pub(super) fn layers(&self, bounds: Range<i32>) -> &[NativeBiome] {
+        let layer =
+            |y: i32| ((y.clamp(self.bounds.start, self.bounds.end - 1) - MIN_Y) >> 2) as usize;
+        &self.ids[layer(bounds.start) * 16..(layer(bounds.end - 1) + 1) * 16]
     }
 
     /// Raw ids in `(qy, qz, qx)` order.
