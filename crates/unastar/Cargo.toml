@@ -86,14 +86,6 @@ name = "bedrock_decoration_smoke"
 required-features = ["bedrock-worldgen"]
 
 [[example]]
-name = "debug_worldgen"
-required-features = ["java-data"]
-
-[[example]]
-name = "test_noise"
-required-features = ["java-data"]
-
-[[example]]
 name = "java_canonical_compare"
 required-features = ["java-data"]
 
@@ -111,8 +103,4 @@ required-features = ["java-data"]
 
 [[example]]
 name = "stream_bench"
-required-features = ["java-data"]
-
-[[example]]
-name = "test_density"
 required-features = ["java-data"]

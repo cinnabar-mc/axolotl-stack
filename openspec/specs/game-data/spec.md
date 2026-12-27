@@ -62,7 +62,7 @@ Each embedded family SHALL be decoded at most once per process, on first use, in
 Evidence: crates/unastar-data/src/actor_definitions.rs (`vanilla`, `parser`), crates/unastar-data/src/loot.rs (`vanilla`), crates/unastar-data/src/biomes.rs (`vanilla`), crates/unastar-data/src/items.rs (`vanilla`), crates/unastar-data/src/shapes.rs (`TABLE`), crates/unastar-data/tests/pack_data.rs (`actor_components_have_no_invented_defaults`)
 
 ### Requirement: Source manifest and attribution
-`output/manifest.kdl`, written by `unastar-data-gen` and embedded as `source::SOURCE_MANIFEST_KDL`, SHALL record for every source its path, kind, version, confidence and content hash, plus the git commit where one exists. Text inputs MUST be hashed with CRLF folded to LF and binary inputs verbatim, so native input hashes equal protocolgen's `data/source/lock.json` on any checkout. A BDS capture artefact MUST NOT be listed without the capture that produced it.
+`output/manifest.kdl`, written by `unastar-data-gen` and embedded as `source::SOURCE_MANIFEST_KDL`, SHALL record for every source its path, kind, version, confidence and content hash, plus the git commit where one exists. Text inputs MUST be hashed with CRLF folded to LF and binary inputs verbatim, so native input hashes equal protocolgen's `data/source/lock.json` on any checkout.
 
 #### Scenario: Line endings do not change hashes
 - **WHEN** the same JSON is hashed with LF and with CRLF line endings
@@ -72,11 +72,7 @@ Evidence: crates/unastar-data/src/actor_definitions.rs (`vanilla`, `parser`), cr
 - **WHEN** every `inputs/1.26.51/native/` entry of the protocolgen lock is hashed
 - **THEN** each hash equals the lock's digest
 
-#### Scenario: Capture provenance
-- **WHEN** a BDS packet artefact exists in `output/` but no `--bds-extraction` capture was supplied, or the capture did not produce it
-- **THEN** manifest generation fails
-
-Evidence: crates/unastar-data/datagen/src/manifest.rs (tests `hash_path_ignores_checkout_line_endings_but_not_binary_bytes`, `native_input_hashes_match_protocolgen_source_lock`, `collect_artifacts_rejects_bds_artifact_without_capture_source`, `collect_artifacts_rejects_bds_artifact_not_present_in_capture`, `render_manifest_includes_sources_and_artifacts`), crates/unastar-data/src/source.rs (`SOURCE_MANIFEST_KDL`; test `manifest_is_embedded`), crates/unastar-data/datagen/tests/bds_pipeline.rs (`bds_only_cli_writes_packet_artifacts_and_manifest_provenance`)
+Evidence: crates/unastar-data/datagen/src/manifest.rs (tests `hash_path_ignores_checkout_line_endings_but_not_binary_bytes`, `native_input_hashes_match_protocolgen_source_lock`, `render_manifest_includes_sources_and_artifacts`), crates/unastar-data/src/source.rs (`SOURCE_MANIFEST_KDL`; test `manifest_is_embedded`)
 
 ### Requirement: Native block palette and network hashes
 Blocks SHALL come from protocolgen's native BDS 1.26.51 canonical block states in unaltered canonical order: a block's runtime ids are a contiguous range of palette ordinals, and `by_runtime_id` and `get` are the lookup contracts. Each state MUST carry BDS's hashed network id, equal to 32-bit FNV-1a of the state's little-endian `{name, states}` NBT. `unastar-data-codegen` MUST reject duplicate identifiers, non-contiguous or out-of-order ranges and out-of-range defaults.

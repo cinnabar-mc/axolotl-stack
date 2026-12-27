@@ -266,8 +266,8 @@ Verified by: `cargo run -p unastar --example worldgen_parity_report`; Bedrock re
 Evidence: crates/unastar/examples/worldgen_bench.rs, tools/worldgen-perf/ratchet-java.json, tools/worldgen-perf/ratchet-bedrock.json, tools/worldgen-perf/README.md
 Verified by: `tools/worldgen-perf`
 
-### Requirement: Two numeric backends selected per generator
-The AOT noise layer SHALL keep two numeric backends: the calibrated backend (`NoiseRegistry::new`) and the native Java-exact backend (`NoiseRegistry::with_router_settings`). The Java-style generator and the Bedrock-style shared terrain MUST both use the native backend; the Bedrock-style core skips Java's structure starts and beardifier and keeps its own biome lookup. Selecting one backend MUST NOT change the other's arithmetic (decision 0053, superseding 0032).
+### Requirement: Single native Java-exact numeric backend
+The AOT noise layer SHALL provide the native Java-exact numeric backend (`NoiseRegistry::with_router_settings`). The Java-style generator and the Bedrock-style shared terrain MUST both use the native backend; the Bedrock-style core skips Java's structure starts and beardifier and keeps its own biome lookup (decision 0053, superseding 0032; the retired calibrated backend has been removed).
 
 #### Scenario: Native backend matches captured Java bits
 - **WHEN** the native registry samples legacy climate, blended noise or modern octave sums at the pinned seeds and positions
@@ -277,4 +277,4 @@ The AOT noise layer SHALL keep two numeric backends: the calibrated backend (`No
 - **WHEN** a `JavaGenerator` is built with `JavaGenerator::new(seed)` or `JavaGenerator::for_bedrock_shared_terrain(seed)`
 - **THEN** both use the native backend from `NoiseRegistry::with_router_settings`; the first decorates in order, the second generates no Java structure starts
 
-Evidence: crates/unastar/src/world/generator/density/types.rs (`NoiseRegistry::new`, `with_router_settings`, `NativeNoiseRegistry`, `legacy_java_climate_matches_native_scalar_and_simd_bits`, `java_blended_simd_preserves_scalar_bits_across_smear_and_height_boundaries`, `native_modern_router_uses_exact_octave_persistence`), crates/unastar/src/world/generator/terrain.rs (`TerrainBackend`, `for_bedrock_shared_terrain`), crates/unastar/src/world/generator/terrain/native.rs (`overworld_native_cells`), crates/unastar_noise/src/native_density.rs (`native_float_spline_segments_preserve_measured_bits`), docs/decisions/0053-bedrock-terrain-uses-java-exact-noise.md
+Evidence: crates/unastar/src/world/generator/density/types.rs (`with_router_settings`, `NativeNoiseRegistry`, `legacy_java_climate_matches_native_scalar_and_simd_bits`, `java_blended_simd_preserves_scalar_bits_across_smear_and_height_boundaries`, `native_modern_router_uses_exact_octave_persistence`), crates/unastar/src/world/generator/terrain.rs (`TerrainBackend`, `for_bedrock_shared_terrain`), crates/unastar/src/world/generator/terrain/native.rs (`overworld_native_cells`), crates/unastar_noise/src/native_density.rs (`native_float_spline_segments_preserve_measured_bits`), docs/decisions/0053-bedrock-terrain-uses-java-exact-noise.md

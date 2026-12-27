@@ -113,7 +113,6 @@ Current golden artifacts:
   below) and use Java-format extensions (`alternatives`, `apply_bonus`, `limit_count`,
   binomial providers, `table_bonus`, `block_state_property`, `inverted`). I11 owns
   vanilla loot completion and BDS RNG parity.
-- Optional `biome_packets.kdl` / `entity_identifiers.kdl`: validated BDS captures.
 - `actor_identifiers.json`: measured BDS 1.26.51 capture facts (137 rows,
   protocol 2193), including JSON-less built-in actors. `actor_identifiers::vanilla`
   retains `rid`, `id`, `bid`, `hasspawnegg`, `summonable` and capture row order.

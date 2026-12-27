@@ -360,7 +360,6 @@ Projectile
 ProjectileConfig
 ProjectileData
 ProjectileFlight
-ProjectileHit
 ProjectileItem
 ProjectilePotion
 PushPresets

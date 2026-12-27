@@ -42,7 +42,6 @@ full instructions. Several need a local BDS or Java server and are run by hand, 
 | Workflow | Does |
 |---|---|
 | `.github/workflows/update-protocolgen.yml` | Daily: checks for a newer protocolgen manifest and proposes a pin bump |
-| `.github/workflows/update-prismarine-data.yml` | Manual: refreshes the PrismarineJS reference data (cross-check only; see decision 0006) |
 
 Rules that apply to all of them: captures and fixtures describe observed behaviour only (no BDS
 internals; decision 0016); Mojang assets, BDS binaries and EULA-derived data are never committed

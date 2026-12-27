@@ -192,29 +192,6 @@ for validating Jolyne's client receive path, or when the existing extractor-JSON
 normalization workflow below is specifically needed. These formats are not
 interchangeable: packet payloads/NBT in vanilla-data are not extractor JSON.
 
-## Normalize into source-attributed artifacts
-
-Do not check in captures from throwaway or synthetic sources. For a real capture
-that you intend to use as a source input, normalize it through `unastar-data`:
-
-```powershell
-cargo run -p unastar-data-gen -- `
-  --bds-only `
-  --bds-extraction .tmp/bds-capture.json `
-  --output crates/unastar-data/output
-```
-
-Then generate the Rust consumer surface:
-
-```powershell
-cargo run -p unastar-data-codegen -- --bds-packets-only
-```
-
-Review the resulting `crates/unastar-data/output/biome_packets.kdl`,
-`crates/unastar-data/output/entity_identifiers.kdl`, `output/manifest.kdl`, and
-`crates/unastar-data/src/bds_packets.rs` before committing. The manifest must
-include `source "bds_extractor_capture"` for any BDS packet artifacts.
-
 ## Fixture mode
 
 Fixture mode validates and rewrites an existing extractor JSON file without
@@ -232,10 +209,6 @@ real source of runtime IDs.
 ## Source-boundary rules
 
 - `bds-extractor` JSON is a raw capture format, not a runtime API.
-- `unastar-data-gen` owns conversion from capture JSON to reviewable KDL.
-- `unastar-data-codegen` owns generated Rust consumer tables.
-- Behavior-pack facts (`entities.kdl`, `biomes.kdl`) stay separate from packet
-  facts (`entity_identifiers.kdl`, `biome_packets.kdl`) until an explicit typed
-  joiner is added.
-- Do not use Valentine, Prismarine, or synthetic fixtures to populate BDS packet
-  artifacts.
+- Committed join-packet artifacts in `crates/unastar-data/output/` (`actor_identifiers.json`,
+  `available_commands.json`, `game_rules.json`, `help_usage.json`) come from validated BDS
+  captures, not Prismarine or synthetic fixtures.

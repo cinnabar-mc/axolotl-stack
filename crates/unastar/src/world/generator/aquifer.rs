@@ -25,21 +25,7 @@
 
 use crate::world::chunk::blocks;
 use crate::world::generator::density::{
-    ColumnContext,
-    ColumnContextGrid,
-    FlatCacheGrid,
-    FunctionContext,
-    NoiseRegistry,
-    NoiseSource,
-    // These aquifer noise functions now have simplified signatures (ctx, noises) only
-    // since they don't use FlatCache or Cache2D nodes
-    compute_barrier,
-    compute_depth,
-    compute_erosion,
-    compute_fluid_level_floodedness,
-    compute_fluid_level_spread,
-    compute_lava,
-    compute_preliminary_surface_level,
+    ColumnContext, ColumnContextGrid, FlatCacheGrid, FunctionContext, NoiseSource,
 };
 use crate::world::generator::xoroshiro::PositionalRandomFactory;
 use unastar_noise::{
@@ -81,18 +67,6 @@ const SAMPLE_OFFSET_Z: i32 = -5;
 
 /// Y value below which lava can appear.
 const LAVA_THRESHOLD_Y: i32 = -10;
-
-/// Retained calibrated no-aquifer level; native sources select the measured
-/// DimensionType sentinel separately so existing Bedrock output is unchanged.
-const WAY_BELOW_MIN_Y: i32 = i32::MIN + 1;
-
-/// Erosion threshold for deep dark region detection.
-/// Java: OverworldBiomeBuilder.EROSION_DEEP_DARK_DRYNESS_THRESHOLD = -0.225F
-const EROSION_DEEP_DARK_THRESHOLD: f64 = -0.225;
-
-/// Depth threshold for deep dark region detection.
-/// Java: OverworldBiomeBuilder.DEPTH_DEEP_DARK_DRYNESS_THRESHOLD = 0.9F
-const DEPTH_DEEP_DARK_THRESHOLD: f64 = 0.9;
 
 /// Surface sampling offsets in chunk coordinates.
 /// Used to find nearby surface levels for aquifer computation.
@@ -343,21 +317,6 @@ impl FluidPicker for OverworldFluidPicker {
 
 // ========== Deep Dark Region Check ==========
 
-/// Check if position is in a deep dark region where aquifers are disabled.
-///
-/// Java: OverworldBiomeBuilder.isDeepDarkRegion()
-/// Deep dark regions have erosion < -0.225 AND depth > 0.9
-#[inline]
-fn is_deep_dark_region<N: NoiseSource>(
-    ctx: &FunctionContext,
-    noises: &N,
-    grid: &FlatCacheGrid,
-    col: &ColumnContext,
-) -> bool {
-    compute_erosion(ctx, noises, grid, col) < EROSION_DEEP_DARK_THRESHOLD
-        && compute_depth(ctx, noises, grid, col) > DEPTH_DEEP_DARK_THRESHOLD
-}
-
 // ========== Noise-Based Aquifer ==========
 
 /// 3D noise-based aquifer system.
@@ -368,7 +327,7 @@ fn is_deep_dark_region<N: NoiseSource>(
 ///
 /// Generic over `F: FluidPicker` to avoid Box allocation overhead.
 #[allow(dead_code)]
-pub struct NoiseBasedAquifer<'a, F: FluidPicker, N: NoiseSource = NoiseRegistry> {
+pub struct NoiseBasedAquifer<'a, F: FluidPicker, N: NoiseSource> {
     // Noise registry for computing density functions
     noises: &'a N,
 
@@ -435,28 +394,16 @@ pub struct NoiseBasedAquifer<'a, F: FluidPicker, N: NoiseSource = NoiseRegistry>
 impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
     /// Actual Java 1.21.11 DimensionType.WAY_BELOW_MIN_Y runtime capture.
     /// A near-i32-minimum sentinel overflows dry/wet pressure differences.
-    const DRY_LEVEL: i32 = if N::NATIVE_JAVA {
-        -32512
-    } else {
-        WAY_BELOW_MIN_Y
-    };
+    const DRY_LEVEL: i32 = -32512;
 
     #[inline]
     fn cache_grid(chunk_x: i32, chunk_z: i32, noises: &N) -> FlatCacheGrid {
-        if N::NATIVE_JAVA {
-            FlatCacheGrid::new_native(chunk_x, chunk_z, noises)
-        } else {
-            FlatCacheGrid::new(chunk_x, chunk_z, noises)
-        }
+        FlatCacheGrid::new_native(chunk_x, chunk_z, noises)
     }
 
     #[inline]
     fn column(block_x: i32, block_z: i32, noises: &N, grid: &FlatCacheGrid) -> ColumnContext {
-        if N::NATIVE_JAVA {
-            ColumnContext::new_native(block_x, block_z, noises, grid)
-        } else {
-            ColumnContext::new(block_x, block_z, noises, grid)
-        }
+        ColumnContext::new_native(block_x, block_z, noises, grid)
     }
 
     #[inline]
@@ -466,11 +413,7 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
         grid: &FlatCacheGrid,
         col: &ColumnContext,
     ) -> f64 {
-        if N::NATIVE_JAVA {
-            compute_preliminary_surface_level_native(ctx, noises, grid, col)
-        } else {
-            compute_preliminary_surface_level(ctx, noises, grid, col)
-        }
+        compute_preliminary_surface_level_native(ctx, noises, grid, col)
     }
     /// Create a new noise-based aquifer using AOT-compiled density functions.
     ///
@@ -1068,7 +1011,7 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
     ) -> i32 {
         let ctx = FunctionContext::new(x, y, z);
 
-        let deep_dark = if N::NATIVE_JAVA {
+        let deep_dark = {
             // The native aquifer reads erosion and depth through the noise
             // chunk's router, whose flat caches return the value at the
             // quart corner (y=0) for any position over this chunk's 5x5 quart
@@ -1088,14 +1031,6 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
                 )
             };
             erosion < f64::from(-0.225_f32) && depth > f64::from(0.9_f32)
-        } else {
-            // Calibrated aquifer centers reuse their owning chunk's 2D grid.
-            let chunk_x = x >> 4;
-            let chunk_z = z >> 4;
-            self.ensure_grid_cached(chunk_x, chunk_z);
-            let grid = self.get_cached_grid(chunk_x, chunk_z);
-            let col = Self::column(x, z, self.noises, grid);
-            is_deep_dark_region(&ctx, self.noises, grid, &col)
         };
 
         // Check for deep dark region - disables aquifer flooding in these areas
@@ -1121,12 +1056,8 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
 
         // Java: double g = Mth.clamp(this.fluidLevelFloodednessNoise.compute(...), -1.0, 1.0)
         // This is a simple noise lookup - no FlatCache or Cache2D needed
-        let floodedness_noise = if N::NATIVE_JAVA {
-            compute_fluid_level_floodedness_native_uncached(&ctx, self.noises)
-        } else {
-            compute_fluid_level_floodedness(&ctx, self.noises)
-        }
-        .clamp(-1.0, 1.0);
+        let floodedness_noise =
+            compute_fluid_level_floodedness_native_uncached(&ctx, self.noises).clamp(-1.0, 1.0);
 
         // Java: double h = Mth.map(f, 1.0, 0.0, -0.3, 0.8)
         // When f=1 (close to surface): h=-0.3, when f=0 (far): h=0.8
@@ -1177,11 +1108,7 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
         let ctx = FunctionContext::new(grid_x, grid_y, grid_z);
 
         // Simple noise lookup - no FlatCache or Cache2D needed
-        let spread = if N::NATIVE_JAVA {
-            compute_fluid_level_spread_native_uncached(&ctx, self.noises)
-        } else {
-            compute_fluid_level_spread(&ctx, self.noises)
-        } * 10.0;
+        let spread = compute_fluid_level_spread_native_uncached(&ctx, self.noises) * 10.0;
         // Java: Mth.quantize(d, 3) = floor(d / 3) * 3
         let quantized = (spread / 3.0).floor() as i32 * 3;
 
@@ -1216,11 +1143,7 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
             let ctx = FunctionContext::new(lx, ly, lz);
 
             // Simple noise lookup - no FlatCache or Cache2D needed
-            let lava_value = if N::NATIVE_JAVA {
-                compute_lava_native_uncached(&ctx, self.noises)
-            } else {
-                compute_lava(&ctx, self.noises)
-            };
+            let lava_value = compute_lava_native_uncached(&ctx, self.noises);
 
             if lava_value.abs() > 0.3 {
                 return FluidType::Lava;
@@ -1311,11 +1234,7 @@ impl<'a, F: FluidPicker, N: NoiseSource> NoiseBasedAquifer<'a, F, N> {
         let barrier = if (-2.0..=2.0).contains(&q) {
             if barrier_value.is_nan() {
                 // Simple noise lookup - no FlatCache or Cache2D needed
-                *barrier_value = if N::NATIVE_JAVA {
-                    compute_barrier_native_uncached(ctx, self.noises)
-                } else {
-                    compute_barrier(ctx, self.noises)
-                };
+                *barrier_value = compute_barrier_native_uncached(ctx, self.noises);
             }
             *barrier_value
         } else {
@@ -1553,10 +1472,21 @@ mod tests {
 
     #[test]
     fn bootstrapped_caches_preserve_cold_fluid_decisions_at_negative_boundaries() {
+        use crate::world::generator::density::NoiseRegistry;
+
+        let params = unastar_noise::overworld_settings::BLENDED_NOISE;
+        let blended = [
+            params.xz_scale,
+            params.y_scale,
+            params.xz_factor,
+            params.y_factor,
+            params.smear_scale_multiplier,
+        ];
         for (seed, chunk_x, chunk_z) in [(12345, -2, 3), (8500081009970950196, 0, -1)] {
-            let noises = NoiseRegistry::new(seed);
-            let grid = FlatCacheGrid::new(chunk_x, chunk_z, &noises);
-            let columns = ColumnContextGrid::new(chunk_x, chunk_z, &noises, &grid);
+            let registry = NoiseRegistry::with_router_settings(seed, false, blended);
+            let noises = registry.java_source();
+            let grid = FlatCacheGrid::new_native(chunk_x, chunk_z, &noises);
+            let columns = ColumnContextGrid::new_native(chunk_x, chunk_z, &noises, &grid);
             let make = || {
                 NoiseBasedAquifer::new(
                     chunk_x,
