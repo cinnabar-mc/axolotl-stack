@@ -140,7 +140,9 @@ pub fn num(origin: &str, key: &str, v: &Value) -> Result<f32> {
 
 pub fn int(origin: &str, key: &str, v: &Value) -> Result<i32> {
     match v.as_f64() {
-        Some(f) if f.fract() == 0.0 && f.abs() <= i32::MAX as f64 => Ok(f as i32),
+        Some(f) if f.fract() == 0.0 && (i32::MIN as f64..=i32::MAX as f64).contains(&f) => {
+            Ok(f as i32)
+        }
         _ => Err(Error::data(origin, format!("{key} is not an integer: {v}"))),
     }
 }
@@ -1149,6 +1151,19 @@ mod tests {
     use super::*;
     use serde_json::json;
     use unastar_packs::packs::parse_document;
+
+    #[test]
+    fn integer_bounds_include_the_negative_endpoint() {
+        for value in [json!(i32::MIN), json!(-2147483648.0), json!(i32::MAX)] {
+            assert_eq!(
+                int("test", "offset", &value).unwrap() as f64,
+                value.as_f64().unwrap()
+            );
+        }
+        for value in [json!(-2147483649_i64), json!(2147483648_i64), json!(-1.5)] {
+            assert!(int("test", "offset", &value).is_err());
+        }
+    }
 
     fn doc(v: Value) -> Document {
         parse_document("test.json", v.to_string().as_bytes()).unwrap()

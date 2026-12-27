@@ -59,11 +59,30 @@ impl std::str::FromStr for SignalType {
     }
 }
 
-/// Error codes used in [`SignalType::Error`] signals.
-/// Source: go-nethernet signal.go:ErrorCodeNone constant block / Signal.validate.
-#[repr(i32)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SignalErrorCode {
+// Keep diagnostic names and wire discriminants in one list.
+macro_rules! signal_errors {
+    ($($name:ident = $code:literal,)*) => {
+        /// Error codes used in [`SignalType::Error`] signals.
+        /// Source: go-nethernet signal.go:ErrorCodeNone constant block / Signal.validate.
+        #[repr(i32)]
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum SignalErrorCode {
+            $($name = $code,)*
+        }
+
+        impl SignalErrorCode {
+            /// Unknown wire codes retain their numeric value in the monitor.
+            pub(crate) fn name(code: i32) -> &'static str {
+                match code {
+                    $($code => stringify!($name),)*
+                    _ => "Unknown",
+                }
+            }
+        }
+    };
+}
+
+signal_errors! {
     None = 0,
     DestinationNotLoggedIn = 1,
     NegotiationTimeout = 2,
