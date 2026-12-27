@@ -58,11 +58,12 @@ pub fn heal_happy_ghasts(
     healing.extend(
         ghasts
             .iter(world)
-            .filter(|(_, health, _, _, age)| {
-                health.current < health.max && age.0 > 0 && age.0.is_multiple_of(FAST_HEAL_TICKS)
-            })
+            .filter(|(_, health, ..)| health.current < health.max)
             .filter(|(_, _, position, body, age)| {
-                age.0.is_multiple_of(HEAL_TICKS) || soothed(world, position.0, body)
+                // This tick counts, though it is added only at its end.
+                let lived = age.0 + 1;
+                lived.is_multiple_of(HEAL_TICKS)
+                    || lived.is_multiple_of(FAST_HEAL_TICKS) && soothed(world, position.0, body)
             })
             .map(|(ghast, ..)| ghast),
     );

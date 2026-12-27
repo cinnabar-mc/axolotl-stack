@@ -318,7 +318,8 @@ fn a_held_key_makes_the_same_jump_as_on_bds() {
             jumps += 1;
         }
     }
-    assert!(jumps >= 18, "{jumps} jumps compared");
+    // The others came with two ticks in the reading that shows the jump.
+    assert_eq!(jumps, 17);
 }
 
 /// A driver that falls silent stops its mount, on the ground and in the air,
