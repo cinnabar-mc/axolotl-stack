@@ -89,9 +89,8 @@ pub fn register_component_kinds(
                 priority: b.priority,
                 entries: entries(&b.entity_types)?,
                 attack_owner: false,
-                // Nine golems of BDS 1.26.71 a pigman pushed for 600 ticks
-                // from a ledge they could not get to never took it, nor nine it
-                // stood half inside of (`testdata/bds-1.26.71-golems.json`).
+                // As one it can't get to is never taken: see
+                // `mob::ai::golem`.
                 must_reach: true,
                 must_see: false,
                 must_see_forget_ticks: seconds_to_ticks(MUST_SEE_FORGET_SECONDS),

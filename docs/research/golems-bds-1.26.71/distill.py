@@ -1,8 +1,8 @@
 """Makes `crates/unastar/src/entity/mob/testdata/bds-1.26.71-golems.json` from the recordings: distill.py CAPTURES (`<slot>/captures/1.26.71/gametest`).
 
-The recordings, by file name: `iron-blows` (golem_iron: blows, wall), `iron-push` (push), `iron-path` (path), `village` and `village-a` (standing), `walks`,
+The recordings, by file name: `iron-blows` (golem_iron: blows), `iron-wall` (wall), `iron-push` (push), `iron-path` (path), `village-a`, `village-b` (standing), `alarm`, `meek`, `walks` and `walks-1`,
 `poppies` and `wire` (golem_wire, with the observer), `copper-reach` (take, put), `copper-chests` (carry, rest empty, late, full, changed), `copper-shared`
-(player, golems), `copper-rest` (rest after), `copper-far` (far, stair), `copper-statue` (statue, door), `clock` (golem_clock), `snow` (floors, fillers, corners,
+(player, golems), `copper-rest` (rest after), `copper-far` (far, stair), `copper-statue` (statue, door), `clock` (golem_clock, by `clock_run.py`), `snow` (floors, fillers, corners,
 shots), `fall-BIOME` (fall), `snow-BIOME-fine` (from), `terrain` and `terrain-fall`.
 """
 import collections
@@ -43,8 +43,8 @@ def blows():
         kind = case.split()[1]
         foe = arena['tracks']['foe']
         hits = [(t, e['damage']) for t, what, e in arena['events'] if what == 'entityHurt' and e['who'] == 'foe' and e.get('by') == 'golem']
+        # The recording of 2026-12-26 has an older scene of walls, whose golem was held and so hit nobody.
         if case.startswith('wall'):
-            walls[kind] += len(hits)
             continue
         gaps += [b[0] - a[0] for a, b in zip(hits, hits[1:])]
         if kind == 'pillager':
@@ -57,6 +57,9 @@ def blows():
                 husks.append(up)
             else:
                 rises.setdefault(kind, collections.Counter()).update([tuple(value_at(foe['pos'], t + n)[1] for n in range(1, 9))])
+    for case, arena in arenas('iron-wall'):
+        since = notes(arena, 'wall')[0][0]
+        walls[case.split()[1]] += sum(what == 'entityHurt' and e.get('by') == 'golem' and t > since for t, what, e in arena['events'])
     # Some were stopped on the way, under the lid of a pile of blows: the others all rise alike.
     return {'rise': {k: [list(v.most_common(1)[0][0]), v.most_common(1)[0][1], sum(v.values())] for k, v in rises.items()}, 'husks leave at': [min(husks), max(husks)], 'damage of a pillager': counted(damage),
             'ticks between two': {'least': min(gaps), 'at the least': gaps.count(min(gaps)), 'all': len(gaps)}, 'through a wall': dict(walls)}
@@ -257,7 +260,8 @@ def doors():
 
 
 def clock():
-    return {case: sorted(t for t, _ in notes(arena, 'turned')[0][1]) for case, arena in arenas('clock')}
+    """Ticks after which each golem's stage of 600 to 800 ticks was over; those `away` were not loaded from 100 to 1,000."""
+    return {case: sorted(notes(arena, 'turned')[0][1]) for case, arena in arenas('clock')}
 
 
 def paths():
@@ -274,21 +278,67 @@ def paths():
     return out
 
 
+def night():
+    """How near the golems the villages made came to a bed, a job site or the bell in 1,200 ticks of a night."""
+    places = [(2.5 + 3 * (n % 5), 3.5 + 2 * (n // 5)) for n in range(20)] + [(20.5 + 2 * (n % 5), 4.5 + 6 * (n // 5)) for n in range(10)]
+    places += [(30.5, 25.5), (40.5, 6.5), (40.5, 25.5)]
+    ways = [told[0][1]['golem'] for name in ('walks-1', 'walks') for _, arena in arenas(name, 'walks') if (told := notes(arena, 'night'))]
+    return [round(min(((x - px) ** 2 + (z - pz) ** 2) ** 0.5 for x, _, z in way for px, pz in places), 1) for way in ways]
+
+
 def standing():
-    """By difficulty and player (its blows at villagers): golems a village made that were asked, and how many took it. `kills` killed a villager and
-    `hits` hit one before the golem's eyes."""
-    out = {}
-    for name in ('village-a', 'village'):
-        for case, arena in arenas(name, 'standing'):
-            for (_, who), (_, took) in zip(notes(arena, 'comes'), notes(arena, 'taken')):
-                row = out.setdefault(case.split()[1], {}).setdefault(who, [0, 0])
+    """What golems the villages made did about players by what the village thought of them. A villager's death counts as a blow. `quiet`: ticks a player
+    in bad standing (-15 and below) was near with no blow in the 300 ticks before, and how many were taken then. `alarmed`: by standing, how often such a
+    player was there within 300 ticks of a blow, and how often it was taken; `delays` from the last blow to the taking."""
+    quiet, alarmed, delays = [0, 0], {}, []
+    for name in ('village-a', 'village-b', 'alarm'):
+        for case, arena in arenas(name, 'standing Normal|alarm'):
+            blow, came, who, value = -10_000, None, None, 0
+
+            def over(tick, took):
+                """A player was near from `came` to `tick`."""
+                if came is None:
+                    return
+                if came - blow > 300:
+                    if value <= -15:
+                        quiet[0] += tick - came
+                        quiet[1] += took
+                    return
+                row = alarmed.setdefault(str(value), [0, 0])
                 row[0] += 1
-                row[1] += took is not None and took[1] == who
+                row[1] += took
+                if took:
+                    delays.append(tick - blow)
+
+            for tick, what, told in arena['notes']:
+                if what == 'comes':
+                    who, came = told, tick
+                    number = re.match(r'\d+', told)
+                    value = -int(number[0]) if number else 0
+                elif what in ('blow', 'killed') and told:
+                    if tick > came:
+                        over(tick, False)
+                    blow, came, value = tick, tick, value - (2 if what == 'killed' else 1)
+                elif what in ('taken', 'after it') or what == 'idle' and (told or 'idle' in who):
+                    if who.endswith('creative'):
+                        came = None
+                    over(came + told[0] if told else tick, bool(told))
+                    came = None
+    return {'quiet': quiet, 'alarmed': dict(sorted(alarmed.items(), key=lambda row: int(row[0]))), 'delays': sorted(delays)}
+
+
+def dealt():
+    """Hits by a golem's own hands while it was beside monsters, and the ticks: its authored `attack` reaches nobody."""
+    out = {}
+    for name, file, case in (('snow golem', 'snow', 'shots'), ('copper golem', 'meek', 'meek')):
+        played = [arena for _, arena in arenas(file, case)]
+        out[name] = {'ticks': sum(arena['ticks'] for arena in played), 'hits': sum(
+            what == 'entityHurt' and e.get('by') == 'golem' and not e.get('with') for arena in played for _, what, e in arena['events'])}
     return out
 
 
 TABLE = {'bds_version': '1.26.71', 'method': 'docs/research/golems-bds-1.26.71.md'}
-for part in (blows, pushed, sounds, poppies, standing, paths, trail, heights, falling, transport, statue, doors, clock):
+for part in (blows, pushed, sounds, poppies, standing, night, paths, trail, heights, falling, transport, statue, doors, clock, dealt):
     try:
         TABLE[part.__name__] = part()
     except FileNotFoundError as error:

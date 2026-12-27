@@ -60,6 +60,11 @@ const STANDS: [i32; 3] = [0, -1, 1];
 /// In a pit that is too deep for that it stands on the container.
 const LID_HEIGHT: f64 = 0.95;
 const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
+/// A path ends so near its last place that a container on the mob's level is not in
+/// reach yet: from this close on it walks straight there, for at most
+/// [`CLOSING_TICKS`].
+const CLOSING: f64 = 1.0;
+const CLOSING_TICKS: u32 = 40;
 /// A path search does not reach as far as the goal looks: a long way is walked
 /// in legs, at most so many of them.
 const MOST_LEGS: u32 = 8;
@@ -74,6 +79,8 @@ pub struct TransportState {
     ready: Option<u64>,
     /// Ways searched since it set out.
     legs: u32,
+    /// Ticks it walked straight to its place.
+    closing: u32,
 }
 
 /// The containers a mob tried in vain since it last moved something.
@@ -245,12 +252,22 @@ impl GoalContext<'_> {
             .copied();
         self.states.transport.stand += 1;
         match place {
+            Some(place) if self.closes_in_on(place) => {
+                self.states.staging.clear();
+                true
+            }
             Some(place) => self.path_a_leg(place),
             None => {
                 self.give_up_on(chest);
                 false
             }
         }
+    }
+
+    /// Whether `place` is the next step, on the mob's level.
+    fn closes_in_on(&self, place: DVec3) -> bool {
+        let way = place - self.body.feet;
+        way.with_y(0.0).length() <= CLOSING && way.y.abs() < 0.6
     }
 
     /// Search the way to `place`, or its next leg.
@@ -270,6 +287,7 @@ impl GoalContext<'_> {
 
     pub(super) fn transport_start(&mut self) {
         self.states.transport.legs = 0;
+        self.states.transport.closing = 0;
         if self.states.staging.waypoints.is_empty() {
             self.nav.stop(self.movement);
         } else {
@@ -316,8 +334,15 @@ impl GoalContext<'_> {
             }
         } else if self.nav.is_done() {
             // A leg of the way ended, or somebody pushed it away.
-            self.states.transport.legs += 1;
             let place = self.stands_beside(chest).first().copied();
+            if let Some(place) = place.filter(|place| self.closes_in_on(*place))
+                && self.states.transport.closing < CLOSING_TICKS
+            {
+                self.states.transport.closing += 1;
+                self.movement.set_wanted(place, 1.0, true);
+                return;
+            }
+            self.states.transport.legs += 1;
             if self.states.transport.legs <= MOST_LEGS
                 && place.is_some_and(|place| self.path_a_leg(place))
             {

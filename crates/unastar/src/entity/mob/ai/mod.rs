@@ -25,7 +25,7 @@ mod climb;
 pub(in crate::entity::mob) mod control;
 mod courtship;
 pub(crate) mod crossbow;
-pub(crate) mod defend;
+mod defend;
 mod deliver;
 mod dig;
 mod dolphin;

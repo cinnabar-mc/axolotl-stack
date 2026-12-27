@@ -136,5 +136,5 @@ for (const [name, other, time] of [['copper', 'copper_golem', 6000], ['night', '
 // Nothing it does ever hurts: beside monsters and hurt by them.
 scenarios.meek = {
   repeat: 3, ticks: 500, size: [9, 8, 9], difficulty: 'Hard',
-  run: async (a) => { const one = golem(a, [4, 0, 4]); const foe = a.spawn('zombie', [6, 0, 4], { label: 'foe' }); for (let t = 0; t < 490; t += 20) { if (one.isValid && foe.isValid) one.applyDamage(1, { cause: 'entityAttack', damagingEntity: foe }); await a.wait(20); if (one.isValid) one.getComponent('minecraft:health').setCurrentValue(12); } },
+  run: async (a) => { const one = golem(a, [4, 0, 4]); const foe = a.spawn('zombie', [6, 0, 4], { label: 'foe' }); for (let t = 0; t < 480; t += 20) { if (one.isValid && foe.isValid) one.applyDamage(1, { cause: 'entityAttack', damagingEntity: foe }); await a.wait(20); if (one.isValid) one.getComponent('minecraft:health').setCurrentValue(12); } },
 };

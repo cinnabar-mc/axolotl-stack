@@ -27,6 +27,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::gear::{GearSlot, MobEquipment, put_in_slot};
 use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
+use crate::entity::mob::village::standing::HOSTILE;
 use crate::entity::systems::BlockSource;
 use crate::server::game::containers::golem::{look_away, look_in};
 use crate::server::game::containers::{command_container_slots, command_set_container_slot};
@@ -46,7 +47,7 @@ struct Table {
     pushed: BTreeMap<String, Pushed>,
     sounds: BTreeMap<String, serde_json::Value>,
     poppies: Poppies,
-    standing: BTreeMap<String, BTreeMap<String, [u32; 2]>>,
+    standing: Standing,
     paths: BTreeMap<String, BTreeMap<String, Vec<Option<f64>>>>,
     trail: Trail,
     heights: Vec<Heights>,
@@ -65,6 +66,17 @@ struct Blows {
     damage: BTreeMap<String, u32>,
     #[serde(rename = "through a wall")]
     walls: BTreeMap<String, u32>,
+}
+
+#[derive(Deserialize)]
+struct Standing {
+    /// Ticks a player in bad standing was near without a blow at a villager in
+    /// the 300 before, and how many were attacked.
+    quiet: [u32; 2],
+    /// By standing: such players within 300 ticks of a blow, and how many of
+    /// them were attacked.
+    alarmed: BTreeMap<String, [u32; 2]>,
+    delays: Vec<u32>,
 }
 
 #[derive(Deserialize)]
@@ -273,32 +285,35 @@ fn a_blow_costs_seven_to_twenty_one_in_whole_steps() {
     assert!(unevenness(ours.values().copied()) < 36.1, "{ours:?}");
 }
 
-/// `behavior.melee_box_attack`: a golem that has its target hits it through no
-/// stone, glass or iron bars, and through nothing at all it does.
+/// `behavior.melee_box_attack`: a golem hits a monster close behind a fence, which it
+/// sees over, and not behind panes or bars.
 #[test]
 fn a_golem_hits_through_no_wall_as_on_bds() {
     let walls = table().blows.walls;
     assert_eq!(walls.len(), 4);
     for (wall, hits) in walls {
         let mut a = quiet(3);
-        let golem = a.adult(IRON, GROUND);
-        let foe = dummy(&mut a, "minecraft:zombie_pigman", GROUND + DVec3::X * 2.1);
-        let mut taken = false;
-        for _ in 0..100 {
+        let golem = a.adult(IRON, DVec3::new(-1.5, SURFACE, 0.5));
+        a.world().entity_mut(golem).remove::<RandomStrollGoal>();
+        let foe = dummy(&mut a, "minecraft:zombie_pigman", DVec3::new(2.5, SURFACE, 0.5));
+        let taken = (0..100).any(|_| {
             a.ticks(1);
-            taken = a.world().get::<AttackTarget>(golem).is_some();
-            if taken {
-                break;
-            }
-        }
+            a.world().get::<AttackTarget>(golem).is_some()
+        });
         assert!(taken, "{wall}");
+        let x = match wall.as_str() {
+            "none" => 1.9,
+            "oak_fence" => 1.43,
+            _ => 1.37,
+        };
         if wall != "none" {
-            fill(&mut a, IVec3::new(1, 64, -3), IVec3::new(1, 68, 3), &wall);
+            let top = if wall == "oak_fence" { 64 } else { 69 };
+            fill(&mut a, IVec3::new(0, 64, -12), IVec3::new(0, top, 12), &wall);
         }
         a.world().entity_mut(foe).insert(Health::new(10_000.0));
         for _ in 0..180 {
-            hold(&mut a, golem, DVec3::new(0.25, SURFACE, 0.5));
-            hold(&mut a, foe, DVec3::new(2.35, SURFACE, 0.5));
+            let z = a.feet(golem).z;
+            hold(&mut a, foe, DVec3::new(x, SURFACE, z));
             a.ticks(1);
         }
         assert_eq!(lost(&mut a, foe) > 0.0, hits > 0, "{wall}");
@@ -349,7 +364,12 @@ fn a_golem_takes_the_path_as_on_bds() {
         let by: i32 = by.parse().unwrap();
         let mut a = quiet(18);
         if by > 0 {
-            fill(&mut a, IVec3::new(-6, 63, by), IVec3::new(7, 63, by), "grass_path");
+            fill(
+                &mut a,
+                IVec3::new(-6, 63, by),
+                IVec3::new(7, 63, by),
+                "grass_path",
+            );
         }
         let from = DVec3::new(-5.5, SURFACE, 0.5);
         let golem = a.adult(IRON, from);
@@ -366,30 +386,43 @@ fn a_golem_takes_the_path_as_on_bds() {
             }
         }
         let bds = ways.iter().flatten().copied().fold(0.0, f64::max);
-        assert!((aside - bds).abs() < 1.1, "a path {by} aside: {aside}, BDS {bds}");
+        assert!(
+            (aside - bds).abs() < 1.1,
+            "a path {by} aside: {aside}, BDS {bds}"
+        );
     }
 }
 
-/// `behavior.defend_village_target`: which of the players a golem takes, by what the
-/// village thinks of them, a blow at a villager costing one.
+/// `behavior.defend_village_target`: a golem of a village attacks a player from the
+/// standing on that it does on BDS, within 300 ticks of a blow at a villager and never
+/// without one. That ours does so is `village_life::village_golems_defend_their_village`.
 #[test]
-fn a_golem_of_a_village_takes_the_players_it_does_on_bds() {
+fn bad_standing_begins_where_it_does_on_bds() {
     let standing = table().standing;
-    let mut asked = 0;
-    for (difficulty, players) in &standing {
-        for (who, [golems, took]) in players {
-            // Who hits or kills a villager before its eyes: `village_life`.
-            let Ok(blows) = who.trim_end_matches(" creative").parse::<i32>() else {
-                assert_eq!(*took, 0, "{who}");
-                continue;
-            };
-            let spared = difficulty == "Peaceful" || who.ends_with("creative");
-            let ours = !spared && -blows <= crate::entity::mob::ai::defend::SHUNNED;
-            assert_eq!(*took > 0, ours, "{difficulty}, {who}: {took} of {golems}");
-            asked += 1;
-        }
-    }
-    assert!(asked >= 9, "{asked}");
+    assert!(standing.quiet[0] > 6_000 && standing.quiet[1] == 0);
+    assert!(standing.delays.iter().all(|delay| *delay <= 300));
+    let worst_spared = |value: &i32| *value > HOSTILE;
+    let rows: Vec<(i32, [u32; 2])> = standing
+        .alarmed
+        .iter()
+        .map(|(value, row)| (value.parse().unwrap(), *row))
+        .collect();
+    let sum = |spared: bool| {
+        let rows = rows
+            .iter()
+            .filter(|(value, _)| worst_spared(value) == spared);
+        rows.fold([0, 0], |sum, (_, row)| [sum[0] + row[0], sum[1] + row[1]])
+    };
+    // A quarter of those in bad standing are attacked: 24 others in a row would be
+    // spared once in a thousand times if they were treated alike.
+    let ([bad, attacked], [others, wrongly]) = (sum(false), sum(true));
+    assert!(attacked * 5 > bad && others >= 24 && wrongly == 0);
+    // The line itself was asked on both sides.
+    assert!(
+        rows.iter()
+            .any(|(value, row)| *value == HOSTILE && row[1] > 0)
+    );
+    assert!(rows.iter().any(|(value, _)| *value == HOSTILE + 1));
 }
 
 /// The iron golem's `throw` and the snow golem's `shoot` were heard once a blow
@@ -425,14 +458,26 @@ fn blows_and_snowballs_are_heard_as_on_bds() {
         "{throws:?}"
     );
 
-    let thrower = a.adult(SNOW, GROUND + DVec3::Z * 3.0);
-    let mut shots = 0;
-    for _ in 0..100 {
-        hold(&mut a, thrower, GROUND + DVec3::Z * 3.0);
+    let at = GROUND + DVec3::Z * 3.0;
+    let thrower = a.adult(SNOW, at);
+    a.packets();
+    let (mut shots, mut balls) = (0, 0);
+    for _ in 0..200 {
+        hold(&mut a, thrower, at);
         a.ticks(1);
-        shots += heard(&mut a, "shoot").len();
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::LevelSoundEventPacket(sound) => {
+                    shots += i32::from(&*sound.sound_event == "shoot");
+                }
+                McpePacketData::AddActorPacket(actor) => {
+                    balls += i32::from(&*actor.actor_type == "minecraft:snowball");
+                }
+                _ => {}
+            }
+        }
     }
-    assert!((3..=5).contains(&shots), "{shots}");
+    assert!(balls >= 3 && (balls - shots).abs() <= 1, "{balls} snowballs, {shots} shots");
 }
 
 /// The offer events of `golem` among the packets: their data, a stop as -1.
@@ -466,7 +511,7 @@ fn poppies_are_offered_to_nobody_and_for_twenty_seconds() {
             .iter()
             .all(|who| !bds[*who].is_empty())
     );
-    let whole = |offer: &&Vec<i32>| offer.last().is_some_and(|end| (399..=400).contains(end));
+    let whole = |offer: &&&Vec<i32>| offer.last().is_some_and(|end| (399..=400).contains(end));
     let all: Vec<_> = bds.values().flatten().collect();
     assert!(
         all.iter().all(|offer| offer[0] == 400)
@@ -917,6 +962,8 @@ fn a_statue_needs_air() {
         a.world()
             .entity_mut(golem)
             .remove::<(RandomStrollGoal, RandomLookAroundGoal)>();
+        // It sinks into farmland first.
+        a.ticks(3);
         a.world()
             .get_mut::<crate::entity::mob::components::PlaceBlockGoal>(golem)
             .unwrap()

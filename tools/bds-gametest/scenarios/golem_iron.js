@@ -27,20 +27,20 @@ for (const kind of ['husk', 'skeleton', 'pillager']) scenarios[`blows ${kind}`] 
   },
 };
 
-// Through a wall: the golem has its target, then a wall comes between them.
-for (const wall of ['none', 'stone', 'glass', 'iron_bars']) scenarios[`wall ${wall}`] = {
-  repeat: 2, size: [7, 8, 7], ticks: 300,
+// Through a thin wall, over which it can't see but for the fence: the golem has its target, then the wall comes between them. Only the pigman is held, close
+// behind it: a golem that is put somewhere every tick hits nobody.
+for (const [wall, x] of [['none', 4.4], ['oak_fence', 3.93], ['glass_pane', 3.87], ['iron_bars', 3.87]]) scenarios[`wall ${wall}`] = {
+  repeat: 6, size: [7, 8, 7], ticks: 300,
   run: async (a) => {
-    const golem = tough(a.spawn('iron_golem', [2, 0, 3], { label: 'golem' }));
-    const foe = tough(await a.grown('zombie_pigman', [4, 0, 3], { label: 'foe' }));
+    const golem = tough(a.spawn('iron_golem', [1, 0, 3], { label: 'golem' }));
+    const foe = tough(await a.grown('zombie_pigman', [5, 0, 3], { label: 'foe' }));
     disarm(foe);
     await a.until(() => golem.target?.id === foe.id, 100);
-    a.note('target');
-    if (wall !== 'none') a.fill([3, 0, 0], [3, 4, 6], wall);
+    if (wall !== 'none') a.fill([3, 0, 0], [3, wall === 'oak_fence' ? 0 : 5, 6], wall);
+    await a.wait(1);
     a.note('wall');
-    // Beside the wall: their boxes are 0.4 apart, well within its reach.
     for (let t = 0; t < 180; t++) {
-      golem.teleport(a.at([2.25, 0, 3.5])); foe.teleport(a.at([4.35, 0, 3.5])); refill(foe); refill(golem);
+      foe.teleport({ x: a.origin.x + x, y: a.origin.y, z: Math.min(Math.max(golem.location.z, a.origin.z + 0.5), a.origin.z + 6.5) }); refill(foe); refill(golem);
       await a.wait(1);
     }
   },
