@@ -267,7 +267,7 @@ fn a_locator_map_marks_its_holder_and_a_plain_one_does_not() {
         panic!("{marks:?}");
     };
     // Facing east, half a block from the middle of the map.
-    assert_eq!((mark.image_type, mark.rotation), (Icon::Markerwhite, 12));
+    assert_eq!((mark.image_type, mark.rotation), (Icon::MarkerWhite, 12));
     assert_eq!((mark.x, mark.y), (1, 1));
     let player = subjects[0].entity_id.as_ref().map(|id| id.actor_unique_id);
     assert_eq!(player, Some(SESSION as i64));
@@ -596,7 +596,7 @@ fn an_explorer_map_leads_to_a_mineshaft_nobody_was_in() {
         let marked = h.drain().into_iter().any(|packet| match packet {
             McpePacketData::ClientboundMapItemDataPacket(map) => map
                 .decorations
-                .is_some_and(|marks| marks[0].image_type == Icon::Buriedmineshaft),
+                .is_some_and(|marks| marks[0].image_type == Icon::BuriedMineshaft),
             _ => false,
         });
         assert!(marked, "the client is shown where it is");

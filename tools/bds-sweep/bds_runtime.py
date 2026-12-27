@@ -1,4 +1,4 @@
-"""Exclusive, loopback-only control of the shared BDS 1.26.51 runtime.
+"""Exclusive control of a BDS runtime for clients on this machine (`BDS_VERSION`, 1.26.51 by default).
 
 Used by the T1 capture runner (`capture.py`, plain BDS) and the T2 sweep
 runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
@@ -12,6 +12,11 @@ runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
   backup is restored first);
 * the session world is a harness-owned name (`level-name`), never the
   client-diff world;
+* BDS 1.26.51 is played over RakNet, as every recording of it was; 1.26.70 and
+  later over NetherNet, the only transport they have (`BDS_TRANSPORT` chooses
+  for the versions that have both). NetherNet's HTTP signaling listens on
+  loopback; its UDP ports BDS opens on the machine's own addresses, and no
+  property changes that: run it only while recording;
 * the server is stopped with the `stop` console command (graceful LevelDB
   close), killed only after a timeout.
 
@@ -38,11 +43,18 @@ PORT = int(os.environ.get('BDS_PORT', '19132'))
 ADDR = f'127.0.0.1:{PORT}'
 PROPERTIES = SERVER / 'server.properties'
 BACKUP = SERVER / 'server.properties.bds-sweep-backup'
-EXPECTED_VERSION = '26.51'
+VERSION = os.environ.get('BDS_VERSION', '1.26.51')
+# As Endstone writes it in `server/version.txt`.
+EXPECTED_VERSION = VERSION.removeprefix('1.')
+NETHERNET_ONLY = tuple(map(int, VERSION.split('.'))) >= (1, 26, 70)
+TRANSPORT = os.environ.get('BDS_TRANSPORT', 'nethernet' if NETHERNET_ONLY else 'raknet')
+# How a client of ours (bds-extractor, bds-sweep-client, order_probe) is told
+# where the server is.
+CLIENT_ADDRESS = ['--addr', ADDR, *(['--transport', TRANSPORT] if TRANSPORT != 'raknet' else [])]
 # Untracked caches shared by every worktree (Mojang-derived bulk data, raw
 # sweep logs).
-CAPTURES = RUNTIME / 'captures' / '1.26.51'
-SWEEPS = RUNTIME / 'sweeps' / '1.26.51'
+CAPTURES = RUNTIME / 'captures' / VERSION
+SWEEPS = RUNTIME / 'sweeps' / VERSION
 
 
 def bds_processes() -> list[str]:
@@ -71,6 +83,13 @@ def udp_port_bound(port: int) -> bool:
     launcher pinging the server list) does not occupy it."""
     out = subprocess.run(['netstat', '-an', '-p', 'UDP'], capture_output=True, text=True, check=True).stdout
     return any(len(parts) >= 2 and parts[0] == 'UDP' and re.search(rf'[:.]{port}$', parts[1])
+               for parts in map(str.split, out.splitlines()))
+
+
+def tcp_port_listening(port: int) -> bool:
+    """Whether a server on this machine listens at TCP `port` (NetherNet signaling)."""
+    out = subprocess.run(['netstat', '-an', '-p', 'TCP'], capture_output=True, text=True, check=True).stdout
+    return any(len(parts) >= 4 and parts[3] == 'LISTENING' and parts[1].endswith(f':{port}')
                for parts in map(str.split, out.splitlines()))
 
 
@@ -113,6 +132,8 @@ class Bds:
             raise RuntimeError(f'a bedrock_server process from {SERVER} is already running; one BDS per runtime')
         if udp_port_bound(self.port):
             raise RuntimeError(f'UDP port {self.port} is bound by another process')
+        if TRANSPORT == 'nethernet' and tcp_port_listening(self.port):
+            raise RuntimeError(f'TCP port {self.port} is bound by another process')
         restore_properties()
         shutil.copyfile(PROPERTIES, BACKUP)
         PROPERTIES.write_text(render_properties(self.properties), encoding='utf-8')
@@ -203,5 +224,10 @@ def base_properties(level_name: str, **overrides: object) -> dict[str, object]:
         'max-players': 2,
         'content-log-file-enabled': 'false',
     }
+    if TRANSPORT == 'nethernet':
+        del values['server-portv6']
+        values |= {'server-ip': '127.0.0.1', 'server-udp-ports': PORT, 'allow-list': 'false'}
+        if not NETHERNET_ONLY:
+            values['transport'] = 'nethernet'
     values.update({key.replace('_', '-'): value for key, value in overrides.items()})
     return values

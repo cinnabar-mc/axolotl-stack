@@ -18,7 +18,7 @@ use jolyne::valentine::bedrock::codec::BedrockCodec;
 use jolyne::valentine::types::{
     EnumsCommandPermissionLevel, EnumsGameType, SyncWorldClocksPacketData,
 };
-use jolyne::valentine::{CommandOriginDatajson, CommandRequestPacket, McpePacket, McpePacketData};
+use jolyne::valentine::{CommandOriginData, CommandRequestPacket, McpePacket, McpePacketData};
 use jolyne::{BedrockStream, ClientHandshakeConfig};
 use sha2::{Digest, Sha256};
 use tokio::sync::oneshot;
@@ -46,6 +46,7 @@ fn operator_commands_answer_like_bds_over_loopback() {
     let addr: SocketAddr = ([127, 0, 0, 1], port).into();
 
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = 2;
@@ -142,7 +143,7 @@ impl Client {
         self.play
             .send_packet(McpePacket::from(CommandRequestPacket {
                 command: line.into(),
-                origin: CommandOriginDatajson {
+                origin: CommandOriginData {
                     type_: "player".into(),
                     request_id: "e2e".into(),
                     ..Default::default()
@@ -225,7 +226,7 @@ async fn run_client(addr: SocketAddr, console: std::sync::mpsc::Sender<String>) 
         .expect("the server reads its console");
     loop {
         if let McpePacketData::UpdateAbilitiesPacket(update) = client.next().await
-            && update.data.command_permissions == EnumsCommandPermissionLevel::Gamedirectors
+            && update.data.command_permissions == EnumsCommandPermissionLevel::GameDirectors
         {
             break;
         }

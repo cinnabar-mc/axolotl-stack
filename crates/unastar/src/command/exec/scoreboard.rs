@@ -41,8 +41,8 @@ use crate::entity::mob::MobKind;
 use crate::world::scoreboard::{Display, DisplaySlot, ScoreHolder, Scoreboard, SortOrder};
 use bevy_ecs::prelude::Mut;
 use jolyne::valentine::types::{
-    ActorUniqueId, ChangeEntityScorejson, ChangeFakePlayerScorejson, ChangePlayerScorejson,
-    EnumsSoftEnumUpdateType, PlayerScoreboardId, RemoveScorejson, ScoreboardId,
+    ActorUniqueId, ChangeEntityScore, ChangeFakePlayerScore, ChangePlayerScore,
+    EnumsSoftEnumUpdateType, PlayerScoreboardId, RemoveScore, ScoreboardId,
     SetScorePacketScoreInfoItem,
 };
 use jolyne::valentine::{
@@ -791,7 +791,7 @@ fn soft_enum(update_type: EnumsSoftEnumUpdateType, value: &str) -> UpdateSoftEnu
 }
 
 fn remove_entry(id: i64, objective: &str) -> SetScorePacketScoreInfoItem {
-    SetScorePacketScoreInfoItem::RemoveScore(RemoveScorejson {
+    SetScorePacketScoreInfoItem::RemoveScore(RemoveScore {
         action: "remove".into(),
         scoreboard_id: ScoreboardId { scoreboard_id: id },
         objective_name: Some(objective.into()),
@@ -810,7 +810,7 @@ fn change_entry(
     let scoreboard_id = ScoreboardId { scoreboard_id: id };
     Some(match holder {
         ScoreHolder::Fake(name) => {
-            SetScorePacketScoreInfoItem::ChangeFakePlayerScore(ChangeFakePlayerScorejson {
+            SetScorePacketScoreInfoItem::ChangeFakePlayerScore(ChangeFakePlayerScore {
                 action: "changefakeplayer".into(),
                 scoreboard_id,
                 objective_name: objective.into(),
@@ -822,7 +822,7 @@ fn change_entry(
             let world = actor.world(world).unwrap_or(world);
             let unique_id = super::visuals::runtime_id(world, actor.entity()).unwrap_or(-1);
             if world.get::<Player>(actor.entity()).is_some() {
-                SetScorePacketScoreInfoItem::ChangePlayerScore(ChangePlayerScorejson {
+                SetScorePacketScoreInfoItem::ChangePlayerScore(ChangePlayerScore {
                     action: "changeplayer".into(),
                     scoreboard_id,
                     objective_name: objective.into(),
@@ -832,7 +832,7 @@ fn change_entry(
                     },
                 })
             } else {
-                SetScorePacketScoreInfoItem::ChangeEntityScore(ChangeEntityScorejson {
+                SetScorePacketScoreInfoItem::ChangeEntityScore(ChangeEntityScore {
                     action: "changeentity".into(),
                     scoreboard_id,
                     objective_name: objective.into(),

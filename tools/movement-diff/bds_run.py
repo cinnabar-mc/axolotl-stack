@@ -64,7 +64,7 @@ def tellraw(name: str, order: str) -> str:
 
 
 def launch(client: Path, out: Path, name: str, extra: list[str]) -> subprocess.Popen:
-    command = [str(client), '--addr', bds_runtime.ADDR, '--name', name, '--uuid', UUIDS[name],
+    command = [str(client), *bds_runtime.CLIENT_ADDRESS, '--name', name, '--uuid', UUIDS[name],
                '--capture-dir', str(out / name.removeprefix('Move').lower()), *extra]
     log_path = out / f'{name}.log'
     log = log_path.open('a', encoding='utf-8')

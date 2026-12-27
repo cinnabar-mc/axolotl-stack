@@ -11,7 +11,7 @@ use crate::server::game::inventory::{capture::decode, wire_item};
 use zuri_nbt::{NBTTag, tag};
 
 const BOX: IVec3 = IVec3::new(2, 64, 2);
-const SLOTS: Name = Name::Shulkerboxcontainer;
+const SLOTS: Name = Name::ShulkerBoxContainer;
 
 /// A way to break the box at [`BOX`].
 type Break = fn(&mut Harness);
@@ -139,7 +139,7 @@ fn a_box_opens_closes_and_drops_as_bds_recorded_it() {
         let counts = [5, 10, 1];
         for (slot, bds) in (0u8..).zip(answers) {
             let index = usize::from(slot);
-            let from = (Name::Hotbarcontainer, slot, ids[index]);
+            let from = (Name::HotbarContainer, slot, ids[index]);
             assert_eq!(h.take(counts[index], from, (SLOTS, slot, 0)), bds);
         }
         h.close();
@@ -293,7 +293,7 @@ fn two_players_cannot_both_take_a_stack() {
         h.player = second;
         h.open(BOX);
         h.player = first;
-        let to = (Name::Hotbarcontainer, 0, 0);
+        let to = (Name::HotbarContainer, 0, 0);
         assert_eq!(h.take(9, (SLOTS, 0, id), to), Status::Success);
         let world = h.world();
         let screen = match world.get::<ContainerWindows>(second).unwrap().screen() {
@@ -396,7 +396,7 @@ fn turn_slots(h: &mut Harness, to: &[(usize, ItemStack)]) -> bool {
         .iter()
         .map(|(slot, to)| wire::InventoryAction {
             source: wire::InventorySource {
-                source_type: wire::EnumsInventorySourceType::Containerinventory,
+                source_type: wire::EnumsInventorySourceType::ContainerInventory,
                 container_id: Some(0),
                 ..Default::default()
             },

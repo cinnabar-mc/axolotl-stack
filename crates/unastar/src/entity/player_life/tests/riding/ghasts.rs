@@ -88,7 +88,7 @@ fn the_keys_fly_a_happy_ghast_in_three_dimensions() {
         actor_flags::WASD_FREE_CAMERA_CONTROLLED
     ));
     assert!(!shows(&mut h, ghast, actor_flags::WASD_CONTROLLED));
-    let jump = [Flag::Jumpdown];
+    let jump = [Flag::JumpDown];
     for (packet, wanted) in [
         (keys((0.0, 1.0), 0.0, &[]), DVec3::Z),
         (keys((0.0, -1.0), 0.0, &[]), DVec3::NEG_Z * 0.5),
@@ -112,9 +112,9 @@ fn a_lying_client_flies_its_happy_ghast_no_faster() {
     let ghast = harnessed(&mut h, ALOFT);
     board(&mut h, player, ghast);
     let lies = [
-        Flag::Startflying,
-        Flag::Startsprinting,
-        Flag::Isinclientpredictedvehicle,
+        Flag::StartFlying,
+        Flag::StartSprinting,
+        Flag::IsInClientPredictedVehicle,
     ];
     for _ in 0..60 {
         let before = feet_of(&mut h, ghast);
@@ -185,7 +185,7 @@ fn getting_off_in_the_air_leaves_a_player_on_the_top() {
     let ghast = harnessed(&mut h, ALOFT);
     board(&mut h, player, ghast);
     h.tick();
-    interact(&mut h, Interact::Stopriding, 0);
+    interact(&mut h, Interact::StopRiding, 0);
     h.tick();
     assert_eq!(mount_of(h.world(), player), None);
     h.drain();
@@ -246,7 +246,7 @@ fn a_player_leaving_in_the_air_is_saved_on_the_ground() {
     h.tick();
     h.set_block(cell, blocks::get_block_id("minecraft:air"));
 
-    interact(&mut h, Interact::Stopriding, 0);
+    interact(&mut h, Interact::StopRiding, 0);
     h.tick();
     h.idle();
     let standing = saved(&mut h);

@@ -106,7 +106,7 @@ const NOT_IN_JOIN: [u32; 7] = [
     ids::RESERVED_054,
     ids::RESERVED_056,
     ids::RESERVED_074,
-    ids::RESERVED_139,
+    ids::FLAGS_FROM_128,
 ];
 
 /// The values of the changing keys, as computed or as last sent.
@@ -697,7 +697,7 @@ pub fn send_changes(world: &mut World, player: Entity, keys: Keys) {
                 .unwrap_or(rows.len());
             rows.insert(at, long(ids::RESERVED_092, now.flags2));
         }
-        rows.push(long(ids::RESERVED_139, 0));
+        rows.push(long(ids::FLAGS_FROM_128, 0));
     }
     if rows.is_empty() {
         return;
@@ -972,7 +972,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_payload(
         ids::HITBOX,
         DataItemEntryPayload::DataItemCompoundTagPayload(DataItemCompoundTagPayload {
-            type_: EnumsDataItemType::Compoundtag,
+            type_: EnumsDataItemType::CompoundTag,
             value: Nbt(bytes::Bytes::from_static(b"\n\0\0")),
         }),
     );
@@ -997,7 +997,7 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_int(ids::AIM_ASSIST_PRIORITY_PRESET_ID, -1);
     m.set_int(ids::AIM_ASSIST_PRIORITY_CATEGORY_ID, -1);
     m.set_int(ids::AIM_ASSIST_PRIORITY_ACTOR_ID, -1);
-    m.set_long(ids::RESERVED_139, 0);
+    m.set_long(ids::FLAGS_FROM_128, 0);
     m.set_float(ids::NAMEPLATE_RENDER_DISTANCE_MAX, 64.0);
     m.into_data().data
 }

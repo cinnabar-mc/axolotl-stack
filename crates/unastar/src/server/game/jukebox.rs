@@ -384,9 +384,10 @@ pub fn use_jukebox(world: &mut World, player: Entity, clicked: IVec3, face: u8) 
         McpePacket::from(TextPacket {
             localize: true,
             body: TextPacketBody::MessageAndParams(TextPacketPayloadMessageAndParams {
-                message_type: TextPacketPayloadMessageAndParamsMessageType::Jukeboxpopup,
+                message_type: TextPacketPayloadMessageAndParamsMessageType::JukeboxPopup,
                 message: "record.nowPlaying".into(),
                 parameter_list: vec![description.into()],
+                queue: false,
             }),
             senders_xuid: "".into(),
             platform_id: "".into(),

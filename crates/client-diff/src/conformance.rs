@@ -12,7 +12,7 @@ use anyhow::{Context, Result, ensure};
 use bytes::Bytes;
 use std::{collections::BTreeMap, fmt::Write as _, fs, path::Path};
 use valentine::bedrock::codec::BedrockCodec;
-use valentine::bedrock::version::v1_26_51::{
+use valentine::bedrock::version::v1_26_70::{
     BorrowedMcpePacket, McpePacketArgs, McpePacketData, McpePacketName,
 };
 

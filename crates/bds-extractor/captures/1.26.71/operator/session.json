@@ -1,0 +1,38 @@
+{
+  "bds_version": "26.71",
+  "server": "bedrock_server.exe (no Endstone)",
+  "server_properties": {
+    "server-name": "bds-sweep bds-extractor-1.26.51",
+    "server-port": 19140,
+    "online-mode": "false",
+    "enable-lan-visibility": "false",
+    "allow-cheats": "true",
+    "level-name": "bds-extractor-1.26.51",
+    "max-players": 2,
+    "content-log-file-enabled": "false",
+    "server-ip": "127.0.0.1",
+    "server-udp-ports": 19140,
+    "allow-list": "false",
+    "default-player-permission-level": "operator",
+    "level-seed": 12345,
+    "gamemode": "survival",
+    "difficulty": "easy"
+  },
+  "extractor_command": [
+    "bds-extractor",
+    "--addr",
+    "127.0.0.1:19140",
+    "--transport",
+    "nethernet",
+    "--name",
+    "BDSExtractor",
+    "--timeout",
+    "120",
+    "--capture-dir",
+    "operator",
+    "--log",
+    "info",
+    "--summon"
+  ],
+  "started_unix": 1798312783.452
+}

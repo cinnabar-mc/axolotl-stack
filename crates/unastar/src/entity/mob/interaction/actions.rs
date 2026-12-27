@@ -42,7 +42,7 @@ pub fn apply_mob_actions(world: &mut World) {
                 match transaction.action_type {
                     ActionType::Attack => super::leash::use_knot(world, player, knot, true),
                     ActionType::Interact => super::leash::use_knot(world, player, knot, false),
-                    ActionType::Iteminteract | ActionType::Unknown(_) => {}
+                    ActionType::ItemInteract | ActionType::Unknown(_) => {}
                 }
                 continue;
             }
@@ -80,7 +80,7 @@ pub fn apply_mob_actions(world: &mut World) {
                 target,
                 &transaction,
             ),
-            ActionType::Iteminteract | ActionType::Unknown(_) => {}
+            ActionType::ItemInteract | ActionType::Unknown(_) => {}
         }
     }
 }

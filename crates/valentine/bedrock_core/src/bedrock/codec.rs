@@ -1323,6 +1323,20 @@ mod tests {
     use super::*;
     use bytes::BytesMut;
 
+    #[test]
+    fn recursive_values_have_a_budget_that_errors_give_back() {
+        for _ in 0..2 {
+            let mut guards = Vec::new();
+            for _ in 0..MAX_RECURSIVE_VALUE_DEPTH {
+                guards.push(RecursiveDecodeGuard::enter().expect("within the budget"));
+            }
+            assert!(matches!(
+                RecursiveDecodeGuard::enter(),
+                Err(DecodeError::RecursiveDepthExceeded { .. })
+            ));
+        }
+    }
+
     /// Helper to assert roundtrip encoding/decoding for BedrockCodec types
     fn assert_codec_roundtrip<T>(value: T, args: T::Args)
     where

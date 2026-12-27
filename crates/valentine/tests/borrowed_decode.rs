@@ -1,10 +1,10 @@
-#![cfg(feature = "bedrock_1_26_51")]
+#![cfg(feature = "bedrock_1_26_70")]
 use bytes::{Buf, BytesMut};
 
 use valentine::bedrock::borrowed::RawMcpeFrame;
 use valentine::bedrock::codec::BedrockCodec;
 use valentine::bedrock::error::DecodeError;
-use valentine::bedrock::version::v1_26_51::*;
+use valentine::bedrock::version::v1_26_70::*;
 
 fn sample_login_packet() -> LoginPacket {
     LoginPacket {

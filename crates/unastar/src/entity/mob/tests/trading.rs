@@ -68,10 +68,10 @@ const FLINT_FOR_EMERALD: u32 = 3;
 type Place = (Name, u8);
 const FIRST: Place = (Name::Trade2Ingredient1Container, 4);
 const SECOND: Place = (Name::Trade2Ingredient2Container, 5);
-const CREATED: Name = Name::Createdoutputcontainer;
+const CREATED: Name = Name::CreatedOutputContainer;
 
 const fn hotbar(slot: u8) -> Place {
-    (Name::Hotbarcontainer, slot)
+    (Name::HotbarContainer, slot)
 }
 
 /// A joined player two blocks from a fletcher that never moves by itself.
@@ -254,7 +254,7 @@ impl Shop {
         let player = self.h.player;
         let world = self.h.world();
         let inventory = match name {
-            Name::Hotbarcontainer => &world.get::<MainInventory>(player).unwrap().0,
+            Name::HotbarContainer => &world.get::<MainInventory>(player).unwrap().0,
             _ => &world.get::<PlayerUi>(player).unwrap().0,
         };
         inventory.item(usize::from(slot)).unwrap().clone()
@@ -567,7 +567,7 @@ fn an_offer_is_sold_as_often_as_it_has_uses() {
     let results = shop.send(requests);
     assert_eq!(results[0], Status::Success);
     // As BDS answers for an offer that is used up.
-    assert_eq!(results[1], Status::Invalidcraftresult);
+    assert_eq!(results[1], Status::InvalidCraftResult);
     assert_eq!((shop.has(STICK), shop.has(EMERALD)), (32, 1));
     assert_eq!(shop.trades().offers[0].uses, most);
 }
@@ -787,7 +787,7 @@ fn a_villager_reaches_its_next_tier_once_its_customer_left() {
     let paid = [(hotbar(0), 64), (hotbar(1), 64), (hotbar(2), 32)];
     // BDS: a click on the offer sells one at a time, the slots several.
     let bought = shop.buy(craft_auto(STICKS_FOR_EMERALD, 5), &paid, 5, hotbar(5));
-    assert_eq!(bought, Status::Consumedtoomuchfromslot);
+    assert_eq!(bought, Status::ConsumedTooMuchFromSlot);
     let bought = shop.buy(craft(STICKS_FOR_EMERALD, 5), &paid, 5, hotbar(5));
     assert_eq!(bought, Status::Success);
     assert_eq!(shop.trades().experience, 10);

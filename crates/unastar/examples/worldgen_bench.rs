@@ -524,6 +524,7 @@ fn network(options: &Options, fixture: &Fixture) -> Result<()> {
                 cache_enabled: false,
                 cache_metadata: vec![],
                 serialized_chunk_data: payload.clone().into(),
+                is_client_biome_update: false,
             })
         })
         .collect();

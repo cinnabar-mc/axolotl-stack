@@ -66,7 +66,7 @@ fn destination(entry: &Tag) -> Option<Destination> {
     let icon = Icon::decode(&mut &kind[..], ()).ok()?;
     let comes_and_goes = matches!(
         icon,
-        Icon::Markerwhite | Icon::Markergreen | Icon::Squarewhite | Icon::Smallsquarewhite
+        Icon::MarkerWhite | Icon::MarkerGreen | Icon::SquareWhite | Icon::SmallSquareWhite
     );
     let block = [key.int("blockX").ok()?, key.int("blockZ").ok()?];
     (!comes_and_goes).then_some(Destination { icon, block })

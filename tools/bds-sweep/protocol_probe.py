@@ -309,7 +309,7 @@ GUEST_RELAY = f"""\
 !party-changed probe-party true
 !packs-ready
 !ddui-closed 1 clientcanceled
-!data-store probe_store probe_property probe_path 1
+!data-store probe_path 1
 !cookie probe-cookie true
 !blob-status missing=1 found=2
 !wait 3000

@@ -147,13 +147,13 @@ fn screens_come_back_as_the_player_left_them() {
     first.sends(SetPlayerFurnaceOptionsPacket {
         furnace_type: Furnace::Smoker,
         furnace_options: options(
-            EnumsFurnaceLeftTabIndex::Recipefood,
-            EnumsFurnaceLayout::Inventoryonly,
+            EnumsFurnaceLeftTabIndex::RecipeFood,
+            EnumsFurnaceLayout::InventoryOnly,
         ),
     });
     for (furnace_type, tab) in [
-        (Furnace::Unknown(9), EnumsFurnaceLeftTabIndex::Recipefood),
-        (Furnace::None, EnumsFurnaceLeftTabIndex::Recipefood),
+        (Furnace::Unknown(9), EnumsFurnaceLeftTabIndex::RecipeFood),
+        (Furnace::None, EnumsFurnaceLeftTabIndex::RecipeFood),
         (Furnace::Smoker, EnumsFurnaceLeftTabIndex::Unknown(i32::MAX)),
     ] {
         first.sends(SetPlayerFurnaceOptionsPacket {

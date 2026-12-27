@@ -149,7 +149,7 @@ def extractor_command(extractor: Path, out: Path, name: str = PLAYER, summon: bo
                       blob_cache: bool = False, player_input: bool = False) -> list[str]:
     """The `bds-extractor` capture-mode command line of one session;
     `player_input` sends a PlayerAuthInput stream (`--input`)."""
-    command = [str(extractor), '--addr', bds_runtime.ADDR, '--name', name, '--timeout', '120',
+    command = [str(extractor), *bds_runtime.CLIENT_ADDRESS, '--name', name, '--timeout', '120',
                '--capture-dir', str(out), '--log', 'info']
     if summon:
         command.append('--summon')
@@ -168,12 +168,18 @@ def extractor_command(extractor: Path, out: Path, name: str = PLAYER, summon: bo
     return command
 
 
+def without_folders(argument: str) -> str:
+    """A command-line argument as `session.json` keeps it: of a full path only the name, as the
+    folders are those of whoever recorded (their user name among them)."""
+    return Path(argument).name if Path(argument).is_absolute() else argument
+
+
 def describe(out: Path, properties: dict[str, object], command: list[str], **extra: object) -> None:
     (out / 'session.json').write_text(json.dumps({
         'bds_version': bds_runtime.EXPECTED_VERSION,
         'server': 'bedrock_server.exe (no Endstone)',
         'server_properties': properties,
-        'extractor_command': ['bds-extractor', *command[1:]],
+        'extractor_command': ['bds-extractor', *map(without_folders, command[1:])],
         # Wall clock just before the session starts: lines sessions of one run up.
         'started_unix': round(time.time(), 3),
         **extra,

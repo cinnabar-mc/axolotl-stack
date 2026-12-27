@@ -45,6 +45,7 @@ fn a_client_travels_and_joins_again_where_it_left() {
     let address = SocketAddr::from(([127, 0, 0, 1], port));
     let players = directory.path().join("players");
     let mut config = UnastarConfig::default();
+    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.max_chunk_radius = 2;
@@ -173,23 +174,23 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
         loading_screen_packet_type: kind,
         loading_screen_id: change.loading_screen_id,
     };
-    say(client, screen(Screen::Startloadingscreen)).await;
+    say(client, screen(Screen::StartLoadingScreen)).await;
     say(
         client,
         PlayerActionPacket {
-            action: EnumsPlayerActionType::Changedimensionack,
+            action: EnumsPlayerActionType::ChangeDimensionAck,
             ..Default::default()
         },
     )
     .await;
-    say(client, screen(Screen::Endloadingscreen)).await;
+    say(client, screen(Screen::EndLoadingScreen)).await;
     // The server is done too, and the column the player stands in is here. All
     // terrain is of the new dimension by now.
     let (mut done, mut stands) = (false, false);
     until(client, |packet| {
         match packet {
             McpePacketData::PlayerActionPacket(action) => {
-                done |= action.action == EnumsPlayerActionType::Changedimensionack;
+                done |= action.action == EnumsPlayerActionType::ChangeDimensionAck;
             }
             McpePacketData::LevelChunkPacket(chunk) => {
                 assert_eq!(chunk.dimension_id.value, dimension);
@@ -204,7 +205,7 @@ async fn travel(client: &mut Connection, console: &Sender<String>, name: &str, d
     // Its platform; the same request for another dimension is refused.
     for (dimension, answer) in [
         (dimension, Answer::Success),
-        ((dimension + 2) % 3, Answer::Wrongdimension),
+        ((dimension + 2) % 3, Answer::WrongDimension),
     ] {
         say(client, platform(dimension)).await;
         let answered = until(client, |packet| match packet {

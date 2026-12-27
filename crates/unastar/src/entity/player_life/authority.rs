@@ -323,8 +323,8 @@ impl Outcome {
                 f64::from(input.position.y),
                 f64::from(input.position.z),
             ),
-            on_ground: has(Flag::Verticalcollision),
-            jumped: has(Flag::Startjumping),
+            on_ground: has(Flag::VerticalCollision),
+            jumped: has(Flag::StartJumping),
             // As far as a flying client's is taken, which has no copy to hold
             // it against either.
             velocity: DVec3::new(
@@ -406,14 +406,14 @@ fn read(input: &PlayerAuthInputPacket) -> Input {
         velocity: [input.pos_delta.x, input.pos_delta.y, input.pos_delta.z],
         controls: controls(input),
         flags: Flags {
-            vertical_collision: has(Flag::Verticalcollision),
-            horizontal_collision: has(Flag::Horizontalcollision),
+            vertical_collision: has(Flag::VerticalCollision),
+            horizontal_collision: has(Flag::HorizontalCollision),
             sprinting: has(Flag::Sprinting),
-            start_jumping: has(Flag::Startjumping),
-            start_swimming: has(Flag::Startswimming),
-            stop_swimming: has(Flag::Stopswimming),
-            start_gliding: has(Flag::Startgliding),
-            stop_gliding: has(Flag::Stopgliding),
+            start_jumping: has(Flag::StartJumping),
+            start_swimming: has(Flag::StartSwimming),
+            stop_swimming: has(Flag::StopSwimming),
+            start_gliding: has(Flag::StartGliding),
+            stop_gliding: has(Flag::StopGliding),
         },
     }
 }
@@ -515,7 +515,7 @@ impl PlayerMotion {
     /// goes on top of the copy's own velocity.
     fn start_spin(&mut self, input: &PlayerAuthInputPacket) {
         let look = &input.player_rotation;
-        if input.input_data.contains(&Flag::Startspinattack)
+        if input.input_data.contains(&Flag::StartSpinAttack)
             && let Some(push) = self.riptide.launch(look.y, look.x)
         {
             let own = self.next_velocity();

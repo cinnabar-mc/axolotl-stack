@@ -6,7 +6,7 @@
 
 **Jolyne** is a Minecraft: Bedrock Edition protocol engine for Rust: servers,
 clients, proxies and protocol tools over RakNet, NetherNet (WebRTC) or your own
-transport. It is pinned to one version, Bedrock 1.26.51 (protocol 2193,
+transport. It is pinned to one version, Bedrock 1.26.70 (protocol 2259,
 `jolyne::GAME_VERSION` / `jolyne::PROTOCOL_VERSION`); the protocol check is
 exact. A runtime-free (sans-IO) core does the framing, compression, encryption
 and join phases, and an async Tokio driver runs it over a transport. Game
@@ -139,7 +139,7 @@ the vanilla reference). Tests are in `crates/jolyne` unless noted.
 | Packet borrowing / zero-copy | ✅ | `proto::raw::tests::compact_copy_detaches_from_batch_allocation`, `RawPacket` slices |
 | Custom packets (registry + user codec) | ✅ | `proto::tests::unknown_and_custom_packets_follow_the_configured_policy`, `proto::custom::tests::registry_rejects_valentine_and_out_of_range_ids`, `proto::raw::tests::custom_packets_must_use_free_ten_bit_ids` |
 | Unknown packet IDs (reject / skip / passthrough; server default reject) | ✅ | `proto::raw::tests::unknown_policy_rejects_skips_or_passes_through`, `proto::tests::unknown_and_custom_packets_follow_the_configured_policy` |
-| Multi-protocol versions | ❌ out of scope | repo policy: Bedrock 1.26.51 / protocol 2193 only (exact check in `proto::server`) |
+| Multi-protocol versions | ❌ out of scope | repo policy: Bedrock 1.26.70 / protocol 2259 only (exact check in `proto::server`) |
 | Flush control (immediate, manual, 50 ms-style interval) | ✅ | `proto::conn::tests::{flush_modes_immediate_manual_interval_and_auto_seal_limits, switching_to_interval_arms_the_timer_for_pending_packets, failed_encode_keeps_the_pending_batch_intact}`, `stream::tests::manual_and_interval_flush_batch_packets` |
 | Bounded queues / backpressure | ✅ | `proto::conn::tests::refused_batch_leaves_the_cipher_in_sync`, `stream::tests::sends_wait_for_transport_capacity` |
 | Typed decode packet cap; 16 MiB decompression limit | ✅ | `proto::batch::tests::{typed_decode_enforces_packet_cap, size_guard_covers_compressed_none_and_plain_payloads}` |
@@ -274,7 +274,7 @@ Identity claims are validated like gophertunnel `IdentityData.Validate` (int64
 XUID, non-nil UUID, display-name length/spacing rules).
 
 Online OpenID trust starts at Minecraft's HTTPS build discovery endpoint for
-`1.26.51`, follows the published issuer's OpenID configuration and JWKS, and
+`1.26.70`, follows the published issuer's OpenID configuration and JWKS, and
 enforces issuer, multiplayer audience, expiry/not-before (60-second skew) and
 the published RS256/ES384 algorithm allow-list. JWT `x5u`/`x5c` keys and URLs
 are never trust sources. The process-wide `OpenIdProvider::minecraft()` caches
@@ -303,7 +303,8 @@ Client data must be ES384-signed by the token's `cpk` identity key, and an
 skin/cape/animation byte sizes equal to width × height × 4, base64 JSON
 geometry and resource patch, non-empty SkinId, UIProfile 0–2, lower-case hex
 PlayFabId). Unlike gophertunnel, `ServerAddress` is checked syntactically and
-never resolved through DNS.
+never resolved through DNS. NetherNet HTTP(S) URLs accept a joined port alone
+or a probe port followed by the joined port. Each must be in 1–65535.
 
 Online mode rejects Guest/SelfSigned authentication types, including
 Mojang-rooted legacy chains, which gophertunnel still accepts: BDS 1.26.51 no

@@ -93,7 +93,7 @@ pub(crate) fn command(world: &World, player: Entity, line: &str, output: &Comman
     send(
         world,
         player,
-        EventType::Slashcommand,
+        EventType::SlashCommand,
         EventData::SlashCommand(data),
     );
 }
@@ -169,7 +169,7 @@ pub(crate) fn died(world: &World, player: Entity, cause: ActorDamageCause, kille
     send(
         world,
         player,
-        EventType::Playerdied,
+        EventType::PlayerDied,
         EventData::PlayerDied(data),
     );
 }
@@ -199,7 +199,7 @@ pub(crate) fn killed(world: &World, player: Entity, mob: Entity, cause: ActorDam
     send(
         world,
         player,
-        EventType::Mobkilled,
+        EventType::MobKilled,
         EventData::MobKilled(data),
     );
 }
@@ -217,7 +217,7 @@ pub(crate) fn boss_killed(world: &World, player: Entity, boss: Entity) {
     send(
         world,
         player,
-        EventType::Bosskilled,
+        EventType::BossKilled,
         EventData::BossKilled(data),
     );
 }
@@ -232,7 +232,7 @@ pub(crate) fn born(world: &World, player: Entity, baby: Entity) {
         born_baby_entity_variant: 0,
         born_baby_color: crate::entity::mob::components::color::color_of(world, baby).unwrap_or(0),
     };
-    send(world, player, EventType::Mobborn, EventData::MobBorn(data));
+    send(world, player, EventType::MobBorn, EventData::MobBorn(data));
 }
 
 /// `player` lit a portal of the dimension it is in.
@@ -243,7 +243,7 @@ pub(crate) fn portal_lit(world: &World, player: Entity) {
     send(
         world,
         player,
-        EventType::Portalcreated,
+        EventType::PortalCreated,
         EventData::PortalCreated(data),
     );
 }
@@ -258,7 +258,7 @@ pub(crate) fn used_portal(world: &World, player: Entity, target: Dimension) {
     send(
         world,
         player,
-        EventType::Portalused,
+        EventType::PortalUsed,
         EventData::PortalUsed(data),
     );
 }
@@ -273,7 +273,7 @@ pub(crate) fn raid(world: &World, player: Entity, wave: usize, waves: usize, won
     send(
         world,
         player,
-        EventType::Raidupdate,
+        EventType::RaidUpdate,
         EventData::RaidUpdate(data),
     );
 }
@@ -286,7 +286,7 @@ pub(crate) fn definition_event(world: &World, player: Entity, name: &str) {
     send(
         world,
         player,
-        EventType::Actordefinition,
+        EventType::ActorDefinition,
         EventData::ActorDefinition(data),
     );
 }
@@ -300,7 +300,7 @@ pub(crate) fn bartered(world: &World, player: Entity, item_id: i32) {
     send(
         world,
         player,
-        EventType::Piglinbarter,
+        EventType::PiglinBarter,
         EventData::PiglinBarter(data),
     );
 }
@@ -329,7 +329,7 @@ pub(crate) mod tests {
             .into_iter()
             .filter_map(|packet| match packet {
                 McpePacketData::LegacyTelemetryEventPacket(event) => {
-                    assert_eq!(event.event_type, EventType::Slashcommand);
+                    assert_eq!(event.event_type, EventType::SlashCommand);
                     assert!(event.use_player_id);
                     let EventData::SlashCommand(command) = event.event_data else {
                         panic!("{event:?}");
@@ -467,7 +467,7 @@ pub(crate) mod tests {
             .iter()
             .filter_map(|packet| match packet {
                 McpePacketData::LegacyTelemetryEventPacket(event)
-                    if event.event_type != EventType::Slashcommand =>
+                    if event.event_type != EventType::SlashCommand =>
                 {
                     assert!(as_bds(event), "{event:?}");
                     Some(match &event.event_data {
@@ -548,7 +548,7 @@ pub(crate) mod tests {
         let full = |name: &str| WITH_FAMILY[number_of(name) as usize];
         assert_eq!(full("minecraft:guardian"), 2865);
         assert_eq!(full("minecraft:thrown_trident"), 12_582_985);
-        let died = recorded(EventType::Playerdied);
+        let died = recorded(EventType::PlayerDied);
         let killers: Vec<i32> = died
             .iter()
             .filter_map(|event| match &event.event_data {
