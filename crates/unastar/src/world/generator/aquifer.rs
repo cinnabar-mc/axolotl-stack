@@ -1330,6 +1330,7 @@ impl DisabledAquifer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::world::generator::density::NoiseRegistry;
 
     #[test]
     fn test_grid_x() {
@@ -1472,8 +1473,6 @@ mod tests {
 
     #[test]
     fn bootstrapped_caches_preserve_cold_fluid_decisions_at_negative_boundaries() {
-        use crate::world::generator::density::NoiseRegistry;
-
         let params = unastar_noise::overworld_settings::BLENDED_NOISE;
         let blended = [
             params.xz_scale,

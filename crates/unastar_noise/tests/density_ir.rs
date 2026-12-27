@@ -150,6 +150,7 @@ fn native_module_emission_produces_valid_rust_syntax() {
         syn::parse2(tokens).expect("emitted native density module must parse as valid Rust");
     let source = quote::quote!(#parsed).to_string();
     assert!(source.contains("fn new_native"));
+    assert!(source.contains("fn new_standalone_native"));
     assert!(source.contains("fn compute_final_density_native"));
     assert!(source.contains("struct NativeCellSampler"));
     assert!(!source.contains("FinalDensityCache4"));

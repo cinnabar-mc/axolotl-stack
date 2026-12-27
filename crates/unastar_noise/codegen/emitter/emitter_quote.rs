@@ -100,7 +100,7 @@ fn extract_native_constructors(tokens: TokenStream) -> TokenStream {
                 item,
                 syn::ImplItem::Fn(function)
                     if function.sig.ident == "new_native"
-                        || function.sig.ident == "new_native_standalone"
+                        || function.sig.ident == "new_standalone_native"
             )
         });
         (!implementation.items.is_empty()).then_some(implementation)
@@ -420,7 +420,7 @@ impl<'a> AotEmitter<'a> {
                         let _empty_flat = empty_cache::FlatCacheGrid::new_native(0, 0, &noises);
                         let _empty_grid = empty_cache::ColumnContextGrid::new_native(0, 0, &noises, &_empty_flat);
                         assert_eq!(empty_scalar_value.to_bits(), expected);
-                        let alias_column = aliased_cache::ColumnContext::new_native_standalone(x, z, &noises);
+                        let alias_column = aliased_cache::ColumnContext::new_standalone_native(x, z, &noises);
                         let alias_value = aliased_cache::compute_end_fixture_native(
                             &FunctionContext::new(x, i32::MAX, z), &noises, &alias_column,
                         );
@@ -737,7 +737,7 @@ impl<'a> AotEmitter<'a> {
                 /// If block position is outside the chunk boundaries for which
                 /// this FlatCacheGrid was initialized, coordinates are clamped
                 /// to the nearest edge value to avoid panics.
-                /// For better accuracy with out-of-chunk access, use `ColumnContext::new_standalone()`.
+                /// For better accuracy with out-of-chunk access, use `ColumnContext::new_standalone_native()`.
                 #[inline(always)]
                 pub fn lookup(&self, grid: &[[f64; 5]; 5], block_x: i32, block_z: i32) -> f64 {
                     let qx_signed = (block_x >> 2) - self.first_quart_x;
@@ -2312,14 +2312,14 @@ impl<'a> AotEmitter<'a> {
 
                 /// Create a ColumnContext for arbitrary world coordinates.
                 ///
-                /// Unlike `new()`, this method computes all values directly without
+                /// Unlike `new_native()`, this method computes all values directly without
                 /// using FlatCacheGrid lookups. Use this when computing values for
                 /// positions outside the current chunk (e.g., in aquifer surface sampling).
                 ///
-                /// This is slower than `new()` because it recomputes flat_cache values
+                /// This is slower than `new_native()` because it recomputes flat_cache values
                 /// instead of looking them up from the pre-computed grid.
                 #[inline]
-                pub fn new_native_standalone(
+                pub fn new_standalone_native(
                     block_x: i32,
                     block_z: i32,
                     noises: &impl NoiseSource,
@@ -2752,7 +2752,7 @@ impl<'a> AotEmitter<'a> {
     }
 
     /// Emit inner computation for flat_cache values in standalone mode.
-    /// Uses ctx (from ColumnContext::new_standalone) instead of grid lookups.
+    /// Uses ctx (from ColumnContext::new_standalone_native) instead of grid lookups.
     fn emit_fc_inner_for_standalone(&self, node: &DensityNode) -> TokenStream {
         match &node.def {
             DensityFunctionDef::Constant { argument } => {

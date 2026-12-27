@@ -187,9 +187,8 @@ JSON format does not expose. At the pinned protocolgen revision, `outputs.md`
 lists committed vanilla-data snapshots for 1.26.40 and 1.26.44; do not relabel
 those as 1.26.51. `make vanilla-data BDS_BINARY=…` captures a matching pinned BDS.
 
-Use this extractor for a particular running server (including custom content),
-for validating Jolyne's client receive path, or when the existing extractor-JSON
-normalization workflow below is specifically needed. These formats are not
+Use this extractor for a particular running server (including custom content)
+or for validating Jolyne's client receive path. These formats are not
 interchangeable: packet payloads/NBT in vanilla-data are not extractor JSON.
 
 ## Fixture mode
