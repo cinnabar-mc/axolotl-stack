@@ -20,6 +20,7 @@ worldgen-profile = ["unastar_noise/worldgen-profile"]
 worldgen-coverage = ["unastar_noise/worldgen-coverage"]
 
 [dependencies]
+unastar_bedrock_codegen = { path = "../unastar_bedrock_codegen" }
 bytes.workspace = true
 # Estimates the compressed size of chunk answers (chunk streaming pacing).
 flate2.workspace = true

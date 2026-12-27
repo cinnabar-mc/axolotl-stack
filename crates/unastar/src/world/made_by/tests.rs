@@ -13,9 +13,13 @@ const BEDROCK: WorldGenerator = WorldGenerator::bedrock(SEED);
 const FIRST_BEDROCK: WorldGenerator = WorldGenerator::Bedrock {
     seed: SEED,
     version: 1,
+    bds_dir: None,
 };
 const FLAT: WorldGenerator = WorldGenerator::SuperFlat;
 const FIRST_FLAT: WorldGenerator = WorldGenerator::RaisedFlat;
+const VOID: WorldGenerator = WorldGenerator::VoidSpawnPlatform {
+    platform_radius_chunks: 2,
+};
 
 const FULL: Build<'static> = Build {
     java_templates: true,
@@ -115,6 +119,200 @@ fn alone(dimension: i32, generator: WorldGenerator) -> WorldConfig {
     }
 }
 
+fn runtime_install() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("definitions/biomes");
+    std::fs::create_dir_all(&root).unwrap();
+    std::fs::write(
+        root.join("plains.json"),
+        r#"{"minecraft:biome":{
+        "description":{"identifier":"minecraft:plains"},
+        "components":{"minecraft:tags":{"tags":["overworld"]},
+            "minecraft:climate":{"temperature":0.5,"downfall":0.5}}
+    }}"#,
+    )
+    .unwrap();
+    dir
+}
+
+fn runtime(dir: &tempfile::TempDir, seed: i64) -> WorldGenerator {
+    WorldGenerator::Bedrock {
+        seed,
+        version: BEDROCK_VERSION,
+        bds_dir: Some(dir.path().to_owned().into()),
+    }
+}
+
+fn with_env(dir: &tempfile::TempDir) -> Build<'static> {
+    Build {
+        bds_env: Some(dir.path().to_owned().into()),
+        ..DEFAULT
+    }
+}
+
+#[tokio::test]
+async fn imported_bds_rejects_runtime_before_recording() {
+    let dir = runtime_install();
+    for (build, requested) in [
+        (DEFAULT, runtime(&dir, SEED)),
+        (FULL, runtime(&dir, SEED)),
+        (with_env(&dir), BEDROCK),
+        (with_env(&dir), FLAT),
+    ] {
+        for kind in [1, FLAT_OF_BDS] {
+            let imported = Saved::new().with_level(kind).saved_by_bds().await;
+            let result = imported.settle(build, asking(requested)).await;
+            assert_eq!(imported.record().await, None);
+            assert!(result.unwrap_err().to_string().contains("runtime"));
+            imported.settle(FULL, asking(BEDROCK)).await.unwrap();
+        }
+    }
+}
+
+#[tokio::test]
+async fn legacy_bedrock_rejects_runtime_before_recording() {
+    let dir = runtime_install();
+    for (build, requested) in [
+        (DEFAULT, runtime(&dir, SEED)),
+        (FULL, runtime(&dir, SEED)),
+        (with_env(&dir), BEDROCK),
+    ] {
+        for dimension in [0, 1, 2] {
+            let old = Saved::new().with_level(1);
+            let result = old.settle(build, alone(dimension, requested)).await;
+            assert_eq!(old.record().await, None);
+            assert!(result.unwrap_err().to_string().contains("runtime"));
+            let restored = old.settle(FULL, alone(dimension, BEDROCK)).await.unwrap();
+            assert_eq!(restored.generator, FIRST_BEDROCK);
+        }
+    }
+}
+
+#[tokio::test]
+async fn runtime_requires_empty_storage_without_level_data() {
+    let dir = runtime_install();
+    let at = ChunkPos::new(0, 0);
+    for world in [
+        Saved::new().with_chunk(VOID, at, 0).await,
+        Saved::new()
+            .with_chunk(VOID, at, 1)
+            .await
+            .saved_by_bds()
+            .await,
+        Saved::new().with_chunk(VOID, at, 2).await,
+        Saved::new().saved_by_bds().await,
+    ] {
+        let result = world.settle(with_env(&dir), asking(BEDROCK)).await;
+        assert_eq!(world.record().await, None);
+        assert!(result.unwrap_err().to_string().contains("runtime"));
+    }
+}
+
+#[tokio::test]
+async fn a_void_or_flat_overworld_cannot_hide_a_runtime_nether() {
+    let dir = runtime_install();
+    for (world, overworld) in [
+        (Saved::new().with_level(1).saved_by_bds().await, VOID),
+        (
+            Saved::new().with_level(FLAT_OF_BDS).saved_by_bds().await,
+            FLAT,
+        ),
+        (
+            Saved::new()
+                .with_chunk(FIRST_FLAT, ChunkPos::new(0, 0), 0)
+                .await,
+            FLAT,
+        ),
+    ] {
+        let mut config = asking(overworld);
+        set(&mut config, Dimension::Nether, runtime(&dir, SEED));
+        let result = world.settle(FULL, config).await;
+        assert_eq!(world.record().await, None);
+        assert!(result.unwrap_err().to_string().contains("runtime"));
+    }
+}
+
+#[tokio::test]
+async fn a_recorded_runtime_overworld_can_add_a_flat_nether() {
+    let dir = runtime_install();
+    let world = Saved::new();
+    let mut config = asking(runtime(&dir, SEED));
+    set(&mut config, Dimension::Nether, VOID);
+    world.settle(DEFAULT, config).await.unwrap();
+    let original = world.record().await.unwrap();
+    assert!(!original.contains_key("Nether"));
+
+    let world = world.with_level(1);
+    set(&mut config, Dimension::Nether, FLAT);
+    let restored = world.settle(DEFAULT, config).await.unwrap();
+    assert_eq!(restored.generator, config.generator);
+    assert_eq!(of_config(&restored, Dimension::Nether), FLAT);
+    let record = world.record().await.unwrap();
+    assert_eq!(record["Overworld"], original["Overworld"]);
+    assert_eq!(
+        record
+            .compound("Nether")
+            .unwrap()
+            .string("Generator")
+            .unwrap(),
+        "flat"
+    );
+}
+
+#[tokio::test]
+async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
+    let dir = runtime_install();
+    let saved = Saved::new();
+    let selected = runtime(&dir, SEED);
+    let world = saved.settle(DEFAULT, asking(selected)).await.unwrap();
+    assert_eq!(world.generator, selected);
+    let reopened = saved
+        .settle(DEFAULT, asking(runtime(&dir, 44)))
+        .await
+        .unwrap();
+    assert_eq!(reopened.generator, selected);
+    let error = saved.settle(FULL, asking(BEDROCK)).await.unwrap_err();
+    assert!(error.to_string().contains("bds_dir"));
+    let baked = Saved::new();
+    baked.settle(FULL, asking(BEDROCK)).await.unwrap();
+    assert!(baked.settle(DEFAULT, asking(selected)).await.is_err());
+    assert!(baked.settle(with_env(&dir), asking(FLAT)).await.is_err());
+}
+
+#[tokio::test]
+async fn environment_fallback_only_selects_runtime_on_an_unbaked_build() {
+    let dir = runtime_install();
+    for (build, name) in [
+        (with_env(&dir), "bedrock_runtime"),
+        (
+            Build {
+                bds_env: with_env(&dir).bds_env,
+                ..FULL
+            },
+            "bedrock",
+        ),
+    ] {
+        let saved = Saved::new();
+        saved.settle(build, asking(BEDROCK)).await.unwrap();
+        let record = saved.record().await.unwrap();
+        for (field, _) in fields(&asking(BEDROCK)) {
+            assert_eq!(
+                record.compound(field).unwrap().string("Generator").unwrap(),
+                name
+            );
+        }
+        let reopened = saved.settle(build, asking(FLAT)).await.unwrap();
+        assert_eq!(
+            reopened.generator,
+            if build.bedrock {
+                BEDROCK
+            } else {
+                runtime(&dir, SEED)
+            }
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_new_world_keeps_what_its_first_start_chose() {
     let world = Saved::new();
@@ -188,11 +386,8 @@ async fn an_old_flat_world_keeps_its_height_and_a_new_one_has_that_of_bds() {
 /// A platform in the void is no world to go on with, whoever saved it.
 #[tokio::test]
 async fn a_void_stays_as_the_config_says() {
-    let void = WorldGenerator::VoidSpawnPlatform {
-        platform_radius_chunks: 2,
-    };
     let world = Saved::new().with_level(1).saved_by_bds().await;
-    assert_eq!(world.start(asking(void)).await, [void; 3]);
+    assert_eq!(world.start(asking(VOID)).await, [VOID; 3]);
     assert_eq!(world.record().await, None);
 }
 
@@ -445,7 +640,7 @@ async fn a_world_of_bds_waits_for_the_build_that_can_go_on_with_it() {
 #[tokio::test]
 async fn a_generator_from_the_future_stops_the_start() {
     let world = Saved::new();
-    let mut entry = entry(JAVA).unwrap();
+    let mut entry = entry(FULL, JAVA).unwrap();
     let Tag::Compound(fields) = &mut entry else {
         unreachable!()
     };

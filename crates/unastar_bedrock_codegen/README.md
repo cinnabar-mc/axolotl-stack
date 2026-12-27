@@ -1,9 +1,39 @@
 # unastar_bedrock_codegen
 
-Build-time toolchain for unastar's Bedrock-style world generator, targeting BDS
-1.26.51. It reads the vanilla behaviour packs of a local BDS install and compiles
-feature rules, features and biome surface parameters into straight-line Rust
-that `crates/unastar` includes (`world::generator::bedrock::generated`).
+Load world generation data from BDS 1.26.51.1 or 1.26.70.3 at startup. The
+optional build-time generator targets 1.26.51. Both use the same pack parsers.
+
+## Runtime packs
+
+In `unastar.toml`, select an extracted server root or the original ZIP.
+
+```toml
+[world.generator]
+kind = "bedrock"
+seed = 12345
+bds_dir = "/path/to/bedrock-server-1.26.70.3.zip"
+```
+
+Without `bds_dir`, a default build uses `UNASTAR_BDS_DIR`. A build with
+`bedrock-worldgen` keeps baked generation unless TOML selects runtime packs.
+Startup validates and shares the installation across workers and dimensions.
+Restart to pick up pack changes. Use a new world or one created with runtime
+packs, keeping its original pack version. Imported BDS worlds and legacy
+Bedrock terrain require the baked generator.
+
+`runtime::load` resolves the vanilla pack stack, template palettes, rules and
+biome materials against caller-supplied registries. Unknown biome IDs stay
+unbound. The version comes from `version.json`, the distribution name or the
+newest vanilla layer. The layer alone cannot identify a hotfix build.
+
+`RuntimeBedrock` runs common surface materials, ore, simple blocks, templates
+and composition over a simple seeded terrain or supplied Bedrock-ID terrain.
+Unsupported features are counted at startup. Jigsaw assembly, built-ins, trees,
+carvers and specialized surface noise still need runtime bindings.
+Set `UNASTAR_TEST_BDS` to a platform-separated list of directories or ZIPs
+to exercise local installations in the loader and generator tests.
+
+## Build-time generator
 
 The compiled data path is exercised against the local install; **BDS world parity
 is not established**. Runtime seeding, built-in feature geometry, scatter semantics
@@ -29,10 +59,9 @@ The synthetic/unit checks validate the implemented invariants, not equivalence
 to BDS. Data-derived parameters are compiled; the unmeasured algorithms above
 must not be treated as established vanilla behavior.
 
-The BDS packs are under the Minecraft EULA: they are **read at build time and never
-committed**. No vanilla data lives in this crate.
+The BDS packs stay in the user's installation. No vanilla data lives in this crate.
 
-## Using it
+### Building with local packs
 
 `unastar` enables it with its `bedrock-worldgen` feature (off by default).
 The server also uses [local tables](../unastar_noise/java_data/README.md) for noise,
@@ -50,14 +79,14 @@ missing or the layout is wrong. Block identities come from protocolgen's native 
 (`crates/valentine_gen/protocolgen`, initialise the submodule). The build script reruns
 when the variable or any file it read changes.
 
-## Phases
+### Build phases
 
 | Phase | Module | What it does |
 |---|---|---|
 | Ingestion | `unastar_packs::{brarchive,json,packs}` | Shared `.brarchive` reader, JSON with comments, version stack `definitions` < `vanilla` < `vanilla_<version>` ascending up to 1.26.51; the last layer defining an identifier wins |
 | Identity | `blocks`, `unastar_packs::nbt` | canonical palette (`canonical_block_states.nbt`), block tags, physical flags; descriptors resolve to runtime ids; pre-flattening names (`minecraft:log` + `old_log_type`, `minecraft:stone` + `stone_type`, `minecraft:tallgrass`, ...) go through `LEGACY_BLOCKS` / `STATE_RENAMES` |
 | IR | `ir`, `model` | strict typed parsing of biomes, feature rules, features, spawn rules (unknown keys fail the build); reachability from overworld rules; built-in registry check |
-| Molang | `unastar_rules::molang`, `molang` | Shared lexer/parser; worldgen-only binding/lowering, constant-folding (`variable.is_legacy` = 0) and `f32` Rust emission; no runtime interpreter |
+| Molang | `unastar_rules::molang`, `molang` | Shared lexer/parser; worldgen-only binding/lowering, constant-folding (`variable.is_legacy` = 0) and `f32` Rust emission |
 | Emission | `emit` | `run_pass` with per-rule biome masks, one `rule_*` per rule, one `f_*` per shipped JSON feature, `FEATURES`/`place_feature` and `RULES`/`run_rule` by identifier, `BIOMES` surface data, `blocks`/`bb`/`props` constants |
 
 `builtin` lists the built-in features (identifiers without a JSON definition) that the

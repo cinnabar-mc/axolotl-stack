@@ -1,0 +1,356 @@
+use super::*;
+use crate::config::UnastarConfig;
+use crate::world::generator::ChunkPipeline;
+use serde_json::json;
+use std::fs;
+use zuri_nbt::{NBTTag, encoding::LittleEndian, tag::Compound};
+
+/// One block with an untouched second layer.
+fn template() -> Vec<u8> {
+    let ints = |values: &[i32]| {
+        NBTTag::List(
+            values
+                .iter()
+                .copied()
+                .map(|v| NBTTag::Int(v.into()))
+                .collect::<Vec<_>>()
+                .into(),
+        )
+    };
+    let block = Compound::builder()
+        .with_string("name", "minecraft:gold_block")
+        .build();
+    let entries = Compound::builder()
+        .with_list("block_palette", vec![NBTTag::Compound(block)])
+        .build();
+    let palette = Compound::builder()
+        .with_compound("default", entries)
+        .build();
+    let structure = Compound::builder()
+        .with_list("block_indices", vec![ints(&[0]), ints(&[-1])])
+        .with_compound("palette", palette)
+        .build();
+    let root = Compound::builder()
+        .with_int("format_version", 1)
+        .with("size", ints(&[1, 1, 1]))
+        .with_compound("structure", structure)
+        .build();
+    let mut bytes = Vec::new();
+    NBTTag::Compound(root)
+        .write(&mut bytes, LittleEndian)
+        .unwrap();
+    bytes
+}
+
+/// A custom surface and two markers above the water line.
+fn install(root: &Path) {
+    let write = |name: &str, bytes: &[u8]| {
+        let path = root.join(name);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    };
+    let doc = |name: &str, value| write(name, &serde_json::to_vec(&value).unwrap());
+    write(
+        "behavior_packs/vanilla/structures/demo/marker.mcstructure",
+        &template(),
+    );
+    doc(
+        "definitions/biomes/plains.json",
+        json!({"minecraft:biome":{
+            "description":{"identifier":"minecraft:plains"},
+            "components":{
+                "minecraft:tags":{"tags":["overworld","test"]},
+                "minecraft:climate":{"temperature":0.25,"downfall":0.4},
+                "minecraft:surface_builder":{"builder":{
+                    "type":"minecraft:overworld","top_material":"minecraft:sand","mid_material":"minecraft:dirt",
+                    "foundation_material":"minecraft:stone","sea_material":"minecraft:water",
+                    "sea_floor_material":"minecraft:gravel","sea_floor_depth":2
+                }}
+            }
+        }}),
+    );
+    doc(
+        "definitions/features/marker.json",
+        json!({"minecraft:structure_template_feature":{
+            "description":{"identifier":"test:marker"},"structure_name":"demo:marker","facing_direction":"north","constraints":{"future":{}}
+        }}),
+    );
+    doc(
+        "definitions/features/block.json",
+        json!({"minecraft:single_block_feature":{
+            "description":{"identifier":"test:block"},"places_block":"minecraft:diamond_block"
+        }}),
+    );
+    for (key, name) in [
+        ("vertical_search_range", "snap"),
+        ("search_range", "snap_new"),
+    ] {
+        doc(
+            &format!("definitions/features/{name}.json"),
+            json!({"minecraft:snap_to_surface_feature":{
+                "description":{"identifier":format!("test:{name}")},"feature_to_snap":"test:block",
+                (key):32,"surface":"floor"
+            }}),
+        );
+    }
+    for (name, x) in [("marker", 2), ("block", 5)] {
+        doc(
+            &format!("definitions/feature_rules/{name}.json"),
+            json!({"minecraft:feature_rules":{
+                "description":{"identifier":format!("test:{name}_rule"),"places_feature":format!("test:{name}")},
+                "conditions":{"placement_pass":"surface_pass","minecraft:biome_filter":{"test":"has_biome_tag","value":"test"}},
+                "distribution":{"iterations":1,"x":x,"z":3,"y":100}
+            }}),
+        );
+    }
+}
+
+#[test]
+fn unknown_conditional_scheme_fails_during_binding() {
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path());
+    fs::write(
+        dir.path().join("definitions/features/bad.json"),
+        serde_json::to_vec(&json!({
+            "minecraft:conditional_list":{
+                "description":{"identifier":"test:bad"},"early_out_scheme":"unknown",
+                "conditional_features":[{"places_feature":"test:block"}]
+            }
+        }))
+        .unwrap(),
+    )
+    .unwrap();
+    assert!(matches!(RuntimeBedrock::load(7,dir.path()),Err(e) if e.contains("early_out_scheme")));
+}
+
+#[test]
+fn conditional_lists_distinguish_condition_and_placement_success() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path();
+    install(root);
+    let write = |path: &str, value| {
+        fs::write(root.join(path), serde_json::to_vec(&value).unwrap()).unwrap()
+    };
+    write(
+        "definitions/features/blocked.json",
+        json!({"minecraft:single_block_feature":{
+            "description":{"identifier":"test:blocked"},"places_block":"minecraft:stone",
+            "may_replace":["minecraft:stone"]
+        }}),
+    );
+    for (x, scheme) in [
+        (7, "condition_success"),
+        (8, "placement_success"),
+        (9, "none"),
+    ] {
+        let id = format!("test:{scheme}");
+        write(
+            &format!("definitions/features/{scheme}.json"),
+            json!({"minecraft:conditional_list":{
+                "description":{"identifier":id},"early_out_scheme":scheme,
+                "conditional_features":[
+                    {"condition":false,"places_feature":"test:marker"},
+                    {"condition":true,"places_feature":"test:blocked"},
+                    {"condition":true,"places_feature":"test:block"},
+                    {"condition":true,"places_feature":"test:marker"}
+                ]
+            }}),
+        );
+        write(
+            &format!("definitions/feature_rules/{scheme}.json"),
+            json!({"minecraft:feature_rules":{
+                "description":{"identifier":id,"places_feature":id},
+                "conditions":{"placement_pass":"surface_pass"},
+                "distribution":{"iterations":1,"x":x,"y":100,"z":3}
+            }}),
+        );
+    }
+    let generator = RuntimeBedrock::load(7, root).unwrap();
+    let chunk = ChunkPipeline::new(Arc::new(generator))
+        .generate(ChunkPos::new(0, 0))
+        .unwrap();
+    assert_eq!(chunk.get_block(7, 100, 3), BlockId::AIR.0);
+    assert_eq!(chunk.get_block(8, 100, 3), BlockId::DIAMOND_BLOCK.0);
+    assert_eq!(chunk.get_block(9, 100, 3), BlockId::GOLD_BLOCK.0);
+}
+
+/// A shallow stone shelf with exposed bedrock, an existing block and finer biome columns.
+struct Shelf;
+
+impl Generator for Shelf {
+    fn seed(&self) -> i64 {
+        7
+    }
+    fn world_bounds(&self) -> std::ops::Range<i32> {
+        0..128
+    }
+
+    fn generate_proto(&self, pos: ChunkPos) -> ProtoChunk {
+        let mut proto = ProtoChunk::empty(pos, 0);
+        proto.chunk.set_block_bounds(self.world_bounds());
+        proto.biomes.set_block_bounds(self.world_bounds());
+        proto.chunk.fill_layers(0..1, BlockId::BEDROCK.0);
+        proto.chunk.fill_layers(1..4, BlockId::STONE.0);
+        for y in 1..4 {
+            proto.chunk.set_block(1, y, 0, BlockId::AIR.0);
+        }
+        proto.chunk.set_block(2, 3, 0, BlockId::GRASS_BLOCK.0);
+        proto.chunk.set_block(0, 4, 0, BlockId::SEAGRASS.0);
+        proto.chunk.set_block(1, 2, 0, BlockId::LAVA.0);
+        proto
+    }
+
+    fn column_biomes(&self, _: ChunkPos) -> Option<[u32; 256]> {
+        let mut ids = [1; 256];
+        ids[3] = 0;
+        Some(ids)
+    }
+
+    fn decorates(&self) -> bool {
+        false
+    }
+    fn decorate(&self, _: &mut DecorationRegion<'_>) {}
+    fn block_classes(&self) -> &'static [u8] {
+        &[]
+    }
+    fn bedrock_biome(&self, biome: NativeBiome) -> u32 {
+        biome.into()
+    }
+    fn find_spawn(
+        &self,
+        _: &dyn Fn(ChunkPos) -> crate::world::Chunk,
+        _: WorldBounds,
+    ) -> SpawnPoint {
+        unreachable!()
+    }
+}
+
+#[test]
+fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = format!(
+        "[world.generator]\nkind = 'bedrock'\nseed = 7\nbds_dir = '{}'",
+        dir.path().display()
+    );
+    let config: UnastarConfig = toml_edit::de::from_str(&source).unwrap();
+    assert!(config.validate().unwrap_err().contains("bds_dir"));
+    install(dir.path());
+    config.validate().unwrap();
+    let runtime = RuntimeBedrock::load(7, dir.path())
+        .unwrap()
+        .with_terrain(Arc::new(Shelf));
+    assert_eq!(
+        runtime
+            .tables
+            .features
+            .iter()
+            .filter(|op| matches!(op, tables::Placement::Snap { range: 32, .. }))
+            .count(),
+        2
+    );
+    dir.close().unwrap();
+    let pos = ChunkPos::new(0, 0);
+    assert_eq!(runtime.world_bounds(), Shelf.world_bounds());
+    assert_eq!(runtime.column_biomes(pos), Shelf.column_biomes(pos));
+    for (supplied, generator) in [
+        (false, config.world.generator.build()),
+        (true, Arc::new(runtime)),
+    ] {
+        let chunk = ChunkPipeline::new(generator).generate(pos).unwrap();
+        assert_eq!(chunk.get_block(2, 100, 3), BlockId::GOLD_BLOCK.0);
+        assert_eq!(chunk.get_block(5, 100, 3), BlockId::DIAMOND_BLOCK.0);
+        if supplied {
+            assert_eq!(chunk.get_block(1, 0, 0), BlockId::BEDROCK.0);
+            assert_eq!(chunk.get_block(1, 1, 0), BlockId::WATER.0);
+            assert_eq!(chunk.get_block(1, 2, 0), BlockId::LAVA.0);
+            assert_eq!(chunk.get_block(1, 62, 0), BlockId::WATER.0);
+            assert_eq!(chunk.get_block(2, 3, 0), BlockId::GRASS_BLOCK.0);
+            assert_eq!(chunk.get_block(2, 4, 0), BlockId::WATER.0);
+            assert_eq!(chunk.get_block(0, 4, 0), BlockId::SEAGRASS.0);
+            assert_eq!(chunk.get_block(3, 3, 0), BlockId::STONE.0);
+            assert_eq!(chunk.get_block(0, 3, 0), BlockId::GRAVEL.0);
+            assert_eq!(chunk.get_block(0, 62, 0), BlockId::WATER.0);
+        } else {
+            assert_eq!(chunk.get_block(0, 63, 0), BlockId::SAND.0);
+            assert_eq!(chunk.get_block(0, 62, 0), BlockId::DIRT.0);
+        }
+    }
+}
+
+#[cfg(not(feature = "bedrock-worldgen"))]
+#[test]
+fn environment_selects_the_zip_for_every_dimension() {
+    use crate::dimension::Dimension;
+    use crate::world::WorldGenerator;
+    use unastar_packs::zip::{Builder, Limits};
+
+    // Change the environment only in a child process, never in parallel tests.
+    if std::env::var_os("UNASTAR_TEST_BDS_CHILD").is_some() {
+        let mut config = UnastarConfig::default();
+        config.world.generator = WorldGenerator::bedrock(77);
+        config.validate().unwrap();
+        for dimension in Dimension::ALL {
+            let generator = config.world.generator.build_in(dimension);
+            assert_eq!(generator.seed(), 77);
+            let pos = ChunkPos::new(0, 0);
+            let chunk = generator.generate_proto(pos);
+            assert_eq!(
+                chunk.chunk.block_bounds(),
+                JavaDimension::from(dimension).block_bounds()
+            );
+        }
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path());
+    let mut zip = Builder::new(Limits::default());
+    let name = "definitions/biomes/plains.json";
+    zip.add(name, &fs::read(dir.path().join(name)).unwrap())
+        .unwrap();
+    let path = dir.path().join("bedrock-server-1.26.70.3.zip");
+    fs::write(&path, zip.finish()).unwrap();
+    let test = format!(
+        "{}::environment_selects_the_zip_for_every_dimension",
+        module_path!().split_once("::").unwrap().1
+    );
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", &test])
+        .env("UNASTAR_BDS_DIR", path)
+        .env("UNASTAR_TEST_BDS_CHILD", "1")
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+        "{output:?}"
+    );
+}
+
+#[test]
+fn local_distributions_generate_chunks() {
+    let Some(paths) = std::env::var_os("UNASTAR_TEST_BDS") else {
+        eprintln!("skipping: UNASTAR_TEST_BDS not set");
+        return;
+    };
+    for path in std::env::split_paths(&paths) {
+        let runtime = RuntimeBedrock::load(12345, &path).unwrap();
+        let t = &runtime.tables;
+        if let Some(version) = runtime.version() {
+            assert_eq!(version.release[0], 1);
+        }
+        assert!(!t.rules.is_empty());
+        eprintln!(
+            "{}: {} bound rules, {} of {} features",
+            path.display(),
+            t.rules.len(),
+            t.features
+                .iter()
+                .filter(|op| !matches!(op, tables::Placement::Unavailable))
+                .count(),
+            t.data.model.features.len()
+        );
+        let chunk = ChunkPipeline::new(Arc::new(runtime))
+            .generate(ChunkPos::new(-1, 0))
+            .unwrap();
+        assert_eq!(chunk.get_block(0, -64, 0), BlockId::BEDROCK.0);
+    }
+}

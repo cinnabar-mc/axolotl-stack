@@ -47,7 +47,7 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use unastar_packs::block_entity::{self, CompiledBlockEntity};
-use unastar_packs::nbt::{self, Encoding, Reader, Tag};
+use unastar_packs::nbt::{self, Encoding, Tag};
 use unastar_packs::packs::{Document, Family, PackStack};
 
 /// The built-in empty pool / processor list / jigsaw target.
@@ -330,10 +330,21 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 /// Read and decode the template file at `path`.
 pub fn load_template(palette: &BlockPalette, key: &str, path: &Path) -> Result<Template> {
     let bytes = std::fs::read(path).map_err(|e| Error::io(path, e))?;
+    decode_template(palette, key, path, &bytes, ir::Schema::Strict)
+}
+
+/// Decode the same template bytes from an archive member or a loose file.
+fn decode_template(
+    palette: &BlockPalette,
+    key: &str,
+    path: &Path,
+    bytes: &[u8],
+    schema: ir::Schema,
+) -> Result<Template> {
     let origin = path.display().to_string();
     match path.extension().and_then(|e| e.to_str()) {
-        Some("nbt") => load_java_template(palette, key, &origin, &bytes),
-        Some("mcstructure") => load_bedrock_template(palette, key, &origin, &bytes),
+        Some("nbt") => load_java_template(palette, key, &origin, bytes),
+        Some("mcstructure") => load_bedrock_template(palette, key, &origin, bytes, schema),
         _ => Err(Error::data(origin, "not a structure template")),
     }
 }
@@ -426,7 +437,8 @@ fn load_java_template(
     origin: &str,
     bytes: &[u8],
 ) -> Result<Template> {
-    let root = nbt::read_gzip_java(origin, bytes)?;
+    let raw = crate::runtime::read_limited(origin, flate2::read::GzDecoder::new(bytes))?;
+    let root = nbt::read_compound(origin, &raw, Encoding::BigEndian)?;
     let map = compound(origin, &root, "template")?;
     // `entities` (mobs, item frames) are out of scope; the rest is metadata.
     check_keys(
@@ -1057,6 +1069,17 @@ pub fn rotate_bedrock(
             ("facing_direction", StateValue::Int(v)) => {
                 StateValue::Int(cycle(&FACING, *v).ok_or_else(bad)?)
             }
+            ("rotation", StateValue::Int(v)) if desc.name == "minecraft:jigsaw" => {
+                // With a vertical face the rotation carries the horizontal axis.
+                if matches!(
+                    desc.states.get("facing_direction"),
+                    Some(StateValue::Int(0 | 1))
+                ) {
+                    StateValue::Int(cycle(&LEGACY, *v).ok_or_else(bad)?)
+                } else {
+                    value.clone()
+                }
+            }
             ("direction", StateValue::Int(v)) => {
                 StateValue::Int(cycle(&LEGACY, *v).ok_or_else(bad)?)
             }
@@ -1093,9 +1116,14 @@ fn load_bedrock_template(
     key: &str,
     origin: &str,
     bytes: &[u8],
+    schema: ir::Schema,
 ) -> Result<Template> {
-    let mut reader = Reader::new(bytes, Encoding::LittleEndian, origin);
-    let (_, root) = reader.read_root()?;
+    let root = nbt::read_compound(origin, bytes, Encoding::LittleEndian)?;
+    let check_keys =
+        |origin: &str, map: &BTreeMap<String, Tag>, allowed: &[&str], what: &str| match schema {
+            ir::Schema::Strict => check_keys(origin, map, allowed, what),
+            ir::Schema::Runtime => Ok(()),
+        };
     let map = compound(origin, &root, "structure file")?;
     check_keys(
         origin,
@@ -1417,6 +1445,12 @@ pub struct StructureData {
     pub inputs: Vec<PathBuf>,
 }
 
+/// Resolved template names and their optional in-memory archive contents.
+pub(crate) struct Templates {
+    pub paths: BTreeMap<String, PathBuf>,
+    pub bytes: BTreeMap<PathBuf, Vec<u8>>,
+}
+
 impl StructureData {
     /// Resolve the four structure families, load every template they and the
     /// `structure_template_feature` / `fossil_feature` documents in `features`
@@ -1426,8 +1460,11 @@ impl StructureData {
         palette: &BlockPalette,
         features: &BTreeMap<String, Feature>,
     ) -> Result<Self> {
-        let mut data = StructureData::default();
-        let files = template_files(stack)?;
+        let files = Templates {
+            paths: template_files(stack)?,
+            bytes: BTreeMap::new(),
+        };
+        let mut data = Self::resolve(palette, features, &files, |f| Ok(stack.resolve(f)?))?;
         for family in [
             Family::JigsawStructures,
             Family::StructureSets,
@@ -1437,7 +1474,18 @@ impl StructureData {
             data.inputs.extend(stack.inputs(family));
         }
 
-        let processor_docs = stack.resolve(Family::Processors)?;
+        Ok(data)
+    }
+
+    /// Lower the winning documents after layer overrides have been applied.
+    pub(crate) fn resolve(
+        palette: &BlockPalette,
+        features: &BTreeMap<String, Feature>,
+        files: &Templates,
+        mut documents: impl FnMut(Family) -> Result<BTreeMap<String, Document>>,
+    ) -> Result<Self> {
+        let mut data = StructureData::default();
+        let processor_docs = documents(Family::Processors)?;
         for doc in processor_docs.values() {
             let list = parse_processor_list(palette, doc)?;
             data.processor_index
@@ -1445,16 +1493,16 @@ impl StructureData {
             data.processors.push(list);
         }
 
-        let pool_docs = stack.resolve(Family::TemplatePools)?;
+        let pool_docs = documents(Family::TemplatePools)?;
         for (i, id) in pool_docs.keys().enumerate() {
             data.pool_index.insert(id.clone(), i);
         }
         for doc in pool_docs.values() {
-            let pool = data.parse_pool(palette, &files, doc)?;
+            let pool = data.parse_pool(palette, files, doc)?;
             data.pools.push(pool);
         }
 
-        let structure_docs = stack.resolve(Family::JigsawStructures)?;
+        let structure_docs = documents(Family::JigsawStructures)?;
         for doc in structure_docs.values() {
             let s = data.parse_structure(doc)?;
             data.structure_index
@@ -1462,7 +1510,7 @@ impl StructureData {
             data.structures.push(s);
         }
 
-        for doc in stack.resolve(Family::StructureSets)?.values() {
+        for doc in documents(Family::StructureSets)?.values() {
             let set = data.parse_set(doc)?;
             data.sets.push(set);
         }
@@ -1476,13 +1524,13 @@ impl StructureData {
                 .get("structure_name")
                 .and_then(Value::as_str)
                 .ok_or_else(|| Error::data(&f.source, "structure_name is not a string"))?;
-            let location = template_location(name, &files).ok_or_else(|| {
+            let location = template_location(name, &files.paths).ok_or_else(|| {
                 Error::data(
                     &f.source,
                     format!("no structure template file for {name:?}"),
                 )
             })?;
-            let index = data.template(palette, &files, &location, &f.source)?;
+            let index = data.template(palette, files, &location, &f.source)?;
             data.named_templates.insert(name.to_owned(), index);
         }
 
@@ -1491,6 +1539,7 @@ impl StructureData {
             .any(|f| f.kind == "minecraft:fossil_feature")
         {
             let fossils: Vec<String> = files
+                .paths
                 .keys()
                 .filter(|k| k.starts_with("fossils/"))
                 .cloned()
@@ -1502,21 +1551,31 @@ impl StructureData {
                 ));
             }
             for key in fossils {
-                let index = data.template(palette, &files, &key, "structures/fossils")?;
+                let index = data.template(palette, files, &key, "structures/fossils")?;
                 data.fossils.push(index);
             }
         }
 
         // Last, so that no other template's index depends on them.
         let mut nether_fossils: Vec<String> = files
+            .paths
             .keys()
             .filter(|k| k.starts_with("nether_fossils/"))
             .cloned()
             .collect();
         nether_fossils.sort_by_key(|k| (k.len(), k.clone()));
         for key in nether_fossils {
-            let index = data.template(palette, &files, &key, "structures/nether_fossils")?;
+            let index = data.template(palette, files, &key, "structures/nether_fossils")?;
             data.nether_fossils.push(index);
+        }
+
+        // Runtime clients can also place standalone native templates by name.
+        for (key, path) in &files.paths {
+            if path.extension().is_some_and(|ext| ext == "mcstructure")
+                && files.bytes.contains_key(path)
+            {
+                data.template(palette, files, key, "structures")?;
+            }
         }
 
         // Every connector must name an existing pool (or the empty pool).
@@ -1537,7 +1596,7 @@ impl StructureData {
     fn template(
         &mut self,
         palette: &BlockPalette,
-        files: &BTreeMap<String, PathBuf>,
+        files: &Templates,
         location: &str,
         referrer: &str,
     ) -> Result<usize> {
@@ -1545,9 +1604,13 @@ impl StructureData {
             return Ok(i);
         }
         let path = files
+            .paths
             .get(location)
             .ok_or_else(|| Error::data(referrer, format!("no structure template {location}")))?;
-        let template = load_template(palette, location, path)?;
+        let template = match files.bytes.get(path) {
+            Some(bytes) => decode_template(palette, location, path, bytes, ir::Schema::Runtime)?,
+            None => load_template(palette, location, path)?,
+        };
         self.inputs.push(path.clone());
         let i = self.templates.len();
         self.templates.push(template);
@@ -1591,7 +1654,7 @@ impl StructureData {
     fn parse_pool(
         &mut self,
         palette: &BlockPalette,
-        files: &BTreeMap<String, PathBuf>,
+        files: &Templates,
         doc: &Document,
     ) -> Result<Pool> {
         let origin = doc.source.as_str();
@@ -1635,7 +1698,7 @@ impl StructureData {
     fn parse_element(
         &mut self,
         palette: &BlockPalette,
-        files: &BTreeMap<String, PathBuf>,
+        files: &Templates,
         origin: &str,
         v: &Value,
     ) -> Result<ElementKind> {

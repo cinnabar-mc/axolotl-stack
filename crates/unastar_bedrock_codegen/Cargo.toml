@@ -3,7 +3,7 @@ name = "unastar_bedrock_codegen"
 version = "0.1.0"
 edition.workspace = true
 license.workspace = true
-description = "Build-time ingestion of BDS worldgen data and AOT Rust emission for unastar's Bedrock-style generator"
+description = "Runtime and build-time ingestion of BDS worldgen data and AOT Rust emission for unastar's Bedrock-style generator"
 publish = false
 
 [dependencies]
@@ -20,4 +20,5 @@ flate2 = "1"
 md5 = { package = "md-5", version = "0.10" }
 
 [dev-dependencies]
+zuri_nbt.workspace = true
 tempfile = "3"
