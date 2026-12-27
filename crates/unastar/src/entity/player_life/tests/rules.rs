@@ -22,32 +22,13 @@ fn fixture() -> &'static serde_json::Value {
     })
 }
 
-/// The packets BDS sent in `phase` (see `actor_data::decode`).
+/// The packets BDS sent in `phase`.
 fn bds(phase: &str) -> Vec<McpePacketData> {
     fixture()["phases"][phase]["packets"]
         .as_array()
         .unwrap()
         .iter()
-        .map(|hex| {
-            let hex = hex.as_str().unwrap();
-            let bytes: Vec<u8> = (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-                .collect();
-            // Recorded in protocol 2193.
-            let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
-            let mut framed = Vec::with_capacity(bytes.len() + 5);
-            let mut length = bytes.len() as u32;
-            while length >= 0x80 {
-                framed.push(length as u8 | 0x80);
-                length >>= 7;
-            }
-            framed.push(length as u8);
-            framed.extend_from_slice(&bytes);
-            McpePacketData::decode_inner_bytes(&mut bytes::Bytes::from(framed), McpePacketArgs)
-                .unwrap()
-                .1
-        })
+        .map(|hex| crate::server::game::capture_replay::decode(hex.as_str().unwrap()))
         .collect()
 }
 

@@ -3,10 +3,40 @@ name: Test
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - "LICENSE*"
+      - "docs/README.md"
+      - "docs/audits/**"
+      - "docs/decisions/**"
+      - "docs/guides/**"
+      - "docs/quirks/**"
+      - "docs/research/**"
+      - "docs/solutions/**"
+      - "openspec/**"
+      - ".claude/**"
   pull_request:
     # Only pull requests into main: the organisation shares one small pool of runners, and a staging
     # branch is checked by its own pull request (docs/guides/agent-workflow.md).
+    # Pure documentation PRs still run knowledge.yml; docs/parity/** stays included here because
+    # lint runs `cargo run -p parity -- check`.
     branches: [main]
+    paths-ignore:
+      - "README.md"
+      - "AGENTS.md"
+      - "CLAUDE.md"
+      - "LICENSE*"
+      - "docs/README.md"
+      - "docs/audits/**"
+      - "docs/decisions/**"
+      - "docs/guides/**"
+      - "docs/quirks/**"
+      - "docs/research/**"
+      - "docs/solutions/**"
+      - "openspec/**"
+      - ".claude/**"
   merge_group:
 
 # A new push to a pull request replaces its running checks. Pushes to main all run.
@@ -78,6 +108,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Cuts exhaustive rule and worldgen tests (e.g. unastar-rules) by ~10x while keeping debug
+      # assertions and overflow checks enabled.
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
     steps:
       - uses: actions/checkout@v4
@@ -120,23 +155,20 @@ jobs:
           # without UNASTAR_BDS_DIR.
           cargo test -p unastar_noise -p unastar_bedrock_codegen
 
-  # The server's tests in three parts that need nothing of each other. In one job the library is
-  # built twice, for its own tests and for the test programs, and all of it runs in turn: an hour
-  # on Windows. `mobs` and `library` are each other's rest: together they are every test of `--lib`.
+  # The server's tests in two parts that need nothing of each other: `library` builds the crate's
+  # unit-test binary once per OS and runs both mob and non-mob tests from it, and `programs` runs
+  # every binary and integration test.
   test-unastar:
     name: test-unastar ${{ matrix.part }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [mobs, library, programs]
+        part: [library, programs]
         include:
-          - part: mobs
-            cache: test-unastar-lib
-            test: --lib -- entity::mob
           - part: library
             cache: test-unastar-lib
-            test: --lib -- --skip entity::mob
+            test: --lib --no-fail-fast
           - part: programs
             cache: test-unastar
             # All of them, also after one that fails.
@@ -157,10 +189,6 @@ jobs:
       - uses: ./.github/actions/rust-setup
         with:
           cache-key: ${{ matrix.cache }}
-
-      - name: Check
-        if: matrix.part == 'programs'
-        run: cargo check -p unastar --all-targets
 
       - name: Test
         run: cargo test -p unastar ${{ matrix.test }}
@@ -191,51 +219,6 @@ jobs:
           go vet ./...
           go test ./...
 
-  knowledge:
-    # The project knowledge system (AGENTS.md, openspec/, docs/, agent skills); see docs/README.md.
-    runs-on: ubuntu-latest
-    env:
-      OPENSPEC_TELEMETRY: "0"
-
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: recursive
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: 1.4.4
-
-      - name: OpenSpec project config parses
-        # openspec only warns on a broken config and then ignores the project rules.
-        run: |
-          bun -e 'const c = Bun.YAML.parse(await Bun.file("openspec/config.yaml").text());
-          for (const k of ["context", "rules", "operations"]) if (!c[k]) throw new Error("openspec/config.yaml: missing " + k);'
-
-      - name: OpenSpec specs and changes
-        run: bunx @fission-ai/openspec@1.16.0 validate --all --strict --no-interactive
-
-      - name: Agent script tests
-        run: bun test tools/agents
-
-      - name: Agent skills mirrored to .claude/skills
-        run: bash tools/agents/sync-skills.sh --check
-
-      - name: Relative Markdown links resolve
-        run: bun tools/agents/check-links.ts
-
-      - name: No redacted BDS-internal names in tracked files
-        run: bun tools/agents/check-redactions.ts
-
-      - name: No references to the removed thoughts/ folder
-        # Historical mentions are fine when the same line says the file was removed
-        # (e.g. `origin: thoughts/... (removed; see git history)`).
-        run: |
-          if git grep -n -I 'thoughts/' -- ':!*.lock' ':!.github' | grep -v -i 'removed'; then
-            echo "thoughts/ was replaced by docs/ and openspec/ (see docs/README.md)" >&2
-            exit 1
-          fi
-
   mutation-test:
     runs-on: ubuntu-latest
     if: github.event_name == 'pull_request'
@@ -251,8 +234,9 @@ jobs:
           cache-key: mutation-test
 
       - name: Install cargo-mutants
-        # Pinned with its own lock file: newer dependencies need a newer Rust than rust-toolchain.toml.
-        run: cargo install cargo-mutants --version 27.1.0 --locked
+        uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-mutants@27.1.0
 
       - name: Run mutation tests on diff
         run: |
