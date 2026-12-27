@@ -319,6 +319,15 @@ pub async fn open(
     decode(files, records, dat, raw, new_world)
 }
 
+/// The world spawn that was set, which takes the place of the one its terrain has.
+pub fn saved_spawn(dat: &LevelDat) -> Result<Option<IVec3>, LevelDataError> {
+    let spawn = (dat.int("SpawnX")?, dat.int("SpawnY")?, dat.int("SpawnZ")?);
+    Ok(match spawn {
+        (Some(x), Some(y), Some(z)) if y != UNSET_SPAWN_Y => Some(IVec3::new(x, y, z)),
+        _ => None,
+    })
+}
+
 fn decode(
     files: LevelFiles,
     records: Arc<dyn LevelRecordStore>,
@@ -341,10 +350,7 @@ fn decode(
     let current_tick = u64::try_from(current_tick)
         .map_err(|_| LevelDataError::Invalid(format!("currentTick {current_tick} is negative")))?;
     let rules = read_rules(&dat)?;
-    let spawn = match (dat.int("SpawnX")?, dat.int("SpawnY")?, dat.int("SpawnZ")?) {
-        (Some(x), Some(y), Some(z)) if y != UNSET_SPAWN_Y => Some(IVec3::new(x, y, z)),
-        _ => None,
-    };
+    let spawn = saved_spawn(&dat)?;
     let level = |name: &str| -> Result<f32, LevelDataError> {
         let value = dat.float(name)?.unwrap_or(0.0);
         if !(0.0..=1.0).contains(&value) {

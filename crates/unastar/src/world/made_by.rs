@@ -28,6 +28,7 @@
 
 use std::{path::Path, sync::Arc};
 use tracing::{info, warn};
+use unastar_packs::cache::Cache;
 
 use super::chunk::blocks;
 use super::generator::RuntimeOverworld;
@@ -84,6 +85,7 @@ struct Build<'a> {
     java_data_dir: Option<&'a Path>,
     java_server_jar: Option<&'a Path>,
     bds_env: Option<BdsSource>,
+    cache: Option<&'a Cache>,
 }
 
 impl Build<'_> {
@@ -95,6 +97,11 @@ impl Build<'_> {
     fn source(self, generator: WorldGenerator) -> Option<BdsSource> {
         generator.bds_source(self.bedrock, self.bds_env)
     }
+
+    fn terrain(self, seed: i64) -> Result<Arc<RuntimeOverworld>, String> {
+        let (dir, jar) = (self.java_data_dir, self.java_server_jar);
+        RuntimeOverworld::prepare(seed, dir, jar, self.cache)
+    }
 }
 
 const THIS_BUILD: Build<'static> = Build {
@@ -103,6 +110,7 @@ const THIS_BUILD: Build<'static> = Build {
     bds_env: None,
     java_data_dir: None,
     java_server_jar: None,
+    cache: None,
 };
 
 fn configured(world: &WorldConfig, dimension: Dimension) -> Option<WorldGenerator> {
@@ -421,6 +429,7 @@ pub async fn settle_server(
     files: &LevelFiles,
     records: &dyn LevelRecordStore,
     chunks: &dyn WorldProvider,
+    cache: Option<&Cache>,
 ) -> Result<Option<Arc<RuntimeOverworld>>, LevelDataError> {
     let (dir, jar) = unastar_noise::runtime::resolve_inputs(
         config.java_data_dir.as_deref(),
@@ -430,6 +439,7 @@ pub async fn settle_server(
         bds_env: BdsSource::environment(),
         java_data_dir: dir.as_deref(),
         java_server_jar: jar.as_deref(),
+        cache,
         ..THIS_BUILD
     };
     settle_in(build, &mut config.world, files, records, chunks).await
@@ -551,24 +561,14 @@ fn can_be_built(
                         "runtime_overworld cannot generate {field}"
                     )));
                 }
-                runtime = Some(
-                    RuntimeOverworld::prepare(seed, build.java_data_dir, build.java_server_jar)
-                        .map_err(LevelDataError::Invalid)?,
-                );
+                runtime = Some(build.terrain(seed).map_err(LevelDataError::Invalid)?);
                 continue;
             }
             generator @ WorldGenerator::Bedrock { seed, .. } => {
                 if let Some(source) = build.source(generator) {
                     source.validate().map_err(LevelDataError::Invalid)?;
                     if build.uses_java_terrain(field) {
-                        runtime = Some(
-                            RuntimeOverworld::prepare(
-                                seed,
-                                build.java_data_dir,
-                                build.java_server_jar,
-                            )
-                            .map_err(LevelDataError::Invalid)?,
-                        );
+                        runtime = Some(build.terrain(seed).map_err(LevelDataError::Invalid)?);
                     }
                     continue;
                 }

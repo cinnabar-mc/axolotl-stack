@@ -50,6 +50,13 @@ native registries and minimal join packets. Pack-dependent mechanics, including
 mob definitions, recipe documents, trades and localized text, need the pack.
 See [base data](../unastar-data/README.md) and [optional join packet bodies](data/bds-1.26.71/README.md).
 
+A start keeps what is small but slow to derive for the next one, in `worlds/.unastar-cache`:
+the terrain resources of a verified Java JAR and the world spawn found in generated terrain.
+`UNASTAR_CACHE_DIR` names another folder, and an empty value turns this off. Every file is made
+again when an input or the server binary changes. A damaged file or a folder that cannot be
+written never stops a start, and the folder can be deleted at any time. It holds data of the
+operator's own game files, so do not publish it.
+
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
 template embedded in the binary; the workspace-root sample is an exact copy of it
@@ -113,14 +120,13 @@ No setting gives anybody rights or lifts the limits below.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets). The
-tick loop applies at most 64 packets per session per tick, oldest first, and leaves
-the rest queued for the next tick, so a legitimate burst is delayed, never dropped
-or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
-tick are applied by the game tick before the player is saved and despawned; what it
-still had queued beyond that tick's budget is dropped (the count is logged at debug),
-since the client has gone and there is no prediction left to keep in step.
+Each session queues up to 2,048 decoded packets. The tick rotates the first session and
+routes each session's batches in order. Once it has routed 256 packets for that session,
+it finishes the batch and leaves the next one for the next tick. A batch can contain
+1,600 packets. A session waiting for decoded bytes or holding shared bytes across a stalled
+write can release a partial batch so the tick can free those bytes.
+A leaving player gets the same turn before the server saves and despawns them.
+The server drops any remaining backlog and logs its size at debug.
 
 An account plays in one session at a time. A join leases the account before it reads the player's record, and the
 tick loop gives it back once the leaving player is despawned and its record kept for the next save. Until then another login with that account
@@ -139,8 +145,8 @@ not settings.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays
 connected, so a slow tick delays players instead of disconnecting them. Two things no honest
-client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
-real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+client does end the connection with a `Disconnect`: sending more than 3,200 packets ahead of 1,280 per second
+of real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
 "Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
 dropped by RakNet at 2 MiB or 1,024 messages.
 
@@ -2158,9 +2164,11 @@ bastions where it has them, with their mobs. How bastions join their pieces, whe
 are not BDS's. `/locate structure` answers there as BDS did all 548 times it was asked.
 
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
-Native Java retains chronological source-world decoration; Bedrock retains
-independent cached decoration replay. Bedrock's proto stage uses shared
-noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
+Native Java keeps active neighbours pinned and spills idle source chunks beyond
+the pipeline capacity to a temporary LevelDB. Both editions keep evicted structure
+placements in temporary files. Allow temporary disk space for the explored area
+until the session ends. Bedrock replays cached decoration independently.
+Bedrock's proto stage uses shared noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
 surface builders and cave subsurface ranges, then runs compiled carver rules.
 Decoration places data-driven structure sets before feature passes. Height
 oracles use two bounded 128-entry single-flight caches of column heights.

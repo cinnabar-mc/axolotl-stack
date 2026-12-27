@@ -7,6 +7,7 @@ description = "Runtime and build-time ingestion of BDS worldgen data and AOT Rus
 publish = false
 
 [dependencies]
+rayon = { workspace = true }
 unastar-packs = { path = "../unastar-packs" }
 unastar-rules = { path = "../unastar-rules" }
 serde = { workspace = true }

@@ -309,27 +309,6 @@ impl HeightMap {
             (HeightMapType::HasData, Some(data))
         }
     }
-
-    /// Update heightmap for multiple columns using SIMD (x86_64).
-    #[cfg(target_arch = "x86_64")]
-    pub fn update_columns_simd(&mut self, x_start: u8, z: u8, heights: [i16; 8]) {
-        unsafe {
-            use std::arch::x86_64::*;
-
-            let heights_simd = _mm_loadu_si128(heights.as_ptr() as *const __m128i);
-
-            // We update 8 columns starting at x_start
-            // These are contiguous in memory: (z<<4)|x ... (z<<4)|(x+7)
-            let idx = ((z as usize) << 4) | (x_start as usize);
-
-            let current_simd = _mm_loadu_si128(self.data.as_ptr().add(idx) as *const __m128i);
-
-            // Calculate max
-            let max_simd = _mm_max_epi16(heights_simd, current_simd);
-
-            _mm_storeu_si128(self.data.as_mut_ptr().add(idx) as *mut __m128i, max_simd);
-        }
-    }
 }
 
 impl Default for HeightMap {
@@ -353,7 +332,7 @@ pub enum HeightMapType {
 ///
 /// Java generation keeps canonical Java states through every stage. Conversion is
 /// deliberately one-way, at the Bedrock storage/network boundary.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub enum BlockStateSpace {
     #[default]
     Bedrock,
@@ -909,6 +888,60 @@ impl Chunk {
             populated: false,
             pending: PendingTicks::default(),
         }
+    }
+
+    /// Keep the native palette order and empty secondary layers across eviction.
+    pub(in crate::world) fn native_layers(&self) -> Vec<u8> {
+        let mut out = BytesMut::new();
+        for height in self.height_map.data {
+            out.put_i16_le(height);
+        }
+        for section in &self.sub_chunks {
+            out.put_u8(u8::from(section.changed));
+            out.put_u8(u8::from(section.secondary.is_some()));
+            section.storage.encode(&mut out, std::convert::identity);
+            if let Some(layer) = &section.secondary {
+                layer.storage.encode(&mut out, std::convert::identity);
+            }
+        }
+        out.to_vec()
+    }
+
+    /// Read source ids directly, without a conversion through Bedrock states.
+    pub(in crate::world) fn restore_native_layers(
+        &mut self,
+        mut data: &[u8],
+    ) -> std::io::Result<()> {
+        use std::io::{Error, Read};
+        for height in &mut self.height_map.data {
+            let mut pair = [0; 2];
+            data.read_exact(&mut pair)?;
+            *height = i16::from_le_bytes(pair);
+        }
+        for section in &mut self.sub_chunks {
+            let mut flags = [0; 2];
+            data.read_exact(&mut flags)?;
+            let (storage, n) = PalettedStorage::decode_runtime(data).map_err(Error::other)?;
+            data = &data[n..];
+            let secondary = if flags[1] != 0 {
+                let (storage, n) = PalettedStorage::decode_runtime(data).map_err(Error::other)?;
+                data = &data[n..];
+                Some(SecondaryStorage::decoded(storage).map_err(Error::other)?)
+            } else {
+                None
+            };
+            *section = SubChunk::with_storage(storage, secondary, self.state_space);
+            section.changed = flags[0] != 0;
+        }
+        if !data.is_empty() {
+            return Err(Error::other("trailing native layers"));
+        }
+        Ok(())
+    }
+
+    /// Structure inhabitants still waiting for their chunk to load.
+    pub(in crate::world) fn inhabitants(&self) -> &[Inhabitant] {
+        &self.inhabitants
     }
 
     /// These came with a structure in this chunk.

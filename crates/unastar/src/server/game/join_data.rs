@@ -16,6 +16,7 @@ use unastar_data::runtime;
 use unastar_packs::nbt::{Tag, encode_network_fields};
 use valentine::bedrock::codec::{BedrockCodec, Nbt};
 
+use super::content::Checked;
 use crate::registry::cameras::{DEFAULT_AIM, PRESETS};
 
 const PAYLOAD_LIMIT: u64 = 4 << 20;
@@ -27,6 +28,7 @@ struct JoinData {
     cameras: CameraPresetsPacket,
     aim: CameraAimAssistPresetsPacket,
     trims: TrimDataPacket,
+    checked: Mutex<Option<Checked>>,
 }
 
 impl Default for JoinData {
@@ -54,6 +56,7 @@ impl Default for JoinData {
                 ..Default::default()
             },
             trims: Default::default(),
+            checked: Default::default(),
         }
     }
 }
@@ -269,9 +272,12 @@ pub(crate) fn install(root: Option<&Path>) -> Result<(), String> {
         };
         let recipes = base.recipes()?;
         let data = JoinData::load(root, &recipes)?;
-        super::content::validate_base(base, recipes, &data.trims)
+        let checked = super::content::validate_base(base, recipes, &data.trims)
             .map_err(|e| format!("base data at {}: {e}", root.display()))?;
-        Ok(data)
+        Ok(JoinData {
+            checked: Mutex::new(Some(checked)),
+            ..data
+        })
     })?;
     JOIN.set(data)
         .map_err(|_| "join data already initialized".to_string())
@@ -279,6 +285,12 @@ pub(crate) fn install(root: Option<&Path>) -> Result<(), String> {
 
 pub(crate) fn installed() -> bool {
     JOIN.get().is_some()
+}
+
+/// The registries the installed base pack was checked with, once.
+pub(super) fn take_checked() -> Option<Checked> {
+    let checked = &JOIN.get()?.checked;
+    checked.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 fn data() -> &'static JoinData {

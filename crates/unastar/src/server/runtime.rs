@@ -9,21 +9,24 @@ use jolyne::status::StaticStatus;
 use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode, JolyneError};
 use p384::SecretKey;
 use rand::thread_rng;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
 use tracing::{error, info, trace, warn};
+use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
-use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
+use crate::world::generator::ahead::{Helper, ReadAhead};
 
 /// Tick rate (20 TPS = 50ms per tick).
 const TICK_DURATION: Duration = Duration::from_millis(50);
@@ -45,6 +48,19 @@ pub struct UnastarServer {
     plugin_manager: PluginManager,
     /// The resource packs of the world, for the listener.
     packs: Vec<Arc<ResourcePack>>,
+    /// Holds what this start derived until it has succeeded.
+    cache: Option<Arc<Cache>>,
+    /// Ends with the server, also when it never runs.
+    _spawn_search: Helper,
+}
+
+/// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
+/// beside the world. An empty variable turns it off.
+fn cache_folder(world_directory: &Path) -> Option<PathBuf> {
+    match std::env::var_os("UNASTAR_CACHE_DIR") {
+        Some(folder) => (!folder.is_empty()).then(|| folder.into()),
+        None => Some(world_directory.parent()?.join(".unastar-cache")),
+    }
 }
 
 impl UnastarServer {
@@ -65,6 +81,11 @@ impl UnastarServer {
         {
             warn!(path = %path.display(), "Base data directory does not exist, using minimal registries");
         }
+        // Everything the world has is in a folder of its name.
+        let worlds = std::path::PathBuf::from("worlds");
+        let world_directory = worlds.join(&config.server.level_name);
+        let cache = cache_folder(&world_directory).map(|folder| Arc::new(Cache::new(folder)));
+        let read_ahead = ReadAhead::start(&config, cache.as_ref());
         super::game::join_data::install(root.as_deref())?;
         let player_data_store = Arc::new(PlayerDataStore::new(config.players.data_dir.clone()));
         if let Some(radius) = config.server.default_chunk_radius {
@@ -86,9 +107,6 @@ impl UnastarServer {
             );
         }
 
-        // Everything the world has is in a folder of its name.
-        let worlds = std::path::PathBuf::from("worlds");
-        let world_directory = worlds.join(&config.server.level_name);
         let level_files = crate::storage::level::LevelFiles::new(&world_directory);
         let mut config = Arc::unwrap_or_clone(config);
         let seed_drawn = crate::server::world_seed::settle(&mut config, &level_files)
@@ -111,10 +129,15 @@ impl UnastarServer {
             &level_files,
             &*level_records,
             &*provider,
+            cache.as_deref(),
         )
         .await
         .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        drop(read_ahead);
         let config = Arc::new(config);
+        // An unreadable level.dat is an error once the level is opened.
+        let saved = level_files.read().ok().flatten();
+        let spawn_search = search_spawn_ahead(&config, saved.as_ref(), cache.clone());
 
         // The packs of the world: read once, before anything else knows its data.
         let world = world_directory.clone();
@@ -252,6 +275,8 @@ impl UnastarServer {
             server_key,
             plugin_manager,
             packs: offer.packs,
+            cache,
+            _spawn_search: spawn_search,
         })
     }
 
@@ -304,6 +329,7 @@ impl UnastarServer {
                 &self.player_data_store,
                 None,
                 level_spawn,
+                self.cache.clone(),
             )
             .await
             .location
@@ -382,6 +408,15 @@ impl UnastarServer {
         }
 
         info!("Server ready, entering tick loop");
+        if let Some(cache) = &self.cache
+            && let Err(error) = cache.write()
+        {
+            warn!(
+                %error,
+                "Cannot keep startup data for the next start. Name a writable folder in \
+                 UNASTAR_CACHE_DIR, or set it to nothing to turn this off"
+            );
+        }
 
         let mut tick_count: u64 = 0;
         let started = std::time::Instant::now();
@@ -1115,7 +1150,7 @@ mod tests {
 pub(super) mod network_tick_tests {
     use super::*;
     use crate::network::InboundPacket;
-    use crate::network::inbound::{Admitted, SessionBudget, admit, session_inbound};
+    use crate::network::inbound::{InboundSender, SessionBudget, admit, session_inbound};
     use crate::server::game::roster::OnlineRoster;
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
@@ -1176,7 +1211,7 @@ pub(super) mod network_tick_tests {
         events: mpsc::Sender<NetworkEvent>,
         event_rx: mpsc::Receiver<NetworkEvent>,
         inbound: InboundQueues,
-        packets: mpsc::Sender<Admitted<InboundPacket>>,
+        packets: InboundSender,
         budget: SessionBudget,
         /// Keeps the session's outbound queue open.
         _outbound: mpsc::Receiver<McpePacket>,
@@ -1235,7 +1270,12 @@ pub(super) mod network_tick_tests {
     impl Harness {
         /// The network task queues a packet.
         async fn send(&self, packet: InboundPacket) {
-            admit(self.packets.clone(), self.budget.clone(), 1)
+            self.frame(packet, true).await;
+        }
+
+        /// Queues a turn at a specified position in a wire batch.
+        async fn frame(&self, packet: InboundPacket, batch_end: bool) {
+            admit(self.packets.clone(), self.budget.clone(), 1, batch_end)
                 .await
                 .expect("the tick loop holds the queue")
                 .queue(packet);
@@ -1261,7 +1301,7 @@ pub(super) mod network_tick_tests {
 
         /// [`Self::leave`], handing over the connection's place.
         fn leave_place(&mut self, place: Option<tokio::sync::OwnedSemaphorePermit>) {
-            let (closed, _) = mpsc::channel(1);
+            let (closed, _) = session_inbound();
             drop(std::mem::replace(&mut self.packets, closed));
             self.events
                 .try_send(NetworkEvent::Disconnected {
@@ -1317,24 +1357,15 @@ pub(super) mod network_tick_tests {
     fn a_leaving_session_is_saved_after_its_budgeted_packets_and_the_rest_are_dropped() {
         on_big_stack(|| async {
             let mut h = harness();
-            // 100 one-degree turns, all queued before the tick that sees the leave.
-            for step in 1..=100 {
-                h.send(turn_to(step as f32)).await;
+            // The second batch crosses the budget. The third must stay out of the save.
+            for step in 1..=301 {
+                h.frame(turn_to(step as f32 / 10.0), matches!(step, 200 | 300 | 301))
+                    .await;
             }
             h.leave();
-            let taken = h.tick().await;
-
-            // Joined + Disconnected + one tick's budget of packets.
-            assert_eq!(
-                taken,
-                2 + crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK
-            );
+            assert_eq!(h.tick().await, 2 + 300);
             assert!(!h.joined(), "the leaver is despawned");
-            assert_eq!(
-                h.saved_yaw(),
-                Some(crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK as f32),
-                "the save sees the 64 packets applied this tick and none of the rest"
-            );
+            assert_eq!(h.saved_yaw(), Some(30.0));
             assert!(h.inbound.is_empty());
         });
     }

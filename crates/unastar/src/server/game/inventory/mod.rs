@@ -21,35 +21,13 @@ use crate::registry::block::BlockNetworkIds;
 /// The BDS capture the inventory tests replay.
 #[cfg(test)]
 pub(crate) mod capture {
-    use bytes::Bytes;
-    use jolyne::valentine::{McpePacketArgs, McpePacketData};
-
     /// `testdata/bds-inventory-moves.jsonl`: the inventory packets of the
     /// client-diff scenario `inventory-moves` against BDS 1.26.51 (Endstone
     /// 0.11.12, gophertunnel client, survival, 2026-10-25): one JSON object
     /// per packet with `seq`, `dir`, `name` and the packet `hex`.
     pub const BDS_INVENTORY_MOVES: &str = include_str!("testdata/bds-inventory-moves.jsonl");
 
-    /// Decode one captured packet (header included, no batch length).
-    pub fn decode(hex: &str) -> McpePacketData {
-        let bytes: Vec<u8> = (0..hex.len())
-            .step_by(2)
-            .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-            .collect();
-        // Recorded in protocol 2193.
-        let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
-        let mut framed = Vec::with_capacity(bytes.len() + 5);
-        let mut len = bytes.len() as u32;
-        while len >= 0x80 {
-            framed.push(len as u8 | 0x80);
-            len >>= 7;
-        }
-        framed.push(len as u8);
-        framed.extend_from_slice(&bytes);
-        McpePacketData::decode_inner_bytes(&mut Bytes::from(framed), McpePacketArgs)
-            .unwrap()
-            .1
-    }
+    pub use super::super::capture_replay::decode;
 }
 
 /// Real frozen vanilla advertisement/executor shared by inventory test worlds.

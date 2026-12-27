@@ -1,20 +1,24 @@
 //! Select worldgen inputs from the BDS distribution without extracting an archive.
 
-use super::read_limited;
+use super::{MAX_ENTRY, read_limited};
 use crate::{Error, Result};
+use rayon::prelude::*;
 use std::collections::BTreeMap;
 use std::fs::{self, File};
 use std::io::Read;
-use std::path::Path;
-use unastar_packs::packs::{Family, vanilla_pack_version};
+use std::path::{Path, PathBuf};
+use unastar_packs::cache::Key;
+use unastar_packs::packs::{Family, in_order, vanilla_pack_version};
 use unastar_packs::zip::{Archive, Limits, checked_name};
 
 const MAX_FILES: usize = 32_768;
 const MAX_BYTES: usize = 128 << 20;
 /// A versioned pack sorts after definitions and the unversioned vanilla pack.
+type Layer = Option<Vec<u32>>;
+
 #[derive(Default)]
 pub(super) struct Inputs {
-    pub layers: BTreeMap<Option<Vec<u32>>, BTreeMap<String, Vec<u8>>>,
+    pub layers: BTreeMap<Layer, BTreeMap<String, Vec<u8>>>,
     pub metadata: Option<Vec<u8>>,
     count: usize,
     bytes: usize,
@@ -45,13 +49,15 @@ pub(super) fn family(path: &str) -> Option<(Family, &str)> {
     })
 }
 
+/// Read one loose file of about `size` bytes within the entry limit.
+fn read_file(name: &str, path: &Path, size: u64) -> Result<Vec<u8>> {
+    let file = File::open(path).map_err(|e| Error::io(path, e))?;
+    read_limited(name, file, size)
+}
+
 impl Inputs {
-    /// Only open files that can contribute a definition, template or version.
-    fn add(&mut self, path: &str, read: impl FnOnce() -> Result<Vec<u8>>) -> Result<()> {
-        if path == "version.json" {
-            self.metadata = Some(read()?);
-            return Ok(());
-        }
+    /// Charge a file that can contribute a definition or template, and name its layer.
+    fn select(&mut self, path: &str, size: u64) -> Result<Option<Layer>> {
         let (key, relative) = if let Some(relative) = path.strip_prefix("definitions/") {
             (None, relative)
         } else if let Some((layer, relative)) = path
@@ -59,31 +65,49 @@ impl Inputs {
             .and_then(|s| s.split_once('/'))
         {
             let Some(version) = vanilla_pack_version(layer) else {
-                return Ok(());
+                return Ok(None);
             };
             (Some(version), relative)
         } else {
-            return Ok(());
+            return Ok(None);
         };
-        let layer = self.layers.entry(key).or_default();
+        self.layers.entry(key.clone()).or_default();
         let template = relative.starts_with("structures/")
             && (relative.ends_with(".nbt") || relative.ends_with(".mcstructure"));
         if !template && family(relative).is_none() {
-            return Ok(());
+            return Ok(None);
         }
-        let bytes = read()?;
-        self.bytes += bytes.len();
+        // Reading refuses a larger entry by itself.
+        self.bytes += size.min(MAX_ENTRY) as usize;
         if self.bytes > MAX_BYTES {
             return Err(Error::data(path, "worldgen data exceeds size limit"));
         }
-        if layer.insert(path.to_owned(), bytes).is_some() {
-            return Err(Error::data(path, "duplicate BDS member"));
+        Ok(Some(key))
+    }
+
+    /// Read the selected files at once.
+    fn fill<S: Sync>(
+        &mut self,
+        members: Vec<(Layer, String, S)>,
+        read: impl Fn(&str, &S) -> Result<Vec<u8>> + Sync + Send,
+    ) -> Result<()> {
+        let contents = in_order(&members, |(_, name, source)| read(name, source))?;
+        for ((layer, name, _), bytes) in members.into_iter().zip(contents) {
+            let layer = self.layers.entry(layer).or_default();
+            if layer.insert(name.clone(), bytes).is_some() {
+                return Err(Error::data(name, "duplicate BDS member"));
+            }
         }
         Ok(())
     }
 
     /// Visit a real directory only. No descendant symlinks are followed.
-    fn walk(&mut self, root: &Path, prefix: &str) -> Result<()> {
+    fn walk(
+        &mut self,
+        root: &Path,
+        prefix: &str,
+        found: &mut Vec<(Layer, String, (PathBuf, u64))>,
+    ) -> Result<()> {
         let dir = root.join(prefix);
         for entry in fs::read_dir(&dir).map_err(|e| Error::io(&dir, e))? {
             let entry = entry.map_err(|e| Error::io(&dir, e))?;
@@ -112,12 +136,15 @@ impl Inputs {
             }
             let kind = entry.file_type().map_err(|e| Error::io(entry.path(), e))?;
             if kind.is_dir() {
-                self.walk(root, &relative)?;
+                self.walk(root, &relative, found)?;
             } else if kind.is_file() {
-                self.add(&relative, || {
-                    let file = File::open(entry.path()).map_err(|e| Error::io(entry.path(), e))?;
-                    read_limited(&relative, file)
-                })?;
+                let size = entry.metadata().map_err(|e| Error::io(entry.path(), e))?;
+                let size = size.len();
+                if relative == "version.json" {
+                    self.metadata = Some(read_file(&relative, &entry.path(), size)?);
+                } else if let Some(layer) = self.select(&relative, size)? {
+                    found.push((layer, relative, (entry.path(), size)));
+                }
             } else {
                 return Err(Error::data(
                     relative,
@@ -140,14 +167,35 @@ impl Inputs {
             .read_to_end(&mut bytes)
             .map_err(|e| Error::io(path, e))?;
         let archive = Archive::open(&path.display().to_string(), &bytes, &limits)?;
+        let read = |name: &str| {
+            archive
+                .read(name, MAX_ENTRY as usize)?
+                .ok_or_else(|| Error::data(name, "missing archive member"))
+        };
+        let mut found = Vec::new();
         for member in archive.entries() {
-            self.add(&member.name, || {
-                archive
-                    .read(&member.name, super::MAX_ENTRY as usize)?
-                    .ok_or_else(|| Error::data(&member.name, "missing archive member"))
-            })?;
+            if member.name == "version.json" {
+                self.metadata = Some(read(&member.name)?);
+            } else if let Some(layer) = self.select(&member.name, member.size.into())? {
+                found.push((layer, member.name.clone(), ()));
+            }
         }
-        Ok(())
+        self.fill(found, |name, ()| read(name))
+    }
+
+    /// Tells apart the files of two installs, wherever they lie.
+    pub(super) fn digest(&self) -> [u8; 32] {
+        let files: Vec<_> = self.layers.values().flatten().collect();
+        let hashes = files
+            .par_iter()
+            .map(|(_, bytes)| Key::default().with(bytes).digest());
+        let hashes: Vec<_> = hashes.collect();
+        let mut key =
+            Key::new("BDS worldgen files").with(self.metadata.as_deref().unwrap_or_default());
+        for ((name, _), hash) in files.into_iter().zip(hashes) {
+            key = key.with(name).with(hash);
+        }
+        key.digest()
     }
 
     /// Read from a BDS root or from an unopened server distribution.
@@ -155,7 +203,9 @@ impl Inputs {
         let mut inputs = Self::default();
         let meta = fs::metadata(path).map_err(|e| Error::io(path, e))?;
         if meta.is_dir() {
-            inputs.walk(path, "")?;
+            let mut found = Vec::new();
+            inputs.walk(path, "", &mut found)?;
+            inputs.fill(found, |name, (path, size)| read_file(name, path, *size))?;
         } else if meta.is_file() {
             inputs.archive(path)?;
         } else {

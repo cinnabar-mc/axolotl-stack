@@ -47,6 +47,14 @@ impl BlockEntity {
         self.position
     }
 
+    /// Source recipe before FULL promotion or conversion to Bedrock.
+    pub(in crate::world) fn java_recipe(&self) -> (&'static str, BlockEntityData) {
+        match self.data {
+            ActorData::Java(recipe) | ActorData::JavaPending(recipe) => (recipe.block, recipe.data),
+            ActorData::Bedrock(_) => unreachable!("Bedrock actors carry encoded NBT"),
+        }
+    }
+
     /// The rooted network NBT, still encoded; `None` for a Java actor.
     pub(crate) fn bedrock_bytes(&self) -> Option<&[u8]> {
         match &self.data {

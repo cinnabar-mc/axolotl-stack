@@ -242,7 +242,7 @@ impl WorldGenerator {
         let mut generator =
             generator::bedrock::RuntimeBedrock::new(source, seed, dimension, version)?;
         if dimension == generator::JavaDimension::Overworld {
-            if let Some(terrain) = generator::RuntimeOverworld::optional(seed, dir, jar)? {
+            if let Some(terrain) = generator::RuntimeOverworld::optional(seed, dir, jar, None)? {
                 generator = generator.with_terrain(terrain);
             } else {
                 tracing::info!("No Java worldgen inputs configured. Using standalone BDS terrain.");
@@ -278,7 +278,7 @@ impl WorldGenerator {
                 return Err(crate::config::java_build_requirement("world.generator"));
             }
             Self::RuntimeOverworld { seed } => {
-                generator::RuntimeOverworld::prepare(seed, dir, jar)?
+                generator::RuntimeOverworld::prepare(seed, dir, jar, None)?
             }
             Self::Bedrock { seed, version, .. } => {
                 if let Some(runtime) =
@@ -366,18 +366,49 @@ impl WorldGenerator {
         }
     }
 
+    /// Everything the spawn follows from: this program, which holds the generators and the
+    /// registries, its configuration and the contents of the local inputs.
+    fn spawn_key(
+        &self,
+        bounds: WorldBounds,
+        terrain: &Option<std::sync::Arc<generator::RuntimeOverworld>>,
+    ) -> Option<unastar_packs::cache::Key> {
+        let mut key = unastar_packs::cache::Key::new("spawn 2")
+            .with_program()
+            .ok()?
+            .with(serde_json::to_vec(&(self, bounds)).ok()?);
+        if let Some(terrain) = terrain {
+            key = key.with(terrain.inputs());
+        }
+        // Every field by name: what the config leaves out of its text has to be added here.
+        if let Self::Bedrock {
+            seed: _,
+            bds_dir,
+            version,
+        } = self
+        {
+            key = key.with(version.to_le_bytes());
+            if let Some(packs) = bds_dir {
+                key = key.with(packs.digest()?);
+            }
+        }
+        Some(key)
+    }
+
     /// Spawn within `bounds`, treating outside chunks as air.
     /// Runtime terrain caches the point only for the lifetime of its tables.
     pub fn spawn(&self, bounds: WorldBounds) -> generator::SpawnPoint {
-        self.spawn_with_data(bounds, None, None)
+        self.spawn_with_data(bounds, None, None, None)
     }
 
-    /// Search the same terrain that the server validated at startup.
+    /// Search the same terrain that the server validated at startup, unless `cache` has the spawn
+    /// this program found in it before.
     pub(crate) fn spawn_with_data(
         &self,
         bounds: WorldBounds,
         dir: Option<&std::path::Path>,
         jar: Option<&std::path::Path>,
+        cache: Option<&unastar_packs::cache::Cache>,
     ) -> generator::SpawnPoint {
         use std::collections::HashMap;
         use std::sync::{Arc, LazyLock, Mutex, OnceLock};
@@ -387,12 +418,12 @@ impl WorldGenerator {
         let mut key = *self;
         let terrain = match &mut key {
             Self::RuntimeOverworld { seed } => {
-                generator::RuntimeOverworld::prepare(*seed, dir, jar).map(Some)
+                generator::RuntimeOverworld::prepare(*seed, dir, jar, cache).map(Some)
             }
             Self::Bedrock { seed, bds_dir, .. } => {
                 *bds_dir = self.runtime_source();
                 if bds_dir.is_some() {
-                    generator::RuntimeOverworld::optional(*seed, dir, jar)
+                    generator::RuntimeOverworld::optional(*seed, dir, jar, cache)
                 } else {
                     Ok(None)
                 }
@@ -404,9 +435,15 @@ impl WorldGenerator {
             let generator = key
                 .build_with_data(dir, jar)
                 .expect("generator validated at startup");
-            generator::ChunkPipeline::new(generator).find_spawn_within(bounds)
+            let search =
+                || generator::ChunkPipeline::new(generator.clone()).find_spawn_within(bounds);
+            let kept = cache.and_then(|cache| Some((cache, key.spawn_key(bounds, &terrain)?)));
+            match kept {
+                Some((cache, key)) => generator::SpawnPoint::kept(cache, &key, search),
+                None => search(),
+            }
         };
-        if let Some(terrain) = terrain {
+        if let Some(terrain) = &terrain {
             return terrain.spawn(key, bounds, find);
         }
         let cell = SPAWNS

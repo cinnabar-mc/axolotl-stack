@@ -1769,6 +1769,7 @@ pub fn push_mobs(
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
+    mut ends: Local<Vec<f64>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
@@ -1796,15 +1797,38 @@ pub fn push_mobs(
     if pushers.len() < 2 {
         return;
     }
-    // Sweep along x so only actors within reach on that axis are compared.
     pushers.sort_by(|a, b| a.aabb.min.x.total_cmp(&b.aabb.min.x));
+    push_apart(&pushers, &mut ends, &mut impulses);
+    for (pusher, impulse) in pushers.iter().zip(impulses.iter()) {
+        if let Some(entity) = pusher.entity
+            && pusher.pushable
+            && *impulse != DVec3::ZERO
+            && let Ok((.., mut velocity)) = mobs.get_mut(entity)
+        {
+            velocity.0 += *impulse;
+        }
+    }
+}
+
+/// What each of `pushers` is pushed by. They are sorted by the start of their boxes
+/// on x, so each is compared only with those within its reach on that axis.
+/// `ends` is scratch space.
+fn push_apart(pushers: &[Pusher], ends: &mut Vec<f64>, impulses: &mut Vec<DVec3>) {
+    // How far the boxes up to each one go: unlike their own ends, these are in order.
+    let mut end = f64::NEG_INFINITY;
+    ends.clear();
+    ends.extend(pushers.iter().map(|pusher| {
+        end = end.max(pusher.aabb.max.x);
+        end
+    }));
     impulses.clear();
     impulses.resize(pushers.len(), DVec3::ZERO);
     let reach = DVec3::new(ENTITY_PUSH_REACH, 0.0, ENTITY_PUSH_REACH);
     for i in 0..pushers.len() {
         let pusher = pushers[i];
         let area = pusher.aabb.inflate(reach);
-        for (j, other) in pushers.iter().enumerate() {
+        let first = ends.partition_point(|end| *end <= area.min.x);
+        for (j, other) in pushers.iter().enumerate().skip(first) {
             if other.aabb.min.x >= area.max.x {
                 break;
             }
@@ -1823,15 +1847,6 @@ pub fn push_mobs(
             if pusher.pushable && !(pusher.steady && other.ball) {
                 impulses[i] -= push;
             }
-        }
-    }
-    for (pusher, impulse) in pushers.iter().zip(impulses.iter()) {
-        if let Some(entity) = pusher.entity
-            && pusher.pushable
-            && *impulse != DVec3::ZERO
-            && let Ok((.., mut velocity)) = mobs.get_mut(entity)
-        {
-            velocity.0 += *impulse;
         }
     }
 }

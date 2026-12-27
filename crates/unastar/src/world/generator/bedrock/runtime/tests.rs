@@ -309,19 +309,19 @@ async fn runtime_bedrock_combines_overworld_terrain_and_pack_features() {
         config.players.data_dir = java.path().join("players");
         config.java_data_dir = Some(java.path().to_owned());
         assert!(
-            made_by::settle_server(&mut config, &files, &db, &db)
+            made_by::settle_server(&mut config, &files, &db, &db, None)
                 .await
                 .is_err()
         );
         assert!(db.load_level_records().await.unwrap().is_empty());
         terrain(java.path(), height);
-        let prepared = made_by::settle_server(&mut config, &files, &db, &db)
+        let prepared = made_by::settle_server(&mut config, &files, &db, &db, None)
             .await
             .unwrap()
             .unwrap();
         assert_eq!(prepared.seed(), 7);
         let mut reopened = config.clone();
-        let same = made_by::settle_server(&mut reopened, &files, &db, &db)
+        let same = made_by::settle_server(&mut reopened, &files, &db, &db, None)
             .await
             .unwrap()
             .unwrap();
@@ -653,7 +653,7 @@ fn runtime_generation_golden() {
     let dir = parity_pack();
     let mut digest = Sha256::new();
     for (seed, x, z) in CASES {
-        let terrain = Arc::new(RuntimeOverworld::load(seed, Some(dir.path()), None).unwrap());
+        let terrain = Arc::new(RuntimeOverworld::load(seed, Some(dir.path()), None, None).unwrap());
         let runtime = RuntimeBedrock::load(seed, dir.path())
             .unwrap()
             .with_terrain(terrain);
@@ -706,7 +706,7 @@ fn cells_and_dense_surfaces_match_density_and_packed_edits() {
     use crate::world::generator::{RuntimeOverworld, region::SLOT_OFFSETS};
     let dir = parity_pack();
     for (seed, x, z) in CASES {
-        let base = Arc::new(RuntimeOverworld::load(seed, Some(dir.path()), None).unwrap());
+        let base = Arc::new(RuntimeOverworld::load(seed, Some(dir.path()), None, None).unwrap());
         let runtime = RuntimeBedrock::load(seed, dir.path())
             .unwrap()
             .with_terrain(base.clone());
@@ -765,7 +765,7 @@ fn proven_layers_and_absent_biomes_skip_scalar_work() {
     for density in [-1, 1] {
         data["noise_router"]["final_density"] = json!(density);
         fs::write(&settings, data.to_string()).unwrap();
-        let generator = RuntimeOverworld::load(7, Some(dir.path()), None).unwrap();
+        let generator = RuntimeOverworld::load(7, Some(dir.path()), None, None).unwrap();
         SINGLE_WRITES.set(0);
         let proto = generator.generate_proto(pos);
         assert_eq!(SINGLE_WRITES.get(), 0);
@@ -791,4 +791,33 @@ fn proven_layers_and_absent_biomes_skip_scalar_work() {
     assert_eq!(run(&protos), (2, 0));
     protos[4].biomes = QuartBiomes::filled(plains);
     assert_eq!(run(&protos), (2, 2));
+}
+
+/// The config never names the version a world was made with, so nothing written from it does.
+#[test]
+fn each_version_of_a_seed_keeps_its_own_spawn() {
+    use crate::world::WorldGenerator;
+    use unastar_packs::cache::Cache;
+
+    // Seeds whose low half differs from what the first version mixed of them.
+    for seed in [-7, 1 << 32] {
+        let dir = tempfile::tempdir().unwrap();
+        install(dir.path());
+        let folder = dir.path().join("cache");
+        let start = |version| {
+            let generator = WorldGenerator::Bedrock {
+                seed,
+                bds_dir: Some(dir.path().to_owned().into()),
+                version,
+            };
+            let cache = Cache::new(&folder);
+            let spawn = generator.spawn_with_data(WorldBounds::Infinite, None, None, Some(&cache));
+            cache.write().unwrap();
+            let file = fs::read(folder.join("spawn")).unwrap();
+            let searched = ChunkPipeline::new(generator.build()).find_spawn();
+            assert_eq!(spawn, searched, "seed {seed}, version {version}");
+            file[8..40].to_vec()
+        };
+        assert_ne!(start(1), start(2), "one key for both versions of {seed}");
+    }
 }
