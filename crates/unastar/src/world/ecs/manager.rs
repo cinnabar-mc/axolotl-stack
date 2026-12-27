@@ -15,7 +15,7 @@ use crate::dimension::Dimension;
 use crate::registry::BlockRegistry;
 use crate::storage::defined::DefinedBlocks;
 use crate::storage::{ChunkColumn, StorageResult, WorldProvider};
-use crate::world::generator::ChunkPipeline;
+use crate::world::generator::{ChunkPipeline, Generator};
 use crate::world::{Chunk, ChunkPos, WorldConfig};
 
 /// Run a storage future to completion from synchronous ECS code. It runs on a
@@ -193,7 +193,11 @@ impl ChunkManager {
     ///
     /// Generators that use the generation pool must be created inside a tokio runtime.
     pub fn new(world_config: WorldConfig) -> Self {
-        let pipeline = Arc::new(ChunkPipeline::new(world_config.generator.build()));
+        Self::with_generator(world_config, world_config.generator.build())
+    }
+
+    pub(crate) fn with_generator(world_config: WorldConfig, generator: Arc<dyn Generator>) -> Self {
+        let pipeline = Arc::new(ChunkPipeline::new(generator));
         let generation_worker = world_config.generator.uses_generation_pool().then(|| {
             ChunkGenerationWorker::spawn(generation_threads(world_config.generation_threads))
         });

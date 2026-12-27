@@ -5,6 +5,7 @@ use super::{
     DoublePerlinNoise, OctaveNoise, PerlinNoise, seeded_octaves, wrap_coord_java,
     wrap_coord_java_simd,
 };
+#[cfg(feature = "java-data")]
 use crate::features::random::LegacyRandom;
 use crate::xoroshiro::Xoroshiro128;
 use std::simd::f64x4;
@@ -45,6 +46,7 @@ impl NativeOctaveNoise {
     }
     /// Modern octave splitting over a legacy positional factory. The factory takes
     /// one signed Java long, then XORs each generated `octave_<n>` string hash.
+    #[cfg(feature = "java-data")]
     pub fn new_legacy(rng: &mut LegacyRandom, amplitudes: &[f64], omin: i32) -> Self {
         let factory_seed = rng.next_long();
         let count = amplitudes.iter().filter(|&&amp| amp != 0.0).count();
@@ -72,6 +74,7 @@ impl NativeOctaveNoise {
 
     /// The fixed -7/[1,1] legacy Nether biome stream used by RandomState's
     /// temperature and vegetation overrides. Draw order is descending octaves.
+    #[cfg(feature = "java-data")]
     fn legacy_nether_biome(rng: &mut LegacyRandom) -> Self {
         let _zero_octave = PerlinNoise::new(rng);
         rng.consume_count(5 * 262);
@@ -136,6 +139,7 @@ impl NativeDoublePerlinNoise {
     }
 
     /// NormalNoise constructed from a legacy positional random source.
+    #[cfg(feature = "java-data")]
     pub fn new_legacy(rng: &mut LegacyRandom, amplitudes: &[f64], omin: i32) -> Self {
         Self {
             oct_a: NativeOctaveNoise::new_legacy(rng, amplitudes, omin),
@@ -146,6 +150,7 @@ impl NativeDoublePerlinNoise {
     }
 
     /// Native fixed legacy Nether climate override; not ordinary hashed NormalNoise.
+    #[cfg(feature = "java-data")]
     pub fn legacy_nether_biome(rng: &mut LegacyRandom) -> Self {
         Self {
             oct_a: NativeOctaveNoise::legacy_nether_biome(rng),

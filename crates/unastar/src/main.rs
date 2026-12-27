@@ -36,12 +36,14 @@ fn capabilities() -> serde_json::Value {
     let generators = [
         "super_flat",
         "void_spawn_platform",
+        "runtime_overworld",
         #[cfg(feature = "java-worldgen")]
         "java",
         #[cfg(feature = "bedrock-worldgen")]
         "bedrock",
     ];
     serde_json::json!({
+        "runtime_data": true,
         "protocol": jolyne::PROTOCOL_VERSION,
         "game_version": jolyne::GAME_VERSION,
         "generators": generators,
@@ -80,6 +82,7 @@ fn advertised_generators_match_config_validation() {
         WorldGenerator::VoidSpawnPlatform {
             platform_radius_chunks: 1,
         },
+        WorldGenerator::RuntimeOverworld { seed: 0 },
         WorldGenerator::Java { seed: 0 },
         WorldGenerator::bedrock(0),
     ] {
@@ -88,5 +91,6 @@ fn advertised_generators_match_config_validation() {
             supported.push(serde_json::to_value(generator).unwrap()["kind"].clone());
         }
     }
+    assert_eq!(capabilities()["runtime_data"], true);
     assert_eq!(capabilities()["generators"], serde_json::json!(supported));
 }

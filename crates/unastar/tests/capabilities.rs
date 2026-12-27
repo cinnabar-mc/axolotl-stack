@@ -17,7 +17,7 @@ fn capabilities_need_no_config_and_create_no_files() {
     assert!(output.stderr.is_empty(), "{output:?}");
     assert!(directory.path().read_dir().unwrap().next().is_none());
 
-    let mut generators = vec!["super_flat", "void_spawn_platform"];
+    let mut generators = vec!["super_flat", "void_spawn_platform", "runtime_overworld"];
     if cfg!(feature = "java-worldgen") {
         generators.push("java");
     }
@@ -28,6 +28,7 @@ fn capabilities_need_no_config_and_create_no_files() {
     assert_eq!(
         actual,
         json!({
+            "runtime_data": true,
             "protocol": jolyne::PROTOCOL_VERSION,
             "game_version": jolyne::GAME_VERSION,
             "generators": generators,
