@@ -1,6 +1,4 @@
-//! End to end over loopback RakNet: a client that floods packets faster than the
-//! per-tick budget fills its own inbound queue and is disconnected with a reason it
-//! can show, not by a silent close.
+//! Sustained flooding over RakNet ends with a reason the client can show.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
@@ -9,20 +7,16 @@ use std::net::{SocketAddr, UdpSocket};
 use std::sync::Arc;
 use std::time::Duration;
 
+use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::stream::transport::RakNetTransport;
 use jolyne::stream::{Client, Handshake};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
 use jolyne::valentine::{AnimatePacket, McpePacket};
-use jolyne::{BedrockStream, FlushMode, JolyneError};
+use jolyne::{BedrockStream, JolyneError};
 use unastar::config::{SpawnLocation, SpawnRule, UnastarConfig};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
-
-/// Packets sent in one batch: more than the 512-packet inbound queue holds, and under
-/// jolyne's per-batch packet limit. The server decodes the whole batch at once, so the
-/// queue overflows before a tick can drain it.
-const FLOOD: usize = 700;
 
 fn free_port() -> u16 {
     UdpSocket::bind("127.0.0.1:0")
@@ -82,14 +76,11 @@ fn a_flooding_client_is_disconnected_with_a_reason() {
         .expect("join in time")
         .expect("join");
 
-        // One batch: the client's default flush mode would send each packet as its own
-        // RakNet message and overflow its own send queue first.
-        client.set_flush_mode(FlushMode::Manual).await.unwrap();
-        let animate = McpePacket::from(AnimatePacket::default());
-        for _ in 0..FLOOD {
-            client.send_packet(animate.clone()).await.unwrap();
+        // Keep each wire batch legal while exceeding the sustained allowance.
+        let batch = vec![McpePacket::from(AnimatePacket::default()); DEFAULT_MAX_PACKETS_PER_BATCH];
+        for _ in 0..3 {
+            client.send_batch(&batch, true).await.unwrap();
         }
-        client.flush().await.unwrap();
 
         let error = tokio::time::timeout(TIMEOUT, async {
             loop {

@@ -26,6 +26,7 @@ use uuid::Uuid;
 /// example in go-xsapi xal/sisu/session_test.go:publishSession is a separate,
 /// unsupported path and must not be advertised by this transport.
 const CONNECTION_TYPE_WEBRTC: i32 = 3;
+const GET_HANDLE: &str = "get handle";
 
 /// Session information for broadcasting.
 #[derive(Debug, Clone)]
@@ -787,7 +788,7 @@ impl SessionClient {
         let response = self.client.load()?.execute(request).await?;
         Self::sync_server_time(&response);
 
-        let json: serde_json::Value = response_json(response, "get handle").await?;
+        let json: serde_json::Value = response_json(response, GET_HANDLE).await?;
         Ok(json)
     }
 
@@ -800,46 +801,42 @@ impl SessionClient {
         expected_handle_id: &str,
         expected_session_id: &str,
     ) -> XblResult<HandleVerification> {
-        // Check if handle still exists
-        let handle_result = self.get_handle(token, expected_handle_id).await;
+        let lookup = self.get_handle(token, expected_handle_id).await;
+        Self::classify_handle(lookup, expected_session_id)
+    }
 
-        match handle_result {
-            Ok(handle_json) => {
-                // Handle exists, verify it points to our session
-                let session_name = handle_json
-                    .get("sessionRef")
-                    .and_then(|s| s.get("name"))
-                    .and_then(|n| n.as_str())
-                    .unwrap_or("");
-
-                if session_name == expected_session_id {
-                    Ok(HandleVerification {
-                        handle_exists: true,
-                        points_to_correct_session: true,
-                        actual_session_id: Some(session_name.to_string()),
-                        issue: None,
-                    })
-                } else {
-                    warn!("Handle points to an unexpected session");
-                    Ok(HandleVerification {
-                        handle_exists: true,
-                        points_to_correct_session: false,
-                        actual_session_id: Some(session_name.to_string()),
-                        issue: Some("Handle points to a different session".into()),
-                    })
-                }
-            }
-            Err(e) => {
-                // Handle might have been deleted
-                warn!("Handle {} no longer exists: {}", expected_handle_id, e);
-                Ok(HandleVerification {
+    /// Only a missing handle or a valid, different session is evidence of a change.
+    fn classify_handle(
+        lookup: XblResult<serde_json::Value>,
+        expected_session_id: &str,
+    ) -> XblResult<HandleVerification> {
+        let handle = match lookup {
+            Ok(handle) => handle,
+            Err(XblError::HttpStatus {
+                status: reqwest::StatusCode::NOT_FOUND | reqwest::StatusCode::GONE,
+                operation: GET_HANDLE,
+            }) => {
+                return Ok(HandleVerification {
                     handle_exists: false,
                     points_to_correct_session: false,
                     actual_session_id: None,
-                    issue: Some("Handle was deleted or expired".to_string()),
-                })
+                    issue: Some("Handle was deleted or expired".into()),
+                });
             }
-        }
+            Err(error) => return Err(error),
+        };
+        let name = handle
+            .pointer("/sessionRef/name")
+            .and_then(serde_json::Value::as_str)
+            .filter(|name| !name.trim().is_empty())
+            .ok_or_else(|| XblError::XboxLive("Invalid handle session reference".into()))?;
+        let matches = name == expected_session_id;
+        Ok(HandleVerification {
+            handle_exists: true,
+            points_to_correct_session: matches,
+            actual_session_id: Some(name.to_owned()),
+            issue: (!matches).then(|| "Handle points to a different session".into()),
+        })
     }
 
     /// Check for handle hijacking by verifying our handle exists and points to our session.
@@ -947,6 +944,64 @@ impl Default for SessionClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Reproduces the typed HTTP status returned by get_handle.
+    fn handle_error(status: u16) -> XblError {
+        XblError::HttpStatus {
+            status: reqwest::StatusCode::from_u16(status).unwrap(),
+            operation: "get handle",
+        }
+    }
+
+    #[test]
+    fn inconclusive_handle_lookups_are_errors() {
+        for status in [401, 403, 408, 429, 500, 503, 504] {
+            let error =
+                SessionClient::classify_handle(Err(handle_error(status)), "ours").unwrap_err();
+            assert_eq!(error.status().unwrap().as_u16(), status);
+        }
+        for error in [XblError::Http(None), XblError::InvalidToken] {
+            assert!(SessionClient::classify_handle(Err(error), "ours").is_err());
+        }
+    }
+
+    #[test]
+    fn missing_signing_or_discovery_resource_is_not_a_missing_handle() {
+        for status in [reqwest::StatusCode::NOT_FOUND, reqwest::StatusCode::GONE] {
+            let error = XblError::HttpStatus {
+                status,
+                operation: "NSAL title discovery",
+            };
+            let result = SessionClient::classify_handle(Err(error), "ours");
+            assert_eq!(result.unwrap_err().status(), Some(status));
+        }
+    }
+
+    #[test]
+    fn invalid_session_reference_is_not_a_redirect() {
+        for body in [
+            serde_json::json!({}),
+            serde_json::json!({"sessionRef":{"name":" "}}),
+        ] {
+            assert!(SessionClient::classify_handle(Ok(body), "ours").is_err());
+        }
+    }
+
+    #[test]
+    fn handle_lookup_distinguishes_missing_matching_and_redirected() {
+        for status in [404, 410] {
+            let result = SessionClient::classify_handle(Err(handle_error(status)), "ours").unwrap();
+            assert!(!result.handle_exists);
+            assert_eq!(result.actual_session_id, None);
+        }
+        for name in ["ours", "other"] {
+            let body = serde_json::json!({"sessionRef": {"name": name}});
+            let result = SessionClient::classify_handle(Ok(body), "ours").unwrap();
+            assert!(result.handle_exists);
+            assert_eq!(result.points_to_correct_session, name == "ours");
+            assert_eq!(result.actual_session_id.as_deref(), Some(name));
+        }
+    }
 
     fn session_info() -> SessionInfo {
         SessionInfo {

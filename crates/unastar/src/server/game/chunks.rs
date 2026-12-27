@@ -363,11 +363,7 @@ fn handle_chunk_radius_request(
     sessions: &Query<&PlayerSession>,
     chunk_radii: &mut Query<&mut ChunkRadius>,
 ) {
-    let radius = granted_chunk_radius(
-        req.chunk_radius,
-        req.max_chunk_radius,
-        config.0.max_chunk_radius,
-    );
+    let radius = granted_chunk_radius(req.chunk_radius, config.0.max_chunk_radius);
 
     if let Ok(mut chunk_radius) = chunk_radii.get_mut(entity) {
         chunk_radius.0 = radius;
@@ -380,13 +376,10 @@ fn handle_chunk_radius_request(
     }
 }
 
-/// The radius granted for a `RequestChunkRadius`: the requested radius, capped by
-/// the server's `max_chunk_radius` and the client's own maximum, each at least 1.
-fn granted_chunk_radius(requested: i32, client_max: u8, server_max: i32) -> i32 {
-    requested
-        .max(1)
-        .min(server_max.max(1))
-        .min(i32::from(client_max).max(1))
+/// The server caps the view as it does at join. The packet's `max_chunk_radius`
+/// is a hint for client-side chunk generation, independent of view distance.
+fn granted_chunk_radius(requested: i32, server_max: i32) -> i32 {
+    requested.clamp(1, server_max.max(1))
 }
 
 /// Answers the `wanted` sub-chunks of `req` from the columns' shared
@@ -652,20 +645,13 @@ mod tests {
     #[test]
     fn chunk_radius_requests_are_clamped() {
         use super::granted_chunk_radius;
-        // (requested, client max, server max) -> granted
-        for (requested, client_max, server_max, granted) in [
-            (8, 16, 12, 8),
-            (64, 255, 12, 12),
-            (10, 6, 12, 6),
-            (0, 16, 12, 1),
-            (-4, 16, 12, 1),
-            (8, 0, 12, 1),
-            (8, 16, 0, 1),
-        ] {
+        for (requested, server_max, granted) in
+            [(8, 12, 8), (64, 12, 12), (0, 12, 1), (-4, 12, 1), (8, 0, 1)]
+        {
             assert_eq!(
-                granted_chunk_radius(requested, client_max, server_max),
+                granted_chunk_radius(requested, server_max),
                 granted,
-                "request {requested}, client max {client_max}, server max {server_max}"
+                "request {requested}, server max {server_max}"
             );
         }
     }
@@ -682,6 +668,116 @@ mod tests {
     use std::sync::atomic::{AtomicUsize, Ordering};
 
     use super::EnumsSubChunkPacketPayloadSubChunkRequestResult as RequestResult;
+
+    /// Check the first tick after a live request, starting from a published radius of two.
+    fn check_live_chunk_radius(request: i32, radius: i32, chunk_x: i32) {
+        use crate::entity::components::Position;
+        use crate::server::game::{
+            GameServer, capture_replay::Replay, test_support::tick_until_viewed,
+        };
+        use glam::IVec3;
+        use jolyne::valentine::RequestChunkRadiusPacket;
+
+        let mut client = Replay::new();
+        let player = client.player;
+        let edge = IVec3::new(-32, -60, 0);
+        tick_until_viewed(
+            &mut client.server,
+            player,
+            &[edge, IVec3::ZERO],
+            GameServer::tick,
+        );
+        client.drain();
+        let world = client.world();
+        world
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .max_chunk_radius = 255;
+        let outer = world
+            .resource::<ChunkManager>()
+            .get_by_coords(-2, 0)
+            .unwrap();
+        world.get_mut::<Position>(player).unwrap().0.x += f64::from(chunk_x * 16);
+        client.route(
+            RequestChunkRadiusPacket {
+                chunk_radius: request,
+                max_chunk_radius: 28,
+            }
+            .into(),
+        );
+        client.tick();
+
+        let packets = client.drain();
+        let mut updates = packets.iter().filter(|packet| {
+            matches!(
+                packet,
+                McpePacketData::ChunkRadiusUpdatedPacket(_)
+                    | McpePacketData::NetworkChunkPublisherUpdatePacket(_)
+            )
+        });
+        let Some(McpePacketData::ChunkRadiusUpdatedPacket(grant)) = updates.next() else {
+            panic!("missing radius grant");
+        };
+        assert_eq!(grant.chunk_radius, radius);
+        let Some(McpePacketData::NetworkChunkPublisherUpdatePacket(view)) = updates.next() else {
+            panic!("the new view was not published in the request tick");
+        };
+        assert_eq!(view.newradiusforview, radius as u32 * 16);
+        assert_eq!(view.newpositionforview.x, chunk_x * 16);
+        assert!(updates.next().is_none());
+
+        let world = client.world();
+        let loader = world.get::<ChunkLoader>(player).unwrap();
+        assert_eq!(loader.position(), (chunk_x, 0));
+        assert_eq!(loader.radius(), radius);
+        assert!(loader.is_loaded(0, 0));
+        assert!(!loader.wants((0, 0)));
+        let viewers = world.get::<ChunkViewers>(outer).unwrap();
+        if radius > 2 {
+            assert!(loader.wants((chunk_x + radius, 0)));
+            assert!(viewers.contains(player), "the old edge is still in view");
+            assert!(loader.is_loaded(-2, 0));
+            assert!(!loader.wants((-2, 0)));
+        } else {
+            assert!(!viewers.contains(player));
+            assert!(!loader.is_loaded(-2, 0));
+            assert!(!loader.wants((-2, 0)));
+        }
+
+        client.tick();
+        assert!(
+            !client
+                .drain()
+                .iter()
+                .any(|p| matches!(p, McpePacketData::NetworkChunkPublisherUpdatePacket(_)))
+        );
+    }
+
+    #[test]
+    fn live_chunk_radius_grows_without_moving() {
+        check_live_chunk_radius(8, 8, 0);
+    }
+
+    #[test]
+    fn live_chunk_radius_shrinks_without_moving() {
+        check_live_chunk_radius(1, 1, 0);
+    }
+
+    #[test]
+    fn live_chunk_radius_changes_while_crossing_a_chunk_boundary() {
+        check_live_chunk_radius(8, 8, 1);
+        check_live_chunk_radius(1, 1, 1);
+    }
+
+    #[test]
+    fn live_chunk_radius_exceeds_the_generation_hint() {
+        check_live_chunk_radius(120, 120, 0);
+    }
+
+    #[test]
+    fn live_chunk_radius_respects_the_server_limit() {
+        check_live_chunk_radius(300, 255, 0);
+    }
 
     /// An edited superflat chunk must be served as edited, not as the generator template.
     #[test]

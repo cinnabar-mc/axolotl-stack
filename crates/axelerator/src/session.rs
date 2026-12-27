@@ -11,8 +11,8 @@ use crate::token_cache::TokenCache;
 use crate::transfer::{ShutdownReason, TransferStats};
 use anyhow::{Context, Result};
 use axolotl_xbl::{
-    ExpandedSessionInfo, FriendsClient, PlayFabClient, PresenceClient, SessionClient, SessionInfo,
-    discovery::DiscoveryClient,
+    ExpandedSessionInfo, FriendsClient, Person, PlayFabClient, PresenceClient, SessionClient,
+    SessionInfo, SessionSnapshot, XblResult, XblToken, discovery::DiscoveryClient,
 };
 use std::collections::{HashSet, VecDeque};
 use std::sync::Arc;
@@ -33,6 +33,139 @@ const PROCESSED_XUIDS_MAX_ENTRIES: usize = 50_000;
 const DISCORD_FLUSH_TIMEOUT: Duration = Duration::from_secs(5);
 /// Delay before retrying a failed token refresh for the transfer server.
 const TOKEN_REFRESH_RETRY_DELAY: Duration = Duration::from_secs(5);
+const MAX_BLOCKED_XUIDS: usize = 1000;
+
+const SESSION_LOOKUP_TIMEOUT: Duration = Duration::from_secs(2);
+const AUTO_BLOCK_TIMEOUT: Duration = Duration::from_secs(5);
+
+struct FriendSync {
+    client: FriendsClient,
+    processed: RwLock<ProcessedXuids>,
+    // Follow-backs may overlap each other, but never a follower check and removal.
+    follow_back: RwLock<()>,
+}
+
+impl FriendSync {
+    fn new() -> Self {
+        Self {
+            client: FriendsClient::new(),
+            processed: RwLock::new(ProcessedXuids::new(PROCESSED_XUIDS_MAX_ENTRIES)),
+            follow_back: RwLock::new(()),
+        }
+    }
+
+    /// The repair overwrites the evidence. Only the original session by ID can identify members.
+    async fn repair_then_block(
+        &self,
+        shutdown: &CancellationToken,
+        expected: &SessionSnapshot,
+        lookup: Option<impl Future<Output = XblResult<serde_json::Value>>>,
+        repair: impl Future<Output = XblResult<()>>,
+        block: impl AsyncFnOnce(Vec<String>) -> Result<()>,
+    ) {
+        let mut members = Vec::new();
+        if let Some(lookup) = lookup {
+            let snapshot = tokio::select! {
+                biased;
+                _ = shutdown.cancelled() => return,
+                result = tokio::time::timeout(SESSION_LOOKUP_TIMEOUT, lookup) => result,
+            };
+            match snapshot {
+                Ok(Ok(json)) => match SessionClient::parse_session_snapshot(&json) {
+                    Some(actual) => members = unknown_members(expected, actual),
+                    None => warn!("Invalid session snapshot"),
+                },
+                Ok(Err(error)) => warn!(%error, "Could not confirm session members"),
+                Err(_) => warn!("Session member lookup timed out"),
+            }
+        }
+
+        match repair.await {
+            Ok(()) => info!("Session repaired successfully"),
+            Err(error) => error!(%error, "Failed to repair session"),
+        }
+        if members.is_empty() {
+            return;
+        }
+        let Ok(_exclusive) = self.follow_back.try_write() else {
+            debug!("Skipping follower removal during friend sync");
+            return;
+        };
+        tokio::select! {
+            biased;
+            _ = shutdown.cancelled() => {}
+            result = tokio::time::timeout(AUTO_BLOCK_TIMEOUT, block(members)) => match result {
+                Ok(Ok(())) => {}
+                Ok(Err(error)) => warn!(%error, "Could not verify session followers"),
+                Err(_) => warn!("Follower removal timed out"),
+            }
+        }
+    }
+
+    async fn block_unknown_followers(
+        &self,
+        token: &XblToken,
+        members: &[String],
+        blocked: &mut HashSet<String>,
+    ) -> Result<()> {
+        let people = self.client.get_merged_friends(token).await?;
+        let processed = self.processed.read().await;
+        let followers = unknown_followers(members, &people, &processed);
+        drop(processed);
+        for xuid in followers {
+            if blocked.contains(&xuid) {
+                continue;
+            }
+            match self.client.remove_follower(token, &xuid).await {
+                Ok(()) => {
+                    info!(%xuid, "Removed unknown session follower");
+                    if blocked.len() < MAX_BLOCKED_XUIDS {
+                        blocked.insert(xuid);
+                    } else {
+                        warn!("Blocked XUIDs limit reached");
+                    }
+                }
+                Err(error) => warn!(%xuid, %error, "Failed to remove session follower"),
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A normal join never triggers a social lookup.
+fn unknown_members(expected: &SessionSnapshot, actual: SessionSnapshot) -> Vec<String> {
+    if !expected.compare(&actual).tampered {
+        return Vec::new();
+    }
+    actual
+        .members
+        .into_iter()
+        .filter(|xuid| {
+            !expected.members.contains(xuid)
+                && xuid
+                    .parse::<u64>()
+                    .is_ok_and(|id| id != 0 && id.to_string() == *xuid)
+        })
+        .collect()
+}
+
+/// PeopleHub can lag behind a successful local follow-back.
+fn unknown_followers(
+    members: &[String],
+    people: &[Person],
+    processed: &ProcessedXuids,
+) -> Vec<String> {
+    people
+        .iter()
+        .filter(|person| {
+            person.is_following_caller
+                && !person.is_followed_by_caller
+                && members.contains(&person.xuid)
+                && !processed.contains(&person.xuid)
+        })
+        .map(|person| person.xuid.clone())
+        .collect()
+}
 
 type TransferResult = Result<ShutdownReason>;
 
@@ -68,8 +201,6 @@ impl TransferTask {
         result
     }
 }
-
-type SharedProcessedXuids = Arc<RwLock<ProcessedXuids>>;
 
 /// Bounded cache of XUIDs already processed for follow-back/invite flow.
 ///
@@ -215,19 +346,13 @@ impl Axelerator {
 
         // Step 1.5: Start RTA and Friend Manager
         let rta_client = Arc::new(axolotl_xbl::RtaClient::new(xbl_token.clone()));
-        let friends_client = Arc::new(axolotl_xbl::FriendsClient::new());
+        let friends = Arc::new(FriendSync::new());
         let session_client = Arc::new(SessionClient::new());
 
-        // Track processed XUIDs to avoid duplicate invites (shared across RTA handler and periodic sync)
-        let processed_xuids: SharedProcessedXuids = Arc::new(RwLock::new(ProcessedXuids::new(
-            PROCESSED_XUIDS_MAX_ENTRIES,
-        )));
-
         let token_cache_for_rta = token_cache.clone();
-        let friends_client_clone = friends_client.clone();
+        let friends_for_rta = friends.clone();
         let session_client_clone = session_client.clone();
         let session_info_clone = self.session_info.clone();
-        let processed_xuids_clone = processed_xuids.clone();
         let auto_accept = self.config.auto_accept_friends;
         if !auto_accept {
             info!("auto_accept_friends is off; pending friend requests are left alone");
@@ -241,30 +366,22 @@ impl Axelerator {
                     && msg_type == "IncomingFriendRequestCountChanged"
                 {
                     info!("Received friend request notification");
-                    let friends = friends_client_clone.clone();
+                    let friends = friends_for_rta.clone();
                     let sessions = session_client_clone.clone();
                     let token_cache = token_cache_for_rta.clone();
                     let session_info = session_info_clone.clone();
-                    let processed = processed_xuids_clone.clone();
                     tokio::spawn(async move {
-                        accept_friends_and_invite(
-                            &friends,
-                            &sessions,
-                            &token_cache,
-                            session_info,
-                            &processed,
-                        )
-                        .await;
+                        accept_friends_and_invite(&friends, &sessions, &token_cache, session_info)
+                            .await;
                     });
                 }
             })
             .await;
 
-        let resync_friends = friends_client.clone();
+        let resync_friends = friends.clone();
         let resync_sessions = session_client.clone();
         let resync_tokens = token_cache.clone();
         let resync_info = self.session_info.clone();
-        let resync_processed = processed_xuids.clone();
         rta_client
             .on_resync(move || {
                 if !auto_accept {
@@ -274,9 +391,8 @@ impl Axelerator {
                 let sessions = resync_sessions.clone();
                 let tokens = resync_tokens.clone();
                 let info = resync_info.clone();
-                let processed = resync_processed.clone();
                 tokio::spawn(async move {
-                    accept_friends_and_invite(&friends, &sessions, &tokens, info, &processed).await;
+                    accept_friends_and_invite(&friends, &sessions, &tokens, info).await;
                 });
             })
             .await;
@@ -409,7 +525,7 @@ impl Axelerator {
             .notify_startup(&self.config.server_ip, self.config.server_port);
 
         // Store session info with handle_id
-        session_info.handle_id = Some(handle_id.clone());
+        session_info.handle_id = Some(handle_id);
         {
             let mut info = self.session_info.write().await;
             *info = Some(session_info.clone());
@@ -438,22 +554,20 @@ impl Axelerator {
         // Initial friend sync - now that session is created, accept pending requests and send invites
         if auto_accept {
             accept_friends_and_invite(
-                &friends_client,
+                &friends,
                 &session_client,
                 &token_cache,
                 self.session_info.clone(),
-                &processed_xuids,
             )
             .await;
         }
 
         // Also sync followers on startup (catches people who followed us while we were offline)
         let _ = sync_followers(
-            &friends_client,
+            &friends,
             &session_client,
             &token_cache,
             &self.session_info,
-            &processed_xuids,
             self.config.auto_unfollow,
         )
         .await;
@@ -471,12 +585,11 @@ impl Axelerator {
             }
 
             let interval = Duration::from_secs(effective_interval);
-            let friends = friends_client.clone();
+            let friends = friends.clone();
             let sessions = session_client.clone();
             let token_cache_for_sync = token_cache.clone();
             let session_info_for_sync = self.session_info.clone();
             let shutdown = self.shutdown.clone();
-            let processed_for_sync = processed_xuids.clone();
             let auto_unfollow = self.config.auto_unfollow;
 
             Some(tokio::spawn(async move {
@@ -487,7 +600,6 @@ impl Axelerator {
                     token_cache_for_sync,
                     session_info_for_sync,
                     shutdown,
-                    processed_for_sync,
                     auto_unfollow,
                 )
                 .await;
@@ -507,7 +619,7 @@ impl Axelerator {
                     xbl_token.clone()
                 }
             };
-            match friends_client.get_followers(&init_token).await {
+            match friends.client.get_followers(&init_token).await {
                 Ok(followers) => {
                     let xuids: Vec<String> = followers.iter().map(|f| f.xuid.clone()).collect();
                     history.initialize_friends(&xuids).await;
@@ -520,7 +632,7 @@ impl Axelerator {
 
             // Spawn expiry check task
             let expiry_config = self.config.friend_expiry.clone();
-            let expiry_friends = friends_client.clone();
+            let expiry_friends = friends.clone();
             let expiry_token_cache = token_cache.clone();
             let expiry_shutdown = self.shutdown.clone();
             let expiry_history = history;
@@ -551,7 +663,7 @@ impl Axelerator {
             .run_signaling_loop(
                 &token_cache,
                 &session_info,
-                &handle_id,
+                &friends,
                 heartbeat,
                 &session_client,
                 player_history.clone(),
@@ -635,7 +747,7 @@ impl Axelerator {
         &self,
         token_cache: &Arc<TokenCache>,
         session: &ExpandedSessionInfo,
-        handle_id: &str,
+        friends: &FriendSync,
         initial_heartbeat_secs: u64,
         session_client: &SessionClient,
         player_history: Option<PlayerHistory>,
@@ -721,7 +833,6 @@ impl Axelerator {
         );
 
         let presence = PresenceClient::new();
-        let friends_client = FriendsClient::new();
 
         // Presence refresh with exponential backoff
         let mut heartbeat_secs =
@@ -738,10 +849,12 @@ impl Axelerator {
         let mut tamper_count: u32 = 0;
         let mut hijack_count: u32 = 0;
         let mut blocked_xuids: HashSet<String> = HashSet::new();
-        const MAX_BLOCKED_XUIDS: usize = 1000; // Prevent unbounded growth
 
         // Current handle_id (mutable for recreation)
-        let mut current_handle_id = handle_id.to_string();
+        let mut current_handle_id = session
+            .handle_id
+            .clone()
+            .context("Missing session handle")?;
 
         // Session refresh tracking
         let session_refresh_interval = if self.config.session_refresh_interval == 0 {
@@ -1103,50 +1216,11 @@ impl Axelerator {
                                         tamper_count
                                     );
 
-                                    let mut attacker_xuids = Vec::new();
                                     for field in &result.modified_fields {
                                         error!(
                                             "  Field '{}': expected '{}', got '{}'",
                                             field.field, field.expected, field.actual
                                         );
-
-                                        if field.field == "members" && field.actual.contains("unknown member joined:") && let Some(xuid) = field.actual.strip_prefix("unknown member joined: ") {
-                                                attacker_xuids.push(xuid.to_string());
-                                        }
-                                    }
-
-                                    for attacker_xuid in &attacker_xuids {
-                                        if blocked_xuids.contains(attacker_xuid) {
-                                            continue;
-                                        }
-
-                                        let gamertag = friends_client
-                                            .get_gamertag(&monitor_token, attacker_xuid)
-                                            .await
-                                            .unwrap_or_else(|_| "Unknown".to_string());
-
-                                        error!(
-                                            "POTENTIAL ATTACKER: {} (XUID: {})",
-                                            gamertag, attacker_xuid
-                                        );
-
-                                        if auto_block {
-                                            info!("Auto-blocking attacker {}...", gamertag);
-                                            match friends_client.force_remove_follower(&monitor_token, attacker_xuid).await {
-                                                Ok(_) => {
-                                                    info!("Blocked attacker: {} ({})", gamertag, attacker_xuid);
-                                                    // Limit blocked_xuids to prevent unbounded memory growth
-                                                    if blocked_xuids.len() < MAX_BLOCKED_XUIDS {
-                                                        blocked_xuids.insert(attacker_xuid.clone());
-                                                    } else {
-                                                        warn!("Blocked XUIDs limit reached ({}), not tracking additional blocked users", MAX_BLOCKED_XUIDS);
-                                                    }
-                                                }
-                                                Err(e) => {
-                                                    warn!("Failed to block attacker {}: {}", attacker_xuid, e);
-                                                }
-                                            }
-                                        }
                                     }
 
                                     // Notify Discord about tampering
@@ -1157,10 +1231,21 @@ impl Axelerator {
                                         .join("\n");
                                     self.discord.notify_tampering(&details);
 
-                                    info!("Attempting auto-repair...");
-                                    match session_client.repair_session(&monitor_token, &current_session).await {
-                                        Ok(_) => info!("Session repaired successfully"),
-                                        Err(e) => error!("Failed to repair session: {}", e),
+                                    let expected = SessionSnapshot::from_expected(&current_session);
+                                    let lookup = auto_block.then(|| session_client.get_session(
+                                        &monitor_token, &current_session.session_id,
+                                    ));
+                                    friends.repair_then_block(
+                                        &self.shutdown,
+                                        &expected,
+                                        lookup,
+                                        session_client.repair_session(&monitor_token, &current_session),
+                                        async |members| friends.block_unknown_followers(
+                                            &monitor_token, &members, &mut blocked_xuids,
+                                        ).await,
+                                    ).await;
+                                    if self.shutdown.is_cancelled() {
+                                        continue;
                                     }
                                 } else {
                                     debug!("Session integrity check passed");
@@ -1228,14 +1313,14 @@ impl Axelerator {
         if monitor_enabled {
             if tamper_count > 0 || hijack_count > 0 {
                 warn!(
-                    "Security summary: {} tampering event(s), {} hijacking event(s), {} attacker(s) blocked",
+                    "Security summary: {} tampering event(s), {} hijacking event(s), {} follower(s) removed",
                     tamper_count,
                     hijack_count,
                     blocked_xuids.len()
                 );
             }
             if !blocked_xuids.is_empty() {
-                info!("Blocked attackers: {:?}", blocked_xuids);
+                info!("Removed session followers: {:?}", blocked_xuids);
             }
         }
 
@@ -1264,11 +1349,10 @@ impl Axelerator {
 ///
 /// On 401/403 errors, the XBL token is refreshed and the operation is retried once.
 async fn accept_friends_and_invite(
-    friends_client: &FriendsClient,
+    friends: &FriendSync,
     session_client: &SessionClient,
     token_cache: &TokenCache,
     session_info: Arc<RwLock<Option<ExpandedSessionInfo>>>,
-    processed_xuids: &SharedProcessedXuids,
 ) {
     // Get current token
     let token = match token_cache.get_or_authenticate().await {
@@ -1279,6 +1363,8 @@ async fn accept_friends_and_invite(
         }
     };
 
+    let friends_client = &friends.client;
+    let follow_back = friends.follow_back.read().await;
     // Get pending friend requests (with retry on auth error)
     let requests = match friends_client.get_incoming_requests(&token).await {
         Ok(r) => r,
@@ -1354,9 +1440,10 @@ async fn accept_friends_and_invite(
 
     // Mark all as processed
     {
-        let mut processed = processed_xuids.write().await;
+        let mut processed = friends.processed.write().await;
         processed.extend(requests.iter().cloned());
     }
+    drop(follow_back);
 
     // Get session info for sending invites
     let session = match session_info.read().await.clone() {
@@ -1406,15 +1493,13 @@ async fn accept_friends_and_invite(
 ///
 /// This runs every `interval` and checks for followers who we haven't followed back.
 /// This catches cases where RTA notifications are missed (common with PS5 users).
-#[allow(clippy::too_many_arguments)]
 async fn run_periodic_friend_sync(
     interval: Duration,
-    friends_client: Arc<FriendsClient>,
+    friends: Arc<FriendSync>,
     session_client: Arc<SessionClient>,
     token_cache: Arc<TokenCache>,
     session_info: Arc<RwLock<Option<ExpandedSessionInfo>>>,
     shutdown: CancellationToken,
-    processed_xuids: SharedProcessedXuids,
     auto_unfollow: bool,
 ) {
     let mut ticker = tokio::time::interval(interval);
@@ -1448,11 +1533,10 @@ async fn run_periodic_friend_sync(
                 }
 
                 if let Some(cooldown) = sync_followers(
-                    &friends_client,
+                    &friends,
                     &session_client,
                     &token_cache,
                     &session_info,
-                    &processed_xuids,
                     auto_unfollow,
                 )
                 .await
@@ -1580,11 +1664,10 @@ async fn run_rta_connection_sync(
 ///
 /// On 401/403 errors, the XBL token is refreshed and the operation is retried once.
 async fn sync_followers(
-    friends_client: &FriendsClient,
+    friends: &FriendSync,
     session_client: &SessionClient,
     token_cache: &TokenCache,
     session_info: &Arc<RwLock<Option<ExpandedSessionInfo>>>,
-    processed_xuids: &SharedProcessedXuids,
     auto_unfollow: bool,
 ) -> Option<Duration> {
     /// Maximum unfollows per sync cycle. Prevents unfollows from starving follow-backs
@@ -1601,6 +1684,8 @@ async fn sync_followers(
         }
     };
 
+    let friends_client = &friends.client;
+    let follow_back = friends.follow_back.read().await;
     // Get merged friend list (followers + social) for complete relationship picture
     let people = match friends_client.get_merged_friends(&token).await {
         Ok(f) => f,
@@ -1637,7 +1722,7 @@ async fn sync_followers(
     // People who follow us but we don't follow back. These are players
     // trying to join — process them first before spending budget on cleanup.
 
-    let processed = processed_xuids.read().await;
+    let processed = friends.processed.read().await;
     let to_follow: Vec<_> = people
         .iter()
         .filter(|p| p.is_following_caller && !p.is_followed_by_caller)
@@ -1736,13 +1821,13 @@ async fn sync_followers(
             }
         };
 
-        // Mark successfully added as processed
+        friends
+            .processed
+            .write()
+            .await
+            .extend(added_xuids.iter().cloned());
+        drop(follow_back);
         if !added_xuids.is_empty() {
-            {
-                let mut processed = processed_xuids.write().await;
-                processed.extend(added_xuids.iter().cloned());
-            }
-
             // Send invites to all successfully added friends
             let session = session_info.read().await.clone();
             if let Some(session) = session {
@@ -1788,6 +1873,8 @@ async fn sync_followers(
                 }
             }
         }
+    } else {
+        drop(follow_back);
     }
 
     // If follow-back was rate limited, skip unfollows this cycle
@@ -1868,7 +1955,7 @@ async fn sync_followers(
 /// Periodically check for expired friends and remove them.
 async fn run_friend_expiry_check(
     config: crate::config::FriendExpiryConfig,
-    friends_client: Arc<FriendsClient>,
+    friends: Arc<FriendSync>,
     token_cache: Arc<TokenCache>,
     history: PlayerHistory,
     shutdown: CancellationToken,
@@ -1908,7 +1995,7 @@ async fn run_friend_expiry_check(
                     }
                 };
 
-                let friends = &friends_client;
+                let friends = &friends.client;
                 let token = &token;
                 expire_inactive(&history, expired, |xuid| async move {
                     friends.remove_friend(token, &xuid).await.map(|_| ())
@@ -2000,6 +2087,147 @@ fn is_guest_account(xuid: &str) -> bool {
 #[cfg(test)]
 mod auth_scheduling_tests {
     use super::*;
+
+    fn session_with_members() -> (SessionSnapshot, serde_json::Value) {
+        let json = serde_json::json!({
+            "properties": {"custom": {
+                "version":"test", "protocol":1, "hostName":"host", "worldName":"world",
+                "SupportedConnections":[{"NetherNetId":7}]
+            }},
+            "members": {
+                "0":{"constants":{"system":{"xuid":"1"}}},
+                "1":{"constants":{"system":{"xuid":"2"}}},
+                "2":{"constants":{"system":{"xuid":"3"}}},
+                "3":{"constants":{"system":{"xuid":"4"}}},
+                "4":{"constants":{"system":{"xuid":"3"}}},
+                "5":{"constants":{"system":{"xuid":"bad"}}}
+            }
+        });
+        let mut expected = SessionClient::parse_session_snapshot(&json).unwrap();
+        expected.members = vec!["1".into()];
+        (expected, json)
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn repair_precedes_social_calls_and_limits_the_whole_batch() {
+        let sync = FriendSync::new();
+        let shutdown = CancellationToken::new();
+        let (mut expected, json) = session_with_members();
+        expected.nethernet_id += 1;
+        let repaired = std::cell::Cell::new(false);
+        let start = tokio::time::Instant::now();
+        sync.repair_then_block(
+            &shutdown,
+            &expected,
+            Some(async { Ok(json) }),
+            async {
+                repaired.set(true);
+                Ok(())
+            },
+            async |members| {
+                assert!(repaired.get());
+                assert!(members.iter().any(|xuid| xuid == "3"));
+                assert!(sync.follow_back.try_read().is_err());
+                std::future::pending().await
+            },
+        )
+        .await;
+        assert_eq!(start.elapsed(), AUTO_BLOCK_TIMEOUT);
+        assert!(sync.follow_back.try_read().is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn shutdown_interrupts_a_pending_follower_check() {
+        let sync = FriendSync::new();
+        let shutdown = CancellationToken::new();
+        let (mut expected, json) = session_with_members();
+        expected.nethernet_id += 1;
+        let start = tokio::time::Instant::now();
+        sync.repair_then_block(
+            &shutdown,
+            &expected,
+            Some(async { Ok(json) }),
+            async { Ok(()) },
+            async |_| {
+                shutdown.cancel();
+                std::future::pending().await
+            },
+        )
+        .await;
+        assert!(shutdown.is_cancelled());
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        assert!(sync.follow_back.try_read().is_ok());
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_clean_session_or_a_follow_back_skips_social_calls_but_not_repair() {
+        let sync = FriendSync::new();
+        let shutdown = CancellationToken::new();
+        let (mut expected, json) = session_with_members();
+        for following in [false, true] {
+            let _syncing = if following {
+                expected.nethernet_id += 1;
+                Some(sync.follow_back.read().await)
+            } else {
+                None
+            };
+            let mut repaired = false;
+            sync.repair_then_block(
+                &shutdown,
+                &expected,
+                Some(async { Ok(json.clone()) }),
+                async {
+                    repaired = true;
+                    Ok(())
+                },
+                async |_| panic!("unexpected social call"),
+            )
+            .await;
+            assert!(repaired);
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_stalled_session_lookup_still_repairs_without_removing_followers() {
+        let sync = FriendSync::new();
+        let (expected, _) = session_with_members();
+        let start = tokio::time::Instant::now();
+        let mut repaired = false;
+        sync.repair_then_block(
+            &CancellationToken::new(),
+            &expected,
+            Some(std::future::pending()),
+            async {
+                repaired = true;
+                Ok(())
+            },
+            async |_| panic!("unconfirmed session members"),
+        )
+        .await;
+        assert!(repaired);
+        assert_eq!(start.elapsed(), SESSION_LOOKUP_TIMEOUT);
+    }
+
+    #[test]
+    fn only_unknown_followers_of_a_modified_session_are_candidates() {
+        let (expected, json) = session_with_members();
+        let mut actual = SessionClient::parse_session_snapshot(&json).unwrap();
+        let followers = ["1", "2", "3", "5", "bad"].map(|xuid| Person {
+            xuid: xuid.into(),
+            gamertag: String::new(),
+            display_name: String::new(),
+            is_following_caller: true,
+            is_followed_by_caller: xuid == "2",
+        });
+        assert!(unknown_members(&expected, actual.clone()).is_empty());
+        actual.nethernet_id += 1;
+        let members = unknown_members(&expected, actual);
+        let mut processed = ProcessedXuids::new(10);
+        assert_eq!(unknown_followers(&members, &followers, &processed), ["3"]);
+        assert!(unknown_followers(&members, &[], &processed).is_empty());
+        processed.insert("3".into());
+        assert!(unknown_followers(&members, &followers, &processed).is_empty());
+    }
 
     /// The expiry task read the expired list, unfriended, then removed the
     /// entry unconditionally, so a player who joined in between lost the

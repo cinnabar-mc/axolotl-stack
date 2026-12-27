@@ -65,7 +65,6 @@ mod movement;
 pub(crate) mod nature;
 pub(crate) mod operator_blocks;
 pub(crate) mod packet_apply;
-mod packet_domains;
 mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
@@ -153,7 +152,7 @@ use crate::entity::mob::persistence::{
 use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::entity::systems::{
     despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_damage_immunity,
-    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
+    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics,
 };
 use crate::network::SessionId;
 use crate::registry::addons::Addons;
@@ -1028,7 +1027,6 @@ impl GameServer {
                 merge_item_entities,
                 items::pickup_items,
                 despawn_out_of_world,
-                tick_projectile_lifetime,
                 despawn_dead,
             )
                 .chain()

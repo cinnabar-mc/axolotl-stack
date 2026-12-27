@@ -263,11 +263,17 @@ impl ChunkLoader {
     /// Update position, evicting out-of-range chunks and repopulating queue.
     /// Returns chunks that were evicted (no longer in range).
     pub fn move_to(&mut self, x: i32, z: i32) -> Vec<(i32, i32)> {
-        if self.position == (x, z) {
-            return Vec::new();
+        self.set_view((x, z), self.radius)
+    }
+
+    /// Evict against the final view so a simultaneous move and expansion keep shared columns.
+    pub(super) fn set_view(&mut self, position: (i32, i32), radius: i32) -> Vec<(i32, i32)> {
+        if self.position == position {
+            return self.set_radius(radius);
         }
 
-        self.position = (x, z);
+        self.position = position;
+        self.radius = radius.max(1);
         self.rebuild_queue_and_evict()
     }
 

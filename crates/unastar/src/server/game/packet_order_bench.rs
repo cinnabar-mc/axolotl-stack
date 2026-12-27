@@ -16,6 +16,7 @@ use std::time::{Duration, Instant};
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::DVec3;
+use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::valentine::types::{
     EnumsItemUseInventoryTransactionActionType as Used,
     EnumsItemUseOnActorInventoryTransactionActionType as OnActor,
@@ -34,7 +35,6 @@ use crate::ecs::PacketApplySet;
 use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{GameMode, Health, MainInventory};
 use crate::item::test_support::stack;
-use crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::inventory::wire_item;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
@@ -75,7 +75,7 @@ enum Load {
     /// They walk, and each attacks its neighbour, switches away and back and clicks on a
     /// block before every input.
     Fight,
-    /// They walk; every tenth sends as many packets as a session may in a tick, switches
+    /// They walk; every tenth sends one full wire batch of switches
     /// and inputs in turn: each pair costs a pass of its own.
     Hostile,
 }
@@ -252,7 +252,7 @@ fn sends(load: Load, sessions: &[(u64, DVec3)], i: usize, tick: u64) -> Vec<Mcpe
                 input(),
             ]
         }
-        Load::Hostile if i.is_multiple_of(10) => (0..MAX_PACKETS_PER_SESSION_PER_TICK / 2)
+        Load::Hostile if i.is_multiple_of(10) => (0..DEFAULT_MAX_PACKETS_PER_BATCH / 2)
             .flat_map(|pair| [hotbar(session, (pair % 9) as u8), input()])
             .collect(),
         Load::Hostile => vec![input()],

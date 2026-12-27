@@ -391,7 +391,9 @@ monitor_interval = 30
 auto_block_attackers = true
 ```
 
-This detects if someone tries to hijack your Xbox Live session.
+An unavailable handle lookup is retried at the next check. A missing handle is recreated.
+Auto-block removes one-way followers found in the gateway's own modified session.
+A normal join does not trigger removal. Membership alone cannot prove who made the change.
 
 ## Updating
 

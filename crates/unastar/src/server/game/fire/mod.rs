@@ -483,7 +483,6 @@ fn store_age(world: &mut World, pos: IVec3, state: u32) {
     }
     if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
         flags.mark_changed_by_itself();
-        flags.mark_needs_rebroadcast();
     }
 }
 

@@ -44,7 +44,6 @@ pub mod pack_stack;
 pub mod paintings;
 pub mod pick_names;
 pub mod pistons;
-pub mod pmmp;
 pub mod recipes;
 pub mod redstone;
 pub mod runtime;
@@ -55,9 +54,6 @@ pub mod stations;
 pub mod structure_names;
 pub mod structure_spawns;
 pub mod trades;
-pub mod types;
 pub mod utility_blocks;
 
-pub use pmmp::*;
 pub use source::*;
-pub use types::*;

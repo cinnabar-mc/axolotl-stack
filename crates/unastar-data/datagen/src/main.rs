@@ -117,7 +117,6 @@ fn main() -> miette::Result<()> {
     let block_loot_path = overrides_path.join("loot_tables/blocks.json");
     let output_path = manifest_dir.join(&args.output);
     let upstream_path = manifest_dir.join("../data/upstream");
-    let pmmp_path = upstream_path.join("pmmp");
     let measured_path = manifest_dir.join("../data/measured");
     let native_path =
         manifest_dir.join("../../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
@@ -148,7 +147,6 @@ fn main() -> miette::Result<()> {
                 block_loot_path: &block_loot_path,
                 overrides_path: &overrides_path,
                 upstream_path: &upstream_path,
-                pmmp_path: &pmmp_path,
                 native_path: &native_path,
                 bds_extraction_path,
             },

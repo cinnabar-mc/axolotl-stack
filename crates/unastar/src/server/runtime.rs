@@ -1150,7 +1150,7 @@ mod tests {
 pub(super) mod network_tick_tests {
     use super::*;
     use crate::network::InboundPacket;
-    use crate::network::inbound::{Admitted, SessionBudget, admit, session_inbound};
+    use crate::network::inbound::{InboundSender, SessionBudget, admit, session_inbound};
     use crate::server::game::roster::OnlineRoster;
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
@@ -1211,7 +1211,7 @@ pub(super) mod network_tick_tests {
         events: mpsc::Sender<NetworkEvent>,
         event_rx: mpsc::Receiver<NetworkEvent>,
         inbound: InboundQueues,
-        packets: mpsc::Sender<Admitted<InboundPacket>>,
+        packets: InboundSender,
         budget: SessionBudget,
         /// Keeps the session's outbound queue open.
         _outbound: mpsc::Receiver<McpePacket>,
@@ -1270,7 +1270,12 @@ pub(super) mod network_tick_tests {
     impl Harness {
         /// The network task queues a packet.
         async fn send(&self, packet: InboundPacket) {
-            admit(self.packets.clone(), self.budget.clone(), 1)
+            self.frame(packet, true).await;
+        }
+
+        /// Queues a turn at a specified position in a wire batch.
+        async fn frame(&self, packet: InboundPacket, batch_end: bool) {
+            admit(self.packets.clone(), self.budget.clone(), 1, batch_end)
                 .await
                 .expect("the tick loop holds the queue")
                 .queue(packet);
@@ -1296,7 +1301,7 @@ pub(super) mod network_tick_tests {
 
         /// [`Self::leave`], handing over the connection's place.
         fn leave_place(&mut self, place: Option<tokio::sync::OwnedSemaphorePermit>) {
-            let (closed, _) = mpsc::channel(1);
+            let (closed, _) = session_inbound();
             drop(std::mem::replace(&mut self.packets, closed));
             self.events
                 .try_send(NetworkEvent::Disconnected {
@@ -1352,24 +1357,15 @@ pub(super) mod network_tick_tests {
     fn a_leaving_session_is_saved_after_its_budgeted_packets_and_the_rest_are_dropped() {
         on_big_stack(|| async {
             let mut h = harness();
-            // 100 one-degree turns, all queued before the tick that sees the leave.
-            for step in 1..=100 {
-                h.send(turn_to(step as f32)).await;
+            // The second batch crosses the budget. The third must stay out of the save.
+            for step in 1..=301 {
+                h.frame(turn_to(step as f32 / 10.0), matches!(step, 200 | 300 | 301))
+                    .await;
             }
             h.leave();
-            let taken = h.tick().await;
-
-            // Joined + Disconnected + one tick's budget of packets.
-            assert_eq!(
-                taken,
-                2 + crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK
-            );
+            assert_eq!(h.tick().await, 2 + 300);
             assert!(!h.joined(), "the leaver is despawned");
-            assert_eq!(
-                h.saved_yaw(),
-                Some(crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK as f32),
-                "the save sees the 64 packets applied this tick and none of the rest"
-            );
+            assert_eq!(h.saved_yaw(), Some(30.0));
             assert!(h.inbound.is_empty());
         });
     }
