@@ -293,6 +293,7 @@ pub struct NetherNetBuilder {
     quiet: bool,
 }
 
+/// The transport configurations are boxed: they are far larger than the rest.
 #[cfg(feature = "nethernet")]
 enum NetherNetSignaling {
     None,
@@ -300,12 +301,12 @@ enum NetherNetSignaling {
     Lan {
         addr: String,
         discovery: tokio_nethernet::discovery::DiscoveryListenerConfig,
-        config: tokio_nethernet::NetherNetListenerConfig,
+        config: Box<tokio_nethernet::NetherNetListenerConfig>,
     },
     #[cfg(feature = "endpoint")]
     Endpoint {
         handler: Arc<tokio_nethernet::endpoint::Handler>,
-        config: tokio_nethernet::NetherNetListenerConfig,
+        config: Box<tokio_nethernet::NetherNetListenerConfig>,
     },
     #[cfg(feature = "xbox-signaling")]
     Xbox {
@@ -337,7 +338,7 @@ impl NetherNetBuilder {
         self.signaling = NetherNetSignaling::Lan {
             addr: addr.into(),
             discovery,
-            config,
+            config: Box::new(config),
         };
         self
     }
@@ -358,7 +359,10 @@ impl NetherNetBuilder {
         handler: Arc<tokio_nethernet::endpoint::Handler>,
         config: tokio_nethernet::NetherNetListenerConfig,
     ) -> Self {
-        self.signaling = NetherNetSignaling::Endpoint { handler, config };
+        self.signaling = NetherNetSignaling::Endpoint {
+            handler,
+            config: Box::new(config),
+        };
         self
     }
 
@@ -433,7 +437,7 @@ impl NetherNetBuilder {
                     discovery,
                     NetherNetListenerConfig {
                         allow_identityless_client: true,
-                        ..config
+                        ..*config
                     },
                 )
             }
@@ -451,7 +455,7 @@ impl NetherNetBuilder {
                     config.signal_monitor = Some(SignalMonitor::new_with_cleanup(monitor));
                 }
                 endpoint = (!self.quiet).then(|| handler.clone());
-                NetherNetListener::bind_with_signaling(handler, config)
+                NetherNetListener::bind_with_signaling(handler, *config)
             }
             #[cfg(feature = "xbox-signaling")]
             NetherNetSignaling::Xbox {
