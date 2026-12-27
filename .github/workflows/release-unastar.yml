@@ -19,6 +19,7 @@ defaults:
 
 jobs:
   plan:
+    timeout-minutes: 10
     if: github.event_name == 'workflow_dispatch' || !github.event.deleted
     runs-on: ubuntu-24.04
     outputs:
@@ -35,6 +36,7 @@ jobs:
         run: python3 tools/unastar-release/release.py plan >> "$GITHUB_OUTPUT"
 
   build:
+    timeout-minutes: 120
     needs: plan
     strategy:
       fail-fast: false
@@ -72,9 +74,24 @@ jobs:
       - name: Install static LevelDB dependencies (macOS)
         if: runner.os == 'macOS'
         run: |
-          brew install snappy zlib
-          cp "$(brew --prefix snappy)/COPYING" target/notices/snappy
-          cp "$(brew --prefix zlib)/LICENSE" target/notices/zlib
+          # Intel runners can outlive bottles. Verify the static archives directly.
+          install_codec() {
+            local formula=$1 library=$2 prefix
+            prefix=$(brew --prefix "$formula")
+            if [[ ! -s "$prefix/lib/$library" ]]; then
+              if ! brew install "$formula" || [[ ! -s "$prefix/lib/$library" ]]; then
+                if brew list --versions "$formula" >/dev/null; then
+                  brew reinstall --build-from-source "$formula"
+                else
+                  brew install --build-from-source "$formula"
+                fi
+              fi
+            fi
+            test -s "$prefix/lib/$library"
+            cp "$prefix/$3" "target/notices/$formula"
+          }
+          install_codec snappy libsnappy.a COPYING
+          install_codec zlib libz.a LICENSE
       - name: Install static LevelDB dependencies (Windows)
         if: runner.os == 'Windows'
         run: |
@@ -84,7 +101,16 @@ jobs:
           cp "$share/snappy/copyright" target/notices/snappy
           cp "$share/zlib/copyright" target/notices/zlib
       - name: Build with default features
-        run: cargo build --release --locked -p unastar --bin unastar
+        run: |
+          cargo build --release --locked -p unastar --bin unastar \
+            --message-format=json-render-diagnostics > target/messages.jsonl
+      - name: Check Linux runtime dependencies
+        if: runner.os == 'Linux'
+        run: |
+          ldd target/release/unastar | tee dependencies.txt
+          if grep -E 'libsnappy\.|not found' dependencies.txt; then
+            exit 1
+          fi
       - name: Check macOS runtime dependencies
         if: runner.os == 'macOS'
         run: |
@@ -103,6 +129,10 @@ jobs:
 
   publish:
     needs: [plan, build]
+    timeout-minutes: 20
+    concurrency:
+      group: unastar-publish-${{ needs.plan.outputs.tag }}
+      cancel-in-progress: false
     runs-on: ubuntu-24.04
     permissions:
       contents: write

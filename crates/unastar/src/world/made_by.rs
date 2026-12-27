@@ -7,7 +7,7 @@
 //!
 //! | Field | Holds |
 //! |---|---|
-//! | `Overworld`, `Nether`, `TheEnd` | `Generator` (`java`, `runtime_overworld`, `bedrock`, `bedrock_runtime`, `flat`), `Version`, `Seed`; none for a platform in the void |
+//! | `Overworld`, `Nether`, `TheEnd` | `Generator` (`java`, `runtime_overworld`, `bedrock`, `bedrock_runtime`, `bedrock_runtime_overworld`, `flat`), `Version`, `Seed`; none for a platform in the void |
 //! | `NetherAlone`, `TheEndAlone` | the same for a server that runs only that dimension (`world.dimension` 1 or 2), which makes other terrain in it |
 //!
 //! It is written before the world's first chunk. A world without it is
@@ -87,6 +87,11 @@ struct Build<'a> {
 }
 
 impl Build<'_> {
+    /// Only the Overworld can switch density providers in a new world.
+    fn uses_java_terrain(self, field: &str) -> bool {
+        field == "Overworld" && (self.java_data_dir.is_some() || self.java_server_jar.is_some())
+    }
+
     fn source(self, generator: WorldGenerator) -> Option<BdsSource> {
         generator.bds_source(self.bedrock, self.bds_env)
     }
@@ -125,7 +130,7 @@ fn set(world: &mut WorldConfig, dimension: Dimension, generator: WorldGenerator)
         .generator = Some(generator);
 }
 
-fn entry(build: Build<'_>, generator: WorldGenerator) -> Option<Tag> {
+fn entry(build: Build<'_>, field: &str, generator: WorldGenerator) -> Option<Tag> {
     let (name, version, seed) = match generator {
         WorldGenerator::VoidSpawnPlatform { .. } => return None,
         WorldGenerator::SuperFlat => ("flat", FLAT_VERSION, 0),
@@ -134,7 +139,11 @@ fn entry(build: Build<'_>, generator: WorldGenerator) -> Option<Tag> {
         WorldGenerator::RuntimeOverworld { seed } => ("runtime_overworld", RUNTIME_VERSION, seed),
         WorldGenerator::Bedrock { seed, version, .. } => {
             let name = if build.source(generator).is_some() {
-                "bedrock_runtime"
+                if build.uses_java_terrain(field) {
+                    "bedrock_runtime_overworld"
+                } else {
+                    "bedrock_runtime"
+                }
             } else {
                 "bedrock"
             };
@@ -153,6 +162,7 @@ fn entry(build: Build<'_>, generator: WorldGenerator) -> Option<Tag> {
 
 fn generator(
     build: Build<'_>,
+    field: &str,
     entry: &Compound,
     asked: WorldGenerator,
 ) -> Result<WorldGenerator, RecordError> {
@@ -163,20 +173,30 @@ fn generator(
         "flat" => (FLAT_VERSION, WorldGenerator::SuperFlat),
         "java" => (JAVA_VERSION, WorldGenerator::Java { seed }),
         "runtime_overworld" => (RUNTIME_VERSION, WorldGenerator::RuntimeOverworld { seed }),
-        "bedrock" | "bedrock_runtime" => {
-            let bds_dir =
-                if name == "bedrock_runtime" {
-                    Some(build.source(asked).or(build.bds_env).ok_or_else(|| {
+        "bedrock" | "bedrock_runtime" | "bedrock_runtime_overworld" => {
+            let bds_dir = if name != "bedrock" {
+                let java = name == "bedrock_runtime_overworld";
+                if java != build.uses_java_terrain(field) {
+                    let reason = if java {
+                        "this world needs its original java_data_dir or java_server_jar"
+                    } else {
+                        "this world uses standalone BDS terrain. Remove the Java worldgen inputs"
+                    };
+                    return Err(RecordError::Invalid(reason.into()));
+                }
+                Some(
+                    build.source(asked).or(build.bds_env).ok_or_else(|| {
                         RecordError::Invalid(super::BEDROCK_BUILD_REQUIREMENT.into())
-                    })?)
-                } else {
-                    if build.source(asked).is_some() || !build.bedrock {
-                        return Err(RecordError::Invalid(
-                            "this world needs its original baked bedrock-worldgen generator".into(),
-                        ));
-                    }
-                    None
-                };
+                    })?,
+                )
+            } else {
+                if build.source(asked).is_some() || !build.bedrock {
+                    return Err(RecordError::Invalid(
+                        "this world needs its original baked bedrock-worldgen generator".into(),
+                    ));
+                }
+                None
+            };
             (
                 BEDROCK_VERSION,
                 WorldGenerator::Bedrock {
@@ -215,7 +235,7 @@ fn apply(
             missing.push((field, dimension));
             continue;
         }
-        let made = generator(build, record.compound(field)?, asked)?;
+        let made = generator(build, field, record.compound(field)?, asked)?;
         if made != asked {
             warn!(
                 field,
@@ -372,8 +392,11 @@ pub async fn settle(
     records: &dyn LevelRecordStore,
     chunks: &dyn WorldProvider,
 ) -> Result<(), LevelDataError> {
+    let (dir, jar) = unastar_noise::runtime::resolve_inputs(None, None);
     let build = Build {
         bds_env: BdsSource::environment(),
+        java_data_dir: dir.as_deref(),
+        java_server_jar: jar.as_deref(),
         ..THIS_BUILD
     };
     settle_in(build, world, files, records, chunks).await?;
@@ -387,10 +410,14 @@ pub async fn settle_server(
     records: &dyn LevelRecordStore,
     chunks: &dyn WorldProvider,
 ) -> Result<Option<Arc<RuntimeOverworld>>, LevelDataError> {
+    let (dir, jar) = unastar_noise::runtime::resolve_inputs(
+        config.java_data_dir.as_deref(),
+        config.java_server_jar.as_deref(),
+    );
     let build = Build {
         bds_env: BdsSource::environment(),
-        java_data_dir: config.java_data_dir.as_deref(),
-        java_server_jar: config.java_server_jar.as_deref(),
+        java_data_dir: dir.as_deref(),
+        java_server_jar: jar.as_deref(),
         ..THIS_BUILD
     };
     settle_in(build, &mut config.world, files, records, chunks).await
@@ -487,7 +514,7 @@ async fn settle_in(
             chosen => chosen,
         };
         set(world, dimension, generator);
-        if let Some(entry) = entry(build, generator) {
+        if let Some(entry) = entry(build, field, generator) {
             record.insert(field.to_owned(), entry);
             info!(field, ?generator, "The world's generator");
         }
@@ -518,9 +545,19 @@ fn can_be_built(
                 );
                 continue;
             }
-            generator @ WorldGenerator::Bedrock { .. } => {
+            generator @ WorldGenerator::Bedrock { seed, .. } => {
                 if let Some(source) = build.source(generator) {
                     source.validate().map_err(LevelDataError::Invalid)?;
+                    if build.uses_java_terrain(field) {
+                        runtime = Some(
+                            RuntimeOverworld::prepare(
+                                seed,
+                                build.java_data_dir,
+                                build.java_server_jar,
+                            )
+                            .map_err(LevelDataError::Invalid)?,
+                        );
+                    }
                     continue;
                 }
                 if build.bedrock {

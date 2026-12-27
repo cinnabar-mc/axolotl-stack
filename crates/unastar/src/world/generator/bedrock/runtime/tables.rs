@@ -31,7 +31,20 @@ pub(super) static CLASSES: LazyLock<Vec<u8>> = LazyLock::new(|| {
         if b.tags.contains(&"leaves") {
             bits |= block_class::LEAVES;
         }
-        flags.resize(b.max_state_id as usize + 1, bits);
+        for id in b.min_state_id..=b.max_state_id {
+            let floor = crate::registry::collision::block_collision_aabbs(id).any(|aabb| {
+                aabb.max.y == 1.0
+                    && aabb.min.x <= 0.0
+                    && aabb.min.z <= 0.0
+                    && aabb.max.x >= 1.0
+                    && aabb.max.z >= 1.0
+            });
+            flags.push(if floor {
+                bits | block_class::FULL_TOP_FACE
+            } else {
+                bits
+            });
+        }
     }
     flags
 });

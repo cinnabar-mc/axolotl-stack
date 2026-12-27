@@ -44,6 +44,11 @@ fn template() -> Vec<u8> {
 
 /// A custom surface and two markers above the water line.
 fn install(root: &Path) {
+    install_biome(root, "plains");
+}
+
+/// Only the supplied biome can trigger the pack's two features.
+fn install_biome(root: &Path, biome: &str) {
     let write = |name: &str, bytes: &[u8]| {
         let path = root.join(name);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -55,9 +60,9 @@ fn install(root: &Path) {
         &template(),
     );
     doc(
-        "definitions/biomes/plains.json",
+        &format!("definitions/biomes/{biome}.json"),
         json!({"minecraft:biome":{
-            "description":{"identifier":"minecraft:plains"},
+            "description":{"identifier":format!("minecraft:{biome}")},
             "components":{
                 "minecraft:tags":{"tags":["overworld","test"]},
                 "minecraft:climate":{"temperature":0.25,"downfall":0.4},
@@ -221,8 +226,151 @@ impl Generator for Shelf {
         _: &dyn Fn(ChunkPos) -> crate::world::Chunk,
         _: WorldBounds,
     ) -> SpawnPoint {
-        unreachable!()
+        SpawnPoint { x: 4, y: 63, z: 2 }
     }
+}
+
+/// A seeded noise spline moves the floor up to four blocks from the gradient crossing.
+fn terrain(root: &Path, height: i32) {
+    let settings = root.join("noise_settings");
+    fs::create_dir_all(&settings).unwrap();
+    fs::create_dir(root.join("noise")).unwrap();
+    fs::write(
+        root.join("noise/hills.json"),
+        json!({"firstOctave":-3,"amplitudes":[1.0,0.0,0.5]}).to_string(),
+    )
+    .unwrap();
+    let hills = json!({"type":"minecraft:spline","spline":{
+        "coordinate":{"type":"minecraft:noise","noise":"minecraft:hills","xz_scale":1,"y_scale":0},
+        "points":[{"location":-0.3,"derivative":0,"value":-0.04},
+                  {"location":0.3,"derivative":0,"value":0.04}]
+    }});
+    fs::write(
+        settings.join("overworld.json"),
+        json!({
+            "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},
+            "sea_level":63,
+            "noise_router":{"final_density":{"type":"minecraft:interpolated","argument":{
+                "type":"minecraft:add","argument1":hills,"argument2":{
+                    "type":"minecraft:y_clamped_gradient","from_y":0,"to_y":height * 2,
+                    "from_value":1,"to_value":-1}}},
+                "temperature":0,"vegetation":0,"continents":0,"erosion":0,"depth":0,"ridges":0}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        root.join("biome_parameters_overworld.json"),
+        json!({
+            "biomes":[{"biome":"minecraft:desert","parameters":{"temperature":0,"humidity":0,
+                "continentalness":0,"erosion":0,"depth":0,"weirdness":0,"offset":0}}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+}
+
+#[tokio::test]
+async fn runtime_bedrock_combines_overworld_terrain_and_pack_features() {
+    use crate::storage::{
+        LevelDBWorldProvider,
+        level::{LevelFiles, LevelRecordStore},
+    };
+    use crate::world::{ChunkManager, WorldGenerator, made_by};
+
+    let bds = tempfile::tempdir().unwrap();
+    install_biome(bds.path(), "desert");
+    let mut config = UnastarConfig::default();
+    config.world.generator = WorldGenerator::Bedrock {
+        seed: 7,
+        version: made_by::BEDROCK_VERSION,
+        bds_dir: Some(bds.path().to_owned().into()),
+    };
+    config.world.generation_threads = 1;
+    config.spawn_rules.clear();
+    let mut invalid = config.clone();
+    invalid.server.level_name = bds.path().join("world").display().to_string();
+    invalid.players.data_dir = bds.path().join("players");
+    invalid.java_server_jar = Some(bds.path().join("missing.jar"));
+    let Err(error) = crate::UnastarServer::new(Arc::new(invalid)).await else {
+        panic!("accepted a missing Java server JAR");
+    };
+    assert!(error.to_string().contains("missing.jar"), "{error}");
+    for height in [80, 92] {
+        let java = tempfile::tempdir().unwrap();
+        let db = LevelDBWorldProvider::open(java.path().join("db")).unwrap();
+        let files = LevelFiles::new(java.path().join("world"));
+        config.players.data_dir = java.path().join("players");
+        config.java_data_dir = Some(java.path().to_owned());
+        assert!(
+            made_by::settle_server(&mut config, &files, &db, &db)
+                .await
+                .is_err()
+        );
+        assert!(db.load_level_records().await.unwrap().is_empty());
+        terrain(java.path(), height);
+        let prepared = made_by::settle_server(&mut config, &files, &db, &db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert_eq!(prepared.seed(), 7);
+        let mut reopened = config.clone();
+        let same = made_by::settle_server(&mut reopened, &files, &db, &db)
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(Arc::ptr_eq(&prepared, &same));
+        drop(same);
+        fs::remove_dir_all(java.path().join("noise_settings")).unwrap();
+        let server = crate::GameServer::try_with_config(config.server_config()).unwrap();
+        let raw = prepared.generate_proto(ChunkPos::new(0, 0)).chunk;
+        drop(prepared);
+        let chunks = server.ecs.world().resource::<ChunkManager>();
+        let chunk = chunks.generate_chunk(0, 0);
+        let spawn_y = raw.height_map().at(0, 0);
+        let mut varies = false;
+        for x in 0..16 {
+            for z in 0..16 {
+                let y = raw.height_map().at(x, z);
+                varies |= y != spawn_y;
+                assert!((height - 4..=height + 4).contains(&i32::from(y)));
+                assert_eq!(chunk.get_block(x, -64, z), BlockId::BEDROCK.0);
+                assert_eq!(chunk.get_block(x, y - 5, z), BlockId::STONE.0);
+                assert_eq!(chunk.get_block(x, y - 2, z), BlockId::DIRT.0);
+                assert_eq!(chunk.get_block(x, y - 1, z), BlockId::SAND.0);
+                assert_eq!(chunk.get_block(x, y, z), BlockId::AIR.0);
+            }
+        }
+        assert!(varies);
+        assert_eq!(chunk.get_block(2, 100, 3), BlockId::GOLD_BLOCK.0);
+        assert_eq!(chunk.get_block(5, 100, 3), BlockId::DIAMOND_BLOCK.0);
+        let store = crate::config::PlayerDataStore::new(config.players.data_dir.clone());
+        let spawn = crate::server::resolve_spawn_location(
+            &config,
+            None,
+            &jolyne::WorldTemplate::default(),
+            &store,
+            None,
+        )
+        .await;
+        assert_eq!((spawn.x, spawn.y, spawn.z), (0.5, f32::from(spawn_y), 0.5));
+    }
+}
+
+#[test]
+fn supplied_columns_and_spawn_survive_an_empty_rule_set() {
+    let dir = tempfile::tempdir().unwrap();
+    install(dir.path());
+    fs::remove_dir_all(dir.path().join("definitions/feature_rules")).unwrap();
+    let runtime = RuntimeBedrock::load(7, dir.path())
+        .unwrap()
+        .with_terrain(Arc::new(Shelf));
+    assert!(!runtime.decorates());
+    let pipeline = ChunkPipeline::new(Arc::new(runtime));
+    let chunk = pipeline.generate(ChunkPos::new(0, 0)).unwrap();
+    assert_eq!(chunk.biome_at(2, 3, 0), Some(1));
+    assert_eq!(chunk.biome_at(3, 3, 0), Some(0));
+    assert_eq!(pipeline.find_spawn(), SpawnPoint { x: 4, y: 63, z: 2 });
 }
 
 #[test]
@@ -248,12 +396,14 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
             .count(),
         2
     );
+    let path = dir.path().to_owned();
     dir.close().unwrap();
+    let standalone = RuntimeBedrock::load(7, &path).unwrap();
     let pos = ChunkPos::new(0, 0);
     assert_eq!(runtime.world_bounds(), Shelf.world_bounds());
     assert_eq!(runtime.column_biomes(pos), Shelf.column_biomes(pos));
     for (supplied, generator) in [
-        (false, config.world.generator.build()),
+        (false, Arc::new(standalone) as Arc<dyn Generator>),
         (true, Arc::new(runtime)),
     ] {
         let chunk = ChunkPipeline::new(generator).generate(pos).unwrap();
@@ -289,11 +439,21 @@ fn environment_selects_the_zip_for_every_dimension() {
         let mut config = UnastarConfig::default();
         config.world.generator = WorldGenerator::bedrock(77);
         config.validate().unwrap();
+        let java = std::env::var_os("UNASTAR_JAVA_DATA_DIR").is_some();
         for dimension in Dimension::ALL {
             let generator = config.world.generator.build_in(dimension);
             assert_eq!(generator.seed(), 77);
             let pos = ChunkPos::new(0, 0);
             let chunk = generator.generate_proto(pos);
+            if dimension == Dimension::Overworld {
+                let height = chunk.chunk.height_map().at(0, 0);
+                if java {
+                    assert!((76..=84).contains(&height));
+                } else {
+                    assert_eq!(height, 64);
+                }
+                assert_eq!(chunk.chunk.get_block(0, height - 1, 0), BlockId::SAND.0);
+            }
             assert_eq!(
                 chunk.chunk.block_bounds(),
                 JavaDimension::from(dimension).block_bounds()
@@ -303,7 +463,9 @@ fn environment_selects_the_zip_for_every_dimension() {
     }
     let dir = tempfile::tempdir().unwrap();
     install(dir.path());
+    terrain(dir.path(), 80);
     let mut zip = Builder::new(Limits::default());
+    fs::remove_file(dir.path().join("biome_parameters_overworld.json")).unwrap();
     let name = "definitions/biomes/plains.json";
     zip.add(name, &fs::read(dir.path().join(name)).unwrap())
         .unwrap();
@@ -313,16 +475,23 @@ fn environment_selects_the_zip_for_every_dimension() {
         "{}::environment_selects_the_zip_for_every_dimension",
         module_path!().split_once("::").unwrap().1
     );
-    let output = std::process::Command::new(std::env::current_exe().unwrap())
-        .args(["--exact", &test])
-        .env("UNASTAR_BDS_DIR", path)
-        .env("UNASTAR_TEST_BDS_CHILD", "1")
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
-        "{output:?}"
-    );
+    for java in [false, true] {
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command
+            .args(["--exact", &test])
+            .env("UNASTAR_BDS_DIR", &path)
+            .env_remove("UNASTAR_JAVA_DATA_DIR")
+            .env_remove("UNASTAR_JAVA_SERVER_JAR")
+            .env("UNASTAR_TEST_BDS_CHILD", "1");
+        if java {
+            command.env("UNASTAR_JAVA_DATA_DIR", dir.path());
+        }
+        let output = command.output().unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+    }
 }
 
 #[test]

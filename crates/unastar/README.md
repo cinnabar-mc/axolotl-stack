@@ -32,7 +32,9 @@ Unastar aims to be more than just "another server software." It is designed to b
 `unastar --capabilities` prints one JSON line and exits before reading
 `UNASTAR_CONFIG` or opening a world. It reports `protocol`, `game_version`,
 `generators` (the available `world.generator.kind` values) and `transports`
-(the accepted `server.transport` values). Default builds offer `super_flat`
+(the accepted `server.transport` values). Default builds advertise `bedrock` and
+`runtime_overworld` even before their local inputs are installed.
+For worlds that need no worldgen data at startup, the default choices are `super_flat`
 and `void_spawn_platform`. The `java-worldgen` and `bedrock-worldgen` features
 add `java` and `bedrock` respectively.
 
@@ -414,13 +416,14 @@ Legacy Java terrain requires `java-worldgen` and keeps the seed from `level.dat`
 If saved chunks have no recognizable flat floor and no generator record, restore
 a missing `level.dat` or configure the original generator and seed before starting.
 
-For either terrain generator prepare [the local inputs](../unastar_noise/java_data/README.md)
+For either ahead-of-time (AOT) terrain build, prepare [the local inputs](../unastar_noise/java_data/README.md)
 and export `UNASTAR_JAVA_DATA_DIR`. A Java world also needs `--features java-worldgen`
 and `UNASTAR_JAVA_SERVER_JAR` pointing to the Java 1.21.11 server jar at build time.
 
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
 | `java` (`seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
+| `runtime_overworld` | Java 1.21.11 density and biome tables, without decoration | Standable column near the origin |
 | `bedrock` | [Bedrock-style generator](#bedrock-style-generator) | Generator spawn |
 | `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
@@ -2085,11 +2088,34 @@ set `VCPKG_ROOT=C:\Users\jvigu\vcpkg` before building the LevelDB dependency.
 
 ## Bedrock-style generator
 
-The Bedrock-style world generator targeting BDS 1.26.51 lives in
-`src/world/generator/bedrock/` behind the `bedrock-worldgen` cargo feature (off by
-default). Its feature rules, features and biome surface parameters are compiled at build
-time from the vanilla packs of a local BDS install by `unastar_bedrock_codegen`; the packs
-are under the Minecraft EULA and are never committed.
+The default build loads BDS packs at startup from a local directory or server ZIP.
+For Java 1.21.11 terrain, set either or both Java paths **above** the first TOML table.
+
+```toml
+java_data_dir = "worldgen-inputs"
+# java_server_jar = "server.jar"
+
+[world.generator]
+kind = "bedrock"
+seed = 12345
+bds_dir = "bedrock-server.zip"
+```
+
+Without explicit Java paths, the server reads `UNASTAR_JAVA_DATA_DIR` and
+`UNASTAR_JAVA_SERVER_JAR`. The verified JAR takes precedence for registries.
+The optional climate report in the data directory supplies 3D biomes. Without
+it the runtime uses plains. The Overworld applies supported BDS surfaces, ores,
+features and structure templates to this terrain. Without either Java input,
+it logs that it uses standalone BDS terrain. Invalid configured inputs stop
+startup. Keep the same terrain provider when reopening a world.
+
+With no `bds_dir`, a default build reads `UNASTAR_BDS_DIR`. A build with
+`bedrock-worldgen` uses its baked data unless `bds_dir` explicitly selects
+runtime packs. Runtime packs cannot continue imported or legacy BDS terrain.
+
+### Ahead-of-time Bedrock generation
+
+The following build compiles BDS 1.26.51 packs into the server.
 
 ```sh
 UNASTAR_JAVA_DATA_DIR=/path/to/worldgen-inputs UNASTAR_BDS_DIR=/path/to/bds/server cargo build -p unastar --features bedrock-worldgen
@@ -2099,15 +2125,13 @@ UNASTAR_JAVA_DATA_DIR=/path/to/worldgen-inputs UNASTAR_BDS_DIR=/path/to/bds/serv
 `definitions/` and `behavior_packs/vanilla*`); the build fails with a message naming the
 variable when it is unset. The protocolgen submodule must be initialised for block ids.
 
-Select it explicitly:
+Select the baked generator by omitting `bds_dir`:
 
 ```toml
 [world.generator]
 kind = "bedrock"
 seed = 12345
 ```
-
-Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
 
 A Bedrock-style world saved before 2026-12-25 keeps its chunks and the seed of its random, and new ones beside them differ in snow, icebergs, badlands
 pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`).

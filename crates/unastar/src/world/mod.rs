@@ -218,20 +218,36 @@ impl WorldGenerator {
         }
     }
 
+    /// Select the pack source consistently for generation and spawn caching.
+    fn runtime_source(self) -> Option<generator::bedrock::BdsSource> {
+        self.bds_source(
+            cfg!(feature = "bedrock-worldgen"),
+            generator::bedrock::BdsSource::environment(),
+        )
+    }
+
+    /// Only the Overworld can use a runtime Java density field.
     fn runtime_in(
         self,
         dimension: generator::JavaDimension,
+        dir: Option<&std::path::Path>,
+        jar: Option<&std::path::Path>,
     ) -> Result<Option<std::sync::Arc<dyn generator::Generator>>, String> {
         let Self::Bedrock { seed, version, .. } = self else {
             return Ok(None);
         };
-        let Some(source) = self.bds_source(
-            cfg!(feature = "bedrock-worldgen"),
-            generator::bedrock::BdsSource::environment(),
-        ) else {
+        let Some(source) = self.runtime_source() else {
             return Ok(None);
         };
-        let generator = generator::bedrock::RuntimeBedrock::new(source, seed, dimension, version)?;
+        let mut generator =
+            generator::bedrock::RuntimeBedrock::new(source, seed, dimension, version)?;
+        if dimension == generator::JavaDimension::Overworld {
+            if let Some(terrain) = generator::RuntimeOverworld::optional(seed, dir, jar)? {
+                generator = generator.with_terrain(terrain);
+            } else {
+                tracing::info!("No Java worldgen inputs configured. Using standalone BDS terrain.");
+            }
+        }
         Ok(Some(std::sync::Arc::new(generator)))
     }
 
@@ -265,7 +281,9 @@ impl WorldGenerator {
                 generator::RuntimeOverworld::prepare(seed, dir, jar)?
             }
             Self::Bedrock { seed, version, .. } => {
-                if let Some(runtime) = self.runtime_in(generator::JavaDimension::Overworld)? {
+                if let Some(runtime) =
+                    self.runtime_in(generator::JavaDimension::Overworld, dir, jar)?
+                {
                     return Ok(runtime);
                 }
                 #[cfg(feature = "bedrock-worldgen")]
@@ -303,7 +321,7 @@ impl WorldGenerator {
     /// lowest blocks of these two, at 0.
     pub fn build_in(&self, _dimension: Dimension) -> std::sync::Arc<dyn generator::Generator> {
         if let Some(runtime) = self
-            .runtime_in(_dimension.into())
+            .runtime_in(_dimension.into(), None, None)
             .expect("BDS assets validated at startup")
         {
             return runtime;
@@ -366,18 +384,38 @@ impl WorldGenerator {
         type Key = (WorldGenerator, WorldBounds);
         type Spawns = Mutex<HashMap<Key, Arc<OnceLock<generator::SpawnPoint>>>>;
         static SPAWNS: LazyLock<Spawns> = LazyLock::new(Default::default);
-        if let Self::RuntimeOverworld { seed } = *self {
-            return generator::RuntimeOverworld::prepare(seed, dir, jar)
-                .expect("runtime Overworld must be prepared at startup")
-                .spawn(bounds);
+        let mut key = *self;
+        let terrain = match &mut key {
+            Self::RuntimeOverworld { seed } => {
+                generator::RuntimeOverworld::prepare(*seed, dir, jar).map(Some)
+            }
+            Self::Bedrock { seed, bds_dir, .. } => {
+                *bds_dir = self.runtime_source();
+                if bds_dir.is_some() {
+                    generator::RuntimeOverworld::optional(*seed, dir, jar)
+                } else {
+                    Ok(None)
+                }
+            }
+            _ => Ok(None),
+        }
+        .expect("runtime Overworld validated at startup");
+        let find = || {
+            let generator = key
+                .build_with_data(dir, jar)
+                .expect("generator validated at startup");
+            generator::ChunkPipeline::new(generator).find_spawn_within(bounds)
+        };
+        if let Some(terrain) = terrain {
+            return terrain.spawn(key, bounds, find);
         }
         let cell = SPAWNS
             .lock()
             .expect("spawn cache lock poisoned")
-            .entry((*self, bounds))
+            .entry((key, bounds))
             .or_default()
             .clone();
-        *cell.get_or_init(|| generator::ChunkPipeline::new(self.build()).find_spawn_within(bounds))
+        *cell.get_or_init(find)
     }
 }
 
@@ -458,6 +496,17 @@ impl Default for WorldConfig {
 }
 
 impl WorldConfig {
+    /// A Nether or End running alone must not pick up Overworld density inputs.
+    pub(crate) fn standalone_bedrock(
+        &self,
+    ) -> Result<Option<std::sync::Arc<dyn generator::Generator>>, String> {
+        if self.dimension == 0 || !matches!(self.generator, WorldGenerator::Bedrock { .. }) {
+            return Ok(None);
+        }
+        let dimension = Dimension::try_from(self.dimension).map_err(|e| e.to_string())?;
+        self.generator.runtime_in(dimension.into(), None, None)
+    }
+
     /// The dimensions a server of this config runs, its home first: the
     /// Overworld and the others that are switched on, or only the one it names.
     pub fn runs(&self) -> Vec<Dimension> {

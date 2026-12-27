@@ -5,7 +5,7 @@ use super::{
     proto::DenseBlocks,
 };
 use crate::world::{
-    Chunk, ChunkPos, WorldBounds,
+    Chunk, ChunkPos, WorldBounds, WorldGenerator,
     chunk::{BlockStateSpace, DEFAULT_BIOME_ID, MIN_Y, blocks},
 };
 use std::{
@@ -13,7 +13,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, LazyLock, Mutex, Weak},
 };
-use unastar_noise::{block_class, runtime::Overworld};
+use unastar_noise::runtime::{Overworld, resolve_inputs};
 
 // Settlement, chunk generation and spawn search share only identical inputs.
 #[derive(PartialEq, Eq, Hash)]
@@ -31,7 +31,7 @@ pub struct RuntimeOverworld {
     seed: i64,
     tables: Overworld,
     biomes: HashMap<String, NativeBiome>,
-    spawns: Mutex<HashMap<WorldBounds, SpawnPoint>>,
+    spawns: Mutex<HashMap<(WorldGenerator, WorldBounds), SpawnPoint>>,
 }
 
 impl RuntimeOverworld {
@@ -41,27 +41,44 @@ impl RuntimeOverworld {
         dir: Option<&Path>,
         jar: Option<&Path>,
     ) -> Result<Arc<Self>, String> {
-        let source = Source {
-            seed,
-            dir: dir.map(Path::to_owned),
-            jar: jar.map(Path::to_owned),
-        };
+        let (dir, jar) = resolve_inputs(dir, jar);
+        let source = Source { seed, dir, jar };
         let mut active = ACTIVE.lock().expect("runtime generator lock poisoned");
         active.retain(|_, world| world.strong_count() != 0);
         if let Some(world) = active.get(&source).and_then(Weak::upgrade) {
             return Ok(world);
         }
-        let world = Arc::new(Self::load(seed, dir, jar)?);
+        let world = Arc::new(Self::load(
+            seed,
+            source.dir.as_deref(),
+            source.jar.as_deref(),
+        )?);
         active.insert(source, Arc::downgrade(&world));
         Ok(world)
     }
 
-    /// A later server can use different tables with the same seed.
-    pub(crate) fn spawn(self: &Arc<Self>, bounds: WorldBounds) -> SpawnPoint {
+    /// BDS-only worlds need no Java inputs. Invalid configured inputs still fail startup.
+    pub(crate) fn optional(
+        seed: i64,
+        dir: Option<&Path>,
+        jar: Option<&Path>,
+    ) -> Result<Option<Arc<Self>>, String> {
+        let (dir, jar) = resolve_inputs(dir, jar);
+        if dir.is_none() && jar.is_none() {
+            return Ok(None);
+        }
+        Self::prepare(seed, dir.as_deref(), jar.as_deref()).map(Some)
+    }
+
+    /// Different pack stacks can change the floor above the same density field.
+    pub(crate) fn spawn(
+        &self,
+        generator: WorldGenerator,
+        bounds: WorldBounds,
+        find: impl FnOnce() -> SpawnPoint,
+    ) -> SpawnPoint {
         let mut spawns = self.spawns.lock().expect("spawn cache lock poisoned");
-        *spawns
-            .entry(bounds)
-            .or_insert_with(|| super::ChunkPipeline::new(self.clone()).find_spawn_within(bounds))
+        *spawns.entry((generator, bounds)).or_insert_with(find)
     }
 
     /// Load one independent generator for tools or the server.
@@ -139,24 +156,8 @@ impl Generator for RuntimeOverworld {
     }
 
     fn block_classes(&self) -> &'static [u8] {
-        static CLASSES: LazyLock<Vec<u8>> = LazyLock::new(|| {
-            let solid = block_class::BLOCKS_MOTION | block_class::FULL_TOP_FACE;
-            let mut classes = Vec::new();
-            for (id, class) in [
-                (*blocks::AIR, block_class::AIR),
-                (*blocks::STONE, solid),
-                (*blocks::BEDROCK, solid),
-                (*blocks::WATER, block_class::FLUID | block_class::WATER),
-            ] {
-                let i = id as usize;
-                if i >= classes.len() {
-                    classes.resize(i + 1, block_class::UNMAPPED);
-                }
-                classes[i] = class;
-            }
-            classes
-        });
-        &CLASSES
+        // The search may see finished Bedrock surfaces and features.
+        super::bedrock::runtime::block_classes()
     }
 
     fn find_spawn(&self, chunk_at: &dyn Fn(ChunkPos) -> Chunk, bounds: WorldBounds) -> SpawnPoint {

@@ -5,8 +5,8 @@
 
 #### Scenario: Probe an unconfigured server
 - **WHEN** `UNASTAR_CONFIG` points into a missing directory and the binary receives `--capabilities`
-- **THEN** it creates no files and reports `protocol`, `game_version`, `generators` and `transports`
-- **AND** the generators are `super_flat` and `void_spawn_platform`, plus `java` with `java-worldgen` and `bedrock` with `bedrock-worldgen`
+- **THEN** it creates no files and reports `protocol`, `game_version`, `runtime_data`, `generators` and `transports`
+- **AND** the generators are `super_flat`, `void_spawn_platform`, `runtime_overworld` and `bedrock`, plus `java` with `java-worldgen`
 
 Evidence: crates/unastar/src/main.rs, crates/unastar/tests/capabilities.rs
 
@@ -35,4 +35,4 @@ After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` a
 - **WHEN** a config with `world.generator.kind = 'java'` is loaded by a build without `java-worldgen`
 - **THEN** loading returns `ConfigError::Validation` whose message names `java-worldgen`, `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_JAVA_SERVER_JAR`
 
-Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`legacy_default_chunk_radius_still_loads`, `java_world_requires_the_java_worldgen_feature`, `bedrock_config_requires_the_build_time_pack_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)
+Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`legacy_default_chunk_radius_still_loads`, `java_world_requires_the_java_worldgen_feature`, `bedrock_without_packs_requires_the_build_time_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)

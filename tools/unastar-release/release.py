@@ -8,9 +8,11 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
+import tomllib
 import zipfile
 from urllib.parse import quote
 
@@ -39,6 +41,12 @@ NOTICES = (
     "crates/valentine_gen/protocolgen/LICENSE-MIT",
     "crates/valentine_gen/protocolgen/NOTICE",
     "crates/valentine_gen/protocolgen/data/NOTICE.md",
+)
+
+LICENSES = ("AGPL-3.0-only.txt", "Apache-2.0.txt")
+GENERATED = (
+    "SOURCE.txt", "notices/snappy.txt", "notices/zlib.txt", "notices/rust-crates.txt",
+    *(f"notices/{name}" for name in LICENSES),
 )
 
 
@@ -91,6 +99,8 @@ def capabilities(raw):
             isinstance(value, str) and value.strip() for value in values
         ):
             raise ValueError(f"invalid {key}")
+    if "bedrock" not in data["generators"]:
+        raise ValueError("runtime Bedrock generation is missing")
     return data["protocol"], version
 
 
@@ -110,6 +120,89 @@ def archive(path, binary, files):
                 output.addfile(entry, io.BytesIO(data))
 
 
+def crate_notices(messages):
+    """Index crates Cargo actually compiled for this runner, including their notices."""
+    manifests = set()
+    with messages.open(encoding="utf-8") as stream:
+        for line in stream:
+            event = json.loads(line)
+            if event["reason"] == "compiler-artifact" and not event["package_id"].startswith("path+"):
+                manifests.add(Path(event["manifest_path"]))
+    if not manifests:
+        raise ValueError("missing third-party Cargo artifacts")
+
+    summary = []
+    texts = {}
+    for manifest in sorted(manifests):
+        root = manifest.parent
+        package = tomllib.loads(manifest.read_text(encoding="utf-8"))["package"]
+        crate = f"{package['name']} {package['version']}"
+        prefixes = ("license", "licence", "copying", "notice", "copyright")
+        names = {
+            p for p in root.iterdir() if p.is_file() and p.name.lower().startswith(prefixes)
+        }
+        for directory in ("licenses", "LICENSES"):
+            names.update(p for p in (root / directory).rglob("*") if p.is_file())
+        if "license-file" in package:
+            names.add(root / package["license-file"])
+        if not names and not package.get("license"):
+            raise ValueError(f"{crate} has no license information")
+        summary.append(f"{crate}: {package.get('license') or 'see included license'}")
+        for path in sorted(names):
+            if not path.resolve().is_relative_to(root.resolve()):
+                raise ValueError(f"{crate} notice outside crate")
+            text = path.read_bytes().strip()
+            if text:
+                texts.setdefault(text, []).append(f"{crate}/{path.relative_to(root).as_posix()}")
+    result = ["Third-party Rust crates", *sorted(summary)]
+    for text, sources in sorted(texts.items(), key=lambda pair: pair[1]):
+        result.append("\n" + "\n".join(sources) + "\n\n" + text.decode("utf-8", errors="replace"))
+    return ("\n".join(result) + "\n").encode()
+
+
+def validate_archive(path, binary, expected):
+    """Check names, file types and original build payloads without extracting files."""
+    required = {binary, *NOTICES, *GENERATED}
+    if not isinstance(expected, dict) or not required <= expected.keys():
+        raise ValueError("incomplete archive inventory")
+    native = expected.keys() - required
+    if not native or not all(re.fullmatch(
+        r"crates/valentine_gen/protocolgen/data/source/inputs/[0-9]+(?:\.[0-9]+)+/native/LICENSE", name
+    ) for name in native):
+        raise ValueError("invalid native license inventory")
+    pending = expected.copy()
+
+    def verify(name, stream):
+        """Compare uncompressed bytes to the build input exactly once."""
+        with stream:
+            if name not in pending:
+                raise ValueError(f"unexpected or duplicate archive member: {name}")
+            if hashlib.file_digest(stream, "sha256").hexdigest() != pending.pop(name):
+                raise ValueError(f"changed archive member: {name}")
+
+    if path.suffix == ".zip":
+        with zipfile.ZipFile(path) as archive:
+            for entry in archive.infolist():
+                kind = stat.S_IFMT(entry.external_attr >> 16)
+                if (kind not in (0, stat.S_IFREG) or entry.is_dir() or not entry.file_size
+                        or entry.orig_filename != entry.filename):
+                    raise ValueError(f"invalid archive member: {entry.filename}")
+                verify(entry.filename, archive.open(entry))
+    else:
+        with gzip.open(path) as stream, tarfile.open(fileobj=stream, mode="r:") as archive:
+            for entry in archive:
+                if (entry.type not in (tarfile.REGTYPE, tarfile.AREGTYPE) or not entry.size
+                        or (entry.name == binary and not entry.mode & 0o100)):
+                    raise ValueError(f"invalid archive member: {entry.name}")
+                verify(entry.name, archive.extractfile(entry))
+            # Consume the second tar end block, padding and gzip trailer (including CRC).
+            tail = stream.read(tarfile.RECORDSIZE + 1)
+            if not tarfile.BLOCKSIZE <= len(tail) <= tarfile.RECORDSIZE or any(tail):
+                raise ValueError("invalid tar trailer")
+    if pending:
+        raise ValueError(f"missing archive members: {sorted(pending)}")
+
+
 def package(target, repo, commit):
     """Smoke-test the executable without a world or installed game data."""
     asset, binary = names(target)
@@ -124,14 +217,21 @@ def package(target, repo, commit):
     inputs = Path("crates/valentine_gen/protocolgen/data/source/inputs")
     for notice in sorted(inputs.glob("*/native/LICENSE")):
         files[notice.as_posix()] = notice.read_bytes()
+    for name in LICENSES:
+        files[f"notices/{name}"] = (Path(__file__).parent / "licenses" / name).read_bytes()
+    files["notices/rust-crates.txt"] = crate_notices(Path("target/messages.jsonl"))
     for codec in ("snappy", "zlib"):
         files[f"notices/{codec}.txt"] = Path("target/notices", codec).read_bytes()
     files["SOURCE.txt"] = (
         f"Source at commit {commit}\n{repo}/tree/{commit}\n\n"
         "See LICENSE for the workspace and crates/unastar/LICENSE for Unastar.\n"
-        "The vendored bleveldb crates declare AGPL-3.0-only in Cargo.toml and\n"
-        "include GPLv3 license files. Both are reproduced under deps/.\n"
+        "bleveldb and bleveldb-sys declare AGPL-3.0-only (notices/AGPL-3.0-only.txt).\n"
+        "Their bundled GPLv3 files are preserved under deps/.\n"
+        "See notices/Apache-2.0.txt and crates/valentine_gen/protocolgen/data/NOTICE.md\n"
+        "for the embedded CloudburstMC/Data shapes. See notices/rust-crates.txt for Rust dependencies.\n"
     ).encode()
+    inventory = {name: hashlib.sha256(data).hexdigest() for name, data in files.items()}
+    (bundle / "contents.json").write_text(json.dumps(inventory), encoding="utf-8")
     archive(bundle / asset, binary, files)
 
 
@@ -150,6 +250,7 @@ def manifest(artifacts, dist, repo, tag, commit):
         asset, binary = names(target)
         path = dist / asset
         shutil.copyfile(bundle / asset, path)
+        validate_archive(path, binary, json.loads((bundle / "contents.json").read_bytes()))
         with path.open("rb") as stream:
             digest = hashlib.file_digest(stream, "sha256").hexdigest()
         checksums.append(f"{digest}  {asset}\n")

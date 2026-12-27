@@ -99,22 +99,28 @@ pub(super) struct Input<'a> {
 }
 
 /// Explicit paths take precedence over environment configuration.
-pub(super) fn load<T>(
+pub fn resolve_inputs(
     dir: Option<&Path>,
     jar: Option<&Path>,
-    build: impl FnOnce(&mut Input<'_>) -> Result<T, String>,
-) -> Result<T, String> {
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    if dir.is_some() || jar.is_some() {
+        return (dir.map(Path::to_owned), jar.map(Path::to_owned));
+    }
     let env = |key| {
         std::env::var_os(key)
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    let mut root = dir.map(Path::to_owned);
-    let mut server = jar.map(Path::to_owned);
-    if root.is_none() && server.is_none() {
-        root = env("UNASTAR_JAVA_DATA_DIR");
-        server = env("UNASTAR_JAVA_SERVER_JAR");
-    }
+    (env("UNASTAR_JAVA_DATA_DIR"), env("UNASTAR_JAVA_SERVER_JAR"))
+}
+
+/// Keep the archive alive only while compiling the selected resources.
+pub(super) fn load<T>(
+    dir: Option<&Path>,
+    jar: Option<&Path>,
+    build: impl FnOnce(&mut Input<'_>) -> Result<T, String>,
+) -> Result<T, String> {
+    let (root, server) = resolve_inputs(dir, jar);
     if root.is_none() && server.is_none() {
         return Err("runtime_overworld needs java_data_dir or java_server_jar (UNASTAR_JAVA_DATA_DIR / UNASTAR_JAVA_SERVER_JAR)".into());
     }

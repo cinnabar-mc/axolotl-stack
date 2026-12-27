@@ -21,9 +21,7 @@ fn capabilities_need_no_config_and_create_no_files() {
     if cfg!(feature = "java-worldgen") {
         generators.push("java");
     }
-    if cfg!(feature = "bedrock-worldgen") {
-        generators.push("bedrock");
-    }
+    generators.push("bedrock");
     let actual: Value = serde_json::from_slice(&output.stdout).unwrap();
     assert_eq!(
         actual,

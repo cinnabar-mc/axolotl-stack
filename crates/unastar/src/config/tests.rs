@@ -412,6 +412,7 @@ fn strict_world_variants_still_load_valid_options() {
                 platform_radius_chunks: 2,
             },
             WorldGenerator::Java { seed: 42 },
+            WorldGenerator::RuntimeOverworld { seed: 42 },
             WorldGenerator::bedrock(42),
         ] {
             let world = WorldConfig {

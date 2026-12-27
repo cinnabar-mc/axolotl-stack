@@ -22,8 +22,8 @@ use unastar_bedrock_codegen::ir::{Biome, Materials, SurfaceBuilder};
 use unastar_bedrock_codegen::model::Dimension;
 use unastar_data::blocks::BlockId;
 
-#[cfg(all(test, not(feature = "bedrock-worldgen")))]
-pub(super) fn block_classes() -> &'static [u8] {
+/// Classify every state a runtime pack can place on the terrain.
+pub(in crate::world::generator) fn block_classes() -> &'static [u8] {
     &tables::CLASSES
 }
 
@@ -345,17 +345,10 @@ impl Generator for RuntimeBedrock {
         chunk_at: &dyn Fn(ChunkPos) -> crate::world::Chunk,
         bounds: WorldBounds,
     ) -> SpawnPoint {
-        let pos = if let WorldBounds::Rect {
-            min_x,
-            max_x,
-            min_z,
-            max_z,
-        } = bounds
-        {
-            ChunkPos::new(0.clamp(min_x, max_x), 0.clamp(min_z, max_z))
-        } else {
-            ChunkPos::new(0, 0)
-        };
+        if let Some(terrain) = &self.terrain {
+            return terrain.find_spawn(chunk_at, bounds);
+        }
+        let pos = bounds.clamp(ChunkPos::new(0, 0));
         let chunk = chunk_at(pos);
         let y = self
             .world_bounds()

@@ -1,16 +1,15 @@
 ## MODIFIED Requirements
 
 ### Requirement: Config validation refuses generators the build cannot run
-`UnastarConfig::validate` SHALL reject a `bedrock` generator when the binary was built without the `bedrock-worldgen` feature, and a `java` generator when the binary was built without `java-worldgen`. The error text MUST name the missing build feature and its local inputs, so a server never starts a world its build cannot generate.
+`UnastarConfig::validate` SHALL require a local BDS directory or ZIP for `bedrock` unless baked data is available. An explicit `world.generator.bds_dir` MUST select runtime packs even in a baked build. Only a build without baked data uses `UNASTAR_BDS_DIR` as a default. The `java` kind MUST require `java-worldgen`.
 
-#### Scenario: Bedrock world without the feature
-- **WHEN** a config selecting `bedrock` is validated in a build without `bedrock-worldgen`
-- **THEN** validation fails with a message naming `--features bedrock-worldgen`, `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_BDS_DIR`
-- **AND** with the feature, the same config validates
+#### Scenario: Bedrock without a pack
+- **WHEN** a default build validates `bedrock` without a runtime source
+- **THEN** validation names `bds_dir`, `UNASTAR_BDS_DIR` and `bedrock-worldgen`
 
-#### Scenario: Default Java world without templates
-- **WHEN** a config that explicitly selects the default Java preset is loaded in a build without `java-worldgen`
-- **THEN** loading fails with `ConfigError::Validation` whose message names `java-worldgen`, `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_JAVA_SERVER_JAR`
+#### Scenario: Explicit Java world without templates
+- **WHEN** a build without `java-worldgen` loads a config selecting `java`
+- **THEN** validation names the feature and its Java inputs
 
 #### Scenario: Flat world from before generator records
 - **WHEN** a legacy flat world opens with implicit secondary dimensions
@@ -31,13 +30,13 @@
 - **WHEN** the default config finds saved chunks without a generator record, `level.dat` or a recognizable flat floor
 - **THEN** startup fails before writing a generator record
 
-Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_config_requires_the_build_time_pack_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`), crates/unastar/src/world/made_by/tests.rs (`a_legacy_flat_world_keeps_its_java_dimensions`, `a_non_flat_bds_world_requires_the_bedrock_generator`, `legacy_java_terrain_keeps_the_saved_seed_in_every_dimension`, `incomplete_legacy_terrain_stays_unrecorded`, `terrain_without_level_data_refuses_the_flat_default`)
+Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_without_packs_requires_the_build_time_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`), crates/unastar/src/world/made_by/tests.rs (`a_legacy_flat_world_keeps_its_java_dimensions`, `a_non_flat_bds_world_requires_the_bedrock_generator`, `legacy_java_terrain_keeps_the_saved_seed_in_every_dimension`, `incomplete_legacy_terrain_stays_unrecorded`, `terrain_without_level_data_refuses_the_flat_default`)
 
 ### Requirement: Worldgen data compiles ahead of time into OUT_DIR
-Worldgen derived from data SHALL be compiled by build scripts into Rust under `OUT_DIR` and included from there; generated worldgen code MUST NOT be committed and there MUST be no runtime interpreter for vanilla worldgen data. The build scripts MUST declare `rerun-if-changed` for every input they read and `rerun-if-env-changed` for the install variables (decisions 0001, 0002, 0004, 0017).
+AOT features SHALL compile data into Rust under `OUT_DIR` and declare their file and environment inputs to Cargo. Generated modules MUST stay out of the repository. Runtime generators bind local data at startup independently of those features.
 
 #### Scenario: Data-free build
-- **WHEN** neither terrain generator nor `java-data` is enabled
+- **WHEN** no AOT features are enabled
 - **THEN** flat and void worlds run without local game data
 
 #### Scenario: Java toolchain output

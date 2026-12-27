@@ -280,6 +280,35 @@ async fn runtime_bedrock_keeps_its_seed_and_requires_runtime_data_on_reopen() {
 }
 
 #[tokio::test]
+async fn runtime_bedrock_reopens_only_with_the_original_terrain_provider() {
+    let dir = runtime_install();
+    let settings = dir.path().join("noise_settings");
+    std::fs::create_dir(&settings).unwrap();
+    std::fs::write(
+        settings.join("overworld.json"),
+        serde_json::json!({
+            "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},
+            "sea_level":63,"noise_router":{"final_density":1}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let java = Build {
+        java_data_dir: Some(dir.path()),
+        ..DEFAULT
+    };
+    let selected = asking(runtime(&dir, SEED));
+    for (first, other) in [(java, DEFAULT), (DEFAULT, java)] {
+        let saved = Saved::new();
+        saved.settle(first, selected).await.unwrap();
+        let original = saved.record().await;
+        assert!(saved.settle(other, selected).await.is_err());
+        assert_eq!(saved.record().await, original);
+        saved.settle(first, selected).await.unwrap();
+    }
+}
+
+#[tokio::test]
 async fn environment_fallback_only_selects_runtime_on_an_unbaked_build() {
     let dir = runtime_install();
     for (build, name) in [
@@ -640,7 +669,7 @@ async fn a_world_of_bds_waits_for_the_build_that_can_go_on_with_it() {
 #[tokio::test]
 async fn a_generator_from_the_future_stops_the_start() {
     let world = Saved::new();
-    let mut entry = entry(FULL, JAVA).unwrap();
+    let mut entry = entry(FULL, "Overworld", JAVA).unwrap();
     let Tag::Compound(fields) = &mut entry else {
         unreachable!()
     };
