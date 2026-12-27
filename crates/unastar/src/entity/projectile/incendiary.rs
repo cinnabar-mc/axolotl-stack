@@ -51,6 +51,15 @@ pub(super) fn kills(
         && is(actor, ActorType::Ghast)
 }
 
+/// Whether `projectile` is a small fireball that met somebody fire cannot hurt: it is
+/// gone without a hurt (BDS 1.26.71: ghast, vex and zombified piglin).
+pub(super) fn spares(world: &World, projectile: Entity, actor: Entity) -> bool {
+    world
+        .get::<MobKind>(projectile)
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::SmallFireball))
+        && crate::entity::mob::combat::hit::fire_immune(world, actor)
+}
+
 /// Set the actor a projectile hurt alight.
 pub(super) fn ignite(world: &mut World, actor: Entity, ticks: u64) {
     if world.get::<Player>(actor).is_some() {

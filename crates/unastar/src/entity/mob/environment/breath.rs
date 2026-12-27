@@ -95,12 +95,16 @@ fn medium_at(world: &World, point: DVec3) -> Option<(Medium, u32)> {
     Some((medium, state))
 }
 
+/// Suffocates without the native `solid` flag (BDS 1.26.71; ice, glass and farmland do
+/// not).
+const CRUSHES: [&str; 1] = ["minecraft:grass_path"];
+
 /// Whether `point` is inside the collision shape of a solid block `state`.
 pub fn in_solid(world: &World, point: DVec3, state: u32) -> bool {
     let registry = world.registry();
     if !registry
         .get_by_runtime_id(state)
-        .is_some_and(|entry| entry.data.solid)
+        .is_some_and(|entry| entry.data.solid || CRUSHES.contains(&entry.string_id.as_str()))
     {
         return false;
     }
@@ -236,7 +240,15 @@ pub fn breathe(
                 (medium, state) = (Medium::Water, wet);
             }
             let before = buried.map_or(0, |buried| buried.0);
-            let inside = medium == Medium::Solid
+            // A mob without `minecraft:breathable` is hurt too; of those the blaze
+            // and the strider were tried, and vexes and vehicles are none of them.
+            let feels = config.is_some()
+                || matches!(
+                    kind.0.actor_type,
+                    Some(ActorType::Blaze | ActorType::Strider)
+                );
+            let inside = feels
+                && medium == Medium::Solid
                 && !breathes_anything(effects)
                 && !config.is_some_and(|config| config.breathes_solids);
             let buried = if inside { before.saturating_add(1) } else { 0 };

@@ -236,4 +236,23 @@ scenarios['strider brings a piglin'] = {
     await a.wait(20);
   },
 };
+// What a wall does to a player, and whether a pillager's on_hurt minds who hits it as the blaze's does.
+scenarios['player in stone'] = {
+  ...NIGHT, repeat: 2, ticks: 120, size: [16, 8, 16],
+  run: async (a) => { a.player([8, 0, 8]); await a.wait(80); a.note('buried'); a.fill([0, 0, 0], [15, 7, 15], 'stone'); await a.wait(38); },
+};
+scenarios['pillager told'] = {
+  ...NIGHT, repeat: 2, ticks: 170, size: [16, 8, 16],
+  run: async (a) => {
+    const player = a.player([2, 0, 8], { mode: 'Creative' });
+    const golem = a.spawn('iron_golem', [14, 0, 14], { label: 'golem' }); still(golem);
+    for (const [what, by] of [['golem', golem], ['nobody', null], ['player', player]]) {
+      const it = a.spawn('pillager', [8, 0, 8], { label: what, spawnEvent: 'minecraft:spawn_as_patrol_follower' });
+      still(it); await a.wait(10); a.note(what);
+      it.applyDamage(1, by ? { cause: 'entityAttack', damagingEntity: by } : undefined); await a.wait(30); it.remove();
+    }
+  },
+};
+for (const mob of ['vex', 'blaze', 'magma_cube', 'zombie_pigman', 'cow'])
+  scenarios[`small ball on ${mob}`] = { ...NIGHT, ticks: 30, size: [16, 8, 9], run: async (a) => { a.spawn(mob, [8, 0, 4], { label: 'victim' }); await a.wait(5); a.set([13, 0, 4], 'dispenser', { facing_direction: 4 }); a.block([13, 0, 4]).getComponent('minecraft:inventory').container.addItem(a.item('fire_charge', 4)); await a.wait(2); a.set([14, 0, 4], 'redstone_block'); await a.wait(20); } };
 export { scenarios };

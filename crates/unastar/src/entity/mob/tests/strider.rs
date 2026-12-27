@@ -417,10 +417,17 @@ fn a_fungus_on_a_stick_steers_and_boosts_a_strider_on_lava() {
     assert!((ratio - 3.055).abs() < 0.01, "{ratio}");
     assert_eq!(durability_damage(&held(&mut a)), 1, "one boost at a time");
     // 32 of the 320 ticks are over.
-    a.ticks(260);
+    let back = |a: &mut Arena, ticks: u64| {
+        // It would leave the loaded lava.
+        for _ in 0..ticks / 20 {
+            put(a, strider, start);
+            a.ticks(20);
+        }
+    };
+    back(&mut a, 260);
     let ratio = stride(&mut a, strider) / walking;
     assert!((ratio - 3.055).abs() < 0.01, "{ratio} near the end");
-    a.ticks(60);
+    back(&mut a, 60);
     let after = stride(&mut a, strider);
     assert!((after - walking).abs() < 1.0e-3, "{after} after the boost");
 

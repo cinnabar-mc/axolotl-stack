@@ -149,12 +149,16 @@ fn a_cactus_and_a_wall_hurt() {
     h.ticks(10);
     assert_eq!(h.health(), 18.0);
 
-    // Half a second inside a wall.
+    // Inside a wall, by BDS 1.26.71's clock.
     let mut h = inside("minecraft:stone");
-    h.ticks(8);
+    h.ticks(5);
     assert_eq!(h.health(), 20.0);
     h.ticks(3);
-    assert_eq!(h.health(), 19.0);
+    assert_eq!(h.health(), 18.0);
+    h.ticks(6);
+    assert_eq!(h.health(), 18.0);
+    h.ticks(4);
+    assert_eq!(h.health(), 16.0);
     assert_eq!(cause(&mut h), Some(ActorDamageCause::Suffocation));
     for name in ["minecraft:glass", "minecraft:oak_leaves"] {
         let mut h = inside(name);

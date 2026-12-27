@@ -304,12 +304,14 @@ fn a_pillager_fights_by_hand_under_water() {
 }
 
 /// `on_hurt`, `on_hurt_by_player`: a patrolling pillager that calmed has no
-/// attack until a hit gives it its crossbow attack back; each trigger does
-/// it alone, the player's only for a player's hit.
+/// attack until a player's hit gives it its crossbow attack back; each trigger
+/// does it alone, and no other hit does (BDS 1.26.71 fired neither for an iron
+/// golem's hit or nobody's, and both for a player's).
 #[test]
 fn a_calm_patrolling_pillager_fights_again_when_hurt() {
     for (by_player, trigger, wakes) in [
-        (false, "on_hurt", true),
+        (false, "on_hurt", false),
+        (true, "on_hurt", true),
         (true, "on_hurt_by_player", true),
         (false, "on_hurt_by_player", false),
     ] {

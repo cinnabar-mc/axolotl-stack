@@ -31,18 +31,27 @@ use super::goals::GoalContext;
 use super::sensing::can_see;
 use super::targeting::Candidate;
 use super::turns::next_turn;
+use unastar_data::actor_identifiers::ActorType;
+
 use crate::entity::components::Player;
 use crate::entity::mob::components::caravan::strength_of;
 use crate::entity::mob::components::{AvoidEntry, AvoidMobTypeGoal};
 use crate::entity::mob::constants::SWIM_SEARCH_TICKS;
 use crate::entity::mob::events::MobFacts;
 
-/// A mob is fled only when it is nearer than this, whatever `max_dist` says (BDS
+/// These flee a mob only when it is nearer than this, whatever `max_dist` says (BDS
 /// 1.26.71, `mob/testdata/bds-1.26.71-nether.json`: piglins with 6 and hoglins with
 /// 10 ran from mobs 3 and 3.5 blocks away at once and never from 4.5 to 10.5,
-/// whichever way they looked; creepers, spiders and villagers did alike). Players
-/// were not tried and keep `max_dist`.
+/// whichever way they looked; creepers, spiders and villagers did alike). The others
+/// were not tried and keep `max_dist`, as all do for players.
 const MOB_NOTICED: f64 = 4.0;
+const NOTICES_LATE: [ActorType; 5] = [
+    ActorType::Piglin,
+    ActorType::Hoglin,
+    ActorType::Creeper,
+    ActorType::Spider,
+    ActorType::VillagerV2,
+];
 
 /// Runtime state of the avoid goal.
 #[derive(Debug, Default)]
@@ -66,6 +75,10 @@ impl GoalContext<'_> {
         let own = self.aabb();
         let area = own.inflate(DVec3::new(reach, 3.0, reach));
         let eye = self.self_eye();
+        let late = self
+            .archetype
+            .actor_type
+            .is_some_and(|actor| NOTICES_LATE.contains(&actor));
         let mobs = self.nearby.mobs_in(area).map(|m| m.entity);
         let players = self
             .nearby
@@ -78,7 +91,8 @@ impl GoalContext<'_> {
                 let distance = self.body.feet.distance(candidate.pos);
                 let entry = goal.entries.iter().position(|entry| {
                     distance <= f64::from(entry.max_dist)
-                        && (distance < MOB_NOTICED
+                        && (!late
+                            || distance < MOB_NOTICED
                             || self.world.get::<Player>(candidate.entity).is_some())
                         && self.avoids(entry, candidate.entity)
                         && (!entry.check_if_outnumbered || self.outnumbered_by(candidate.entity))

@@ -119,6 +119,9 @@ pub const WATER_DRAG: f64 = 0.8;
 pub const LIQUID_GRAVITY: f64 = 0.02;
 /// Lava drag; provisional (the Java Edition value).
 pub const LAVA_DRAG: f64 = 0.5;
+/// ... and one that lava carries (BDS 1.26.71: a steered strider's first steps on lava
+/// are 0.0742, 0.1187, 0.1452).
+pub const LAVA_WALKER_DRAG: f64 = 0.6;
 /// Push per unit of forward input in water of a mob without an
 /// `minecraft:underwater_movement` attribute row (the native default).
 pub const WATER_MOVE_SPEED: f32 = 0.02;
@@ -268,6 +271,9 @@ pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 /// the strider, whose authored `liquid_y_offset` is 0.25 (BDS 1.26.71: 0.4 over
 /// the bottom of the lava's top block, to the hundredth its last step went past).
 pub const AFLOAT_DEPTH: f64 = 0.6;
+/// From there it steps up to a shore level with the lava (BDS 1.26.71: a steered
+/// strider did without slowing down; a block higher it did not).
+pub const AFLOAT_STEP: f64 = 0.61;
 
 // --- Hoglins and piglins (`mob::ai::{group, avoid_block, admire, barter, go_home}`)
 

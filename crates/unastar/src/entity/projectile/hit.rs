@@ -220,6 +220,9 @@ fn impact_damage(
     if world.get::<MobKind>(actor).is_none() && world.get::<Player>(actor).is_none() {
         return (false, 0.0);
     }
+    if super::incendiary::spares(world, projectile, actor) {
+        return (true, 0.0);
+    }
     let enchants = world.get::<ArrowEnchants>(projectile).cloned();
     let filtered_out = impact.filter.as_deref().is_some_and(|wanted| {
         world

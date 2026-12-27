@@ -690,6 +690,7 @@ fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     a.move_player(GROUND + DVec3::X * 2.0);
     *a.world().get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, 0.0);
     let ghast = dummy(&mut a, GHAST, GROUND + DVec3::X * 10.0);
+    a.world().entity_mut(ghast).insert(Health::new(10.0));
     let from = GROUND + DVec3::new(4.0, 1.1, 0.0);
     let ball = shot(&mut a, FIREBALL, ghast, from, DVec3::NEG_X * 1.6);
     let id = a.world().get::<RuntimeId>(ball).unwrap().0;

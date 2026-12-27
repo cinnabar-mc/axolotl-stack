@@ -18,10 +18,8 @@
 //! - **A wither rose** withers who stands in it, not on peaceful.
 //! - **A wall**: with its eyes inside a solid block a player suffocates.
 //!
-//! Only the freezing is measured. The amounts and exceptions are public
-//! reference (Minecraft Wiki "Damage"), the first half second in a wall is
-//! ours: a player that is just being pushed out, or whose pose is about to
-//! follow it into a low gap, is not hurt.
+//! The freezing and the wall are measured. The other amounts and the exceptions
+//! are public reference (Minecraft Wiki "Damage").
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -30,7 +28,8 @@ use unastar_rules::ids::Enchantment;
 
 use super::actor_data::{LOW_EYE_HEIGHT, PlayerActorData};
 use super::constants::{
-    CACTUS_DAMAGE, MAGMA_DAMAGE, STANDING_DEPTH, WALL_HURT_INTERVAL, WITHER_ROSE_TICKS,
+    CACTUS_DAMAGE, MAGMA_DAMAGE, STANDING_DEPTH, WALL_FIRST_HURT, WALL_HURT_INTERVAL,
+    WITHER_ROSE_TICKS,
 };
 use super::environment::{Burning, LivingPlayers, environment_hit, hurtable};
 use super::hurt_player;
@@ -139,7 +138,11 @@ fn expose(world: &mut World, player: Entity, feet: DVec3) {
         (touched.cactus, CACTUS_DAMAGE, Cause::Contact),
         (touched.magma, MAGMA_DAMAGE, Cause::Magma),
         (
-            inside && seen.walled.is_multiple_of(WALL_HURT_INTERVAL),
+            inside
+                && seen
+                    .walled
+                    .checked_sub(WALL_FIRST_HURT)
+                    .is_some_and(|since| since.is_multiple_of(WALL_HURT_INTERVAL)),
             SUFFOCATION_DAMAGE,
             Cause::Suffocation,
         ),

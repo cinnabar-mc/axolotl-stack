@@ -837,7 +837,7 @@ fn a_villager_bds_saved_loads_with_its_profession_and_trades() {
 fn a_villager_runs_from_zombies_and_from_pain() {
     let mut a = village(18, WORK);
     let mob = villager(&mut a, UNSKILLED, GROUND);
-    let zombie = still(&mut a, ZOMBIE, GROUND + DVec3::X * 5.0);
+    let zombie = still(&mut a, ZOMBIE, GROUND + DVec3::X * 3.5);
     wait(&mut a, 200, "it runs from the zombie", |a| {
         a.feet(mob).distance(a.feet(zombie)) > 8.5
     });

@@ -179,6 +179,11 @@ fn derive(
             .filter(|_| walk.is_some_and(|w| w.can_walk_in_lava))
             .map(|goal| goal.depth.max(crate::entity::mob::constants::AFLOAT_DEPTH)),
     };
+    if body.blocks.lava_depth.is_some() {
+        body.step_height = body
+            .step_height
+            .max(crate::entity::mob::constants::AFLOAT_STEP);
+    }
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.
     body.collides = has_collision;

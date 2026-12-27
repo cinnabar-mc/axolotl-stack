@@ -946,6 +946,7 @@ fn use_held(a: &mut Arena) {
 fn a_boost_speeds_the_pig_up_and_wears_the_carrot() {
     let mut a = floor(23, Difficulty::Peaceful, GameMode::Survival);
     let pig = ridden_pig(&mut a);
+    let start = a.feet(pig);
     a.hold("minecraft:carrot_on_a_stick", 1);
     look(&mut a, 0.0);
     a.ticks(30);
@@ -970,8 +971,11 @@ fn a_boost_speeds_the_pig_up_and_wears_the_carrot() {
         inventory.0.item(0).unwrap().clone()
     };
     assert_eq!(durability_damage(&held(&mut a)), 2, "one boost at a time");
-    // 1 + 22 of the 60 ticks are over.
-    a.ticks(50);
+    // 1 + 22 of the 60 ticks are over. It would leave the loaded ground.
+    for _ in 0..5 {
+        a.world().get_mut::<Position>(pig).unwrap().0 = start;
+        a.ticks(10);
+    }
     let after = step(&mut a);
     assert!((after - walking).abs() < 1e-3, "{after} after the boost");
 

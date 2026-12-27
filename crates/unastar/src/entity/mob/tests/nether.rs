@@ -248,7 +248,7 @@ fn an_outnumbered_hoglin_flees_hunting_piglins() {
         let mut a = floor(204, Difficulty::Normal, GameMode::Creative);
         let hoglin = settled(&mut a, HOGLIN, at(0.5));
         for index in 0..piglins {
-            let feet = at(4.5) + DVec3::Z * f64::from(index);
+            let feet = at(3.5) + DVec3::Z * f64::from(index);
             let piglin = settled(&mut a, PIGLIN, feet);
             a.world().entity_mut(piglin).insert(AttackTarget(hoglin));
         }

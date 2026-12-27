@@ -63,8 +63,10 @@ pub const MAGMA_DAMAGE: f32 = 1.0;
 /// Feet no farther than this from a block's top stand on it, and a box that
 /// reaches no farther than this into a block only touches it.
 pub const STANDING_DEPTH: f64 = 0.01;
-/// Ticks of being inside a wall between two hits: half a second (Minecraft
-/// Wiki "Suffocation"), the first one too (ours).
+/// Ticks of being inside a wall until the first hit and between two (BDS 1.26.71:
+/// a player that stone was put around lost 2 in the seventh tick and every ten
+/// after, as every mob, `mob/testdata/bds-1.26.71-nether.json`).
+pub const WALL_FIRST_HURT: u64 = 7;
 pub const WALL_HURT_INTERVAL: u64 = 10;
 /// How long a wither rose withers (Minecraft Wiki "Wither Rose": 2 seconds).
 pub const WITHER_ROSE_TICKS: u32 = 40;

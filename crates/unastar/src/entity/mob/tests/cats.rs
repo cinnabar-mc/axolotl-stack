@@ -392,7 +392,7 @@ fn a_creeper_runs_from_a_cat() {
     a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
     let cat = adult(&mut a, CAT, GROUND);
     a.world().entity_mut(cat).remove::<MobBrain>();
-    let creeper = a.adult("minecraft:creeper", GROUND + DVec3::X * 4.0);
+    let creeper = a.adult("minecraft:creeper", GROUND + DVec3::X * 3.5);
     a.world().entity_mut(creeper).remove::<RandomStrollGoal>();
     wait(&mut a, 400, "the creeper flees", |a| {
         a.feet(creeper).distance(GROUND) > 8.0

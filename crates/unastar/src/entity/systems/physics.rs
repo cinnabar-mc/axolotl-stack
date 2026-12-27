@@ -612,9 +612,10 @@ fn apply_living_drag(
     swimming: bool,
     velocity: &mut DVec3,
 ) {
-    use crate::entity::mob::constants::{LAVA_DRAG, LIQUID_GRAVITY, WATER_DRAG};
+    use crate::entity::mob::constants::{LAVA_DRAG, LAVA_WALKER_DRAG, LIQUID_GRAVITY, WATER_DRAG};
     let liquid_drag = liquid.map(|kind| match kind {
         LiquidKind::Water => WATER_DRAG,
+        LiquidKind::Lava if body.blocks.lava_depth.is_some() => LAVA_WALKER_DRAG,
         LiquidKind::Lava => LAVA_DRAG,
     });
     let horizontal = if let Some(drag) = liquid_drag {
