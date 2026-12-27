@@ -5,17 +5,20 @@
 //! no stage timers. Use normal builds for throughput and A/B wall-time comparisons.
 
 use std::alloc::{GlobalAlloc, Layout, System};
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, VecDeque};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::Instant;
 
 use anyhow::{Context, Result, bail, ensure};
 use serde::{Deserialize, Serialize};
-use unastar::world::ChunkPos;
-use unastar::world::ecs::generation_worker::{ChunkGenerationWorker, ColumnSource};
+use sha2::{Digest, Sha256};
+use unastar::world::ecs::generation_worker::{
+    ChunkGenerationWorker, ColumnSource, generation_threads,
+};
 use unastar::world::generator::{ChunkPipeline, FlatGenerator, Generator};
+use unastar::world::{Chunk, ChunkPos, WorldBounds, WorldGenerator};
 use unastar_noise::profile::{self, Stage};
 
 struct CountingAlloc;
@@ -75,9 +78,49 @@ struct Options {
     ratchet: Option<String>,
     seed: Option<i64>,
     side: Option<i32>,
+    /// Only for the runtime modes.
+    runtime: RuntimeOptions,
+}
+
+/// The seed of Calcite's published generation benchmark.
+const RUNTIME_SEED: i64 = 114_862_964_781_274_189;
+
+/// Chunks between the warmup square and the measured one: more than a chunk's
+/// decoration reads, so warmup never fills a cache the measurement uses.
+const WARMUP_GAP: i32 = 64;
+
+#[derive(Default, PartialEq)]
+struct RuntimeOptions {
+    center: (i32, i32),
+    chunks: Option<usize>,
+    warmup: usize,
+    threads: Option<usize>,
+    hash: bool,
+}
+
+/// Side of the square of `chunks` chunks, which must be even so that it can be
+/// centered on a chunk corner.
+fn even_side(name: &str, chunks: usize) -> Result<i32> {
+    let side = chunks.isqrt();
+    ensure!(
+        side * side == chunks && side.is_multiple_of(2),
+        "{name} must be the square of an even number, such as 16384"
+    );
+    Ok(i32::try_from(side)?)
+}
+
+/// Row-major positions of the even-sided square whose middle is the north-west
+/// corner of chunk `center`.
+fn square((x, z): (i32, i32), side: i32) -> impl Iterator<Item = ChunkPos> {
+    let half = side / 2;
+    (z - half..z + half).flat_map(move |z| (x - half..x + half).map(move |x| ChunkPos::new(x, z)))
 }
 
 impl Options {
+    fn is_runtime(&self) -> bool {
+        matches!(self.mode.as_str(), "runtime-java" | "runtime-bedrock")
+    }
+
     fn parse() -> Result<Self> {
         let mut options = Self {
             kind: "java".into(),
@@ -87,6 +130,7 @@ impl Options {
             ratchet: None,
             seed: None,
             side: None,
+            runtime: RuntimeOptions::default(),
         };
         let mut args = std::env::args().skip(1);
         while let Some(arg) = args.next() {
@@ -105,6 +149,31 @@ impl Options {
                     ensure!(side > 0 && side % 2 == 1, "--side must be positive and odd");
                     options.side = Some(side);
                 }
+                "--center-x" => {
+                    options.runtime.center.0 =
+                        args.next().context("--center-x needs a chunk")?.parse()?;
+                }
+                "--center-z" => {
+                    options.runtime.center.1 =
+                        args.next().context("--center-z needs a chunk")?.parse()?;
+                }
+                "--chunks" => {
+                    let chunks = args.next().context("--chunks needs a count")?.parse()?;
+                    ensure!(chunks > 0, "--chunks must be positive");
+                    even_side("--chunks", chunks)?;
+                    options.runtime.chunks = Some(chunks);
+                }
+                "--warmup" => {
+                    options.runtime.warmup =
+                        args.next().context("--warmup needs a count")?.parse()?;
+                    even_side("--warmup", options.runtime.warmup)?;
+                }
+                "--threads" => {
+                    let threads = args.next().context("--threads needs a count")?.parse()?;
+                    ensure!(threads > 0, "--threads must be positive");
+                    options.runtime.threads = Some(threads);
+                }
+                "--hash" => options.runtime.hash = true,
                 "--ratchet" => {
                     options.ratchet = Some(args.next().context("--ratchet needs a path")?)
                 }
@@ -122,7 +191,7 @@ impl Options {
                 }
                 "--help" | "-h" => {
                     println!(
-                        "worldgen_bench [--kind java|bedrock|flat] [--mode serial|throughput|spawn|area|network] [--workers 1,4,8,16] [--json] [--ratchet path]\nArea mode: [--seed N] [--side 101], a cold row-major square centered on chunk 0,0.\nStage breakdown: build with --features worldgen-profile. Ratchets only accept serial stage-enabled runs."
+                        "worldgen_bench [--kind java|bedrock|flat] [--mode serial|throughput|spawn|area|network] [--workers 1,4,8,16] [--json] [--ratchet path]\nArea mode: [--seed N] [--side 101], a cold row-major square centered on chunk 0,0.\nRuntime modes: --mode runtime-java|runtime-bedrock [--seed N] [--center-x X] [--center-z Z] [--chunks 1024] [--warmup 0] [--threads N] [--hash]\n  read UNASTAR_JAVA_JAR, UNASTAR_BDS_DIR, UNASTAR_DATA_DIR and UNASTAR_CLIMATE_REPORT; no features needed.\nStage breakdown: build with --features worldgen-profile. Ratchets only accept serial stage-enabled runs."
                     );
                     std::process::exit(0);
                 }
@@ -133,13 +202,21 @@ impl Options {
             matches!(
                 options.mode.as_str(),
                 "serial" | "throughput" | "spawn" | "area" | "network"
-            ),
+            ) || options.is_runtime(),
             "unknown mode {}",
             options.mode
         );
         ensure!(
-            options.mode == "area" || (options.seed.is_none() && options.side.is_none()),
-            "--seed and --side require --mode area"
+            options.mode == "area" || options.side.is_none(),
+            "--side requires --mode area"
+        );
+        ensure!(
+            options.mode == "area" || options.is_runtime() || options.seed.is_none(),
+            "--seed requires --mode area or a runtime mode"
+        );
+        ensure!(
+            options.is_runtime() || options.runtime == RuntimeOptions::default(),
+            "--center-x, --center-z, --chunks, --warmup, --threads and --hash require a runtime mode"
         );
         ensure!(
             options.ratchet.is_none() || (options.mode == "serial" && profile::ENABLED),
@@ -391,7 +468,7 @@ fn pool_run(
         let source = ColumnSource {
             dimension: 0,
             pipeline: pipeline.clone(),
-            bounds: unastar::world::WorldBounds::Infinite,
+            bounds: WorldBounds::Infinite,
         };
         let generation_started = Instant::now();
         let receivers: Vec<_> = positions
@@ -455,7 +532,7 @@ struct NetworkResult {
 
 /// Saves the chunks to a scratch LevelDB world, reopens it and loads them
 /// again: per-chunk save and cold load time.
-fn storage(chunks: &[unastar::world::chunk::Chunk]) -> Result<(f64, f64)> {
+fn storage(chunks: &[Chunk]) -> Result<(f64, f64)> {
     use unastar::storage::{ChunkColumn, LevelDBWorldProvider, WorldProvider};
     let dir = tempfile::tempdir()?;
     let n = chunks.len() as f64;
@@ -571,8 +648,219 @@ fn network(options: &Options, fixture: &Fixture) -> Result<()> {
     Ok(())
 }
 
+/// A nonempty path from the environment.
+fn env_path(name: &str) -> Option<PathBuf> {
+    std::env::var_os(name)
+        .filter(|value| !value.is_empty())
+        .map(PathBuf::from)
+}
+
+/// The generator a server with the same local inputs would run. Nothing of
+/// Mojang's is in the binary: every table comes from the named paths.
+fn runtime_generator(mode: &str, seed: i64) -> Result<Arc<dyn Generator>> {
+    unastar_data::runtime::install(env_path("UNASTAR_DATA_DIR").as_deref())
+        .map_err(anyhow::Error::msg)?;
+    // Only needed until the tables are loaded.
+    let report = tempfile::tempdir()?;
+    let climate = env_path("UNASTAR_CLIMATE_REPORT");
+    if let Some(path) = &climate {
+        std::fs::copy(path, report.path().join("biome_parameters_overworld.json"))
+            .with_context(|| format!("UNASTAR_CLIMATE_REPORT ({})", path.display()))?;
+    }
+    let jar = env_path("UNASTAR_JAVA_JAR").or_else(|| env_path("UNASTAR_JAVA_SERVER_JAR"));
+    ensure!(
+        climate.is_none() || jar.is_some(),
+        "UNASTAR_CLIMATE_REPORT needs UNASTAR_JAVA_JAR"
+    );
+    let dir = climate.is_some().then(|| report.path());
+    let mut generator = WorldGenerator::bedrock(seed);
+    if mode == "runtime-java" {
+        generator = WorldGenerator::RuntimeOverworld { seed };
+    } else if let WorldGenerator::Bedrock { bds_dir, .. } = &mut generator {
+        let path = env_path("UNASTAR_BDS_DIR").context("runtime-bedrock needs UNASTAR_BDS_DIR")?;
+        *bds_dir = Some(path.into());
+    }
+    generator
+        .build_with_data(dir, jar.as_deref())
+        .map_err(anyhow::Error::msg)
+}
+
+/// Digest of everything a chunk is to a player: both block layers, the biome of
+/// every block and the height map.
+fn chunk_digest(chunk: &Chunk) -> [u8; 32] {
+    let columns = || (0..16).flat_map(|z| (0..16).map(move |x| (x, z)));
+    let mut bytes = Vec::with_capacity(16 * 16 * 384 * 12);
+    bytes.extend(chunk.x.to_le_bytes());
+    bytes.extend(chunk.z.to_le_bytes());
+    for y in chunk.block_bounds() {
+        let y = y as i16;
+        for (x, z) in columns() {
+            bytes.extend(chunk.get_block_layer(x, y, z, 0).to_le_bytes());
+            bytes.extend(chunk.get_block_layer(x, y, z, 1).to_le_bytes());
+            let biome = chunk.biome_at(x, y, z).unwrap_or(u32::MAX);
+            bytes.extend(biome.to_le_bytes());
+        }
+    }
+    for (x, z) in columns() {
+        bytes.extend(chunk.height_map().at(x, z).to_le_bytes());
+    }
+    Sha256::digest(&bytes).into()
+}
+
+/// Generates `positions` on `pool`, keeping only a few requests per worker in
+/// flight so finished chunks never pile up. Returns the chunks' digests in the
+/// order of `positions`, if wanted.
+async fn generate_all(
+    pool: &ChunkGenerationWorker,
+    source: &ColumnSource,
+    positions: impl Iterator<Item = ChunkPos>,
+    hash: bool,
+) -> Result<Vec<[u8; 32]>> {
+    const REQUESTS_PER_WORKER: usize = 8;
+    let mut positions = positions.fuse();
+    let mut requests = VecDeque::new();
+    let mut digests = VecDeque::new();
+    let mut done = Vec::new();
+    loop {
+        while requests.len() < pool.threads() * REQUESTS_PER_WORKER
+            && let Some(pos) = positions.next()
+        {
+            requests.push_back(
+                pool.generate(pos.x, pos.z, None, source.clone())
+                    .context("generation pool stopped")?,
+            );
+        }
+        let Some(request) = requests.pop_front() else {
+            break;
+        };
+        let (column, loaded) = request.await.context("generation worker panicked")??;
+        ensure!(!loaded, "cold benchmark unexpectedly loaded storage");
+        if hash {
+            digests.push_back(tokio::task::spawn_blocking(move || {
+                chunk_digest(&column.chunk)
+            }));
+            if digests.len() > pool.threads() * REQUESTS_PER_WORKER
+                && let Some(digest) = digests.pop_front()
+            {
+                done.push(digest.await?);
+            }
+        } else {
+            std::hint::black_box(column);
+        }
+    }
+    for digest in digests {
+        done.push(digest.await?);
+    }
+    Ok(done)
+}
+
+#[derive(Serialize)]
+struct RuntimeResult {
+    mode: String,
+    seed: i64,
+    center: (i32, i32),
+    chunks: usize,
+    warmup: usize,
+    threads: usize,
+    setup_ms: f64,
+    warmup_ms: f64,
+    generation_ms: f64,
+    /// Includes the digests with `--hash`: compare rates without it.
+    chunks_per_second: f64,
+    /// SHA-256 over the chunks' digests in row-major order.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    hash: Option<String>,
+}
+
+/// Generates an even-sided square with the tables a default build loads from
+/// local files, on the server's generation pool.
+fn runtime(options: &Options) -> Result<()> {
+    let RuntimeOptions {
+        center,
+        chunks,
+        warmup,
+        threads,
+        hash,
+    } = options.runtime;
+    let chunks = chunks.unwrap_or(1024);
+    let threads = threads.unwrap_or_else(|| generation_threads(0));
+    let seed = options.seed.unwrap_or(RUNTIME_SEED);
+    let (side, warm_side) = (
+        even_side("--chunks", chunks)?,
+        even_side("--warmup", warmup)?,
+    );
+    let started = Instant::now();
+    let source = ColumnSource {
+        dimension: 0,
+        pipeline: Arc::new(ChunkPipeline::new(runtime_generator(&options.mode, seed)?)),
+        bounds: WorldBounds::Infinite,
+    };
+    let setup_ms = started.elapsed().as_secs_f64() * 1e3;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .max_blocking_threads(threads)
+        .build()?;
+    let (warmup_ms, generation_ms, digests) = runtime.block_on(async {
+        let pool = ChunkGenerationWorker::spawn(threads);
+        let away = side / 2 + WARMUP_GAP + warm_side / 2;
+        let started = Instant::now();
+        generate_all(
+            &pool,
+            &source,
+            square((center.0 + away, center.1), warm_side),
+            false,
+        )
+        .await?;
+        let warmup_ms = started.elapsed().as_secs_f64() * 1e3;
+        let started = Instant::now();
+        let digests = generate_all(&pool, &source, square(center, side), hash).await?;
+        let generation_ms = started.elapsed().as_secs_f64() * 1e3;
+        Ok::<_, anyhow::Error>((warmup_ms, generation_ms, digests))
+    })?;
+    let result = RuntimeResult {
+        mode: options.mode.clone(),
+        seed,
+        center,
+        chunks,
+        warmup,
+        threads,
+        setup_ms,
+        warmup_ms,
+        generation_ms,
+        chunks_per_second: chunks as f64 / generation_ms * 1e3,
+        hash: hash.then(|| format!("{:x}", Sha256::digest(digests.concat()))),
+    };
+    if options.json {
+        println!("{}", serde_json::to_string_pretty(&result)?);
+        return Ok(());
+    }
+    println!(
+        "| mode | seed | center | chunks | warmup | threads | setup ms | generation ms | chunks/s |"
+    );
+    println!("|---|---:|---|---:|---:|---:|---:|---:|---:|");
+    println!(
+        "| {} | {} | {:?} | {} | {} | {} | {:.1} | {:.1} | {:.1} |",
+        result.mode,
+        result.seed,
+        result.center,
+        result.chunks,
+        result.warmup,
+        result.threads,
+        result.setup_ms,
+        result.generation_ms,
+        result.chunks_per_second
+    );
+    if let Some(hash) = result.hash {
+        println!("\nhash {hash}");
+    }
+    Ok(())
+}
+
 fn run() -> Result<()> {
     let options = Options::parse()?;
+    if options.is_runtime() {
+        return runtime(&options);
+    }
     let path =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/bds_1_26_51_seed_12345.json");
     let mut fixture: Fixture = serde_json::from_slice(&std::fs::read(path)?)?;
