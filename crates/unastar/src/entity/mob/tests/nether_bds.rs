@@ -21,7 +21,7 @@ use crate::entity::mob::ai::{MobBrain, provoke};
 use crate::entity::mob::combat::melee::melee_attack;
 use crate::entity::mob::combat::{self, HurtTimer};
 use crate::entity::mob::components::{
-    AttackCooldown, AvoidBlockGoal, EnvironmentSensorConfig, Home, MoveToLiquidGoal,
+    AttackCooldown, AvoidBlockGoal, EnvironmentSensorConfig, GroupSize, Home, MoveToLiquidGoal,
     RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
 };
 use crate::entity::mob::constants::BLAZE_HOVER;
@@ -885,6 +885,10 @@ fn one_block_of_water_drowns_whom_it_drowns_on_bds() {
         let mut a = quiet(18, 1, |_| None);
         let mob = still(&mut a, &name, GROUND);
         keep(&mut a, mob);
+        // A hoglin would turn before it drowned.
+        a.world()
+            .entity_mut(mob)
+            .remove::<EnvironmentSensorConfig>();
         for pos in cells(IVec3::new(-3, 64, -3), IVec3::new(3, 64, 3)) {
             a.set_block(pos, "minecraft:water");
         }
@@ -940,6 +944,8 @@ fn mobs_are_fled_from_as_near_as_on_bds() {
             a.ticks(21);
             for &foe in &foes {
                 provoke(a.world(), foe, it);
+                // Without a brain they do not count each other.
+                a.world().entity_mut(foe).insert(GroupSize(2));
             }
         }
         a.ticks(25);
