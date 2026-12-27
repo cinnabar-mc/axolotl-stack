@@ -98,11 +98,14 @@ payload parsed, into our own struct. A JWT library's `decode` also reads the cla
 A session without room stops reading. Its reserve remains available when others hold the whole pool.
 A queue of 2,048 movement inputs can also draw from the pool.
 
-The network task publishes a batch to the tick after its last packet. The queue holds more than
-one full batch (1,600 packets), so only an earlier batch can block it on slots. Decoded bytes are
-different. A batch can exceed its own budget, or several unfinished batches can fill the pool.
-Before waiting for bytes the task publishes its queued prefix so the next tick can release those
-charges. A scheduler yield or a wait for slots leaves the batch intact.
+The network task publishes a batch after its last packet. The default limit of 1,600 fits in the
+queue. With a larger custom limit, a batch that fills every slot on its own publishes that prefix.
+Waiting for earlier batches to drain leaves the current batch intact.
+
+A batch can exceed its own byte budget, or several unfinished batches can fill the pool.
+The task publishes its prefix before waiting for bytes or if a transport write stalls while
+it holds shared bytes. The tick can then release the charges. A scheduler yield alone keeps
+the batch intact.
 
 The tick finishes the current batch once a session reaches 256 packets. The independent flood
 bucket allows 3,200 packets ahead of 1,280 per second of real time. A slow tick alone costs no

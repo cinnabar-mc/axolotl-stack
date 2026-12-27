@@ -116,7 +116,8 @@ No setting gives anybody rights or lifts the limits below.
 Each session queues up to 2,048 decoded packets. The tick rotates the first session and
 routes each session's batches in order. Once it has routed 256 packets for that session,
 it finishes the batch and leaves the next one for the next tick. A batch can contain
-1,600 packets. Only a wait for decoded bytes can split one, so the tick can free those bytes.
+1,600 packets. A session waiting for decoded bytes or holding shared bytes across a stalled
+write can release a partial batch so the tick can free those bytes.
 A leaving player gets the same turn before the server saves and despawns them.
 The server drops any remaining backlog and logs its size at debug.
 

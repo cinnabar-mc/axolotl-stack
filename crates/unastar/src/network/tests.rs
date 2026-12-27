@@ -2,7 +2,7 @@
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -20,7 +20,7 @@ use jolyne::valentine::{
 };
 use jolyne::{BedrockStream, WorldTemplate};
 use p384::SecretKey;
-use tokio::sync::{Semaphore, broadcast, mpsc};
+use tokio::sync::{Notify, Semaphore, broadcast, mpsc};
 use tokio::time::{sleep, timeout};
 
 use super::inbound::{
@@ -31,7 +31,15 @@ use super::*;
 const SESSION: SessionId = 1;
 const TIMEOUT: Duration = Duration::from_secs(20);
 
+/// Once armed, fire a tick as the next datagram arrives and stall its flush.
+#[derive(Default)]
+struct FlushStall {
+    ticks: OnceLock<broadcast::Sender<()>>,
+    blocked: Notify,
+}
+
 struct Memory {
+    stall: Arc<FlushStall>,
     tx: mpsc::UnboundedSender<Transmit>,
     rx: mpsc::UnboundedReceiver<Transmit>,
 }
@@ -54,6 +62,10 @@ impl Transport for Memory {
     }
 
     fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        if self.stall.ticks.get().is_some() {
+            self.stall.blocked.notify_one();
+            return Poll::Pending;
+        }
         Poll::Ready(Ok(()))
     }
 
@@ -65,9 +77,13 @@ impl Transport for Memory {
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
     ) -> Poll<Option<Result<Datagram, Closed>>> {
-        self.rx
-            .poll_recv(cx)
-            .map(|message| message.map(|message| Ok(Datagram::Contiguous(message.payload))))
+        let received = self.rx.poll_recv(cx);
+        if received.is_ready()
+            && let Some(ticks) = self.stall.ticks.get()
+        {
+            ticks.send(()).unwrap();
+        }
+        received.map(|message| message.map(|message| Ok(Datagram::Contiguous(message.payload))))
     }
 
     fn peer_addr(&self) -> SocketAddr {
@@ -77,6 +93,7 @@ impl Transport for Memory {
 
 /// A joined client and its session's network task.
 struct Session {
+    stall: Arc<FlushStall>,
     client: BedrockStream<Play, Client, Memory>,
     task: tokio::task::JoinHandle<()>,
     budget: SessionBudget,
@@ -87,16 +104,25 @@ struct Session {
 }
 
 async fn session() -> Session {
+    session_with_limit(DEFAULT_MAX_PACKETS_PER_BATCH).await
+}
+
+async fn session_with_limit(max_packets: usize) -> Session {
     let (client_tx, server_rx) = mpsc::unbounded_channel();
     let (server_tx, client_rx) = mpsc::unbounded_channel();
+    let stall = Arc::new(FlushStall::default());
+    let server_stall = stall.clone();
     let server = tokio::spawn(async move {
         let io = Memory {
+            stall: server_stall,
             tx: server_tx,
             rx: server_rx,
         };
+        let mut connection = connection_options();
+        connection.limits.max_packets = max_packets;
         let config = Arc::new(BedrockListenerConfig {
             online_mode: false,
-            connection: connection_options(),
+            connection,
             ..Default::default()
         });
         let key = SecretKey::random(&mut rand::thread_rng());
@@ -106,19 +132,24 @@ async fn session() -> Session {
             .map(|(play, _)| play)
     });
     let io = Memory {
+        stall: Arc::default(),
         tx: client_tx,
         rx: client_rx,
     };
     let address = io.peer_addr();
     let mut config = ClientConfig::default();
-    config.connection.max_packets_per_outbound_batch = DEFAULT_MAX_PACKETS_PER_BATCH;
+    config.connection.max_packets_per_outbound_batch = max_packets;
     let (client, _) = BedrockStream::<Handshake, Client, _>::from_transport(io, config)
         .await
         .unwrap()
         .join(ClientHandshakeConfig::random(address, "Tester"))
         .await
         .unwrap();
-    let server = server.await.unwrap().unwrap();
+    let mut server = server.await.unwrap().unwrap();
+    server
+        .set_flush_mode(jolyne::FlushMode::Manual)
+        .await
+        .unwrap();
 
     let budget = InboundBudget::default().session();
     let (inbound_tx, inbound_rx) = session_inbound();
@@ -138,6 +169,7 @@ async fn session() -> Session {
         Arc::new(Semaphore::new(1)).try_acquire_owned().ok(),
     ));
     Session {
+        stall,
         client,
         task,
         budget,
@@ -359,13 +391,8 @@ fn a_guests_large_login_does_not_end_its_hosts_session() {
     });
 }
 
-/// Send a single wire batch and sample every tick until it reaches the game.
-async fn assert_atomic_batch(packets: Vec<McpePacket>) {
-    let mut session = session().await;
-    let before = session.client.metrics().batches_out;
-    session.client.send_batch(&packets, true).await.unwrap();
-    assert_eq!(session.client.metrics().batches_out, before + 1);
-    let expected: Vec<_> = packets.iter().map(|p| p.header.id).collect();
+/// Sample every tick until it routes a matching packet.
+async fn assert_tick(session: &mut Session, expected: &[McpePacketName]) {
     timeout(TIMEOUT, async {
         loop {
             tokio::task::yield_now().await;
@@ -382,7 +409,7 @@ async fn assert_atomic_batch(packets: Vec<McpePacket>) {
                 "a legal batch ended the session"
             );
             if !arrived.is_empty() {
-                assert_eq!(arrived.len(), expected.len(), "tick took a partial batch");
+                assert_eq!(arrived.len(), expected.len(), "unexpected batch boundary");
                 assert_eq!(arrived, expected);
                 break;
             }
@@ -392,6 +419,15 @@ async fn assert_atomic_batch(packets: Vec<McpePacket>) {
     .expect("the batch reaches the tick loop");
 }
 
+async fn assert_atomic_batch(packets: Vec<McpePacket>) {
+    let mut session = session().await;
+    let before = session.client.metrics().batches_out;
+    session.client.send_batch(&packets, true).await.unwrap();
+    assert_eq!(session.client.metrics().batches_out, before + 1);
+    let expected: Vec<_> = packets.iter().map(|p| p.header.id).collect();
+    assert_tick(&mut session, &expected).await;
+}
+
 #[test]
 fn a_full_wire_batch_reaches_one_tick() {
     on_big_stack(|| {
@@ -399,6 +435,43 @@ fn a_full_wire_batch_reaches_one_tick() {
             AnimatePacket::default().into();
             DEFAULT_MAX_PACKETS_PER_BATCH
         ])
+    });
+}
+
+#[test]
+fn a_stalled_flush_releases_shared_bytes_mid_batch() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        tokio::task::yield_now().await;
+        session.stall.ticks.set(session.ticks.clone()).unwrap();
+        session
+            .outbound
+            .try_send(TextPacket::default().into())
+            .unwrap();
+        let batch = [view_request(1, 40_000), view_request(2, 1)];
+        session.client.send_batch(&batch, true).await.unwrap();
+        timeout(TIMEOUT, session.stall.blocked.notified())
+            .await
+            .unwrap();
+        assert!(session.budget.held() > SESSION_RESERVE_BYTES);
+        assert_tick(&mut session, &[McpePacketName::SubChunkRequestPacket]).await;
+        assert_eq!(session.budget.held(), 0);
+        assert!(!session.task.is_finished());
+    });
+}
+
+#[test]
+fn a_custom_batch_larger_than_the_queue_makes_progress() {
+    on_big_stack(|| async {
+        let slots = inbound::INBOUND_PACKETS_PER_SESSION;
+        let mut session = session_with_limit(slots + 1).await;
+        let batch = vec![AnimatePacket::default().into(); slots + 1];
+        let before = session.client.metrics().batches_out;
+        session.client.send_batch(&batch, true).await.unwrap();
+        assert_eq!(session.client.metrics().batches_out, before + 1);
+        assert_tick(&mut session, &vec![McpePacketName::AnimatePacket; slots]).await;
+        assert_tick(&mut session, &[McpePacketName::AnimatePacket]).await;
+        assert_eq!(session.budget.held(), 0);
     });
 }
 

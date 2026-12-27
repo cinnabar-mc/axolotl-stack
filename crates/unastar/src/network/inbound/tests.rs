@@ -89,14 +89,15 @@ async fn a_tick_during_enqueue_sees_only_complete_batches() {
     assert_eq!(client.budget.held(), 0);
 }
 
-#[tokio::test]
-async fn a_batch_can_release_the_bytes_its_next_frame_needs() {
-    let server = InboundBudget::default();
-    let mut queues = InboundQueues::default();
-    let client = Client::join(&server, &mut queues, 7);
-    let bytes = SESSION_BURST_BYTES / 2 + 1;
+/// The tick must see the first frame only once the second actually needs its bytes.
+async fn finish_blocked_batch(
+    server: &InboundBudget,
+    queues: &mut InboundQueues<u32>,
+    bytes: usize,
+) {
+    let client = Client::join(server, queues, 7);
     assert!(client.frame(1, bytes, false).await);
-    assert!(routed(&mut queues).is_empty());
+    assert!(routed(queues).is_empty());
     let next = admit(client.queue.clone(), client.budget.clone(), bytes, true);
     tokio::pin!(next);
     assert!(
@@ -104,14 +105,44 @@ async fn a_batch_can_release_the_bytes_its_next_frame_needs() {
             .poll(&mut std::task::Context::from_waker(std::task::Waker::noop()))
             .is_pending()
     );
-    assert_eq!(routed(&mut queues), [(7, 1)]);
+    assert_eq!(routed(queues), [(7, 1)]);
     tokio::time::timeout(Duration::from_secs(1), next)
         .await
         .unwrap()
         .unwrap()
         .queue(2);
-    assert_eq!(routed(&mut queues), [(7, 2)]);
+    assert_eq!(routed(queues), [(7, 2)]);
     assert_eq!(client.budget.held(), 0);
+}
+
+#[tokio::test]
+async fn a_batch_can_release_the_bytes_its_next_frame_needs() {
+    let server = InboundBudget::default();
+    let mut queues = InboundQueues::default();
+    finish_blocked_batch(&server, &mut queues, SESSION_BURST_BYTES / 2 + 1).await;
+    assert_eq!(server.shared.available_permits(), SHARED_BURST_BYTES);
+}
+
+#[tokio::test]
+async fn unfinished_batches_can_release_a_full_shared_pool() {
+    let server = InboundBudget::default();
+    let mut queues = InboundQueues::default();
+    let others = [1, 2, 3].map(|id| Client::join(&server, &mut queues, id));
+    // Both frames fit the session burst. Only one fits in the remaining pool.
+    let bytes = SHARED_BURST_BYTES / 16;
+    let held = (SHARED_BURST_BYTES - bytes) / others.len();
+    for other in &others {
+        assert!(other.frame(1, held, false).await);
+    }
+    assert_eq!(server.shared.available_permits(), bytes);
+    finish_blocked_batch(&server, &mut queues, bytes).await;
+    assert_eq!(server.shared.available_permits(), bytes);
+
+    for other in &others {
+        assert!(other.send(2, INPUT_BYTES).await);
+    }
+    assert_eq!(routed(&mut queues).len(), 2 * others.len());
+    assert!(others.iter().all(|other| other.budget.held() == 0));
     assert_eq!(server.shared.available_permits(), SHARED_BURST_BYTES);
 }
 

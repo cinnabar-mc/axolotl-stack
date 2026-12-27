@@ -2,8 +2,8 @@
 //! memory a client can make the server hold on that path.
 //!
 //! Sessions take turns going first. Each routes whole batches until it reaches
-//! [`PACKETS_PER_SESSION_PER_TICK`]. Only a wait for decoded bytes can expose a
-//! partial batch, so it can release the very permits the next packet needs.
+//! [`PACKETS_PER_SESSION_PER_TICK`]. A stalled producer can publish a prefix
+//! to free queue slots or decoded bytes.
 //!
 //! # Memory
 //!
@@ -54,7 +54,7 @@ pub const INBOUND_PACKETS_PER_SESSION: usize = 2_048;
 /// Stop starting batches once a session has routed this many packets in a tick.
 pub const PACKETS_PER_SESSION_PER_TICK: usize = 256;
 
-// A batch must never need one of its own queue slots to finish.
+// Every batch admitted by the default limits fits in an empty queue.
 const _: () = assert!(INBOUND_PACKETS_PER_SESSION >= DEFAULT_MAX_PACKETS_PER_BATCH);
 
 const MIB: usize = 1024 * 1024;
@@ -347,8 +347,11 @@ impl<T> Admission<T> {
         });
         if self.batch_end {
             self.progress.publish(1);
-        } else {
-            self.progress.partial.fetch_add(1, Ordering::Relaxed);
+        } else if self.progress.partial.fetch_add(1, Ordering::Relaxed) + 1
+            == INBOUND_PACKETS_PER_SESSION
+        {
+            // A custom framing limit can let one unfinished batch occupy every slot.
+            self.progress.publish(0);
         }
     }
 }
@@ -449,6 +452,24 @@ impl InboundGate {
         }
     }
 
+    /// A stalled transport must not pin shared bytes in an unpublished batch.
+    pub(super) async fn drive_io<F: Future>(&mut self, io: F) -> F::Output {
+        let progress = &self.queue.progress;
+        if progress.partial.load(Ordering::Relaxed) == 0
+            || self.budget.burst.available_permits() == SESSION_BURST_BYTES
+        {
+            return io.await;
+        }
+        tokio::pin!(io);
+        // Give a cooperative yield a chance to finish the write first.
+        tokio::select! {
+            biased;
+            result = &mut io => return result,
+            () = tokio::task::yield_now() => progress.publish(0),
+        }
+        io.await
+    }
+
     /// The client's next packet once there is room for it. Nothing is read from `stream`
     /// while a packet waits. Cancel-safe.
     pub async fn receive<T: Transport>(
@@ -458,7 +479,7 @@ impl InboundGate {
         let waiting = match &mut self.waiting {
             Some(waiting) => waiting,
             None => {
-                let packet = stream.recv_packet_raw().await?;
+                let packet = self.drive_io(stream.recv_packet_raw()).await?;
                 if self
                     .flood
                     .received(stream.metrics().packets_in, Instant::now())

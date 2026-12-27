@@ -132,7 +132,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                         // Drain any remaining packets and queue them
                         while let Ok(packet) = outbound_rx.try_recv() {
                             let terminating = terminates_connection(&packet);
-                            if let Err(e) = stream.send_packet(packet).await {
+                            if let Err(e) = gate.drive_io(stream.send_packet(packet)).await {
                                 tracing::error!(session_id, "Send failed (tick flush): {:?}", e);
                                 break 'network;
                             }
@@ -141,7 +141,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                             }
                         }
                         // Flush all queued packets as a single batch
-                        if let Err(e) = stream.flush().await {
+                        if let Err(e) = gate.drive_io(stream.flush()).await {
                             tracing::error!(session_id, "Flush failed: {:?}", e);
                             break 'network;
                         }
@@ -188,7 +188,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                             context = %violation.violation_context,
                             "Refused a client packet"
                         );
-                        if let Err(e) = stream.send_packet(violation.into()).await {
+                        if let Err(e) = gate.drive_io(stream.send_packet(violation.into())).await {
                             tracing::error!(session_id, "Send failed (violation): {:?}", e);
                         }
                         break;
@@ -220,7 +220,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             // Priority 3: Queue outbound packets (batched flush on tick signal)
             Some(packet) = outbound_rx.recv() => {
                 let terminating = terminates_connection(&packet);
-                if let Err(e) = stream.send_packet(packet).await {
+                if let Err(e) = gate.drive_io(stream.send_packet(packet)).await {
                     tracing::error!(session_id, "Send failed (immediate): {:?}", e);
                     break;
                 }
@@ -230,7 +230,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                 // Drain any other pending packets into buffer
                 while let Ok(p) = outbound_rx.try_recv() {
                     let terminating = terminates_connection(&p);
-                    if let Err(e) = stream.send_packet(p).await {
+                    if let Err(e) = gate.drive_io(stream.send_packet(p)).await {
                         warn!(session_id, "Send failed: {:?}", e);
                         break 'network;
                     }
@@ -253,8 +253,8 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             .and_then(|e| Some((e.disconnect_reason()?, e.disconnect_message())))
     });
     let closed = match reason {
-        Some((reason, message)) => stream.disconnect(reason, message).await,
-        None => stream.close().await,
+        Some((reason, message)) => gate.drive_io(stream.disconnect(reason, message)).await,
+        None => gate.drive_io(stream.close()).await,
     };
     if let Err(e) = closed {
         trace!(session_id, "Closing connection failed: {e}");
