@@ -12,10 +12,6 @@ use super::gear::{GearSlot, domain_slots, worn};
 use crate::entity::components::{Position, Rotation};
 use crate::item::enchant::durability_damage;
 
-/// The slot `actor_has_item_with_enchantment_in_slot` numbers 7. Provisional:
-/// the packs only ask it for Frost Walker, which goes on boots.
-const FEET_DOMAIN: i64 = 7;
-
 /// The tests [`fact`] answers.
 pub(super) fn supports(test: BuiltinTest, subject: Subject) -> bool {
     match test {
@@ -80,12 +76,12 @@ pub(super) fn fact(world: &World, mob: Entity, entity: Entity, test: &FilterTest
             Fact::Bool(domain_slots(test.domain_str()?)?.iter().all(same))
         }
         BuiltinTest::ActorHasItemWithEnchantmentInSlot => {
-            let enchantment: Enchantment = test.value.as_str()?.parse().ok()?;
-            let feet = test.domain.as_ref()?.as_i64()? == FEET_DOMAIN;
-            Fact::Matches(
-                feet && worn(world, entity, GearSlot::Feet)
-                    .is_some_and(|boots| boots.enchantment_level(enchantment) > 0),
-            )
+            // The packs only ask it for Frost Walker in slot 7, about whom a sulfur
+            // cube of magma burns. Boots are not in that slot: BDS 1.26.71's cube
+            // burnt a player whose boots had it. Nobody knows what is.
+            let _: Enchantment = test.value.as_str()?.parse().ok()?;
+            test.domain.as_ref()?.as_i64()?;
+            Fact::Matches(false)
         }
         BuiltinTest::YRotation => {
             let yaw = world.get::<Rotation>(entity)?.yaw;

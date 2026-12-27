@@ -2,7 +2,7 @@
 // whether they dig a place twice, and which of a pair lays the egg.
 import { attempt, each, far, parts, place, round, short } from './animals.js';
 const S = {};
-const scent = (m) => m.triggerEvent('minecraft:on_scenting_success');
+const scent = (m) => m.triggerEvent('on_scenting_success');
 S['digs'] = { repeat: 20, size: [48, 6, 48], ticks: 1100, run: async (a) => { const m = await a.grown('sniffer', [24, 0, 24], { label: 'sniffer' }); await a.wait(10); a.note('scent', a.local(m.location)); scent(m); await a.wait(1050); } };
 S['digs on island'] = { repeat: 4, size: [48, 6, 48], ticks: 1100, build: (a) => { a.fill([0, -1, 0], [47, -1, 47], 'stone'); a.fill([32, -1, 24], [32, -1, 24], 'dirt'); a.fill([16, -1, 24], [16, -1, 24], 'dirt'); }, run: async (a) => { const m = await a.grown('sniffer', [24, 0, 24], { label: 'sniffer' }); await a.wait(10); for (let i = 0; i < 100; i++) { scent(m); await a.wait(10); } } };
 for (const [name, act] of Object.entries({ food: (a, m) => { const p = a.player([24, 0, 30], { label: 'player' }); a.hold(p, 'torchflower_seeds'); }, hurt: (a, m) => m.applyDamage(1, { cause: 'magic' }), wet: (a, m) => { const [x, , z] = a.local(m.location).map(Math.floor); for (let i = -2; i < 3; i++) for (let k = -2; k < 3; k++) a.set([x + i, 0, z + k], 'water'); }, lead: (a, m) => { const h = a.spawn('armor_stand', [24, 0, 24]); place(a, h, a.local(m.location)); m.getComponent('minecraft:leashable').leashTo(h); } }))

@@ -1755,6 +1755,25 @@ fn ambient_sounds_follow_their_conditions() {
             a.world().despawn(mob);
         }
     }
+    // BDS 1.26.71 told of every young animal's voice 60 ticks after its birth.
+    for identifier in [
+        POLAR_BEAR,
+        WOLF,
+        CAT,
+        "minecraft:pig",
+        "minecraft:panda",
+        "minecraft:chicken",
+    ] {
+        let mob = a.spawn(identifier, GROUND + DVec3::X * 6.0, true);
+        let mut waited = 0;
+        while ambient_sound(a.world(), mob) != "ambient.baby" {
+            a.ticks(1);
+            waited += 1;
+            assert!(waited < 90, "{identifier} never");
+        }
+        assert!((59..=62).contains(&waited), "{identifier} after {waited}");
+        a.world().despawn(mob);
+    }
 }
 
 /// `timer` and `transformation` of the skeleton in powder snow: it shakes

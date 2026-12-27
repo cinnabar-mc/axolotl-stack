@@ -239,8 +239,11 @@ fn a_player_kicks_a_filled_cube_along() {
     }
 }
 
+/// Hit with what is in the hand.
+const KEEP: &str = "keep";
+
 /// The player hits the cube at [`GROUND`] from the west, looking east.
-fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str) -> DVec3 {
+pub(super) fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str, pitch: f32) -> DVec3 {
     let player = a.player;
     a.move_player(BESIDE);
     let world = a.world();
@@ -249,9 +252,11 @@ fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str) -> DVec3 {
     *world.get_mut::<Rotation>(player).unwrap() = Rotation {
         yaw: -90.0,
         head_yaw: -90.0,
-        pitch: 30.0,
+        pitch,
     };
-    if weapon.is_empty() {
+    if weapon == KEEP {
+        // What the hand holds already.
+    } else if weapon.is_empty() {
         let mut inventory = world.get_mut::<MainInventory>(player).unwrap();
         inventory.0.set_item(0, Default::default()).unwrap();
     } else {
@@ -268,8 +273,8 @@ fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str) -> DVec3 {
 fn hits_launch_a_filled_cube_and_do_not_hurt_it() {
     let mut a = quiet(5, GameMode::Survival, |_| None);
     let cube = filled(&mut a, GROUND, "minecraft:clay");
-    let fist = hit_from_the_west(&mut a, cube, "");
-    let sword = hit_from_the_west(&mut a, cube, "minecraft:diamond_sword");
+    let fist = hit_from_the_west(&mut a, cube, "", 30.0);
+    let sword = hit_from_the_west(&mut a, cube, "minecraft:diamond_sword", 30.0);
     assert!(fist.x > 0.05 && fist.y > 0.0, "{fist}");
     assert!(sword.x > 1.5 * fist.x, "{sword} after {fist}");
     let health = a.world().get::<Health>(cube).unwrap();
@@ -387,6 +392,25 @@ fn a_cube_of_tnt_explodes_when_lit() {
     });
     a.ticks(30);
     assert!(others(&mut a, &[]).is_empty(), "no small cubes");
+}
+
+/// A Fire Aspect sword does it no harm and lights it (BDS 1.26.71).
+#[test]
+fn fire_aspect_lights_a_cube_of_tnt() {
+    let mut a = quiet(16, GameMode::Survival, |_| None);
+    let cube = filled(&mut a, GROUND, "minecraft:tnt");
+    a.hold("minecraft:iron_sword", 1);
+    let player = a.player;
+    let mut inventory = a.world().get_mut::<MainInventory>(player).unwrap();
+    let sword = inventory.0.item(0).unwrap().clone();
+    let fire = [(unastar_rules::ids::Enchantment::FireAspect, 1)];
+    let sword = crate::item::enchant::with_enchantments(&sword, fire);
+    inventory.0.set_item(0, sword).unwrap();
+    hit_from_the_west(&mut a, cube, KEEP, 30.0);
+    a.move_player(FAR);
+    wait(&mut a, 30, "a lit cube", |a| {
+        a.world().get::<Explode>(cube).is_some()
+    });
 }
 
 /// `environment_sensor`: redstone lights it too.

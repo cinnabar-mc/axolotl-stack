@@ -524,7 +524,7 @@ fn guardians_share_the_common_components() {
         }
         assert!(!is_family(a.world(), pair[0], "fish"), "{identifier}");
         // It looks for its sound's name that often.
-        a.ticks(constants::AMBIENT_NAME_TICKS + 5);
+        a.ticks(85);
         let metadata = a.world().get::<EntityMetadata>(pair[0]).unwrap();
         let Some(DataItemEntryPayload::DataItemStringPayload(name)) =
             metadata.get(ids::AMBIENT_SOUND_EVENT_NAME)

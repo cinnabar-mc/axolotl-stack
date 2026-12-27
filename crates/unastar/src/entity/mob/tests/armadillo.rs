@@ -214,7 +214,12 @@ fn an_armadillo_rolls_up_from_the_undead() {
 fn a_rolled_up_armadillo_is_armoured_and_a_hit_shuts_it() {
     let mut a = field(33, GameMode::Survival, 1, |_| None);
     let mob = rolled_up(&mut a);
-    assert_eq!(hurt(&mut a, mob, 7.0), 3.0);
+    // As on BDS 1.26.71: half of what is left after one, but never less than 1.
+    for (damage, took) in [(7.0, 3.0), (3.5, 1.25), (3.0, 1.0), (1.1, 1.0), (1.0, 0.0)] {
+        a.world().get_mut::<Health>(mob).unwrap().current = 12.0;
+        a.ticks(12);
+        assert_eq!(hurt(&mut a, mob, damage), took, "of {damage}");
+    }
 
     let mut a = field(34, GameMode::Survival, 1, |_| None);
     let mob = armadillo(&mut a);

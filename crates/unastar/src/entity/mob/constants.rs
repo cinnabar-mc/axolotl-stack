@@ -130,10 +130,12 @@ pub const WING_FLAP_VERTICAL_DRAG: f64 = 0.4;
 /// native adult chicken summon carries 0 where the cow's carries 1, so a
 /// chicken's fall damage is always 0 before its damage sensor is consulted.
 pub const CHICKEN_FALL_DAMAGE_MULTIPLIER: f32 = 0.0;
-/// Ticks of a mob's life between two looks for the name of its ambient sound,
-/// the first one this long after it spawned. Measured on BDS 1.26.51 for the
-/// drowned under water; that it is a period, and that babies wait too, is ours.
-pub const AMBIENT_NAME_TICKS: u64 = 80;
+/// Ticks of a mob's life between two looks for the name of its ambient sound, for
+/// each second of its `ambient_sound_interval`, the first one this long after it
+/// spawned: babies of six animals (6 seconds) were told after 60 ticks, 54 of 54
+/// on BDS 1.26.71, a drowned under water (8) after 80 on 1.26.51. That it is a
+/// period is ours.
+pub const AMBIENT_NAME_TICKS_PER_SECOND: f32 = 10.0;
 /// `AMBIENT_SOUND_INTERVAL` actor data (seconds) of a mob without
 /// `minecraft:ambient_sound_interval`: the native animal classes start at
 /// 6, every other class at 8 (measured from the retained 1.26.51 summons).
@@ -381,9 +383,10 @@ pub const KNOCKBACK_VERTICAL_SCALE: f64 = 1.2;
 /// ours. Mobs are reached by where they stand (`mob::interaction::interact::reach`).
 pub const MELEE_REACH: f64 = 6.0;
 /// A mob counts as "last hit by a player" (loot `killed_by_player`,
-/// `query.last_hit_by_player`) for this many ticks after a player's hit
-/// (provisional: Java Edition `lastHurtByPlayerTime`).
-pub const LAST_HIT_BY_PLAYER_TICKS: u64 = 100;
+/// `query.last_hit_by_player`) for this many ticks after a player's hit, or its
+/// pet's: on BDS 1.26.71 a cow that fell to its death up to 360 ticks after
+/// gave experience (38 of 38), one after 400 did not (4 of 4).
+pub const LAST_HIT_BY_PLAYER_TICKS: u64 = 400;
 
 // --- Fall damage --------------------------------------------------------------
 

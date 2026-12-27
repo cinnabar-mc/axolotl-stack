@@ -9,7 +9,7 @@ use glam::{DVec3, IVec3};
 use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE, block};
-use super::sulfur_cube::{BLOCKS, filled, quiet};
+use super::sulfur_cube::{BLOCKS, filled, hit_from_the_west, quiet};
 use crate::entity::components::{GameMode, PlayerInput, Position, Velocity};
 
 /// Where a cube was, tick by tick, on the axes that matter.
@@ -131,4 +131,28 @@ fn cubes_come_off_a_wall_as_on_bds() {
 fn a_player_pushes_cubes_as_on_bds() {
     replay("kick walk", |_| None);
     replay("kick sprint", |_| None);
+}
+
+/// `knockback_resistance` and the player's `apply_knockback_rules`: a fist sends
+/// a cube two blocks off away as fast as BDS's went in its first tick, whichever
+/// block it holds. BDS's player looked at its foot, 39 degrees down.
+#[test]
+fn a_fist_launches_cubes_as_on_bds() {
+    let mut a = quiet(41, GameMode::Survival, |_| None);
+    let mut off = Vec::new();
+    for (kind, way) in ways("hit") {
+        let item = BLOCKS.iter().find(|(name, _)| *name == kind).unwrap().1;
+        let cube = filled(&mut a, DVec3::new(0.5, SURFACE, 0.5), item);
+        let before = a.feet(cube);
+        hit_from_the_west(&mut a, cube, "", 39.0);
+        a.ticks(1);
+        let went = a.feet(cube) - before;
+        let bds = way.at(1) - way.at(0);
+        if (went - bds).length() > 0.01 {
+            off.push(format!("{kind}: {went}, BDS {bds}"));
+        }
+        a.world().despawn(cube);
+        a.ticks(12);
+    }
+    assert!(off.is_empty(), "{off:#?}");
 }
