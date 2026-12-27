@@ -39,7 +39,7 @@ const MAX_AUTO_THREADS: usize = 32;
 /// Chebyshev distance at which two requests share no decoration: a finished
 /// chunk needs those of the 3x3 around it. The outermost terrain they read may
 /// still be shared; asking for more distance leaves workers without a request.
-const INDEPENDENT_DISTANCE: i32 = 3;
+const INDEPENDENT_DISTANCE: u32 = 3;
 
 /// How many requests from the queue front on a worker may look at for one
 /// independent of those in flight. A skipped front waits for at most the 24
@@ -165,7 +165,7 @@ fn pick(pending: impl IntoIterator<Item = Place>, in_flight: &[Place]) -> usize 
         .position(|(dimension, pos)| {
             in_flight.iter().all(|(other, busy)| {
                 *other != dimension
-                    || (busy.x - pos.x).abs().max((busy.z - pos.z).abs()) >= INDEPENDENT_DISTANCE
+                    || busy.x.abs_diff(pos.x).max(busy.z.abs_diff(pos.z)) >= INDEPENDENT_DISTANCE
             })
         })
         .unwrap_or(0)
@@ -526,6 +526,19 @@ mod tests {
             pick(near.chain([(0, ChunkPos::new(9, 0))]), &[busy])
         };
         assert_eq!((far(LOOKAHEAD - 1), far(LOOKAHEAD)), (LOOKAHEAD - 1, 0));
+    }
+
+    /// Columns further apart than `i32` can say are not taken for neighbours.
+    #[test]
+    fn columns_at_opposite_ends_of_the_world_are_independent() {
+        for (low, high) in [(i32::MIN, i32::MAX), (-1_073_741_824, 1_073_741_824)] {
+            for (busy, near, far) in [(high, high - 1, low), (low, low + 1, high)] {
+                let along_x = |at| (0, ChunkPos::new(at, 0));
+                let along_z = |at| (0, ChunkPos::new(0, at));
+                assert_eq!(pick([near, far].map(along_x), &[along_x(busy)]), 1);
+                assert_eq!(pick([near, far].map(along_z), &[along_z(busy)]), 1);
+            }
+        }
     }
 
     /// Workers that take requests at the same time get columns without a common

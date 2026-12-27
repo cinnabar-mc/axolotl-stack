@@ -90,6 +90,9 @@ pub fn place<W: BlockWorld>(
         let cz = z0 + (z1 - z0) * t;
         let scale = ctx.rng.next_float() * size / 16.0;
         let radius = (((PI * t).sin() + 1.0) * scale + 1.0) / 2.0;
+        if min_y >= max_y {
+            continue;
+        }
         let square = |at: i32, center: f32| {
             let d = (at as f32 + 0.5 - center) / radius;
             d * d
@@ -101,23 +104,24 @@ pub fn place<W: BlockWorld>(
         z_squares.extend((0..=(hi_z - lo_z) / 8).map(|group| {
             let z = i32x8::splat(lo_z + group * 8) + i32x8::from_array([0, 1, 2, 3, 4, 5, 6, 7]);
             let d = (z.cast() + f32x8::splat(0.5) - f32x8::splat(cz)) / f32x8::splat(radius);
-            // Far out, rounding could let a cell past `hi_z` in, where the rule never looks.
-            let looked_at = z.simd_le(i32x8::splat(hi_z));
+            // Far out, rounding or wrapping could let a cell in where the rule never looks.
+            let looked_at = z.simd_ge(i32x8::splat(lo_z)) & z.simd_le(i32x8::splat(hi_z));
             looked_at.select(d * d, f32x8::splat(f32::INFINITY))
         }));
-        for x in lo_x..hi_x + 1 {
+        for x in lo_x..=hi_x {
             let x_square = square(x, cx);
             if x_square >= 1.0 {
                 continue;
             }
-            for y in lo_y.max(min_y)..(hi_y + 1).min(max_y) {
+            for y in lo_y.max(min_y)..=hi_y.min(max_y.saturating_sub(1)) {
                 let xy_square = x_square + square(y, cy);
                 if xy_square >= 1.0 {
                     continue;
                 }
                 let mut unused = 0;
                 let row = settled.row(x, y).unwrap_or(&mut unused);
-                for (first_z, z_squares) in (0..).map(|group| lo_z + group * 8).zip(&z_squares) {
+                for (group, z_squares) in z_squares.iter().enumerate() {
+                    let first_z = lo_z + group as i32 * 8;
                     let inside = (f32x8::splat(xy_square) + z_squares).simd_lt(f32x8::splat(1.0));
                     let offset = first_z - min_z;
                     let mut cells =
@@ -413,6 +417,46 @@ mod tests {
             }
         }
         assert_eq!(reached, [0b1_1111_1111; 4], "veins reach all nine chunks");
+    }
+
+    /// Where a coordinate reaches the last block there is, nothing wraps around.
+    #[test]
+    fn veins_at_the_last_block_match_the_rule_as_written() {
+        let classes = crate::world::generator::bedrock::runtime::block_classes();
+        let last = [2_147_483_616, -2_147_483_632];
+        let places = last.into_iter().flat_map(|at| [(at, 0), (0, at), (at, at)]);
+        for (x, z) in places {
+            let origin = ChunkPos::new(x >> 4, z >> 4);
+            let protos = SLOT_OFFSETS.map(|(dx, dz)| {
+                let mut proto = ProtoChunk::empty(ChunkPos::new(origin.x + dx, origin.z + dz), 1);
+                proto.chunk.fill_layers(-64..64, IDS.0);
+                proto
+            });
+            let run = |as_written: bool| {
+                let mut region = DecorationRegion::new(1, origin, protos.each_ref(), classes);
+                let mut rng = BedrockRandom::new(5489);
+                let mut ctx = Ctx {
+                    world: &mut RegionWorld::new(&mut region),
+                    rng: &mut rng,
+                    noise: &MolangNoise,
+                    seed: 1,
+                };
+                let at = BlockPos::new(x, 20, z);
+                let placed = if as_written {
+                    place_reference(&mut ctx, at, 64, 0.0, replace_stone, is_air)
+                } else {
+                    place(&mut ctx, at, 64, 0.0, replace_stone, is_air)
+                };
+                (placed, rng.next_u32(), region.into_writes())
+            };
+            let (expected, actual) = (run(true), run(false));
+            assert!(!expected.2.is_empty(), "the vein at {x}, {z} exists");
+            assert_eq!((actual.0, actual.1), (expected.0, expected.1), "{x}, {z}");
+            for (dx, dz) in SLOT_OFFSETS {
+                let writes = expected.2.for_offset(dx, dz);
+                assert!(actual.2.for_offset(dx, dz) == writes, "writes at {x}, {z}");
+            }
+        }
     }
 
     /// The work of a vein is its volume, not that of its spheres: 64 of them cover
