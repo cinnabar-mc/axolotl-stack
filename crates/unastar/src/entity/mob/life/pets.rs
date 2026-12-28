@@ -36,18 +36,21 @@ use crate::entity::mob::constants::{DEATH_TICKS, DYE_ITEMS, LAST_HIT_BY_PLAYER_T
 use crate::entity::mob::interaction::fire_self_event;
 use crate::entity::mob::state::{Dead, LastAttack, Persistent};
 use crate::server::game::types::RecipeRegistryResource;
+use crate::world::scoreboard::PlayerUniqueId;
 
 /// `OwnerNew` of an actor nobody owns.
-const NO_OWNER: i64 = -1;
+pub(crate) const NOBODY: i64 = -1;
 
 /// The player a tamed mob belongs to.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 #[component(storage = "SparseSet")]
 pub struct PetOwner {
-    /// `None` for a pet saved by BDS: its record names its owner by an actor
-    /// id that belongs to no player unastar knows.
+    /// `None` for a pet saved by BDS until the player with its
+    /// [`Self::native_id`] is here.
     pub player: Option<Uuid>,
-    /// The owner's id in a BDS record, kept so that a save returns it.
+    /// The owner's [`PlayerUniqueId`], by which BDS knows it; kept whoever it is, so
+    /// that a save returns it. -1: not known, as in our older worlds until the
+    /// owner is here.
     pub native_id: i64,
     /// The owner's entity while the owner is in the world
     /// ([`refresh_owners`]).
@@ -96,6 +99,13 @@ pub fn present_owner(world: &World, mob: Entity) -> Option<Entity> {
     .then_some(owner)
 }
 
+/// The id BDS would know `player` by as the owner of a pet.
+fn native_id(world: &World, player: Entity) -> i64 {
+    world
+        .get::<PlayerUniqueId>(player)
+        .map_or(NOBODY, |id| id.0)
+}
+
 /// Give `mob` to `player`: it stops fighting, sits down, never despawns and
 /// fires its `tame_event`. A player without a UUID owns nothing.
 pub fn tame(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEvent>) -> bool {
@@ -113,7 +123,7 @@ pub fn own(world: &mut World, mob: Entity, player: Entity, event: Option<&SelfEv
     };
     let owner = PetOwner {
         player: Some(uuid),
-        native_id: NO_OWNER,
+        native_id: native_id(world, player),
         online: Some(player),
     };
     world.entity_mut(mob).insert((owner, Persistent));
@@ -131,7 +141,7 @@ pub fn set_keeper(world: &mut World, mob: Entity, player: Option<Entity>) {
         let uuid = world.get::<PlayerUuid>(player)?.0;
         Some(PetOwner {
             player: Some(uuid),
-            native_id: NO_OWNER,
+            native_id: native_id(world, player),
             online: Some(player),
         })
     });
@@ -174,35 +184,56 @@ pub fn set_sitting(world: &mut World, mob: Entity, sit: bool) {
 /// The `OWNER` actor data viewers receive: the owner's actor id, which the
 /// owner's client compares with its own.
 fn show_owner(world: &mut World, mob: Entity, owner: Option<Entity>) {
-    let id = owner.map_or(NO_OWNER, |owner| ai::wire_actor_id(world, owner));
+    let id = owner.map_or(NOBODY, |owner| ai::wire_actor_id(world, owner));
     if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
         metadata.set_long(ids::OWNER, id);
     }
 }
 
 /// System (exclusive, `EntityLogicSet`): find the owners that joined or left
-/// since the last tick. Visits only the pets, and the players once.
+/// since the last tick. Visits only the pets, and the players once. A pet BDS saved
+/// names its owner by the unique id alone, and one of an older world of ours by the
+/// account alone: each gets the other here. The account goes first.
 pub fn refresh_owners(
     world: &mut World,
     pets: &mut QueryState<(Entity, &PetOwner)>,
-    players: &mut QueryState<(Entity, &PlayerUuid), With<Player>>,
-    mut online: Local<HashMap<Uuid, Entity>>,
-    mut changed: Local<Vec<(Entity, Option<Entity>)>>,
+    players: &mut QueryState<(Entity, &PlayerUuid, Option<&PlayerUniqueId>), With<Player>>,
+    mut online: Local<HashMap<Uuid, (Entity, i64)>>,
+    mut by_id: Local<HashMap<i64, Uuid>>,
+    mut changed: Local<Vec<(Entity, PetOwner)>>,
 ) {
     if pets.iter(world).next().is_none() {
         return;
     }
     online.clear();
-    online.extend(players.iter(world).map(|(player, uuid)| (uuid.0, player)));
+    by_id.clear();
+    for (player, uuid, id) in players.iter(world) {
+        let id = id.map_or(NOBODY, |id| id.0);
+        online.insert(uuid.0, (player, id));
+        if id != NOBODY {
+            by_id.insert(id, uuid.0);
+        }
+    }
     changed.extend(pets.iter(world).filter_map(|(pet, owner)| {
-        let now = owner.player.and_then(|uuid| online.get(&uuid).copied());
-        (now != owner.online).then_some((pet, now))
+        let player = owner
+            .player
+            .or_else(|| by_id.get(&owner.native_id).copied());
+        let here = player.and_then(|uuid| online.get(&uuid).copied());
+        let now = PetOwner {
+            player,
+            native_id: here
+                .map(|(_, id)| id)
+                .filter(|id| *id != NOBODY)
+                .unwrap_or(owner.native_id),
+            online: here.map(|(player, _)| player),
+        };
+        (now != *owner).then_some((pet, now))
     }));
     for (pet, owner) in changed.drain(..) {
         if let Some(mut state) = world.get_mut::<PetOwner>(pet) {
-            state.online = owner;
+            *state = owner;
         }
-        show_owner(world, pet, owner);
+        show_owner(world, pet, owner.online);
     }
 }
 
@@ -291,8 +322,9 @@ pub fn sits_out_breeding(world: &World, mob: Entity) -> bool {
 
 // ----- the saved record -----
 
-/// The tags of a pet's saved record. `OwnerNew` and `Sitting` are the names
-/// the Minecraft Wiki lists for Bedrock actor records; `OwnerUUID` is ours
+/// The tags of a pet's saved record. `OwnerNew` and `Sitting` are BDS's: a wolf
+/// BDS 1.26.51 saved has the `UniqueID` of its owner's player record in the first.
+/// `OwnerUUID` is ours, which BDS drops with its first save
 /// (decision 0082).
 const OWNER_ID: &str = "OwnerNew";
 const OWNER_UUID: &str = "OwnerUUID";
@@ -335,7 +367,7 @@ pub fn restore(
 ) -> Result<(), PetDecodeError> {
     let wrong = |name, kind| PetDecodeError::WrongType { name, kind };
     let native_id = match fields.get(OWNER_ID) {
-        None => NO_OWNER,
+        None => NOBODY,
         Some(NBTTag::Long(id)) => id.0,
         Some(_) => return Err(wrong(OWNER_ID, "a Long")),
     };
@@ -349,7 +381,7 @@ pub fn restore(
         Some(NBTTag::Byte(value)) => value.0 != 0,
         Some(_) => return Err(wrong(SITTING, "a Byte")),
     };
-    if player.is_some() || native_id != NO_OWNER {
+    if player.is_some() || native_id != NOBODY {
         world.entity_mut(mob).insert(PetOwner {
             player,
             native_id,

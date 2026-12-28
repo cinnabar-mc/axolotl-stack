@@ -59,6 +59,9 @@ pub struct AttackConfig {
     pub damage_min: f32,
     pub damage_max: f32,
     pub effect: Option<AttackEffect>,
+    /// From `minecraft:attack_damage`, which bounds the attribute of that name not at all
+    /// where `minecraft:attack` holds it to the damage.
+    pub unbound: bool,
 }
 
 /// How close a melee goal's target must be to be hit.
@@ -220,6 +223,7 @@ pub fn register_component_kinds(
         damage_min: b.value,
         damage_max: b.value,
         effect: None,
+        unbound: true,
     })?;
     insert(builder, compile_melee_box_attack)?;
     insert(builder, compile_stomp_attack)?;
@@ -272,6 +276,7 @@ fn compile_attack(b: body::Attack) -> Result<AttackConfig, HostileError> {
         damage_min: b.damage.min,
         damage_max: b.damage.max,
         effect,
+        unbound: false,
     })
 }
 

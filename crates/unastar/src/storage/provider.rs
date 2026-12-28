@@ -6,6 +6,7 @@ use std::io;
 use unastar_data::block_upgrade;
 use uuid::Uuid;
 
+use crate::entity::effects::saved::StoredEffect;
 use crate::registry::block::{BlockNetworkIds, BlockRegistry};
 use crate::registry::item::item_block_state;
 use crate::server::game::client_packets::screens::ScreenOptions;
@@ -288,6 +289,16 @@ pub struct PlayerData {
     /// records saved before it.
     #[serde(default)]
     pub seen_credits: bool,
+    /// The effects the player had. Missing on records saved before them: none.
+    #[serde(default)]
+    pub effects: Vec<StoredEffect>,
+    /// What was left of the extra health of its Absorption.
+    #[serde(default, deserialize_with = "number")]
+    pub absorption: f32,
+    /// The keys of the records of BDS the player was given, for good: a world that
+    /// comes back from a copy has them once more ([`crate::server::bds_players`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_from_bds: Vec<String>,
 }
 
 impl Default for PlayerData {
@@ -324,6 +335,9 @@ impl Default for PlayerData {
             time_since_rest: 0,
             screens: ScreenOptions::default(),
             seen_credits: false,
+            effects: Vec::new(),
+            absorption: 0.0,
+            taken_from_bds: Vec::new(),
         }
     }
 }
@@ -352,7 +366,7 @@ fn maybe_numbers<'de, D: Deserializer<'de>>(from: D) -> Result<Option<[f64; 3]>,
 }
 
 /// The position of a record that has none.
-fn nowhere() -> [f64; 3] {
+pub(crate) fn nowhere() -> [f64; 3] {
     [f64::NAN; 3]
 }
 
@@ -497,6 +511,7 @@ impl PlayerData {
             ("saturation", &mut self.saturation, default_saturation()),
             ("exhaustion", &mut self.exhaustion, 0.0),
             ("experience_progress", &mut self.experience_progress, 0.0),
+            ("absorption", &mut self.absorption, 0.0),
         ] {
             if !number.is_finite() {
                 *number = new;
@@ -555,6 +570,12 @@ pub trait PlayerProvider: Send + Sync + 'static {
 
     /// Save player data.
     async fn save(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()>;
+
+    /// [`Self::save`] that a power cut does not undo once it returned, where the
+    /// store can do that.
+    async fn save_to_disk(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()> {
+        self.save(uuid, data).await
+    }
 
     /// Close the provider.
     async fn close(&self) -> StorageResult<()>;

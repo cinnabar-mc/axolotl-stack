@@ -43,6 +43,7 @@ use crate::item::enchant::{durability_damage, with_durability_damage};
 use crate::item::test_support::stack;
 use crate::server::game::telemetry::tests::told_as_bds;
 use crate::world::rules::{Difficulty, GameRules};
+use crate::world::scoreboard::PlayerUniqueId;
 
 pub(super) const WOLF: &str = "minecraft:wolf";
 const COW: &str = "minecraft:cow";
@@ -1277,4 +1278,50 @@ fn a_bds_pet_keeps_its_owner_id_and_a_damaged_owner_is_refused() {
     let saved = decode(&encode_for_tests(a.world(), restored));
     assert_eq!(saved.get("OwnerNew"), Some(&NBTTag::Long(native_id.into())));
     assert!(!saved.contains_key("OwnerUUID"));
+}
+
+/// `OwnerNew` as BDS has it, the unique id of the owner: BDS drops our own tag with
+/// its first save, and the pet still knows its owner afterwards. Nobody else's id
+/// does.
+#[test]
+fn a_pet_knows_its_owner_by_the_id_bds_keeps() {
+    let mut a = yard(22, GameMode::Survival);
+    let player = a.player;
+    let id = PlayerUniqueId(-4_294_967_295);
+    a.world().entity_mut(player).insert(id);
+    let wolf = pet_wolf(&mut a, GROUND);
+    a.ticks(1);
+    let nbt = encode_for_tests(a.world(), wolf);
+    a.world().despawn(wolf);
+    let mut fields = decode(&nbt);
+    assert_eq!(fields.get("OwnerNew"), Some(&NBTTag::Long(id.0.into())));
+    fields.remove("OwnerUUID").expect("ours, too");
+    let as_bds_saves_it = encode(fields.clone());
+
+    let wolf = restore_mob(a.world(), &as_bds_saves_it).unwrap();
+    a.ticks(1);
+    assert!(pets::owns(a.world(), player, wolf));
+    let saved = decode(&encode_for_tests(a.world(), wolf));
+    assert!(saved.contains_key("OwnerUUID"), "known again");
+    a.world().despawn(wolf);
+
+    a.world().entity_mut(player).insert(PlayerUniqueId(7));
+    let wolf = restore_mob(a.world(), &as_bds_saves_it).unwrap();
+    a.ticks(1);
+    assert!(!pets::owns(a.world(), player, wolf), "somebody else");
+    let saved = decode(&encode_for_tests(a.world(), wolf));
+    assert_eq!(saved.get("OwnerNew"), Some(&NBTTag::Long(id.0.into())));
+    a.world().despawn(wolf);
+
+    // A pet of an older world of ours gets the id as soon as its owner is here.
+    let account = a.world().get::<PlayerUuid>(player).unwrap().0;
+    fields.insert("OwnerNew".into(), NBTTag::Long((-1i64).into()));
+    fields.insert(
+        "OwnerUUID".into(),
+        NBTTag::String(tag::String(account.to_string())),
+    );
+    let wolf = restore_mob(a.world(), &encode(fields)).unwrap();
+    a.ticks(1);
+    let saved = decode(&encode_for_tests(a.world(), wolf));
+    assert_eq!(saved.get("OwnerNew"), Some(&NBTTag::Long(7i64.into())));
 }

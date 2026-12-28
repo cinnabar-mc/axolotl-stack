@@ -306,7 +306,9 @@ MovementConfig
 MovementSounds
 MovingIn
 NameableConfig
+NameShown
 NapGoal
+NaturalMob
 NearestAttackableTargetGoal
 NextAmbientName
 NextBeat
@@ -407,6 +409,7 @@ SentByTheWorld
 Settled
 ShareItemsGoal
 ShareablesConfig
+ShearedAsleep
 Shell
 Shielded
 ShooterConfig

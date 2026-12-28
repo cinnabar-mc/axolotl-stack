@@ -1,0 +1,13 @@
+{
+ "cases": {
+  "first by x, first by z": {"rows":[[8,"-9 0","left"],[18,"9 0","taken"],[28,"0 -9","left"],[38,"0 9","taken"],[48,"-9 -9","left"],[58,"9 9","taken"],[68,"-9 9","left"],[78,"9 -9","left"]]},
+  "first by x, middle by z": {"rows":[[8,"-9 0","left"],[18,"9 0","taken"],[28,"0 -9","taken"],[38,"0 9","taken"],[48,"-9 -9","left"],[58,"9 9","taken"],[68,"-9 9","left"],[78,"9 -9","taken"]]},
+  "first by x, last by z": {"rows":[[8,"-9 0","left"],[18,"9 0","taken"],[28,"0 -9","taken"],[38,"0 9","taken"],[48,"-9 -9","left"],[58,"9 9","taken"],[68,"-9 9","left"],[78,"9 -9","taken"]]},
+  "middle by x, first by z": {"rows":[[8,"-9 0","taken"],[18,"9 0","taken"],[28,"0 -9","left"],[38,"0 9","taken"],[48,"-9 -9","left"],[58,"9 9","taken"],[68,"-9 9","taken"],[78,"9 -9","left"]]},
+  "middle by x, middle by z": {"rows":[[8,"-9 0","taken"],[18,"9 0","taken"],[28,"0 -9","taken"],[38,"0 9","taken"],[48,"-9 -9","taken"],[58,"9 9","taken"],[68,"-9 9","taken"],[78,"9 -9","taken"]]},
+  "middle by x, last by z": {"rows":[[8,"-9 0","taken"],[18,"9 0","taken"],[28,"0 -9","taken"],[38,"0 9","taken"],[48,"-9 -9","taken"],[58,"9 9","taken"],[68,"-9 9","taken"],[78,"9 -9","taken"]]},
+  "last by x, first by z": {"rows":[[8,"-9 0","taken"],[18,"9 0","taken"],[28,"0 -9","left"],[38,"0 9","taken"],[48,"-9 -9","left"],[58,"9 9","taken"],[68,"-9 9","taken"],[78,"9 -9","left"]]},
+  "last by x, middle by z": {"rows":[[8,"-9 0","taken"],[18,"9 0","taken"],[28,"0 -9","taken"],[38,"0 9","taken"],[48,"-9 -9","taken"],[58,"9 9","taken"],[68,"-9 9","taken"],[78,"9 -9","taken"]]},
+  "last by x, last by z": {"rows":[[8,"-9 0","taken"],[18,"9 0","taken"],[28,"0 -9","taken"],[38,"0 9","taken"],[48,"-9 -9","taken"],[58,"9 9","taken"],[68,"-9 9","taken"],[78,"9 -9","taken"]]}
+ }
+}

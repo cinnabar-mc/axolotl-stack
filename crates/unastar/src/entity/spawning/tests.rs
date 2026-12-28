@@ -713,7 +713,7 @@ fn watch_zombies(
     let mut seen = std::collections::HashSet::new();
     for _ in 0..ticks {
         tick(server, rx, 1);
-        // A zombie horse brings its own rider, which is no herd once it gets off.
+        // A rider that gets off later, of a zombie horse or a chicken, is no new herd.
         let world = server.ecs.world_mut();
         let mut riders = world.query_filtered::<Entity, With<Riding>>();
         seen.extend(riders.iter(world));

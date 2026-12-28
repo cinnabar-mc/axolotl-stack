@@ -8,7 +8,7 @@
 use glam::IVec3;
 use rand::Rng;
 
-use super::{BlockId, StateValue, block_id, empty, in_world, int, is, place, set, with};
+use super::{BlockId, StateValue, block_id, empty, in_world, int, is, one_in, place, set, with};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::LiquidKind;
 use crate::server::game::block_update::UpdateTarget;
@@ -138,8 +138,16 @@ pub(super) fn feed_mangrove_leaves<T: UpdateTarget>(world: &mut T, pos: IVec3) -
     true
 }
 
-/// Short grass and ferns become their tall kinds.
-pub(super) fn feed_short_grass<T: UpdateTarget>(world: &mut T, pos: IVec3) -> bool {
+/// One bone meal in this many is used up by the grass it grows.
+const GRASS_USES_ONE_IN: u32 = 9;
+
+/// Short grass and ferns become their tall kinds, every time; mostly the bone meal is
+/// left (BDS 1.26.51: 52 of 465 were used up). Whether it is used.
+pub(super) fn feed_short_grass<T: UpdateTarget>(
+    world: &mut T,
+    pos: IVec3,
+    rng: &mut impl Rng,
+) -> bool {
     let above = pos + IVec3::Y;
     let tall = match block_id(world, pos) {
         Some(BlockId::SHORT_GRASS) => BlockId::TALL_GRASS,
@@ -158,7 +166,7 @@ pub(super) fn feed_short_grass<T: UpdateTarget>(world: &mut T, pos: IVec3) -> bo
     };
     world.write(above, upper);
     set(world, pos, lower);
-    true
+    one_in(rng, GRASS_USES_ONE_IN)
 }
 
 const SIDES: [Face; 6] = [

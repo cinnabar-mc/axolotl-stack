@@ -516,6 +516,7 @@ fn a_server_stops_when_its_first_door_closes() {
             packs: Vec::new(),
             cache: None,
             _spawn_search: Default::default(),
+            bds_players: None,
             config,
         };
         let port = tokio_nethernet::endpoint::HandlerConfig::default();
