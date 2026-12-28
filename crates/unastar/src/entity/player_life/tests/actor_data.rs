@@ -10,8 +10,7 @@
 //! appear in a row (the player's name, the last death block).
 
 use jolyne::valentine::types::{
-    BlockPos, DataItemBytePayload, DataItemEntry, DataItemEntryPayload, EnumsDataItemType,
-    EnumsGameType, PlayerInputTick,
+    BlockPos, DataItemEntry, DataItemEntryPayload, EnumsGameType, PlayerInputTick,
 };
 use jolyne::valentine::{AddPlayerPacket, PlayerActionPacket, actor_data_i_ds as ids};
 

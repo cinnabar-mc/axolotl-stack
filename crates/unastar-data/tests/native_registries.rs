@@ -128,4 +128,15 @@ fn java_blocks_have_the_numbers_of_this_palette() {
     };
     assert_eq!((block(0), block(1)), ("minecraft:air", "minecraft:stone"));
     assert!((0..numbers.len()).all(|java| !block(java).is_empty()));
+    // Java's states of these blocks are Bedrock's: every one of them is another number.
+    for (name, states) in [
+        ("minecraft:chorus_plant", 64),
+        ("minecraft:fire", 512),
+        ("minecraft:redstone_wire", 1296),
+    ] {
+        let of_block = (0..numbers.len()).filter(|&java| block(java) == name);
+        let distinct: std::collections::BTreeSet<_> =
+            of_block.map(|java| numbers[java].as_u64()).collect();
+        assert_eq!(distinct.len(), states, "{name}");
+    }
 }
