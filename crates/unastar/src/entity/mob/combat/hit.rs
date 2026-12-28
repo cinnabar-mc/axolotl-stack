@@ -392,6 +392,8 @@ fn hurt_mob_with(
     let before = world
         .get::<Health>(target)
         .map_or(0.0, |health| health.current);
+    // A player's egg that names no attacker leaves no claim to the kill either.
+    let named = hit.by_player && hit.attacker.is_some();
     let dead = {
         let mut entity = world.entity_mut(target);
         entity.insert((
@@ -403,10 +405,10 @@ fn hurt_mob_with(
                 tick: now,
                 cause: hit.cause,
                 attacker: hit.attacker,
-                by_player: hit.by_player,
+                by_player: named,
             },
         ));
-        if hit.by_player {
+        if named {
             entity.insert(LastPlayerHit { tick: now });
         }
         // A hurt mob is not idle, whatever the blow cost it.

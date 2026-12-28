@@ -306,7 +306,8 @@ fn impact_damage(
         damage,
         cause: ActorDamageCause::Projectile,
         attacker,
-        by_player: attacker.is_some_and(|owner| world.get::<Player>(owner).is_some()),
+        // An egg names no attacker, and is a player's hit all the same.
+        by_player: owner.is_some_and(|owner| world.get::<Player>(owner).is_some()),
         knockback_from: impact.knockback.then_some(at),
         knockback_power: knockback_power_of(world, projectile, actor),
     };

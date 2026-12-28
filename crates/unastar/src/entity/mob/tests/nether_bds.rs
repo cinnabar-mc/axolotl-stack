@@ -25,7 +25,7 @@ use crate::entity::mob::components::{
     RandomLookAroundGoal, RandomStrollGoal, RangedAttackGoal,
 };
 use crate::entity::mob::constants::BLAZE_HOVER;
-use crate::entity::mob::state::{Dead, LastAttack, LastHurt, Persistent};
+use crate::entity::mob::state::{AttackTarget, Dead, LastAttack, LastHurt, Persistent};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::projectile::reflect::struck_by_player;
 use crate::entity::projectile::{ProjectileFlight, own};
@@ -940,9 +940,10 @@ fn mobs_are_fled_from_as_near_as_on_bds() {
             foes.push(keep(&mut a, second));
             a.ticks(21);
             for &foe in &foes {
-                provoke(a.world(), foe, it);
-                // Without a brain they do not count each other.
-                a.world().entity_mut(foe).insert(GroupSize(2));
+                // Without a brain they neither hunt nor count each other.
+                a.world()
+                    .entity_mut(foe)
+                    .insert((AttackTarget(it), GroupSize(2)));
             }
         }
         a.ticks(25);
