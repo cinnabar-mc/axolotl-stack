@@ -20,7 +20,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
 | [Commands](#commands) | 82 | 0 | 4 | 39 | 38 | 1 | 95.1% | 38 | 46.9% |
-| [Protocol](#protocol) | 244 | 15 | 6 | 138 | 44 | 41 | 89.7% | 44 | 21.7% |
+| [Protocol](#protocol) | 244 | 15 | 6 | 139 | 43 | 41 | 89.7% | 43 | 21.2% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
 
@@ -286,6 +286,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a golem belongs to the village it stands in until it is 16 blocks outside it: `minecraft:iron_golem/dweller`
 - a guardian that is not swimming has its spikes out and hurts who hits it by hand by 2, on Hard by 3 (the Minecraft Wiki); while it swims it shows MOVING and does not: `minecraft:elder_guardian`, `minecraft:guardian`
 - a harmless bolt falls and three more horsemen come, their skeletons in iron helmets without enchantments: `minecraft:skeleton_horse/behavior.skeleton_horse_trap`
+- a heard vibration uses its own disturbance setting even when it also reveals a location: `minecraft:warden/behavior.dig`
 - a hit is fatal (has_damage) by the hurt timer, Resistance and absorption, without what the mob wears: `minecraft:villager_v2/damage_sensor`
 - a hit on its head counts in full; which part a blow meets follows from where the player stands and looks, and an explosion never meets the head: `minecraft:ender_dragon`
 - a hit rocks it for 10 ticks; a creative hit breaks it at once without an item (that BDS does was seen, not compared): `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:hopper_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
@@ -357,6 +358,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a rider of a falling vehicle takes no fall damage: `minecraft:minecart/rideable`
 - a rider that comes with its mount sits on it whatever family_types its seat lists: the piglin's spawn event gives it no family (after the shipped definitions; not recorded): `minecraft:strider/addrider`
 - a rider that gets off stands on the middle of its top (`on_top_center` as published), or beside it where a ceiling leaves no room: `minecraft:happy_ghast/rideable`
+- a rider that gets off stands on the middle of the one of the eight blocks around the strider it looks to (`look_direction` as published), at most one block up or three down; over lava or without room there it gets off as from other mounts: `minecraft:strider/rideable`
 - a rider that leaves the game in the air is saved on the ground or in the water below, over lava or nothing where it last stood: `minecraft:happy_ghast/rideable`
 - a rider's feet are 0.4 below its seat, as on a horse: `minecraft:happy_ghast/rideable`
 - a rider's keys push a cart slower than 0.1 by 0.01 a tick, along its view: `minecraft:minecart/rideable`
@@ -477,6 +479,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - damage adds up for the wither's whole life, over the 32 attackers that did most; an empty entity_types means anyone: `minecraft:wither/behavior.wither_target_highest_damage`
 - damage_modifier is added before damage_multiplier applies: half of what is left after one point: `minecraft:armadillo/damage_sensor`
 - daylight that comes in from the side loses a level a block and what each block dampens: `minecraft:bogged/behavior.flee_sun`, `minecraft:drowned/behavior.flee_sun`, `minecraft:parched/behavior.flee_sun`, `minecraft:skeleton/behavior.flee_sun`, `minecraft:stray/behavior.flee_sun`, `minecraft:zombie_villager_v2/behavior.flee_sun`
+- daylight uses the flee-sun open-sky check and bypasses only the idle timer: `minecraft:warden/behavior.dig`
 - deaf for 40 ticks after each (Java Edition): `minecraft:warden/vibration_listener`
 - deny_parents_variant gives the calf of two of one colour the other one: `minecraft:mooshroom/offspring`
 - dropped items and orbs around it are destroyed, but not what the struck mobs drop: `minecraft:lightning_bolt`
@@ -589,8 +592,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it hops from node to node of its path: `minecraft:sulfur_cube/behavior.tempt`
 - it hops up to 0.05 aside, as Java Edition's fish; how high, and BDS's flop sound and its place, are recorded: `minecraft:cod`, `minecraft:pufferfish`, `minecraft:salmon`, `minecraft:tadpole`, `minecraft:tropicalfish`
 - it hovers 5 blocks over its target until it is armoured, then level with it, and comes no nearer than 3 blocks across, at 0.3 blocks a tick: `minecraft:wither`
-- it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; that gives the wiki's 4, 6 and 9 health on Easy, Normal and Hard: `minecraft:guardian/behavior.guardian_attack`
-- it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; that gives the wiki's 5, 8 and 12 health on Easy, Normal and Hard: `minecraft:elder_guardian/behavior.guardian_attack`
+- it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; with the attack damage of the 1.26.70 definition that gives 4.5, 7 and 10.5 health on Easy, Normal and Hard, where the wiki has 4, 6 and 9, which the attack damage alone would give: `minecraft:guardian/behavior.guardian_attack`
+- it hurts with its magic and, in the same tick, with the attack damage plus that magic, of which the hurt window lets the larger count; with the attack damage of the 1.26.70 definition that gives 6.5, 11 and 16.5 health on Easy, Normal and Hard, where the wiki has 5, 8 and 12, which the attack damage alone would give: `minecraft:elder_guardian/behavior.guardian_attack`
 - it is announced without attributes and with the common actor data: no capture shows one: `minecraft:ominous_item_spawner`
 - it is hung and taken down with the level events of an item frame (1042, 1041): `minecraft:painting`
 - it is laid on the top of the clicked block alone, where nothing is in the way, in quarter turns so that who sits on it looks as its owner did: `minecraft:cushion`
@@ -1807,7 +1810,7 @@ One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax, permi
 
 **admin**
 
-- `place`: a build without bedrock-worldgen has 63 of the 286 features and answers a not-implemented failure for the other features, the rules, structures and pools; keepJigsaws true is not implemented; the actors of a template are not placed (includeEntities); a camp or trail ruins at their own height where the ground is not loaded answer that it is not loaded, where BDS places them; structures that wait for their chunks end with the server; trial chambers answer a not-implemented failure in every build: BDS has their pieces built in and ships no files of them; 129 of the 170 feature rules are built, the 41 no biome uses place nothing; BDS answers that a geode in the air of the last loaded chunk succeeded, ours that it does not fit: what BDS does there is not known
+- `place`: the default build cannot place features; a build with java-data alone has 63 of the 286 features and answers a not-implemented failure for the other features, the rules, structures and pools; keepJigsaws true is not implemented; the actors of a template are not placed (includeEntities); a camp or trail ruins at their own height where the ground is not loaded answer that it is not loaded, where BDS places them; structures that wait for their chunks end with the server; trial chambers answer a not-implemented failure in every build: BDS has their pieces built in and ships no files of them; 129 of the 170 feature rules are built, the 41 no biome uses place nothing; BDS answers that a geode in the air of the last loaded chunk succeeded, ours that it does not fit: what BDS does there is not known
 
 **gamedirectors**
 
@@ -1856,7 +1859,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - block entities, mobs, dropped items, orbs, falling blocks, paintings and leash knots are saved and turned with the box: `structure`
 - block entity data (container contents, sign text, commands) is copied, and moved without drops: no recording and no public reference says what BDS does: `clone`
 - block states turn as in Java Edition (checked through the Java to Bedrock block mapping); of states the mapping says nothing about, huge mushroom caps, coral fans and stair corners turn with the geometry: `structure`
-- both settings hold at once and until the server stops, as BDS's manual says; no client is told, as recorded: `changesetting`
+- both settings hold at once and until the server stops, as BDS's manual says; toggling allow-cheats broadcasts SetCommandsEnabled to connected players when the value changes and updates StartGame for subsequent joins (pending a capture that toggles allow-cheats and retains SetCommandsEnabledPacket): `changesetting`
 - changing the scene for everybody also ends the scenes of single players: `dialogue`
 - data values other than wool's and log's (measured) give what BDS's recipes and the 1.16 item upgrade make of them (stone 1 is granite): `give`
 - defaults: teleport_rider, until_full, reassign_rides: `ride`
@@ -1901,8 +1904,8 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - which structures a name covers follows minecraft.wiki (structure_names.json): `locate`
 - while held nothing is written to the world's files; query answers as when nothing is held until the save of the hold is done, and resume ends the hold before that too: `save`
 - who is sent to a rider arrives no lower than the feet of what it rides (question D25): `teleport`
+- with java-data alone a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 - without a duration the weather lasts 6000 to 18000 ticks: `weather`
-- without bedrock-worldgen a feature is the Java-style generator's of the same kind, matched by name; block by block it is not BDS's: `place`
 
 ### Commands limits of ours
 
@@ -1934,7 +1937,7 @@ One row per 1.26.70 packet: inbound packets are handled, outbound packets are se
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | bidirectional | 82 | 3 | 2 | 58 | 4 | 15 | 92.5% | 4 | 6.0% |
 | clientbound | 151 | 8 | 4 | 79 | 35 | 25 | 90.5% | 35 | 27.8% |
-| serverbound | 11 | 4 | 0 | 1 | 5 | 1 | 60.0% | 5 | 50.0% |
+| serverbound | 11 | 4 | 0 | 2 | 4 | 1 | 60.0% | 4 | 40.0% |
 
 ### Protocol gaps
 
@@ -1948,7 +1951,7 @@ One row per 1.26.70 packet: inbound packets are handled, outbound packets are se
 
 - `LegacyTelemetryEventPacket`: no achievement is told: BDS sent 580 for four of the 82 the protocol names, and what earns the others is not recorded; nor is the use of a cauldron (303 events whose content is not understood: contents -8192; session N2)
 - `MovementEffectPacket`: sent for the push a firework rocket gives a glide (its lifetime and the player's input tick, as BDS 1.26.51 sends it); the dolphin and geyser boosts are not: neither is in 1,622 recordings (session N2), and the server's own simulation would have to know them (systems:player.movement)
-- `StartGamePacket`: the block registry checksum is 0 where BDS sends one: Mojang's docs say it is for "detecting mismatches in block types between server and client", not what it is computed over, and a wrong one is worse than none (BDS sent the same in 1,377 joins)
+- `StartGamePacket`: game rule invisibleArmor, which BDS 1.26.71 lists, is not sent, and the comparison leaves it out; the block definitions are still the 98 of BDS 1.26.51 and compared with those, where 1.26.71 sends 125; the block registry checksum is 0 where BDS sends one: Mojang's docs say it is for "detecting mismatches in block types between server and client", not what it is computed over, and a wrong one is worse than none (BDS 1.26.51 sent the same in 1,377 joins)
 - `UpdateAttributesPacket`: BDS lists the movement once for every time the sprint's modifier goes on or off within an input: once when the client asks for the sprint or its end, twice when the server ends or renews it (a sneak begins or ends, a hop takes the player into or out of the water), three times for every input in which a sprint held in shallow water starts and is ended at once (crates/bds-sweep/testdata/bds-1.26.51-movement-sprint-attributes.json); unastar lists it once, but after a swim, for effects and for the cold. It is built after ordered packets (#307), which moves where the keys of an input are read
 - missing: `AwardAchievementPacket`, `CameraAimAssistActorPriorityPacket`, `ClientboundMusicPlaybackFailurePacket`, `ClientboundOnlineMusicPlaybackResponsePacket`, `ClientboundPlayAudioContentPacket`, `ClientboundStonecutterSetRecipePacket`, `SetPassengerOfBlockPacket`, `VirtualContainerOpenPacket`
 
@@ -1979,6 +1982,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a head is under water when the eyes are, by the rule of the breath; a move of 8 blocks in a tick is a teleport: `LevelSoundEventPacket`
 - a honey bottle ends as other drinks do (method 3): `CompletedUsingItemPacket`
 - a landing sounds from a fall of 0.8 blocks on (the shortest one captured is 0.84): `LevelSoundEventPacket`
+- a live view change is published in the tick of the request: `NetworkChunkPublisherUpdatePacket`
 - a map the player neither carries nor sees in a frame gets no answer: `MapInfoRequestPacket`
 - a mob's hit, and a shot, name the attacker's type before the push, as a player's melee hit does (Mojang's protocol docs; only melee hits of players are measured): `SetLastHurtByPacket`
 - a player in send range but 128 blocks above or below is moved by the server (recorded: 361 blocks above): `LocatorBarPacket`
@@ -2015,6 +2019,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - an armor stand that anything but a player breaks shows the splinters too: `LevelEventPacket`
 - an edit by a client of any other block actor than the sign it has open is ignored: `BlockActorDataPacket`
 - an iron golem cracks at Java Edition's shares of its health (three quarters, half, a quarter): `LevelSoundEventPacket`
+- an update gets no answer, as on BDS 1.26.51; whether 1.26.71 answers one in the new layout is not measured: `ServerboundDataStorePacket`
 - columns of pixels at full height, red in the lowest byte of a pixel: `ClientboundMapItemDataPacket`
 - creative players may switch flying and spectators may start it; every other request is answered with the abilities the player has (BDS's answer is not measured): `RequestAbilityPacket`
 - custom abilities last until the player leaves; how BDS stores them is not measured: `RequestPermissionsPacket`
@@ -2069,10 +2074,12 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - the name beside an override's number is the one of public server software: `PlayerUpdateEntityOverridesPacket`
 - the omen sounds were recorded once; a player that rejoins with Raid Omen hears its sound again: `LevelSoundEventPacket`
 - the packet as a whole: none of BDS's was compared: `ClientboundMapItemDataPacket`
+- the packet flood thresholds are ours: `DisconnectPacket`
 - the page counts from 0; the total the client sends is ignored: `LecternUpdatePacket`
 - the reach in survival is 8 blocks: BDS answered at 8.00 and not at 8.64 (protocol/open-rows): `ActorPickRequestPacket`
 - the removals other players get when a score is reset are ours, not compared: `SetScorePacket`
 - the score of an actor that dies is not removed for the players who see it: `SetScorePacket`
+- the server can grant a live view beyond the client's chunk generation hint: `RequestChunkRadiusPacket`
 - the server closes a screen it sent once a button was pressed: `NpcDialoguePacket`
 - the skin is written as BDS writes a login's (never trusted, no PlayFab id, geometry rewritten): `PlayerSkinPacket`
 - the slot of a piece that wore without breaking is not sent beside it: `PlayerArmorDamagePacket`
@@ -2098,6 +2105,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 Limits and storage rules of our own server, on purpose. BDS is not asked about them, and they keep no row from `verified`.
 
 - 128 requests at once and one more a tick; a map in full again after 100 ticks: `MapInfoRequestPacket`
+- 2,048 queued packets per session, a soft 256 per tick and a burst of 3,200 at 1,280 packets per second: `DisconnectPacket`
 - BDS shows forms for scripts only, here plugins do; a form has at most 32 KiB, a player at most 8 open: `ModalFormRequestPacket`
 - a bite names what the server has in the player's hand, where BDS passes on whatever the client names: `ActorEventPacket`
 - a client may owe an answer for 1 MiB or 4096 blobs or sub-chunks; past that it is sent the terrain itself: `ClientCacheStatusPacket`
@@ -2275,7 +2283,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 - `world.flat_world`: every flat world has the default layers of BDS (bedrock at y -64, two dirt, grass at -61, all plains): other layers, another biome or structures that its level.dat names (FlatWorldLayers) are not read
 - `world.liquids`: BDS's settling of freshly generated terrain is not copied: which liquids it lets run while it makes a chunk was recorded for whole worlds only, not step by step
 - `world.persistence`: chunks, block entities, actors, players and level data save to LevelDB, while the server runs, on unload and at shutdown; sub-chunks load from and save to the form BDS 1.26.51 saves, byte for byte (block names and states in every palette width, both layers, all dimensions, palettes compacted as BDS compacts them when a chunk unloads); chunks of older Bedrock versions are read from 1.0 on: version, biomes and actors where those versions keep them, blocks and items under their names of today; a chunk from before 1.0 is not read and stays on disk; tall plants inside snow are not read; what blocks of old chunks waited for is read as in chunks of today, which no recording shows; the players of a world of BDS are not read, their records stay in it untouched; the structures BDS saves with a chunk (0x77) are read, kept and written for chunks of ours, but only the kinds seen in BDS's records (fortress, monument, outpost, swamp hut, pyramids, igloo, camps, trail ruins, trial chambers; an igloo's whole is at y 90 where BDS has it at 64); a chunk without any gets the record that keeps BDS from adding those of its seed, measured with fortresses in the Nether and trial chambers in the Overworld; the other kinds were added to no saved chunk, with or without it, at one place each; BDS loads unastar's columns; whether BDS keeps the running pickup delay of an item, how long an arrow has been stuck and from where a block fell is not measured, and no BDS record of a falling block, trident, thrown potion, firework rocket or eye of ender was read
-- `world.structures_hardcoded`: a Java-style world, the default, has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes the data-driven jigsaw structures and those of the Nether and the End (fortress, bastion, ruined portal, end city), at the places BDS has them. To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
+- `world.structures_hardcoded`: a Java-style world has all 17 kinds by Java Edition's rules (their rows are java/*/structure/*), so at other places and built otherwise than on BDS; the Bedrock-style generator makes the data-driven jigsaw structures and those of the Nether and the End (fortress, bastion, ruined portal, end city), at the places BDS has them. To give it the others takes BDS's own grids and draws for each kind, measured with /locate and saved chunks, and a port of each builder: a lane of its own
 
 ### Gameplay systems provisional values
 
@@ -2313,6 +2321,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a chest in the way of the portal or of a tower that comes back drops what it holds, not itself: not measured: `mobs.end_fight`
 - a chunk that is not loaded gives no light: light that came from it or through it goes when it unloads: `world.lighting`
 - a click with anything in hand ties the led mobs to a fence, unless the player sneaks with an item: `mobs.leads`
+- a client from the local network whose offer has no identity is let in without online-mode only; with it, it is told to join by address: `platform.server_config`
 - a client that asks for a map in the hand of another player it sees is sent it: `player.maps`
 - a client's own sounds are not passed on: `interface.sounds_particles`
 - a cobweb, a sweet berry bush, a bubble column, the side of honey, climbing and a teleport end a fall, and a slow-falling player counts none: measured are water and powder snow, and Slow Falling on a cow: `player.damage_sources`
@@ -2530,6 +2539,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - of the block actions BDS cannot read in an input only CreativeDestroyBlock was measured: `player.block_breaking`
 - of the client's two respawn requests the first is answered, once, whichever it is (the captured client sends both at once): `player.death_respawn`
 - of the mobs only the husk has armour points of its own (2): `world.explosions`
+- of those who connect, one address has 8 places and an IPv6 /48 24 until they have logged in, and 5 s for the first packet: `platform.server_config`
 - of two packs with a document of one name the first of the world's list counts, whole: `platform.addons`
 - only a new village keeps that distance: villages that grow, or lose places and shrink, may come nearer and overlap: `mobs.villages`
 - only the iron pickaxe is captured being repaired by its tier's material; the other tools and armour of a tier follow their spear: `crafting.anvil`
@@ -2649,7 +2659,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - with its nodes at block edges a body 1.2 to 1.7 blocks wide finds no way between fence posts with one column between them, nor one exactly 1 block wide through a corridor of that width, though both fit; whether they pass on BDS is not measured: `mobs.pathfinding`
 - with players and ticking areas at once all chunks share one random order: `world.chunk_ticking`
 - with tntExplodes off TNT blocks stay and a lit TNT still explodes; with respawnBlocksExplode off an anchor and a bed do nothing: `world.explosions`
-- with transport=nethernet a client from the local network whose offer has no identity proves its sign-in in the game's encryption: `platform.server_config`
 - without a sky it is never day: `world.lighting`
 - without allow-cheats an operator, a command block and a function are refused every command BDS does not mark as no cheat, with commands.generic.disabled; the console is not: `platform.server_config`
 - wool stops a vibration only on all six lines drawn to the listener (Java Edition): `mobs.game_events`
@@ -2677,6 +2686,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a column is written with version 41 and without the records 0x3f, 0x40 and 0x41, where BDS writes 42 and all three: opened by BDS such a chunk keeps every block, and BDS raises the version and adds what it wants itself (tools/bds-sweep/old_chunks.py): `world.persistence`
 - a destination that does not load in 400 ticks keeps the player where it is: `world.dimensions`
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
+- a mob that found no way and is pushed about within its block looks again after up to 20 ticks, unless a block near it changes or its target leaves its block: `mobs.pathfinding`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
@@ -2703,7 +2713,6 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - plugins get no event when something grows: `world.random_ticks`
 - random ticks are off when the block registry is not the vanilla one: `world.random_ticks`
 - random ticks try to grow at most 4 trees in a game tick, all chunks together, as a safety limit; the other saplings try again later: `world.random_ticks`
-- server-port changes only the port: the address stays 127.0.0.1 until unastar.toml names another, where BDS listens on every address (docs/guides/server-properties.md): `platform.server_config`
 - spawning loaded columns, restoring their actors and unloading take at most 4 ms of a tick each; sending is paced by acknowledgements and the queue of the transport: `world.chunk_ticking`
 - the autosave budget (4 chunks copied per tick, every player and up to 64 changed chunks in the last tick of a save, 32 writes at once) is ours: `world.persistence`
 - the autosave interval (60 s from the end of one save to the start of the next) is ours: `world.persistence`
@@ -2711,5 +2720,5 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - the strict and threshold settings of the authority are the protection levels of unastar.toml (docs/guides/protection.md): `platform.server_config`
 - ticks due in one game tick run in the order scheduled: BDS repeats an order at one place and has another for the same scene elsewhere, so receding spreads and sources made between two sources can differ: `world.liquids`
 - what a player says takes from its relay budget by its size with the names in, and is refused with commands.generic.too.many.requests when that is spent; over 16 selectors or 8 KiB of text are refused with commands.generic.invalidMessage: `interface.chat`
-- without server-ip the server is on 127.0.0.1, where BDS is on every address; its list entry for the local network cannot be joined in online mode: `platform.server_config`
+- without server-ip and an address in unastar.toml the server is on 127.0.0.1, where BDS is on every address (docs/guides/server-properties.md); its list entry for the local network cannot be joined in online mode: `platform.server_config`
 
