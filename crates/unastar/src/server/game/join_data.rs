@@ -18,6 +18,7 @@ use valentine::bedrock::codec::{BedrockCodec, Nbt};
 
 use super::content::Checked;
 use crate::registry::cameras::{DEFAULT_AIM, PRESETS};
+use crate::registry::item::vanilla_identifier;
 
 const PAYLOAD_LIMIT: u64 = 4 << 20;
 static JOIN: OnceLock<JoinData> = OnceLock::new();
@@ -143,12 +144,7 @@ fn recipe_trims(recipes: &[PackRecipe]) -> TrimDataPacket {
     fn expand(ingredient: &Ingredient, names: &mut BTreeSet<&'static str>) {
         match ingredient {
             Ingredient::Item { name, .. } => {
-                names.extend(
-                    unastar_data::items::vanilla()
-                        .iter()
-                        .filter(|item| item.identifier == *name)
-                        .map(|item| item.identifier.as_str()),
-                );
+                names.extend(vanilla_identifier(name));
             }
             Ingredient::Tag { tag, .. } => {
                 names.extend(

@@ -746,6 +746,12 @@ fn resolve_tool_info(data: &ItemData, components: &ItemComponents) -> ToolInfo {
     }
 }
 
+/// `name` as the game's data has it, if it is a vanilla item: for what is read before there
+/// is a registry.
+pub(crate) fn vanilla_identifier(name: &str) -> Option<&'static str> {
+    unastar_data::items::get(name).map(|item| item.identifier.as_str())
+}
+
 #[cfg(test)]
 pub(crate) mod test_support {
     use super::*;

@@ -16,7 +16,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 139 | 2 | 13 | 51 | 69 | 4 | 88.9% | 69 | 51.1% |
 | Entities: behaviour sub-rows (components, spawn rules) | 4180 | 85 | 34 | 2861 | 1055 | 145 | 97.1% | 1055 | 26.1% |
-| [Blocks](#blocks) | 1507 | 3 | 38 | 574 | 725 | 167 | 96.9% | 725 | 54.1% |
+| [Blocks](#blocks) | 1507 | 3 | 38 | 577 | 722 | 167 | 96.9% | 722 | 53.9% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
 | [Commands](#commands) | 88 | 0 | 6 | 46 | 35 | 1 | 93.1% | 35 | 40.2% |
@@ -1101,7 +1101,7 @@ One row per vanilla block: it can exist in the world, be placed and broken with 
 | plants | 54 | 0 | 0 | 36 | 18 | 0 | 100.0% | 18 | 33.3% |
 | pressure_plates | 17 | 0 | 0 | 17 | 0 | 0 | 100.0% | 0 | 0.0% |
 | rails | 4 | 0 | 0 | 3 | 1 | 0 | 100.0% | 1 | 25.0% |
-| redstone | 39 | 0 | 3 | 19 | 17 | 0 | 92.3% | 17 | 43.6% |
+| redstone | 39 | 0 | 3 | 22 | 14 | 0 | 92.3% | 14 | 35.9% |
 | saplings | 10 | 0 | 0 | 10 | 0 | 0 | 100.0% | 0 | 0.0% |
 | signs | 39 | 0 | 0 | 23 | 16 | 0 | 100.0% | 16 | 41.0% |
 | slabs | 212 | 0 | 10 | 44 | 158 | 0 | 95.3% | 158 | 74.5% |
@@ -1340,6 +1340,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - cracks and hatches at the hours and chances of Java Edition 1.21.11 (every random tick from 21062 to 21904, else 1 in 500), only on sand and red sand: `minecraft:turtle_egg`
 - deals 2 for each block it fell after the first, at most 40, to every living actor it touches where it lands (Java Edition): `minecraft:anvil`, `minecraft:chipped_anvil`, `minecraft:damaged_anvil`
 - dies 5 ticks after its water is taken, as a coral plant does after a change beside it: `minecraft:brain_coral_fan`, `minecraft:brain_coral_wall_fan`, `minecraft:bubble_coral_fan`, `minecraft:bubble_coral_wall_fan`, `minecraft:fire_coral_fan`, `minecraft:fire_coral_wall_fan`, `minecraft:horn_coral_fan`, `minecraft:horn_coral_wall_fan`, `minecraft:tube_coral_fan`, `minecraft:tube_coral_wall_fan`
+- dust a step up or down beside a changed block works out its arms again whatever changed there; BDS 1.26.71 was asked for dust only: `minecraft:redstone_wire`
 - dust at its input counts with the level it shows, whichever way it points: `minecraft:calibrated_sculk_sensor`
 - dust points at it as at a component (public references): `minecraft:target`
 - dust that only turns its arms, a state it has since 1.26.60, is a change an observer sees; 1.26.71 was not asked: `minecraft:observer`
@@ -1383,6 +1384,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - how charge wanders, what it costs and which blocks turn into sculk (Java Edition): `minecraft:sculk_catalyst`
 - ice melts to water in a block light over 11 less the 3 it takes itself (Java Edition): `minecraft:ice`
 - in such a column a click fills, turns or tunes no flower pot, frame, decorated pot, composter, cauldron, campfire, shelf, bookshelf, hive, note block or empty lectern, and sends no dragon egg away; an egg from elsewhere does not go into one: `minecraft:border_block`, `minecraft:deny`
+- in which tick BDS writes locked is not recorded; ours is that of the circuit: `minecraft:powered_repeater`, `minecraft:unpowered_repeater`
 - it attacks monsters in water or rain within 8 blocks (Minecraft Wiki; BDS struck two in water at 3 and 4 blocks): `minecraft:conduit`
 - it blooms for 8 ticks (Java Edition): `minecraft:sculk_catalyst`
 - it breaks where it falls and gives nothing: `minecraft:suspicious_gravel`, `minecraft:suspicious_sand`
@@ -2253,7 +2255,7 @@ Cross-cutting gameplay systems with no data source to enumerate them from; this 
 
 **platform**
 
-- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, vibration_properties, sticky and item_specific_speeds (the log says so)
+- `platform.addons`: behaviour packs replace and add loot tables, trade tables, recipes, entities, items, spawn rules, cameras and aim assist, and add blocks and splines (docs/guides/packs.md); of a pack's player only attack, breathable, exhaustion_values, experience_reward, hurt_on_condition, insomnia and rideable count, no blocks of packs with sequential network numbers, no scripts; of a new item clients are told of camera, piercing_weapon and a projectile that is only ammunition, but the server does nothing with them (the log says so); block_placer use_on takes names only, and throwable items are thrown at once; of a new block clients are told no voxel shape for its collision_box (shape is empty and useVoxelShapes false, as in every vanilla definition of 1.26.71), and the server does nothing with chest_obstruction, connection_rule, instrument_sound, liquid_detection, precipitation_interactions, support, vibration_properties, sticky and item_specific_speeds (the log says so)
 - `platform.server_config`: the ticking area and performance warning settings of 1.26.71 have no effect
 
 **player**

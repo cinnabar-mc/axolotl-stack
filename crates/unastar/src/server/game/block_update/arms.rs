@@ -98,6 +98,10 @@ pub(super) fn shaped(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, 
 
 /// The dust a step up or down beside `pos`: it connects to dust at `pos`, and is none of
 /// the six neighbours a change there reaches.
+///
+/// BDS 1.26.71 turns its arms when dust at `pos` is set or goes. We do so after any other
+/// change there as well, as what stood there before is not told; that is not measured, and
+/// shows only on dust a command left without arms.
 pub(super) fn dust_across(blocks: &impl BlockSource, pos: IVec3) -> impl Iterator<Item = IVec3> {
     let sides = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
     let across = sides

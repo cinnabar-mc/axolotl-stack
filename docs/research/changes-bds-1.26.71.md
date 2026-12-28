@@ -77,8 +77,8 @@ In the database there is one record more, `poi_types`.
 
 Redstone dust (`redstone_north` ... `none`, `side`, `up`):
 
-- It works out its arms when it is placed and whenever one of its six neighbours changes. A change at a dust one step up or down is no
-  such change: that dust stays as it was.
+- It works out its arms when it is placed and whenever one of its six neighbours changes, and when dust one step up or down beside
+  it is set or goes: the lower one then turns to `up`, or back. Another block there was not tried.
 - One connection shows as a line through it: dust with dust in the east has `side` in the east and west. A connection to dust on the
   block beside it is `up` on that side.
 - Without any connection it depends on the way: placed by a player, and after any neighbour's change, all four are `side`; right after
