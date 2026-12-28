@@ -361,7 +361,7 @@ pub(super) fn slow_by_sticky_blocks(
     if beside == 0 {
         return;
     }
-    // Each block slows it once more, as measured for a player.
+    // Each block slows it once more, as measured for a player (provisional for mobs).
     for _ in 0..beside {
         velocity.x *= HONEY_SIDE_KEEP;
         velocity.z *= HONEY_SIDE_KEEP;
