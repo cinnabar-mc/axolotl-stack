@@ -684,7 +684,12 @@ mod bds_capture {
     /// splines, of which vanilla has none.
     #[test]
     fn join_presets_match_the_bds_join() {
-        let cameras = Cameras::vanilla();
+        let cameras = crate::registry::cameras::CameraDocuments::default()
+            .compile_over(
+                &mut Vec::new(),
+                crate::server::game::join_data::tests::camera_fixture(),
+            )
+            .unwrap();
         let (presets, _, splines) = cameras.join_packets();
         assert_eq!(
             decode_current(include_bytes!(

@@ -2650,7 +2650,6 @@ name = "jolyne"
 version = "0.1.0"
 dependencies = [
  "aes 0.9.3",
- "aes-gcm",
  "anyhow",
  "async-trait",
  "axelerator",
@@ -2664,7 +2663,6 @@ dependencies = [
  "jsonwebtoken",
  "libdeflater",
  "md-5",
- "once_cell",
  "p384",
  "parking_lot",
  "rand 0.8.5",
@@ -4450,6 +4448,7 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.2.17",
  "digest 0.10.7",
+ "sha2-asm",
 ]
 
 [[package]]
@@ -4461,6 +4460,15 @@ dependencies = [
  "cfg-if",
  "cpufeatures 0.3.1",
  "digest 0.11.3",
+]
+
+[[package]]
+name = "sha2-asm"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b845214d6175804686b2bd482bcffe96651bb2d1200742b712003504a2dac1ab"
+dependencies = [
+ "cc",
 ]
 
 [[package]]
@@ -5353,6 +5361,7 @@ dependencies = [
  "bevy_ecs",
  "bevy_tasks",
  "bevy_utils",
+ "bincode",
  "bitflags 2.10.0",
  "bleveldb",
  "bytes",
@@ -5370,6 +5379,7 @@ dependencies = [
  "serde_json",
  "sha2 0.10.9",
  "smallvec",
+ "snap",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -5402,7 +5412,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
- "rand 0.8.5",
+ "rayon",
  "serde",
  "serde_json",
  "serde_path_to_error",
@@ -5441,14 +5451,12 @@ dependencies = [
  "base64 0.22.1",
  "bytes",
  "clap",
- "heck 0.5.0",
  "hex",
  "kdl",
  "miette",
  "serde",
  "serde_json",
  "sha2 0.10.9",
- "thiserror 2.0.21",
  "tracing",
  "tracing-subscriber",
  "unastar-data",
@@ -5462,9 +5470,12 @@ name = "unastar-packs"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "rayon",
  "regex",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
+ "tempfile",
  "thiserror 2.0.21",
  "unastar-rules",
 ]
@@ -5512,6 +5523,7 @@ dependencies = [
  "prettyplease",
  "proc-macro2",
  "quote",
+ "rayon",
  "serde",
  "serde_json",
  "syn 2.0.112",
@@ -5519,6 +5531,7 @@ dependencies = [
  "thiserror 2.0.21",
  "unastar-packs",
  "unastar-rules",
+ "zuri_nbt",
 ]
 
 [[package]]
@@ -5526,6 +5539,7 @@ name = "unastar_noise"
 version = "0.1.0"
 dependencies = [
  "flate2",
+ "lru",
  "md-5",
  "prettyplease",
  "proc-macro2",
@@ -5535,6 +5549,8 @@ dependencies = [
  "sha2 0.10.9",
  "smallvec",
  "syn 2.0.112",
+ "tempfile",
+ "tracing",
  "unastar-packs",
  "walkdir",
 ]
@@ -5646,12 +5662,9 @@ dependencies = [
  "anyhow",
  "bedrock-protocol-contract-1-26-70",
  "bedrock-recordings",
- "bitflags 2.10.0",
  "bytes",
  "criterion",
- "flate2",
  "futures",
- "serde",
  "serde_json",
  "tokio",
  "tokio-raknet",
@@ -5696,7 +5709,6 @@ dependencies = [
  "toml_edit 0.22.27",
  "tracing",
  "tracing-subscriber",
- "zuri_nbt",
 ]
 
 [[package]]

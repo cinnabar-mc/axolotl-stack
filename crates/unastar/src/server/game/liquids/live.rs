@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -422,7 +423,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> O
     }
     let state = world.block_at(pos)?;
     let evaporates = kind == LiquidKind::Water && evaporate::evaporates(world);
-    let registry = world.registry().clone();
+    let registry = Arc::clone(&world.resource::<BlockRegistryResource>().0);
     let air = *crate::world::chunk::blocks::AIR;
     let source_state = match kind {
         LiquidKind::Water => *crate::world::chunk::blocks::WATER,
@@ -480,7 +481,7 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         return None;
     }
     let state = world.block_at(pos)?;
-    let registry = world.registry().clone();
+    let registry = Arc::clone(&world.resource::<BlockRegistryResource>().0);
     let air = *crate::world::chunk::blocks::AIR;
     if let Some(liquid) = registry.liquid_state(state) {
         if liquid.depth != 0 {

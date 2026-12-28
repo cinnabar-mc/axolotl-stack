@@ -25,8 +25,8 @@
 //! `super::Pass`.
 
 mod biomes;
-mod features;
-mod rules;
+pub(crate) mod features;
+pub(crate) mod rules;
 mod scatter;
 mod structures;
 mod survival;

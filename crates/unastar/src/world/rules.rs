@@ -496,6 +496,8 @@ struct StartGameSnapshot {
     default_game_mode: Option<GameMode>,
     /// Who may do what.
     operators: OperatorList,
+    /// Whether cheats/commands are enabled, if changed since startup.
+    commands_enabled: Option<bool>,
 }
 
 impl StartGameWorldState {
@@ -547,6 +549,16 @@ impl StartGameWorldState {
     /// The default game mode an operator chose since the start, if one did.
     pub fn default_game_mode(&self) -> Option<GameMode> {
         self.0.lock().default_game_mode
+    }
+
+    /// Publishes a live `allow-cheats` override for subsequent joins.
+    pub fn set_commands_enabled(&self, enabled: bool) {
+        self.0.lock().commands_enabled = Some(enabled);
+    }
+
+    /// The live `allow-cheats` override, if changed since startup.
+    pub fn commands_enabled(&self) -> Option<bool> {
+        self.0.lock().commands_enabled
     }
 
     pub fn set_level_tick(&self, tick: u64) {
@@ -606,6 +618,9 @@ impl StartGameWorldState {
                 y: spawn.y,
                 z: spawn.z,
             };
+        }
+        if let Some(commands_enabled) = snapshot.commands_enabled {
+            start.settings.commands_enabled = commands_enabled;
         }
     }
 }

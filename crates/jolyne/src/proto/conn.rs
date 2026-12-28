@@ -384,7 +384,8 @@ impl Connection {
                 trace_packet(Direction::Inbound, packet.header(), packet.body());
             }
         }
-        for packet in self.inbound.range(start..) {
+        for packet in self.inbound.range_mut(start..) {
+            packet.batch = self.metrics.batches_in;
             if packet.is(McpePacketName::PacketViolationWarningPacket) {
                 // The peer rejected one of our packets; the connection
                 // usually closes next without a reason. Any peer can send this, so a
@@ -418,12 +419,19 @@ impl Connection {
         if self.peer_closed {
             return Err(JolyneError::ConnectionClosed);
         }
-        let Some(packet) = self.inbound.pop_front() else {
+        let Some(mut packet) = self.inbound.pop_front() else {
             return Ok(None);
         };
         if packet.is(McpePacketName::DisconnectPacket) {
             self.peer_closed = true;
             return Err(disconnect_error(packet));
+        }
+        // The handshake can consume a deferred batch's tail. Disconnect is an error,
+        // so the last packet delivered to the application may also precede it.
+        if packet.batch != 0 {
+            packet.batch_end = self.inbound.front().is_none_or(|next| {
+                next.batch != packet.batch || next.is(McpePacketName::DisconnectPacket)
+            });
         }
         Ok(Some(packet))
     }
@@ -840,6 +848,30 @@ mod tests {
     }
 
     #[test]
+    fn batch_ends_follow_packets_kept_through_join_replay() {
+        let (mut a, mut b) = pair(ConnectionOptions::default());
+        for _ in 0..2 {
+            a.send_batch(&[status(), status(), status()], true, Instant::now())
+                .unwrap();
+        }
+        deliver(&mut a, &mut b);
+        let mut deferred = crate::proto::phase::Deferred::new(&b);
+        for _ in 0..2 {
+            let packet = b.next_packet().unwrap().unwrap();
+            assert!(!packet.batch_end());
+            deferred.push(packet).unwrap();
+        }
+        // The handshake consumes the first batch's tail and the second batch's middle.
+        assert!(b.next_packet().unwrap().unwrap().batch_end());
+        deferred.push(b.next_packet().unwrap().unwrap()).unwrap();
+        b.next_packet().unwrap().unwrap();
+        deferred.replay_into(&mut b);
+        for end in [false, true, false, true] {
+            assert_eq!(b.next_packet().unwrap().unwrap().batch_end(), end);
+        }
+    }
+
+    #[test]
     fn enabling_compression_and_encryption_seals_pending_in_the_old_format() {
         let (mut a, mut b) = pair(ConnectionOptions {
             flush: FlushMode::Manual,
@@ -1135,7 +1167,11 @@ mod tests {
 
     #[test]
     fn inbound_disconnect_is_a_typed_error_then_closed() {
-        let (mut a, mut b) = pair(ConnectionOptions::default());
+        let (mut a, mut b) = pair(ConnectionOptions {
+            flush: FlushMode::Manual,
+            ..Default::default()
+        });
+        a.queue_packet(&status(), Instant::now()).unwrap();
         a.queue_disconnect(
             EnumsConnectionDisconnectFailReason::Kicked,
             "bye",
@@ -1143,6 +1179,8 @@ mod tests {
         )
         .unwrap();
         deliver(&mut a, &mut b);
+        assert_eq!(b.metrics().batches_in, 1);
+        assert!(b.next_packet().unwrap().unwrap().batch_end());
         match b.next_packet() {
             Err(JolyneError::Disconnected(disconnect)) => {
                 assert_eq!(

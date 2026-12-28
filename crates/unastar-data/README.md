@@ -7,18 +7,29 @@ The crate is the boundary between raw Bedrock data sources and the server runtim
 1. `datagen` reads protocolgen's native BDS 1.26.51 measurements and open-data
    catalogues, then writes reviewable artefacts in `output/`. `codegen` builds
    the existing native runtime tables from those artefacts.
-2. `build.rs` reads the pinned bedrock-samples submodule (`data/vanilla_bp`,
-   `v1.26.50.4`, `46ba6ea`) and native biome measurements. It writes normalised
-   actor definitions, enriched biomes, canonical loot JSON and item/recipe document
-   bundles into Cargo's `OUT_DIR`, embeds them
-   and decodes it once at startup. Pack-derived JSON/KDL and per-entity Rust
-   are not committed (D2/D13); `output/pack-manifest.json` records a count and
-   SHA-256 for every build output (actor definitions, component registry, schema
-   defaults and generated component bodies, actor wire catalog, biomes, loot
-   tables, spawn rules, item and recipe bundles). `src/pack_manifest.rs` lists
-   the families; datagen writes from that list and `tests/pack_data.rs` checks
-   every entry, so a family cannot be written without being checked.
-3. `unastar` consumes the decoded typed APIs, not raw pack files in tick paths.
+2. `build.rs` uses the pinned protocolgen submodule and measured registry facts.
+   The checked-in Rust bindings contain type and field names. The server reads
+   gameplay documents and schema defaults from the installation at startup.
+3. `runtime::install` accepts a samples checkout (`behavior_pack`, optional
+   `resource_pack` and `metadata`), a direct behavior pack or a BDS root
+   (`behavior_packs/vanilla*`, loose files or `__brarchive`). Layers through
+   1.26.70 override earlier ones in version order. The loader reports opaque
+   MCB items and trades and newer entries missing from the native registry.
+   Base packs warn and skip unregistered actor components. Newer BDS layers
+   can use old recipe formats, so their results also need native IDs.
+   Component defaults follow the installed schema by component and field.
+   Without metadata, actor and spawn bindings use engine defaults checked
+   against the pinned schemas. Empty values use their Rust defaults.
+
+Pack inputs are limited to 16 MiB each, 32,768 files and 128 MiB per pass,
+including archive entries. Directory walks reject symlinks, more than 32 levels
+of nesting or more than 32,768 entries. Bad documents stop startup with their origin.
+For the full pack comparison, initialize `data/vanilla_bp` at the pinned revision
+and run `cargo test -p unastar-data`. The tests compare counts and SHA-256 values
+in `output/pack-manifest.json`. Set `UNASTAR_CHECK_BINDINGS` to the absolute
+samples path during `cargo check -p unastar-data` to check both Rust bindings.
+For the shape comparison, set `UNASTAR_SHAPE_CATALOG` to the `generated/data`
+directory from protocolgen `7b2e47c`.
 
 ## Source priority
 
@@ -56,36 +67,9 @@ against a capture by `unastar`'s `vanilla_item_registry_packet_matches_bds_captu
 
 Current golden artifacts:
 
-- `actor_definitions.json` (**OUT_DIR only**): 128 normalised definitions,
-  including full component bodies, component groups, event trees, properties,
-  description metadata and format versions. `actor_definitions::{vanilla,get}`
-  decodes via the shared `unastar-packs::actor` loader. No `_defaults.kdl`,
-  per-entity bundles or generated spawn functions remain.
-- `actor_component_registry.json` (**OUT_DIR only**): 410 parser-kind names
-  plus canonical name patterns and `ActorDocument` member names from stable
-  Mojang schemas in the samples metadata and `data/upstream/mojang/entity_forms`.
-  Build/runtime actor loading uses the same registry
-  (`actor_definitions::parser()`); addon names register before loading. Only
-  its count/hash is committed in the manifest.
-- `component_schema_defaults.json` (**OUT_DIR only**): published field defaults
-  for 406 component schemas, selecting each kind's latest stable numeric schema
-  version. Local references and inline overrides are resolved at build time;
-  false/zero defaults remain values and an absent default remains absent.
-  `actor_definitions::component_field_default` exposes these to startup prototype
-  compilers without merging them into actor bodies. Dynamic-value descriptions
-  are not invented defaults. Only counts/hashes are committed.
-- `actor_components.rs` (**OUT_DIR only**, `build/actor_components.rs`):
-  `actor_components::ActorComponent` (one variant per registered component,
-  410) and 264 typed component bodies generated from the same selected stable
-  schemas (343 types; `$ref` definitions deduplicated, filters kept as
-  `FilterJson`, enums/unions typed, published defaults as serde defaults,
-  `deny_unknown_fields` everywhere, no untyped holes). Older-version and
-  form-only fields vanilla still authors are appended as optional legacy
-  fields. The "Dynamic value" components the cow and chicken use have
-  hand-written bodies (`src/actor_components/dynamic.rs`) whose unpublished
-  defaults live in `actor_components::provisional` (D12).
-  `actor_components::decode`/`decode_component` decode authored bodies;
-  `tests/actor_components.rs` decodes every typed vanilla component instance.
+- `actor_definitions` and `actor_component_registry` describe the pinned runtime
+  pack. `component_schema_defaults` records the latest stable defaults.
+  The `bindings/` sources cover actor component and spawn rule structure.
 - `actor_wire.json` (**OUT_DIR only**): 112 measured summon observations and
   native property-descriptor order/type codes, decoded with the generated 2193
   codec and shared NBT reader. All 126 consumed capture files are checked against
@@ -93,8 +77,7 @@ Current golden artifacts:
   Attribute names/order/bounds and actual actor aliases remain intact.
   `observed_current` is sampled state, not a constructor default: the retained
   zombie is baby-consistent, while adult movement comes from its BP group.
-  Type codes are joined to canonical BP declarations, never guessed for missing
-  kinds. `actor_wire::{vanilla,get}` decodes once; only hashes/counts are committed.
+  The pinned pack test checks the measured type codes against actor declarations. `actor_wire::{vanilla,get}` decodes once; only hashes/counts are committed.
 - `blocks.kdl`: 1,477 native blocks and 22,091 states in **unaltered canonical
   NBT order**; each state retains typed properties, network hash and physical measurements.
   Native property tables and tags are also preserved. Generated block physical fields
@@ -103,14 +86,14 @@ Current golden artifacts:
   every canonical state, from the native per-state table; `light::of(state)`. Read it instead of
   `BlockData::{emit_light,filter_light}`, which are those of the first state.
 - `map_colors.json` (**OUT_DIR only**, `build/map_colors.rs`): what every block state shows on a map
-  and the grass, leaf and water colours of every biome, from the native tables and the packs;
+  with biome tints applied at runtime from resource packs,
   `map_colors::{of,biome}`. `data/overrides/map_tints.json` lists the blocks a biome colours.
 - `data/overrides/structure_spawns.json`: what spawns inside generated structures, as spawn rules in
   the packs' format, measured where its `source` says so. Read with `structure_spawns::vanilla`.
 - `data/overrides/structure_names.json`: the Java structures behind each name `/locate structure`
   and the packs' `exploration_map` functions use, and the data value and icon of the map to each;
   `structure_names::{java,map,destination}`.
-- `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched with
+- `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched at runtime with
   complete pack components, tags and climate; `biomes::{vanilla,get,iter}`.
 - `items.kdl`: 2,076 native IDs/stack limits/properties/tags plus packet registry metadata.
   The 78 items whose registry component data is not the empty compound carry it as
@@ -120,7 +103,7 @@ Current golden artifacts:
   per-item Rust constants remain. Native offhand/head capability tags and reviewed
   effective bucket stack limits are applied by datagen, with drift checks.
 - `creative.kdl`: the creative inventory BDS sends a joining player (`data/measured/creative_inventory.json`).
-- `loot_tables.json` (**OUT_DIR only**): the 309 canonical tables of the vanilla
+- `loot_tables` (runtime): the 309 canonical tables of the pinned vanilla
   pack plus `data/overrides/loot_tables/blocks.json`, decoded at startup by
   `loot::vanilla() -> &unastar_rules::loot::LootTables`. Tables retain the
   complete canonical JSON alongside typed pools/entries/conditions/functions;
@@ -130,7 +113,6 @@ Current golden artifacts:
   below) and use Java-format extensions (`alternatives`, `apply_bonus`, `limit_count`,
   binomial providers, `table_bonus`, `block_state_property`, `inverted`). I11 owns
   vanilla loot completion and BDS RNG parity.
-- Optional `biome_packets.kdl` / `entity_identifiers.kdl`: validated BDS captures.
 - `actor_identifiers.json`: measured BDS 1.26.51 capture facts (137 rows,
   protocol 2193), including JSON-less built-in actors. `actor_identifiers::vanilla`
   retains `rid`, `id`, `bid`, `hasspawnegg`, `summonable` and capture row order.
@@ -159,8 +141,7 @@ Current golden artifacts:
   CC0-1.0; the file names the commits. `python tools/extract_block_upgrades.py` writes it and,
   with a checkout of their BedrockBlockPaletteArchive, takes every recorded old state through it
   ([decision 0156](../../docs/decisions/0156-upgrade-old-worlds-with-the-public-schemas.md)).
-- `lang::en_us()`: the vanilla `en_US.lang`, read from the samples submodule at
-  build time (nothing committed), for console command feedback and the English
+- `lang::en_us()`: `en_US.lang` from the runtime resource pack, for console command feedback and the English
   item/entity names BDS writes into command messages.
 
   Regenerate the three command artefacts (the capture cache is the untracked
@@ -187,7 +168,7 @@ furnace, brewing and smithing documents. The game server freezes one
 `furnace_result(identifier, aux)` borrows a canonical `ResultItem` without JSON
 parsing, allocations or tag walks. `with_items(recipes, items)` permits an
 addon-capable item snapshot before freeze; duplicate identifiers keep the first
-loaded recipe. The built-in pack projection resolves duplicate source files by
+loaded recipe. Flattened samples resolve duplicate source files by
 newest format version, then later path, before loading that snapshot. Lower
 numeric recipe priority wins; exact and wildcard furnace inputs share the same
 priority ordering.
@@ -334,18 +315,6 @@ their committed hash/count manifest:
 cargo run -p unastar-data-gen -- --manifest-only
 ```
 
-Refresh only BDS-extractor packet/runtime facts plus the manifest:
-
-```powershell
-cargo run -p unastar-data-gen -- --bds-only --bds-extraction <path-to-bds-extractor-json>
-```
-
-Generate or refresh the Rust consumer surface for BDS packet artifacts:
-
-```powershell
-cargo run -p unastar-data-codegen -- --bds-packets-only
-```
-
 Generate or refresh the Rust consumer surface for block artifacts:
 
 ```powershell
@@ -356,12 +325,6 @@ Generate or refresh the Rust consumer surface for creative inventory artifacts:
 
 ```powershell
 cargo run -p unastar-data-codegen -- --creative-only
-```
-
-Run full artifact generation and include BDS packet/runtime facts:
-
-```powershell
-cargo run -p unastar-data-gen -- --bds-extraction <path-to-bds-extractor-json>
 ```
 
 List parsed vanilla entities without writing artifacts:
@@ -396,17 +359,6 @@ cargo run -p bds-extractor -- `
   --addr 127.0.0.1:19132 `
   --name BDSExtractor `
   --output .tmp/bds-capture.json
-```
-
-Then normalize and generate:
-
-```powershell
-cargo run -p unastar-data-gen -- `
-  --bds-only `
-  --bds-extraction .tmp/bds-capture.json `
-  --output crates/unastar-data/output
-
-cargo run -p unastar-data-codegen -- --bds-packets-only
 ```
 
 Commit BDS-derived artifacts only when the capture came from a real validated

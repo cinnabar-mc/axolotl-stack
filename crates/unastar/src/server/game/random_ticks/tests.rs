@@ -112,6 +112,7 @@ impl UpdateTarget for Field {
 }
 
 impl LitTarget for Field {
+    #[cfg(feature = "java-data")]
     fn light_at(&self, _pos: IVec3) -> u8 {
         self.light
     }
@@ -148,6 +149,7 @@ fn nothing_dies_for_what_is_not_loaded() {
         }
     }
     impl LitTarget for Edge {
+        #[cfg(feature = "java-data")]
         fn light_at(&self, _pos: IVec3) -> u8 {
             15
         }
@@ -663,6 +665,7 @@ fn random_ticks_spread_evenly_over_the_height() {
         fn pop(&mut self, _pos: IVec3, _state: u32) {}
     }
     impl LitTarget for Picked {
+        #[cfg(feature = "java-data")]
         fn light_at(&self, pos: IVec3) -> u8 {
             self.0.light_at(pos)
         }
@@ -719,6 +722,7 @@ impl UpdateTarget for Foreign {
 }
 
 impl LitTarget for Foreign {
+    #[cfg(feature = "java-data")]
     fn light_at(&self, pos: IVec3) -> u8 {
         self.0.light_at(pos)
     }

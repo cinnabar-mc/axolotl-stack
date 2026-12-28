@@ -33,7 +33,7 @@ use crate::registry::block::{BlockEntry, BlockId, StateValue};
 mod columns;
 mod crops;
 pub(crate) mod harvest;
-#[cfg(not(feature = "bedrock-worldgen"))]
+#[cfg(all(feature = "java-data", not(feature = "bedrock-worldgen")))]
 mod placed;
 mod poplar;
 pub(crate) mod shade;
@@ -44,9 +44,9 @@ mod tests;
 mod trees;
 
 pub(super) use crops::stem_after;
-#[cfg(not(feature = "bedrock-worldgen"))]
+#[cfg(all(feature = "java-data", not(feature = "bedrock-worldgen")))]
 pub(crate) use placed::place_feature;
-#[cfg(not(feature = "bedrock-worldgen"))]
+#[cfg(all(feature = "java-data", not(feature = "bedrock-worldgen")))]
 pub(crate) use trees::NotBuilt;
 
 /// What a block that grows by this module is.
@@ -272,6 +272,23 @@ fn feed<T: LitTarget>(
     rng: &mut impl Rng,
 ) -> Option<bool> {
     Some(match kind {
+        // Never consume bone meal for a feature this build cannot place.
+        #[cfg(not(feature = "java-data"))]
+        Kind::Sapling(sapling)
+            if sapling != trees::Sapling::Poplar
+                && super::random_ticks::byte(world, state, "age_bit") == Some(true) =>
+        {
+            false
+        }
+        #[cfg(not(feature = "java-data"))]
+        Kind::Propagule if super::random_ticks::byte(world, state, "hanging") != Some(true) => {
+            false
+        }
+        Kind::Azalea | Kind::Mushroom | Kind::Fungus | Kind::Nylium | Kind::Moss
+            if !cfg!(feature = "java-data") =>
+        {
+            false
+        }
         // Grown with the crops (`item_use/on_block.rs`).
         Kind::Stem => return None,
         Kind::Sapling(sapling) => trees::feed_sapling(world, pos, state, sapling, rng),

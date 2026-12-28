@@ -447,6 +447,7 @@ fn held_actions_wait_for_the_next_input() {
 
 #[test]
 fn a_client_that_sends_no_inputs_has_a_limited_number_of_actions_waiting() {
+    assert_eq!(MAX_HELD_ACTIONS, 64);
     let mut queue = PlayerQueue::default();
     for action in 0..MAX_HELD_ACTIONS {
         assert_eq!(queue.arrive(Timing::WithNextInput, action), Arrived::Queued);

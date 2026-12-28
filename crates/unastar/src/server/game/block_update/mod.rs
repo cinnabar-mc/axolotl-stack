@@ -42,6 +42,7 @@ use crate::registry::block::{BlockEntry, BlockId};
 pub(crate) mod coral;
 pub(crate) mod frosted_ice;
 #[cfg(test)]
+#[cfg(feature = "java-data")]
 mod generated_tests;
 #[cfg(test)]
 mod live_tests;
