@@ -11,7 +11,15 @@
 # - `previous_position = true` uses `players.data_dir` to load a per-player file.
 #   If a player has never joined before (or has no UUID), it falls back.
 
+# Optional Java 1.21.11 terrain inputs for "runtime_overworld" and runtime "bedrock".
+# With neither set, the server reads UNASTAR_JAVA_DATA_DIR and UNASTAR_JAVA_SERVER_JAR.
+# java_data_dir = "worldgen-inputs"
+# java_server_jar = "server.jar"
+
 [server]
+# Optional BDS or bedrock-samples root. UNASTAR_DATA_DIR takes precedence.
+# data_dir = "data"
+
 # What players connect over: "nethernet" (HTTP at the TCP port of `bind_address`, then
 # WebRTC at the UDP ports below) or "raknet" (UDP at the addresses below), which Minecraft
 # no longer speaks since 1.26.70 and tools of ours still do.
@@ -92,12 +100,11 @@ encryption_enabled = true
 require_resource_packs = false
 # Tell clients to use their next best graphics instead of Vibrant Visuals.
 disable_client_vibrant_visuals = false
-# Deflate level (1-9) of outgoing packets. Terrain is most of the traffic:
-# level 4 streams a stored radius-12 view about 20% sooner than level 7 on
-# loopback (load_bench); raise it to save bandwidth on slow links.
+# Snappy favors speed. Select "zlib" (raw DEFLATE) to save bandwidth.
+compression_algorithm = "snappy"
+# Zero sends uncompressed batches. Levels 1-9 tune Deflate and enable Snappy.
+# For uncompressed loopback in both directions, set compression_level and compression_threshold to 0.
 compression_level = 4
-# "zlib" or "snappy", which has no levels, costs less time and sends more bytes.
-compression_algorithm = "zlib"
 # Batches with fewer bytes are sent as they are (BDS `compression-threshold`).
 compression_threshold = 1
 # Block state numbering on the wire: "hashed" (each state's FNV-1a NBT hash,
@@ -153,7 +160,7 @@ dimension = 0
 storage_provider = "level_db"
 # BlazeDB cache capacity in chunks (used only with "blaze_db").
 blazedb_cache_chunks = 4096
-# Chunk generation worker threads (0 = half the cores, at most 16).
+# Chunk generation worker threads (0 = all cores but one, at most 32).
 generation_threads = 0
 
 [world.bounds]
@@ -171,20 +178,25 @@ mode = "infinite"
 # max_z = 64
 
 [world.generator]
-# kinds: "super_flat" | "void_spawn_platform" | "java" | "bedrock" (the last two have a seed)
+# kinds: "super_flat" | "void_spawn_platform" | "runtime_overworld" | "bedrock" | "java"
 # "super_flat" is BDS's flat world: one stands at y -60 (at 4 in a world saved when it lay there).
-# "bedrock" needs --features bedrock-worldgen and UNASTAR_BDS_DIR at build time.
+# "runtime_overworld" needs Java inputs and generates base terrain without decoration.
+# "bedrock" uses BDS packs over Java terrain when supplied, or standalone terrain otherwise.
+# bds_dir = "bedrock-server.zip"  # or a BDS directory. Default builds also read UNASTAR_BDS_DIR.
+# AOT builds need UNASTAR_JAVA_DATA_DIR and either bedrock-worldgen with UNASTAR_BDS_DIR
+# or java-worldgen with UNASTAR_JAVA_SERVER_JAR. Only java-worldgen enables "java".
 # Generator and seed count for a new world only: one that exists keeps those it was made
 # with (its record `unastar_generators`), and one BDS made gets BDS's seed.
-kind = "java"
-seed = 12345
+kind = "super_flat"
+# Set a seed for "java", "runtime_overworld" or "bedrock".
+# seed = 12345
 # For void worlds (kind = "void_spawn_platform"), generate a stone platform at chunk
 # coords [-r..r]:
 # platform_radius_chunks = 1
 
 # The Nether and the End beside the Overworld (only with dimension = 0). Everything
 # is optional: they are on, "java" and "bedrock" worlds get the Nether and End of their
-# kind and seed, "super_flat" ones the Java-style ones of seed 0 and void ones a platform. The
+# kind and seed, flat worlds get flat terrain (Java seed 0 with java-data) and void ones a platform. The
 # bounds of the End are [world.bounds], those of the Nether an eighth of them.
 # [world.nether]
 # enabled = true

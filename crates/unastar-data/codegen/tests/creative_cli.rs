@@ -34,13 +34,7 @@ fn creative_only_cli_generates_static_consumer_from_artifact() {
     assert!(generated.contains("damage: 6i16"));
     assert!(generated.contains("user_data: Some(\"CgA=\")"));
 
-    for unexpected in [
-        "bds_packets.rs",
-        "biomes.rs",
-        "blocks.rs",
-        "entities",
-        "items.rs",
-    ] {
+    for unexpected in ["biomes.rs", "blocks.rs", "entities", "items.rs"] {
         assert!(
             !output.join(unexpected).exists(),
             "--creative-only should not generate {unexpected}"

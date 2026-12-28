@@ -16,7 +16,8 @@ use super::control::{Body, LookControl, MoveControl, PathFollower, wrap_degrees,
 use super::deliver::Recipient;
 use super::nearby::{MobView, Nearby, PlayerView};
 use super::path::{
-    PathBlockTable, SearchTurn, WalkBudget, WalkPolicy, find_path, ground_below, random_targets,
+    FailedSearches, PathBlockTable, PathfinderScratch, SearchTurn, SearchedBlocks, WalkBudget,
+    WalkPolicy, find_path, ground_below, random_targets,
 };
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
@@ -55,7 +56,7 @@ use crate::entity::mob::events::{MobFacts, held_item};
 use crate::entity::mob::life::pets::sits_out_breeding;
 use crate::entity::mob::state::{InLove, LastHurt, MateRequest};
 use crate::entity::mob::{MobArchetype, MobKind};
-use crate::entity::navigation::{NavigationScratch, WalkMovement, WalkNavigation, WalkWaypoint};
+use crate::entity::navigation::{WalkMovement, WalkNavigation, WalkWaypoint};
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::contact::lava_feet;
 use crate::registry::block::LiquidKind;
@@ -1227,8 +1228,7 @@ pub struct GoalStates {
     /// Path searches made (tests).
     #[cfg(test)]
     pub(super) searches: u32,
-    scratch: NavigationScratch,
-    pub(super) swim: crate::entity::navigation::swim::SwimScratch,
+    pub(super) failed: FailedSearches,
     candidates: Vec<(f32, DVec3)>,
     pub(super) boxes: Vec<Aabb>,
     pub(super) targets: super::targeting::TargetStates,
@@ -1294,9 +1294,12 @@ pub struct GoalStates {
     pub(super) block_seat: super::block_seat::BlockSeatState,
     pub(super) walks: super::village_walks::VillageWalks,
     search_turn: SearchTurn,
-    /// Walk searches that were made, not refused (tests).
+    /// Asks for a walk that were answered, not refused (tests).
     #[cfg(test)]
     pub(super) served: u32,
+    /// The walk searches those took (tests).
+    #[cfg(test)]
+    pub(super) walk_searches: u32,
     pub(super) pet_night: super::pet_night::PetNight,
     /// The next tick a way back into the home restriction is looked for.
     pub(super) home_search: u64,
@@ -1323,6 +1326,7 @@ pub struct GoalContext<'a> {
     pub rng: &'a mut StdRng,
     pub nearby: &'a Nearby,
     pub states: &'a mut GoalStates,
+    pub scratch: &'a mut PathfinderScratch,
     pub nav: &'a mut PathFollower,
     pub movement: &'a mut MoveControl,
     pub look: &'a mut LookControl,
@@ -1396,7 +1400,7 @@ impl<'a> GoalContext<'a> {
                 self.body.feet,
                 goal,
                 false,
-                &mut self.states.swim,
+                &mut self.scratch.swim,
                 &mut self.states.staging,
             );
         }
@@ -1404,31 +1408,62 @@ impl<'a> GoalContext<'a> {
         let feet = self.body.feet;
         let start = lava_feet(self.world, self.physics, feet.floor().as_ivec3())
             .map_or(feet, |level| feet.with_y(level));
+        let in_water = self.in_water();
+        let failed = &mut self.states.failed;
+        failed.walk_as(self.physics, self.policy, in_water);
+        let known = failed.knows(self.world, self.tick, start, goal);
+        let amphibious = self.amphibious();
+        if known && !amphibious {
+            // To know costs nothing of what the mobs of a tick share.
+            #[cfg(test)]
+            {
+                self.states.served += 1;
+            }
+            self.states.staging.clear();
+            return false;
+        }
         let budget = self.world.get_resource::<WalkBudget>();
         let turn = &mut self.states.search_turn;
         if budget.is_some_and(|budget| !budget.allows(self.tick, self.entity, turn)) {
             return false;
         }
-        let found = find_path(
-            self.world,
-            self.table,
-            self.physics,
-            self.policy,
-            self.config::<PreferredPath>(),
-            self.body.liquid == Some(LiquidKind::Water),
-            start,
-            goal,
-            &mut self.states.scratch,
-            &mut self.states.staging,
-        );
         #[cfg(test)]
         {
             self.states.served += 1;
         }
-        if let Some(budget) = budget {
-            budget.keep(self.states.scratch.spent);
+        if known {
+            let found = self.path_across_shore(goal);
+            if let Some(budget) = budget {
+                budget.keep(self.scratch.swim.nodes_kept());
+            }
+            return found;
         }
-        found || (self.amphibious() && self.path_across_shore(goal))
+        let blocks = SearchedBlocks::around(self.world, start);
+        let found = find_path(
+            &blocks,
+            self.table,
+            self.physics,
+            self.policy,
+            self.config::<PreferredPath>(),
+            in_water,
+            start,
+            goal,
+            &mut self.scratch.walk,
+            &mut self.states.staging,
+        );
+        #[cfg(test)]
+        {
+            self.states.walk_searches += 1;
+        }
+        if let Some(budget) = budget {
+            budget.keep(self.scratch.walk.spent);
+        }
+        if !found {
+            let nodes = self.scratch.walk.nodes_kept();
+            let ends = (start, goal);
+            self.states.failed.note(&blocks, self.tick, ends, nodes);
+        }
+        found || (amphibious && self.path_across_shore(goal))
     }
 
     /// Whether the mob got no path search at all in this tick, because the others had

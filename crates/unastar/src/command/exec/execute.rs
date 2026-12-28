@@ -250,7 +250,9 @@ impl RunFrame {
     /// The command's answer for the current context: its messages, then
     /// `commands.execute.failed` when it failed.
     fn add(&mut self, result: CommandOutput) {
-        let failed = result.success_count == 0 && !result.messages.is_empty();
+        // Our executors that BDS answers with nothing count no success; one of them is a failure.
+        let failed = result.success_count == 0
+            && (!result.messages.is_empty() || super::hidden::fails_silently(&self.name));
         self.output.success_count += result.success_count;
         self.output.messages.extend(result.messages);
         if failed {

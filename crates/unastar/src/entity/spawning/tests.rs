@@ -42,7 +42,7 @@ const NOON: i64 = 6_000;
 const MIDNIGHT: i64 = 18_000;
 
 /// The ground layer of the test terrain.
-const GROUND_Y: i16 = 63;
+pub(super) const GROUND_Y: i16 = 63;
 
 fn biome_id(identifier: &str) -> u32 {
     unastar_data::biomes::get(identifier)
@@ -50,7 +50,7 @@ fn biome_id(identifier: &str) -> u32 {
         .id
 }
 
-struct Terrain {
+pub(super) struct Terrain {
     radius: i32,
     ground: u32,
     biome: u32,
@@ -67,7 +67,7 @@ struct Terrain {
 }
 
 impl Terrain {
-    fn plains(radius: i32) -> Self {
+    pub(super) fn plains(radius: i32) -> Self {
         Self {
             radius,
             ground: *blocks::GRASS_BLOCK,
@@ -83,7 +83,7 @@ impl Terrain {
 
 /// A server with `terrain` around the origin and one survival player
 /// standing at the centre of chunk (0, 0).
-fn build_server(
+pub(super) fn build_server(
     terrain: &Terrain,
     seed: u64,
 ) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
@@ -158,6 +158,7 @@ fn build_server_with(
                 chunk,
                 actors: Vec::new(),
                 removed_actors: Default::default(),
+                terrain_stored: false,
             };
             let pos = ChunkPosition::new(x, z);
             let (mut components, _) = chunk_entity_components(pos, column, !terrain.generated);

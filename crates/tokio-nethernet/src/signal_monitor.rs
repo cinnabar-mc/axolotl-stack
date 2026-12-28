@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::RwLock;
 use tracing::{debug, error, info, warn};
 
-use crate::signaling::{Signal, SignalType};
+use crate::signaling::{Signal, SignalErrorCode, SignalType, parse_signal_error_code};
 
 /// Local monitoring memory limits, not NetherNet protocol constants.
 const MAX_TRACKED_ENTRIES: usize = 1024;
@@ -41,7 +41,7 @@ pub struct SignalMonitorConfig {
     pub enabled: bool,
     /// Time window to track signals (older signals are cleaned up).
     pub tracking_window: Duration,
-    /// Maximum number of errors before alerting.
+    /// Alert from this error onward per connection. Zero alerts on the first error.
     pub error_threshold: u32,
     /// Whether to log detailed signal info.
     pub verbose: bool,
@@ -122,12 +122,10 @@ struct ConnectionState {
     response_sent: bool,
     /// Whether we've received a CONNECTREQUEST.
     request_received: bool,
-    /// Network IDs that have sent signals for this connection.
-    seen_network_ids: HashSet<String>,
+    /// All observed peers, including those with no errors.
+    errors_by_network: HashMap<String, u32>,
     /// Number of candidates received.
     candidate_count: u32,
-    /// Number of errors received.
-    error_count: u32,
     /// When this connection was first seen.
     first_seen: Instant,
 }
@@ -137,9 +135,8 @@ impl ConnectionState {
         Self {
             response_sent: false,
             request_received: false,
-            seen_network_ids: HashSet::new(),
+            errors_by_network: HashMap::new(),
             candidate_count: 0,
-            error_count: 0,
             first_seen: Instant::now(),
         }
     }
@@ -263,9 +260,9 @@ impl SignalMonitor {
             .or_insert_with(ConnectionState::new);
 
         // Track network IDs for this connection
-        let is_new_network = !state.seen_network_ids.contains(network_id);
-        if state.seen_network_ids.len() < MAX_NETWORKS_PER_CONNECTION {
-            state.seen_network_ids.insert(network_id.clone());
+        let is_new_network = !state.errors_by_network.contains_key(network_id);
+        if is_new_network && state.errors_by_network.len() < MAX_NETWORKS_PER_CONNECTION {
+            state.errors_by_network.insert(network_id.clone(), 0);
         }
 
         match signal.typ {
@@ -332,75 +329,36 @@ impl SignalMonitor {
                 }
             }
             SignalType::Error => {
-                state.error_count = state.error_count.saturating_add(1);
+                let error_count = state
+                    .errors_by_network
+                    .get_mut(network_id)
+                    .map_or(1, |count| {
+                        *count = count.saturating_add(1);
+                        *count
+                    });
 
-                let error_code =
-                    crate::signaling::parse_signal_error_code(&signal.data).unwrap_or(-1);
-
-                // Update stats
                 {
                     let mut stats = self.stats.write().await;
                     stats.errors_received = stats.errors_received.saturating_add(1);
                 }
-
-                // Log error details
-                let error_name = match error_code {
-                    0 => "None",
-                    1 => "DestinationNotLoggedIn",
-                    2 => "NegotiationTimeout",
-                    3 => "WrongTransportVersion",
-                    4 => "FailedToCreatePeerConnection",
-                    5 => "Ice",
-                    6 => "ConnectRequest",
-                    7 => "ConnectResponse",
-                    8 => "CandidateAdd",
-                    9 => "InactivityTimeout",
-                    10 => "FailedToCreateOffer",
-                    11 => "FailedToCreateAnswer",
-                    12 => "FailedToSetLocalDescription",
-                    13 => "FailedToSetRemoteDescription",
-                    14 => "NegotiationTimeoutWaitingForResponse",
-                    15 => "NegotiationTimeoutWaitingForAccept",
-                    16 => "IncomingConnectionIgnored",
-                    17 => "SignalingParsingFailure",
-                    18 => "SignalingUnknownError",
-                    19 => "SignalingUnicastMessageDeliveryFailed",
-                    20 => "SignalingBroadcastDeliveryFailed",
-                    21 => "SignalingMessageDeliveryFailed",
-                    22 => "SignalingTurnAuthFailed",
-                    23 => "SignalingFallbackToBestEffortDelivery",
-                    24 => "NoSignalingChannel",
-                    25 => "NotLoggedIn",
-                    26 => "SignalingFailedToSend",
-                    _ => "Unknown",
-                };
-
-                let severity = match error_code {
-                    13 => 5, // FailedToSetRemoteDescription - likely attack
-                    5 => 4,  // ICE failure - could be attack
-                    22 => 4, // TURN auth failed - could be credential attack
-                    _ => 3,
-                };
-
-                anomalies.push(SignalAnomaly {
-                    anomaly_type: AnomalyType::ErrorReceived(error_code),
-                    connection_id: conn_id,
-                    network_id: network_id.clone(),
-                    description: format!(
-                        "CONNECTERROR {} ({}) from {} - {} errors for this connection",
-                        error_code, error_name, network_id, state.error_count
-                    ),
-                    timestamp: Instant::now(),
-                    severity,
-                });
-
-                // Special handling for error 13
-                if error_code == 13 {
-                    warn!(
-                        conn_id,
-                        network_id = %network_id,
-                        "⚠️ CONNECTERROR 13 (FailedToSetRemoteDescription) - possible SDP/signaling attack!"
-                    );
+                if error_count >= self.config.error_threshold {
+                    let code = parse_signal_error_code(&signal.data).unwrap_or(-1);
+                    let name = SignalErrorCode::name(code);
+                    let severity = match code {
+                        13 => 5,     // FailedToSetRemoteDescription
+                        5 | 22 => 4, // ICE or TURN authentication
+                        _ => 3,
+                    };
+                    anomalies.push(SignalAnomaly {
+                        anomaly_type: AnomalyType::ErrorReceived(code),
+                        connection_id: conn_id,
+                        network_id: network_id.clone(),
+                        description: format!(
+                            "CONNECTERROR {code} ({name}) from {network_id} - {error_count} errors for this connection"
+                        ),
+                        timestamp: Instant::now(),
+                        severity,
+                    });
                 }
             }
         }
@@ -618,10 +576,10 @@ impl SignalMonitor {
     /// Get recent anomalies.
     pub async fn get_anomalies(&self) -> Vec<SignalAnomaly> {
         let anomalies = self.anomalies.read().await;
-        let cutoff = Instant::now() - self.config.tracking_window;
+        let cutoff = Instant::now().checked_sub(self.config.tracking_window);
         anomalies
             .iter()
-            .filter(|a| a.timestamp > cutoff)
+            .filter(|a| cutoff.is_none_or(|start| a.timestamp > start))
             .cloned()
             .collect()
     }
@@ -633,7 +591,9 @@ impl SignalMonitor {
 
     /// Clear old tracking data.
     pub async fn cleanup(&self) {
-        let cutoff = Instant::now() - self.config.tracking_window;
+        let Some(cutoff) = Instant::now().checked_sub(self.config.tracking_window) else {
+            return;
+        };
 
         // Clean up old connections
         {
@@ -732,7 +692,10 @@ mod tests {
                 })
                 .await;
         }
-        assert!(monitor.connections.read().await[&0].seen_network_ids.len() <= 16);
+        assert!(
+            monitor.connections.read().await[&0].errors_by_network.len()
+                <= MAX_NETWORKS_PER_CONNECTION
+        );
     }
 
     #[tokio::test]
@@ -746,10 +709,109 @@ mod tests {
         drop(monitor);
     }
 
+    /// Builds an error signal for a single tracked connection.
+    fn signal_error(code: i32) -> Signal {
+        Signal {
+            typ: SignalType::Error,
+            connection_id: 123,
+            data: code.to_string(),
+            network_id: "peer".into(),
+        }
+    }
+
+    #[tokio::test]
+    async fn window_older_than_the_clock_keeps_recent_entries() {
+        let monitor = SignalMonitor::new(SignalMonitorConfig {
+            enabled: true,
+            tracking_window: Duration::MAX,
+            error_threshold: 1,
+            ..Default::default()
+        });
+        monitor.process_incoming(&signal_error(13)).await;
+        assert_eq!(monitor.get_anomalies().await.len(), 1);
+        monitor.cleanup().await;
+        assert_eq!(monitor.get_anomalies().await.len(), 1);
+        assert_eq!(monitor.connections.read().await.len(), 1);
+        assert_eq!(monitor.signal_counts.read().await.len(), 1);
+    }
+
+    #[tokio::test]
+    async fn error_threshold_counts_each_connection_separately() {
+        let monitor = SignalMonitor::new(SignalMonitorConfig {
+            enabled: true,
+            error_threshold: 2,
+            ..Default::default()
+        });
+        let mut signal = signal_error(13);
+        assert!(monitor.process_incoming(&signal).await.is_empty());
+        signal.connection_id += 1;
+        assert!(monitor.process_incoming(&signal).await.is_empty());
+        assert!(monitor.get_anomalies().await.is_empty());
+        for _ in 0..2 {
+            let alerts = monitor.process_incoming(&signal).await;
+            assert_eq!(alerts.len(), 1);
+            assert_eq!(alerts[0].anomaly_type, AnomalyType::ErrorReceived(13));
+            assert_eq!(alerts[0].severity, 5);
+        }
+        let stats = monitor.get_stats().await;
+        assert_eq!(stats.errors_received, 4);
+        assert_eq!(stats.anomalies_detected, 2);
+    }
+
+    #[tokio::test]
+    async fn peers_reusing_a_connection_id_have_separate_error_thresholds() {
+        let monitor = SignalMonitor::new(SignalMonitorConfig {
+            enabled: true,
+            error_threshold: 2,
+            ..Default::default()
+        });
+        let mut signal = signal_error(13);
+        for peer in ["first", "second"] {
+            signal.network_id = peer.into();
+            assert!(monitor.process_incoming(&signal).await.is_empty());
+        }
+        for peer in ["first", "second"] {
+            signal.network_id = peer.into();
+            let alerts = monitor.process_incoming(&signal).await;
+            assert_eq!(alerts.len(), 1);
+            assert_eq!(alerts[0].network_id, peer);
+            assert!(alerts[0].description.contains("2 errors"));
+        }
+    }
+
+    #[tokio::test]
+    async fn extended_signal_errors_have_protocol_names() {
+        use crate::SignalErrorCode::*;
+        let monitor = SignalMonitor::new(SignalMonitorConfig {
+            enabled: true,
+            error_threshold: 1,
+            ..Default::default()
+        });
+        for code in [
+            RelayServerConfigurationResultFailure,
+            RelayServerConfigurationResultParsingErrorNoURLs,
+            RelayServerConfigurationResultParsingErrorNoCreds,
+            RelayServerConfigurationResultParsingErrorNoServers,
+            RelayServerConfigurationResultParsingErrorNoExpiration,
+            DataChannelClosed,
+            InternalErrorJSONSerialization,
+            InvalidArgument,
+            GenericFailure,
+            FailedToCreateIdentityAssertion,
+            IdentityNotAllowed,
+        ] {
+            let alerts = monitor.process_incoming(&signal_error(code as i32)).await;
+            assert!(alerts[0].description.contains(&format!("({code:?})")));
+        }
+        let alerts = monitor.process_incoming(&signal_error(38)).await;
+        assert!(alerts[0].description.contains("(Unknown)"));
+    }
+
     #[tokio::test]
     async fn test_error_detection() {
         let monitor = SignalMonitor::new(SignalMonitorConfig {
             enabled: true,
+            error_threshold: 1,
             ..Default::default()
         });
 

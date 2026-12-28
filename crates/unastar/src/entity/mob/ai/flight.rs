@@ -261,12 +261,12 @@ impl GoalContext<'_> {
             let found = find_flight(
                 self.physics,
                 (feet, goal),
-                &mut self.states.swim,
+                &mut self.scratch.swim,
                 &mut self.states.staging,
                 |cell| air_cell(world, table, &policy, in_water, cell),
             );
             if let Some(budget) = self.world.get_resource::<FlightBudget>() {
-                budget.keep(self.states.swim.nodes_kept());
+                budget.keep(self.scratch.swim.nodes_kept());
             }
             found
         };

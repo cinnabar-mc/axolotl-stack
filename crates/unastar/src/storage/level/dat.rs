@@ -178,7 +178,7 @@ impl LevelDat {
     /// and value of the measured fresh file (flat generator, seed 12345,
     /// creative, easy, member permission level) except the values `world`
     /// gives. Settings that BDS takes from `server.properties` at start
-    /// (difficulty, game type) are written as `world` says.
+    /// (difficulty, game type, commands enabled) are written as `world` says.
     pub fn fresh(world: &NewWorld) -> Self {
         let mut root = Compound::new();
         for (name, tag) in fresh_fields() {
@@ -193,6 +193,10 @@ impl LevelDat {
         dat.set("Generator", Tag::Int(world.generator));
         dat.set("GameType", Tag::Int(world.game_type));
         dat.set("Difficulty", Tag::Int(world.difficulty));
+        dat.set(
+            "commandsEnabled",
+            Tag::Byte(i8::from(world.commands_enabled)),
+        );
         dat.set("Time", Tag::Long(0));
         dat.set("currentTick", Tag::Long(0));
         // The next start counts down from the largest value (BDS's first
@@ -213,6 +217,8 @@ pub struct NewWorld {
     pub game_type: i32,
     /// `Difficulty`: 0 peaceful to 3 hard.
     pub difficulty: i32,
+    /// `commandsEnabled`: whether commands/cheats are enabled.
+    pub commands_enabled: bool,
     /// Whether it is a flat world with its floor at y 0
     /// ([`LevelDat::raise_flat_layers`]).
     pub raised: bool,
@@ -401,6 +407,7 @@ mod tests {
             generator: 1,
             game_type: 0,
             difficulty: 2,
+            commands_enabled: true,
             raised: false,
         });
         let bytes = dat.write();
@@ -431,6 +438,7 @@ mod tests {
             generator: 2,
             game_type: 1,
             difficulty: 1,
+            commands_enabled: true,
             raised: true,
         });
         let layers = dat.flat_layers().unwrap();
@@ -460,6 +468,7 @@ mod tests {
             generator: 2,
             game_type: 1,
             difficulty: 1,
+            commands_enabled: true,
             raised: false,
         });
         assert_eq!(dat.long("Time"), Ok(Some(0)));

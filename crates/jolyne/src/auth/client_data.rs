@@ -661,24 +661,19 @@ fn is_well_formed_language_tag(tag: &str) -> bool {
 /// DNS: hosts must be IP literals or LDH host names.
 fn is_valid_server_address(address: &str) -> bool {
     if let Some((scheme, rest)) = address.split_once("://") {
-        // NetherNet form: `<http|https>://<host>:<port>:<port>`.
         if scheme != "http" && scheme != "https" {
             return false;
         }
-        let Some((url, tail)) = rest.rsplit_once(':') else {
-            return false;
-        };
-        let authority = url.split(['/', '?', '#']).next().unwrap_or_default();
-        return match split_host_port(authority) {
-            Some((host, port)) => {
-                !host.is_empty()
-                    && !port.is_empty()
-                    && port == tail
-                    && is_valid_port(port)
-                    && is_valid_host(host)
+        let authority = rest.split(['/', '?', '#']).next().unwrap_or_default();
+        // The probed URL may already have a port before the joined port.
+        let endpoint = split_host_port(authority).or_else(|| {
+            let (probe, joined) = authority.rsplit_once(':')?;
+            if !is_valid_url_port(joined) {
+                return None;
             }
-            None => false,
-        };
+            split_host_port(probe)
+        });
+        return endpoint.is_some_and(|(host, port)| is_valid_host(host) && is_valid_url_port(port));
     }
     // Go `net.ResolveUDPAddr` accepts the empty string and an empty host or port.
     if address.is_empty() {
@@ -717,6 +712,11 @@ fn is_valid_port(port: &str) -> bool {
         && port.len() <= 5
         && port.bytes().all(|b| b.is_ascii_digit())
         && port.parse::<u16>().is_ok()
+}
+
+/// NetherNet requires an explicit nonzero decimal port.
+fn is_valid_url_port(port: &str) -> bool {
+    port.bytes().all(|b| b.is_ascii_digit()) && port.parse::<std::num::NonZeroU16>().is_ok()
 }
 
 fn is_valid_host(host: &str) -> bool {
@@ -929,7 +929,26 @@ pub(crate) mod tests {
             ("play.example.com:19132", true),
             ("localhost:19132", true),
             ("https://example.com:443:443", true),
-            ("https://example.com:443:444", false),
+            ("http://127.0.0.1:19132", true),
+            ("https://example.com:443", true),
+            ("http://[::1]:19132", true),
+            ("http://127.0.0.1:19132/path", true),
+            ("https://example.com:65535?key=a:b#c", true),
+            ("http://127.0.0.1:19132:19132", true),
+            ("https://example.com:443:444", true),
+            ("https://example.com:443:19132", true),
+            ("http://[::1]:19132:19133", true),
+            ("ftp://127.0.0.1:19132", false),
+            ("http://127.0.0.1", false),
+            ("http://127.0.0.1:0", false),
+            ("http://127.0.0.1:19132:0", false),
+            ("http://127.0.0.1:0:19132", false),
+            ("http://:19132", false),
+            ("http://127.0.0.1:99999", false),
+            ("http://127.0.0.1:19132:notaport", false),
+            ("http://127.0.0.1:19132:65536", false),
+            ("http://[::1]", false),
+            ("http://example.com/path:19132", false),
             ("https://:443:443", false),
             ("1.2.3.4:http", false),
             ("host_name:1", false),

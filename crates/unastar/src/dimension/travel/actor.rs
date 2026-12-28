@@ -275,7 +275,6 @@ fn pack(world: &mut World, actor: Entity, arrival: Arrival) -> Option<Packed> {
         // Its thrower is not where it goes. A pearl knows its own by name.
         if let Some(flight) = &mut running.flight {
             flight.owner = None;
-            flight.bounced_off = None;
         }
         Kind::Mob {
             id,

@@ -41,13 +41,7 @@ fn family(stack: &PackStack, family: Family) -> FamilyData {
     let mut files = Vec::new();
     if family == Family::Recipes {
         for layer in stack.layers.iter().rev() {
-            files.extend(
-                PackStack {
-                    layers: vec![layer.clone()],
-                }
-                .files(family)
-                .unwrap(),
-            );
+            files.extend(PackStack::new(vec![layer.clone()]).files(family).unwrap());
         }
     } else {
         files = stack.files(family).unwrap();
@@ -318,7 +312,7 @@ mod regressions {
             origin: format!("test/recipes:{entry}"),
             layer: "test".into(),
             entry: entry.into(),
-            bytes,
+            bytes: bytes.into(),
         }
     }
 

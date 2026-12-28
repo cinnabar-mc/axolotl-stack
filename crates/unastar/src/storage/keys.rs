@@ -56,10 +56,10 @@ pub const KEY_UNSHAPED: &[u8] = b"unastar_unshaped";
 /// Chunk version we write, and always wrote; BDS 1.26.51 writes 42.
 pub const CHUNK_VERSION: u8 = 41;
 
-/// Encode chunk index bytes (x, z, dim).
+/// Encode chunk index prefix bytes (x, z, dim).
 ///
 /// Overworld (dim=0) uses 8-byte keys, other dimensions use 12-byte keys.
-fn chunk_index(pos: ChunkPos, dim: i32) -> Vec<u8> {
+pub fn chunk_prefix(pos: ChunkPos, dim: i32) -> Vec<u8> {
     let mut buf = Vec::with_capacity(12);
     buf.extend_from_slice(&(pos.x as u32).to_le_bytes());
     buf.extend_from_slice(&(pos.z as u32).to_le_bytes());
@@ -71,7 +71,7 @@ fn chunk_index(pos: ChunkPos, dim: i32) -> Vec<u8> {
 
 /// Build a chunk key with suffix bytes.
 pub fn chunk_key(pos: ChunkPos, dim: i32, suffix: &[u8]) -> Vec<u8> {
-    let mut key = chunk_index(pos, dim);
+    let mut key = chunk_prefix(pos, dim);
     key.extend_from_slice(suffix);
     key
 }
@@ -94,7 +94,7 @@ pub fn chunk_of_version_key(key: &[u8], dim: i32) -> Option<ChunkPos> {
     }
     let number = |at: usize| Some(i32::from_le_bytes(index.get(at..at + 4)?.try_into().ok()?));
     let pos = ChunkPos::new(number(0)?, number(4)?);
-    (index == chunk_index(pos, dim)).then_some(pos)
+    (index == chunk_prefix(pos, dim)).then_some(pos)
 }
 
 /// Build the subchunk key for a specific Y index.
@@ -125,28 +125,28 @@ pub fn finalisation_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
 /// Build the key of the structures that reach into a chunk.
 pub fn structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     let mut key = KEY_STRUCTURES.to_vec();
-    key.extend_from_slice(&chunk_index(pos, dim));
+    key.extend_from_slice(&chunk_prefix(pos, dim));
     key
 }
 
 /// Build the key of our note that an old BDS made the chunk.
 pub fn of_bds_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     let mut key = KEY_OF_BDS.to_vec();
-    key.extend_from_slice(&chunk_index(pos, dim));
+    key.extend_from_slice(&chunk_prefix(pos, dim));
     key
 }
 
 /// Build the key of our note about blocks from an older game.
 pub fn unshaped_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     let mut key = KEY_UNSHAPED.to_vec();
-    key.extend_from_slice(&chunk_index(pos, dim));
+    key.extend_from_slice(&chunk_prefix(pos, dim));
     key
 }
 
 /// Build the entity IDs key for a chunk (digp prefix).
 pub fn entity_ids_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
     let mut key = KEY_ENTITY_IDS.to_vec();
-    key.extend_from_slice(&chunk_index(pos, dim));
+    key.extend_from_slice(&chunk_prefix(pos, dim));
     key
 }
 

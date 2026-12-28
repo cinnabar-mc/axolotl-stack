@@ -244,22 +244,6 @@ pub fn despawn_out_of_world(
     }
 }
 
-/// System: Tick projectile age and despawn old projectiles.
-pub fn tick_projectile_lifetime(
-    mut commands: Commands,
-    query: Query<(Entity, &Age, &ProjectileHit), With<Projectile>>,
-) {
-    const MAX_PROJECTILE_AGE: u64 = 1200; // 1 minute
-    const MAX_STUCK_TICKS: u32 = 1200; // 1 minute stuck in block
-
-    for (entity, age, hit) in query.iter() {
-        // Despawn if too old or stuck too long
-        if age.0 > MAX_PROJECTILE_AGE || hit.stuck_ticks > MAX_STUCK_TICKS {
-            commands.entity(entity).despawn();
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
