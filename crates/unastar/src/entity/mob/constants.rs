@@ -1225,7 +1225,7 @@ pub const JUMP_TO_BLOCK_MAX_TICKS: u32 = 80;
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 
 /// A leap starts with the target at least this far (squared, from the mob's
-/// feet to a player's eyes) ... (BDS 1.26.71, `monster_spiders`: 341 of 342
+/// feet to a player's eyes) ... (BDS 1.26.71, `monster_spiders`: all 341
 /// leaps of dropped spiders and cave spiders began 2.00 to 3.98 away, though
 /// they fell as long through 1 to 2 and 4 to 7).
 pub const LEAP_MIN_DISTANCE_SQ: f64 = 4.0;

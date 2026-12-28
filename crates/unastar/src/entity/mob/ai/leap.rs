@@ -4,7 +4,7 @@
 //! from the mob's feet to the target's position (a player's eyes) lies in
 //! [`LEAP_MIN_DISTANCE_SQ`]`..=`[`LEAP_MAX_DISTANCE_SQ`], it stands on the
 //! ground when `must_be_on_ground`, and one roll in [`LEAP_CHANCE`] passes. It never
-//! starts in the tick the mob takes its target (BDS 1.26.71, 342 leaps of dropped
+//! starts in the tick the mob takes its target (BDS 1.26.71, 341 leaps of dropped
 //! spiders and cave spiders, `testdata/bds-1.26.71-spider-leaps.json`).
 //! Starting sets the mob's velocity to [`LEAP_HORIZONTAL_SPEED`] along the
 //! horizontal direction to the target plus [`LEAP_KEEPS`] of its own
@@ -160,8 +160,7 @@ mod tests {
             let range = LEAP_MIN_DISTANCE_SQ..=LEAP_MAX_DISTANCE_SQ;
             outside += u32::from(!range.contains(&eyes.length_squared()));
         }
-        // One of 342 leapt from 1.17: the player had just been pushed.
-        assert_eq!(outside, 1);
+        assert_eq!((bds.leaps.len(), outside), (341, 0));
         // They fell long enough outside the range to have leapt there.
         let (short, far) = bds.by_distance.iter().fold((0, 0), |(short, far), row| {
             (

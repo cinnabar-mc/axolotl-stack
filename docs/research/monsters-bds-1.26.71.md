@@ -10,12 +10,11 @@ arena's; a mob spawned at 0 has its first tick at 1.
 ## Spider and cave spider (`spider-leaps`)
 
 Four spiders at a time were dropped 1 to 5 blocks from a player, half of them under Slow Falling, until they landed:
-342 leaps, 168 of spiders and 174 of cave spiders.
+341 leaps, 168 of spiders and 173 of cave spiders.
 
 - A leap sets the velocity to 0.4 toward the player and 0.4 up, plus 1.2 times its own horizontal velocity after the
-  air's friction. All 342 fit within 0.001, 30 of them with a velocity of their own.
-- It starts 2.00 to 3.98 blocks from the feet to the player's eyes. One in 342 leapt from 1.17, beside a player who
-  had just been bitten. Falling ticks with a target below 2 blocks (529) and beyond 4 (5207) gave no other.
+  air's friction. All 341 fit within 0.001, 30 of them with a velocity of their own.
+- It starts 2.00 to 3.98 blocks from the feet to the player's eyes.  Falling ticks with a target below 2 blocks (529) and beyond 4 (5207) gave none.
 - Never in the tick the target is taken (0 of 436), 45 of 407 in the next, then 0.20 a tick (296 of 1474).
 - Both kinds do the same. On the ground neither leaps: the 0.42 rises of the walking runs are plain jumps.
 - Bites come every 20 ticks.

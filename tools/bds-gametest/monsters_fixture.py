@@ -64,12 +64,14 @@ def spider_leaps(paths: list[Path]) -> dict:
                     taken = tick
                 if 'onground' in (state[tick - 1] or '') and tick > first + 1:
                     break
-                if taken is None:
+                # A jockey's skeleton may have shot it: what it leaps at then stands elsewhere.
+                if taken is None or target[tick] != 'player':
                     continue
                 feet, there = pos[tick - 1], value_at(player, tick - 1)
                 way = [round(there[i] - feet[i], 4) for i in range(3)]
                 distance = math.hypot(way[0], way[1] + EYES, way[2])
-                leapt = vel[tick][1] >= 0.35 and pos[tick][1] - feet[1] > 0.35
+                # Up at exactly 0.4: a push or a jump is another height.
+                leapt = abs(vel[tick][1] - 0.4) < 0.001 and abs(pos[tick][1] - feet[1] - 0.4) < 0.001
                 for table, key in ((near, math.floor(distance * 2) / 2), (waited, tick - taken)):
                     if table is near or 2 <= distance <= 4:
                         table[key][0] += 1
