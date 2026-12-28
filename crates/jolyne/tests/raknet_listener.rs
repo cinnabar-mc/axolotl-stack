@@ -146,17 +146,16 @@ async fn a_silent_connection_takes_no_players_slot() {
             let stream = listener.accept().await.unwrap();
             let key = key.clone();
             ended.push(tokio::spawn(async move {
-                let joined = stream.accept_join_sequence(&WorldTemplate::default(), &key);
-                joined.await.map(|(play, _)| play)
+                let template = WorldTemplate::default();
+                let joined = stream.accept_join_sequence(&template, &key).await;
+                joined.map(|(play, _)| play)
             }));
         }
         (ended, listener)
     });
     let started = std::time::Instant::now();
-    let _silent =
-        BedrockStream::<jolyne::stream::Handshake, jolyne::stream::Client, _>::connect(addr)
-            .await
-            .unwrap();
+    // Without the game's client, which asks for the settings as it connects.
+    let _silent = tokio_raknet::RaknetStream::connect(addr).await.unwrap();
     let client = BedrockStream::connect(addr).await.unwrap();
     assert_eq!(slots.count(), 0, "nobody has logged in");
     let player = client.join(ClientHandshakeConfig::random(addr, "Player"));
