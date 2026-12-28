@@ -54,6 +54,7 @@ static TABLE: LazyLock<Vec<Block>> = LazyLock::new(|| {
                     depth: liquid_depth(block, state)
                         .expect("every water and lava state has a liquid_depth in 0..=15"),
                 }),
+                dams: block.blocks_motion,
             };
         }
     }
@@ -87,6 +88,7 @@ pub fn block(state: u32) -> Block {
             friction: added.data.friction,
             kind: BlockKind::of(added.data.identifier),
             liquid: None,
+            dams: added.data.blocks_motion,
         })
     })
 }

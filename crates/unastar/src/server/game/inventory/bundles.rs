@@ -11,6 +11,10 @@
 //! Window, name, cleanup and that the client needs a bundle's inside to work with
 //! it follow public server and proxy implementations; no capture shows them.
 //!
+//! With `bundle_dropper_duplication` open, a bundle that a dropper passed into a container
+//! stays with those who were looking into it ([`ShownBundles::leave`]), as on BDS 1.26.51
+//! (`technical/bundle_dropper.json`, `bundle_dropper_late.json`).
+//!
 //! What a client may ask for is bounded: at most [`MAX_SHOWN`] bundles, and about
 //! [`BYTES_PER_TICK`] of their items a tick; the rest waits for the next.
 
@@ -40,12 +44,17 @@ const MAX_SHOWN: usize = 1024;
 /// User data of bundled items a player is sent in a tick before the rest waits.
 const BYTES_PER_TICK: usize = 64 * 1024;
 
+/// The most bundles left with a player, the last ones (ours; a safety limit).
+const MAX_LEFT: usize = 16;
+
 /// The bundles a client was shown the inside of, by their id.
 #[derive(Debug, Default)]
 pub struct ShownBundles {
     views: HashMap<i32, View>,
     /// Some bundles had to wait for the next tick.
     waiting: bool,
+    /// Bundles that are elsewhere by now, whose copies the client still works in.
+    left: Vec<ItemStack>,
 }
 
 #[derive(Debug)]
@@ -67,6 +76,32 @@ impl ShownBundles {
     fn view(&self, bundle: &ItemStack) -> Option<&View> {
         let view = self.views.get(&bundle.net_id)?;
         (view.data.as_ref() == bundle.nbt()).then_some(view)
+    }
+
+    /// `bundle` goes on into another container, and if the client was looking into it, it
+    /// may still take what was inside: a duplication of BDS's. Whether it was.
+    pub fn leave(&mut self, bundle: &ItemStack) -> bool {
+        if bundle.net_id == 0 || self.inside(bundle).is_none() {
+            return false;
+        }
+        if self.left.len() == MAX_LEFT {
+            self.left.remove(0);
+        }
+        self.left.push(bundle.clone());
+        true
+    }
+
+    #[cfg(test)]
+    pub(in crate::server::game) fn left(&self) -> &[ItemStack] {
+        &self.left
+    }
+
+    pub(super) fn take_left(&mut self) -> Vec<ItemStack> {
+        std::mem::take(&mut self.left)
+    }
+
+    pub(super) fn put_left(&mut self, left: Vec<ItemStack>) {
+        self.left = left;
     }
 
     /// The client is shown the inside of the bundle `id` anew before it can work
@@ -184,6 +219,7 @@ fn show(world: &mut World, player: Entity) {
     let Some(mut ids) = world.get_mut::<RequestIdAssignments>(player) else {
         return;
     };
+    open.extend(ids.bundles.left.iter().cloned());
     if open.is_empty() && ids.bundles.views.is_empty() {
         return;
     }

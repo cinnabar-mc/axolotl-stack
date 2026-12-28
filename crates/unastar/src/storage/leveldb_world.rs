@@ -13,7 +13,7 @@ use std::sync::Arc;
 use tokio::task;
 
 use crate::dimension::{Dimension, DimensionRules};
-use crate::item::nbt::{DiskNbt, unique_id_of, without_storage_keys};
+use crate::item::nbt::{read_world, unique_id_of, without_storage_keys};
 use crate::storage::leveldb::Database;
 use crate::storage::provider::{
     ChunkColumn, Groundless, StorageError, StorageResult, StoredActor, WorldProvider,
@@ -136,7 +136,7 @@ fn old_actors(mut data: &[u8]) -> Result<Vec<StoredActor>, String> {
     let mut actors = Vec::new();
     while !data.is_empty() {
         let before = data;
-        let actor = NBTTag::read(&mut data, DiskNbt).map_err(|error| error.to_string())?;
+        let actor = read_world(&mut data).map_err(|error| error.to_string())?;
         let NBTTag::Compound(actor) = actor else {
             return Err("an actor is not a compound".to_owned());
         };
@@ -660,15 +660,19 @@ impl WorldProvider for LevelDBWorldProvider {
                     if let Some([mark]) = get(keys::unshaped_key(pos, dim))?.as_deref() {
                         chunk.read_unshaped_mark(*mark);
                     }
-                    let queued = records
-                        .queued_ticks
-                        .as_deref()
-                        .map_or_else(Vec::new, |data| waiting(data, pos));
-                    let random = records
-                        .random_ticks
-                        .as_deref()
-                        .map_or_else(Vec::new, |data| waiting(data, pos));
-                    chunk.set_pending_ticks(PendingTicks { queued, random });
+                    let waits = [&records.queued_ticks, &records.random_ticks];
+                    let waits = waits.map(|record| record.as_deref());
+                    // What the two have no room for is under a key of ours.
+                    let rest = get(keys::more_ticks_key(pos, dim))?.and_then(|rest| {
+                        pending_ticks::decode_rest(&rest, waits.map(Option::unwrap_or_default))
+                    });
+                    let [queued, random] =
+                        waits.map(|record| record.map_or_else(Vec::new, |data| waiting(data, pos)));
+                    chunk.set_pending_ticks(PendingTicks {
+                        queued,
+                        random,
+                        rest,
+                    });
 
                     let mut column = ChunkColumn::new(chunk);
                     // Actors live under `actorprefix<key>` records listed by the
@@ -784,8 +788,11 @@ impl WorldProvider for LevelDBWorldProvider {
 
         // What waits now is all that waits.
         let waits = col.chunk.pending_ticks();
+        let rest = waits.rest.clone();
         let waits = [&waits.queued, &waits.random].map(|ticks| pending_ticks::encode(ticks));
-        records.extend(keys::pending_ticks_keys(pos, dim).into_iter().zip(waits));
+        let waits_keys = keys::pending_ticks_keys(pos, dim);
+        records.extend(waits_keys.clone().into_iter().zip(waits));
+        let rest_key = keys::more_ticks_key(pos, dim);
 
         // The digest replaces the chunk's actor list; records of actors
         // that are gone for good are deleted.
@@ -817,6 +824,15 @@ impl WorldProvider for LevelDBWorldProvider {
             if let Some(known) = known {
                 put_structures(db, &mut records, pos, dim, &known)?;
             }
+            // Made here, away from the runtime: it may be long.
+            let rest = rest.map(|rest| {
+                let beside = waits_keys.each_ref().map(|key| {
+                    let record = records.get(key).and_then(Option::as_deref);
+                    record.unwrap_or_default()
+                });
+                pending_ticks::encode_rest(&rest, beside)
+            });
+            records.insert(rest_key, rest);
             for (unique_id, key) in keys_to_leave(&other_keys, &written) {
                 // Another actor may have its record there since.
                 if is_of(|key| db.get(&key), key, unique_id)? {
@@ -867,6 +883,7 @@ impl WorldProvider for LevelDBWorldProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::item::nbt::DiskNbt;
     use crate::storage::leveldb::logged_writes;
     use crate::world::chunk::blocks;
     use crate::world::generator::QuartBiomes;
@@ -1676,6 +1693,7 @@ mod tests {
             let waits = PendingTicks {
                 queued: vec![tick(5, 3), tick(6, 30)],
                 random: vec![tick(7, 8)],
+                rest: Some(pending_ticks::Rest::Stored([9, 8, 7][..].into())),
             };
             column.chunk.set_pending_ticks(waits.clone());
             provider.save_column(pos, dim, &column).await?;
@@ -1687,9 +1705,11 @@ mod tests {
             let loaded = provider.load_column(pos, dim).await?.unwrap();
             assert_eq!(loaded.chunk.pending_ticks().random, waits.random);
             assert!(loaded.chunk.pending_ticks().queued.is_empty());
+            // BDS, which knows nothing of the rest, wrote its own since.
+            assert_eq!(loaded.chunk.pending_ticks().rest, None);
             column.chunk.set_pending_ticks(PendingTicks::default());
             provider.save_column(pos, dim, &column).await?;
-            for key in [queued, random] {
+            for key in [queued, random, keys::more_ticks_key(pos, dim)] {
                 assert_eq!(provider.db.get(&key).unwrap(), None);
             }
         }
@@ -2123,6 +2143,7 @@ mod tests {
                             ticks: 7 + i64::from(dim),
                         }],
                         random: vec![],
+                        rest: None,
                     });
 
                     let mut column = ChunkColumn::new(chunk);

@@ -713,6 +713,10 @@ fn watch_zombies(
     let mut seen = std::collections::HashSet::new();
     for _ in 0..ticks {
         tick(server, rx, 1);
+        // One that gets off its chicken later is no new herd.
+        let world = server.ecs.world_mut();
+        let mut riders = world.query_filtered::<Entity, With<Riding>>();
+        seen.extend(riders.iter(world));
         let zombies: Vec<_> = mobs(server)
             .into_iter()
             .filter(|(_, id, _, _)| ZOMBIES.contains(&id.as_str()))

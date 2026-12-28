@@ -39,6 +39,41 @@ pub(super) fn bribe(world: &mut World, player: Entity, target: Entity, held: &It
     true
 }
 
+/// `BribeTime` of a mob that can be bribed, as BDS 1.26.51 saves it: the ticks its bribe
+/// has left (only a 0 was seen in a record).
+pub(in crate::entity::mob) const BRIBE_TIME: &str = "BribeTime";
+
+/// The ticks left of the bribe of `mob`, 0 without one; `None` for one that takes none.
+pub(in crate::entity::mob) fn time_left(world: &World, mob: Entity) -> Option<i32> {
+    world.get::<BribeableConfig>(mob)?;
+    let now = world
+        .get_resource::<TickCounter>()
+        .map_or(0, |tick| tick.current);
+    let left = world
+        .get::<Bribed>(mob)
+        .map_or(0, |bribed| bribed.0.saturating_sub(now));
+    Some(i32::try_from(left).unwrap_or(i32::MAX))
+}
+
+/// Gives a restored `mob` the `ticks` its bribe had left, a whole bribe at most.
+pub(in crate::entity::mob) fn restore(world: &mut World, mob: Entity, ticks: i32) {
+    let Some(config) = world.get::<BribeableConfig>(mob) else {
+        return;
+    };
+    let ticks = u64::try_from(ticks)
+        .unwrap_or(0)
+        .min(u64::from(config.cooldown_ticks));
+    if ticks == 0 {
+        return;
+    }
+    let now = world
+        .get_resource::<TickCounter>()
+        .map_or(0, |tick| tick.current);
+    let mut mob = world.entity_mut(mob);
+    mob.insert(Bribed(now + ticks));
+    set_flag(&mut mob, actor_flags::BRIBED, true);
+}
+
 /// System (exclusive, `EntityLogicSet`): end the bribes that ran out.
 pub fn tick_bribes(
     world: &mut World,

@@ -116,6 +116,9 @@ pub fn worn_knockback_resistance(
     }
 }
 
+/// The bound of the attribute of a definition that names none.
+const MAX_FOLLOW_RANGE: f32 = 2048.0;
+
 /// A mob's follow range: the definition's base and the spawn bonus of its
 /// native class.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -123,6 +126,8 @@ pub struct FollowRange {
     /// `minecraft:follow_range` `value`; [`DEFAULT_FOLLOW_RANGE`] without the
     /// component.
     pub base: f32,
+    /// Its `max`: the bound of the attribute, which nothing else goes by.
+    pub max: f32,
     /// The bonus multiplier the native class rolled at spawn, if it kept one
     /// (`RandomSpawnBonus`, operation 2: the follow range is base ×
     /// (1 + bonus)).
@@ -133,6 +138,7 @@ impl FollowRange {
     /// The native default and no bonus.
     pub const DEFAULT: Self = Self {
         base: DEFAULT_FOLLOW_RANGE,
+        max: MAX_FOLLOW_RANGE,
         spawn_bonus: None,
     };
 
@@ -156,7 +162,10 @@ struct KnockbackResistanceBase(f32);
 
 /// The compiled `minecraft:follow_range` value.
 #[derive(Debug, Clone, Copy, PartialEq)]
-struct FollowRangeBase(f32);
+struct FollowRangeBase {
+    value: f32,
+    max: f32,
+}
 
 fn set_resistance_base(base: &KnockbackResistanceBase, entity: &mut EntityWorldMut<'_>) {
     entity
@@ -177,16 +186,17 @@ fn clear_resistance_base(entity: &mut EntityWorldMut<'_>) {
 }
 
 fn set_follow_range_base(base: &FollowRangeBase, entity: &mut EntityWorldMut<'_>) {
-    entity
+    let mut range = entity
         .entry::<FollowRange>()
-        .or_insert(FollowRange::DEFAULT)
-        .get_mut()
-        .base = base.0;
+        .or_insert(FollowRange::DEFAULT);
+    let mut range = range.get_mut();
+    (range.base, range.max) = (base.value, base.max);
 }
 
 fn clear_follow_range_base(entity: &mut EntityWorldMut<'_>) {
     if let Some(mut range) = entity.get_mut::<FollowRange>() {
-        range.base = FollowRange::DEFAULT.base;
+        let default = FollowRange::DEFAULT;
+        (range.base, range.max) = (default.base, default.max);
     }
 }
 
@@ -204,11 +214,14 @@ pub fn register_component_kinds(
     )?;
     builder.register(
         |b: body::FollowRange| {
-            let value = match b {
-                body::FollowRange::Value(value) => value,
-                body::FollowRange::Attribute(attribute) => attribute.value,
+            let (value, max) = match b {
+                body::FollowRange::Value(value) => (value, None),
+                body::FollowRange::Attribute(attribute) => (attribute.value, attribute.max),
             };
-            Ok::<_, ComponentCompileError>(FollowRangeBase(value))
+            Ok::<_, ComponentCompileError>(FollowRangeBase {
+                value,
+                max: max.unwrap_or(MAX_FOLLOW_RANGE),
+            })
         },
         set_follow_range_base,
         clear_follow_range_base,
@@ -258,6 +271,7 @@ mod tests {
         let range = FollowRange {
             base: 16.0,
             spawn_bonus: Some(1.25),
+            ..FollowRange::DEFAULT
         };
         assert_eq!(range.value(), 36.0);
     }

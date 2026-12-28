@@ -18,8 +18,9 @@
 //! - Emerging and digging it hears nothing and nothing hurts it.
 //!
 //! Saved as `Nuisances`, a list of `ActorId` (Long), `Anger` (Int) and
-//! `Priority` (Byte), players and mobs alike. Somebody who is not there is
-//! remembered until its anger runs out.
+//! `Priority` (Byte), players and mobs alike, as BDS does (`mobs/records.json`
+//! has the mobs of three wardens). Somebody who is not there is remembered
+//! until its anger runs out.
 
 use std::collections::HashMap;
 
