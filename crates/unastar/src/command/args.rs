@@ -20,7 +20,8 @@
 //! and in the registry test, and executors `match` exhaustively over the
 //! overloads instead of probing names.
 
-use super::parser::{ArgValue, CommandPosition, IntRange, JsonArg, StateLiteral, Target};
+use super::parser::{ArgValue, CommandPosition, Cursor, IntRange, JsonArg, StateLiteral, Target};
+use super::selector::parse_selector;
 use unastar_data::commands::{BasicType, CommandDefinition, ParamKind};
 
 /// The raw arguments of the overload a command line matched, by parameter
@@ -58,6 +59,20 @@ impl Args {
 
     pub fn at(&self, index: usize) -> Option<&ArgValue> {
         self.values.get(index).and_then(Option::as_ref)
+    }
+
+    /// Whether the line has a target selector (`@a`, `@s`, ...), also in a message or in the
+    /// subcommands of `/execute`.
+    pub fn selects(&self) -> bool {
+        self.values.iter().flatten().any(|value| match value {
+            ArgValue::Target(target) | ArgValue::WildcardTarget(Some(target)) => {
+                matches!(target, Target::Selector(_))
+            }
+            ArgValue::Message(text) | ArgValue::Command(text) | ArgValue::Chained(text) => text
+                .match_indices('@')
+                .any(|(at, _)| parse_selector(&mut Cursor::new(&text[at..])).is_ok()),
+            _ => false,
+        })
     }
 
     /// The captured command (its canonical name, not the alias typed).

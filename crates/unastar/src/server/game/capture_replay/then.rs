@@ -17,8 +17,8 @@ use jolyne::valentine::types::{
     InventoryTransactionPacketTransaction as Transaction, ItemUseInventoryTransaction,
 };
 
-use crate::registry::ItemRegistry;
 use crate::registry::block::BlockNetworkIds;
+use crate::registry::item::test_support::vanilla_row;
 
 fn table(name: &str) -> serde_json::Map<String, serde_json::Value> {
     let path = format!(
@@ -34,7 +34,7 @@ pub fn item(id: i32) -> i32 {
     static ITEMS: LazyLock<HashMap<i32, i32>> = LazyLock::new(|| {
         let rows = table("item_properties_table.json").into_iter();
         rows.map(|(name, row)| {
-            let now = ItemRegistry::vanilla_row(&name);
+            let now = vanilla_row(&name);
             (row["id"].as_i64().unwrap() as i32, now.network_id)
         })
         .collect()
@@ -205,7 +205,7 @@ pub fn today(mut packet: McpePacketData) -> McpePacketData {
 
 #[test]
 fn numbers_of_1_26_51_are_the_same_things_today() {
-    let apple = ItemRegistry::vanilla_row("minecraft:apple");
+    let apple = vanilla_row("minecraft:apple");
     assert_eq!((item(882), item(0)), (apple.network_id, 0));
     let registry = crate::registry::BlockRegistry::vanilla();
     let hash = |name| {

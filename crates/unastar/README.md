@@ -1197,9 +1197,10 @@ values taken from Java Edition and the Minecraft Wiki.
 
 The shulker sits in its shell on the side of a block (`mob::life::shulker`). Its
 summon matches BDS and its health, goals, colours and shot are the pack's; what the
-shell does (which side holds it, looking around, armour while shut, teleporting,
-multiplying) follows Java Edition and is provisional, as is the flight of its bullet
-(`entity::projectile::homing`), which finds its target one axis at a time. An end
+shell does (which blocks hold it, looking around, armour while shut, teleporting,
+multiplying, being pushed) is measured on BDS 1.26.71, as is the flight of its bullet
+(`entity::projectile::homing`), which finds its target one axis at a time
+([notes](../../docs/research/shulker-bds-1.26.71.md)). Nothing of the shell is saved. An end
 crystal (`entity::end_crystal`) goes off by its definition's `on_hurt`. One hit marks
 it and a system sets off the marked ones, at most eight a tick, so a field of them
 goes one after the other without recursion. The same hit tells the dragon it heals

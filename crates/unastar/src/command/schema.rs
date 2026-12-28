@@ -6,6 +6,7 @@
 //! members and operators and the client hides what the player's command
 //! permission does not allow.
 
+use super::hidden::HIDDEN;
 use jolyne::valentine::AvailableCommandsPacket;
 use jolyne::valentine::types::{
     AvailableCommandsPacketPayloadChainedSubcommandData,
@@ -125,7 +126,7 @@ impl CommandSchema {
 
     pub fn new(syntax: &'static CommandsArtifact) -> Self {
         let mut by_name = HashMap::new();
-        for command in syntax.commands.iter().chain([&*HELP]) {
+        for command in syntax.commands.iter().chain([&*HELP]).chain(&*HIDDEN) {
             by_name.insert(command.name.to_ascii_lowercase(), command);
             if let Some(aliases) = &command.aliases {
                 let aliases = syntax.enum_named(aliases).expect("validated alias enum");
@@ -157,7 +158,7 @@ impl CommandSchema {
     }
 
     /// Looks up a command by name or alias, case-insensitively, including
-    /// commands BDS runs without advertising them (`/help`).
+    /// commands BDS runs without advertising them (`/help`, [`super::hidden`]).
     pub fn command(&self, name: &str) -> Option<&'static CommandDefinition> {
         self.by_name.get(&name.to_ascii_lowercase()).copied()
     }

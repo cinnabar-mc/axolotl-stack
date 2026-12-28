@@ -97,7 +97,7 @@ impl Domain {
                  (food, durability, block placement, shooting, ...)."
             }
             Domain::Commands => {
-                "One row per command BDS 1.26.71 advertises in `AvailableCommands`: syntax, \
+                "One row per command BDS 1.26.71 names in `AvailableCommands`: syntax, \
                  permission, execution and output match BDS."
             }
             Domain::Protocol => {

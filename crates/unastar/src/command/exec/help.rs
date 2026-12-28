@@ -12,7 +12,8 @@
 //!
 //! Lines are listed for commands the source may run. The listing was captured
 //! for an operator, so the console sees the operator listing too (the
-//! owner-only commands' usage lines were not captured).
+//! owner-only commands' usage lines were not captured). What BDS's console says to
+//! `/help` with the name of a hidden command was not recorded: ours has no usage lines.
 
 use crate::command::prelude::*;
 use unastar_data::help::{PAGE_SIZE, line_command};

@@ -157,7 +157,7 @@ impl Client {
         loop {
             match self.next().await {
                 McpePacketData::CommandOutputPacket(output) => {
-                    assert_eq!(&*output.origin_data.request_id, "e2e");
+                    assert_eq!(&*output.origin_data.request_id, "");
                     assert_eq!(&*output.output.output_type, "alloutput");
                     let messages = output
                         .output

@@ -715,11 +715,11 @@ mod tests {
             let mut h = Harness::new();
             let player = h.player("Alice", true);
             h.world().insert_resource(chunks);
-            let ask = |h: &mut Harness, id: &str, line: &str| {
+            let ask = |h: &mut Harness, id: u128, line: &str| {
                 let request = CommandRequestPacket {
                     command: line.into(),
                     origin: CommandOriginData {
-                        request_id: id.into(),
+                        uuid: uuid::Uuid::from_u128(id),
                         ..Default::default()
                     },
                     ..Default::default()
@@ -728,14 +728,14 @@ mod tests {
                 pending.0.push((player, request));
                 run_player_commands(h.world());
             };
-            // The request id, the key and the parameters of each answer.
-            let answers = |h: &mut Harness| -> Vec<(String, String, Vec<String>)> {
+            // The request's UUID, the key and the parameters of each answer.
+            let answers = |h: &mut Harness| -> Vec<(u128, String, Vec<String>)> {
                 let sent = h.sent(player).into_iter();
                 sent.filter_map(|packet| match packet {
                     McpePacketData::CommandOutputPacket(answer) => {
                         let message = &answer.output.output_messages[0];
                         let params = message.parameters.iter().map(|p| p.to_string());
-                        let id = answer.origin_data.request_id.to_string();
+                        let id = answer.origin_data.uuid.as_u128();
                         Some((id, message.message_id.to_string(), params.collect()))
                     }
                     _ => None,
@@ -745,16 +745,13 @@ mod tests {
             let not_found = "commands.locate.structure.fail.nostructurefound";
 
             // Java has no camps: known without a search.
-            ask(&mut h, "camp", "/locate structure abandoned_camp_taiga");
-            assert_eq!(
-                answers(&mut h),
-                [("camp".to_owned(), not_found.to_owned(), vec![])]
-            );
-            ask(&mut h, "first", "/locate structure mineshaft");
-            ask(&mut h, "second", "/locate biome minecraft:ocean");
+            ask(&mut h, 1, "/locate structure abandoned_camp_taiga");
+            assert_eq!(answers(&mut h), [(1, not_found.to_owned(), vec![])]);
+            ask(&mut h, 2, "/locate structure mineshaft");
+            ask(&mut h, 3, "/locate biome minecraft:ocean");
             let busy = answers(&mut h);
             assert_eq!(busy.len(), 1, "{busy:?}");
-            assert_eq!((&*busy[0].0, &*busy[0].1), ("second", super::BUSY));
+            assert_eq!((busy[0].0, &*busy[0].1), (3, super::BUSY));
 
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
             let found = loop {
@@ -766,10 +763,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             };
             let (id, key, params) = found;
-            assert_eq!(
-                (&*id, &*key),
-                ("first", "commands.locate.structure.success")
-            );
+            assert_eq!((id, &*key), (2, "commands.locate.structure.success"));
             assert_eq!(params[0], "minecraft:mineshaft");
             let at = |index: usize| params[index].parse::<f64>().unwrap();
             // From the block the harness's player stands on.

@@ -59,6 +59,7 @@ overloads! {
 }
 
 /// An effect of the command list: the table's, or the name of one it does not have.
+#[derive(Debug, Clone, PartialEq)]
 pub struct EffectName(Result<EffectType, String>);
 
 impl EffectName {
