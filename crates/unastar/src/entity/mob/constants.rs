@@ -1473,6 +1473,8 @@ pub const FREEZE_PROOF_ARMOUR_TAG: &str = "minecraft:leather_tier";
 
 /// Damage of a tick in a block a mob cannot breathe in, under the hurt
 /// timer, so every 10 ticks (BDS 1.26.71, `monster_bones`: fourteen kinds).
+/// A player in a wall takes the same (BDS 1.26.51,
+/// `docs/research/technical-bds-1.26.51.md`).
 pub const SUFFOCATION_DAMAGE: f32 = 2.0;
 /// The tick in the block, counted from 1, that first hurts (same runs: 20 of 20 mobs
 /// walled in at ticks 20 to 29).
