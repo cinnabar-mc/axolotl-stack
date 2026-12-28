@@ -895,8 +895,7 @@ where
                             &state.player_data_store,
                             state.player_provider.as_deref(),
                             session_id,
-                            newcomer,
-                            handshake_stream,
+                            (newcomer, handshake_stream),
                         )
                         .await
                         {

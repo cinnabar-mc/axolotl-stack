@@ -353,8 +353,10 @@ fn silent_connections_take_no_players_place() {
 #[test]
 fn a_connection_has_the_address_its_offer_came_from() {
     with_stack(async {
-        let mut listener_config = BedrockListenerConfig::default();
-        listener_config.online_mode = false;
+        let listener_config = BedrockListenerConfig {
+            online_mode: false,
+            ..Default::default()
+        };
         let server = crate::config::ServerConfigFile::default();
         let key = SecretKey::random(&mut thread_rng());
         let doors = listeners::bind_nethernet(&server, on_loopback(false), &key, listener_config);

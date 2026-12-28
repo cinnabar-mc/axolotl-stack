@@ -124,8 +124,7 @@ pub async fn accept_join_sequence<T: Transport>(
     player_data_store: &PlayerDataStore,
     player_provider: Option<&dyn PlayerProvider>,
     session_id: u64,
-    newcomer: Newcomer,
-    handshake_stream: BedrockStream<Handshake, Server, T>,
+    (newcomer, handshake_stream): (Newcomer, BedrockStream<Handshake, Server, T>),
 ) -> Result<AcceptedJoin<T>, JoinError> {
     /// Tells the client why a join step failed, then surfaces the error.
     async fn reasoned<N, T: Transport>(
