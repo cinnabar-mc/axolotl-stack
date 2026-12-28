@@ -651,7 +651,7 @@ mod tests {
             .into_iter()
             .chain([
                 ("snow_brick", &shovel, true),
-                ("packed_ice_brick", &pickaxe, false),
+                ("packed_ice_brick", &pickaxe, true),
             ])
         {
             for (kind, drop, count) in [

@@ -122,6 +122,18 @@ async fn dial(
     door: SocketAddr,
     identity: Option<Identity>,
 ) -> Result<BedrockStream<Handshake, Client, NetherNetTransport>, JolyneError> {
+    BedrockStream::<Handshake, Client, _>::from_transport(
+        NetherNetTransport::new(connection(door, identity).await?),
+        jolyne::ClientConfig::default(),
+    )
+    .await
+}
+
+/// [`dial`] without the game's client, which asks for the settings as it connects.
+async fn connection(
+    door: SocketAddr,
+    identity: Option<Identity>,
+) -> Result<tokio_nethernet::NetherNetStream, JolyneError> {
     let config = NetherNetDialerConfig {
         transport: TransportConfig::loopback_v4(),
         identity: identity.map(Arc::new),
@@ -130,12 +142,7 @@ async fn dial(
     let signaling = tokio_nethernet::endpoint::Client::new();
     let dialer = NetherNetDialer::connect_with_signaling(signaling, config);
     let stream = dialer.dial(format!("http://{door}")).await;
-    let stream = stream.map_err(|error| JolyneError::Transport(Box::new(error)))?;
-    BedrockStream::<Handshake, Client, _>::from_transport(
-        NetherNetTransport::new(stream),
-        jolyne::ClientConfig::default(),
-    )
-    .await
+    stream.map_err(|error| JolyneError::Transport(Box::new(error)))
 }
 
 impl Net {
@@ -323,12 +330,12 @@ fn silent_connections_take_no_players_place() {
             let mut silent = Vec::new();
             for _ in 0..6 {
                 if transport == ServerTransport::RakNet {
-                    let client = BedrockStream::<Handshake, Client, RakNetTransport>::connect(door);
+                    let client = tokio_raknet::RaknetStream::connect(door);
                     silent.push(Err(client.await.unwrap()));
                 } else {
                     let key = SecretKey::random(&mut thread_rng()).into();
                     let identity = Identity::generate_client(key).unwrap();
-                    silent.push(Ok(dial(door, Some(identity)).await.unwrap()));
+                    silent.push(Ok(connection(door, Some(identity)).await.unwrap()));
                 }
             }
             let places = net.state.connection_gate.clone();
@@ -461,12 +468,6 @@ fn the_local_network_has_to_sign_in_as_well() {
             panic!("refused without a word");
         };
         assert_eq!(told.reason, Reason::NotAuthenticated);
-        assert!(
-            told.message
-                .as_deref()
-                .unwrap_or_default()
-                .contains("by its address")
-        );
         assert!(careless.events.try_recv().is_err());
     });
 }

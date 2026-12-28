@@ -174,6 +174,10 @@ mod tests {
                 continue;
             }
             let mut cell = Cell::new();
+            // The ground of BDS's flat world: a torch without it falls off.
+            for (x, z) in (-2..=8).flat_map(|x| (-8..=8).map(move |z| (x, z))) {
+                cell.write(IVec3::new(x, -1, z), named("grass_block"));
+            }
             for step in scene["steps"]
                 .as_array()
                 .unwrap()
