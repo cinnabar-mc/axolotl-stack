@@ -99,29 +99,37 @@ export const scenarios = {
       a.spawn('drowned', [5.6, 18, 4], { label: 'mob', spawnEvent: 'minecraft:as_adult' });
     },
   },
-  // It has its target before the pane comes between them.
-  ...Object.fromEntries(biters.concat(['bogged', 'parched', 'skeleton', 'stray', 'creeper']).map((kind) => [`${kind} loses sight`, {
-    time: night, rules, size: [9, 5, 7],
+  // Both held at a thin pane, well within reach of each other, once it has its target: with the pane, then without.
+  ...Object.fromEntries(biters.filter((kind) => !/enderman|spider|silverfish/.test(kind)).concat(['bogged', 'parched', 'skeleton', 'stray']).map((kind) => [`${kind} at a pane`, {
+    time: night, rules, size: [7, 5, 7],
     build: (a) => {
-      a.fill([1, 0, 1], [6, 3, 5], 'barrier');
-      a.fill([2, 0, 3], [5, 3, 3], 'air');
+      a.fill([1, 0, 1], [5, 3, 5], 'stone');
+      a.fill([2, 0, 3], [4, 3, 3], 'air');
     },
     run: async (a) => {
       const player = tough(a.player([2, 0, 3]));
-      const mob = await a.grown(kind, [5, 0, 3], { label: 'mob' });
+      const mob = await a.grown(kind, [4, 0, 3], { label: 'mob' });
       if (['bogged', 'parched', 'skeleton', 'stray'].includes(kind)) {
         a.wear(mob, 'Mainhand', 'air');
         mob.triggerEvent('minecraft:melee_mode');
       }
-      if (kind === 'enderman') player.attackEntity(mob);
-      a.note('target', await a.until(() => mob.isValid && mob.target, 60));
-      a.set([3, 0, 3], 'glass'); a.set([3, 1, 3], 'glass'); a.set([3, 2, 3], 'glass');
-      if (mob.isValid) mob.teleport(a.at([4.31, 0, 3.5]));
+      const half = { wither_skeleton: 0.36, endermite: 0.2 }[kind] ?? 0.3;
+      const hold = async (ticks) => {
+        for (let i = 0; i < ticks && mob.isValid; i++) {
+          player.teleport(a.at([3.12, 0, 3.5]));
+          mob.teleport(a.at([3.6 + half, 0, 3.5]));
+          await a.wait(1);
+        }
+      };
+      a.note('target', await a.until(() => mob.isValid && mob.target, 100));
+      a.fill([3, 0, 3], [3, 3, 3], 'glass_pane');
+      await a.wait(1);
       a.note('pane');
-      await a.wait(100);
-      a.fill([3, 0, 3], [3, 2, 3], 'air');
+      await hold(100);
+      a.note('kept', !!mob.target);
+      a.fill([3, 0, 3], [3, 3, 3], 'air');
       a.note('open');
-      await a.wait(60);
+      await hold(100);
     },
   }])),
   ...Object.fromEntries(['water', null].map((liquid) => [`drowned hits a player in ${liquid ?? 'air'}`, {

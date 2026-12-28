@@ -262,15 +262,14 @@ def drowned_throw(paths: list[Path]) -> dict:
 
 
 def melee_pane(paths: list[Path]) -> dict:
-    """Bites before, behind and after a pane of glass between a mob and its target, counted from the pane and its end."""
+    """Bites of a mob held at a thin pane of glass from its target, in 100 ticks with it and 100 after it was gone, counted
+    from either."""
     rows = []
     for name, arena in arenas(paths):
-        if name.endswith('loses sight') and notes(arena, 'target')[0][1]:
-            kind = name.split()[0]
+        if name.endswith('at a pane') and notes(arena, 'target')[0][1]:
             pane, gone = notes(arena, 'pane')[0][0], notes(arena, 'open')[0][0]
             bites = [tick for tick, hit in events(arena, 'before entityHurt') if hit.get('by') == 'mob']
-            if value_at(arena['tracks']['mob']['pos'], gone - 1)[1] == 0 and kind != 'enderman':
-                rows.append([kind, [tick - pane for tick in bites if tick <= gone], [tick - gone for tick in bites if tick > gone]])
+            rows.append([name.split()[0], [tick - pane for tick in bites if tick <= gone], [tick - gone for tick in bites if tick > gone]])
     return {'rows': rows}
 
 

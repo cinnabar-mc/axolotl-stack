@@ -130,13 +130,15 @@ mod tests {
         assert!((LEAP_MIN_DISTANCE_SQ..=LEAP_MAX_DISTANCE_SQ).contains(&distance_sq));
     }
 
+    /// Kind, ticks since it took its target, from its feet to the player's, its
+    /// velocity (after gravity, before the air's friction) and its leap step.
+    type Leap = (String, u32, [f64; 3], [f64; 3], [f64; 3]);
+
     /// What BDS 1.26.71's dropped spiders and cave spiders did
     /// (`tools/bds-gametest/scenarios/monster_spiders.js`).
     #[derive(serde::Deserialize)]
     struct Dropped {
-        /// Kind, ticks since it took its target, from its feet to the player's, its
-        /// velocity (after gravity, before the air's friction) and its leap step.
-        leaps: Vec<(String, u32, [f64; 3], [f64; 3], [f64; 3])>,
+        leaps: Vec<Leap>,
         /// Lower bound of a half block of distance, ticks it fell there, leaps.
         by_distance: Vec<(f64, u32, u32)>,
         /// Ticks since it took its target, ticks 2 to 4 blocks away, leaps.

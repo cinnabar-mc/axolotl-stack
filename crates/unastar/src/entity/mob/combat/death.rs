@@ -17,6 +17,7 @@ use jolyne::valentine::types::EnumsActorEvent;
 use rand::rngs::StdRng;
 use rand::{Rng, SeedableRng};
 use tracing::warn;
+use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 use unastar_rules::molang::eval::{MolangContext, Value as MolangValue, evaluate_num};
 use unastar_rules::molang::{BuiltinQuery, Expr, QueryId};
@@ -42,7 +43,7 @@ use crate::registry::tables::Tables;
 use crate::server::game::sculk::catalyst;
 use crate::server::game::types::{ItemRegistryResource, RecipeRegistryResource};
 use crate::server::game::vibration::{GameEvent, by_actor};
-use crate::server::game::{LootContext, LootLevel, loot_stacks};
+use crate::server::game::{LootContext, LootLevel, loot_stacks, world_stack};
 
 /// The death animation of a [`Dead`] mob: the server tick its body is
 /// removed at.
@@ -143,6 +144,7 @@ fn leave_things(world: &mut World, mob: Entity, killed_by_player: bool) {
     }
     if mob_loot(world) {
         drop_loot(world, mob);
+        drop_head(world, mob);
         crate::entity::mob::gear::drops::drop_equipment(world, mob, killed_by_player);
     }
     crate::entity::mob::gear::inventory::drop_inventory(world, mob, true);
@@ -299,6 +301,33 @@ fn drop_loot(world: &mut World, mob: Entity) {
     };
     for stack in loot_stacks(world, drops) {
         spawn_item_drop(world, position, stack, None);
+    }
+}
+
+/// The head `mob` leaves when a charged creeper blows it up: every one of them does,
+/// however many the explosion kills (BDS 1.26.71,
+/// `testdata/bds-1.26.71-creeper-kills.json`: 30 of 30, none of a husk or a stray).
+fn drop_head(world: &mut World, mob: Entity) {
+    let blown_up_by = world
+        .get::<LastHurt>(mob)
+        .filter(|hurt| hurt.cause == ActorDamageCause::EntityExplosion)
+        .and_then(|hurt| hurt.attacker);
+    let charged = blown_up_by.is_some_and(|creeper| {
+        world
+            .get::<MobKind>(creeper)
+            .is_some_and(|kind| kind.0.actor_type == Some(ActorType::Creeper))
+            && world
+                .get::<ActorFlags>(creeper)
+                .is_some_and(|flags| flags.get(actor_flags::POWERED).unwrap_or(false))
+    });
+    let kind = world.get::<MobKind>(mob).and_then(|kind| kind.0.actor_type);
+    let head = constants::CHARGED_CREEPER_HEADS
+        .iter()
+        .find(|(victim, _)| charged && kind == Some(*victim))
+        .and_then(|(_, head)| world_stack(world, head, 1));
+    let feet = world.get::<Position>(mob).map(|position| position.0);
+    if let (Some(head), Some(feet)) = (head, feet) {
+        spawn_item_drop(world, feet, head, None);
     }
 }
 

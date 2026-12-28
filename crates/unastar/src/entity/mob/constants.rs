@@ -4,6 +4,8 @@
 //! `docs/research/mob-runtime-constants.md` lists each one with its status ("confirmed
 //! against BDS" or "provisional" with a public source). Keep the two in sync.
 
+use unastar_data::actor_identifiers::ActorType;
+
 use crate::registry::block::BlockId;
 
 // --- Move control -----------------------------------------------------------
@@ -238,6 +240,14 @@ pub const MOB_HEAD_DISGUISES: [(&str, &str); 5] = [
     ("minecraft:creeper", "minecraft:creeper_head"),
     ("minecraft:piglin", "minecraft:piglin_head"),
     ("minecraft:piglin_brute", "minecraft:piglin_head"),
+];
+/// The item a victim of a charged creeper leaves (BDS 1.26.71, `monster_creepers`).
+pub const CHARGED_CREEPER_HEADS: [(ActorType, &str); 5] = [
+    (ActorType::Zombie, "minecraft:zombie_head"),
+    (ActorType::Skeleton, "minecraft:skeleton_skull"),
+    (ActorType::WitherSkeleton, "minecraft:wither_skeleton_skull"),
+    (ActorType::Creeper, "minecraft:creeper_head"),
+    (ActorType::Piglin, "minecraft:piglin_head"),
 ];
 /// `behavior.stomp_attack`: the mob rears up (`STANDING`) this many ticks
 /// before its cooldown runs out while its target is in the no-damage range

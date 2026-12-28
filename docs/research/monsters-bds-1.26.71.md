@@ -78,8 +78,8 @@ creepers (all of them after one tick) did so at once.
   not known.
 - **A drowned's hit** (`drowned-throw`). On land 0.4 away and 0.4 up. In water 0.6 away and 0.72 down on top of half
   the old velocity.
-- **Sight** (`melee-pane`). A pane of glass between them stops every bite of all eleven kinds tried for 100 ticks,
-  and they bite again once it is gone.
+- **Sight** (`melee-pane`). Ten kinds were held at a thin pane of glass, 0.3 blocks from the player behind it: no bite in
+  100 ticks, the first within nine ticks of its end and one every 20 ticks after.
 
 ## Breath, blocks and names (`breath`, `snow-and-light`)
 
