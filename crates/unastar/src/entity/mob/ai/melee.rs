@@ -211,9 +211,19 @@ impl GoalContext<'_> {
         let Some(target) = self.melee_target() else {
             return false;
         };
-        !self.airborne()
-            && (self.chase_path_toward(Self::target_ground(&target))
-                || self.strikes_from_here(goal, &target))
+        !self.airborne() && (self.path_to_target(&target) || self.strikes_from_here(goal, &target))
+    }
+
+    /// Prepare a path to `target`. A warden goes after one farther off than a
+    /// path search goes: BDS 1.26.71's walked 24 blocks back to a player who had
+    /// respawned (`measured/mobs/warden.json`, `hunt at 12`).
+    fn path_to_target(&mut self, target: &Candidate) -> bool {
+        let ground = Self::target_ground(target);
+        if self.hunts_blind() && self.is_far(ground) {
+            self.path_part_way(ground)
+        } else {
+            self.chase_path_toward(ground)
+        }
     }
 
     /// Whether the mob, with no path to `target`, attacks it from where it
@@ -425,7 +435,7 @@ impl GoalContext<'_> {
         } else if distance_sq > goal.inner_boundary_sq {
             timer += goal.inner_boundary_ticks;
         }
-        if self.chase_path_toward(Self::target_ground(target)) {
+        if self.path_to_target(target) {
             self.follow_staged(goal.speed_multiplier);
         } else if self.search_refused() {
             // Nobody looked: it asks again at once.

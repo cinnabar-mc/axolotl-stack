@@ -7,9 +7,12 @@
 //! growls, nearer each time. The answer also brings darkness.
 //!
 //! Measured on BDS 1.26.71 (`measured/mobs/shrieker.json`,
-//! `docs/research/warden-bds-1.26.71.md`); [`growl`] and [`answers`] say what
-//! is not. The definition of the warden has the event a shrieker spawns it
-//! with.
+//! `docs/research/warden-bds-1.26.71.md`). Not measured: that `doMobSpawning`
+//! and Peaceful keep the warden away ([`answers`]), how often it looks for a
+//! place ([`TRIES`]), who is darkened again ([`DARK_RENEWED`]), what the event of
+//! a shriek carries ([`SHRIEK_EVENT`]) and what a shrieker broken while it
+//! shrieks does ([`answer_broken`]). The definition of the warden has the event a
+//! shrieker spawns it with.
 
 use std::sync::Arc;
 

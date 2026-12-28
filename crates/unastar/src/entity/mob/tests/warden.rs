@@ -10,6 +10,7 @@ use jolyne::valentine::types::{DataItemEntryPayload, EnumsActorEvent, Vec3};
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use serde_json::{Map, Value};
 use unastar_data::actor_components::body::ActorDamageCause;
+use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
 
 use super::drowned::summon;
 use super::facets::{Arena, arena_of, floor};
@@ -23,8 +24,10 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::components::warden::{InvestigateGoal, SniffGoal, SonicBoomGoal};
 use crate::entity::mob::components::{KnockbackPower, MeleeAttackGoal, Pushable, RandomStrollGoal};
 use crate::entity::mob::life::suspicion::{self, Suspicion, level, provoke};
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob, unique_id};
 use crate::entity::mob::*;
+use crate::entity::player_life::death::kill_player;
+use crate::entity::player_life::respawn::respawn;
 use crate::entity::projectile::ProjectileFlight;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -46,7 +49,11 @@ const HEALTH: f32 = 10_000.0;
 /// A floor by day without natural spawns, and a player who can take a lot,
 /// `away` blocks east of the middle.
 fn deep_dark(seed: u64, mode: GameMode, away: f64) -> Arena {
-    let mut a = floor(seed, Difficulty::Normal, mode);
+    in_the_dark(floor(seed, Difficulty::Normal, mode), away)
+}
+
+/// `a` as [`deep_dark`] has it.
+fn in_the_dark(mut a: Arena, away: f64) -> Arena {
     crate::world::clock::set_time(a.world(), 6_000);
     a.world().resource_mut::<GameRules>().do_mob_spawning = false;
     let player = a.player;
@@ -335,22 +342,22 @@ fn a_warden_remembers_who_logged_out() {
     assert!((50..=60).contains(&grudge), "{grudge}");
 }
 
-/// A record cannot make a warden angrier than it gets, nor fill its memory.
-#[test]
-fn a_forged_record_stays_within_bounds() {
-    use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
-    let mut a = deep_dark(761, GameMode::Survival, 12.0);
-    let warden = listening_warden(&mut a);
-    let record = encode_for_tests(a.world(), warden);
-    a.world().despawn(warden);
+/// `record` with these `Nuisances`: the id, the anger and `Priority`, which our
+/// older records do not have.
+fn with_nuisances(
+    record: &[u8],
+    nuisances: impl Iterator<Item = (i64, i32, Option<u8>)>,
+) -> Vec<u8> {
     let NBTTag::Compound(mut root) = NBTTag::read(&mut &record[..], LittleEndian).unwrap() else {
         panic!("a compound");
     };
-    let nuisances = (0..5_000i64).map(|other| {
-        let id = if other == 0 { 4711 } else { 10_000 + other };
-        let nuisance = tag::Compound::builder()
+    let nuisances = nuisances.map(|(id, anger, priority)| {
+        let mut nuisance = tag::Compound::builder()
             .with_long("ActorId", id)
-            .with_int("Anger", i32::MAX);
+            .with_int("Anger", anger);
+        if let Some(priority) = priority {
+            nuisance = nuisance.with_byte("Priority", priority);
+        }
         NBTTag::Compound(nuisance.build())
     });
     let nuisances = NBTTag::List(tag::List(nuisances.collect()));
@@ -359,6 +366,52 @@ fn a_forged_record_stays_within_bounds() {
     NBTTag::Compound(root)
         .write(&mut forged, LittleEndian)
         .unwrap();
+    forged
+}
+
+/// A grudge is known again by the id and by what it was held against: a mob
+/// with the number of a player is not that player, nor the other way round.
+#[test]
+fn a_saved_grudge_tells_a_player_from_a_mob_with_its_number() {
+    let mut a = deep_dark(763, GameMode::Survival, 12.0);
+    let player = a.player;
+    let cow = a.adult("minecraft:cow", GROUND + DVec3::Z * 12.0);
+    let cow_id = unique_id(a.world(), cow);
+    let warden = listening_warden(&mut a);
+    let record = encode_for_tests(a.world(), warden);
+    a.world().despawn(warden);
+    for (id, priority, blamed) in [
+        (4711, 0, Some(player)),
+        (4711, 1, None),
+        (cow_id, 1, Some(cow)),
+        (cow_id, 0, None),
+    ] {
+        let forged = with_nuisances(&record, [(id, 60, Some(priority))].into_iter());
+        let loaded = restore_mob(a.world(), &forged).unwrap();
+        a.world()
+            .entity_mut(loaded)
+            .remove::<(SniffGoal, RandomStrollGoal, InvestigateGoal)>();
+        a.ticks(2);
+        let angriest = suspicion::angriest(a.world(), loaded).map(|(actor, _)| actor);
+        assert_eq!(angriest, blamed, "{id} with Priority {priority}");
+        a.world().despawn(loaded);
+    }
+}
+
+/// A record cannot make a warden angrier than it gets, nor fill its memory.
+#[test]
+fn a_forged_record_stays_within_bounds() {
+    let mut a = deep_dark(761, GameMode::Survival, 12.0);
+    let warden = listening_warden(&mut a);
+    let record = encode_for_tests(a.world(), warden);
+    a.world().despawn(warden);
+    let forged = with_nuisances(
+        &record,
+        (0..5_000i64).map(|other| {
+            let id = if other == 0 { 4711 } else { 10_000 + other };
+            (id, i32::MAX, None)
+        }),
+    );
     let loaded = restore_mob(a.world(), &forged).unwrap();
     a.ticks(2);
     assert!(anger(&mut a, loaded) <= 150);
@@ -407,9 +460,11 @@ struct Told {
     flags: Vec<(i64, u32, bool)>,
     /// `(tick, points)` the player lost.
     hits: Vec<(i64, f32)>,
-    /// The places of the boom, and the player's last push.
+    /// The places of the boom, and the player's pushes.
     boom: Vec<(i64, DVec3)>,
-    push: Option<DVec3>,
+    pushes: Vec<(i64, DVec3)>,
+    /// The ticks it took a vibration.
+    hears: Vec<i64>,
     sounds: Vec<String>,
     gone: Option<i64>,
 }
@@ -477,7 +532,13 @@ fn follow(
                     if motion.target_runtime_id.actor_runtime_id == 1 =>
                 {
                     let Vec3 { x, y, z } = motion.motion;
-                    told.push = Some(DVec3::new(x.into(), y.into(), z.into()));
+                    told.pushes
+                        .push((tick, DVec3::new(x.into(), y.into(), z.into())));
+                }
+                McpePacketData::ActorEventPacket(event)
+                    if event.event_id == EnumsActorEvent::VibrationDetected =>
+                {
+                    told.hears.push(tick);
                 }
                 McpePacketData::LevelSoundEventPacket(sound) => {
                     told.sounds.push(sound.sound_event.to_string());
@@ -505,6 +566,26 @@ fn hold_still(a: &mut Arena, mob: Entity) {
     let slowness = EffectType::from_name("slowness").unwrap();
     let effect = ActiveEffect::new(255, 20_000);
     crate::entity::effects::give(a.world(), mob, slowness, effect);
+}
+
+/// Let the balls of `balls` (`[tick, x, z, 'nobody']`) that are due at `tick`
+/// fall beside the warden, thrown by the player unless by nobody.
+fn drop_balls(a: &mut Arena, balls: &[Value], tick: i64) {
+    let player = a.player;
+    for ball in balls.iter().filter(|ball| tick_of(ball) == tick) {
+        let from = GROUND + DVec3::new(num(&ball[1]), 1.5, num(&ball[2]));
+        let world = a.world();
+        let thrown =
+            spawn_mob(world, "minecraft:snowball", from, 0.0, SpawnCause::Spawned).unwrap();
+        world.get_mut::<ProjectileFlight>(thrown).unwrap().owner =
+            ball[3].is_null().then_some(player);
+        world.get_mut::<Velocity>(thrown).unwrap().0 = DVec3::Y * -0.6;
+    }
+}
+
+/// The balls a round's name lists.
+fn balls_of(list: &str) -> Vec<Value> {
+    serde_json::from_str(&list.replace('\'', "\"")).unwrap()
 }
 
 /// The first number after `word` in a round's name.
@@ -602,6 +683,23 @@ fn its_heart_beats_to_its_anger_as_on_bds() {
     let mut a = deep_dark(772, GameMode::Creative, 12.0);
     let warden = listening_warden(&mut a);
     let cow = a.adult("minecraft:cow", GROUND + DVec3::X * 14.0);
+    let mut beats_at = |level: i32| {
+        a.world().entity_mut(warden).insert(Suspicion::default());
+        // It forgets a point in its first tick.
+        provoke(a.world(), warden, cow, level + 1, false);
+        a.ticks(1);
+        assert_eq!(anger(&mut a, warden), level);
+        let metadata = a.world().get::<EntityMetadata>(warden).unwrap();
+        match metadata.get(ids::HEARTBEAT_INTERVAL_TICKS) {
+            Some(DataItemEntryPayload::DataItemIntPayload(ticks)) => i64::from(ticks.value),
+            other => panic!("{other:?}"),
+        }
+    };
+    // Half a tick goes to the even number: 29.5 at an anger of 28, which one
+    // that came with 35 has 129 ticks into this round, and 14.5 at 68 below.
+    let half = &measured("shrieker", "places")["a floor 6 up, 1"][0];
+    let half = rows(half, "beats").iter().find(|beat| tick_of(beat) == 129);
+    assert_eq!(beats_at(28), half.expect("a beat")[1].as_i64().unwrap());
     let mut compared = 0;
     for name in [
         "still at 4",
@@ -618,17 +716,7 @@ fn its_heart_beats_to_its_anger_as_on_bds() {
                 assert!(level > 80, "{name}: {level}");
                 continue;
             };
-            a.world().entity_mut(warden).insert(Suspicion::default());
-            // It forgets a point in its first tick.
-            provoke(a.world(), warden, cow, level + 1, false);
-            a.ticks(1);
-            assert_eq!(anger(&mut a, warden), level);
-            let metadata = a.world().get::<EntityMetadata>(warden).unwrap();
-            let ours = match metadata.get(ids::HEARTBEAT_INTERVAL_TICKS) {
-                Some(DataItemEntryPayload::DataItemIntPayload(ticks)) => ticks.value,
-                other => panic!("{other:?}"),
-            };
-            assert_eq!(i64::from(ours), beat[1].as_i64().unwrap(), "anger {level}");
+            assert_eq!(beats_at(level), beat[1].as_i64().unwrap(), "anger {level}");
             compared += 1;
         }
     }
@@ -636,11 +724,11 @@ fn its_heart_beats_to_its_anger_as_on_bds() {
 }
 
 /// `behavior.sonic_boom`: who it can reach (the player's place is its eye's),
-/// when the charge starts and strikes, where it shows, what it hurts and how
+/// when the charge starts and strikes, and the next one, where it shows, what it hurts and how
 /// it pushes, through a wall, a shield and netherite.
 #[test]
 fn a_boom_comes_where_when_and_as_hard_as_on_bds() {
-    let mut booms = 0;
+    let (mut booms, mut again) = (0, 0);
     let rounds = measured("warden", "boom-anger").into_iter();
     for (name, runs) in rounds.chain(measured("warden", "edges-anger")) {
         if !name.starts_with("struck at") {
@@ -685,32 +773,43 @@ fn a_boom_comes_where_when_and_as_hard_as_on_bds() {
         a.world().entity_mut(player).insert(input);
         let warden = a.adult(WARDEN, GROUND);
         hold_still(&mut a, warden);
-        // Until it could boom again; it stands where BDS pushed it away.
-        let told = follow(&mut a, warden, 272, |a, tick| {
+        // Until it could boom again; where BDS did, until that one struck. Ours
+        // stands where BDS pushed the player away, some of them out of reach.
+        let theirs = flagged(bds, "SONIC_BOOM", true);
+        let ticks = if theirs.len() > 1 { 350 } else { 272 };
+        let told = follow(&mut a, warden, ticks, |a, tick| {
             if tick == 10 {
                 combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
             }
         });
         let ours = told.flagged(actor_flags::SONIC_BOOM, true);
-        let theirs = flagged(bds, "SONIC_BOOM", true);
         assert_eq!(ours.first(), theirs.first(), "{name}: the charge starts");
         let Some(first) = rows(bds, "boom").first().map(tick_of) else {
             assert!(told.boom.is_empty() && told.hits.is_empty(), "{name}");
             continue;
         };
         booms += 1;
+        if let Some(charge) = theirs.get(1) {
+            assert_eq!(ours.get(1), Some(charge), "{name}: the next charge");
+            let next = rows(bds, "boom").iter().map(tick_of);
+            let next = next.filter(|tick| *tick > first).min();
+            let shown = told.boom.iter().map(|boom| boom.0);
+            assert_eq!(shown.max(), next, "{name}: the next strike");
+            again += 1;
+        }
         let shown: Vec<_> = rows(bds, "boom")
             .iter()
             .filter(|row| tick_of(row) == first)
             .collect();
-        assert_eq!(told.boom.len(), shown.len(), "{name}: how far it shows");
-        for ((tick, at), bds) in told.boom.iter().zip(shown) {
+        let boom: Vec<_> = told.boom.iter().filter(|boom| boom.0 < 272).collect();
+        assert_eq!(boom.len(), shown.len(), "{name}: how far it shows");
+        for ((tick, at), bds) in boom.into_iter().zip(shown) {
             assert_eq!(*tick, first, "{name}: it strikes");
             // BDS had the player to the south, ours has it to the east.
             let there = GROUND + DVec3::new(num(&bds[3]), num(&bds[2]), num(&bds[1]));
             assert!(at.distance(there) < 0.02, "{name}: {at} for {there}");
         }
-        assert_eq!(told.hits.len(), 1, "{name}");
+        assert_eq!(told.hits.len(), theirs.len().min(2), "{name}");
         let hurts = &rows(bds, "hurts")[0];
         assert!(
             (f64::from(told.hits[0].1) - num(&hurts[1])).abs() < 0.01,
@@ -722,10 +821,115 @@ fn a_boom_comes_where_when_and_as_hard_as_on_bds() {
             .collect();
         let bds = pushes.last().expect("a push");
         let there = DVec3::new(num(&bds[3]), num(&bds[2]), num(&bds[1]));
-        let push = told.push.expect("a push");
+        let mut ours = told.pushes.iter().filter(|push| push.0 < 272);
+        let push = ours.next_back().expect("a push").1;
         assert!(push.distance(there) < 1e-3, "{name}: {push} for {there}");
     }
     assert!(booms >= 12, "{booms} booms were compared");
+    assert!(again >= 5, "{again} second booms were compared");
+}
+
+/// Struck once, it hunts the player, who is pushed ahead of it, and kills it.
+/// The player comes back 12 blocks from where the warden began: it roars, hunts
+/// it again and strikes. BDS charged no boom in all that time, though the player
+/// was in reach for a while before that blow: it took it anew.
+#[test]
+fn a_player_who_comes_back_is_hunted_from_the_beginning() {
+    for bds in measured("warden", "boom-anger")["hunt at 12"]
+        .as_array()
+        .unwrap()
+    {
+        let (roars, roared) = (
+            flagged(bds, "ROARING", true),
+            flagged(bds, "ROARING", false),
+        );
+        assert_eq!((roars.len(), roared.len()), (2, 2), "BDS killed it twice");
+        let blows: Vec<i64> = rows(bds, "sounds")
+            .iter()
+            .filter(|row| row[1] == "attack")
+            .map(tick_of)
+            .collect();
+        let last = |roar: i64| *blows.iter().rfind(|blow| **blow < roar).expect("a blow");
+        let mut deaths = vec![last(roars[1]), last(roars[0])];
+        // Where BDS's warden was, a step behind the player.
+        let path = rows(bds, "path");
+        let chased = |tick: i64| {
+            let next = path.iter().position(|row| tick_of(row) >= tick)?;
+            let (from, to) = (&path[next.checked_sub(1)?], &path[next]);
+            let part = (tick - tick_of(from)) as f64 / (tick_of(to) - tick_of(from)) as f64;
+            Some(num(&from[3]) + part * (num(&to[3]) - num(&from[3])) + 1.7)
+        };
+
+        let mut a = in_the_dark(
+            arena_of(779, Difficulty::Normal, GameMode::Survival, 4, |_| None),
+            12.0,
+        );
+        let player = a.player;
+        let warden = a.adult(WARDEN, GROUND);
+        let (mut health, mut dead) = (HEALTH, false);
+        let told = follow(&mut a, warden, 620, |a, tick| {
+            if tick == 10 {
+                combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
+            }
+            if dead {
+                respawn(a.world(), player);
+                a.move_player(GROUND + DVec3::X * 12.0);
+                dead = false;
+            }
+            let now = player_health(a);
+            if now < health && deaths.last().is_some_and(|death| tick > death - 8) {
+                deaths.pop();
+                assert!(kill_player(a.world(), player));
+                dead = true;
+            } else if deaths.len() == 2
+                && let Some(at) = chased(tick).filter(|at| *at > 12.0)
+            {
+                a.move_player(GROUND + DVec3::X * at);
+            }
+            health = if dead { HEALTH } else { now };
+        });
+        assert!(
+            deaths.is_empty(),
+            "it struck: {:?} {:?}",
+            told.hits,
+            told.flags
+        );
+        assert_eq!(
+            told.flagged(actor_flags::SONIC_BOOM, true),
+            flagged(bds, "SONIC_BOOM", true),
+            "no charge"
+        );
+        let ours = told.flagged(actor_flags::ROARING, true);
+        assert_eq!(ours.len(), 2, "{ours:?}");
+        for (ours, bds) in ours.iter().zip(&roars) {
+            assert_near("it roars", *ours, *bds, 8);
+        }
+        let hunts = told.flagged(actor_flags::ROARING, false)[0];
+        assert_near("it hunts again", hunts, roared[0], 4);
+        let blow = told.hits.iter().map(|hit| hit.0).find(|hit| *hit > hunts);
+        assert_near("it strikes", blow.expect("a blow"), last(roars[1]), 8);
+    }
+}
+
+/// The first boom waits 200 ticks also for somebody it had calmed down about and
+/// who strikes it again.
+#[test]
+fn a_boom_waits_anew_for_who_it_had_let_go() {
+    let mut a = deep_dark(780, GameMode::Survival, 8.0);
+    let player = a.player;
+    let warden = a.adult(WARDEN, GROUND);
+    hold_still(&mut a, warden);
+    let told = follow(&mut a, warden, 380, |a, tick| match tick {
+        10 | 160 => {
+            combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
+        }
+        150 => {
+            a.world().entity_mut(warden).insert(Suspicion::default());
+        }
+        155 => assert!(target(a, warden).is_none(), "it let go"),
+        _ => {}
+    });
+    assert_eq!(told.flagged(actor_flags::SONIC_BOOM, true), [360]);
 }
 
 /// `anger_level`, `vibration_listener`: balls that land near it, thrown by the
@@ -741,7 +945,7 @@ fn a_second_projectile_gives_the_shooter_away() {
             continue;
         }
         let bds = &runs[0];
-        let balls: Vec<Value> = serde_json::from_str(&balls.replace('\'', "\"")).unwrap();
+        let balls = balls_of(balls);
         let away = named(head, "at ").unwrap();
         let mut a = arena_of(774, Difficulty::Normal, GameMode::Survival, 3, |_| None);
         a.world().resource_mut::<GameRules>().do_mob_spawning = false;
@@ -762,15 +966,7 @@ fn a_second_projectile_gives_the_shooter_away() {
             .remove::<(SniffGoal, RandomStrollGoal)>();
         hold_still(&mut a, warden);
         let told = follow(&mut a, warden, 200, |a, tick| {
-            for ball in balls.iter().filter(|ball| tick_of(ball) == tick) {
-                let from = GROUND + DVec3::new(num(&ball[1]), 1.5, num(&ball[2]));
-                let world = a.world();
-                let cause = SpawnCause::Spawned;
-                let thrown = spawn_mob(world, "minecraft:snowball", from, 0.0, cause).unwrap();
-                world.get_mut::<ProjectileFlight>(thrown).unwrap().owner =
-                    ball[3].is_null().then_some(player);
-                world.get_mut::<Velocity>(thrown).unwrap().0 = DVec3::Y * -0.6;
-            }
+            drop_balls(a, &balls, tick);
         });
         let theirs = rows(bds, "anger");
         assert_eq!(told.anger.len(), theirs.len(), "{name}: {:?}", told.anger);
@@ -992,32 +1188,68 @@ fn a_shrieker_goes_on_calling_wardens() {
 }
 
 /// `suspect_tracking`: held fast, a warden still goes to the noise when it is
-/// let go, half a minute later as on BDS, and right up to it.
+/// let go, half a minute later as on BDS, and right up to it. Of two noises it
+/// goes to the last, the other way.
 #[test]
 fn it_remembers_a_place_until_it_has_been_there() {
     let rounds = measured("warden", "edges-anger");
-    let name = "place at 20, free 600, balls [[20, 7, 0, 'nobody']]";
-    let last = rows(&rounds[name][0], "path").iter();
-    let farthest = last.map(|row| num(&row[1])).fold(0.0, f64::max);
-    assert!(farthest > 6.0, "BDS went there: {farthest}");
-    let mut a = deep_dark(777, GameMode::Creative, 20.0);
-    let warden = a.adult(WARDEN, GROUND);
-    a.world().entity_mut(warden).remove::<RandomStrollGoal>();
-    hold_still(&mut a, warden);
-    a.ticks(20);
-    at_block(
-        a.world(),
-        IVec3::new(7, 64, 0),
-        GameEvent::BlockChange,
-        None,
-    );
-    a.ticks(580);
-    assert!(a.feet(warden).distance(GROUND) < 0.1, "it cannot walk");
     let slowness = EffectType::from_name("slowness").unwrap();
-    crate::entity::effects::take(a.world(), warden, slowness);
-    wait(&mut a, 120, "it gets there", |a| {
-        a.feet(warden).x > 0.5 + 6.3
-    });
+    for (name, side) in [
+        ("place at 20, free 600, balls [[20, 7, 0, 'nobody']]", 1.0),
+        (
+            "place at 20, free 150, balls [[20, 7, 0, 'nobody'], [70, -7, 0, 'nobody']]",
+            -1.0,
+        ),
+    ] {
+        let bds = &rounds[name][0];
+        let balls = balls_of(name.split_once("balls ").unwrap().1);
+        let free = named(name, "free ").unwrap() as i64;
+        let mut a = deep_dark(777, GameMode::Creative, 20.0);
+        let warden = a.adult(WARDEN, GROUND);
+        a.world().entity_mut(warden).remove::<RandomStrollGoal>();
+        hold_still(&mut a, warden);
+        // Where it is ahead of each tick, as the script saw it.
+        let mut path = Vec::new();
+        let told = follow(&mut a, warden, bds["ticks"].as_i64().unwrap(), |a, tick| {
+            drop_balls(a, &balls, tick);
+            if tick == free {
+                crate::entity::effects::take(a.world(), warden, slowness);
+            }
+            path.push(a.feet(warden).x - GROUND.x);
+        });
+        let theirs: Vec<i64> = rows(bds, "hears")
+            .iter()
+            .map(|tick| tick.as_i64().unwrap())
+            .collect();
+        assert_eq!(told.hears.len(), theirs.len(), "{name}: {:?}", told.hears);
+        for (ours, bds) in told.hears.iter().zip(theirs) {
+            assert_near(name, *ours, bds, 2);
+        }
+        let held = path[..=free as usize].iter().map(|x| x.abs());
+        assert!(held.fold(0.0, f64::max) < 0.1, "{name}: it cannot walk");
+        // Up to where it was farthest; there it looked, and strolls on BDS.
+        let farthest = rows(bds, "path")
+            .iter()
+            .map(|row| num(&row[1]) * side)
+            .fold(0.0, f64::max);
+        assert!(farthest > 6.0, "BDS went there: {farthest}");
+        for row in rows(bds, "path") {
+            let (tick, there) = (tick_of(row), num(&row[1]));
+            let ours = path[tick as usize];
+            assert!(
+                (ours - there).abs() < 0.8,
+                "{name}, {tick}: {ours}, BDS {there}"
+            );
+            if there * side >= farthest - 1e-9 {
+                break;
+            }
+        }
+        let end = path.last().unwrap() * side;
+        assert!(
+            (end - farthest).abs() < 0.8,
+            "{name}: {end}, BDS {farthest}"
+        );
+    }
 }
 
 /// A boom waits for a while after a blow: in a pen with the player it only

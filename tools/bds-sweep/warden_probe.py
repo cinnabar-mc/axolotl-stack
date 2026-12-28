@@ -20,6 +20,7 @@ import re
 import struct
 import sys
 import time
+from ctypes import wintypes
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -27,6 +28,7 @@ import summarize  # noqa: E402
 import technical  # noqa: E402
 
 BELOW_NORMAL = 0x4000
+PROCESS_SET_INFORMATION = 0x0200
 DEFINITION = technical.REPO / 'crates/unastar-data/data/vanilla_bp/behavior_pack/entities/warden.json'
 
 
@@ -40,9 +42,29 @@ def altered(anger: bool, quiet: bool) -> str:
     return json.dumps(body)
 
 
+def lower_priority() -> None:
+    """What this process starts runs no higher than it does."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel.OpenProcess.restype = wintypes.HANDLE
+    kernel.SetPriorityClass.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel.SetPriorityClass.restype = wintypes.BOOL
+    kernel.CloseHandle.argtypes = [wintypes.HANDLE]
+    kernel.CloseHandle.restype = wintypes.BOOL
+    own = kernel.OpenProcess(PROCESS_SET_INFORMATION, False, os.getpid())
+    if not own:
+        raise ctypes.WinError(ctypes.get_last_error())
+    try:
+        if not kernel.SetPriorityClass(own, BELOW_NORMAL):
+            raise ctypes.WinError(ctypes.get_last_error())
+    finally:
+        closed = kernel.CloseHandle(own)
+    if not closed:
+        raise ctypes.WinError(ctypes.get_last_error())
+
+
 def play(group: str, which: str, anger: bool, quiet: bool) -> Path:
-    # What this process starts runs no higher than it does.
-    ctypes.windll.kernel32.SetPriorityClass(ctypes.windll.kernel32.GetCurrentProcess(), BELOW_NORMAL)
+    lower_priority()
     os.environ['SET'] = which
     if anger or quiet:
         plain = technical.install

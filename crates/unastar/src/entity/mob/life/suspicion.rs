@@ -65,7 +65,8 @@ const SHOOTER_RANGE: f64 = 30.0;
 const TOUCH_TICKS: u64 = 20;
 /// No mob farther off than this stands against another.
 const WIDEST: f64 = 20.0;
-/// It strikes back at once at an attacker this near.
+/// It strikes back at once at an attacker this near: BDS did at 4 blocks and not
+/// at 6, where between them it stops is a guess.
 const STRIKE_BACK_RANGE: f64 = 5.0;
 /// Nuisances it keeps apart; the least annoying one makes room. A bound of
 /// ours.
@@ -513,7 +514,10 @@ fn forget(
     // Mobs that came back with their chunk.
     let mut back: HashMap<i64, Entity> = HashMap::new();
     if !absent.is_empty() {
-        let known = |id: i64| absent.iter().any(|(other, _)| other.id == id);
+        let known = |id: i64| {
+            let mut mobs = absent.iter().filter(|(other, _)| !other.player);
+            mobs.any(|(other, _)| other.id == id)
+        };
         back.extend(
             others
                 .iter(world)
@@ -522,13 +526,18 @@ fn forget(
         );
     }
     for (id, anger) in absent {
-        let player = present.iter().find(|(_, known)| *known == Some(id.id));
-        match player
-            .map(|(player, _)| player)
-            .or_else(|| back.get(&id.id))
-        {
+        // The ids of players and mobs are apart: the same number may be both.
+        let actor = if id.player {
+            let mut players = present.iter();
+            players
+                .find(|(_, known)| *known == Some(id.id))
+                .map(|(player, _)| *player)
+        } else {
+            back.get(&id.id).copied()
+        };
+        match actor {
             Some(actor) => {
-                held.raise(*actor, Some(id), anger, config.max_anger);
+                held.raise(actor, Some(id), anger, config.max_anger);
             }
             None if anger > fades => held.absent.push((id, anger - fades)),
             None => {}
@@ -582,7 +591,9 @@ fn touch(
             .filter(|other| pushes(&own, other) && can_suspect(world, mob, other.entity))
     };
     let player = present.iter().find_map(|(player, _)| touches(*player));
-    // Wardens are few, so every mob is looked at; the widest is 16 blocks.
+    // The goals' index of who is near (`ai::nearby`) lives only while they
+    // think. Wardens are few, so each looks at every mob, by distance first;
+    // the widest is 16 blocks.
     let other = player.or_else(|| {
         let near = |feet: DVec3| (feet - own.feet()).abs().max_element() <= WIDEST;
         bodies

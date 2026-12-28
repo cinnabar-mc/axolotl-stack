@@ -15,8 +15,8 @@
 //! - Emerging, digging, roaring and sniffing are silent: clients sound them by
 //!   the flag.
 //! - It breaks its roar off when it is no longer angry enough.
-//! - The first boom comes [`FIRST_BOOM_TICKS`] after it takes a target, and no
-//!   sooner than [`MELEE_PAUSE_TICKS`] after a blow. It goes through walls,
+//! - The first boom comes [`FIRST_BOOM_TICKS`] after it takes a target, each
+//!   time it takes one, and no sooner than [`MELEE_PAUSE_TICKS`] after a blow. It goes through walls,
 //!   armour and shields.
 //! - It smells players and mobs, one within the near radius angers it, also
 //!   when something interrupts it. Any other it goes to look for.
@@ -49,7 +49,7 @@ use crate::entity::mob::state::Dead;
 /// Ticks from a new target to the first boom, and from a blow to the next.
 const FIRST_BOOM_TICKS: u64 = 200;
 const MELEE_PAUSE_TICKS: u64 = 100;
-/// How far it goes at once to a noise farther off than a path search looks
+/// How far it goes at once to a noise or a target farther off than a path search looks
 /// (`PATH_MAX_RANGE`), the first of these it finds a way for.
 const STAGES: [f64; 3] = [14.0, 9.0, 5.0];
 /// Degrees it turns its head a tick.
@@ -72,7 +72,8 @@ pub struct WardenState {
     /// It came out of the ground: it does so once.
     emerged: bool,
     roars_at: Option<Entity>,
-    /// The target [`Self::next_boom`] was set for.
+    /// The target [`Self::next_boom`] was set for; nobody after
+    /// [`Self::target_changed`].
     booms_at: Option<Entity>,
     next_boom: u64,
     next_sniff: u64,
@@ -80,6 +81,14 @@ pub struct WardenState {
     looks_for: Option<DVec3>,
     /// Where it set out for a part of the way there.
     stage_from: Option<DVec3>,
+}
+
+impl WardenState {
+    /// It lost its target or took one. The first boom waits anew, also for
+    /// somebody it hunted before: a player who came back after its death.
+    pub(super) fn target_changed(&mut self) {
+        self.booms_at = None;
+    }
 }
 
 /// What a goal does to the world, once every mob has thought.
@@ -343,6 +352,27 @@ impl GoalContext<'_> {
         self.suspicion()?.place()
     }
 
+    /// Whether it goes to `point` in stages: it is farther than a path search
+    /// goes, or nearly.
+    pub(super) fn is_far(&self, point: DVec3) -> bool {
+        (point - self.body.feet).with_y(0.0).length() >= STAGES[0]
+    }
+
+    /// Prepare a path for a part of the way to `point`, which [`Self::is_far`].
+    pub(super) fn path_part_way(&mut self, point: DVec3) -> bool {
+        let feet = self.body.feet;
+        let along = (point - feet).with_y(0.0).normalize_or_zero();
+        for stage in STAGES {
+            if self.path_toward((feet + along * stage).with_y(point.y)) {
+                return true;
+            }
+            if self.search_refused() {
+                return false;
+            }
+        }
+        false
+    }
+
     pub(super) fn investigate_can_start(&mut self) -> bool {
         if self.config::<InvestigateGoal>().is_none() || self.states.targets.target.is_some() {
             return false;
@@ -351,25 +381,15 @@ impl GoalContext<'_> {
             return false;
         };
         self.states.warden.looks_for = Some(noise);
-        let feet = self.body.feet;
-        let way = (noise - feet).with_y(0.0);
-        self.states.warden.stage_from = None;
-        if way.length() < STAGES[0] {
-            if self.path_toward(noise) {
-                return true;
-            }
+        let far = self.is_far(noise);
+        self.states.warden.stage_from = far.then_some(self.body.feet);
+        let found = if far {
+            self.path_part_way(noise)
         } else {
-            // Farther than a path search goes: a part of the way first.
-            for stage in STAGES {
-                let part = (feet + way.normalize() * stage).with_y(noise.y);
-                if self.path_toward(part) {
-                    self.states.warden.stage_from = Some(feet);
-                    return true;
-                }
-                if self.search_refused() {
-                    return false;
-                }
-            }
+            self.path_toward(noise)
+        };
+        if found {
+            return true;
         }
         if !self.search_refused() {
             // No way there: it is not drawn to it for ever.

@@ -37,7 +37,8 @@ Sneaking changes nothing. White wool in between only makes the way longer.
 - **Places.** The last one counts. There is no end to it: held fast for 600 ticks, it still went there.
 - **Hurt.** 100 at once. By a blow it takes the target without a roar from any distance; by an arrow from 4 blocks, but not from 6.
 - **Roar.** 85 ticks, 20 more at its end, then the target. It breaks off when the anger falls below 80. A player goes before a mob it is as angry at.
-- **Boom.** The charge starts 200 ticks after it takes the target, and 100 after its last blow. It strikes 35 ticks later; the flag lasts 61 and the next charge starts 41 after
+- **Boom.** The charge starts 200 ticks after it takes the target by a blow, each time it takes one (it charged none at a player it hunted again
+  after a roar, `hunt at 12`, though in reach before its next blow), and 100 after its last blow. It strikes 35 ticks later; the flag lasts 61 and the next charge starts 41 after
   that, also when it broke off. The target has to be less than 15 blocks away across and at most 20 up or down, to the eye, all the while. 10 damage through three blocks of stone, a shield and full netherite.
   It shows as `LevelEventGeneric` 2039 with `x`, `y`, `z` at every block of the line from the middle of its box to 0.1 below the eye, and 6 blocks on. The push is the one of every hit, then one of 1.0 across, however steep, and 0.24 times the slope up.
 - **Coming and going.** 141 ticks out of the ground, deaf and beyond harm. 1,201 later it digs; gone 111 after that. Three runs, equal to the tick.
@@ -57,6 +58,12 @@ Sneaking changes nothing. White wool in between only makes the way longer.
 
 ## Not measured
 
+- Whether the first boom after a *roar* waits the whole 200 ticks: 99 passed without one before a blow put it off.
+- Whether it hits somebody it does not see: behind the walls it had walked round them first.
+- Between 4 and 6 blocks, where it stops striking back at once at who shot it.
+- What it does about a noise it finds no way to, and how it walks to one far off.
+- Whether the void and `/kill` reach it in the ground.
+- `doMobSpawning` and Peaceful at a shrieker, how often it looks for a place, one broken while it shrieks, and what its event 2035 carries.
 - Whom a called warden is angry at when several players are near.
 - What cuts a sniff short when the player stands high above (after 20 to 50 ticks in six rounds).
 - Whether a warden in the middle of digging can be called back or hurt.
