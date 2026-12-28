@@ -97,9 +97,10 @@ fn without_cheats_only_the_console_cheats() {
     assert_eq!(state(&mut server), before);
     assert_eq!(default_game_mode(server.ecs.world()), GameMode::Survival);
     assert_ne!(answer(&mut server, &mut owner, "list"), DISABLED);
-    // Who may not use the command at all is told that, as with cheats.
+    // Who may not use the command at all is told the same, as BDS tells it
+    // (`command/exec/testdata/bds-hidden-commands.json`, `no cheats`).
     let error = answer(&mut server, &mut mallory, "difficulty hard");
-    assert_eq!(error, "commands.generic.error.permissions");
+    assert_eq!(error, DISABLED);
     assert!(console(&mut server, "difficulty hard").is_success());
 
     assert!(console(&mut server, "changesetting allow-cheats true").is_success());
