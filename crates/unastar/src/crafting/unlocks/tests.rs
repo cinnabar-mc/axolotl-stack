@@ -44,6 +44,20 @@ fn unlock_packets(packets: &[McpePacketData]) -> Vec<&McpePacketData> {
         .collect()
 }
 
+/// Kinds and lists of the unlock packets, each list sorted: BDS lists recipes in an order
+/// that every version with new ones shuffles.
+fn in_any_order(packets: &[McpePacketData]) -> Vec<(String, Vec<String>)> {
+    let told = unlock_packets(packets).into_iter().map(|packet| {
+        let McpePacketData::UnlockedRecipesPacket(list) = packet else {
+            unreachable!()
+        };
+        let mut names = names(packet);
+        names.sort();
+        (format!("{:?}", list.packet_type), names)
+    });
+    told.collect()
+}
+
 fn names(packet: &McpePacketData) -> Vec<String> {
     let McpePacketData::UnlockedRecipesPacket(packet) = packet else {
         panic!("not UnlockedRecipes: {packet:?}")
@@ -153,9 +167,11 @@ fn every_unlock_list_of_the_command_capture_is_reproduced() {
             replay.step(&captured.command);
             check(replay.h.world());
             let sent = replay.h.sent(replay.player);
+            // In the order of 1.26.51's recipes; 1.26.71's own is held by
+            // `the_index_holds_the_recipes_of_the_command_syntax_in_its_order`.
             assert_eq!(
-                unlock_packets(&sent),
-                unlock_packets(&captured.packets),
+                in_any_order(&sent),
+                in_any_order(&captured.packets),
                 "{name}: {}",
                 captured.command
             );
@@ -539,7 +555,7 @@ fn rules_ticks_and_water_unlock_like_bds() {
             .map(|(_, tick, list)| (*tick, list.clone()))
             .collect();
         let late = u64::from(case.case.starts_with("water-"));
-        let plain = |list: &[String]| -> Vec<String> {
+        let plain = |list: &[String]| -> std::collections::BTreeSet<String> {
             list.iter()
                 .map(|name| name.trim_start_matches("minecraft:").to_owned())
                 .collect()
@@ -691,12 +707,8 @@ fn a_saved_book_is_listed_at_the_next_join_and_only_new_recipes_follow() {
     // Two stacks are not many items: BDS's list without the chest.
     let mut stone = captured_list("/give @s stone 600");
     assert_eq!(stone.remove(0), "minecraft:Chest_recipeId");
-    assert_eq!(
-        received(&mut rx),
-        [McpePacketData::UnlockedRecipesPacket(
-            newly_unlocked_packet(stone)
-        )]
-    );
+    let stone = McpePacketData::UnlockedRecipesPacket(newly_unlocked_packet(stone));
+    assert_eq!(in_any_order(&received(&mut rx)), in_any_order(&[stone]));
 
     let settled = *server.ecs.world().resource::<UnlockWork>();
     for _ in 0..20 {

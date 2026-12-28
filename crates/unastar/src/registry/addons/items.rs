@@ -130,13 +130,19 @@ fn row(mut data: ItemData, item: &PackItem) -> Result<Row, String> {
         .use_modifiers
         .as_ref()
         .map_or(0, |use_| (use_.use_duration * 20.0).round() as i32);
-    data.tags = c.tags.clone();
+    // What places a block has the tags of the block too (BDS 1.26.71: icicle, ice crystal).
+    let placed = c.block_placer.as_ref();
+    let placed = placed.and_then(|placer| unastar_data::blocks::get(&placer.block));
+    let of_block = placed.map_or(&[][..], |block| block.tags);
+    let mut tags = c.tags.clone();
+    tags.extend(of_block.iter().map(|tag| (*tag).to_owned()));
+    data.tags = tags.clone();
     data.tags.sort();
     data.tags.dedup();
     let mut untold = Vec::new();
     let mut components = told(c, &mut untold)?;
     components.insert("item_properties".into(), properties(&data, c)?);
-    components.insert("item_tags".into(), texts(&c.tags));
+    components.insert("item_tags".into(), texts(&tags));
     let fields = BTreeMap::from([("components".to_owned(), Tag::Compound(components))]);
     let fields = encode_network_fields(&fields).map_err(|error| error.to_string())?;
     data.component_nbt = [&[10, 0][..], &fields, &[0]].concat();

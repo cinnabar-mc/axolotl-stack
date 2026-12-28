@@ -837,10 +837,16 @@ fn summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon() {
                 "minecraft:zombie_villager_v2"
             );
             let native_like = flag(world, mob, actor_flags::BABY)
-                && flag(world, mob, actor_flags::DOOR_BREAKER)
                 && drawn(world, mob, jolyne::valentine::actor_data_i_ds::VARIANT) == Some(6)
                 && drawn(world, mob, jolyne::valentine::actor_data_i_ds::SKIN_ID) == Some(1);
             if native_like {
+                // The recorded one breaks doors, which one in ten does.
+                if !flag(world, mob, actor_flags::DOOR_BREAKER) {
+                    let definition = &world.get::<MobKind>(mob).unwrap().0.definition;
+                    let group = definition.group("can_break_doors").unwrap();
+                    queue_group_change(world, mob, GroupChange::Add(group)).unwrap();
+                    apply_pending_definitions(world);
+                }
                 Some(mob)
             } else {
                 world.despawn(mob);

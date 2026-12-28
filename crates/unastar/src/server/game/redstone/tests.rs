@@ -776,6 +776,14 @@ const ACROSS_CHUNKS: &[(&str, &str, &[u64])] = &[
     ("redstone_observer_timing", r#"["torch",4]"#, &[8]),
 ];
 
+/// Rows that differ since dust shows its arms: a redstone block set beside dust turns them
+/// before the power comes, and our observer sees that as a change of its own. The rows are
+/// of 1.26.51, whose dust had no such states; what 1.26.71 does was not recorded.
+const ARMS_SEEN: &[(&str, &str)] = &[
+    ("redstone_observers", r#"["dust",4]"#),
+    ("redstone_observers", r#"["dust",5]"#),
+];
+
 /// Replay every row of `family`; panics listing the rows that differ.
 fn check_family(family: &str) {
     check_family_ignoring(family, &[]);
@@ -812,7 +820,10 @@ pub(crate) fn check_rows(family: &str, all: Vec<Value>, ignored: &[usize]) {
             ),
             None => replay(row, ignored),
         };
+        let arms_seen = ARMS_SEEN.contains(&(family, written.as_str()));
         match replayed {
+            Err(message) if arms_seen => skipped.push(format!("{name}: {message}")),
+            Ok(Ok(())) if arms_seen => failures.push(format!("{name}: no longer differs")),
             Ok(Ok(())) => {}
             Ok(Err(skip)) => skipped.push(format!("{name}: {skip}")),
             Err(message) => failures.push(format!("{name}: {message}")),

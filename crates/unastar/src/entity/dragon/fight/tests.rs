@@ -34,6 +34,7 @@ use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
+use crate::server::game::capture_replay::then;
 use crate::server::game::containers::command_set_container_slot;
 use crate::server::game::world_stack;
 use crate::server::{GameServer, ServerConfig};
@@ -259,7 +260,10 @@ impl End {
         self.world(|world| {
             let state = world.block_at(pos).expect("a loaded chunk");
             let entry = world.registry().get_by_runtime_id(state).unwrap();
-            let states = entry.data.properties.iter().map(|property| {
+            // The fixtures are of 1.26.51.
+            let known = entry.data.properties.iter();
+            let known = known.filter(|p| !then::shows_more(&entry.string_id, p.name));
+            let states = known.map(|property| {
                 let value = match entry.state_value(state, property.name).unwrap() {
                     StateValue::Byte(value) => value.to_string(),
                     StateValue::Int(value) => value.to_string(),

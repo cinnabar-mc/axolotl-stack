@@ -543,6 +543,7 @@ fn a_rider_freezes_only_where_its_mount_takes_it() {
     );
     let cow = a.adult("minecraft:cow", DVec3::new(6.5, SURFACE, 0.5));
     a.world().entity_mut(cow).remove::<ai::MobBrain>();
+    a.world().entity_mut(cow).insert(open_seats(1));
     let rider = a.adult("minecraft:pillager", snow);
     a.world().entity_mut(rider).insert(MobEquipment::default());
     mount(a.world(), rider, cow, Boarding::Placed).unwrap();

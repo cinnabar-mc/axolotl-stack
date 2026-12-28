@@ -225,7 +225,8 @@ fn sneak(server: &mut GameServer, session: u64, feet: DVec3, ticks: u64) {
 fn add_player_carries_the_rows_bds_sends_both_ways() {
     let breathing = add_players(&bds("add_player_breathing"));
     let joining = add_players(&bds("add_player_joining"));
-    assert_eq!(breathing[0].entity_data.data.len(), 79);
+    // 79 of 1.26.51 and two of 1.26.71.
+    assert_eq!(breathing[0].entity_data.data.len(), 81);
     let (mut server, mut steve) = server();
     let mut alex = join(&mut server, VIEWER, "Alex", HOME + DVec3::X, None);
     server.tick();

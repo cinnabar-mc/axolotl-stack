@@ -519,11 +519,15 @@ fn hardness(components: &Map<String, Value>) -> Result<f32, String> {
     match component(components, "destructible_by_mining") {
         None | Some(Value::Bool(true)) => Ok(UNSET_HARDNESS),
         Some(Value::Bool(false)) => Ok(-1.0),
-        Some(value) => {
-            let seconds = inner(value, "seconds_to_destroy");
-            number_in("seconds_to_destroy", seconds, 0.0, 1_000_000.0)
-        }
+        Some(value) => number_in("seconds_to_destroy", mining_time(value), 0.0, 1_000_000.0),
     }
+}
+
+/// Of `destructible_by_mining`; documents of 1.26.70 call it `base_time_to_destroy`, and
+/// BDS tells both alike.
+fn mining_time(value: &Value) -> &Value {
+    let new = value.get("base_time_to_destroy");
+    new.unwrap_or_else(|| inner(value, "seconds_to_destroy"))
 }
 
 fn resistance(components: &Map<String, Value>) -> Result<f32, String> {
@@ -744,7 +748,7 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
             Value::Bool(true) => return Ok(None),
             Value::Bool(false) => compound([("value", Tag::Float(-1.0))]),
             value => {
-                let seconds = number(name, inner(value, "seconds_to_destroy"))?;
+                let seconds = number(name, mining_time(value))?;
                 compound([("value", Tag::Float(seconds))])
             }
         },

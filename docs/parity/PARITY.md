@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1507 | 3 | 38 | 574 | 725 | 167 | 96.9% | 725 | 54.1% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
-| [Commands](#commands) | 82 | 0 | 4 | 40 | 37 | 1 | 95.1% | 37 | 45.7% |
+| [Commands](#commands) | 82 | 0 | 5 | 40 | 36 | 1 | 93.8% | 36 | 44.4% |
 | [Protocol](#protocol) | 244 | 15 | 6 | 139 | 43 | 41 | 89.7% | 43 | 21.2% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
@@ -67,11 +67,11 @@ Add a `[[claim]]` to [claims.toml](claims.toml) in your first pull request for t
 |---|---|---|---:|
 | Item use | lane ITEMS | 2026-10-29 | 37 |
 
-**Commands**: 0 open rows free, 4 claimed.
+**Commands**: 0 open rows free, 5 claimed.
 
 | Claimed area | Claimed by | Since | Open |
 |---|---|---|---:|
-| Commands | lane COMMANDS | 2026-10-29 | 4 |
+| Commands | lane COMMANDS | 2026-10-29 | 5 |
 
 **Protocol**: 21 open rows free, 0 claimed.
 
@@ -1351,6 +1351,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - dies 5 ticks after its water is taken, as a coral plant does after a change beside it: `minecraft:brain_coral_fan`, `minecraft:brain_coral_wall_fan`, `minecraft:bubble_coral_fan`, `minecraft:bubble_coral_wall_fan`, `minecraft:fire_coral_fan`, `minecraft:fire_coral_wall_fan`, `minecraft:horn_coral_fan`, `minecraft:horn_coral_wall_fan`, `minecraft:tube_coral_fan`, `minecraft:tube_coral_wall_fan`
 - dust at its input counts with the level it shows, whichever way it points: `minecraft:calibrated_sculk_sensor`
 - dust points at it as at a component (public references): `minecraft:target`
+- dust that only turns its arms, a state it has since 1.26.60, is a change an observer sees; 1.26.71 was not asked: `minecraft:observer`
 - dyeing or washing leather armour, a banner's top pattern and a shulker box take one level each, with the events 3502, 3503 and 3509 (a box 3503): `minecraft:cauldron`
 - either half of a double chest can age, and takes the other with it: `minecraft:copper_chest`, `minecraft:exposed_copper_chest`, `minecraft:oxidized_copper_chest`, `minecraft:waxed_copper_chest`, `minecraft:waxed_exposed_copper_chest`, `minecraft:waxed_oxidized_copper_chest`, `minecraft:waxed_weathered_copper_chest`, `minecraft:weathered_copper_chest`
 - every projectile is carried as fast as BDS carries an ender pearl: `minecraft:bubble_column`
@@ -1780,7 +1781,7 @@ One row per command BDS 1.26.71 advertises in `AvailableCommands`: syntax, permi
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | admin | 7 | 0 | 1 | 4 | 2 | 0 | 85.7% | 2 | 28.6% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
-| gamedirectors | 60 | 0 | 3 | 30 | 27 | 0 | 95.0% | 27 | 45.0% |
+| gamedirectors | 60 | 0 | 4 | 30 | 26 | 0 | 93.3% | 26 | 43.3% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | owner | 10 | 0 | 0 | 3 | 6 | 1 | 100.0% | 6 | 66.7% |
 
@@ -1792,6 +1793,7 @@ One row per command BDS 1.26.71 advertises in `AvailableCommands`: syntax, permi
 
 **gamedirectors**
 
+- `effect`: freezing, which 1.26.70 brought, is refused as an effect that does not exist: its number is not measured
 - `gametest`: create answers a not-implemented failure (what BDS answers is not measured); every other subcommand answers as BDS does without add-ons
 - `replaceitem`: slot.armor.body puts horse armour on a wild horse on BDS and answers an exception here
 - `summon`: elder_guardian_ghost is the one actor of BDS's list that is refused (with a literal reason): its AddActor is recorded, what it does and how long it stays is not

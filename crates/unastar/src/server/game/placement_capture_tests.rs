@@ -110,7 +110,8 @@ struct Answer {
 }
 
 impl Answer {
-    /// With the block `from` told as `to` everywhere.
+    /// With the block `from` told as `to`. A sound is of the block as it was held; whether
+    /// BDS 1.26.71 joins it first was not recorded.
     fn tell(&mut self, from: u32, to: u32) {
         let updates = self.updates.iter_mut().map(|(_, block, _)| block);
         let told = self.told_at_sounds.iter_mut().chain([&mut self.last]);
@@ -118,11 +119,6 @@ impl Answer {
         blocks
             .filter(|block| **block == from)
             .for_each(|block| *block = to);
-        for (_, _, block, _) in &mut self.sounds {
-            if *block == from as i32 {
-                *block = to as i32;
-            }
-        }
     }
 }
 
