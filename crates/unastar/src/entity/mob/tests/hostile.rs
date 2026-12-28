@@ -95,9 +95,13 @@ fn flag(world: &World, mob: Entity, index: u32) -> bool {
     world.get::<ActorFlags>(mob).unwrap().get(index).unwrap()
 }
 
+/// [`native`] for a recording of 1.26.51 (protocol 2193).
+pub(super) fn native_of_1_26_51(bytes: &[u8]) -> AddActorPacket {
+    native(&bedrock_recordings::upgrade(bytes).unwrap())
+}
+
 pub(super) fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
-    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
@@ -241,7 +245,7 @@ fn non_living_actors_are_refused_instead_of_spawned_as_mobs() {
 fn spawned_adult_husk_add_actor_matches_native_summon() {
     let mut h = harness(3, Difficulty::Easy);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/husk.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/husk.bin"
     ));
     let husk = h.at_native("minecraft:husk", &native);
     assert_add_actor_matches(h.world(), "minecraft:husk", husk, &native);
@@ -251,7 +255,7 @@ fn spawned_adult_husk_add_actor_matches_native_summon() {
 fn spawned_wither_skeleton_add_actor_matches_native_summon() {
     let mut h = harness(4, Difficulty::Easy);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/wither_skeleton.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/wither_skeleton.bin"
     ));
     let skeleton = h.at_native("minecraft:wither_skeleton", &native);
     assert_add_actor_matches(h.world(), "minecraft:wither_skeleton", skeleton, &native);
@@ -267,28 +271,28 @@ fn spawned_skeleton_family_add_actor_matches_native_summon() {
             30,
             "minecraft:skeleton",
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/skeleton.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/skeleton.bin"
             )[..],
         ),
         (
             31,
             "minecraft:stray",
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/stray.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/stray.bin"
             )[..],
         ),
         (
             32,
             "minecraft:bogged",
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/bogged.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/bogged.bin"
             )[..],
         ),
         (
             33,
             "minecraft:parched",
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/parched.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/parched.bin"
             )[..],
         ),
     ] {
@@ -303,7 +307,7 @@ fn spawned_skeleton_family_add_actor_matches_native_summon() {
 fn spawned_endermite_add_actor_matches_native_summon() {
     let mut h = harness(5, Difficulty::Easy);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/endermite.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/endermite.bin"
     ));
     let endermite = h.at_native("minecraft:endermite", &native);
     assert_add_actor_matches(h.world(), "minecraft:endermite", endermite, &native);
@@ -313,7 +317,7 @@ fn spawned_endermite_add_actor_matches_native_summon() {
 fn spawned_adult_zoglin_add_actor_matches_native_summon() {
     let mut h = harness(17, Difficulty::Easy);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/zoglin.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/zoglin.bin"
     ));
     let zoglin = h.at_native("minecraft:zoglin", &native);
     assert_add_actor_matches(h.world(), "minecraft:zoglin", zoglin, &native);
@@ -633,18 +637,12 @@ fn hurt_mobs_target_the_mob_that_hurt_them() {
 }
 
 #[test]
-fn spawned_baby_zombie_pigman_add_actor_matches_native_summon() {
+fn spawned_adult_zombie_pigman_add_actor_matches_native_summon() {
     let mut h = harness(12, Difficulty::Easy);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/zombie_pigman.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/zombie_pigman.bin"
     ));
-    let feet = DVec3::new(
-        f64::from(native.position.x),
-        f64::from(native.position.y),
-        f64::from(native.position.z),
-    );
-    // The native summon drew a baby.
-    let pigman = h.spawn("minecraft:zombie_pigman", feet, true);
+    let pigman = h.at_native("minecraft:zombie_pigman", &native);
     assert_add_actor_matches(h.world(), "minecraft:zombie_pigman", pigman, &native);
 }
 
@@ -794,13 +792,13 @@ fn a_zombie_pigman_drawing_the_undeclared_jockey_branch_spawns_without_groups() 
 
 /// `/summon minecraft:zombie_villager` creates the actor BDS emits for it,
 /// a `zombie_villager_v2`, whose AddActor equals the native summon's once
-/// the spawn draws the profession (`VARIANT` 0) and skin (`SKIN_ID` 0) the
-/// native one drew.
+/// the spawn draws a baby with the profession (`VARIANT` 6) and skin (`SKIN_ID` 1)
+/// of the native one.
 #[test]
 fn summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon() {
     let mut h = harness(19, Difficulty::Easy);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/zombie_villager.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/zombie_villager.bin"
     ));
     assert_eq!(&*native.actor_type, "minecraft:zombie_villager_v2");
     let feet = DVec3::new(
@@ -833,9 +831,9 @@ fn summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon() {
                 &*world.get::<MobKind>(mob).unwrap().0.identifier,
                 "minecraft:zombie_villager_v2"
             );
-            let native_like = !flag(world, mob, actor_flags::BABY)
-                && drawn(world, mob, jolyne::valentine::actor_data_i_ds::VARIANT) == Some(0)
-                && drawn(world, mob, jolyne::valentine::actor_data_i_ds::SKIN_ID) == Some(0);
+            let native_like = flag(world, mob, actor_flags::BABY)
+                && drawn(world, mob, jolyne::valentine::actor_data_i_ds::VARIANT) == Some(6)
+                && drawn(world, mob, jolyne::valentine::actor_data_i_ds::SKIN_ID) == Some(1);
             if native_like {
                 Some(mob)
             } else {
@@ -843,6 +841,6 @@ fn summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon() {
                 None
             }
         })
-        .expect("an adult unskilled zombie villager with skin 0");
+        .expect("a baby zombie villager of profession 6 with skin 1");
     assert_add_actor_matches(h.world(), "minecraft:zombie_villager_v2", mob, &native);
 }

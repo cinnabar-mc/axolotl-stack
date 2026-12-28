@@ -134,10 +134,10 @@ mod tests {
     #[test]
     fn the_buoyancy_text_is_the_captured_one() {
         let horse: &[u8] = include_bytes!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/horse.bin"
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/horse.bin"
         );
         let boat: &[u8] = include_bytes!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/boat.bin"
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/boat.bin"
         );
         for (identifier, capture, on_lava, gravity) in [
             ("minecraft:horse", horse, true, false),

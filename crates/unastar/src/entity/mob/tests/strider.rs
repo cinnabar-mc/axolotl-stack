@@ -94,7 +94,7 @@ fn over_lake(feet: DVec3) -> bool {
 #[test]
 fn spawned_strider_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/strider.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/strider.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(
@@ -102,7 +102,8 @@ fn spawned_strider_add_actor_matches_native_summon() {
         f64::from(native.position.y),
         f64::from(native.position.z),
     );
-    let strider = a.adult(STRIDER, feet);
+    // BDS drew a young one.
+    let strider = a.spawn(STRIDER, feet, true);
     assert_add_actor_matches(a.world(), STRIDER, strider, &native);
 }
 

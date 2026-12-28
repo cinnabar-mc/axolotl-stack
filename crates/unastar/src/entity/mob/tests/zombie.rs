@@ -98,7 +98,6 @@ fn flag(world: &World, mob: Entity, index: u32) -> bool {
 
 fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
-    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
@@ -219,17 +218,17 @@ fn vanilla_zombie_compiles_to_a_spawnable_archetype() {
 }
 
 #[test]
-fn spawned_baby_zombie_add_actor_matches_native_summon() {
+fn spawned_adult_zombie_add_actor_matches_native_summon() {
     let mut h = harness(2, Difficulty::Easy, MIDNIGHT, GameMode::Survival);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/zombie.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/zombie.bin"
     ));
     let feet = DVec3::new(
         f64::from(native.position.x),
         f64::from(native.position.y),
         f64::from(native.position.z),
     );
-    let zombie = h.zombie(feet, true);
+    let zombie = h.zombie(feet, false);
     let world = h.world();
     let ours = add_actor_packet(
         "minecraft:zombie",

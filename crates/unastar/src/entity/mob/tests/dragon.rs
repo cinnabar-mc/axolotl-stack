@@ -18,7 +18,7 @@ use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, arena_of, block};
-use super::hostile::{assert_add_actor_matches, native};
+use super::hostile::{assert_add_actor_matches, native, native_of_1_26_51};
 use crate::entity::components::{GameMode, Health, MainInventory, Position, Rotation, Velocity};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
@@ -146,7 +146,7 @@ fn block_name(a: &mut Arena, pos: IVec3) -> String {
 #[test]
 fn a_dragons_add_actor_matches_the_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/ender_dragon.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/ender_dragon.bin"
     ));
     let mut a = island(1, GameMode::Creative);
     let feet = DVec3::new(
@@ -293,7 +293,7 @@ fn a_perched_dragon_breathes_four_clouds_that_can_be_bottled() {
                 continue;
             }
             clouds.push(cloud);
-            let bds = native(include_bytes!(
+            let bds = native_of_1_26_51(include_bytes!(
                 "../../dragon/testdata/bds-1.26.51-breath-cloud.bin"
             ));
             assert_add_actor_matches(a.world(), CLOUD, cloud, &bds);
@@ -392,7 +392,7 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
     assert!(burst);
     let clouds = all(&mut a, CLOUD);
     assert!(!clouds.is_empty());
-    let bds = native(include_bytes!(
+    let bds = native_of_1_26_51(include_bytes!(
         "../../dragon/testdata/bds-1.26.51-fireball-cloud.bin"
     ));
     assert_add_actor_matches(a.world(), CLOUD, clouds[0], &bds);

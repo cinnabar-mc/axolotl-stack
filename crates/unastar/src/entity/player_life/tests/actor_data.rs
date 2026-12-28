@@ -10,7 +10,8 @@
 //! appear in a row (the player's name, the last death block).
 
 use jolyne::valentine::types::{
-    BlockPos, DataItemEntry, DataItemEntryPayload, EnumsGameType, PlayerInputTick,
+    BlockPos, DataItemBytePayload, DataItemEntry, DataItemEntryPayload, EnumsDataItemType,
+    EnumsGameType, PlayerInputTick,
 };
 use jolyne::valentine::{AddPlayerPacket, PlayerActionPacket, actor_data_i_ds as ids};
 
@@ -106,11 +107,30 @@ fn add_players(packets: &[McpePacketData]) -> Vec<AddPlayerPacket> {
         .collect()
 }
 
-/// `rows` with the name row set to `name`.
+/// The whole data `rows` of a player with the name row set to `name`, and with what
+/// 1.26.71 tells otherwise than 1.26.51: another number for the heartbeat's sound, and
+/// two rows more (`captures/1.26.71/players/armor-visibility.json`).
 fn named(rows: &[DataItemEntry], name: &str) -> Vec<DataItemEntry> {
+    let byte = |id, value| {
+        let payload = DataItemBytePayload {
+            type_: EnumsDataItemType::Byte,
+            value,
+        };
+        DataItemEntry {
+            id,
+            payload: DataItemEntryPayload::DataItemBytePayload(payload),
+        }
+    };
     rows.iter()
         .cloned()
+        .chain([byte(141, 2), byte(142, 0)])
         .map(|mut row| {
+            if let DataItemEntryPayload::DataItemIntPayload(sound) = &mut row.payload
+                && row.id == ids::HEARTBEAT_SOUND_EVENT
+            {
+                assert_eq!(sound.value, 614);
+                sound.value = 620;
+            }
             if let DataItemEntryPayload::DataItemStringPayload(value) = &mut row.payload
                 && row.id == ids::NAME
             {

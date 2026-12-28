@@ -15,7 +15,7 @@ Recordings: `crates/bds-extractor/captures/1.26.71/`.
 - New: **132**, worn armour is hidden (below). 131 was never set in these recordings.
 - Seven actors lost flag 127 (legacy friction) between the versions; two runs of 1.26.51 have it, one of 1.26.71 does not: evoker, ocelot,
   phantom, pillager, shulker, vindicator, wither skeleton. How they move now is not measured.
-- Every `AddActor` has one actor data more, 142 (0 in all of them).
+- Every `AddActor` and `AddPlayer` has one actor data more, 142 (0 in all of them); a player's has 141 (2) too. We send both.
 
 ## Hidden armour
 

@@ -471,7 +471,7 @@ fn follow_bds_player(item: &Item) -> impl FnMut(&mut Arena, u32) + '_ {
 #[test]
 fn spawned_creeper_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/creeper.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/creeper.bin"
     ));
     let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
     let feet = DVec3::new(

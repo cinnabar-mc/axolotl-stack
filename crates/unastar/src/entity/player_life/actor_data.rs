@@ -99,8 +99,8 @@ pub const PLAYER_FLAG_SLEEPING: i8 = 1 << 1;
 pub(crate) const FULL_AIR: i16 = 300;
 
 /// Keys a joining player's own `SetActorData` leaves out of the
-/// [`full_actor_data`] that `AddPlayer` carries (BDS 1.26.51 join capture
-/// `member/join/00062-SetActorDataPacket.bin`).
+/// [`full_actor_data`] that `AddPlayer` carries (BDS 1.26.71 join capture
+/// `member/join/00063-SetActorDataPacket.bin`).
 const NOT_IN_JOIN: [u32; 7] = [
     ids::RESERVED_010,
     ids::RESERVED_038,
@@ -110,6 +110,9 @@ const NOT_IN_JOIN: [u32; 7] = [
     ids::RESERVED_074,
     ids::FLAGS_FROM_128,
 ];
+
+/// A row only players have, since 1.26.71: 2 in all that were recorded. What it says is not known.
+const UNNAMED_141: u32 = 141;
 
 /// The values of the changing keys, as computed or as last sent.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -1042,6 +1045,8 @@ pub fn full_actor_data(name: &str, data: &PlayerActorData) -> Vec<DataItemEntry>
     m.set_int(ids::AIM_ASSIST_PRIORITY_ACTOR_ID, -1);
     m.set_long(ids::FLAGS_FROM_128, sent.flags3);
     m.set_float(ids::NAMEPLATE_RENDER_DISTANCE_MAX, 64.0);
+    m.set_byte(UNNAMED_141, 2);
+    m.set_byte(UNNAMED_142, 0);
     m.into_data().data
 }
 

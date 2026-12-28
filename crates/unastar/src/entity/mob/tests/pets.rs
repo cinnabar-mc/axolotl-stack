@@ -235,19 +235,19 @@ fn wolf_cat_and_ocelot_add_actors_match_the_native_summons() {
         (
             WOLF,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/wolf.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/wolf.bin"
             )[..],
         ),
         (
             "minecraft:cat",
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/cat.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/cat.bin"
             )[..],
         ),
         (
             "minecraft:ocelot",
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/ocelot.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/ocelot.bin"
             )[..],
         ),
     ] {

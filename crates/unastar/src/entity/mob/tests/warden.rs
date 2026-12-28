@@ -94,7 +94,7 @@ fn player_health(a: &mut Arena) -> f32 {
 fn a_wardens_add_actor_matches_the_native_summon() {
     let native = native(
         &include_bytes!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/warden.bin"
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/warden.bin"
         )[..],
     );
     let mut a = floor(751, Difficulty::Easy, GameMode::Creative);

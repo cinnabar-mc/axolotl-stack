@@ -455,17 +455,17 @@ fn a_record_of_bds_is_written_back_as_it_came() {
 }
 
 /// `collision_box` and `scale`: what a summon tells its viewers of its size, for
-/// every actor `/summon` makes (`bds-extractor/captures/1.26.51/operator/summons`).
+/// every actor `/summon` makes (`bds-extractor/captures/1.26.71/operator/summons`).
 /// Where a spawn draws a baby or a size, one of a few is the captured one.
 #[test]
 fn summons_are_as_large_as_on_bds() {
     let folder = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../bds-extractor/captures/1.26.51/operator/"
+        "/../bds-extractor/captures/1.26.71/operator/"
     );
     let manifest: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../bds-extractor/captures/1.26.51/operator/manifest.json"
+        "/../bds-extractor/captures/1.26.71/operator/manifest.json"
     )))
     .expect("the manifest reads");
     let mut files: Vec<String> = manifest["files"]

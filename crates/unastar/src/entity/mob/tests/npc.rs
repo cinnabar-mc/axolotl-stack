@@ -26,7 +26,7 @@ fn arena() -> Arena {
 #[test]
 fn a_new_npc_matches_the_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/npc.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/npc.bin"
     ));
     let mut a = arena();
     let feet = DVec3::new(

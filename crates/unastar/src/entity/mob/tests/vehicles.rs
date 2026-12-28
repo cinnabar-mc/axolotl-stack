@@ -157,49 +157,49 @@ fn vehicles_spawn_as_bds_sends_them() {
         (
             BOAT,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/boat.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/boat.bin"
             )[..],
             0.375,
         ),
         (
             CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/minecart.bin"
             )[..],
             0.35,
         ),
         (
             TNT_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/tnt_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/tnt_minecart.bin"
             )[..],
             0.35,
         ),
         (
             COMMAND_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/command_block_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/command_block_minecart.bin"
             )[..],
             0.35,
         ),
         (
             CHEST_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chest_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/chest_minecart.bin"
             )[..],
             0.35,
         ),
         (
             HOPPER_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/hopper_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/hopper_minecart.bin"
             )[..],
             0.35,
         ),
         (
             CHEST_BOAT,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chest_boat.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/chest_boat.bin"
             )[..],
             0.375,
         ),

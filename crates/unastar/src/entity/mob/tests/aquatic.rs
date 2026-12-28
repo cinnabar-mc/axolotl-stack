@@ -90,7 +90,7 @@ fn water_mob_add_actors_match_the_native_summons() {
     macro_rules! summon {
         ($name:literal) => {
             native(include_bytes!(concat!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/",
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/",
                 $name,
                 ".bin"
             )))
@@ -104,9 +104,9 @@ fn water_mob_add_actors_match_the_native_summons() {
             TROPICAL_FISH,
             &[
                 "minecraft:tropicalfish_variant_a",
-                "minecraft:tropicalfish_variant_pattern_4",
-                "minecraft:tropicalfish_base_blue",
-                "minecraft:tropicalfish_pattern_yellow",
+                "minecraft:tropicalfish_variant_pattern_3",
+                "minecraft:tropicalfish_base_yellow",
+                "minecraft:tropicalfish_pattern_lightblue",
             ],
             summon!("tropicalfish"),
         ),

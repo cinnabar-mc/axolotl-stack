@@ -148,19 +148,19 @@ fn wither_breeze_and_creaking_add_actors_match_the_native_summons() {
         (
             WITHER,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/wither.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/wither.bin"
             ),
         ),
         (
             BREEZE,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/breeze.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/breeze.bin"
             ),
         ),
         (
             CREAKING,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/creaking.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/creaking.bin"
             ),
         ),
     ];

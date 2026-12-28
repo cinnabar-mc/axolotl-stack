@@ -150,7 +150,7 @@ fn hops(a: &mut Arena, rabbit: Entity, ticks: u32) -> Vec<Hop> {
 #[test]
 fn spawned_rabbit_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/rabbit.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/rabbit.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(
@@ -158,8 +158,8 @@ fn spawned_rabbit_add_actor_matches_native_summon() {
         f64::from(native.position.y),
         f64::from(native.position.z),
     );
-    // BDS drew a brown one.
-    let rabbit = adult_with_variant(&mut a, RABBIT, feet, 0);
+    // The kind BDS drew.
+    let rabbit = adult_with_variant(&mut a, RABBIT, feet, 5);
     assert_add_actor_matches(a.world(), RABBIT, rabbit, &native);
 }
 

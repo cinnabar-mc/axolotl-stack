@@ -109,7 +109,7 @@ fn guardian_add_actors_match_the_native_summons() {
     macro_rules! summon {
         ($name:literal) => {
             native(include_bytes!(concat!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/",
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/",
                 $name,
                 ".bin"
             )))
@@ -131,17 +131,18 @@ fn guardian_add_actors_match_the_native_summons() {
 /// `behavior.guardian_attack`, `attack`, `behavior.nearest_attackable_target`:
 /// a guardian that sees a player aims at it (`TARGET`), is heard half a second
 /// later, and after its beam's four seconds, an elder's three, hurts it once.
-/// Then it lets go of the player for a while. The health it takes is the
-/// Minecraft Wiki's on every difficulty.
+/// Then it lets go of the player for a while. The health it takes is
+/// the attack damage of the 1.26.70 definitions (6, an elder's 8) plus the magic damage
+/// (1, an elder's 3) through the difficulty; not measured on 1.26.71 yet.
 #[test]
 fn a_beam_is_heard_and_hurts_when_it_has_burnt_long_enough() {
     for (identifier, difficulty, burns, taken) in [
-        (GUARDIAN, Difficulty::Easy, 80, 4.0),
-        (GUARDIAN, Difficulty::Normal, 80, 6.0),
-        (GUARDIAN, Difficulty::Hard, 80, 9.0),
-        (ELDER, Difficulty::Easy, 60, 5.0),
-        (ELDER, Difficulty::Normal, 60, 8.0),
-        (ELDER, Difficulty::Hard, 60, 12.0),
+        (GUARDIAN, Difficulty::Easy, 80, 4.5),
+        (GUARDIAN, Difficulty::Normal, 80, 7.0),
+        (GUARDIAN, Difficulty::Hard, 80, 10.5),
+        (ELDER, Difficulty::Easy, 60, 6.5),
+        (ELDER, Difficulty::Normal, 60, 11.0),
+        (ELDER, Difficulty::Hard, 60, 16.5),
     ] {
         let (mut a, mob) = facing(2, identifier, difficulty);
         let player = a.player;

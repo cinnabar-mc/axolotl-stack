@@ -408,37 +408,36 @@ fn spawned_mobs_start_with_the_native_downward_velocity() {
         (
             "minecraft:cow",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/cow.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/cow.bin"
             ),
         ),
         (
             "minecraft:chicken",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chicken.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/chicken.bin"
             ),
         ),
         (
             "minecraft:pig",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/pig.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/pig.bin"
             ),
         ),
         (
             "minecraft:sheep",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/sheep.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/sheep.bin"
             ),
         ),
         (
             "minecraft:zombie",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/zombie.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/zombie.bin"
             ),
         ),
     ];
     for (identifier, bytes) in summons {
         assert_eq!(bytes[0], 0x0d, "{identifier}: an AddActor capture");
-        let bytes = bedrock_recordings::upgrade(bytes).unwrap();
         let mut input = &bytes[1..];
         let native = jolyne::valentine::AddActorPacket::decode(&mut input, ()).unwrap();
         let mob = spawn_mob(

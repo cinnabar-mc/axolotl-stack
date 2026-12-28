@@ -171,7 +171,7 @@ fn set_course(world: &mut World, vex: Entity, point: DVec3, push: f64) {
 #[test]
 fn spawned_vex_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/vex.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/vex.bin"
     ));
     let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
     let feet = DVec3::new(

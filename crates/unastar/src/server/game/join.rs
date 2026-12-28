@@ -458,7 +458,7 @@ mod metadata_control_tests {
     #[test]
     fn initial_player_flags_match_native_join_control() {
         let bytes = include_bytes!(
-            "../../../../bds-extractor/captures/1.26.51/member/join/00062-SetActorDataPacket.bin"
+            "../../../../bds-extractor/captures/1.26.71/member/join/00063-SetActorDataPacket.bin"
         );
         let mut input = &bytes[1..];
         let native = SetActorDataPacket::decode(&mut input, ()).unwrap();
