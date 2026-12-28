@@ -71,7 +71,7 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     EffectType, Effects, GameMode, Player, PlayerState, Position, RuntimeEntityId, input_tick_of,
 };
-use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::definition::metadata::{EntityMetadata, UNNAMED_142};
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::projectile::trident::Spinning;
 use crate::entity::riding::{self, SeatData};
