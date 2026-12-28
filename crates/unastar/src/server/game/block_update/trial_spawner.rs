@@ -4,27 +4,29 @@
 //! - One that holds a mob waits for players in survival or adventure within
 //!   [`WAKES`] blocks. It remembers who came, also who comes during the fight.
 //! - It brings [`MOBS`] mobs, two more for each further player, [`AT_ONCE`] at a time,
-//!   one more for each further player, a mob every [`BETWEEN_MOBS`] ticks.
+//!   one more for each further player: the first [`FIRST_MOB`] ticks after it woke, then
+//!   one every [`BETWEEN_MOBS`] ticks at most.
 //! - Once all came and none is left, its shutter opens and it throws out one reward
-//!   for each player it remembers: a key or provisions, of the tables of the vanilla
-//!   pack, those of an ominous one if it is.
+//!   for each player it remembers: a key or provisions, of the tables its actor names
+//!   (`normal_config`, `ominous_config`), which for a placed one are the same.
 //! - It then rests for [`REST`] ticks.
 //! - A player with Trial Omen near one that waits, fights or rests makes it ominous,
 //!   and Bad Omen turns into Trial Omen there ([`TRIAL_OMEN`]). The fight begins anew:
 //!   the mobs of the old one vanish, and a rest ends at once. Its next rest over, it is
 //!   an ordinary one again.
 //! - During an ominous fight an item hangs up over a mob or a player every
-//!   [`BETWEEN_ITEMS`] ticks and comes down on it (`entity::projectile::ominous`).
-//! - The zombies and skeletons of an ominous one wear and wield what the pack's tables
-//!   of the trial chambers give ([`arm`]).
+//!   [`BETWEEN_ITEMS`] ticks of the world, for all spawners at once, and comes down on it
+//!   (`entity::projectile::ominous`).
+//! - The zombies and skeletons of an ominous one of a chamber wear and wield what the
+//!   pack's tables of the trial chambers give ([`arm`]). A placed one arms nobody. Both
+//!   have an `ominous_config`; only a chamber's says what its mobs carry ([`arms_mobs`]).
 //! - The clients show the mob in the cage and what happens to it: `spawn_data` in the
-//!   actor and the `LevelEvent`s [`DETECTED`] to [`BECAME_OMINOUS`]. Their numbers are
-//!   the public protocol's; where they stand and what they carry is what a public
-//!   translator between the editions sends (Geyser).
+//!   actor and the `LevelEvent`s [`DETECTED`] to [`BECAME_OMINOUS`].
 //!
-//! The states and the tables are the game's own data. Everything else, the order of
-//! the states included, follows public reference (minecraft.wiki "Trial Spawner",
-//! Java Edition's numbers): nothing of it is measured on BDS 1.26.51.
+//! Measured on BDS 1.26.71 with one and two players (`docs/research/
+//! trial-mobs-bds-1.26.71.md`): all of the above but the arms, how an omen ends a rest,
+//! how far a mob may go and [`DETECTED_BY_OMINOUS`], which follow public reference
+//! (minecraft.wiki "Trial Spawner"). The length of the rest is what BDS saves.
 //!
 //! What a spawner is at stays in its block actor, in a compound of our own
 //! ([`OURS`]): a restart in the middle goes on. How BDS keeps its own was never
@@ -43,13 +45,13 @@ use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::TickCounter;
 use crate::entity::components::{
-    ActiveEffect, EffectType, Effects, GameMode, PhysicsBody, Player, Position,
+    ActiveEffect, EffectType, Effects, GameMode, PhysicsBody, Player, Position, Velocity,
 };
 use crate::entity::effects;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::sensing::{Sight, first_hit};
 use crate::entity::mob::components::EquipmentConfig;
-use crate::entity::mob::constants::PLAYER_BOX_HEIGHT;
+use crate::entity::mob::constants::MOB_EYE_HEIGHT_RATIO;
 use crate::entity::mob::gear::GearSlot;
 use crate::entity::mob::gear::drops::drop_equipment;
 use crate::entity::mob::gear::spawn::equip_from_table;
@@ -58,18 +60,18 @@ use crate::entity::mob::net::sound::{level_event, play_level_sound};
 use crate::entity::mob::persistence::{MobUniqueId, unique_id};
 use crate::entity::mob::raid::omen::hear_omen;
 use crate::entity::mob::state::Dead;
-use crate::entity::projectile::ominous;
+use crate::entity::projectile::{gaussian, ominous};
 use crate::entity::riding;
 use crate::entity::spawning::spawner::bring_one;
 use crate::entity::systems::BlockSource;
-use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
+use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT, spawn_item_drop};
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_actors::{self, int, string};
-use crate::server::game::block_drops::pop_resource;
 use crate::server::game::blocks::write_block;
 use crate::server::game::containers;
 use crate::server::game::placement::placed_boxes;
 use crate::server::game::scheduled::{is_scheduled, schedule};
+use crate::server::game::types::block_network_ids;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkManager, ColumnRequest, PendingActorRestore, request_column, world_to_chunk_coords,
@@ -94,15 +96,23 @@ const WAKES: f64 = 14.0;
 const LOSES: f64 = 47.0;
 const MOBS: i32 = 6;
 const AT_ONCE: usize = 2;
-const BETWEEN_MOBS: i64 = 40;
+const FIRST_MOB: i64 = 40;
+const BETWEEN_MOBS: i64 = 20;
 /// How far from it, across, mobs come.
 const RANGE: i32 = 4;
 const OPENS: i64 = 40;
+const FIRST_REWARD: i64 = 20;
 const BETWEEN_REWARDS: i64 = 30;
 const REST: i64 = 36_000;
 const BETWEEN_ITEMS: i64 = 160;
-/// How far over a head an item hangs at least, and how much farther at most.
+/// How far over the eyes an item hangs at least, and how much farther at most.
 const HANGS: (f64, i32) = (2.0, 3);
+/// From where that counts on a player.
+const PLAYER_HANG_HEIGHT: f64 = 1.52;
+/// Where a reward comes out: over the corner of the block.
+const TOP: DVec3 = DVec3::new(0.5, 0.875, 0.5);
+/// How fast: up, and the spread on every axis (8 rewards; its shape is ours).
+const EJECTS: (f64, f64) = (0.19, 0.045);
 /// How long Trial Omen lasts for each level of the Bad Omen it comes from.
 const TRIAL_OMEN: u32 = 18_000;
 /// What the mobs of an ominous one carry.
@@ -131,20 +141,75 @@ const RESTED: &str = "cooldown_ends_at";
 
 const ITEMS: &str = "loot_tables/spawners/trial_chamber/items_to_drop_when_ominous.json";
 
-/// Tables of rewards with their weights: an ordinary spawner's and an ominous one's.
-const REWARDS: [[(&str, u32); 2]; 2] = [
-    [
-        ("loot_tables/spawners/trial_chamber/key.json", 1),
-        ("loot_tables/spawners/trial_chamber/consumables.json", 1),
-    ],
-    [
-        ("loot_tables/spawners/ominous/trial_chamber/key.json", 3),
-        (
-            "loot_tables/spawners/ominous/trial_chamber/consumables.json",
-            7,
-        ),
-    ],
+/// The rewards of one whose actor names none, with their weights, ominous or not.
+const REWARDS: [(&str, u32); 2] = [
+    ("loot_tables/spawners/trial_chamber/key.json", 1),
+    ("loot_tables/spawners/trial_chamber/consumables.json", 1),
 ];
+/// Rewards one config may name.
+const MOST_REWARDS: usize = 16;
+
+/// The settings `actor` names for an ordinary fight or an ominous one.
+fn config(actor: &tag::Compound, ominous: bool) -> Option<&tag::Compound> {
+    let key = if ominous {
+        "ominous_config"
+    } else {
+        "normal_config"
+    };
+    match actor.0.get(key) {
+        Some(NBTTag::Compound(config)) => Some(config),
+        _ => None,
+    }
+}
+
+/// The tables a reward is drawn from, with their weights.
+fn rewards(actor: &tag::Compound, ominous: bool) -> Vec<(String, u32)> {
+    let named = config(actor, ominous).and_then(|config| config.0.get("loot_tables_to_eject"));
+    let named = match named {
+        Some(NBTTag::List(tables)) => tables.0.iter().take(MOST_REWARDS),
+        _ => [].iter().take(0),
+    };
+    let named: Vec<_> = named
+        .filter_map(|table| {
+            let NBTTag::Compound(table) = table else {
+                return None;
+            };
+            match (table.0.get("data"), table.0.get("weight")) {
+                (Some(NBTTag::String(table)), Some(NBTTag::Int(weight))) => {
+                    Some((table.0.clone(), weight.0.clamp(0, 1 << 16) as u32))
+                }
+                _ => None,
+            }
+        })
+        .collect();
+    if named.iter().any(|(_, weight)| *weight > 0) {
+        return named;
+    }
+    REWARDS
+        .map(|(table, weight)| (table.to_owned(), weight))
+        .into()
+}
+
+/// Whether the mobs of an ominous fight at the spawner of `actor` are armed: its
+/// `ominous_config` lists mobs with `equipment`, or is only the name of a chamber's
+/// settings. Those are the two forms the structures of the trial chambers of BDS 1.26.51
+/// have; what BDS makes of them was not recorded. A placed one has settings, saved by BDS
+/// 1.26.71, that list no mobs.
+fn arms_mobs(actor: &tag::Compound) -> bool {
+    let mobs = match actor.0.get("ominous_config") {
+        Some(NBTTag::String(_)) => return true,
+        Some(NBTTag::Compound(config)) => config.0.get("spawn_potentials"),
+        _ => None,
+    };
+    let Some(NBTTag::List(mobs)) = mobs else {
+        return false;
+    };
+    mobs.0.iter().any(|mob| {
+        matches!(mob, NBTTag::Compound(mob)
+            if matches!(mob.0.get("data"), Some(NBTTag::Compound(data))
+                if data.0.contains_key("equipment")))
+    })
+}
 
 /// What a spawner is at.
 #[derive(Debug, Default)]
@@ -155,7 +220,7 @@ struct Trial {
     alive: Vec<i64>,
     came: i32,
     next: i64,
-    /// When its rest is over; in an ominous fight, when the next item comes.
+    /// When its rest is over.
     rested: i64,
 }
 
@@ -230,6 +295,20 @@ impl Trial {
         block_actors::write(world, pos, actor);
     }
 
+    /// Ticks until it looks again: at work it does not miss the tick something is due.
+    fn waits(&self, now: i64, working: bool) -> u64 {
+        if !working {
+            return LOOK;
+        }
+        let due = [
+            // It may be any number: it was read from the actor.
+            self.next.saturating_sub(now),
+            BETWEEN_ITEMS - now.rem_euclid(BETWEEN_ITEMS),
+        ];
+        let next = due.into_iter().filter(|&ticks| ticks > 0).min();
+        next.map_or(WORK, |ticks| WORK.min(ticks as u64))
+    }
+
     /// The players besides the first.
     fn more(&self) -> usize {
         self.players.len().saturating_sub(1)
@@ -286,10 +365,6 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         // Empty, or of BDS: it is not ours to change. An egg starts the looks again.
         return true;
     }
-    if !is_scheduled(world, pos) {
-        let working = matches!(at, ACTIVE | WON | EJECTING);
-        schedule(world, pos, if working { WORK } else { LOOK });
-    }
     let now = world
         .get_resource::<TickCounter>()
         .map_or(0, |ticks| i64::try_from(ticks.current).unwrap_or(i64::MAX));
@@ -305,6 +380,8 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             turn_omen(world, player);
         }
         trial.begin_ominous(world, pos, now);
+        // At work from now on: an item may be due before the next look of one that waits.
+        look_again(world, pos, trial.waits(now, true));
         trial.keep(world, pos, actor);
         write_states(world, pos, entry, state, ACTIVE, true);
         return true;
@@ -315,8 +392,7 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             trial.players = near(world, pos).into_iter().map(|(_, id)| id).collect();
             trial.players.truncate(MOST_PLAYERS);
             (!trial.players.is_empty() && !peaceful).then(|| {
-                (trial.alive, trial.came, trial.next) = (Vec::new(), 0, now);
-                sound(world, pos, "trial_spawner.detect_player");
+                (trial.alive, trial.came, trial.next) = (Vec::new(), 0, now + FIRST_MOB);
                 let seen = if ominous {
                     DETECTED_BY_OMINOUS
                 } else {
@@ -331,17 +407,18 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             if ominous {
                 trial.hang_item(world, pos, now);
             }
-            trial.fight(world, pos, now, ominous).then_some(WON)
+            let arms = ominous && arms_mobs(&actor);
+            trial.fight(world, pos, now, (ominous, arms)).then_some(WON)
         }
         WON => (now >= trial.next).then(|| {
             sound(world, pos, "trial_spawner.open_shutter");
-            trial.next = now;
+            trial.next = now + FIRST_REWARD;
             EJECTING
         }),
         EJECTING if now < trial.next => None,
         EJECTING => {
             if trial.players.pop().is_some() {
-                reward(world, pos, ominous);
+                reward(world, pos, &rewards(&actor, ominous));
                 trial.next = now + BETWEEN_REWARDS;
                 None
             } else {
@@ -356,6 +433,9 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         }),
         _ => None,
     };
+    // Before its state is written, which would have it look at once.
+    let working = matches!(next.unwrap_or(at), ACTIVE | WON | EJECTING);
+    look_again(world, pos, trial.waits(now, working));
     let idle = next.is_none() && matches!(at, WAITING | RESTING);
     if !idle {
         trial.keep(world, pos, actor);
@@ -364,6 +444,13 @@ pub(super) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         write_states(world, pos, entry, state, next, ominous);
     }
     true
+}
+
+/// The next look of the spawner at `pos`, unless one is due anyway.
+fn look_again(world: &mut World, pos: IVec3, ticks: u64) {
+    if !is_scheduled(world, pos) {
+        schedule(world, pos, ticks);
+    }
 }
 
 fn write_states(
@@ -438,9 +525,7 @@ impl Trial {
         self.alive.clear();
         self.came = 0;
         self.next = now + BETWEEN_MOBS;
-        self.rested = now + BETWEEN_ITEMS;
         self.remember(near(world, pos));
-        sound(world, pos, "trial_spawner.charge_activate");
         level_event(world, pos.as_dvec3(), BECAME_OMINOUS, 0);
     }
 
@@ -454,9 +539,8 @@ impl Trial {
 
     /// An ominous fight: when it is time, one of the items of the place hangs up over
     /// a mob or a player that fights.
-    fn hang_item(&mut self, world: &mut World, pos: IVec3, now: i64) {
-        // Never longer than it waits at most, whatever its actor says.
-        if now < self.rested && self.rested <= now + BETWEEN_ITEMS {
+    fn hang_item(&self, world: &mut World, pos: IVec3, now: i64) {
+        if now.rem_euclid(BETWEEN_ITEMS) != 0 {
             return;
         }
         let players: Vec<Entity> = near(world, pos)
@@ -488,7 +572,7 @@ impl Trial {
             && let Some(at) = place_over(world, target, height)
             && ominous::hang(world, at, item)
         {
-            self.rested = now + BETWEEN_ITEMS;
+            level_event(world, pos.as_dvec3(), SPAWNED, 1);
         }
     }
 
@@ -501,7 +585,13 @@ impl Trial {
     }
 
     /// A look during the fight; whether it is won.
-    fn fight(&mut self, world: &mut World, pos: IVec3, now: i64, ominous: bool) -> bool {
+    fn fight(
+        &mut self,
+        world: &mut World,
+        pos: IVec3,
+        now: i64,
+        (ominous, arms): (bool, bool),
+    ) -> bool {
         self.remember(near(world, pos));
         let middle = pos.as_dvec3() + 0.5;
         let mut mobs = world.query_filtered::<(&MobUniqueId, &Position), Without<Dead>>();
@@ -529,16 +619,18 @@ impl Trial {
             && now >= self.next
             && let Some(mob) = self.mob.and_then(|mob| bring_one(world, mob, pos, RANGE))
         {
-            if ominous {
+            if arms {
                 arm(world, mob);
             }
             self.alive.push(unique_id(world, mob));
             self.came += 1;
             self.next = now + BETWEEN_MOBS;
-            sound(world, pos, "trial_spawner.spawn_mob");
             let feet = world.get::<Position>(mob).map(|at| at.0);
-            for at in [Some(middle), feet].into_iter().flatten() {
+            for at in [feet, Some(pos.as_dvec3())].into_iter().flatten() {
                 level_event(world, at, SPAWNED, i32::from(ominous));
+            }
+            if let Some(feet) = feet {
+                play_level_sound(world, None, feet, "trial_spawner.spawn_mob", -1);
             }
         }
         false
@@ -554,24 +646,25 @@ fn place_seed(pos: IVec3) -> i64 {
     })
 }
 
-/// Where an item hangs `height` over the head of `target`, or under what is over it;
-/// `None` without room.
+/// Where an item hangs `height` over the eyes of `target`, or under what is over it (which
+/// is not measured); `None` without room.
 fn place_over(world: &World, target: Entity, height: f64) -> Option<DVec3> {
     let at = world.get::<Position>(target)?.0;
     // A player's place is its eyes, a mob's its feet.
-    let (feet, tall) = if world.get::<Player>(target).is_some() {
-        (at - DVec3::Y * PLAYER_EYE_HEIGHT, PLAYER_BOX_HEIGHT)
+    let (feet, eyes) = if world.get::<Player>(target).is_some() {
+        (at - DVec3::Y * PLAYER_EYE_HEIGHT, PLAYER_HANG_HEIGHT)
     } else {
-        let body = world.get::<PhysicsBody>(target);
-        (at, body.map_or(0.0, |body| body.height))
+        let tall = world
+            .get::<PhysicsBody>(target)
+            .map_or(0.0, |body| body.height);
+        (at, tall * MOB_EYE_HEIGHT_RATIO)
     };
-    let top = feet + DVec3::Y * (tall + height);
-    let block = match first_hit(world, feet, top) {
-        Sight::Clear => top.floor().as_ivec3(),
-        Sight::Block(block) => block,
+    let top = feet + DVec3::Y * (eyes + height);
+    let under = match first_hit(world, feet, top) {
+        Sight::Clear => return Some(top),
+        Sight::Block(block) => block - IVec3::Y,
         Sight::Unloaded => return None,
     };
-    let under = block - IVec3::Y;
     let free = placed_boxes(world.registry(), under, world.block_at(under)?).is_empty();
     free.then(|| under.as_dvec3() + 0.5)
 }
@@ -636,14 +729,13 @@ fn near(world: &mut World, pos: IVec3) -> Vec<(Entity, i64)> {
         .collect()
 }
 
-/// Throw out what one player gets.
-fn reward(world: &mut World, pos: IVec3, ominous: bool) {
-    let tables = REWARDS[usize::from(ominous)];
+/// Throw out what one player gets, of one of `tables`.
+fn reward(world: &mut World, pos: IVec3, tables: &[(String, u32)]) {
     let all: u32 = tables.iter().map(|(_, weight)| weight).sum();
     let mut drawn = world
         .get_resource_or_init::<EntityRandom>()
         .0
-        .gen_range(0..all);
+        .gen_range(0..all.max(1));
     let table = tables.iter().find(|(_, weight)| {
         let here = drawn < *weight;
         drawn = drawn.saturating_sub(*weight);
@@ -653,13 +745,46 @@ fn reward(world: &mut World, pos: IVec3, ominous: bool) {
         return;
     };
     let seed = containers::loot_seed(world, 0);
+    let corner = pos.as_dvec3();
     for stack in containers::rolled_loot(world, table, seed, pos) {
-        pop_resource(world, pos + IVec3::Y, stack);
+        let Some(item) = spawn_item_drop(world, corner + TOP, stack, None) else {
+            continue;
+        };
+        let (up, spread) = EJECTS;
+        let rng = &mut world.get_resource_or_init::<EntityRandom>().0;
+        let off = DVec3::new(gaussian(rng), gaussian(rng), gaussian(rng)) * spread;
+        world.entity_mut(item).insert(Velocity(DVec3::Y * up + off));
     }
-    sound(world, pos, "trial_spawner.eject_item");
-    level_event(world, pos.as_dvec3() + 0.5, EJECTED, 0);
+    let block = world.block_at(pos);
+    let block = block.map_or(-1, |state| block_network_ids(world).to_wire(state) as i32);
+    let over = corner + DVec3::new(0.5, 1.0, 0.5);
+    play_level_sound(world, None, over, "trial_spawner.eject_item", block);
+    level_event(world, corner, EJECTED, 0);
 }
 
 fn sound(world: &World, pos: IVec3, name: &str) {
-    play_level_sound(world, None, pos.as_dvec3() + 0.5, name, -1);
+    play_level_sound(world, None, pos.as_dvec3(), name, -1);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// One at work looks when the next mob or the next hanging item is due, whatever its
+    /// saved record says.
+    #[test]
+    fn a_spawner_at_work_misses_no_tick_something_is_due() {
+        let waits = |next, now| {
+            let trial = Trial {
+                next,
+                ..Trial::default()
+            };
+            trial.waits(now, true)
+        };
+        assert_eq!(waits(103, 100), 3);
+        assert_eq!(waits(400, 158), 2, "an item");
+        assert_eq!(waits(400, 100), WORK);
+        assert_eq!(waits(i64::MIN, 100), WORK);
+        assert_eq!(waits(i64::MAX, -100), WORK);
+    }
 }
