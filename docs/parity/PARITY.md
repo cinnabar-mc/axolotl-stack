@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 139 | 2 | 10 | 54 | 69 | 4 | 91.1% | 69 | 51.1% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 98 | 29 | 2855 | 1053 | 145 | 96.9% | 1053 | 26.1% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 98 | 30 | 2855 | 1052 | 145 | 96.8% | 1052 | 26.1% |
 | [Blocks](#blocks) | 1507 | 3 | 38 | 574 | 725 | 167 | 96.9% | 725 | 54.1% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
@@ -137,10 +137,10 @@ Sub-rows by facet, most incomplete first (30 of 372):
 | freezing_immune | 23 | 15 | 0 | 8 | 0 | 0 | 34.8% | 0 | 0.0% |
 | pushable_by_block | 120 | 3 | 2 | 111 | 2 | 2 | 95.8% | 2 | 1.7% |
 | is_collidable | 4 | 0 | 4 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| collision_box | 126 | 2 | 1 | 27 | 93 | 3 | 97.6% | 93 | 75.6% |
 | projectile | 19 | 1 | 2 | 12 | 4 | 0 | 84.2% | 4 | 21.1% |
 | timer | 21 | 2 | 1 | 18 | 0 | 0 | 85.7% | 0 | 0.0% |
 | can_stand_on_brittle_ice | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| collision_box | 126 | 2 | 0 | 27 | 94 | 3 | 98.4% | 94 | 76.4% |
 | conditional_bandwidth_optimization | 118 | 2 | 0 | 16 | 96 | 4 | 98.2% | 96 | 84.2% |
 | environment_sensor | 31 | 2 | 0 | 26 | 3 | 0 | 93.5% | 3 | 9.7% |
 | explode | 10 | 0 | 2 | 8 | 0 | 0 | 80.0% | 0 | 0.0% |
@@ -171,7 +171,7 @@ Top-level rows only; sub-row gaps are in the status file and rolled up by facet 
 **boss**
 
 - `minecraft:ender_dragon`: the darkness it brings and the particles of the blocks it breaks are not sent: no packet for them is known; a crystal that goes off inside its box takes 11 of it, where BDS's took about 20
-- `minecraft:wither`: its box stays 3.5 high for what it runs into, hits and is hit by, where BDS's is 3 from the tick after it came on (two recordings); the blocks it breaks are reckoned from 3
+- `minecraft:wither`: its box stays 3.5 high for what it runs into, hits and is hit by, where BDS's is 3 from the tick after it came on (the two BDS 1.26.51 `spoils` recordings summarised in `crates/unastar/src/entity/mob/testdata/bds-1.26.51-wither-death.json`); the blocks it breaks are reckoned from 3
 
 **hostile**
 

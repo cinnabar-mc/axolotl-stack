@@ -81,6 +81,8 @@ own bursts had made.
 
 Not asked: nether portal, end gateway, moving piston (no command places them).
 
+Box height: the summon `AddActor` capture (`crates/bds-extractor/captures/1.26.51/operator/summons/wither.bin`) reports a height of 3.5, whereas from the tick after summon BDS returns to the definition's 3.0 height (observed in the two BDS 1.26.51 `spoils` recordings summarised in `crates/unastar/src/entity/mob/testdata/bds-1.26.51-wither-death.json`, where eye height is 2.55 = 0.85 x 3.0). Both the 4 x 6 x 4 hurt box (±1 around 0.9 x 3.0) and the 6 x 8 x 6 dash box (±2 around 0.9 x 3.0) measured on BDS 1.26.71 match that 3.0-block height across fractional foot heights.
+
 ## Heads
 
 - An **idle side head** (2.2 up, 1.3 aside) looks around every 10 to 19 ticks while the wither may shoot, and at the 17th look shoots a blue
