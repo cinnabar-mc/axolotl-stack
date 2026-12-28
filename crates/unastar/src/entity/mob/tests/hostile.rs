@@ -846,6 +846,10 @@ fn summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon() {
                     let group = definition.group("can_break_doors").unwrap();
                     queue_group_change(world, mob, GroupChange::Add(group)).unwrap();
                     apply_pending_definitions(world);
+                    // A tick would tell the flag.
+                    let flags = world.get::<ActorFlags>(mob).unwrap().snapshot();
+                    let mut told = world.get_mut::<EntityMetadata>(mob).unwrap();
+                    told.set_flags(flags.words());
                 }
                 Some(mob)
             } else {

@@ -8,8 +8,8 @@
 
 use std::collections::BTreeMap;
 
-use unastar_data::item_components::ItemDescriptor;
 use unastar_data::item_components::{FloatRange, ItemComponents, KineticConditions, PackItem};
+use unastar_data::item_components::{FormatVersion, ItemDescriptor};
 use unastar_data::items::{EMPTY_COMPONENT_NBT, ItemData};
 use unastar_packs::nbt::{Tag, encode_network_fields};
 
@@ -140,7 +140,7 @@ fn row(mut data: ItemData, item: &PackItem) -> Result<Row, String> {
     data.tags.sort();
     data.tags.dedup();
     let mut untold = Vec::new();
-    let mut components = told(c, &mut untold)?;
+    let mut components = told(item, &mut untold)?;
     components.insert("item_properties".into(), properties(&data, c)?);
     components.insert("item_tags".into(), texts(&tags));
     let fields = BTreeMap::from([("components".to_owned(), Tag::Compound(components))]);
@@ -349,7 +349,8 @@ pub(super) fn ignored(c: &ItemComponents) -> Vec<&'static str> {
 
 /// The components as BDS sends them; those it was never seen to send go to
 /// `untold`.
-fn told(c: &ItemComponents, untold: &mut Vec<String>) -> Result<BTreeMap<String, Tag>, String> {
+fn told(item: &PackItem, untold: &mut Vec<String>) -> Result<BTreeMap<String, Tag>, String> {
+    let c = &item.components;
     let mut told = BTreeMap::new();
     let mut tell = |name: &str, tag: Tag| {
         told.insert(format!("minecraft:{name}"), tag);
@@ -580,6 +581,13 @@ fn told(c: &ItemComponents, untold: &mut Vec<String>) -> Result<BTreeMap<String,
         tell("compostable", compound([("composting_chance", chance)]));
     }
     if let Some(projectile) = &c.projectile {
+        // What BDS 1.26.71 says for the ice ball, a document of 1.26.70, and for the wind
+        // charge, one of 1.26.30. Where between them it changed is not known.
+        let unset = if item.format_version < FormatVersion([1, 26, 70]) {
+            0.0
+        } else {
+            -1.0
+        };
         let name = &projectile.projectile_entity;
         let namespace = if name.contains(':') { "" } else { "minecraft:" };
         tell(
@@ -587,7 +595,7 @@ fn told(c: &ItemComponents, untold: &mut Vec<String>) -> Result<BTreeMap<String,
             compound([
                 (
                     "minimum_critical_power",
-                    Tag::Float(projectile.minimum_critical_power.unwrap_or(-1.0)),
+                    Tag::Float(projectile.minimum_critical_power.unwrap_or(unset)),
                 ),
                 // With an empty event, as BDS writes a reference to an entity.
                 ("projectile_entity", text(&format!("{namespace}{name}<>"))),

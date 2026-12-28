@@ -782,6 +782,8 @@ const ACROSS_CHUNKS: &[(&str, &str, &[u64])] = &[
 const ARMS_SEEN: &[(&str, &str)] = &[
     ("redstone_observers", r#"["dust",4]"#),
     ("redstone_observers", r#"["dust",5]"#),
+    ("redstone_observer_timing", r#"["dust",4]"#),
+    ("redstone_observer_timing", r#"["dust",5]"#),
 ];
 
 /// Replay every row of `family`; panics listing the rows that differ.

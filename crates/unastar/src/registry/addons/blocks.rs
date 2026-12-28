@@ -955,7 +955,9 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        let kinds = data.remove("block_archetype").unwrap();
+        let Some(kinds) = data.remove("block_archetype") else {
+            return plain(&Value::Object(data));
+        };
         let (kind, body) = kinds.as_object().unwrap().iter().next().unwrap();
         let Tag::Compound(mut archetype) = plain(body) else {
             panic!()
@@ -977,19 +979,28 @@ mod tests {
             "/../unastar-data/data/vanilla_bp/behavior_pack/blocks"
         );
         let mut made = 0;
+        let mut wrong = Vec::new();
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();
             let origin = path.display().to_string();
             let bytes = std::fs::read(&path).unwrap();
             let document = unastar_packs::json::parse(&origin, &bytes).unwrap();
-            let block = parse(&origin, &document).unwrap();
+            let block = parse(&origin, &document).unwrap_or_else(|e| panic!("{origin}: {e}"));
             let native = unastar_data::blocks::get(&block.identifier).unwrap();
             let own = vanilla_data(&block.description);
             let ours = block.definition(&Vec::new(), own).unwrap();
-            assert_eq!(Some(ours.as_slice()), native.server_definition, "{origin}");
+            if Some(ours.as_slice()) != native.server_definition {
+                let [ours, bds] = [&ours[..], native.server_definition.unwrap_or_default()]
+                    .map(|bytes| bytes.escape_ascii().to_string());
+                wrong.push(format!(
+                    "{}:\n  ours {ours}\n  BDS  {bds}",
+                    block.identifier
+                ));
+            }
             assert_eq!(block.untold(), Vec::<String>::new(), "{origin}");
             made += 1;
         }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
         assert_eq!(made, 125);
     }
 

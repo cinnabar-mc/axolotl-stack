@@ -2384,6 +2384,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - a player's feet are 0.4 below its seat (actor data key 56 is the seat + 1.22001), as public BDS 1.26.51 captures send it for a horse and a donkey: `mobs.riding`
 - a port that is taken, other than server-port, is a warning and the server goes on without it: `platform.server_config`
 - a predicting client gets CorrectPlayerMovePrediction for the vehicle when it has its mount more than 0.5 blocks and three ticks of its speed from the server's, at most every 10 ticks, and no moves of its own mount until it stops predicting it, when one update says everything: `mobs.riding`
+- a projectile item that names no minimum_critical_power is told -1 by documents from 1.26.70 on and 0 by older ones; vanilla has one of each, 1.26.70 and 1.26.30: `platform.addons`
 - a projectile without a vanilla class carries no attributes: `platform.addons`
 - a pulled actor gets a tenth of the way to its owner and a lift fitted to one captured cow: `player.fishing`
 - a raid goes on with a player within 136 blocks of its middle: BDS's stood still with the player 600 blocks away, the distance is that of villagers taking jobs, itself only known to be between 128 and 144: `mobs.raids`

@@ -44,6 +44,15 @@ fn unlock_packets(packets: &[McpePacketData]) -> Vec<&McpePacketData> {
         .collect()
 }
 
+/// The recipes of the blocks and of the potion 1.26.70 brought, which the recordings of
+/// 1.26.51 have not.
+fn is_of_1_26_70(recipe: &str) -> bool {
+    ["calcite", "packed_ice", "snow_brick"]
+        .iter()
+        .any(|block| recipe.contains(block))
+        || ["weapon_arrow_recipe_47", "weapon_arrow_recipe_48"].contains(&recipe)
+}
+
 /// Kinds and lists of the unlock packets, each list sorted: BDS lists recipes in an order
 /// that every version with new ones shuffles.
 fn in_any_order(packets: &[McpePacketData]) -> Vec<(String, Vec<String>)> {
@@ -52,6 +61,7 @@ fn in_any_order(packets: &[McpePacketData]) -> Vec<(String, Vec<String>)> {
             unreachable!()
         };
         let mut names = names(packet);
+        names.retain(|name| !is_of_1_26_70(name));
         names.sort();
         (format!("{:?}", list.packet_type), names)
     });

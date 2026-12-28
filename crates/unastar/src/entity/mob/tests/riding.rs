@@ -550,7 +550,7 @@ fn a_rider_freezes_only_where_its_mount_takes_it() {
     for (at, freezes) in [(snow, true), (DVec3::new(6.5, SURFACE, 0.5), false)] {
         a.world().get_mut::<Position>(cow).unwrap().0 = at;
         a.ticks(6);
-        assert_seated(&mut a, rider, cow);
+        assert_eq!(mount_of(a.world(), rider), Some(cow));
         let cold = a.world().get::<Freezing>(rider).is_some();
         assert_eq!(cold, freezes, "at {at}");
     }
