@@ -28,14 +28,17 @@ For the server's copy of the player:
 Chosen options: a velocity for every input, and taking the player at its word.
 
 1. **`/speed [multiplier]` and `/speed reset`** scale the walk and the flight of the player that runs them, until it
-   leaves. The command needs an operator and cheats. It is listed behind BDS's commands, whose bytes stay the same.
+   leaves. The command needs an operator and cheats. It is listed behind BDS's commands, whose bytes stay the same. The
+   multiplier is from 0.001 to 1000: below, the walk's modifier rounds towards a standstill; far above, the numbers run
+   out.
 2. **A flight follows the keys.** A client works up to a scaled flying speed over about a second and drifts as long after
    the keys are let go, many times the usual way. A velocity starts and stops at once.
 3. **A walk is a modifier on the movement attribute**, because a client works its speed out from the modifiers when a sprint
    starts or ends.
-4. **The copy follows the client**, up to 64 blocks an input times the speed. Nothing of BDS says what a player ten times as
-   fast does, so there is nothing to judge it by. After a change the faster speed counts for 20 more inputs, for a client
-   that has not heard of it.
+4. **The copy follows the client**, up to 64 blocks an input times the speed, and at least 64. Nothing of BDS says what a
+   player ten times as fast does, so there is nothing to judge it by. After a change the faster speed counts for 20 more
+   inputs, for a client that has not heard of it. It is judged like anybody past 30,000,000 blocks from the origin, and
+   after a respawn until its client is there, for 20 inputs at most: one on its way would undo the respawn.
 
 ### Consequences
 

@@ -256,6 +256,11 @@ impl SentAttributes {
         self.health = None;
     }
 
+    /// The client lost its movement: it is sent again.
+    pub fn forget_movement(&mut self) {
+        self.movement = None;
+    }
+
     /// Notes whether the player swims in the server tick `now`; the attributes are
     /// looked at twice in a tick. Returns whether a swim ended in the tick before:
     /// a sprint that ends now has its movement twice in BDS 1.26.51's update

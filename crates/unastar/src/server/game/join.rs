@@ -102,7 +102,8 @@ pub(crate) fn player_abilities(world: &World, player: Entity) -> Option<UpdateAb
     let mut packet = abilities_packet(id, mode, access_of(world, player));
     if let Some(speed) = world.get::<PlayerSpeed>(player) {
         let state = world.get::<PlayerState>(player);
-        speed.show(&mut packet.data.layers, state.is_some_and(|s| s.flying));
+        let flying = mode.allows_flight() && state.is_some_and(|state| state.flying);
+        speed.show(&mut packet.data.layers, flying);
     }
     Some(packet)
 }

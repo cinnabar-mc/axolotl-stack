@@ -1399,8 +1399,10 @@ Commands follow BDS 1.26.51 (`src/command/`):
   captures. Game-rule defaults (`game_rules.json`, the join `GameRulesChanged`)
   and BDS's `/help` listing (`help_usage.json`) are measured the same way.
 - **`/speed [multiplier]` and `/speed reset` are ours**, no commands of BDS
-  (`src/command/exec/speed.rs`): an operator walks and flies that many times as fast,
-  to test how fast chunks load, until it leaves. Flying takes a game mode that can.
+  (`src/command/exec/speed.rs`): an operator walks and flies that many times as fast
+  (0.001 to 1000), to test how fast chunks load, until it leaves. Flying takes a game
+  mode that can. The server takes its word for up to 64 blocks an input times the speed,
+  and at least 64.
   A server lists it behind BDS's commands; `/help` does not know it
   ([decision 0163](../../docs/decisions/0163-offer-speed-which-bds-does-not-have.md)).
 - **One parser** matches a command line against the captured overloads (every

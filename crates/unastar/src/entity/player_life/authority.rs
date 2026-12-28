@@ -28,8 +28,9 @@
 //! contact are bounded the same way, so a client gains nothing by reporting
 //! false ones, and a knockback keeps half of the copy's velocity, not of the
 //! reported one (`super::hurt`). Only flight and `/speed`, which the server
-//! grants, take the client at its word (up to [`MAX_TRUSTED_MOVE`], times the
-//! speed, beyond it the input is rejected whole). A teleport is enforced whatever the trust.
+//! grants, take the client at its word (up to [`MAX_TRUSTED_MOVE`], times a speed
+//! above 1, beyond it the input is rejected whole). A teleport is enforced whatever the
+//! trust, and a respawn whatever the speed ([`Motion::returning`]).
 //!
 //! **No faster than the time goes by.** BDS simulates every input that arrives,
 //! so a client that sends more of them moves faster. Here each player may send

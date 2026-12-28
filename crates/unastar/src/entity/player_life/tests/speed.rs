@@ -1,7 +1,8 @@
 //! `/speed` (ours, not BDS's) as a player goes by it: its copy follows, no client is
 //! corrected, and the client is told what makes it as fast.
 
-use jolyne::valentine::types::Vec2;
+use jolyne::valentine::PlayerActionPacket;
+use jolyne::valentine::types::{EnumsPlayerActionType, Vec2};
 
 use super::authority::copy_feet;
 use super::*;
@@ -68,7 +69,7 @@ fn motions(packets: &[McpePacketData]) -> Vec<[f32; 3]> {
 /// input takes it farther than the 64 blocks anybody else may fly.
 #[test]
 fn a_fast_flight_is_followed() {
-    for multiplier in [10.0, 200.0, 5000.0] {
+    for multiplier in [10.0, 200.0, 1000.0] {
         let step = 0.5445 * multiplier;
         let steers = |sent: &[McpePacketData]| {
             let [[x, y, z]] = motions(sent)[..] else {
@@ -119,13 +120,13 @@ fn a_fast_walk_is_followed() {
 /// go, and after a second it is judged as anybody.
 #[test]
 fn a_reset_strands_nobody() {
-    let mut h = faster(GameMode::Creative, "/speed 5000");
+    let mut h = faster(GameMode::Creative, "/speed 1000");
     let mut feet = h.feet() + DVec3::Y;
     forward(&mut h, feet, vec![Flag::StartFlying]);
     command(&mut h, "/speed reset");
     assert_eq!(motions(&h.drain()), [[0.0; 3]]);
     for _ in 0..5 {
-        feet.z += 2722.5;
+        feet.z += 544.5;
         let sent = forward(&mut h, feet, Vec::new());
         assert_eq!(motions(&sent), [[0.0; 3]; 0]);
     }
@@ -136,6 +137,81 @@ fn a_reset_strands_nobody() {
     let too_far = feet + DVec3::Z * 100.0;
     forward(&mut h, too_far, Vec::new());
     assert!(copy_feet(&mut h).distance(feet) < 0.01);
+}
+
+/// A flight ends where the numbers of blocks still have room, however many inputs it takes.
+#[test]
+fn a_fast_flight_stays_in_the_world() {
+    let mut h = faster(GameMode::Creative, "/speed 1000");
+    let edge = DVec3::new(4.0, 100.0, 29_999_600.0);
+    h.put(edge);
+    forward(&mut h, edge, vec![Flag::StartFlying]);
+    let inside = edge + DVec3::Z * 400.0;
+    forward(&mut h, inside, Vec::new());
+    assert!(copy_feet(&mut h).distance(inside) < 0.01);
+    for step in 1..=3 {
+        forward(
+            &mut h,
+            inside + DVec3::Z * 544.0 * f64::from(step),
+            Vec::new(),
+        );
+        assert!(copy_feet(&mut h).distance(inside) < 0.01, "input {step}");
+    }
+    // The way back is open.
+    forward(&mut h, edge, Vec::new());
+    assert!(copy_feet(&mut h).distance(edge) < 0.01);
+}
+
+/// Inputs from where the player died, sent before its client heard of the respawn, do
+/// not bring it back there. Once the client is at the spawn point, or had a second to
+/// go there, its speed counts again.
+#[test]
+fn a_respawn_is_not_undone() {
+    for hears in [true, false] {
+        let mut h = faster(GameMode::Survival, "/speed 10");
+        // On the floor: the platform's own spawn point is in it.
+        command(&mut h, "/spawnpoint @s 8 16 8");
+        let died_at = h.feet();
+        let cow = h.cow();
+        h.hit_from(cow, 100.0);
+        assert!(h.dead());
+        h.route(PlayerActionPacket {
+            action: EnumsPlayerActionType::Respawn,
+            ..Default::default()
+        });
+        h.tick();
+        assert!(!h.dead());
+        h.drain();
+        let spawn = h.feet();
+        assert!(spawn.distance(died_at) > 2.0);
+
+        let mut stands = |feet: DVec3| {
+            let position = reported(feet).as_vec3();
+            h.route(PlayerAuthInputPacket {
+                position: Vec3 {
+                    x: position.x,
+                    y: position.y,
+                    z: position.z,
+                },
+                input_data: vec![Flag::VerticalCollision],
+                ..Default::default()
+            });
+            h.tick();
+            (copy_feet(&mut h), corrections(h.drain()).len())
+        };
+        for late in 0..if hears { 5 } else { 20 } {
+            let (copy, corrected) = stands(died_at);
+            assert!(copy.distance(spawn) < 0.01, "input {late}: {copy}");
+            assert_eq!(corrected, usize::from(late % 6 == 0), "input {late}");
+        }
+        let mut feet = if hears { spawn } else { died_at };
+        for _ in 0..5 {
+            let (copy, corrected) = stands(feet);
+            assert!(copy.distance(feet) < 0.01, "{copy} is not {feet}");
+            assert_eq!(corrected, 0);
+            feet.z += 2.158;
+        }
+    }
 }
 
 /// The movement attribute carries the speed as a modifier, and the sprint's on top of it.

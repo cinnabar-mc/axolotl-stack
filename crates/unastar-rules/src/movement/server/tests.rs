@@ -1725,3 +1725,67 @@ fn honest_clients_table() {
         println!("{name} | {corrections}");
     }
 }
+
+/// An ordinary flight's 64 blocks are held to the square, which a root would round down.
+#[test]
+fn a_flight_just_past_its_reach_is_refused() {
+    for (to, judgement) in [
+        ([64.0, 0.0, 0.0], Judgement::Trusted(Trust::Flight)),
+        ([64.0, 0.0, 0.02], Judgement::Refused(Trust::Flight)),
+    ] {
+        let mut motion = at_rest([0.0; 3]);
+        let input = Input {
+            feet: to,
+            ..Input::default()
+        };
+        let flies = Situation {
+            flight: Some(MAX_TRUSTED_MOVE),
+            ..Situation::default()
+        };
+        assert_eq!(motion.input(&input, &SKY, &flies).judgement, judgement);
+    }
+}
+
+/// Who is taken at its word walks onto soul ground and off it, and changes its boots
+/// there, with the soul speed anybody has; a flight over it keeps what it has.
+#[test]
+fn a_trusted_walk_has_the_soul_speed_of_its_ground() {
+    const SOUL: Block = solid(BlockKind::SoulSoil, 0.6);
+    let field = Field(|[_, y, z]| match (y < 0, (2..6).contains(&z)) {
+        (false, _) => Block::AIR,
+        (true, true) => SOUL,
+        (true, false) => STONE,
+    });
+    let boots = |soul_speed| MovementGear {
+        enchantments: Enchantments { soul_speed, ..BARE },
+        ..GEAR
+    };
+    let mut motion = at_rest([0.5, 0.0, 0.5]);
+    let mut walks = |z: f32, on_ground: bool, level: u8| {
+        let input = Input {
+            feet: [0.5, if on_ground { 0.0 } else { 1.0 }, z],
+            controls: walk(),
+            flags: Flags {
+                vertical_collision: on_ground,
+                ..Flags::default()
+            },
+            ..Input::default()
+        };
+        let trusted = Situation {
+            flight: Some(640.0),
+            ..wearing(boots(level))
+        };
+        let outcome = motion.input(&input, &field, &trusted);
+        assert_eq!(outcome.judgement, Judgement::Trusted(Trust::Flight));
+        let body = &motion.body;
+        assert_eq!(body.movement_speed, body.walk_speed());
+        (body.soul, body.soul_renewed)
+    };
+    assert_eq!(walks(1.5, true, 3), (0, false), "stone");
+    assert_eq!(walks(3.5, true, 3), (3, true), "onto soul soil");
+    assert_eq!(walks(4.5, true, 3), (3, true), "along it");
+    assert_eq!(walks(4.5, true, 0), (0, false), "boots off, standing still");
+    assert_eq!(walks(5.5, true, 3), (3, true), "boots on");
+    assert_eq!(walks(7.5, false, 3), (3, false), "in the air");
+    assert_eq!(walks(8.5, true, 3), (0, false), "off it");
+}

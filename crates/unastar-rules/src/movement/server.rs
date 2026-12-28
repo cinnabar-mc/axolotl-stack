@@ -279,6 +279,8 @@ pub struct Motion {
     spare: f32,
     /// No input since joining or respawning yet.
     settling: bool,
+    /// Inputs left after a respawn in which the client may not have heard of it.
+    returning: u8,
     /// The jump key was pressed, once or an odd number of times, in inputs that were
     /// not played ([`Motion::hold`]): what it does to an elytra is still to come.
     held_press: bool,
@@ -559,6 +561,7 @@ impl Motion {
             late_effects: None,
             spare: 0.0,
             settling: true,
+            returning: 0,
             held_press: false,
             closed: false,
             moves: Vec::new(),
@@ -586,6 +589,13 @@ impl Motion {
     pub fn respawned(&mut self, feet: [f32; 3]) {
         self.place(feet);
         self.settling = true;
+        self.returning = LATE;
+    }
+
+    /// Whether the client may not have heard of its respawn: it was not at the copy since,
+    /// for less than a second. Taken at its word for a speed, it would undo the respawn.
+    pub fn returning(&self) -> bool {
+        self.returning > 0
     }
 
     fn place(&mut self, feet: [f32; 3]) {
@@ -603,6 +613,7 @@ impl Motion {
         self.deaf = 0;
         self.unheard = None;
         self.spare = 0.0;
+        self.returning = 0;
         self.held_press = false;
         self.moves.clear();
     }
@@ -739,6 +750,12 @@ impl Motion {
         });
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);
+        self.returning = match outcome.judgement {
+            Judgement::Refused(_) | Judgement::Judged(Verdict::Correct | Verdict::Rejected) => {
+                self.returning.saturating_sub(1)
+            }
+            Judgement::Trusted(_) | Judgement::Judged(_) => 0,
+        };
         self.last = Some(outcome.judgement);
         self.corrections += u32::from(outcome.correction.is_some());
         outcome
@@ -860,7 +877,7 @@ impl Motion {
             };
         }
         if let Some(reach) = situation.flight {
-            return self.fly(input, situation.elytra, reach);
+            return self.fly(input, terrain, situation.elytra, reach);
         }
         self.simulate(input, terrain, situation)
     }
@@ -1260,10 +1277,16 @@ impl Motion {
     /// choose, and the state the simulation carries from one input to the next
     /// as the client's flags report it, so the copy picks up where the client
     /// is when it lands. Farther than `reach`, the input is rejected whole.
-    fn fly(&mut self, input: &Input, elytra: Elytra, reach: f32) -> Outcome {
+    fn fly(
+        &mut self,
+        input: &Input,
+        terrain: &impl Terrain,
+        elytra: Elytra,
+        reach: f32,
+    ) -> Outcome {
         let (controls, flags) = (input.controls, input.flags);
         let d = offset(self.body.feet, input.feet);
-        if length(d) > reach {
+        if d.iter().map(|v| v * v).sum::<f32>() > reach * reach {
             return Outcome {
                 feet: self.body.feet,
                 on_ground: self.body.on_ground,
@@ -1277,6 +1300,8 @@ impl Motion {
             };
         }
         let mut body = self.body;
+        // Before and after the move, as in a simulated input: a fast walk comes here too.
+        super::tread(&mut body, terrain);
         body.feet = input.feet;
         body.velocity = input.velocity.map(|v| v.clamp(-FASTEST, FASTEST));
         body.on_ground = flags.vertical_collision;
@@ -1286,6 +1311,7 @@ impl Motion {
         body.crouched = false;
         super::count_sneak(&mut body, controls.sneak);
         super::remember(&mut body, &controls, self.body.feet);
+        super::tread(&mut body, terrain);
         carry_on(&mut body, input);
         if flags.start_swimming {
             body.swimming = true;

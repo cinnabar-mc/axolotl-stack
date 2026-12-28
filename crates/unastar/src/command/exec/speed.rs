@@ -23,12 +23,21 @@ use jolyne::valentine::types::{
     SerializedAbilitiesDataSerializedLayer, Vec3,
 };
 use jolyne::valentine::{McpePacket, PlayerAuthInputPacket, SetActorMotionPacket};
+use std::ops::RangeInclusive;
 
 /// Blocks a second at the normal speed: a flight at the ability's 0.05 and a walk at the
 /// attribute's 0.1, once neither gets faster.
 const FLIGHT: f32 = 10.89;
 const WALK: f32 = 4.317;
 const TICKS_PER_SECOND: f32 = 20.0;
+
+/// The multipliers taken: no number made of one rounds to a standstill or runs out of its
+/// type, the square of [`PlayerSpeed::reach`] included.
+const MULTIPLIERS: RangeInclusive<f32> = 0.001..=1000.0;
+
+/// How far from the origin, on any axis, a speed takes a player: block and chunk positions
+/// have room in an `i32` there, however many inputs it flies.
+const WORLD_EDGE: f32 = 30_000_000.0;
 
 /// The inputs a client may be behind by when its speed changes: a second.
 const LATE: u8 = 20;
@@ -45,10 +54,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: SpeedArgs) -> CommandResult {
         SpeedArgs::Reset { .. } => 1.0,
         SpeedArgs::Set { multiplier } => multiplier.unwrap_or(1.0),
     };
-    // The parser takes no number that is not finite, and a step is shorter than the
-    // multiplier, so every other one fits a motion packet.
-    if multiplier <= 0.0 {
-        return failure!("The speed multiplier must be above 0");
+    if !MULTIPLIERS.contains(&multiplier) {
+        let (least, most) = (MULTIPLIERS.start(), MULTIPLIERS.end());
+        return failure!(format!(
+            "The speed multiplier must be from {least} to {most}"
+        ));
     }
     let player = ctx.source.actor();
     let Some(player) = player.filter(|actor| ctx.get::<Player>(*actor).is_some()) else {
@@ -92,9 +102,12 @@ fn set_speed(world: &mut World, player: Entity, multiplier: f32) {
     }
 }
 
-/// Whether a player flies: a spectator always does.
+/// Whether a player flies: a spectator always does, others where their game mode can.
 pub(crate) fn is_flying(state: Option<&PlayerState>, mode: Option<&GameMode>) -> bool {
-    state.is_some_and(|state| state.flying) || mode == Some(&GameMode::Spectator)
+    mode.is_some_and(|mode| {
+        *mode == GameMode::Spectator
+            || (mode.allows_flight() && state.is_some_and(|state| state.flying))
+    })
 }
 
 /// How many times faster than normal a player walks and flies.
@@ -136,8 +149,17 @@ impl PlayerSpeed {
 
     /// How far an input may move the player, which is taken at its word; `None` at the
     /// normal speed, once its client goes by it.
-    pub(crate) fn reach(&self) -> Option<f32> {
+    fn reach(&self) -> Option<f32> {
         (self.multiplier != 1.0 || self.late > 0).then_some(MAX_TRUSTED_MOVE * self.fastest)
+    }
+
+    /// [`Self::reach`] for an input that reports `position`: past [`WORLD_EDGE`] the
+    /// player goes no farther than anybody.
+    pub(crate) fn reach_to(&self, position: &Vec3) -> Option<f32> {
+        let inside = [position.x, position.y, position.z]
+            .iter()
+            .all(|v| v.abs() <= WORLD_EDGE);
+        self.reach().filter(|_| inside)
     }
 
     /// What the speed does to the movement attribute. A client that starts or ends a sprint
@@ -225,6 +247,7 @@ mod tests {
     use super::*;
     use crate::command::exec::test_support::Harness;
     use crate::command::{CommandSource, execute};
+    use crate::entity::effects::{EffectModifiers, SPEED_PER_LEVEL};
     use jolyne::valentine::McpePacketData;
     use jolyne::valentine::types::Vec2;
 
@@ -316,7 +339,7 @@ mod tests {
         h.sent(alice);
         // No `f32` is as small, nor as large.
         let least = format!("/speed 0.{}1", "0".repeat(46));
-        let most = format!("/speed 1{}", "0".repeat(39));
+        let [large, larger, most] = [37, 38, 39].map(|n| format!("/speed 1{}", "0".repeat(n)));
         for line in [
             "/speed 0",
             "/speed -1",
@@ -325,15 +348,88 @@ mod tests {
             "/speed inf",
             "/speed 5 more",
             "/speed reset more",
+            "/speed 0.00000001",
+            "/speed 0.0009",
+            "/speed 1000.1",
             &least,
+            &large,
+            &larger,
             &most,
         ] {
             assert!(!h.run(alice, line).is_success(), "{line}");
             assert_eq!(speed(&mut h, alice), 12.5, "{line}");
             assert_eq!(h.sent(alice).len(), 0, "{line}");
         }
-        for line in ["/speed 0.01", "/speed 500", "/speed 5000"] {
+        for line in ["/speed 0.001", "/speed 0.01", "/speed 500", "/speed 1000"] {
             assert!(h.run(alice, line).is_success(), "{line}");
+        }
+    }
+
+    /// Whatever the command takes, a walk is told that is no standstill, and every number
+    /// made of it is one, under the strongest speed effect too.
+    #[test]
+    fn every_speed_taken_fits_its_numbers() {
+        use crate::server::game::attributes::movement;
+        let [large, larger] = [37, 38].map(|n| format!("1{}", "0".repeat(n)));
+        for multiplier in ["0.00000001", "0.001", "1000", &large, &larger] {
+            let mut h = Harness::new();
+            let alice = h.player("Alice", true);
+            let output = h.run(alice, &format!("/speed {multiplier}"));
+            let said = &output.messages[0].key;
+            assert!(!said.contains("inf"), "{said}");
+            let mut speed = h.world().get(alice).copied().unwrap_or_default();
+            let amount = PlayerSpeed::modifier(&speed).map_or(0.0, |modifier| modifier.amount);
+            assert!(amount > -1.0, "x{multiplier} stands still");
+            let strongest = EffectModifiers {
+                movement: vec![WireModifier {
+                    amount: SPEED_PER_LEVEL * 256.0,
+                    ..PlayerSpeed {
+                        multiplier: 2.0,
+                        ..speed
+                    }
+                    .modifier()
+                    .unwrap()
+                }],
+                health_boost: 0.0,
+            };
+            let walk = movement(&strongest.with_speed(Some(&speed)), 3, true).current_value;
+            assert!(walk > 0.0 && walk.is_finite(), "x{multiplier}: {walk}");
+            speed.played();
+            let numbers = [speed.reach().unwrap_or(0.0), flight_step(speed.multiplier)];
+            assert!(
+                numbers.iter().all(|n| n.powi(2).is_finite()),
+                "x{multiplier}: {numbers:?}"
+            );
+        }
+    }
+
+    /// A game mode without flight ends it, however the mode came: a reset gives none back.
+    #[test]
+    fn a_reset_gives_back_no_flight_the_mode_took() {
+        for by_command in [true, false] {
+            let mut h = Harness::new();
+            let alice = h.player("Alice", true);
+            let flying = PlayerState {
+                flying: true,
+                ..Default::default()
+            };
+            h.world()
+                .entity_mut(alice)
+                .insert((GameMode::Creative, flying));
+            h.run(alice, "/speed 4");
+            if by_command {
+                h.run(alice, "/gamemode spectator");
+                assert!(h.world().get::<PlayerState>(alice).unwrap().flying);
+                h.run(alice, "/gamemode survival");
+                assert!(!h.world().get::<PlayerState>(alice).unwrap().flying);
+            } else {
+                h.world().entity_mut(alice).insert(GameMode::Survival);
+            }
+            h.sent(alice);
+            h.run(alice, "/speed reset");
+            let sent = h.sent(alice);
+            assert_eq!(abilities(&sent), [(0.05, 1.0, false)], "{by_command}");
+            assert_eq!(motions(&sent), [[0.0; 3]; 0], "{by_command}");
         }
     }
 

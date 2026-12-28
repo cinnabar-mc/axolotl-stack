@@ -288,7 +288,7 @@ pub fn apply_movement(
                     guard.before_input(entity, moment, round_trip);
                 }
                 let speed = speeds.get(entity).ok();
-                let reach = speed.and_then(|(speed, ..)| speed.reach());
+                let reach = speed.and_then(|(speed, ..)| speed.reach_to(&pk.position));
                 // A rejected input is rejected whole, block actions included.
                 let Some(correction) = process_auth_input(
                     entity,
@@ -447,6 +447,8 @@ fn process_auth_input(
         may_fly && !riding && (state.flying || has(Flag::StartFlying)) && !has(Flag::StopFlying);
 
     let old_pos = pos.0;
+    let returning = motion.as_ref().is_some_and(|motion| motion.returning());
+    let reach = reach.filter(|_| !returning);
     let situation = condition
         .as_ref()
         .map_or_else(Situation::default, |condition| {
