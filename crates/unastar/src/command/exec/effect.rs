@@ -65,7 +65,7 @@ pub struct EffectName(Result<EffectType, String>);
 impl EffectName {
     fn known(self) -> Result<EffectType, CommandOutput> {
         self.0
-            .or_else(|name| failure!("commands.effect.notFound", name))
+            .map_err(|name| CommandOutput::failure("commands.effect.notFound", vec![name]))
     }
 }
 
