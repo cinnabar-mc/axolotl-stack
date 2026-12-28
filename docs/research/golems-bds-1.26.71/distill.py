@@ -222,7 +222,7 @@ def transport():
                 run = 0
         out['looks before a rest'][case] = looks[0]
     out['goes to a chest'] = {}
-    for case, arena in arenas('copper-far', 'far|stair'):
+    for case, arena in arenas('copper-far', '^(far|stair) '):
         out['goes to a chest'].setdefault(case, []).append(any(v[2] == 'take' for v in visits(arena)))
     out['after the player left'] = {}
     for case, arena in arenas('copper-shared', 'player'):

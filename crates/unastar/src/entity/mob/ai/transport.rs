@@ -64,7 +64,7 @@ const SIDES: [IVec3; 4] = [IVec3::X, IVec3::NEG_X, IVec3::Z, IVec3::NEG_Z];
 /// reach yet: from this close on it walks straight there, for at most
 /// [`CLOSING_TICKS`].
 const CLOSING: f64 = 1.0;
-const CLOSING_TICKS: u32 = 40;
+const CLOSING_TICKS: u32 = 60;
 /// Into a pit it steps from its rim: from this far, at most so deep (a golem of BDS
 /// goes down to a chest whose lid is 3.05 below it; deeper was not asked).
 const CLOSING_DOWN: f64 = 1.7;
@@ -195,7 +195,7 @@ impl GoalContext<'_> {
             away(a).total_cmp(&away(b))
         });
         let top = chest.as_dvec3() + DVec3::new(0.5, LID_HEIGHT, 0.5);
-        if places.is_empty() && free(top, height) {
+        if places.is_empty() && free(top + DVec3::Y * 0.01, height) {
             places.push(top);
         }
         places
@@ -281,11 +281,36 @@ impl GoalContext<'_> {
     fn path_a_leg(&mut self, place: DVec3) -> bool {
         let way = place - self.body.feet;
         if way.length() <= GO_HOME_LEG {
-            // Without a way down it goes to the rim.
-            self.path_to(place) || (way.y < -0.6 && self.path_toward(place))
+            self.path_to(place) || (way.y < -0.6 && self.path_to_rim_of(place))
         } else {
             self.path_toward(self.body.feet + way.normalize() * GO_HOME_LEG)
         }
+    }
+
+    /// Search the way to the rim of the pit `place` is in, to step in from there.
+    fn path_to_rim_of(&mut self, place: DVec3) -> bool {
+        let (width, height) = (self.body.width, self.body.height);
+        let free = |feet: DVec3, height: f64| {
+            !collides_with_blocks(self.world, Aabb::from_feet(feet, width, height))
+        };
+        let floor = place.floor();
+        let mut rims: Vec<DVec3> = SIDES
+            .iter()
+            .filter_map(|side| {
+                (1..=DEEPEST.ceil() as i32)
+                    .map(|up| {
+                        let cell = side.as_dvec3() + DVec3::Y * f64::from(up);
+                        floor + cell + DVec3::new(0.5, 0.0, 0.5)
+                    })
+                    .find(|feet| free(*feet, height) && !free(*feet - DVec3::Y * 0.1, 0.05))
+            })
+            .collect();
+        let from = self.body.feet;
+        rims.sort_by(|a, b| {
+            a.distance_squared(from)
+                .total_cmp(&b.distance_squared(from))
+        });
+        rims.into_iter().any(|rim| self.path_to(rim))
     }
 
     fn give_up_on(&mut self, chest: IVec3) {
@@ -331,15 +356,12 @@ impl GoalContext<'_> {
             self.states.transport.chest = None;
             return;
         }
-        if self.within_reach_of(chest) && self.body.on_ground {
+        // From aslant the other half of a double chest may hide it: it walks on.
+        if self.within_reach_of(chest) && self.body.on_ground && self.sees_chest(chest) {
             self.nav.stop(self.movement);
             self.look.look_at(centre, PICKUP_HEAD_TURN);
-            if self.sees_chest(chest) {
-                // It waits here for as long as somebody else looks in.
-                self.effects.transport.push(TransportWork::Open(chest));
-            } else {
-                self.give_up_on(chest);
-            }
+            // It waits here for as long as somebody else looks in.
+            self.effects.transport.push(TransportWork::Open(chest));
         } else if self.nav.is_done() {
             // A leg of the way ended, or somebody pushed it away.
             let place = self.stands_beside(chest).first().copied();
