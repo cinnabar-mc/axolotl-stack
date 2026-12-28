@@ -76,8 +76,6 @@ const OUR_TAGS: &[&str] = &[
     "Critical",
     "FlightTicks",
     "enchantPiercing",
-    // The side a shulker sits on.
-    "AttachFace",
     // Empty on an NPC nobody edited, where BDS leaves them out.
     "Actions",
     "InteractiveText",
