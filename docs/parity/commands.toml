@@ -1,5 +1,5 @@
 # Parity status: Commands (commands).
-# One row per command BDS 1.26.51 advertises in `AvailableCommands`: syntax,
+# One row per command BDS 1.26.71 advertises in `AvailableCommands`: syntax,
 # permission, execution and output match BDS.
 #
 # Rows are generated from vanilla data by `cargo run -p parity -- generate`, which

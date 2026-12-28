@@ -1,4 +1,4 @@
-//! Item rows: every item in the BDS 1.26.51 item registry
+//! Item rows: every item in the BDS 1.26.70 item registry
 //! (`unastar_data::items`), with a sub-row per server-side behaviour facet.
 //!
 //! Facets are derived from data, never listed per item: native item

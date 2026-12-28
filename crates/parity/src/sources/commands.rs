@@ -1,4 +1,4 @@
-//! Command rows: every command BDS 1.26.51 advertises in its
+//! Command rows: every command BDS 1.26.71 advertises in its
 //! `AvailableCommands` packet, from the commands lane's decoded capture
 //! `crates/unastar-data/output/available_commands.json`.
 //!
@@ -32,8 +32,8 @@ pub fn rows(root: &Path) -> anyhow::Result<Vec<Row>> {
     let artifact: Artifact =
         serde_json::from_slice(&bytes).with_context(|| format!("decoding {}", path.display()))?;
     anyhow::ensure!(
-        artifact.bds_version == "1.26.51",
-        "{ARTIFACT} is BDS {}, the catalog targets 1.26.51",
+        artifact.bds_version == "1.26.71",
+        "{ARTIFACT} is BDS {}, the catalog targets 1.26.71",
         artifact.bds_version
     );
     Ok(artifact
