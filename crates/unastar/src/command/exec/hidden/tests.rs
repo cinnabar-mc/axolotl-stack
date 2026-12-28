@@ -347,7 +347,7 @@ fn querytarget_describes_targets_like_bds() {
     (cart.0.x, cart.0.z) = (at("x"), at("z"));
     let mut described = 0;
     for case in console_cases(&["querytarget"]) {
-        // All players of the recording, one of them in the Nether.
+        // One player is in the Nether, which the harness has not; `@a` has a test of its own.
         if case.line.contains("HcFar") || case.line.ends_with("@a") {
             continue;
         }
@@ -357,6 +357,57 @@ fn querytarget_describes_targets_like_bds() {
         described += usize::from(ours[0].contains("position"));
     }
     assert!(described >= 4, "{described}");
+}
+
+/// What `/querytarget` printed about each target, sorted. The frame and
+/// what stands between two targets must be BDS's.
+fn targets(printed: &str) -> Vec<String> {
+    let mut targets: Vec<_> = printed
+        .strip_prefix("I Target data: [\n   {\n")
+        .and_then(|rest| rest.strip_suffix("\n   }\n]\n"))
+        .expect("the frame")
+        .split("\n   },\n   {\n")
+        .map(str::to_owned)
+        .collect();
+    targets.sort_unstable();
+    targets
+}
+
+/// `/querytarget @a`: every player of the recording but the one in the Nether, which the
+/// harness has not. BDS names them in no fixed order.
+#[test]
+fn querytarget_lists_every_player_like_bds() {
+    let mut scene = Scene::new();
+    // Not in the recording's scene, and one that is there and not in ours.
+    for name in ["HcAsker", "HcAskingOp", "HcAskingVisitor"] {
+        let player = scene.players[name];
+        scene.h.world().despawn(player);
+    }
+    let books = scene
+        .h
+        .player_at("HcBooks", false, DVec3::new(1.5, -60.0, 14.5));
+    let uuid = "7c0ffee0-5eed-4a11-9d00-000000000005";
+    scene
+        .h
+        .world()
+        .entity_mut(books)
+        .insert(PlayerUuid(uuid.parse().expect("a UUID")));
+
+    let case = console_cases(&["querytarget @a"])
+        .into_iter()
+        .find(|case| case.line == "querytarget @a")
+        .expect("the case");
+    let [theirs] = &case.console[..] else {
+        panic!("one record: {:?}", case.console);
+    };
+    let mut theirs = targets(theirs);
+    let all = theirs.len();
+    theirs.retain(|target| target.contains("\"dimension\" : 0,"));
+    assert_eq!((all, theirs.len()), (6, 5));
+
+    let ours = printed(&scene.console(&case.line));
+    assert_eq!(ours.len(), 1);
+    assert_eq!(targets(&settled(&ours[0])), theirs);
 }
 
 #[test]
@@ -641,6 +692,42 @@ fn no_setting_lets_a_program_ask() {
                 }
             }
         }
+    }
+}
+
+/// An internal request is answered with nothing whether it ran or not, so only the world
+/// tells: an operator's changes no block with a program's origin, and does with a player's.
+#[test]
+fn an_internal_request_of_a_program_changes_nothing() {
+    for tier in Tier::ALL {
+        let mut scene = Scene::new();
+        scene
+            .h
+            .world()
+            .resource_mut::<ServerConfigResource>()
+            .0
+            .protection = Protection::of_tier(tier);
+        assert!(
+            scene
+                .console("changesetting allow-cheats true")
+                .is_success()
+        );
+        let line = "setblock 1 -40 1 stone";
+        let block = |scene: &mut Scene| block_at(scene.h.world(), (1, -40, 1));
+        assert_eq!(block(&mut scene), Some(*AIR));
+        for origin in [AUTOMATION, "AutomationPlayer"] {
+            for id in ["req-1", ""] {
+                let answer = scene.request("HcOp", line, origin, id, true);
+                assert_eq!(answer, None, "{tier:?}: {origin}, id {id:?}");
+                assert_eq!(
+                    block(&mut scene),
+                    Some(*AIR),
+                    "{tier:?}: {origin}, id {id:?}"
+                );
+            }
+        }
+        assert_eq!(scene.request("HcOp", line, "player", "req-1", true), None);
+        assert_ne!(block(&mut scene), Some(*AIR), "{tier:?}: a player's own");
     }
 }
 

@@ -19,7 +19,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | [Blocks](#blocks) | 1477 | 0 | 11 | 574 | 725 | 167 | 99.2% | 725 | 55.3% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2347 | 0 | 0 | 453 | 1718 | 176 | 100.0% | 1943 | 89.5% |
 | Items: registered (exists in the registry, no behaviour) | 2076 | 0 | 0 | 419 | 1657 | 0 | 100.0% | 2069 | 99.7% |
-| [Commands](#commands) | 88 | 0 | 5 | 41 | 41 | 1 | 94.3% | 41 | 47.1% |
+| [Commands](#commands) | 88 | 0 | 5 | 42 | 40 | 1 | 94.3% | 40 | 46.0% |
 | [Protocol](#protocol) | 244 | 16 | 6 | 138 | 43 | 41 | 89.2% | 43 | 21.2% |
 | [World generation](#world-generation) | 1275 | 0 | 33 | 1063 | 70 | 109 | 97.2% | 70 | 6.0% |
 | [Gameplay systems](#gameplay-systems) | 73 | 0 | 17 | 54 | 1 | 1 | 76.4% | 1 | 1.4% |
@@ -1746,7 +1746,7 @@ One row per command BDS 1.26.51 names in `AvailableCommands`: syntax, permission
 | admin | 7 | 0 | 1 | 4 | 2 | 0 | 85.7% | 2 | 28.6% |
 | any | 4 | 0 | 0 | 2 | 2 | 0 | 100.0% | 2 | 50.0% |
 | gamedirectors | 60 | 0 | 3 | 29 | 28 | 0 | 95.0% | 28 | 46.7% |
-| hidden | 6 | 0 | 1 | 2 | 3 | 0 | 83.3% | 3 | 50.0% |
+| hidden | 6 | 0 | 1 | 3 | 2 | 0 | 83.3% | 2 | 33.3% |
 | host | 1 | 0 | 0 | 1 | 0 | 0 | 100.0% | 0 | 0.0% |
 | owner | 10 | 0 | 0 | 3 | 6 | 1 | 100.0% | 6 | 66.7% |
 
@@ -1849,6 +1849,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - waterlogged keeps the water a block is put into in one that can hold it: `structure`
 - what /aimassist set and a preset leave out: 30 and 45 degrees, 5.7 blocks, by angle, the game's preset: `aimassist`
 - what the console and command blocks scheduled is saved with the world; the record BDS keeps for its own was never read with a function in it: `schedule`
+- what the console's /help says of this command was not recorded; ours gives its name and description key, without usage lines: `agent`, `gettopsolidblock`, `listd`, `querytarget`
 - when the targets do not fit spreadDistance apart in 10000 tries nobody moves and the answer is commands.spreadplayers.failure.players with twice maxRange over the root of the targets as the spread that fits: `spreadplayers`
 - whether BDS runs a scheduled function whose player has left or lost its rights is not measured: `schedule`
 - whether BDS stops passing on the actions of a client that repeats them, and at what rate, is not measured: `me`, `tell`, `say`

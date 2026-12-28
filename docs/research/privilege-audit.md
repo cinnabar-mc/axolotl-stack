@@ -134,7 +134,8 @@ this way, and `/say` and `/me` name `External` as the speaker. Decision
 [0111](../decisions/0111-switch-exploits-off-by-default-never-allow-force-op.md), point 2, allows no switch for what gives
 rights or reaches other players' data. So every tier, `vanilla` too, answers each such request as BDS does one without an id.
 Programs connected to a client (`/connect`, Code Builder) can therefore run nothing here.
- `X:` tests are in
+
+`X:` tests are in
 [exec/hidden/tests.rs](../../crates/unastar/src/command/exec/hidden/tests.rs).
 
 | Way in | What checks it | Test |
