@@ -14,8 +14,10 @@
 //!   block turns to air and the mob holds it.
 //! - Placing: a mob holding a block it may place rolls the chance each
 //!   tick; on a hit it picks one offset uniformly in the ranges. An air
-//!   block over a block with a full collision box gets the carried block,
-//!   and the hand empties.
+//!   block over a solid block with a full collision box gets the carried
+//!   block, if it can stay there, and the hand empties. Glass and leaves are
+//!   not solid: nothing is put on them (BDS 1.26.71,
+//!   `testdata/bds-1.26.71-enderman-blocks.json`).
 //!
 //! A goal with `randomly_placeable_blocks` places one of those out of nothing
 //! instead, where there is air, and fires `on_place`: the copper golem turns
@@ -82,9 +84,13 @@ fn offset(rng: &mut impl Rng, xz: OffsetRange, y: OffsetRange) -> IVec3 {
     )
 }
 
-/// Whether the block at `pos` has a full-cube collision box.
+/// Whether the block at `pos` is solid and has a full-cube collision box.
 fn full_block(world: &World, pos: IVec3) -> bool {
-    world.block_at(pos).is_some_and(|state| {
+    let solid = |state: &u32| {
+        let block = world.registry().get_by_runtime_id(*state);
+        block.is_some_and(|entry| entry.data.solid)
+    };
+    world.block_at(pos).filter(solid).is_some_and(|state| {
         let mut boxes = block_collision_aabbs(state);
         boxes
             .next()

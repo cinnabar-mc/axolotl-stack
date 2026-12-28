@@ -59,6 +59,10 @@ creepers (all of them after one tick) did so at once.
 - **Roofs.** At noon a glass roof changes nothing (0.022 a tick, 0.027 without). Under leaves, slabs and stone, with 9, 9
   and 7 of light from the sides, the rate is the dark one.
 
+- **Blocks** (`enderman-blocks`). Endermen with a block in the hand put down 75 in some 600 000 ticks on stone, sand and
+  grass, about one in 8000 ticks each, and none on glass, leaves or slabs in 81 000 to 142 000. A cactus never went on stone,
+  a dandelion neither.
+
 ## Zombies and their kin
 
 - **Mounts** (`find-mount`). A young zombie or drowned looks on tick 16 and every 16 ticks after (`start_delay` 15), a

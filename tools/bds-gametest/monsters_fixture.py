@@ -312,6 +312,24 @@ def snow_and_light(paths: list[Path]) -> dict:
     return {'snow': snow, 'names': names, 'pens': pens, 'light': light, 'flights': stays, 'strays': strays}
 
 
+def enderman_blocks(paths: list[Path]) -> dict:
+    """Blocks endermen put down by what they held and stood on, and the ticks they had for it, of all of them together.
+    Arenas a timeout cut off count as far as they came."""
+    rows = defaultdict(lambda: [0, 0])
+    for path in paths:
+        for name, arena in json.loads(path.read_text(encoding='utf-8'))['arenas'].items():
+            if ' over ' not in name or arena['errors']:
+                continue
+            row = rows[name.split(' ', 1)[1].split('@')[0]]
+            tracks = arena['tracks']
+            last = arena['ticks'] or max(change[0] for track in tracks.values() for changes in track.values() for change in changes)
+            row[0] += sum(not value.startswith('air') for changes in tracks.get('blocks', {}).values() for _, value in changes[1:])
+            for track in tracks.values():
+                here = track.get('here', [])
+                row[1] += sum(end - start for (start, there), (end, _) in zip(here, [*here[1:], [last, None]]) if there)
+    return {'rows': [[*name.split(' over '), *row] for name, row in rows.items()]}
+
+
 def cures(paths: list[Path]) -> dict:
     """Ticks from the apple to the villager, by what stands around, and the villager's health, effects and name."""
     rows = []
@@ -333,7 +351,8 @@ def cures(paths: list[Path]) -> dict:
 
 FIXTURES = {'spider-leaps': spider_leaps, 'creeper-water': creeper_water, 'creeper-kills': creeper_kills, 'enderman': enderman,
             'find-mount': find_mount, 'turtle-eggs': turtle_eggs, 'breath': breath, 'slime-float': slime_float, 'spear': spear,
-            'drowned-throw': drowned_throw, 'melee-pane': melee_pane, 'snow-and-light': snow_and_light, 'cures': cures, 'first-step': first_step}
+            'drowned-throw': drowned_throw, 'melee-pane': melee_pane, 'snow-and-light': snow_and_light, 'cures': cures, 'first-step': first_step,
+            'enderman-blocks': enderman_blocks}
 
 
 def main() -> int:

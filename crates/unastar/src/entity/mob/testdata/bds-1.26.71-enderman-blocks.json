@@ -1,0 +1,12 @@
+{"bds":"1.26.71",
+"from":"tools/bds-gametest/monsters_fixture.py",
+"rows":[
+["cactus","stone",0,200765],
+["cactus","sand",22,199836],
+["dandelion","stone",0,200819],
+["dandelion","grass_block",32,200805],
+["grass_block","stone",21,200760],
+["grass_block","smooth_stone_slab",0,141519],
+["grass_block","glass",0,81780],
+["grass_block","oak_leaves",0,81383]
+]}

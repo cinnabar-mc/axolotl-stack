@@ -1115,3 +1115,49 @@ fn an_enderman_chases_by_teleport_as_often_as_on_bds() {
         }
     }
 }
+
+/// `behavior.place_block`: an enderman puts its block down where BDS's do and nowhere
+/// else: on a solid full block on which it can stay.
+#[test]
+fn endermen_put_blocks_where_bds_ones_do() {
+    use crate::entity::mob::components::PlaceBlockGoal;
+
+    #[derive(Deserialize)]
+    struct Rows {
+        /// What they hold, what they stand on, blocks put down, ticks of all of them.
+        rows: Vec<(String, String, u32, u32)>,
+    }
+    let bds: Rows = bds!("enderman-blocks");
+    assert_eq!(bds.rows.len(), 8);
+    for (held, floor, placed, ticks) in &bds.rows {
+        assert!(*ticks > 80_000, "{held} over {floor}");
+        let mut a = night(63, GameMode::Creative);
+        a.move_player(DVec3::new(8.5, 100.0, -8.5));
+        for x in 4..=12 {
+            for z in 4..=12 {
+                a.set_block(IVec3::new(x, 63, z), &format!("minecraft:{floor}"));
+            }
+        }
+        let home = DVec3::new(
+            8.5,
+            SURFACE - if floor.ends_with("slab") { 0.5 } else { 0.0 },
+            8.5,
+        );
+        let mob = a.adult(ENDERMAN, home);
+        freeze(&mut a, mob);
+        // Every tick instead of one in 2000.
+        a.world().get_mut::<PlaceBlockGoal>(mob).unwrap().chance = 1.0;
+        let state = block(&format!("minecraft:{held}"));
+        let stack = world_stack(a.world(), &format!("minecraft:{held}"), 1).unwrap();
+        let mut gear = MobEquipment::default();
+        let stack = stack.with_runtime_id(i32::try_from(state).unwrap());
+        gear.set(GearSlot::Mainhand, stack, true);
+        a.world().entity_mut(mob).insert(gear);
+        let put = (0..200).any(|_| {
+            a.world().get_mut::<Position>(mob).unwrap().0 = home;
+            a.ticks(1);
+            crate::entity::mob::ai::carry::carried(a.world(), mob).is_none()
+        });
+        assert_eq!(put, *placed > 0, "{held} over {floor}");
+    }
+}
