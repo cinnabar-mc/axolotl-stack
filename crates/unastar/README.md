@@ -1203,15 +1203,18 @@ multiplying, being pushed) is measured on BDS 1.26.71, as is the flight of its b
 ([notes](../../docs/research/shulker-bds-1.26.71.md)). Nothing of the shell is saved. An end
 crystal (`entity::end_crystal`) goes off by its definition's `on_hurt`. One hit marks
 it and a system sets off the marked ones, at most eight a tick, so a field of them
-goes one after the other without recursion. The same hit tells the dragon it heals
-(`entity::dragon::crystal_destroyed`).
+goes one after the other without recursion. The same hit ends a respawn the crystal was
+part of (`entity::dragon::crystal_destroyed`); a living dragon minds neither the loss nor
+who did it. The blast is measured from the crystal's foot.
 
 The ender dragon (`entity::dragon`) has phases and a flight of its own, not goals over a
 path. The fight around it (`entity::dragon::fight`) is a resource of the End's world: the
 first arrival (towers, crystals, closed exit portal, dragon), a death (open portal,
 gateway, one egg, 12,000 experience once), and the respawn by four crystals. Towers,
 gateways, the portal, a respawn, a perch and three deaths are compared with BDS 1.26.51
-(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). It is saved as BDS's `TheEnd`
+(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). How the dragon flies, decides,
+strikes and is healed, and what ends or holds a respawn, is measured on BDS 1.26.71
+(`docs/research/dragon-bds-1.26.71.md`; scripts in `testdata/measure/`). It is saved as BDS's `TheEnd`
 record, so a fight goes on in either server. After a crash the exit portal that is built
 decides ([decision 0132](../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md)).
 
