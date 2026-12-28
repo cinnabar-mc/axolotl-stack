@@ -6,7 +6,8 @@
 //! player: each input is simulated and the position the client reports is
 //! judged against it, as BDS 1.26.51 does (`player_life::authority`, which
 //! answers with `CorrectPlayerMovePrediction`); inputs the simulation does
-//! not cover are trusted within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`].
+//! not cover are trusted within [`MAX_TRUSTED_MOVE`], those of a player with a speed
+//! of its own (`/speed`, [`PlayerSpeed`]) as far as that takes it.
 //! An input past what the player's time allows ([`InputPace`]) is not played: it
 //! turns the player, and what it starts or stops counts, but it moves nobody, ends
 //! or begins no fall, advances no break and is not relayed; a client that says it
@@ -26,21 +27,18 @@ use bevy_ecs::query::QueryData;
 use bevy_ecs::system::SystemParam;
 use glam::DVec3;
 
-/// Farthest one trusted `PlayerAuthInput` may move a player from its
-/// server-tracked position (from the server's copy, for a player that has
-/// one: [`MAX_TRUSTED_MOVE`]).
-const MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK: f64 = MAX_TRUSTED_MOVE as f64;
-
 use super::packet_queues::{
     BlockAction, BlockPacketQueue, MovementEvents, MovementInput, MovementPacketQueue,
 };
+use crate::command::exec::speed::{PlayerSpeed, is_flying, motion_packet};
 use crate::ecs::events::ServerEvent;
 use crate::ecs::resources::RealTime;
 use crate::entity::components::transform::{Position, Rotation};
 use crate::entity::components::{
-    ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState,
+    ArmourInventory, Effects, GameMode, PlayerInput, PlayerSession, PlayerState, RuntimeEntityId,
 };
 use crate::entity::mob::environment::exposure::Freezing;
+use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::{
     Elytra, Judgement, LoadedBlocks, MAX_TRUSTED_MOVE, MotionTable, Outcome, PlayerMotion,
     Situation, Trust, WorldTerrain, movement_effects_of, movement_gear_of,
@@ -168,6 +166,17 @@ pub struct RidingInputs<'w, 's> {
     drivers: Option<ResMut<'w, crate::entity::mob::mounts::steer::DriverInputs>>,
 }
 
+/// The players with a speed of their own (`/speed`).
+type Speeds<'w, 's> = Query<
+    'w,
+    's,
+    (
+        &'static mut PlayerSpeed,
+        &'static RuntimeEntityId,
+        Has<Dead>,
+    ),
+>;
+
 /// System, once a tick before its inputs: the time their players may spend goes on, and
 /// the copies of those glide no longer that the server stopped.
 pub fn begin_inputs(mut players: MovingPlayers, mut pacing: Pacing) {
@@ -203,7 +212,12 @@ pub fn apply_movement(
     table: Option<Res<MotionTable>>,
     sessions: Query<&PlayerSession>,
     sleepers: Query<(), With<crate::entity::player_life::sleep::Sleeping>>,
-    (mut riding, mut pacing, solids): (RidingInputs, Pacing, Option<Res<Solids>>),
+    (mut riding, mut pacing, solids, mut speeds): (
+        RidingInputs,
+        Pacing,
+        Option<Res<Solids>>,
+        Speeds,
+    ),
     mut guard: Guard,
 ) {
     if queue.0.is_empty() {
@@ -273,10 +287,18 @@ pub fn apply_movement(
                     let round_trip = sessions.get(entity).ok().and_then(|s| s.round_trip());
                     guard.before_input(entity, moment, round_trip);
                 }
+                let speed = speeds.get(entity).ok();
+                let reach = speed.and_then(|(speed, ..)| speed.reach_to(&pk.position));
                 // A rejected input is rejected whole, block actions included.
-                let Some(correction) =
-                    process_auth_input(entity, &pk, in_time, &mut players, &mut events, &world)
-                else {
+                let Some(correction) = process_auth_input(
+                    entity,
+                    &pk,
+                    in_time,
+                    reach,
+                    &mut players,
+                    &mut events,
+                    &world,
+                ) else {
                     guard.report_false_position(entity);
                     continue;
                 };
@@ -298,6 +320,22 @@ pub fn apply_movement(
                         "Sent CorrectPlayerMovePrediction"
                     );
                     let _ = session.send(McpePacket::from(correction));
+                }
+                if in_time && let Ok((mut speed, id, dead)) = speeds.get_mut(entity) {
+                    let flies = !dead
+                        && !riding.riders.contains(entity)
+                        && players
+                            .get(entity)
+                            .is_ok_and(|(_, _, state, .., condition)| {
+                                is_flying(Some(state), condition.map(|condition| condition.mode))
+                            });
+                    if flies
+                        && let Some(velocity) = speed.flight(&pk)
+                        && let Ok(session) = sessions.get(entity)
+                    {
+                        let _ = session.send(motion_packet(id.0, velocity));
+                    }
+                    speed.played();
                 }
                 // What it says of the vehicle or mount it rides, to be judged
                 // there: a mount goes no faster for more inputs either.
@@ -378,12 +416,14 @@ fn item_requests(
 /// Process a PlayerAuthInput packet: position, rotation, input flags, the
 /// sneak and flight toggles; the move and the other toggles go to
 /// [`PlayerMoves`]. Of one that is not `in_time` ([`InputPace`]) only the
-/// rotation and the toggles count, which a client sends once and goes by.
-/// Returns the correction to send, if any, or `None` for an input rejected whole.
+/// rotation and the toggles count, which a client sends once and goes by. A player
+/// with a `reach` is taken at its word that far. Returns the correction to send, if
+/// any, or `None` for an input rejected whole.
 fn process_auth_input(
     entity: Entity,
     pk: &jolyne::valentine::PlayerAuthInputPacket,
     in_time: bool,
+    reach: Option<f32>,
     players: &mut MovingPlayers,
     events: &mut ResMut<MovementEvents>,
     world: &MovementWorld<'_, '_, '_>,
@@ -407,10 +447,12 @@ fn process_auth_input(
         may_fly && !riding && (state.flying || has(Flag::StartFlying)) && !has(Flag::StopFlying);
 
     let old_pos = pos.0;
+    let returning = motion.as_ref().is_some_and(|motion| motion.returning());
+    let reach = reach.filter(|_| !returning);
     let situation = condition
         .as_ref()
         .map_or_else(Situation::default, |condition| {
-            let mut situation = situation_of(condition, flying || world.trusted);
+            let mut situation = situation_of(condition, flying || world.trusted, reach);
             if flying {
                 // It closes an elytra, and none opens before it ends (BDS 1.26.51,
                 // `fly_*` of `corpus-elytra.json`).
@@ -557,7 +599,7 @@ fn moment_of(
 
 /// The input's outcome: the server's copy judges it, or, for a player
 /// without one (no world to simulate in), the reported position is taken
-/// within [`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`] of `old_pos`. One that is not
+/// as near to `old_pos` as a flying player's. One that is not
 /// `in_time` leaves the copy where it is. `None` rejects the input whole.
 fn judge_position(
     entity: Entity,
@@ -591,8 +633,9 @@ fn judge_position(
             };
             motion.input(pk, &among, situation)
         }
-        _ => (old_pos.distance(reported) <= MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK)
-            .then(|| Outcome::reported(pk)),
+        _ => (old_pos.distance(reported)
+            <= f64::from(situation.flight.unwrap_or(MAX_TRUSTED_MOVE)))
+        .then(|| Outcome::reported(pk)),
     };
     if outcome.is_none() {
         tracing::warn!(
@@ -607,10 +650,11 @@ fn judge_position(
 
 /// What the movement authority reads about a player besides its movement;
 /// `flying` is the flight the input asks for, in a game mode that can fly, or a
-/// world that trusts its clients like flying ones.
-fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool) -> Situation {
+/// world that trusts its clients like flying ones; `reach` that of its [`PlayerSpeed`].
+fn situation_of(condition: &ConditionItem<'_, '_>, flying: bool, reach: Option<f32>) -> Situation {
+    let flying = flying || *condition.mode == GameMode::Spectator;
     Situation {
-        flight: flying || *condition.mode == GameMode::Spectator,
+        flight: reach.or(flying.then_some(MAX_TRUSTED_MOVE)),
         elytra: condition.armour.map_or(Elytra::None, worn_elytra),
         effects: movement_effects_of(condition.effects, condition.freezing),
         gear: movement_gear_of(condition.armour),

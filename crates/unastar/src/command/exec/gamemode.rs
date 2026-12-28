@@ -10,7 +10,7 @@
 //! (`testdata/bds-equip-sounds.json`, `modes`).
 
 use crate::command::prelude::*;
-use crate::entity::components::{GameMode, Player, RuntimeEntityId};
+use crate::entity::components::{GameMode, Player, PlayerState, RuntimeEntityId};
 use crate::entity::player_life::actor_data::{self, ExplicitGameMode};
 use crate::server::broadcast::add_player_game_type;
 use crate::server::game::ServerConfigResource;
@@ -156,6 +156,11 @@ fn change_game_mode(world: &mut World, player: Entity, mode: GameMode, explicit:
         entity.insert(ExplicitGameMode);
     } else {
         entity.remove::<ExplicitGameMode>();
+    }
+    if !mode.allows_flight()
+        && let Some(mut state) = entity.get_mut::<PlayerState>()
+    {
+        state.flying = false;
     }
     if explicit && !changed {
         return;

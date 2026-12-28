@@ -2645,6 +2645,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a herd of 100, and 1,000,000 for a weight, a rarity and the seconds of a delay in a spawn rule: `platform.addons`
 - a mob that found no way and is pushed about within its block looks again after up to 20 ticks, unless a block near it changes or its target leaves its block: `mobs.pathfinding`
 - a player who left within the last save interval is written with the next save, so a crash before it costs that player everything since the save before, up to 60 s plus the length of the save: ours: `world.persistence`
+- a player with a speed of its own (/speed, ours and no command of BDS, decision 0163) is not judged but taken at its word, up to 64 blocks an input times its speed (0.001 to 1000), and at least 64: `player.movement`
 - a respawn waits for its point's columns, and one that cannot be read sends the player to the world spawn: `player.death_respawn`
 - a running brew is saved every 100 ticks, so a reload may take it back by up to 5 seconds: `crafting.brewing`
 - a running smelt is saved every 80 ticks, so a reload may take it back by up to 4 seconds: `crafting.smelting`

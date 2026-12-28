@@ -20,8 +20,8 @@
 //!
 //! What a client reports therefore never adds to what it can do: a false
 //! position, velocity or landing is worth no more than an honest one. An input
-//! outside of that is judged like any other. Only flight, which the server
-//! grants itself, takes the client at its word.
+//! outside of that is judged like any other. Only flight and a speed of its own,
+//! which the server grants itself, take the client at its word.
 //!
 //! Free of the server's packets and world: `unastar`
 //! (`entity/player_life/authority.rs`) turns a packet into an [`Input`] and
@@ -69,8 +69,8 @@ pub struct Flags {
 /// Why an input was not judged: the copy took the client's state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Trust {
-    /// Flying in a game mode that can fly, or a spectator: flight is not
-    /// simulated.
+    /// Flying in a game mode that can fly, a spectator, or a player the server gave
+    /// a speed of its own: none of it is simulated.
     Flight,
     /// A block the simulation does not reproduce is near.
     Block,
@@ -102,8 +102,8 @@ pub enum Judgement {
 /// How far from the spawn point the first input may put the copy.
 const SPAWN_SETTLE: f32 = 2.0;
 
-/// The farthest a trust the server grants (flight) may move the
-/// copy: farther, the input is rejected whole and the copy stays.
+/// The farthest a flight may move the copy in an input: farther, the input is
+/// rejected whole and the copy stays.
 pub const MAX_TRUSTED_MOVE: f32 = 64.0;
 
 /// The fastest velocity, per axis, that anything gives the copy: a flying client,
@@ -212,8 +212,9 @@ pub enum Elytra {
 /// input.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct Situation {
-    /// Flying in a game mode that can fly, or a spectator.
-    pub flight: bool,
+    /// How far an input may move a player that is taken at its word ([`Trust::Flight`]):
+    /// [`MAX_TRUSTED_MOVE`], or more for one the server made faster.
+    pub flight: Option<f32>,
     /// Whether the input may start a glide or go on with one.
     pub elytra: Elytra,
     pub effects: MovementEffects,
@@ -278,6 +279,8 @@ pub struct Motion {
     spare: f32,
     /// No input since joining or respawning yet.
     settling: bool,
+    /// Inputs left after a respawn in which the client may not have heard of it.
+    returning: u8,
     /// The jump key was pressed, once or an odd number of times, in inputs that were
     /// not played ([`Motion::hold`]): what it does to an elytra is still to come.
     held_press: bool,
@@ -558,6 +561,7 @@ impl Motion {
             late_effects: None,
             spare: 0.0,
             settling: true,
+            returning: 0,
             held_press: false,
             closed: false,
             moves: Vec::new(),
@@ -585,6 +589,13 @@ impl Motion {
     pub fn respawned(&mut self, feet: [f32; 3]) {
         self.place(feet);
         self.settling = true;
+        self.returning = LATE;
+    }
+
+    /// Whether the client may not have heard of its respawn: it was not at the copy since,
+    /// for less than a second. Taken at its word for a speed, it would undo the respawn.
+    pub fn returning(&self) -> bool {
+        self.returning > 0
     }
 
     fn place(&mut self, feet: [f32; 3]) {
@@ -602,6 +613,7 @@ impl Motion {
         self.deaf = 0;
         self.unheard = None;
         self.spare = 0.0;
+        self.returning = 0;
         self.held_press = false;
         self.moves.clear();
     }
@@ -738,6 +750,12 @@ impl Motion {
         });
         // The rocket burns on through inputs that are not simulated.
         self.rocket = self.rocket.saturating_sub(1);
+        self.returning = match outcome.judgement {
+            Judgement::Refused(_) | Judgement::Judged(Verdict::Correct | Verdict::Rejected) => {
+                self.returning.saturating_sub(1)
+            }
+            Judgement::Trusted(_) | Judgement::Judged(_) => 0,
+        };
         self.last = Some(outcome.judgement);
         self.corrections += u32::from(outcome.correction.is_some());
         outcome
@@ -858,8 +876,8 @@ impl Motion {
                 late_push: false,
             };
         }
-        if situation.flight {
-            return self.fly(input, situation.elytra);
+        if let Some(reach) = situation.flight {
+            return self.fly(input, terrain, situation.elytra, reach);
         }
         self.simulate(input, terrain, situation)
     }
@@ -1258,11 +1276,17 @@ impl Motion {
     /// A flying client's position and velocity, which the server lets it
     /// choose, and the state the simulation carries from one input to the next
     /// as the client's flags report it, so the copy picks up where the client
-    /// is when it lands. Too far, the input is rejected whole.
-    fn fly(&mut self, input: &Input, elytra: Elytra) -> Outcome {
+    /// is when it lands. Farther than `reach`, the input is rejected whole.
+    fn fly(
+        &mut self,
+        input: &Input,
+        terrain: &impl Terrain,
+        elytra: Elytra,
+        reach: f32,
+    ) -> Outcome {
         let (controls, flags) = (input.controls, input.flags);
         let d = offset(self.body.feet, input.feet);
-        if d.iter().map(|v| v * v).sum::<f32>() > MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE {
+        if d.iter().map(|v| v * v).sum::<f32>() > reach * reach {
             return Outcome {
                 feet: self.body.feet,
                 on_ground: self.body.on_ground,
@@ -1276,6 +1300,8 @@ impl Motion {
             };
         }
         let mut body = self.body;
+        // Before and after the move, as in a simulated input: a fast walk comes here too.
+        super::tread(&mut body, terrain);
         body.feet = input.feet;
         body.velocity = input.velocity.map(|v| v.clamp(-FASTEST, FASTEST));
         body.on_ground = flags.vertical_collision;
@@ -1285,6 +1311,7 @@ impl Motion {
         body.crouched = false;
         super::count_sneak(&mut body, controls.sneak);
         super::remember(&mut body, &controls, self.body.feet);
+        super::tread(&mut body, terrain);
         carry_on(&mut body, input);
         if flags.start_swimming {
             body.swimming = true;

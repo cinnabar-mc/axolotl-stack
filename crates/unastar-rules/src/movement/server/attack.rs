@@ -738,7 +738,7 @@ fn run(case: &Case, goal: Goal, client: Client, effort: Effort, seed: u64, hits:
 }
 
 const PLAIN: Situation = Situation {
-    flight: false,
+    flight: None,
     elytra: Elytra::None,
     effects: MovementEffects {
         jump_boost: 0,

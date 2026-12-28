@@ -206,18 +206,22 @@ async fn run_client(addr: SocketAddr, console: std::sync::mpsc::Sender<String>) 
         .expect("join completes");
     let mut client = Client { play };
 
-    // The join ends with BDS's command list, byte for byte.
-    let commands = loop {
+    // The join ends with BDS's command list, byte for byte, and behind it `/speed`, ours.
+    let mut commands = loop {
         if let McpePacketData::AvailableCommandsPacket(packet) = client.next().await {
             break packet;
         }
     };
+    let speed = commands.commands.pop().expect("commands");
+    assert_eq!(&*speed.name, "speed");
+    let reset = commands.enum_data.pop().expect("enums");
+    assert_eq!(&*reset.name, "SpeedReset");
     let mut bytes = vec![AVAILABLE_COMMANDS_ID];
     commands.encode(&mut bytes).expect("encode");
     assert_eq!(
         format!("{:x}", Sha256::digest(&bytes)),
         captured_commands_sha256(),
-        "AvailableCommands equals the BDS operator capture"
+        "AvailableCommands without /speed equals the BDS operator capture"
     );
 
     // Without online authentication only the console makes an operator.
@@ -298,6 +302,19 @@ async fn run_client(addr: SocketAddr, console: std::sync::mpsc::Sender<String>) 
         }
     };
     assert!((1000..1100).contains(&synced), "clock synced at {synced}");
+
+    // /speed, ours: the client flies by the velocities it is sent, not by itself.
+    for (line, fly_speed) in [("/speed 10", 0.0), ("/speed reset", 0.05)] {
+        let (_, count, side) = client.command(line).await;
+        assert_eq!(count, 1, "{line}");
+        assert!(
+            side.iter().any(
+                |p| matches!(p, McpePacketData::UpdateAbilitiesPacket(update)
+            if update.data.layers[0].fly_speed == fly_speed)
+            ),
+            "{line}"
+        );
+    }
 
     // Unknown commands and syntax errors answer like BDS.
     let (messages, count, _) = client.command("/notacommand").await;

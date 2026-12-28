@@ -16,6 +16,7 @@ use glam::DVec3;
 use super::exchange::{self, Arriving, Landing};
 use super::{Arrival, Departing};
 use crate::command::Operator;
+use crate::command::exec::speed::PlayerSpeed;
 use crate::command::exec::{CameraState, FogStack, FunctionSchedule, Kicked, UnlockedRecipes};
 use crate::crafting::unlocks::RecipeWatch;
 use crate::dimension::portal::end::{self, SeenCredits, WatchingCredits};
@@ -151,6 +152,7 @@ carried! {
     state: PlayerState,
     input: PlayerInput,
     input_locks: InputLocks,
+    speed: PlayerSpeed,
     rotation: Rotation,
     chunk_radius: ChunkRadius,
     health: Health,
@@ -480,6 +482,15 @@ fn unpack(world: &mut World, luggage: Luggage, arrival: Arrival) {
         PlayerFall::default(),
         InWater::default(),
     ));
+    // A client may drop its movement with the dimension. BDS repeats none, so only what
+    // `/speed` made of it is sent again.
+    if carried
+        .speed
+        .is_some_and(|speed| speed.modifier().is_some())
+        && let Some(sent) = &mut carried.sent_attributes
+    {
+        sent.forget_movement();
+    }
     carried.put(&mut entity);
     // Its place among the players stays; what waited there is not done here.
     if let Some(mut packets) = entity.get_mut::<PlayerPackets>() {

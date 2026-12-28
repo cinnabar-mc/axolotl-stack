@@ -529,6 +529,42 @@ fn a_travelling_player_loses_nothing() {
     assert!(left.get(room.server.ecs.world()).is_none());
 }
 
+/// A client forgets its movement attribute with the dimension: `/speed` is told again
+/// behind each change, and nobody else's, as BDS repeats none of it.
+#[test]
+fn a_speed_is_told_again_in_every_dimension() {
+    for (multiplier, told) in [("10", vec![(1.0, 1)]), ("reset", vec![])] {
+        let mut room = Room::new();
+        room.join(1, "Steve", HOME);
+        room.run("op Steve");
+        room.run("execute as Steve run speed 2");
+        room.run(&format!("execute as Steve run speed {multiplier}"));
+        room.settle();
+        for dimension in [Nether, TheEnd, Overworld] {
+            room.got(1);
+            room.go(1, dimension);
+            room.settle();
+            let got = room.got(1);
+            let change =
+                |(_, packet): &_| matches!(packet, McpePacketData::ChangeDimensionPacket(_));
+            let change = got.iter().position(change).expect("told to follow");
+            let rows = |got: &[(u64, McpePacketData)]| -> Vec<(f32, usize)> {
+                got.iter()
+                    .filter_map(|(_, packet)| match packet {
+                        McpePacketData::UpdateAttributesPacket(update) => Some(update),
+                        _ => None,
+                    })
+                    .flat_map(|update| &update.attribute_list)
+                    .filter(|row| &*row.name == "minecraft:movement")
+                    .map(|row| (row.current_value, row.modifiers.len()))
+                    .collect()
+            };
+            assert_eq!(rows(&got[..change]), [], "{multiplier}, to {dimension}");
+            assert_eq!(rows(&got[change..]), told, "{multiplier}, to {dimension}");
+        }
+    }
+}
+
 /// What is about the place a player leaves stays there, and who rides it gets
 /// off, whatever it was doing.
 #[test]

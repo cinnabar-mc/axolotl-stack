@@ -80,8 +80,8 @@ impl CommandRegistry {
         VANILLA.clone()
     }
 
-    /// [`Self::vanilla`] with the items, entities, blocks and cameras of packs as
-    /// arguments.
+    /// What a server runs: [`Self::vanilla`] and the commands of ours, with the items,
+    /// entities, blocks and cameras of packs as arguments.
     pub fn with_names(
         items: &[String],
         entities: &[String],
@@ -92,9 +92,22 @@ impl CommandRegistry {
             .iter()
             .all(|names| names.is_empty())
         {
-            return Self::vanilla();
+            static WITHOUT_PACKS: LazyLock<CommandRegistry> =
+                LazyLock::new(|| CommandRegistry::with_ours(&[], &[], &[], &[]));
+            return WITHOUT_PACKS.clone();
         }
-        Self::over(CommandSchema::with_names(items, entities, blocks, cameras))
+        Self::with_ours(items, entities, blocks, cameras)
+    }
+
+    fn with_ours(
+        items: &[String],
+        entities: &[String],
+        blocks: &[String],
+        cameras: &[String],
+    ) -> Self {
+        let mut registry = Self::over(CommandSchema::with_names(items, entities, blocks, cameras));
+        registry.register(super::exec::speed::run);
+        registry
     }
 
     fn over(schema: CommandSchema) -> Self {

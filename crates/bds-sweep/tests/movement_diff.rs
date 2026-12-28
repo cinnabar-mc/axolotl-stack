@@ -18,7 +18,7 @@ use bds_sweep::scenario::{
 use unastar_rules::movement::authority::Verdict;
 use unastar_rules::movement::impulse::Impulse;
 use unastar_rules::movement::server::{
-    Elytra, Flags, Input, Judgement, Motion, MovementEffects, Situation,
+    Elytra, Flags, Input, Judgement, MAX_TRUSTED_MOVE, Motion, MovementEffects, Situation,
 };
 use unastar_rules::movement::{Aabb, NETWORK_OFFSET, Solid, rest, step};
 
@@ -361,7 +361,7 @@ fn an_elytra_opens_and_closes_like_bds() {
                 flags: Flags::default(),
             };
             let situation = Situation {
-                flight: flies,
+                flight: flies.then_some(MAX_TRUSTED_MOVE),
                 elytra: if scenario.elytra(theirs.tick) && !flies {
                     Elytra::Fit
                 } else {
