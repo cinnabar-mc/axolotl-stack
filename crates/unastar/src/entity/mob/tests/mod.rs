@@ -15,7 +15,7 @@
 //! magma cube replayed against BDS sweeps ([`slime`]), the enderman's
 //! stare, teleports and carried blocks against BDS sweeps ([`enderman`],
 //! [`enderman_places`]), the wither and the breeze ([`bosses`]), the ender
-//! dragon ([`dragon`]), the creaking and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
+//! dragon ([`dragon`]), the breeze and the wind charges against BDS ([`trial_mobs`]), the creaking and its heart ([`creaking`]), the golems ([`golems`]), the blaze, the
 //! ghast and their fireballs
 //! ([`shooters`]), rain and lightning ([`storm`]),
 //! air, climbing and the blocks that act on mobs ([`environment`]),
@@ -127,6 +127,7 @@ mod storm;
 mod strider;
 mod sulfur_cube;
 mod trading;
+mod trial_mobs;
 mod unread;
 mod vehicles;
 mod vex;

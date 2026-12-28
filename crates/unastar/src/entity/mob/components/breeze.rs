@@ -58,7 +58,7 @@ impl ComponentError for BreezeError {}
 pub struct ShotPoint {
     /// Share of the actor's height above its feet.
     pub ratio: f64,
-    /// Blocks more.
+    /// More: along y in heights of the actor, across in blocks.
     pub offset: DVec3,
 }
 
@@ -111,8 +111,8 @@ pub struct JumpAroundTargetGoal {
     pub obstacle_height: i32,
 }
 
-/// `minecraft:behavior.move_around_target`: walk to a spot around the target
-/// from too far off, and away from it when it is too near.
+/// `minecraft:behavior.move_around_target`: walk to a spot around the target when it is
+/// too near, or cannot be jumped at.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct MoveAroundTargetGoal {
     pub priority: i32,
@@ -172,9 +172,11 @@ fn goal_filter(json: Option<&FilterJson>) -> Result<Filter, FilterError> {
     )
 }
 
-/// The anchors the breeze uses: its middle (2) and its target's feet (0). Read
-/// from what Java Edition's breeze does with the same offsets: it shoots 0.3
-/// above its middle, at its target's lower body.
+/// The anchors the breeze uses: its middle (2) and its target's feet (0). Its offsets
+/// count in heights: BDS 1.26.71 launches 1.416 over the feet of the breeze, 0.5 + 0.3
+/// of its 1.77, and aims at the middle of players who stand (0.9), sneak and crawl and of
+/// iron golems (1.45), 0 + 0.5 of their heights. Offsets across are not measured: the
+/// packs author none.
 fn shot_point(anchor: i32, offset: &Vec3) -> Result<ShotPoint, BreezeError> {
     let ratio = match anchor {
         0 => 0.0,
@@ -212,8 +214,7 @@ fn compile_fire(b: body::BehaviorFireAtTarget) -> Result<FireAtTargetGoal, Breez
 }
 
 fn compile_jump(b: body::BehaviorJumpAroundTarget) -> Result<JumpAroundTargetGoal, BreezeError> {
-    // The jump checks its flight either way, as the goat's does; the packs
-    // turn the authored check off.
+    // The packs turn the check of the flight off.
     if b.check_collision {
         return Err(BreezeError::Collision);
     }
