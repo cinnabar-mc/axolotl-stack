@@ -187,9 +187,10 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     });
     assert!(arrived, "stopped at {}", a.feet(strider));
     assert!(crossed > 20, "went around: {crossed} ticks on lava");
-    // `tempt_sound` every two to five ticks, as its `sound_interval` is written.
+    // `tempt_sound` every two to five seconds: `sound_interval` is in seconds
+    // (BDS 1.26.71, a tempted cat).
     a.packets();
-    a.ticks(100);
+    a.ticks(400);
     let calls = a
         .packets()
         .iter()
@@ -198,7 +199,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
                 if &*sound.sound_event == "tempt")
         })
         .count();
-    assert!((20..=51).contains(&calls), "{calls} calls");
+    assert!((3..=11).contains(&calls), "{calls} calls");
 }
 
 /// Left alone on a lake too deep to see the ground of, it strolls about on
