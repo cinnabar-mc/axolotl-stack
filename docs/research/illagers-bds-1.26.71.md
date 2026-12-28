@@ -43,7 +43,7 @@ Whose blow fires what and how many vexes an evoker suffers comes from the arenas
 
 What agreed: the shape, number and delays of rings and lines; 6 magic damage that armour does not lower and Resistance does; a reach of 0.2 beside
 the fang's box and none above or below; ground sought from one above the higher to one below the lower of evoker and target (BDS looks at both
-again for each fang, but keeps the direction); ladders and webs do nothing to a vex; the roar's 4 blocks from box to box, also through a wall; the
+again for each fang, but keeps the direction); ladders and webs do nothing to a vex that has not begun to fly (its flight through them was not recorded); the roar's 4 blocks from box to box, also through a wall; the
 horns' reach (3.0 blocks yes, 3.05 no for a villager); 33 ticks a drink, 61 between a witch's throws; jumps every
 20 to 69 ticks for thirty seconds of celebration; `Johnny` from `/summon` or a tag but not from a script, and not `johnny`.
 

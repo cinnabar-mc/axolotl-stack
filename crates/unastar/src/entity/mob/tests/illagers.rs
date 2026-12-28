@@ -22,13 +22,13 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat;
 use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
-    FloatGoal, MeleeAttackGoal, NearestAttackableTargetGoal, OnHurt, OnHurtByPlayer,
-    RangedAttackGoal, TargetNearbySensorConfig,
+    DamageSensorConfig, DealsDamageRule, FloatGoal, MeleeAttackGoal, NearestAttackableTargetGoal,
+    OnHurt, OnHurtByPlayer, RangedAttackGoal, SensorTrigger, TargetNearbySensorConfig,
 };
 use crate::entity::mob::gear::spawn::table_slot;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
 use crate::entity::mob::interaction::naming::name_mob;
-use crate::entity::mob::state::LastHurt;
+use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::mob::{MobKind, SpawnCause, constants::TICKS_PER_SECOND, spawn_mob};
 use crate::entity::player_life::hurt_player;
 use crate::entity::projectile::enchanted::ArrowEnchants;
@@ -553,6 +553,34 @@ fn a_calm_patrolling_pillager_fights_again_when_hurt() {
             assert!(a.world().get::<LastHurt>(mob).is_some(), "missed: {row}");
             assert_eq!(armed(&mut a, mob), of_a_player, "{trigger}: {row}");
         }
+    }
+}
+
+/// `on_hurt`, `on_hurt_by_player`: a throw without damage that a damage sensor turns into
+/// a deadly one fires neither on the mob it killed, but both on one that lives.
+#[test]
+fn a_throw_that_kills_fires_no_on_hurt() {
+    for (left, dies) in [(10_000.0, false), (1.0, true)] {
+        let mut a = floor(346, Difficulty::Normal, GameMode::Survival);
+        let mob = unarmed(&mut a, "pillager");
+        let harsh = SensorTrigger {
+            cause: None,
+            filter: None,
+            event: None,
+            sound: None,
+            deals: DealsDamageRule::Yes,
+            damage_modifier: 5.0,
+            damage_multiplier: 1.0,
+        };
+        let sensor = DamageSensorConfig {
+            triggers: [harsh].into(),
+        };
+        let world = a.world();
+        world.entity_mut(mob).insert((Health::new(left), sensor));
+        strike(&mut a, mob, "a snowball of a player");
+        assert_eq!(health(&mut a, mob), (left - 5.0).max(0.0));
+        assert_eq!(a.world().get::<Dead>(mob).is_some(), dies);
+        assert_eq!(armed(&mut a, mob), !dies, "dies: {dies}");
     }
 }
 

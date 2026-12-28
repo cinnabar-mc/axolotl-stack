@@ -2,7 +2,8 @@
 //! roars; half way through the blow goes out (`mob::combat::roar`), and at the
 //! end `on_roar_end` makes it fight again. Clients see the `ROARING` flag.
 //!
-//! Provisional, no roar of BDS is captured: the sound at the start.
+//! Provisional: the sound goes out with the flag. BDS plays it 0 to 2 ticks after
+//! the flag (`unastar-data/data/measured/technical/ravager.json`).
 
 use std::sync::Arc;
 
