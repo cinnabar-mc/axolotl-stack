@@ -24,6 +24,7 @@ fn bodies(definition: &ActorDefinition) -> impl Iterator<Item = (&str, &str, &Va
 
 #[test]
 fn component_names_round_trip_and_cover_every_vanilla_definition() {
+    let _ = common::samples();
     for &component in ActorComponent::ALL {
         assert_eq!(ActorComponent::from_name(component.name()), Some(component));
     }
@@ -43,6 +44,9 @@ fn component_names_round_trip_and_cover_every_vanilla_definition() {
 
 #[test]
 fn every_typed_vanilla_component_body_decodes() {
+    if !common::samples() {
+        return;
+    }
     let mut decoded = 0usize;
     let mut untyped = 0usize;
     let mut failures = Vec::new();
@@ -70,6 +74,9 @@ fn every_typed_vanilla_component_body_decodes() {
 
 #[test]
 fn cow_and_chicken_components_are_all_typed() {
+    if !common::samples() {
+        return;
+    }
     for identifier in ["minecraft:cow", "minecraft:chicken"] {
         let definition = actor_definitions::get(identifier).expect("vanilla definition");
         let untyped: BTreeSet<_> = bodies(definition)
@@ -88,6 +95,9 @@ fn cow_and_chicken_components_are_all_typed() {
 
 #[test]
 fn pig_and_sheep_components_are_all_typed() {
+    if !common::samples() {
+        return;
+    }
     for identifier in ["minecraft:pig", "minecraft:sheep"] {
         let definition = actor_definitions::get(identifier).expect("vanilla definition");
         let untyped: BTreeSet<_> = bodies(definition)
@@ -103,3 +113,5 @@ fn pig_and_sheep_components_are_all_typed() {
         );
     }
 }
+
+mod common;

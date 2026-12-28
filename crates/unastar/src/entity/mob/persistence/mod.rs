@@ -852,6 +852,7 @@ fn snapshot(
                     chunk,
                     actors,
                     removed_actors,
+                    terrain_stored: false,
                 }
             })
         } else {

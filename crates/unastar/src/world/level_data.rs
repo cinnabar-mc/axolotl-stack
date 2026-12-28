@@ -9,6 +9,7 @@
 //! | `currentTick` | [`TickCounter`] (`/time query gametime`, StartGame's level time) | restored |
 //! | game rules (lower-case names; `locatorbar` is not saved) | [`GameRules`] | restored |
 //! | `Difficulty` | [`Difficulty`] | written, not restored: BDS takes the difficulty from `server.properties` at every start (measured), unastar from its config |
+//! | `commandsEnabled` | [`cheats_allowed`](crate::server::house_rules::cheats_allowed) | written, not restored: `server.allow_cheats` in config decides at every start |
 //! | `SpawnX/Y/Z` (`SpawnY` 32767: never set) | [`LevelSpawn`], `WorldSpawn` | restored when set |
 //! | `rainLevel`, `lightningLevel`, `rainTime`, `lightningTime` | [`Weather`], [`WeatherLevels`] | restored |
 //! | `worldStartCount` | — | counted down at every start, as BDS does |
@@ -288,7 +289,9 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
         WorldGenerator::SuperFlat
         | WorldGenerator::RaisedFlat
         | WorldGenerator::VoidSpawnPlatform { .. } => (2, 0),
-        WorldGenerator::Java { seed } | WorldGenerator::Bedrock { seed, .. } => (1, seed),
+        WorldGenerator::Java { seed }
+        | WorldGenerator::RuntimeOverworld { seed }
+        | WorldGenerator::Bedrock { seed, .. } => (1, seed),
     };
     NewWorld {
         level_name: config.level_name.clone(),
@@ -301,6 +304,7 @@ pub fn new_world(config: &crate::server::ServerConfig) -> NewWorld {
             GameMode::Spectator => 6,
         },
         difficulty: config.difficulty.wire() as i32,
+        commands_enabled: config.house.allow_cheats,
         raised: config.world.generator == WorldGenerator::RaisedFlat,
     }
 }
@@ -315,6 +319,15 @@ pub async fn open(
     let dat = files.read()?;
     let raw = records.load_level_records().await?;
     decode(files, records, dat, raw, new_world)
+}
+
+/// The world spawn that was set, which takes the place of the one its terrain has.
+pub fn saved_spawn(dat: &LevelDat) -> Result<Option<IVec3>, LevelDataError> {
+    let spawn = (dat.int("SpawnX")?, dat.int("SpawnY")?, dat.int("SpawnZ")?);
+    Ok(match spawn {
+        (Some(x), Some(y), Some(z)) if y != UNSET_SPAWN_Y => Some(IVec3::new(x, y, z)),
+        _ => None,
+    })
 }
 
 fn decode(
@@ -339,10 +352,7 @@ fn decode(
     let current_tick = u64::try_from(current_tick)
         .map_err(|_| LevelDataError::Invalid(format!("currentTick {current_tick} is negative")))?;
     let rules = read_rules(&dat)?;
-    let spawn = match (dat.int("SpawnX")?, dat.int("SpawnY")?, dat.int("SpawnZ")?) {
-        (Some(x), Some(y), Some(z)) if y != UNSET_SPAWN_Y => Some(IVec3::new(x, y, z)),
-        _ => None,
-    };
+    let spawn = saved_spawn(&dat)?;
     let level = |name: &str| -> Result<f32, LevelDataError> {
         let value = dat.float(name)?.unwrap_or(0.0);
         if !(0.0..=1.0).contains(&value) {
@@ -683,6 +693,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
     let tick = world.get_resource::<TickCounter>().map_or(0, |t| t.current);
     let time = *world.resource::<WorldTime>();
     let difficulty = *world.resource::<Difficulty>();
+    let cheats_allowed = crate::server::house_rules::cheats_allowed(world);
     let rules = world.resource::<GameRules>().clone();
     let spawn = world
         .get_resource::<LevelSpawn>()
@@ -742,6 +753,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
         Tag::Long(i64::try_from(tick).unwrap_or(i64::MAX)),
     );
     dat.set("Difficulty", Tag::Int(difficulty.wire() as i32));
+    dat.set("commandsEnabled", Tag::Byte(i8::from(cheats_allowed)));
     for (rule, value) in rules.iter() {
         let key = rule.name.to_ascii_lowercase();
         if !dat.root.contains_key(&key) {

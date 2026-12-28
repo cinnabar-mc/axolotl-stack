@@ -25,7 +25,7 @@ The generated file, the crate sample `crates/unastar/unastar.toml`, the workspac
 - **WHEN** the workspace-root `unastar.toml` is compared with the embedded template
 - **THEN** the two are byte-identical, comments included
 
-Evidence: crates/unastar/src/config/tests.rs (`generated_and_shipped_configs_load_with_the_same_safe_defaults`, runs with `java-worldgen`; `root_sample_is_a_copy_of_the_embedded_template`), unastar.toml, crates/unastar/unastar.toml
+Evidence: crates/unastar/src/config/tests.rs (`generated_and_shipped_configs_load_with_the_same_safe_defaults`, `root_sample_is_a_copy_of_the_embedded_template`), unastar.toml, crates/unastar/unastar.toml
 
 ### Requirement: Unknown keys are rejected at every level
 Parsing SHALL reject any key not defined by the schema, in the root and in `[server]`, `[world]`, `[world.bounds]` (for each `mode`), `[world.generator]` (for each `kind`), `[gameplay]`, `[autosave]`, `[players]`, `[[spawn_rules]]` and spawn `location`, with `ConfigError::Parse`. Unit variants (`mode = "infinite"`, `kind = "super_flat"`) MUST also reject stray options. The unsupported `[world.storage]` table MUST fail to parse.
@@ -58,7 +58,12 @@ Evidence: crates/unastar/src/config/mod.rs (`deny_unknown_fields`, `deserialize_
 Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile`, `UnastarConfig::server_config`), crates/unastar/src/world/mod.rs (`StorageProvider`), crates/unastar/src/entity/components/player.rs (`GameMode`), crates/unastar/src/config/tests.rs (`default_gamemode_parses_strictly_and_reaches_runtime_configuration`, `difficulty_defaults_to_easy_and_reaches_runtime_configuration`, `storage_settings_reach_runtime_configuration`)
 
 ### Requirement: Validation runs after parsing
-After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` and return `ConfigError::Validation` on failure. Validation MUST require at least one `[[spawn_rules]]` entry, `server.max_chunk_radius >= 1`, `server.compression_level` in `1..=9`, a non-empty `rect` bound and every spawn rule `location` inside `world.bounds`, and MUST refuse generators the build cannot run (see `worldgen-pipeline`). The unused `server.default_chunk_radius` MUST still load.
+After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` and return `ConfigError::Validation` on failure. Validation MUST require at least one `[[spawn_rules]]` entry, `server.max_chunk_radius >= 1`, `server.compression_level` in `0..=9`, a non-empty `rect` bound and every spawn rule `location` inside `world.bounds`, and MUST refuse generators the build cannot run (see `worldgen-pipeline`). The unused `server.default_chunk_radius` MUST still load.
+
+#### Scenario: Uncompressed outbound batches
+- **WHEN** `compression_level = 0` is configured
+- **THEN** validation succeeds and outbound batches use the uncompressed marker after negotiation
+- **AND** levels above 9 fail validation
 
 #### Scenario: Radius above the maximum
 - **WHEN** a file written before the view distance grant sets `default_chunk_radius = 4` and `max_chunk_radius = 12` (or a default above the maximum)
@@ -74,9 +79,13 @@ After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` a
 
 #### Scenario: Default world without Java templates
 - **WHEN** the default config is loaded by a build without `java-worldgen`
-- **THEN** loading returns `ConfigError::Validation` whose message names `java-worldgen` and `UNASTAR_JAVA_SERVER_JAR`
+- **THEN** it validates and selects `super_flat`
 
-Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`legacy_default_chunk_radius_still_loads`, `default_java_world_requires_the_java_worldgen_feature`, `bedrock_config_requires_the_build_time_pack_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)
+#### Scenario: Explicit Java world without Java templates
+- **WHEN** a config with `world.generator.kind = 'java'` is loaded by a build without `java-worldgen`
+- **THEN** loading returns `ConfigError::Validation` whose message names `java-worldgen`, `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_JAVA_SERVER_JAR`
+
+Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`compression_level_accepts_zero_and_rejects_ten`, `legacy_default_chunk_radius_still_loads`, `java_world_requires_the_java_worldgen_feature`, `bedrock_without_packs_requires_the_build_time_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)
 
 ### Requirement: Online mode is on unless explicitly disabled
 `server.online_mode` SHALL default to `true` in the Rust default, the embedded template and the root sample; offline mode MUST require an explicit `online_mode = false`. `online_mode`, `allow_legacy_auth` (default `true`), `encryption_enabled` (default `true`) and `require_resource_packs` (default `false`) MUST be passed unchanged to the jolyne listener.

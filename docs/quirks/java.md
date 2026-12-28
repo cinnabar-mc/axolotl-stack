@@ -3,7 +3,7 @@
 Behaviour of Java Edition 1.21.11 world generation that unastar copies on
 purpose because it looks odd, and the places where unastar knowingly
 approximates Java. Sources: the public 1.21.11 worldgen data
-(`crates/unastar_noise/worldgen_data`), behaviour observed in Java reference
+(`$UNASTAR_JAVA_DATA_DIR/worldgen_data`), behaviour observed in Java reference
 worlds, and open-source projects (cubiomes, MIT). Bedrock quirks live in
 `docs/quirks/bds.md`.
 

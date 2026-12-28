@@ -52,6 +52,9 @@ pub struct ChunkColumn {
     /// chunk delete these records. An actor that only left the chunk is never
     /// among them: another chunk's list names the same record.
     pub removed_actors: Vec<i64>,
+    /// Save only: storage has the blocks and biomes of `chunk` already. A provider
+    /// with records of their own for them need not look at them.
+    pub terrain_stored: bool,
 }
 
 impl ChunkColumn {
@@ -61,6 +64,7 @@ impl ChunkColumn {
             chunk,
             actors: Vec::new(),
             removed_actors: Vec::new(),
+            terrain_stored: false,
         }
     }
 }

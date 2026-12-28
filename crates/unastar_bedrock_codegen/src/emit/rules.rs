@@ -37,7 +37,7 @@ fn rule_fn(rule: &FeatureRule) -> Ident {
 
 /// Low 32 bits of the 64-bit FNV-1 hash (multiply, then xor) of a rule
 /// identifier, the per-rule term of its random seed.
-fn rule_hash(identifier: &str) -> u32 {
+pub fn rule_hash(identifier: &str) -> u32 {
     identifier.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, b| {
         h.wrapping_mul(0x0000_0100_0000_01b3) ^ u64::from(b)
     }) as u32

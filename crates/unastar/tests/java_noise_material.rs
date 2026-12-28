@@ -1,3 +1,5 @@
+#![cfg(feature = "java-data")]
+
 //! Real Java 1.21.11 NOISE-stage material boundaries, observed through native
 //! fillFromNoise with structures disabled and Blender.empty. Full reference:
 //! native-dimension-corpus-20261027/grid-overworld-noise-seed0.json, SHA256

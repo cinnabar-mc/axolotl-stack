@@ -2,6 +2,9 @@ use unastar_data::spawn_rules::{self, body};
 
 #[test]
 fn every_vanilla_spawn_rule_decodes() {
+    if !common::samples() {
+        return;
+    }
     let decoded = spawn_rules::decode_vanilla();
     assert!(decoded.len() >= 60, "{} vanilla spawn rules", decoded.len());
     let failures: Vec<String> = decoded
@@ -14,6 +17,9 @@ fn every_vanilla_spawn_rule_decodes() {
 
 #[test]
 fn cow_rule_decodes_to_typed_conditions() {
+    if !common::samples() {
+        return;
+    }
     let cow = spawn_rules::vanilla()
         .iter()
         .find(|file| file.identifier() == "minecraft:cow")
@@ -43,3 +49,5 @@ fn cow_rule_decodes_to_typed_conditions() {
     assert!(condition.distance_filter.is_none());
     assert_eq!(condition.spawns_above_block_filter.distance, 1);
 }
+
+mod common;

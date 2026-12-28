@@ -245,7 +245,7 @@ mod tests {
         let mut registry = EntityRegistry::new();
         registry.load_vanilla(&definitions);
         let actual = registry.to_available_entity_identifiers_packet();
-        let capture = include_bytes!("testdata/bds-1.26.51-actor-identifiers.bin");
+        let capture = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"),"/../bds-extractor/captures/1.26.51/member/join/00041-AvailableActorIdentifiersPacket.bin")).unwrap();
         assert_eq!(capture[0], 0x77);
         let mut payload = &capture[1..];
         let expected = AvailableActorIdentifiersPacket::decode(&mut payload, ()).unwrap();

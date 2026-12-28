@@ -211,7 +211,9 @@ impl Profile {
             }
             // Legacy captures without operation metadata describe a closed
             // neighborhood, not an immediate native FEATURES observation.
-            pipeline.generate_native(target);
+            pipeline
+                .generate_native(target)
+                .map_err(|e| e.to_string())?;
             return Ok(());
         }
         let requests = self
@@ -235,7 +237,9 @@ impl Profile {
                 }
             }
             for task in tasks {
-                pipeline.decorate_origin(task.origin);
+                pipeline
+                    .decorate_origin(task.origin)
+                    .map_err(|e| e.to_string())?;
             }
             return Ok(());
         }
@@ -247,7 +251,9 @@ impl Profile {
                 );
             }
             for origin in requests {
-                pipeline.decorate_origin(origin);
+                pipeline
+                    .decorate_origin(origin)
+                    .map_err(|e| e.to_string())?;
             }
             let prefix = match dimension {
                 "minecraft:overworld" => "OVERWORLD:",
@@ -257,7 +263,9 @@ impl Profile {
             };
             for request in &halo.additional_native_features_request_order {
                 if let Some(request) = request.strip_prefix(prefix) {
-                    pipeline.decorate_origin(position(request)?);
+                    pipeline
+                        .decorate_origin(position(request)?)
+                        .map_err(|e| e.to_string())?;
                 }
             }
             return Ok(());
@@ -285,7 +293,9 @@ impl Profile {
             index
         };
         for &origin in &requests[..=occurrence] {
-            pipeline.decorate_origin(origin);
+            pipeline
+                .decorate_origin(origin)
+                .map_err(|e| e.to_string())?;
         }
         Ok(())
     }

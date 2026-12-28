@@ -38,6 +38,11 @@ use unastar_rules::movement::{BlockKind, head_boxes};
 use super::BlockRegistry;
 use super::block::{BlockEntry, BlockId, StateValue};
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static OVERLAP_TESTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Axis-aligned bounding box in world (or block-local) coordinates.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Aabb {
@@ -84,6 +89,8 @@ impl Aabb {
 
     /// Strict overlap test (touching faces do not intersect).
     pub fn intersects(&self, other: &Aabb) -> bool {
+        #[cfg(test)]
+        OVERLAP_TESTS.with(|n| n.set(n.get() + 1));
         self.min.x < other.max.x
             && self.max.x > other.min.x
             && self.min.y < other.max.y

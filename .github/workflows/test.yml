@@ -78,6 +78,11 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
+    env:
+      # Cuts exhaustive rule and worldgen tests (e.g. unastar-rules) by ~10x while keeping debug
+      # assertions and overflow checks enabled.
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
 
     steps:
       - uses: actions/checkout@v4
@@ -120,23 +125,20 @@ jobs:
           # without UNASTAR_BDS_DIR.
           cargo test -p unastar_noise -p unastar_bedrock_codegen
 
-  # The server's tests in three parts that need nothing of each other. In one job the library is
-  # built twice, for its own tests and for the test programs, and all of it runs in turn: an hour
-  # on Windows. `mobs` and `library` are each other's rest: together they are every test of `--lib`.
+  # The server's tests in two parts that need nothing of each other: `library` builds the crate's
+  # unit-test binary once per OS and runs both mob and non-mob tests from it, and `programs` runs
+  # every binary and integration test.
   test-unastar:
     name: test-unastar ${{ matrix.part }} (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        part: [mobs, library, programs]
+        part: [library, programs]
         include:
-          - part: mobs
-            cache: test-unastar-lib
-            test: --lib -- entity::mob
           - part: library
             cache: test-unastar-lib
-            test: --lib -- --skip entity::mob
+            test: --lib --no-fail-fast
           - part: programs
             cache: test-unastar
             # All of them, also after one that fails.
@@ -158,9 +160,9 @@ jobs:
         with:
           cache-key: ${{ matrix.cache }}
 
-      - name: Check
-        if: matrix.part == 'programs'
-        run: cargo check -p unastar --all-targets
+      - name: Check examples (Windows)
+        if: matrix.part == 'programs' && runner.os == 'Windows'
+        run: cargo check -p unastar --examples
 
       - name: Test
         run: cargo test -p unastar ${{ matrix.test }}
@@ -251,8 +253,9 @@ jobs:
           cache-key: mutation-test
 
       - name: Install cargo-mutants
-        # Pinned with its own lock file: newer dependencies need a newer Rust than rust-toolchain.toml.
-        run: cargo install cargo-mutants --version 27.1.0 --locked
+        uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2
+        with:
+          tool: cargo-mutants@27.1.0
 
       - name: Run mutation tests on diff
         run: |
