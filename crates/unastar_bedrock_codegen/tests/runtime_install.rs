@@ -8,7 +8,7 @@ fn load_local_distributions() {
         return;
     };
     let native = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
+        .join("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native");
     let ids =
         serde_json::from_slice(&std::fs::read(native.join("biome_id_map.json")).unwrap()).unwrap();
     for path in std::env::split_paths(&paths) {

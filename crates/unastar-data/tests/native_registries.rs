@@ -112,3 +112,20 @@ fn new_native_biomes_keep_their_wire_ids() {
     assert_eq!(biomes::get("minecraft:dappled_forest").unwrap().id, 195);
     assert_eq!(biomes::get("minecraft:ice_caves").unwrap().id, 196);
 }
+
+/// The Java-style generator's table of block numbers (Java state 0 is air, 1 stone) is of
+/// this palette: with another version's every block it places would be a wrong one.
+#[test]
+fn java_blocks_have_the_numbers_of_this_palette() {
+    let table = include_str!("../../unastar_noise/java_data/bedrock_blocks.json");
+    let table: serde_json::Value = serde_json::from_str(table).unwrap();
+    let version = table["bedrock_version"].as_str().unwrap();
+    assert!(blocks::SOURCE.ends_with(&version.replace('.', "_")));
+    let numbers = table["bedrock_ordinals"].as_array().unwrap();
+    let block = |java: usize| {
+        let state = numbers[java].as_u64().unwrap().try_into().unwrap();
+        blocks::by_runtime_id(state).unwrap().identifier
+    };
+    assert_eq!((block(0), block(1)), ("minecraft:air", "minecraft:stone"));
+    assert!((0..numbers.len()).all(|java| !block(java).is_empty()));
+}
