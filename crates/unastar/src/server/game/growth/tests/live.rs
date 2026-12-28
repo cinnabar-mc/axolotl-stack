@@ -12,8 +12,11 @@ use rand::SeedableRng;
 use rand::rngs::StdRng;
 use unastar_data::game_rules::GameRuleValue;
 
-use super::{feed_until, name, registry, state, tick_until, value};
+#[cfg(feature = "java-data")]
+use super::feed_until;
+use super::{name, registry, state, tick_until, value};
 use crate::entity::components::{DroppedItem, MainInventory};
+#[cfg(feature = "java-data")]
 use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_CROP_GROWTH;
 use crate::entity::systems::BlockSource;
 use crate::item::test_support::stack;
@@ -22,8 +25,10 @@ use crate::server::game::block_update::support::can_place;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{layer_at, set_block, write_block};
 use crate::server::game::capture_replay::Replay;
+#[cfg(feature = "java-data")]
+use crate::server::game::random_ticks::TREES_PER_TICK;
 use crate::server::game::random_ticks::tests::Mix;
-use crate::server::game::random_ticks::{Live, RandomTickRandom, TREES_PER_TICK, random_tick};
+use crate::server::game::random_ticks::{Live, RandomTickRandom, random_tick};
 use crate::server::game::types::block_network_ids;
 use crate::world::rules::{GameRules, WorldTime};
 
@@ -107,6 +112,7 @@ fn shows(h: &mut Replay, sent: &[McpePacketData], pos: IVec3, block: u32) -> boo
 }
 
 /// An upright birch log.
+#[cfg(feature = "java-data")]
 fn trunk() -> u32 {
     state("birch_log", &[("pillar_axis", StateValue::Str("y"))])
 }
@@ -121,6 +127,7 @@ fn sounds(sent: &[McpePacketData]) -> Vec<String> {
         .collect()
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn a_planted_sapling_becomes_a_tree_by_itself() {
     let mut h = replay(4096);
@@ -200,6 +207,7 @@ fn mushrooms_do_not_spread_over_open_stone_at_night() {
 
 /// However many saplings are ready, a game tick tries a few trees only; the
 /// other saplings stay and grow later.
+#[cfg(feature = "java-data")]
 #[test]
 fn ready_saplings_take_turns_to_grow() {
     let mut h = replay(4096);
@@ -308,6 +316,7 @@ fn kelp_makes_the_water_it_grows_into_a_source() {
 
 /// A trunk takes the place of a water source: the water that flowed from it
 /// runs dry.
+#[cfg(feature = "java-data")]
 #[test]
 fn water_beside_a_grown_tree_reacts() {
     let mut h = replay(0);
@@ -334,6 +343,7 @@ fn water_beside_a_grown_tree_reacts() {
 
 /// Bone meal is used up by every click on a sapling, whether it grows or not,
 /// until it is a tree the player sees.
+#[cfg(feature = "java-data")]
 #[test]
 fn clicks_with_bone_meal_grow_a_sapling() {
     let mut h = replay(0);

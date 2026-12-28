@@ -1,11 +1,9 @@
 //! Actor definition loader (`entities/*.json`, `minecraft:entity`).
 //!
-//! One loader for build time (vanilla, embedded per D2/D13); addon packs at
-//! startup (D5) are meant to use it too, but no runtime loader calls it yet.
-//! It accepts, normalises and rejects pack documents
-//! according to the measured rules below (entities research §4.7). Supported
-//! vanilla input normalises to a fixed point. Retained legacy unknown data may
-//! still produce diagnostics when loaded again.
+//! Runtime base packs may outpace the component registry. Only those packs
+//! skip unregistered components. Add-ons follow the strict rules below.
+//! Supported vanilla input normalises to a fixed point. Retained legacy
+//! unknown data may still produce diagnostics when loaded again.
 //!
 //! # Rules
 //!
@@ -29,7 +27,7 @@
 
 use crate::error::{Error, Result};
 use crate::json;
-use crate::packs::{BASE_GAME_VERSION, Family, PackStack};
+use crate::packs::{BASE_GAME_VERSION, Family, PackFile, PackStack, in_order};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -244,6 +242,16 @@ impl<'a> ActorParser<'a> {
         })
     }
 
+    /// Pattern registrations have no published introduction version.
+    fn introduced(&self, name: &str) -> Option<[u32; 3]> {
+        self.components.get(name).copied().or_else(|| {
+            self.patterns
+                .iter()
+                .any(|p| p.is_match(name))
+                .then_some(ALWAYS_AVAILABLE)
+        })
+    }
+
     fn validate_components(
         &self,
         set: &BTreeMap<String, Value>,
@@ -253,12 +261,9 @@ impl<'a> ActorParser<'a> {
         ignored: &mut BTreeSet<String>,
     ) -> Result<()> {
         for name in set.keys() {
-            let available = match self.components.get(name) {
-                Some(introduced) => version >= *introduced,
-                None => self.patterns.iter().any(|p| p.is_match(name)),
-            };
-            if !available {
-                let reason = match self.components.get(name) {
+            let introduced = self.introduced(name);
+            if introduced.is_none_or(|first| version < first) {
+                let reason = match introduced {
                     Some(introduced) => format!(
                         "component {name:?} requires format_version {}.{}.{} or newer",
                         introduced[0], introduced[1], introduced[2]
@@ -315,8 +320,7 @@ pub struct ActorDefinition {
     pub components: BTreeMap<String, Value>,
     /// Named component groups.
     pub component_groups: BTreeMap<String, BTreeMap<String, Value>>,
-    /// Legacy unknown bodies survive round-trips but must not become active
-    /// runtime components. Newer formats reject them instead.
+    /// Inactive names, including legacy bodies retained for round-trips.
     pub ignored_components: BTreeSet<String>,
     pub events: BTreeMap<String, EventNode>,
     /// Envelope and unmodelled entity fields retained for lossless round-trips.
@@ -389,6 +393,15 @@ pub fn load(origin: &str, bytes: &[u8], parser: &ActorParser<'_>) -> Result<Load
 
 /// Load an already-parsed document.
 pub fn load_value(origin: &str, value: &Value, parser: &ActorParser<'_>) -> Result<Loaded> {
+    load_value_through(origin, value, parser, None)
+}
+
+fn load_value_through(
+    origin: &str,
+    value: &Value,
+    parser: &ActorParser<'_>,
+    base_version: Option<[u32; 3]>,
+) -> Result<Loaded> {
     let registry = parser.filters;
     let err = |e: ParseError| Error::data(origin, e.to_string());
     let mut diags = Diagnostics::default();
@@ -428,30 +441,32 @@ pub fn load_value(origin: &str, value: &Value, parser: &ActorParser<'_>) -> Resu
     let description =
         parse_description(identifier, &entity["description"], &mut diags).map_err(err)?;
     let version = parse_version(&format_version).map_err(|m| Error::data(origin, m))?;
-    if version > BASE_GAME_VERSION {
+    if version > base_version.unwrap_or(BASE_GAME_VERSION) {
         return Err(Error::data(
             origin,
             format!("unsupported format_version {format_version}"),
         ));
     }
 
-    let mut components = parse_component_set(
-        entity.get("components"),
-        "/components",
-        registry,
-        &mut diags,
-    )
-    .map_err(err)?
-    .unwrap_or_default();
+    let mut ignored_components = BTreeSet::new();
+    let mut parse_set = |value, path: &str| {
+        parse_component_set(
+            value,
+            path,
+            parser,
+            &mut diags,
+            base_version.map(|_| &mut ignored_components),
+        )
+        .map_err(err)
+    };
+    let mut components = parse_set(entity.get("components"), "/components")?;
     let mut component_groups = BTreeMap::new();
     match entity.get("component_groups") {
         None => {}
         Some(Value::Object(groups)) => {
             for (name, body) in groups {
                 let path = format!("/component_groups/{name}");
-                let set = parse_component_set(Some(body), &path, registry, &mut diags)
-                    .map_err(err)?
-                    .unwrap_or_default();
+                let set = parse_set(Some(body), &path)?;
                 component_groups.insert(name.clone(), set);
             }
         }
@@ -466,7 +481,6 @@ pub fn load_value(origin: &str, value: &Value, parser: &ActorParser<'_>) -> Resu
         upgrade_pushable(&mut components);
         component_groups.values_mut().for_each(upgrade_pushable);
     }
-    let mut ignored_components = BTreeSet::new();
     parser.validate_components(
         &components,
         &format!("{origin}/components"),
@@ -750,19 +764,31 @@ fn parse_property(
 fn parse_component_set(
     value: Option<&Value>,
     path: &str,
-    registry: &FilterRegistry,
+    parser: &ActorParser<'_>,
     diags: &mut Diagnostics,
-) -> std::result::Result<Option<BTreeMap<String, Value>>, ParseError> {
+    mut ignored: Option<&mut BTreeSet<String>>,
+) -> std::result::Result<BTreeMap<String, Value>, ParseError> {
     match value {
-        None => Ok(None),
+        None => Ok(BTreeMap::new()),
         Some(Value::Object(map)) => {
             let mut out = BTreeMap::new();
             for (name, body) in map {
+                // An unknown body may have its own filter syntax.
+                if let Some(ignored) = &mut ignored
+                    && parser.introduced(name).is_none()
+                {
+                    ignored.insert(name.clone());
+                    diags.push(
+                        format!("{path}/{name}"),
+                        "unregistered base component ignored",
+                    );
+                    continue;
+                }
                 let mut body = body.clone();
-                normalise_filters(&mut body, &format!("{path}/{name}"), registry, diags)?;
+                normalise_filters(&mut body, &format!("{path}/{name}"), parser.filters, diags)?;
                 out.insert(name.clone(), body);
             }
-            Ok(Some(out))
+            Ok(out)
         }
         Some(other) => Err(ParseError::new(
             path,
@@ -980,47 +1006,70 @@ fn float(v: f64) -> Value {
 /// identifier replaces the whole definition; two files with the same
 /// identifier in one layer are an error.
 pub fn resolve_stack(stack: &PackStack, parser: &ActorParser<'_>) -> Result<Resolved> {
+    resolve(stack, parser, None)
+}
+
+/// Resolve runtime base packs, ignoring names missing from the component registry.
+pub fn resolve_stack_through(
+    stack: &PackStack,
+    parser: &ActorParser<'_>,
+    maximum: [u32; 3],
+) -> Result<Resolved> {
+    resolve(stack, parser, Some(maximum))
+}
+
+/// Select whole definitions before applying the base or add-on rules.
+fn resolve(
+    stack: &PackStack,
+    parser: &ActorParser<'_>,
+    base_version: Option<[u32; 3]>,
+) -> Result<Resolved> {
     let mut out = Resolved::default();
     let mut layer_seen: BTreeMap<String, String> = BTreeMap::new();
     let mut current_layer = String::new();
     let mut selected = BTreeMap::new();
-    for file in stack.files(Family::Entities)? {
+    let files = stack.files(Family::Entities)?;
+    let path = [ENTITY_KEY, "description", "identifier"];
+    let identifiers = in_order(&files, |file| {
+        json::string_at(&file.origin, &file.bytes, &path)
+    })?;
+    for (file, identifier) in files.into_iter().zip(identifiers) {
         if file.layer != current_layer {
             current_layer = file.layer.clone();
             layer_seen.clear();
         }
-        let document = json::parse(&file.origin, &file.bytes)?;
-        let identifier = document
-            .get(ENTITY_KEY)
-            .and_then(|v| v.get("description"))
-            .and_then(|v| v.get("identifier"))
-            .and_then(Value::as_str);
         let Some(identifier) = identifier else {
+            let document = json::parse(&file.origin, &file.bytes)?;
             if let Loaded::Skipped { reason } = load_value(&file.origin, &document, parser)? {
                 out.skipped.push((file.origin, reason));
             }
             continue;
         };
-        if let Some(previous) = layer_seen.insert(identifier.to_owned(), file.origin.clone()) {
+        if let Some(previous) = layer_seen.insert(identifier.clone(), file.origin.clone()) {
             return Err(Error::data(
                 file.origin,
                 format!("{identifier} already defined in the same layer by {previous}"),
             ));
         }
-        selected.insert(identifier.to_owned(), (file.origin, document));
+        selected.insert(identifier, file);
     }
     // Whole-file selection precedes component parsing: an overridden legacy
     // body is not combined with or validated as part of its replacement.
-    for (identifier, (origin, document)) in selected {
+    let selected: Vec<(String, PackFile)> = selected.into_iter().collect();
+    let loaded = in_order(&selected, |(_, file)| {
+        let document = json::parse(&file.origin, &file.bytes)?;
+        load_value_through(&file.origin, &document, parser, base_version)
+    })?;
+    for ((identifier, file), loaded) in selected.into_iter().zip(loaded) {
         if let Loaded::Definition {
             definition,
             diagnostics,
-        } = load_value(&origin, &document, parser)?
+        } = loaded
         {
             out.definitions.insert(
                 identifier,
                 ResolvedDefinition {
-                    source: origin,
+                    source: file.origin,
                     definition: *definition,
                     diagnostics,
                 },
@@ -1435,7 +1484,7 @@ mod tests {
                 });
             }
         }
-        (PackStack { layers }, root)
+        (PackStack::new(layers), root)
     }
 
     fn cow(spawnable: bool) -> Value {
@@ -1443,6 +1492,35 @@ mod tests {
             "1.26.0",
             json!({"description": {"identifier": "t:cow", "is_spawnable": spawnable}, "components": {}}),
         )
+    }
+
+    #[test]
+    fn only_base_packs_skip_unregistered_components_in_groups() {
+        let doc = entity(
+            "1.26.50",
+            json!({
+                "description": {"identifier": "minecraft:stray"},
+                "component_groups": {"cold": {
+                    "minecraft:can_stand_on_brittle_ice": {"all_of": "opaque"},
+                    "minecraft:pushable_by_block": {}
+                }}
+            }),
+        );
+        let (stack, root) = stack("base", &[("vanilla_1.26.70", "stray.json", doc)]);
+        let parser = parser();
+        let base = resolve_stack_through(&stack, &parser, [1, 26, 70]).unwrap();
+        let stray = &base.definitions["minecraft:stray"];
+        let group = &stray.definition.component_groups["cold"];
+        assert_eq!(group.len(), 1);
+        assert!(group.contains_key("minecraft:pushable_by_block"));
+        assert!(
+            stray
+                .diagnostics
+                .iter()
+                .any(|d| d.path == "/component_groups/cold/minecraft:can_stand_on_brittle_ice")
+        );
+        assert!(resolve_stack(&stack, &parser).is_err());
+        std::fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

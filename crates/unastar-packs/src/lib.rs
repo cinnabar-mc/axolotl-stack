@@ -18,6 +18,8 @@
 //! 5. **Installed packs** ([`installed`], [`manifest`], [`zip`]): the packs in a
 //!    server's folders, checked as files of strangers, and the ones a world uses.
 //!
+//! 6. **Cache** ([`cache`]): files a server derives from its inputs, for faster starts.
+//!
 //! The brarchive reader, JSON comment stripping and pack stack were written
 //! for the Bedrock-style worldgen codegen and moved here when actor
 //! definitions became their second consumer.
@@ -26,6 +28,7 @@ pub mod actor;
 pub mod block_entity;
 pub mod block_state;
 pub mod brarchive;
+pub mod cache;
 pub mod error;
 pub mod installed;
 pub mod json;

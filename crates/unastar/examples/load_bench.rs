@@ -353,6 +353,7 @@ fn write_config(dir: &Path, args: &Args, addr: SocketAddr) {
         other => panic!("unsupported --generator {other} for this build"),
     };
     if let Some(level) = args.compression_level {
+        config.server.compression_algorithm = unastar::config::CompressionAlgorithm::Zlib;
         config.server.compression_level = level;
     }
     config.validate().expect("benchmark config is valid");

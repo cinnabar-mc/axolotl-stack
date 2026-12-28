@@ -1,8 +1,7 @@
-//! Build-time toolchain for unastar's Bedrock-style world generator.
+//! Runtime loader ([`runtime`]) and build-time toolchain for unastar's Bedrock-style world generator.
 //!
-//! The vanilla BDS packs are read from a local BDS install at build time (the
-//! Minecraft EULA forbids committing them) and compiled ahead of time into
-//! straight-line Rust. Phases:
+//! The runtime loader resolves local packs into the same model as the optional
+//! build-time generator. Only the latter emits Rust.
 //!
 //! 1. **Ingestion** (`unastar_packs`): read `.brarchive` containers and loose
 //!    JSON, resolve the version stack of the vanilla packs.
@@ -21,6 +20,7 @@ pub mod error;
 pub mod ir;
 pub mod model;
 pub mod molang;
+pub mod runtime;
 pub mod structures;
 
 pub use error::{Error, Result};

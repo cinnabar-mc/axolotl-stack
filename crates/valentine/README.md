@@ -71,9 +71,9 @@ cargo run -p valentine_gen -- --latest --protocolgen-manifest /path/to/manifest.
 ```
 
 The legacy schema frontends remain available through `--source endstone`,
-`--source mojang`, and `--source prismarine`. Protocolgen only supplies protocol
-schemas, so block, item, entity, and biome data generation must still select the
-appropriate data source explicitly.
+`--source mojang`, and `--source prismarine`. `valentine_gen` generates protocol
+code only; gameplay data (blocks, items, entities, biomes) comes from
+`unastar-data`.
 
 Actor reference constants are generated alongside the codecs:
 

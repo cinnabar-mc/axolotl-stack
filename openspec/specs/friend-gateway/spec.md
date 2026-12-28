@@ -165,17 +165,22 @@ With friend expiry enabled, `run` SHALL load `player_history.json` once and shar
 Evidence: crates/axelerator/src/player_history.rs (`PlayerHistory::load`, `save_if_dirty`, `write_atomically`, tests `corrupt_history_is_an_error_and_left_untouched`, `missing_history_starts_empty`, `save_replaces_the_file_atomically`, `failed_save_keeps_the_destination_and_cleans_up`, `change_during_a_save_stays_pending`, `concurrent_saves_keep_every_join`, `clones_share_one_history`), crates/axelerator/src/session.rs (`Axelerator::run`)
 
 ### Requirement: Tampering and hijack monitoring
-With `monitor_tampering`, the gateway SHALL check every `monitor_interval` seconds whether the session or its handle was modified; on tampering it MUST log the changed fields, notify Discord and re-PUT the session, and when its handle is gone it MUST recreate it. With `auto_block_attackers`, an unknown member found by the check MUST be force-removed as a follower, remembering at most 1000 blocked XUIDs.
+With `monitor_tampering`, the gateway SHALL check every `monitor_interval` seconds whether the session or its handle was modified; on tampering it MUST log the changed fields, notify Discord and re-PUT the session, and when its handle is gone it MUST recreate it. With `auto_block_attackers`, the gateway MUST confirm membership in its own modified session by ID before repair. It SHALL attempt repair before any social requests and remember at most 1000 removed XUIDs.
 
 #### Scenario: Deleted handle
 - **WHEN** the hijack check reports that the gateway's handle no longer exists
 - **THEN** a new handle is created and used for later checks
 
-#### Scenario: Unknown member with auto-block
-- **WHEN** tampering reports `unknown member joined: <xuid>` and auto-block is on
-- **THEN** that XUID is force-removed once and not acted on again while remembered
+#### Scenario: One-way follower in a modified session
+- **WHEN** auto-block is on and the gateway confirms a critical change in its own session
+- **THEN** it attempts repair first, then removes only one-way followers in that snapshot, skipping the host, locally accepted friends and remembered removals
+- **AND** it skips removal during follow-back, never unfriends anyone, and cancels the batch on shutdown or after five seconds
 
-Evidence: crates/axelerator/src/session.rs (`run_signaling_loop` monitoring block, `MAX_BLOCKED_XUIDS`), crates/axelerator/src/transfer.rs (signal monitoring in `run_transfer_server_inner`)
+#### Scenario: Unconfirmed membership
+- **WHEN** the session by ID is unchanged or its membership cannot be confirmed within two seconds
+- **THEN** the gateway still attempts repair and skips the social lookup
+
+Evidence: crates/axelerator/src/session.rs (`run_signaling_loop`, `FriendSync::repair_then_block`, `MAX_BLOCKED_XUIDS`, tests `repair_precedes_social_calls_and_limits_the_whole_batch`, `a_clean_session_or_a_follow_back_skips_social_calls_but_not_repair`), crates/axelerator/src/transfer.rs (signal monitoring in `run_transfer_server_inner`)
 
 ### Requirement: Operator notifications
 Discord notifications SHALL be sent only when `discord.enabled` is set and a webhook URL is configured, and each kind (startup, shutdown, auth error, crash, tampering) only when its `notify_on_*` flag is set. Each kind MUST have its own rate limit of `rate_limit_secs` (default 60), whose slot is taken when the notification is raised, before it is posted. Sending MUST happen in a background task so a slow webhook never delays the gateway, and shutdown MUST wait up to 5 s for posts in flight.

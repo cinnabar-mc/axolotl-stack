@@ -74,20 +74,6 @@ impl ProjectileData {
     }
 }
 
-/// Whether the projectile has hit something.
-#[derive(Component, Debug, Default)]
-pub struct ProjectileHit {
-    pub hit_entity: Option<Entity>,
-    pub hit_block: Option<glam::IVec3>,
-    pub stuck_ticks: u32,
-}
-
-impl ProjectileHit {
-    pub fn is_stuck(&self) -> bool {
-        self.hit_block.is_some()
-    }
-}
-
 /// Pickup state for arrows.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum PickupMode {

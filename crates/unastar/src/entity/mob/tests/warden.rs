@@ -21,9 +21,9 @@ use crate::entity::components::{
     PlayerState, Position, Velocity,
 };
 use crate::entity::definition::metadata::EntityMetadata;
-use crate::entity::mob::components::warden::{InvestigateGoal, SniffGoal, SonicBoomGoal};
+use crate::entity::mob::components::warden::{DigGoal, InvestigateGoal, SniffGoal, SonicBoomGoal};
 use crate::entity::mob::components::{KnockbackPower, MeleeAttackGoal, Pushable, RandomStrollGoal};
-use crate::entity::mob::life::suspicion::{self, Suspicion, level, provoke};
+use crate::entity::mob::life::suspicion::{self, Provocation, Suspicion, level, provoke};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob, unique_id};
 use crate::entity::mob::*;
 use crate::entity::player_life::death::kill_player;
@@ -164,6 +164,62 @@ fn an_undisturbed_warden_digs_itself_in() {
     assert!(a.world().get_entity(warden).is_err(), "it is gone");
 }
 
+#[test]
+fn daylight_dig_requires_an_open_sky_by_day() {
+    let mut a = deep_dark(753, GameMode::Creative, 12.0);
+    let warden = listening_warden(&mut a);
+    let body: unastar_data::actor_components::body::BehaviorDig = serde_json::from_value(
+        serde_json::json!({"digs_in_daylight": true, "idle_time": 60, "duration": 5.5}),
+    )
+    .unwrap();
+    a.world()
+        .entity_mut(warden)
+        .insert(DigGoal::try_from(body).unwrap());
+    crate::world::clock::set_time(a.world(), 18_000);
+    a.ticks(10);
+    assert!(!flag(&mut a, warden, actor_flags::DIGGING));
+    let roof = IVec3::new(0, 70, 0);
+    a.set_block(roof, "minecraft:stone");
+    crate::world::clock::set_time(a.world(), 6_000);
+    a.ticks(10);
+    assert!(!flag(&mut a, warden, actor_flags::DIGGING));
+    a.set_block(roof, "minecraft:air");
+    a.ticks(10);
+    assert!(flag(&mut a, warden, actor_flags::DIGGING));
+}
+
+#[test]
+fn dig_disturbances_follow_the_goal_flags() {
+    for vibration in [true, false] {
+        for enabled in [false, true] {
+            let mut a = deep_dark(753, GameMode::Survival, 6.0);
+            let player = a.player;
+            let warden = listening_warden(&mut a);
+            {
+                let mut goal = a.world().get_mut::<DigGoal>(warden).unwrap();
+                goal.idle_ticks = 40;
+                goal.vibrations_disturb = if vibration { enabled } else { !enabled };
+                goal.suspicions_disturb = !goal.vibrations_disturb;
+            }
+            a.ticks(20);
+            if vibration {
+                by_actor(a.world(), player, GameEvent::Step);
+            } else {
+                crate::entity::mob::life::suspicion::disturb(a.world(), warden, GROUND);
+            }
+            a.ticks(28);
+            assert_eq!(anger(&mut a, warden) > 0, vibration);
+            let held = a.world().get::<Suspicion>(warden).unwrap();
+            assert!(held.place().is_some());
+            assert_eq!(
+                flag(&mut a, warden, actor_flags::DIGGING),
+                !enabled,
+                "vibration={vibration}, enabled={enabled}"
+            );
+        }
+    }
+}
+
 /// `vibration_listener`, `anger_level`, `suspect_tracking`, `behavior.roar`:
 /// a player who makes noise angers it by 35 each time, though at most every
 /// two seconds; one who stands still, sneaks or is creative does not. Angry
@@ -301,7 +357,7 @@ fn a_warden_remembers_its_grudge_over_a_save() {
     let mut a = deep_dark(760, GameMode::Survival, 12.0);
     let player = a.player;
     let warden = listening_warden(&mut a);
-    provoke(a.world(), warden, player, 60, false);
+    provoke(a.world(), warden, player, 60, Provocation::Combat);
     let record = encode_for_tests(a.world(), warden);
     a.world().despawn(warden);
     let id = a
@@ -331,7 +387,7 @@ fn a_warden_remembers_who_logged_out() {
     a.world()
         .entity_mut(warden)
         .remove::<(SniffGoal, RandomStrollGoal, InvestigateGoal)>();
-    provoke(a.world(), warden, player, 60, false);
+    provoke(a.world(), warden, player, 60, Provocation::Combat);
     // To the server's mobs somebody who left is no player any more.
     a.world().entity_mut(player).remove::<Player>();
     a.ticks(45);
@@ -686,7 +742,7 @@ fn its_heart_beats_to_its_anger_as_on_bds() {
     let mut beats_at = |level: i32| {
         a.world().entity_mut(warden).insert(Suspicion::default());
         // It forgets a point in its first tick.
-        provoke(a.world(), warden, cow, level + 1, false);
+        provoke(a.world(), warden, cow, level + 1, Provocation::Combat);
         a.ticks(1);
         assert_eq!(anger(&mut a, warden), level);
         let metadata = a.world().get::<EntityMetadata>(warden).unwrap();
