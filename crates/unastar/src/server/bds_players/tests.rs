@@ -4,6 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use super::*;
 use crate::entity::effects::saved::StoredEffect;
 use crate::item::nbt::DiskNbt;
+use crate::server::connect::JoinError;
 use crate::storage::bds_players::tests::{Recorded, put as put_player, recorded, three};
 use crate::storage::level::nbt::{Compound, Tag, read_record, write_record};
 use crate::storage::{LevelDBPlayerProvider, LevelDBWorldProvider, StorageError};
@@ -499,7 +500,11 @@ async fn a_record_too_deep_is_refused() {
 
 /// The logins come over the network and through `accept_join_sequence`: each client says
 /// the self-signed id of the player, under an account of its own. What each joins with.
-fn log_in(server: &Arc<Server>, online_mode: bool, clients: u64) -> Vec<Option<PlayerData>> {
+fn log_in(
+    server: &Arc<Server>,
+    online_mode: bool,
+    clients: u64,
+) -> Vec<Result<Option<PlayerData>, String>> {
     let server = server.clone();
     let on_a_thread = move || {
         tokio::runtime::Builder::new_multi_thread()
@@ -539,7 +544,11 @@ impl jolyne::stream::client::MultiplayerTokenSource for Account {
     }
 }
 
-async fn door(server: Arc<Server>, online_mode: bool, clients: u64) -> Vec<Option<PlayerData>> {
+async fn door(
+    server: Arc<Server>,
+    online_mode: bool,
+    clients: u64,
+) -> Vec<Result<Option<PlayerData>, String>> {
     use crate::config::{PlayerDataStore, SpawnLocation, SpawnRule, UnastarConfig};
     use crate::server::connect::{JoinWorld, accept_join_sequence};
     use jolyne::stream::client::ClientHandshakeConfig;
@@ -622,7 +631,7 @@ async fn door(server: Arc<Server>, online_mode: bool, clients: u64) -> Vec<Optio
     let mut out = Vec::new();
     for join in joins {
         let joined = tokio::time::timeout(std::time::Duration::from_secs(60), join).await;
-        out.push(joined.expect("in time").unwrap().expect("a join"));
+        out.push(joined.expect("in time").unwrap());
     }
     for player in players {
         player.abort();
@@ -634,17 +643,25 @@ async fn door(server: Arc<Server>, online_mode: bool, clients: u64) -> Vec<Optio
 #[test]
 fn eight_logins_with_one_id_get_it_once() {
     let server = Arc::new(Server::new());
-    let given = log_in(&server, false, 8);
+    let given: Vec<_> = log_in(&server, false, 8)
+        .into_iter()
+        .map(|login| login.expect("a join"))
+        .collect();
     let all: u32 = given.iter().flatten().map(sticks).sum();
     assert_eq!(all, 9);
     assert_eq!(given.iter().flatten().count(), 1, "the others start anew");
 }
 
-/// With `online_mode` the join goes by the account, whatever id the client says.
+/// With `online_mode` a login whose account nobody proved is refused before any record is
+/// looked at, whatever id it says. What a proven one gets for somebody else's id:
+/// `nobody_gets_a_record_by_a_self_signed_id_with_online_mode`.
 #[test]
 fn a_login_with_online_mode_gets_nothing_by_an_id() {
     let server = Arc::new(Server::new());
-    assert!(log_in(&server, true, 2).iter().all(Option::is_none));
+    let refused = JoinError::UnprovenAccount.to_string();
+    for login in log_in(&server, true, 2) {
+        assert_eq!(login.map(|_| ()), Err(refused.clone()));
+    }
     let runtime = tokio::runtime::Runtime::new().unwrap();
     assert!(runtime.block_on(server.bds_has_it()));
 }

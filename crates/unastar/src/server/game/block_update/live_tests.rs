@@ -783,7 +783,8 @@ fn long_columns_and_large_scaffolds_come_down_over_several_ticks() {
     for at in field {
         scaffold::changed(h.world(), at);
     }
-    ticks(&mut h, scaffold::CHECK_TICKS);
+    // Those a neighbour woke are looked at a tick before those that were set.
+    h.tick();
     let mut before = 0;
     let mut took = 0;
     while before < 17 * 17 {

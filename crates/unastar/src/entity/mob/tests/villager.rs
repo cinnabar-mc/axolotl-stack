@@ -30,7 +30,7 @@ use crate::entity::mob::components::{
 use crate::entity::mob::events::{fire_named, is_family};
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::life::ageing::BabyAge;
-use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob, unload_mob};
 use crate::entity::mob::state::Dead;
 #[cfg(feature = "java-data")]
 use crate::entity::mob::trade::make_maps;
@@ -41,6 +41,7 @@ use crate::entity::mob::village::{NextLook, PLACE_REACH};
 use crate::entity::mob::*;
 use crate::entity::spawn_item_drop;
 use crate::entity::systems::BlockSource;
+#[cfg(feature = "java-data")]
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
@@ -392,7 +393,7 @@ fn nobody_takes_the_places_of_a_villager_that_is_not_loaded() {
     let chunk = chunk.unwrap();
     // An unload takes out the blocks and then the mobs.
     let blocks = world.entity_mut(chunk).take::<ChunkData>().unwrap();
-    world.despawn(owner);
+    unload_mob(world, owner);
     let rival = villager(&mut a, UNSKILLED, GROUND + DVec3::X * 8.0);
     for _ in 0..3 {
         look(&mut a, rival);
@@ -563,7 +564,7 @@ fn a_villager_looks_as_far_as_on_bds() {
             } else {
                 put_bed(&mut a, aside);
                 if there {
-                    if place.y > base.y {
+                    if place.y != base.y {
                         // It falls off without a block below it.
                         put(&mut a, place - IVec3::Y, "minecraft:stone");
                     }
