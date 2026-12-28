@@ -44,7 +44,7 @@ Sneaking changes nothing. White wool in between only makes the way longer.
 - **Coming and going.** 141 ticks out of the ground, deaf and beyond harm. 1,201 later it digs; gone 111 after that. Three runs, equal to the tick.
 - **Sounds.** The server sends none for emerging, digging, roaring, sniffing, the heart or its ambient voice.
 - **Heart.** 27, 14 and 10 ticks at an anger of 35, 69 and 80 or more, changed with the anger.
-- **Darkness.** Effect of 260 ticks every 121, survival and adventure only.
+- **Darkness.** Effect of 260 ticks every 121, survival and adventure only. The 121 run on from its first tick with nobody near (`flee at 12`: 0, 484, 605; `still at 26`: 484, 605).
 - **Falls.** It walks off 20 blocks and stays on 21.
 - **Record.** `Nuisances`: `ActorId`, `Anger`, and `Priority`, 0 for a player and 1 for a mob. Both kinds are known again after a restart. With its `TargetID` loaded it goes on without a roar.
 
@@ -59,6 +59,7 @@ Sneaking changes nothing. White wool in between only makes the way longer.
 ## Not measured
 
 - Whether the first boom after a *roar* waits the whole 200 ticks: 99 passed without one before a blow put it off.
+- What it does to a player who has just got darkness from a shrieker: only one of the two was near at a time.
 - Whether it hits somebody it does not see: behind the walls it had walked round them first.
 - Between 4 and 6 blocks, where it stops striking back at once at who shot it.
 - What it does about a noise it finds no way to, and how it walks to one far off.

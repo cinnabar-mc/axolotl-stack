@@ -350,11 +350,38 @@ fn darkness_surrounds_a_warden() {
     }
 }
 
+/// The ticks, of `ticks`, in which the player got darkness, new or again.
+/// `before` is done ahead of each.
+fn darkened(a: &mut Arena, ticks: i64, mut before: impl FnMut(&mut Arena, i64)) -> Vec<i64> {
+    let darkness = EffectType::from_name("darkness").unwrap();
+    let player = a.player;
+    let (mut given, mut left) = (Vec::new(), 0);
+    for tick in 0..ticks {
+        before(a, tick);
+        a.ticks(1);
+        let now = a
+            .world()
+            .get::<Effects>(player)
+            .and_then(|effects| effects.get(darkness))
+            .map_or(0, |effect| effect.duration_ticks);
+        if now > left {
+            given.push(tick);
+        }
+        left = now;
+    }
+    given
+}
+
+/// The ticks in which BDS gave the player of `round` darkness.
+fn darkened_on_bds(round: &Value) -> Vec<i64> {
+    let rows = rows(round, "effects").iter();
+    rows.filter(|row| row[1] != "Remove").map(tick_of).collect()
+}
+
 /// `mob_effect`: the darkness comes again when it did on BDS, every 121 ticks,
 /// and never to a creative player or a spectator.
 #[test]
 fn darkness_comes_as_often_as_on_bds() {
-    let darkness = EffectType::from_name("darkness").unwrap();
     let rounds = measured("warden", "life-anger");
     for (name, mode) in [
         ("adventure at 12", GameMode::Adventure),
@@ -363,28 +390,49 @@ fn darkness_comes_as_often_as_on_bds() {
     ] {
         for bds in rounds[name].as_array().unwrap() {
             let mut a = deep_dark(783, mode, 12.0);
-            let player = a.player;
             a.adult(WARDEN, GROUND);
-            let (mut given, mut left) = (Vec::new(), 0);
-            for tick in 0..bds["ticks"].as_i64().unwrap() {
-                a.ticks(1);
-                let now = a
-                    .world()
-                    .get::<Effects>(player)
-                    .and_then(|effects| effects.get(darkness))
-                    .map_or(0, |effect| effect.duration_ticks);
-                if now > left {
-                    given.push(tick);
-                }
-                left = now;
-            }
-            let theirs: Vec<i64> = rows(bds, "effects").iter().map(tick_of).collect();
+            let given = darkened(&mut a, bds["ticks"].as_i64().unwrap(), |_, _| {});
+            let theirs = darkened_on_bds(bds);
             assert_eq!(given, theirs, "{name}");
             if mode == GameMode::Adventure {
                 assert_eq!(theirs[..4], [0, 121, 242, 363], "{name}");
             }
         }
     }
+}
+
+/// `mob_effect`: the clock of the darkness runs on with nobody near. A player who
+/// is 60 blocks away from tick 40 to 400 gets it at 484, not on coming back; so
+/// does one who was away from the start, as when BDS's warden got near a player
+/// 26 blocks off for the first time (`still at 26`).
+#[test]
+fn darkness_keeps_its_beat_while_nobody_is_near() {
+    let rounds = measured("warden", "boom-anger");
+    for bds in rounds["flee at 12"].as_array().unwrap() {
+        let theirs = darkened_on_bds(bds);
+        assert_eq!(theirs, [0, 484, 605]);
+        for (leaves, expected) in [(40, &theirs[..]), (0, &theirs[1..])] {
+            let mut a = deep_dark(785, GameMode::Survival, 12.0);
+            let player = a.player;
+            let warden = a.adult(WARDEN, GROUND);
+            hold_still(&mut a, warden);
+            let given = darkened(&mut a, bds["ticks"].as_i64().unwrap(), |a, tick| {
+                if tick == leaves {
+                    a.move_player(GROUND + DVec3::X * 60.0);
+                }
+                match tick {
+                    10 => {
+                        combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
+                    }
+                    400 => a.move_player(GROUND + DVec3::X * 12.0),
+                    _ => {}
+                }
+            });
+            assert_eq!(given, expected, "away from {leaves}");
+        }
+    }
+    let late = measured("warden", "player-anger");
+    assert_eq!(darkened_on_bds(&late["still at 26"][0]), [484, 605]);
 }
 
 /// 15 blocks off and six up on a ledge that only stairs at its side lead to, a
