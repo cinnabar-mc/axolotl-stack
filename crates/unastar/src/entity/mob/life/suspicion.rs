@@ -3,21 +3,23 @@
 //!
 //! The definition says how much a disturbance angers it, how fast it forgets
 //! (a point a second), from where on it is angry and who can be a nuisance.
-//! The rest is Java Edition's, not measured on BDS:
+//! The rest is measured on BDS 1.26.71 (`measured/mobs/warden.json`,
+//! `docs/research/warden-bds-1.26.71.md`):
 //!
-//! - A hurt makes it angry at once ([`hurt`]); touching it is a disturbance,
+//! - A hurt makes it angry at once ([`hurt`]); who it walks into disturbs it,
 //!   once a second ([`TOUCH_TICKS`]).
-//! - The first projectile somebody shoots near it angers it little and draws
-//!   it to where the projectile was; another within [`PROJECTILE_TICKS`]
-//!   counts in full and gives the shooter away.
-//! - After a vibration it is deaf for [`DEAF_TICKS`].
+//! - The first projectile somebody shoots near it angers it little; another
+//!   within [`PROJECTILE_TICKS`] counts in full.
+//! - After it took a vibration it is deaf for [`DEAF_TICKS`], those the
+//!   vibration was on its way included.
+//! - Where it was disturbed it remembers until it has been there.
 //! - Of those it is angry at it turns on a player first, else on who angers it
 //!   most.
 //! - Emerging and digging it hears nothing and nothing hurts it.
 //!
-//! Saved as `Nuisances`, a list of `ActorId` (Long), `Anger` (Int) and `Priority`
-//! (Byte), as BDS 1.26.51 does (`mobs/records.json`). Only players are saved: a mob's
-//! id changes hands with its chunk. A player who is not there is remembered
+//! Saved as `Nuisances`, a list of `ActorId` (Long), `Anger` (Int) and
+//! `Priority` (Byte), players and mobs alike, as BDS does (`mobs/records.json`
+//! has the mobs of three wardens). Somebody who is not there is remembered
 //! until its anger runs out.
 
 use std::collections::HashMap;
@@ -34,34 +36,38 @@ use unastar_rules::molang::eval::evaluate_num;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::ecs::TickCounter;
-use crate::entity::components::Player;
+use crate::entity::components::{Player, Position};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::definition::metadata::EntityMetadata;
+use crate::entity::mob::MobKind;
 use crate::entity::mob::ai::{self, Candidate, untargetable_player};
 use crate::entity::mob::combat::death::{RewardMolang, last_hit_by_player};
 use crate::entity::mob::combat::{Hit, send_actor_event};
 use crate::entity::mob::components::warden::{
-    AngerConfig, DigGoal, HeartbeatConfig, SuspectTracking,
+    AngerConfig, DigGoal, HeartbeatConfig, SniffGoal, SuspectTracking,
 };
-use crate::entity::mob::constants::TICKS_PER_SECOND;
+use crate::entity::mob::constants::{
+    ENTITY_PUSH_MIN_DISTANCE, ENTITY_PUSH_REACH, TICKS_PER_SECOND,
+};
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::anger::head;
 use crate::entity::mob::net::sound::play_level_sound;
-use crate::entity::mob::persistence::ActorDecodeError;
+use crate::entity::mob::persistence::{ActorDecodeError, MobUniqueId, unique_id};
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::server::game::vibration::Heard;
 use crate::world::scoreboard::PlayerUniqueId;
 
-/// Ticks it hears nothing after a vibration.
+/// Ticks it hears nothing from when it took a vibration.
 const DEAF_TICKS: u64 = 40;
 /// Ticks a projectile is remembered, and how near its shooter must be.
 const PROJECTILE_TICKS: u64 = 100;
 const SHOOTER_RANGE: f64 = 30.0;
 /// Ticks between two touches that anger it.
 const TOUCH_TICKS: u64 = 20;
-/// Ticks it remembers where it was disturbed.
-pub(crate) const PLACE_TICKS: u64 = 100;
-/// It strikes back at once at an attacker this near.
+/// No mob farther off than this stands against another.
+const WIDEST: f64 = 20.0;
+/// It strikes back at once at an attacker this near: BDS did at 4 blocks and not
+/// at 6, where between them it stops is a guess.
 const STRIKE_BACK_RANGE: f64 = 5.0;
 /// Nuisances it keeps apart; the least annoying one makes room. A bound of
 /// ours.
@@ -70,14 +76,22 @@ const MOST_SUSPECTS: usize = 64;
 const NUISANCES: &str = "Nuisances";
 const ACTOR: &str = "ActorId";
 const ANGER: &str = "Anger";
+/// 0 for a player, 1 for a mob.
 const PRIORITY: &str = "Priority";
+
+/// The unique id somebody is saved under, by which it is known when it comes
+/// back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct SavedAs {
+    id: i64,
+    player: bool,
+}
 
 /// Somebody the mob is angry at.
 #[derive(Debug, Clone, Copy)]
 struct Suspect {
     actor: Entity,
-    /// A player's unique id, by which it is known when it comes back.
-    id: Option<i64>,
+    id: Option<SavedAs>,
     anger: i32,
 }
 
@@ -85,13 +99,13 @@ struct Suspect {
 #[derive(Component, Debug, Clone, Default)]
 pub struct Suspicion {
     suspects: Vec<Suspect>,
-    /// Players who are not here, by their unique id.
-    absent: Vec<(i64, i32)>,
+    /// Those who are not here.
+    absent: Vec<(SavedAs, i32)>,
     next_decrement: u64,
     /// The last tick anything disturbed it; `None` until its first tick.
     disturbed_at: Option<u64>,
-    /// Where it was disturbed, and when.
-    place: Option<(DVec3, u64)>,
+    /// Where it was disturbed.
+    place: Option<DVec3>,
     deaf_until: u64,
     projectile_until: u64,
     touch_from: u64,
@@ -107,9 +121,9 @@ impl Suspicion {
             .map_or(0, |suspect| suspect.anger)
     }
 
-    /// Raise its anger at `actor`, the player `id` if it is one, by `amount`;
+    /// Raise its anger at `actor`, saved as `id`, by `amount`;
     /// what it is then.
-    fn raise(&mut self, actor: Entity, id: Option<i64>, amount: i32, max: i32) -> i32 {
+    fn raise(&mut self, actor: Entity, id: Option<SavedAs>, amount: i32, max: i32) -> i32 {
         let raised = |anger: i32| anger.saturating_add(amount).clamp(0, max.max(0));
         if let Some(known) = self.suspects.iter_mut().find(|known| known.actor == actor) {
             known.anger = raised(known.anger);
@@ -128,9 +142,9 @@ impl Suspicion {
         raised(0)
     }
 
-    /// Remember `anger` at the player `id`, who is not here; the least annoying
+    /// Remember `anger` at `id`, who is not here; the least annoying
     /// one makes room.
-    fn miss(&mut self, id: i64, anger: i32) {
+    fn miss(&mut self, id: SavedAs, anger: i32) {
         if self.absent.len() >= MOST_SUSPECTS
             && let Some(least) = (0..self.absent.len()).min_by_key(|&at| self.absent[at].1)
         {
@@ -139,16 +153,14 @@ impl Suspicion {
         self.absent.push((id, anger));
     }
 
-    /// Where it was disturbed, while it remembers.
-    pub(crate) fn place(&self, tick: u64) -> Option<DVec3> {
+    /// Where it was disturbed, if it has not looked there yet.
+    pub(crate) fn place(&self) -> Option<DVec3> {
         self.place
-            .filter(|(_, at)| tick < at + PLACE_TICKS)
-            .map(|(place, _)| place)
     }
 
-    /// Whether nothing disturbed it for `ticks` ticks.
+    /// Whether nothing disturbed it for more than `ticks` ticks.
     pub(crate) fn undisturbed_for(&self, ticks: u64, tick: u64) -> bool {
-        self.disturbed_at.is_some_and(|at| tick >= at + ticks)
+        self.disturbed_at.is_some_and(|at| tick > at + ticks)
     }
 }
 
@@ -221,6 +233,15 @@ pub(crate) fn enemy(world: &World, mob: Entity) -> Option<Entity> {
         .map(|(suspect, _)| suspect)
 }
 
+/// Whether `mob` is still angry enough at `actor` to attack it.
+pub(crate) fn is_enemy(world: &World, mob: Entity, actor: Entity) -> bool {
+    let threshold = world
+        .get::<AngerConfig>(mob)
+        .map(|config| config.angry_threshold);
+    let anger = world.get::<Suspicion>(mob).map(|held| held.anger_at(actor));
+    threshold.is_some() && anger >= threshold && can_suspect(world, mob, actor)
+}
+
 /// A number of `mob` as Molang works it out, for its sounds and its heart.
 fn evaluate(world: &World, mob: Entity, expr: &Expr) -> Option<f32> {
     let mut context = RewardMolang {
@@ -254,7 +275,12 @@ pub(crate) fn provoke(
         return;
     };
     let tick = now(world);
-    let id = world.get::<PlayerUniqueId>(actor).map(|id| id.0);
+    let id = match world.get::<PlayerUniqueId>(actor) {
+        Some(id) => Some((id.0, true)),
+        None if world.get::<MobKind>(actor).is_some() => Some((unique_id(world, actor), false)),
+        None => None,
+    };
+    let id = id.map(|(id, player)| SavedAs { id, player });
     let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) else {
         return;
     };
@@ -305,10 +331,35 @@ fn remember_place(world: &mut World, mob: Entity, place: DVec3, delays_dig: bool
     }
     let tick = now(world);
     if let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
-        suspicion.place = Some((place, tick));
+        suspicion.place = Some(place);
         if delays_dig {
             suspicion.disturbed_at = Some(tick);
         }
+    }
+}
+
+/// `mob` comes out of the ground where a shrieker called it: the nearest player
+/// within the near radius of its sniff angers it at once.
+pub(crate) fn rouse(world: &mut World, mob: Entity) {
+    let (Some(goal), Some(config), Some(own)) = (
+        world.get::<SniffGoal>(mob).copied(),
+        world.get::<AngerConfig>(mob),
+        feet(world, mob),
+    ) else {
+        return;
+    };
+    let amount = config.annoyingness;
+    let mut players = world.query_filtered::<Entity, With<Player>>();
+    let nearest = players
+        .iter(world)
+        .filter_map(|player| Some((player, Candidate::of(world, player)?.pos)))
+        .filter(|(player, at)| goal.is_near(own, *at) && can_suspect(world, mob, *player))
+        .min_by(|a, b| {
+            let distance = |at: DVec3| at.distance_squared(own);
+            distance(a.1).total_cmp(&distance(b.1))
+        });
+    if let Some((player, _)) = nearest {
+        provoke(world, mob, player, amount, Provocation::Sensed);
     }
 }
 
@@ -336,6 +387,11 @@ fn feet(world: &World, actor: Entity) -> Option<DVec3> {
     Candidate::of(world, actor).map(|candidate| candidate.feet())
 }
 
+/// Ticks from when a vibration came about to its arrival over `distance` blocks.
+fn travelled(distance: f64) -> u64 {
+    (distance.ceil() as u64).max(1)
+}
+
 /// A vibration reached `mob`.
 pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
     if is_underground(world, mob) || world.get::<Dead>(mob).is_some() {
@@ -355,7 +411,7 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
         if delays_dig {
             suspicion.disturbed_at = Some(tick);
         }
-        suspicion.deaf_until = tick + DEAF_TICKS;
+        suspicion.deaf_until = (tick + 1 + DEAF_TICKS).saturating_sub(travelled(heard.distance));
         tick < suspicion.projectile_until
     };
     send_actor_event(world, mob, EnumsActorEvent::VibrationDetected, 0);
@@ -412,6 +468,7 @@ pub(crate) fn hurt(world: &mut World, mob: Entity, hit: &Hit) {
 }
 
 type Suspicious = (With<AngerConfig>, Without<Dead>);
+type Bodies = (With<MobKind>, Without<Dead>);
 
 /// System (exclusive, `EntityLogicSet`): anger fades, who touches a warden
 /// annoys it, a target it calmed down about is let go, and its heart beats to
@@ -420,6 +477,8 @@ pub fn tick_suspicion(
     world: &mut World,
     mobs: &mut QueryState<Entity, Suspicious>,
     players: &mut QueryState<(Entity, Option<&PlayerUniqueId>), With<Player>>,
+    others: &mut QueryState<(Entity, &MobUniqueId), Without<Dead>>,
+    bodies: &mut QueryState<(Entity, &Position), Bodies>,
     mut suspicious: Local<Vec<Entity>>,
 ) {
     suspicious.extend(mobs.iter(world));
@@ -435,9 +494,16 @@ pub fn tick_suspicion(
         let Some(config) = world.get::<AngerConfig>(mob).cloned() else {
             continue;
         };
-        forget(world, mob, &config, tick, &present);
+        forget(world, mob, &config, tick, &present, others);
+        let emerging = world
+            .get::<ActorFlags>(mob)
+            .is_some_and(|flags| flags.get(actor_flags::EMERGING) == Ok(true));
+        if emerging && let Some(mut held) = world.get_mut::<Suspicion>(mob) {
+            // Its peace begins when it is out.
+            held.disturbed_at = Some(tick + 1);
+        }
         if !is_underground(world, mob) {
-            touch(world, mob, &config, tick, &present);
+            touch(world, mob, &config, tick, &present, bodies);
         }
         let calm = world.get::<AttackTarget>(mob).is_some_and(|target| {
             !can_suspect(world, mob, target.0)
@@ -461,6 +527,7 @@ fn forget(
     config: &AngerConfig,
     tick: u64,
     present: &[(Entity, Option<i64>)],
+    others: &mut QueryState<(Entity, &MobUniqueId), Without<Dead>>,
 ) {
     let Some(mut held) = world.get::<Suspicion>(mob).cloned() else {
         return;
@@ -474,10 +541,34 @@ fn forget(
     }
     held.next_decrement = tick + config.decrement_ticks;
     let fades = i32::from(!first);
-    for (id, anger) in std::mem::take(&mut held.absent) {
-        match present.iter().find(|(_, known)| *known == Some(id)) {
-            Some((player, _)) => {
-                held.raise(*player, Some(id), anger, config.max_anger);
+    let absent = std::mem::take(&mut held.absent);
+    // Mobs that came back with their chunk.
+    let mut back: HashMap<i64, Entity> = HashMap::new();
+    if !absent.is_empty() {
+        let known = |id: i64| {
+            let mut mobs = absent.iter().filter(|(other, _)| !other.player);
+            mobs.any(|(other, _)| other.id == id)
+        };
+        back.extend(
+            others
+                .iter(world)
+                .filter(|(_, id)| known(id.0))
+                .map(|(other, id)| (id.0, other)),
+        );
+    }
+    for (id, anger) in absent {
+        // The ids of players and mobs are apart: the same number may be both.
+        let actor = if id.player {
+            let mut players = present.iter();
+            players
+                .find(|(_, known)| *known == Some(id.id))
+                .map(|(player, _)| *player)
+        } else {
+            back.get(&id.id).copied()
+        };
+        match actor {
+            Some(actor) => {
+                held.raise(actor, Some(id), anger, config.max_anger);
             }
             None if anger > fades => held.absent.push((id, anger - fades)),
             None => {}
@@ -488,7 +579,9 @@ fn forget(
         if suspect.anger <= 0 {
             continue;
         }
-        let here = present.iter().any(|(player, _)| *player == suspect.actor);
+        // To the server's mobs somebody who left is no player any more.
+        let here = present.iter().any(|(player, _)| *player == suspect.actor)
+            || world.get::<MobKind>(suspect.actor).is_some();
         match suspect.id {
             Some(id) if !here => held.miss(id, suspect.anger),
             _ if can_suspect(world, mob, suspect.actor) => held.suspects.push(suspect),
@@ -500,13 +593,23 @@ fn forget(
     }
 }
 
-/// The first player that stands against `mob` annoys it.
+/// Whether `own` and `other` push each other: as near as
+/// [`ai::push_mobs`] says, and not in the very same place.
+fn pushes(own: &Candidate, other: &Candidate) -> bool {
+    let reach = DVec3::new(ENTITY_PUSH_REACH, 0.0, ENTITY_PUSH_REACH);
+    let apart = (own.feet() - other.feet()).abs();
+    own.aabb.inflate(reach).intersects(&other.aabb)
+        && apart.x.max(apart.z) >= ENTITY_PUSH_MIN_DISTANCE
+}
+
+/// Who pushes `mob`, or is pushed by it, annoys it: a player, or else a mob.
 fn touch(
     world: &mut World,
     mob: Entity,
     config: &AngerConfig,
     tick: u64,
     present: &[(Entity, Option<i64>)],
+    bodies: &mut QueryState<(Entity, &Position), Bodies>,
 ) {
     let ready = world
         .get::<Suspicion>(mob)
@@ -514,11 +617,22 @@ fn touch(
     let Some(own) = Candidate::of(world, mob).filter(|_| ready) else {
         return;
     };
-    let touching = present
-        .iter()
-        .filter_map(|(player, _)| Candidate::of(world, *player))
-        .find(|other| own.aabb.intersects(&other.aabb) && can_suspect(world, mob, other.entity));
-    let Some(other) = touching else {
+    let touches = |other: Entity| {
+        Candidate::of(world, other)
+            .filter(|other| pushes(&own, other) && can_suspect(world, mob, other.entity))
+    };
+    let player = present.iter().find_map(|(player, _)| touches(*player));
+    // The goals' index of who is near (`ai::nearby`) lives only while they
+    // think. Wardens are few, so each looks at every mob, by distance first;
+    // the widest is 16 blocks.
+    let other = player.or_else(|| {
+        let near = |feet: DVec3| (feet - own.feet()).abs().max_element() <= WIDEST;
+        bodies
+            .iter(world)
+            .filter(|(_, position)| near(position.0))
+            .find_map(|(other, _)| touches(other))
+    });
+    let Some(other) = other else {
         return;
     };
     if let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
@@ -550,7 +664,10 @@ fn beat(world: &mut World, mob: Entity) {
         .unwrap_or(1.0);
     let mut entity = world.entity_mut(mob);
     if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
-        let ticks = (seconds * TICKS_PER_SECOND).round() as i32;
+        // BDS shows 14 for 14.5 and 30 for 29.5; a half has to be one, without
+        // what single precision adds to it.
+        let ticks = f64::from(seconds * TICKS_PER_SECOND);
+        let ticks = ((ticks * 1e3).round() / 1e3).round_ties_even() as i32;
         metadata.set_int(ids::HEARTBEAT_INTERVAL_TICKS, ticks);
     }
     if let Some(mut suspicion) = entity.get_mut::<Suspicion>() {
@@ -558,7 +675,7 @@ fn beat(world: &mut World, mob: Entity) {
     }
 }
 
-/// The tag of what `mob` holds against players, if anything.
+/// The tag of what `mob` holds against others, if anything.
 pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
     let held = world.get::<Suspicion>(mob)?;
     let here = held
@@ -569,10 +686,9 @@ pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
         .chain(held.absent.iter().copied())
         .map(|(id, anger)| {
             let nuisance = tag::Compound::builder()
-                .with_long(ACTOR, id)
+                .with_long(ACTOR, id.id)
                 .with_int(ANGER, anger)
-                // 1 in all six that wardens BDS saved held; not read.
-                .with_byte(PRIORITY, 1);
+                .with_byte(PRIORITY, u8::from(!id.player));
             NBTTag::Compound(nuisance.build())
         })
         .collect();
@@ -602,7 +718,11 @@ pub fn restore(
         else {
             return Err(wrong(NUISANCES, "ActorId (Long) and Anger (Int)"));
         };
-        absent.push((id.0, anger.0.clamp(0, max.max(0))));
+        // Records of ours from before had players only.
+        let player =
+            !matches!(nuisance.0.get(PRIORITY), Some(NBTTag::Byte(priority)) if priority.0 != 0);
+        let id = SavedAs { id: id.0, player };
+        absent.push((id, anger.0.clamp(0, max.max(0))));
     }
     if let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
         suspicion.absent = absent;

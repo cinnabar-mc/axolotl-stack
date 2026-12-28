@@ -32,7 +32,7 @@
 //! | `Armor` | List of 4 item Compounds | head, chest, legs, feet |
 //! | `SlotDropChances` | List of Compound | authored drop chances: `Slot` (String: `mainhand`, `offhand`, `head`, `chest`, `legs`, `feet`) and `DropChance` (Float) |
 //! | `ChestItems`, `InventoryVersion` | List of item Compounds, String | what the mob carries (`minecraft:inventory`): each slot's item with its `Slot` (Byte) |
-//! | `Nuisances` | List of Compound | the players a warden is angry at, `ActorId` (Long), `Anger` (Int) and `Priority` (Byte, 1 in each one BDS saved) ([`crate::entity::mob::life::suspicion`]) |
+//! | `Nuisances` | List of Compound | who a warden is angry at, `ActorId` (Long), `Anger` (Int) and `Priority` (Byte, 0 for a player and 1 for a mob) ([`crate::entity::mob::life::suspicion`]) |
 //! | `AllayDuplicationCooldown` | Long | ticks until the allay can be duplicated again, when it waits ([`crate::entity::mob::life::allay`]) |
 //! | `PendingEquip` | List of 1 item Compound | an item it took and has not put on yet. Our name, as the next one: neither is in the public description of BDS's records |
 //! | `OwesTrade` | Byte | it kept a player's currency and has not paid for it yet |
