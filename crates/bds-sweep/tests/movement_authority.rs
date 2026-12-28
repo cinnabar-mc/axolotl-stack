@@ -220,12 +220,12 @@ fn sent(hex: &Value) -> (u64, Input) {
             sprint: has(Flag::Sprinting),
         },
         flags: Flags {
-            vertical_collision: has(Flag::Verticalcollision),
-            horizontal_collision: has(Flag::Horizontalcollision),
+            vertical_collision: has(Flag::VerticalCollision),
+            horizontal_collision: has(Flag::HorizontalCollision),
             sprinting: has(Flag::Sprinting),
-            start_jumping: has(Flag::Startjumping),
-            start_swimming: has(Flag::Startswimming),
-            stop_swimming: has(Flag::Stopswimming),
+            start_jumping: has(Flag::StartJumping),
+            start_swimming: has(Flag::StartSwimming),
+            stop_swimming: has(Flag::StopSwimming),
             ..Flags::default()
         },
     };
