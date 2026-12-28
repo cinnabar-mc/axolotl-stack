@@ -10,7 +10,7 @@
 //!   **roars**, breathes ([`Phase::Flaming`]) and looks again; after the breaths
 //!   its goal counts, or enough damage, it **takes off**. If nobody comes it warns the
 //!   nearest player and takes off as well: its definition has a goal to charge at
-//!   them, but in none of 379 landings did BDS use it.
+//!   them, but in none of 514 takeoffs did BDS use it.
 //! - **Dying**: struck down, it flies to its centre with a last point of health.
 //!   There it **fades** for ten seconds and leaves its experience. `/kill` makes it
 //!   fade where it is.

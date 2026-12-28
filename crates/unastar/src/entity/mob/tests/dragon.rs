@@ -405,7 +405,7 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
 
 /// `behavior.dragonchargeplayer`: with nobody near its perch it takes off and flies
 /// its rounds. It never charges at a player farther off, as BDS 1.26.71 did in none of
-/// 379 landings.
+/// 514 takeoffs.
 #[test]
 fn a_dragon_leaves_its_perch_without_charging_at_a_far_player() {
     let mut a = island(6, GameMode::Survival);
@@ -524,7 +524,7 @@ fn a_crystal_heals_a_dragon_as_far_as_on_bds() {
 }
 
 /// A dragon flying its rounds does not turn on who destroys a crystal: on BDS none of
-/// 28 did.
+/// 35 did.
 #[test]
 fn a_lost_crystal_provokes_no_dragon() {
     let mut a = island(20, GameMode::Survival);
@@ -577,19 +577,21 @@ fn touched() -> serde_json::Value {
     serde_json::from_str(include_str!("../../dragon/testdata/bds-1.26.71-touch.json")).unwrap()
 }
 
-/// The wings of a dragon that just appeared reach the players they reach on BDS, for
-/// as much, and throw them as far and the same way.
+/// What a dragon that just appeared does to the players around it in its first tick and
+/// in its second, as on BDS: its wings strike at once, for as much, and throw them as far
+/// and the same way; its bite comes a tick later.
 #[test]
-fn a_dragons_wings_strike_players_as_on_bds() {
+fn a_dragons_wings_and_bite_strike_players_as_on_bds() {
     let native = touched();
     let rows = native["touch"].as_array().unwrap();
-    assert_eq!(rows.len(), 76);
+    assert_eq!(rows.len(), 80);
     let mut a = island(18, GameMode::Survival);
     let player = a.player;
     let feet = CENTRE + DVec3::Y * 20.0;
     for row in rows {
         let at = |index: usize| row[index].as_f64().unwrap();
-        a.move_player(feet + DVec3::new(at(1), at(2), -at(0)));
+        let stands = feet + DVec3::new(at(1), at(2), -at(0));
+        a.move_player(stands);
         let world = a.world();
         world.entity_mut(player).remove::<combat::HurtTimer>();
         world.get_mut::<Health>(player).unwrap().current = 1000.0;
@@ -601,17 +603,15 @@ fn a_dragons_wings_strike_players_as_on_bds() {
         });
         assert!(took);
         let lost = 1000.0 - f64::from(health(&mut a, player));
-        // Straight ahead its bite comes on top, which BDS adds a tick later.
-        let bitten = at(1) == 0.0 && at(0) >= 4.0;
-        assert_eq!(lost, if bitten { 10.0 } else { at(3) }, "{row}");
-        if lost == 5.0 && row.as_array().unwrap().len() == 5 {
+        assert_eq!(lost, at(3), "first tick, {row}");
+        if let Some(push) = row.get(5) {
             let packets = a.packets();
             let pushed = packets.iter().find_map(|packet| match packet {
                 McpePacketData::SetActorMotionPacket(motion) => Some(motion.motion.clone()),
                 _ => None,
             });
             let pushed = pushed.unwrap_or_else(|| panic!("no push for {row}"));
-            let along = |index: usize| row[4][index].as_f64().unwrap();
+            let along = |index: usize| push[index].as_f64().unwrap();
             for (ours, theirs) in [
                 (pushed.x, along(0)),
                 (pushed.y, along(1)),
@@ -622,7 +622,11 @@ fn a_dragons_wings_strike_players_as_on_bds() {
                     "{pushed:?} for {row}"
                 );
             }
+            a.move_player(stands + DVec3::new(along(0), along(1), along(2)));
         }
+        a.ticks(1);
+        let lost = 1000.0 - f64::from(health(&mut a, player)) - lost;
+        assert_eq!(lost, at(4), "second tick, {row}");
         a.world().despawn(dragon);
     }
 }
@@ -650,16 +654,13 @@ fn a_crystals_blast_takes_of_a_dragon_what_it_takes_on_bds() {
     for row in rows {
         let at = |index: usize| row[index].as_f64().unwrap();
         let dragon = a.adult(DRAGON, feet);
-        let crystal = crystal_at(&mut a, feet + DVec3::new(at(0), at(1), at(2)));
+        // BDS's dragon had flown 0.06 of a block north by then.
+        let crystal = crystal_at(&mut a, feet + DVec3::new(at(0), at(1), at(2) + 0.06));
         let world = a.world();
         let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
         crate::entity::end_crystal::burst(world, crystal, &blow);
         let lost = 200.0 - f64::from(health(&mut a, dragon));
-        // Open: BDS measures from the crystal's foot, ours from its middle, a block up
-        // (`explode_actor`): up to 0.2 less beside the dragon, 2.5 over it. And BDS's had
-        // flown on by 0.06 of a block.
-        let open = if at(1) >= 7.0 { 2.6 } else { 0.3 };
-        assert!((lost - at(3)).abs() < open, "{lost} for {row}");
+        assert!((lost - at(3)).abs() < 0.07, "{lost} for {row}");
         a.world().despawn(dragon);
     }
 }

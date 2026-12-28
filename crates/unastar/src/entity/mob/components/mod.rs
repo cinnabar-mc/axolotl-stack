@@ -258,6 +258,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::Hide,
         "marks a mob that hides; behavior.hide does it",
     ),
+    (
+        ActorComponent::BehaviorDragonchargeplayer,
+        "BDS's dragon never charges, although its definition has the goal",
+    ),
 ];
 
 /// `minecraft:dimension_bound`: portals do not take the actor.

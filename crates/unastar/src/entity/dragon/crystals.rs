@@ -95,7 +95,7 @@ pub(super) fn heal(world: &mut World, dragon: Entity, state: &mut Dragon, feet: 
 
 /// `crystal` is destroyed (call it before the crystal is removed): a dragon it was
 /// calling back does not come. A living one minds neither the loss nor who did it: on BDS
-/// 1.26.71 none of 28 dragons flying rounds turned on the player.
+/// 1.26.71 none of 35 dragons flying rounds turned on the player.
 pub fn crystal_destroyed(world: &mut World, crystal: Entity) {
     fight::crystal_lost(world, crystal);
 }

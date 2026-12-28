@@ -275,16 +275,30 @@ impl Flight {
 
 #[cfg(test)]
 mod tests {
+    use super::super::phases::{Phase, pace};
     use super::*;
+    use crate::entity::definition::apply_pending_definitions;
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    use crate::server::{GameServer, ServerConfig};
 
     const LANDING: Pace = Pace {
         climb: 1.5,
         turn: Turning::Tight,
     };
-    const CRUISE: Pace = Pace {
-        climb: 0.6,
-        turn: Turning::Wide(0.7),
-    };
+
+    /// How a dragon of the vanilla definition flies its rounds: as steep as its
+    /// `flying_speed` says.
+    fn cruise() -> Pace {
+        let mut server = GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        });
+        let world = server.ecs.world_mut();
+        let name = "minecraft:ender_dragon";
+        let dragon = spawn_mob(world, name, DVec3::Y * 90.0, 0.0, SpawnCause::Spawned).unwrap();
+        apply_pending_definitions(world);
+        pace(world, dragon, Phase::Circling).expect("it flies")
+    }
 
     fn flat() -> Points {
         Points::around(DVec3::ZERO, 73.0, |_| Some(64.0))
@@ -296,9 +310,11 @@ mod tests {
     }
 
     /// Ten courses of BDS 1.26.71, with and without crystals, each through two points
-    /// at least: flown from the same start at the same points, ours never strays.
+    /// at least: flown from the same start at the same points, at the pace of a dragon
+    /// that was spawned, ours never strays.
     #[test]
     fn a_dragon_keeps_to_the_courses_of_bds() {
+        let cruise = cruise();
         let native: serde_json::Value =
             serde_json::from_str(include_str!("testdata/bds-1.26.71-flight.json")).unwrap();
         let runs = native["runs"].as_array().unwrap();
@@ -327,7 +343,7 @@ mod tests {
                 .peekable();
             for (tick, aim) in aims.enumerate() {
                 flight.aim = aim;
-                feet += flight.steer(feet, CRUISE, false);
+                feet += flight.steer(feet, cruise, false);
                 let Some(there) = course.next_if(|row| row[0] == (tick + 1) as f64) else {
                     continue;
                 };

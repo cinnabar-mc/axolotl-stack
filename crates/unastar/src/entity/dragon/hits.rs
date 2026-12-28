@@ -37,19 +37,12 @@ fn parts(world: &World, dragon: Entity) -> Option<Parts> {
     Some(world.get::<Dragon>(dragon)?.pose(feet).parts())
 }
 
-/// A player strikes `dragon`. A blow meets no part of it: BDS 1.26.71 takes it as one on
-/// the body wherever the player stands and looks, and its reach is that to any other
-/// mob. So there is no distance of its own to tell.
-pub(crate) fn aim_blow(
-    world: &mut World,
-    dragon: Entity,
-    _player: Entity,
-    _eye: DVec3,
-) -> Option<f64> {
-    if let Some(mut state) = world.get_mut::<Dragon>(dragon) {
+/// A player strikes `target`. BDS 1.26.71 takes a blow on a dragon as one on the body,
+/// wherever the player stands and looks: what a shot noted does not count for it.
+pub(crate) fn aim_blow(world: &mut World, target: Entity) {
+    if let Some(mut state) = world.get_mut::<Dragon>(target) {
         state.struck = None;
     }
-    None
 }
 
 /// How far along `velocity` from `from` a projectile meets a part of `dragon`,

@@ -2,8 +2,8 @@
 //! through are gone, without drops, and it strikes the players its wings, head and neck
 //! touch. Other actors it does not touch at all.
 //!
-//! Measured on BDS 1.26.71 (`docs/research/dragon-bds-1.26.71.md`): 80 players and as
-//! many cows beside a dragon that just appeared, 14,000 places of cows around flying and
+//! Measured on BDS 1.26.71 (`docs/research/dragon-bds-1.26.71.md`): 80 players and 64
+//! cows beside a dragon that just appeared, 14,000 places of cows around flying and
 //! perched ones, and every block type inside its body.
 
 use bevy_ecs::prelude::*;
@@ -139,13 +139,32 @@ pub(super) fn crush(world: &mut World, parts: &Parts, cells: &mut usize) -> bool
 pub type Bystander = (Entity, &'static Position, Option<&'static GameMode>);
 pub type Hurtable = (With<Player>, With<Health>, Without<Dead>);
 
+/// What a dragon strikes with in a tick.
+pub(super) struct Reach {
+    /// Its parts as they are.
+    pub wings: Parts,
+    /// Its parts as it held them a tick ago, but where it is now: BDS bites with the head
+    /// and the neck of the last tick, so not at all in its first.
+    pub jaws: Option<Parts>,
+}
+
+fn meet(parts: &Parts, part: Part, reach: DVec3, below: f64, body: &Aabb) -> bool {
+    parts.iter().any(|(at, aabb)| {
+        *at == part
+            && aabb
+                .inflate(reach)
+                .offset(DVec3::NEG_Y * below)
+                .intersects(body)
+    })
+}
+
 /// It strikes the players its wings and its bite reach, unless it is reeling from a hit
 /// itself: each blow throws them straight away from its own place, as any mob's does.
 /// Perched it only bites (provisional: of its wings then nothing was seen).
 pub(super) fn touch(
     world: &mut World,
     dragon: Entity,
-    parts: &Parts,
+    reach: &Reach,
     bystanders: &mut QueryState<Bystander, Hurtable>,
 ) {
     let now = world.resource::<TickCounter>().current;
@@ -168,20 +187,14 @@ pub(super) fn touch(
         }
         let stands = eyes.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
         let body = Aabb::from_feet(stands, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT);
-        let touches = |part: Part, reach: DVec3, below: f64| {
-            parts.iter().any(|(at, aabb)| {
-                *at == part
-                    && aabb
-                        .inflate(reach)
-                        .offset(DVec3::NEG_Y * below)
-                        .intersects(&body)
-            })
-        };
-        if !perched && touches(Part::Wing, GUST, GUST_BELOW) {
+        if !perched && meet(&reach.wings, Part::Wing, GUST, GUST_BELOW, &body) {
             struck.push((player, WING_DAMAGE));
         }
-        let bite = DVec3::splat(BITE);
-        if touches(Part::Head, bite, 0.0) || touches(Part::Neck, bite, 0.0) {
+        let bites = |part| {
+            let jaws = reach.jaws.as_ref();
+            jaws.is_some_and(|jaws| meet(jaws, part, DVec3::splat(BITE), 0.0, &body))
+        };
+        if bites(Part::Head) || bites(Part::Neck) {
             struck.push((player, BITE_DAMAGE));
         }
     }
