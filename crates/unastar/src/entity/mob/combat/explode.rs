@@ -80,9 +80,8 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     let at_feet = world
         .get::<MobKind>(actor)
         .is_some_and(|kind| kind.0.native.explodes_at_feet);
-    // So does a crystal, whose distances are measured from its middle all the same
-    // (BDS 1.26.51: the place its explosion is sent with, and what dragons lost to
-    // it, `entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
+    // So does a crystal, whose distances are measured from there too (BDS 1.26.71: what
+    // 20 took from a dragon, `entity/dragon/testdata/bds-1.26.71-touch.json`).
     let crystal = world
         .get::<MobKind>(actor)
         .is_some_and(|kind| kind.0.actor_type == Some(ActorType::EnderCrystal));
@@ -152,6 +151,8 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
         },
         damage_centre: if at_feet {
             feet + DVec3::Y * CREEPER_DAMAGE_HEIGHT
+        } else if crystal {
+            feet
         } else {
             damage_centre(feet, height)
         },

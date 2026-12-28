@@ -19,8 +19,8 @@
 //! ([`record`]).
 //!
 //! Its deaths are BDS 1.26.51's (`mob/testdata/bds-1.26.51-dragon-death.json`). The
-//! numbers of its goals are the published ones; they fit Java Edition's dragon
-//! exactly, so what they leave open is that dragon's, and provisional.
+//! numbers of its goals are the published ones; how it flies, decides, strikes and is hurt
+//! is measured on BDS 1.26.71 (`docs/research/dragon-bds-1.26.71.md`).
 
 mod contact;
 mod crystals;
@@ -37,6 +37,7 @@ use jolyne::valentine::actor_data_i_ds as ids;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
 
+use self::contact::Reach;
 use self::flight::{Flight, heading};
 use self::parts::{Part, Parts, Pose, Trail};
 use crate::entity::EntityRandom;
@@ -97,6 +98,8 @@ pub struct Dragon {
     phase: Phase,
     flight: Flight,
     trail: Trail,
+    /// Where it was a tick ago, and its parts: what it bites with.
+    held: Option<(DVec3, Parts)>,
     /// Breaths, and damage it took, since it perched.
     breaths: u32,
     borne: f32,
@@ -112,8 +115,8 @@ pub struct Dragon {
     target: Option<Entity>,
     /// It has since the last tick, and warns them in this one.
     warns: bool,
-    /// Who destroyed a crystal: it turns on them.
-    provoked: Option<Entity>,
+    /// Ticks it lives.
+    age: u64,
     /// It is in something it cannot break.
     braked: bool,
     growl_in: u32,
@@ -260,15 +263,14 @@ pub fn tick_dragons(
     );
     let mut cells = CELLS_PER_TICK;
     for dragon in due.drain(..) {
-        let Some(parts) = tick(world, dragon, &mut cells) else {
-            continue;
-        };
-        contact::touch(world, dragon, &parts, bystanders);
+        if let Some(reach) = tick(world, dragon, &mut cells) {
+            contact::touch(world, dragon, &reach, bystanders);
+        }
     }
 }
 
-/// One tick of `dragon`; its parts, while it lives.
-fn tick(world: &mut World, dragon: Entity, cells: &mut usize) -> Option<Parts> {
+/// One tick of `dragon`; what it strikes with, while it lives.
+fn tick(world: &mut World, dragon: Entity, cells: &mut usize) -> Option<Reach> {
     let feet = world.get::<Position>(dragon)?.0;
     // It waits, frozen, for its chunk, as every mob does.
     ground(world, feet)?;
@@ -286,15 +288,20 @@ fn tick(world: &mut World, dragon: Entity, cells: &mut usize) -> Option<Parts> {
     if let Some(mut metadata) = world.get_mut::<EntityMetadata>(dragon) {
         metadata.set_long(ids::TARGET, target);
     }
-    let parts = world.get::<Dead>(dragon).is_none().then(|| {
+    let reach = world.get::<Dead>(dragon).is_none().then(|| {
         let parts = state.pose(feet).parts();
         state.braked = contact::crush(world, &parts, cells);
         crystals::heal(world, dragon, &mut state, feet);
         be_heard(world, dragon, &mut state, (from, feet));
-        parts
+        let held = state.held.replace((feet, parts));
+        Reach {
+            wings: parts,
+            jaws: held
+                .map(|(was, parts)| parts.map(|(part, aabb)| (part, aabb.offset(feet - was)))),
+        }
     });
     *world.get_mut::<Dragon>(dragon)? = state;
-    parts
+    reach
 }
 
 /// Move the dragon the way its phase flies; where it is then.

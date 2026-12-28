@@ -8,7 +8,7 @@
 //! most [`BLASTS_PER_TICK`] in a tick, the oldest first; those an explosion marks
 //! wait for the next tick.
 //!
-//! Where one can be placed is Java Edition's rule ([`place_on`]). What it does to
+//! Where one can be placed ([`place_on`]) is measured on BDS 1.26.71. What it does to
 //! dragons is theirs (`entity::dragon`).
 
 use bevy_ecs::prelude::*;
@@ -101,7 +101,7 @@ pub(crate) fn burst(world: &mut World, crystal: Entity, hit: &Hit) {
     if let Some(player) = hit.attacker.filter(|_| hit.by_player) {
         entity.insert(Igniter(player));
     }
-    dragon::crystal_destroyed(world, crystal, hit.attacker);
+    dragon::crystal_destroyed(world, crystal);
     on_hurt::fire(world, crystal, hit);
     apply_pending_definitions(world);
     match world.get::<Fuse>(crystal).map(|fuse| fuse.remaining) {
@@ -115,15 +115,16 @@ pub(crate) fn burst(world: &mut World, crystal: Entity, hit: &Hit) {
     }
 }
 
-/// Place a crystal on the block `base`: obsidian or bedrock with air above it and
-/// no actor in the way. Whether there is one now.
+/// Place a crystal on the block `base`: obsidian or bedrock with two blocks of air
+/// above it and no actor in the way, whichever side was clicked. Whether there is one now.
 pub(crate) fn place_on(world: &mut World, base: IVec3) -> bool {
     let holds = world
         .block_at(base)
         .and_then(|state| world.registry().get_by_runtime_id(state))
         .is_some_and(|block| HOLDERS.contains(&block.string_id.as_str()));
     let cell = base + IVec3::Y;
-    if !holds || world.block_at(cell) != Some(*blocks::AIR) {
+    let free = |cell: IVec3| world.block_at(cell) == Some(*blocks::AIR);
+    if !holds || !free(cell) || !free(cell + IVec3::Y) {
         return false;
     }
     let corner = cell.as_dvec3();
