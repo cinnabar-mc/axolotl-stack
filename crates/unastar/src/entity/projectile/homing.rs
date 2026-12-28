@@ -119,7 +119,7 @@ pub(crate) fn begin(world: &mut World, projectile: Entity, shooter: Entity, targ
     ));
 }
 
-/// The target while the projectile follows it: alive and no spectator.
+/// The target while the projectile follows it: alive and, which is provisional, no spectator.
 fn followed(world: &World, target: Entity) -> Option<Candidate> {
     Candidate::of(world, target)
         .filter(|_| world.get::<GameMode>(target) != Some(&GameMode::Spectator))

@@ -1,4 +1,7 @@
-"""The runs of the `shulkers_*` groups as one compact table: values only, no packets, no names of players."""
+"""The runs of the `shulkers_*` groups as one compact table: values only, no packets, no names of players.
+
+The runs themselves are not kept. After they were gone the table lost three blocks that had been typed in by hand, and the rows of
+`pistons` in which no two runs were alike got null for the [0, 0, 0] this file wrote for them until then; it writes null now."""
 import os, collections, glob, json, math, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from peek import parse
@@ -123,8 +126,7 @@ def blows():
                 for e in o[u]:
                     if e[1] == 64 and e[0] <= t - 2: p = e[2]
                 v.setdefault(w, {}).setdefault(str(p), collections.Counter())[str(round(l, 2))] += 1
-    return {'damage': 8, 'costs': {w: {p: dict(c) for p, c in sorted(q.items())} for w, q in sorted(v.items())},
-            'sword': {'shut': [2.38, 20], 'open': [7, 48]}, 'projectiles': {'arrow': [0, 3], 'thrown_trident': [0, 8], 'llama_spit': [0, 1], 'wind_charge_projectile': [0, 1]}}
+    return {'damage': 8, 'costs': {w: {p: dict(c) for p, c in sorted(q.items())} for w, q in sorted(v.items())}}
 
 def crowd():
     v = {}
@@ -133,7 +135,6 @@ def crowd():
             for _, (k, n, hit, moved, more, _) in rows(case, 'crowd'):
                 if hit == 'not hit': continue
                 q = v.setdefault(k, {'others': n - 1, 'hits': 0, 'more': 0, 'moved': 0, 'colours': collections.Counter(), 'places': collections.Counter()})
-                if f != runs('crowd')[-1] and k != 'ground' and (n - 1) >= 0 and False: continue
                 q['hits'] += 1; q['more'] += len(more); q['moved'] += any(abs(a) > .2 for a in moved)
                 for m in more:
                     q['places']['there' if not any(m[:3]) else 'elsewhere'] += 1
@@ -154,13 +155,15 @@ def pushed_into_taken():
             if n[1] == 'went' and n[2]['sat']: by[re.search(r'taken (\w+) (\w+) (\w+)', k).groups()].append(n[2]['seen'][1] if len(n[2]['seen']) > 1 else [0, 0, 0])
     res = []
     for (way, seat, how), went in by.items():
-        # Up it teleports out of the block at once, and a stone that hurts it drives it anywhere.
+        # Up no two runs were alike (into the block, or already away): no row.
         if way == 'up': continue
+        # `to` is null where no two runs were alike: it left its cell for anywhere. [0, 0, 0] is one that stayed.
         most, n = collections.Counter(map(tuple, went)).most_common(1)[0]
-        res.append({'seat': seat if seat in ('ground', 'ceiling') else f'{seat} wall', 'way': way, 'by': f'{how}, taken', 'to': list(most) if n > 1 else [0, 0, 0]})
+        res.append({'seat': seat if seat in ('ground', 'ceiling') else f'{seat} wall', 'way': way, 'by': f'{how}, taken', 'to': list(most) if n > 1 else None})
     return res
 
 def pistons():
+    """Left out: 13 cases in which it was gone before the push, and five in which it was somewhere else by the tick that is read (see the notes)."""
     f = runs('pistons')[-1]; o = parse(f); res = []
     for k, case in load(f).items():
         seat, rest = k.split(', pushed '); way, how = rest.split(' by ', 1)
@@ -174,7 +177,6 @@ def pistons():
     return res + pushed_into_taken()
 if __name__ == '__main__':
     for part in (idle, shots, flights, lost, solids, blows, flee, crowd, pistons): out[part.__name__] = part()
-    out['bullet'] = {'breaks_on': ['fist', 'explosion'], 'passes': ['arrow', 'snowball', 'its own shooter'], 'lifts_without_damage': ['armor_stand', 'shulker'], 'hit': 4, 'lift': [200, 0]}
     text = '{\n' + ',\n'.join(f' {json.dumps(k)}: ' + (json.dumps(v, separators=(',', ':')) if not isinstance(v, list) else '[\n  ' + ',\n  '.join(json.dumps(x, separators=(',', ':')) for x in v) + '\n ]') for k, v in out.items()) + '\n}\n'
     open('crates/unastar/src/entity/mob/testdata/bds-1.26.71-shulkers.json', 'w', encoding='utf8', newline='').write(text)
     print(len(text) // 1024, 'KB', [(x['scene'], len(x['paths'])) for x in out['flights']]); print(json.dumps(out['crowd'])[:1500]); print([x for x in out['pistons'] if 'taken' not in x['by']]); print(out['solids']['turns'], out['solids']['shuts_in'])

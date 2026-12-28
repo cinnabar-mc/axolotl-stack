@@ -31,7 +31,6 @@ use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
-use zuri_nbt::NBTTag;
 
 use crate::dimension::build_range;
 use crate::ecs::TickCounter;
@@ -44,7 +43,6 @@ use crate::entity::mob::components::{PeekConfig, SelfEvent};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
-use crate::entity::mob::persistence::ActorDecodeError;
 use crate::entity::mob::state::{AttackTarget, Dead, StruckBy};
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::player_life::authority::push_players_out;
@@ -102,6 +100,8 @@ pub(crate) struct Shell {
     leaves: Option<u64>,
     /// The tick a piston last came at it in: a move takes two, and only one counts.
     pushed: Option<u64>,
+    /// A hit just shut it ([`flee`]): it stays shut for the next tick of its own.
+    fled: bool,
 }
 
 /// How wide and high a shut shell is to a player: it lands 0.98 over the floor and stops
@@ -146,6 +146,7 @@ impl Default for Shell {
             fits: None,
             leaves: None,
             pushed: None,
+            fled: false,
         }
     }
 }
@@ -220,8 +221,10 @@ pub(crate) fn holds(world: &World, state: u32) -> bool {
 }
 
 /// Whether a block of `state` holds a shulker whose side `face` it is at. A piston holds
-/// none on top of it, whichever way it looks; a sticky one does.
-fn holds_at(world: &World, state: u32, face: Face) -> bool {
+/// none on top of it; a sticky one does. (Every block was asked about its top and,
+/// for what shuts a shulker in, its underside. That the other sides hold alike is
+/// provisional.)
+pub(crate) fn holds_at(world: &World, state: u32, face: Face) -> bool {
     holds(world, state) && !(face == Face::Down && world.registry().is(state, BlockId::PISTON))
 }
 
@@ -317,7 +320,8 @@ struct Comer {
 /// along. If that is taken a head lifts it on top of what is there, leaves it on the way
 /// west and down, and puts it into the block on the way up, which it then leaves. A block
 /// comes into its cell and hurts it, but to the west and north it gets under what is ahead,
-/// unless it sat on the ground. (BDS 1.26.71, three of each and alike.)
+/// unless it sat on the ground. (BDS 1.26.71, three of each and alike but for one, which stayed
+/// where two climbed. Provisional: the way up, of which the recorded table has nothing.)
 fn after_pistons(world: &World, cell: IVec3, face: Face, comers: &[Comer]) -> IVec3 {
     let Some(comer) = comers.iter().find(|comer| comer.cell == cell) else {
         return cell;
@@ -401,7 +405,11 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[Co
         hold_still(world, mob, feet);
     }
 
-    let peek = next_peek(world, &mut shell, hunting);
+    let peek = if std::mem::take(&mut shell.fled) {
+        0
+    } else {
+        next_peek(world, &mut shell, hunting)
+    };
     if peek != shell.peek {
         shell.peek = peek;
         turn_lid(world, mob, peek, feet);
@@ -521,8 +529,11 @@ pub(crate) fn teleport(world: &mut World, mob: Entity) -> bool {
     true
 }
 
-/// A hit makes `mob` teleport, and it comes back in the same tick: on BDS 1.26.71 it is
-/// heard and shut, and has not moved. (1.26.51's was elsewhere afterwards.)
+/// A hit makes `mob` teleport, and it comes back in the same tick: on BDS 1.26.71 its
+/// teleport is heard, its viewers are told that it is shut, without the sound of that, and it
+/// has not moved. (1.26.51's was elsewhere afterwards.) They are told of the other cell and
+/// side in that tick as well, which this server leaves out. Provisional: that one with a
+/// target opens again a tick later.
 fn flee(world: &mut World, mob: Entity) -> bool {
     let Some(from) = world.get::<Position>(mob).map(|position| position.0) else {
         return false;
@@ -534,6 +545,10 @@ fn flee(world: &mut World, mob: Entity) -> bool {
     if let Some(mut shell) = world.get_mut::<Shell>(mob) {
         shell.peek = 0;
         shell.idle = 0;
+        shell.fled = true;
+    }
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
+        metadata.set_int(ids::PEEK_ID, 0);
     }
     true
 }
@@ -648,19 +663,4 @@ fn multiply(world: &mut World, mob: Entity) {
     if let Err(error) = spawn_mob(world, &identifier, at, 0.0, SpawnCause::Spawned) {
         warn!(%error, "a bullet could not make another shulker");
     }
-}
-
-/// What the record of a shulker says of its shell: nothing. BDS saves neither its side nor
-/// how far it is open (1.26.71, one on each side of a cell).
-pub(crate) fn save(_world: &World, _mob: Entity) -> Option<(&'static str, NBTTag)> {
-    None
-}
-
-/// A restored shulker is shut and finds its side again at its first tick, as a new one.
-pub(crate) fn restore(
-    _world: &mut World,
-    _mob: Entity,
-    _fields: &HashMap<String, NBTTag>,
-) -> Result<(), ActorDecodeError> {
-    Ok(())
 }

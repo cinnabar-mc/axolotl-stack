@@ -7,7 +7,8 @@ use std::collections::BTreeMap;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{
-    ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
+    ActorRuntimeId, DataItemEntryPayload,
+    EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
     ItemUseOnActorInventoryTransaction,
 };
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids};
@@ -27,7 +28,7 @@ use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat::ranged::shoot;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::interaction::actions::MobActionQueue;
-use crate::entity::mob::life::shulker::{Shell, holds, is_shut, teleport};
+use crate::entity::mob::life::shulker::{Shell, holds, holds_at, is_shut, teleport};
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::*;
@@ -40,6 +41,7 @@ use crate::server::game::block_update::support::Face;
 use crate::server::game::blocks::set_block;
 use crate::server::game::redstone::kinds::FACES;
 use crate::world::rules::{Difficulty, GameRules};
+use zuri_nbt::{NBTTag, encoding::LittleEndian};
 
 const SHULKER: &str = "minecraft:shulker";
 const BULLET: &str = "minecraft:shulker_bullet";
@@ -80,6 +82,10 @@ struct Shots {
     then: [f64; 3],
     shots: u32,
     every: BTreeMap<u64, u32>,
+    /// The tick its viewers were told that it is open, where they were.
+    opens: Vec<u64>,
+    /// The tick a script first read a bullet in, one after it came.
+    first: Vec<u64>,
 }
 
 /// Places are from the shulker's cell, those of the paths in thousandths.
@@ -136,7 +142,8 @@ struct Push {
     seat: String,
     way: String,
     by: String,
-    to: [i32; 3],
+    /// None where it went anywhere: no two of BDS's runs were alike.
+    to: Option<[i32; 3]>,
 }
 
 fn recorded() -> Recorded {
@@ -319,23 +326,31 @@ fn a_shulkers_bullet_finds_the_player_and_lifts_them() {
     panic!("no bullet hit in 3000 ticks (shot: {shot})");
 }
 
-/// `behavior.ranged_attack`: from every place a shulker shoots as often as on BDS, and from
-/// 16 and 17 blocks never.
+/// `behavior.ranged_attack`: from every place a shulker shoots as often as on BDS, its first
+/// shot comes as long after it opened (to a tick: what a client is told and what a script
+/// reads tell no finer), and from 16 and 17 blocks never.
 #[test]
 fn a_shulker_shoots_as_often_as_on_bds() {
+    let mut compared = 0;
     for bds in recorded().shots {
         let mut a = quiet(21, GameMode::Survival);
         let base = GROUND.floor();
         let away = DVec3::from(bds.shulker);
-        // After the second shot at 15 blocks it stood too far off.
-        let stood = if bds.shots < 5 { bds.player } else { bds.then };
-        a.move_player(base + DVec3::from(stood));
+        a.move_player(base + DVec3::from(bds.player));
         let player = a.player;
         a.world().entity_mut(player).insert(Health::new(TOUGH));
-        shulker(&mut a, base + away + DVec3::new(0.5, 0.0, 0.5));
-        let mut born = Vec::new();
+        let mob = shulker(&mut a, base + away + DVec3::new(0.5, 0.0, 0.5));
+        let (mut born, mut opened) = (Vec::new(), None);
         for tick in 0..400u64 {
             a.ticks(1);
+            if peek(&mut a, mob) == 100 {
+                opened.get_or_insert(tick);
+            }
+            // The first hits pushed the player back. At 15 blocks that was out of reach, and
+            // there was no third shot.
+            if born.len() == 1 && bds.shots > 2 {
+                a.move_player(base + DVec3::from(bds.then));
+            }
             // It is taken away, so that nobody is lifted.
             for bullet in all(&mut a, BULLET) {
                 born.push(tick);
@@ -343,15 +358,25 @@ fn a_shulker_shoots_as_often_as_on_bds() {
             }
         }
         if bds.shots == 0 {
-            assert!(born.is_empty(), "{away}: {born:?}");
+            assert!(born.is_empty() && opened.is_none(), "{away}: {born:?}");
             continue;
+        }
+        if let ([opens], [first]) = (&bds.opens[..], &bds.first[..]) {
+            let ours = born[0] - opened.expect("it opened");
+            let theirs = first - 1 - opens;
+            assert!(ours.abs_diff(theirs) <= 1, "{away}: {ours}, BDS {theirs}");
+            compared += 1;
         }
         let usual = bds.every.iter().max_by_key(|(_, times)| **times).unwrap().0;
         assert!(born.len() >= 3, "{away}: {born:?}");
-        for pair in born.windows(2) {
-            assert_eq!(pair[1] - pair[0], *usual, "{away}: {born:?}");
+        for (n, pair) in born.windows(2).enumerate() {
+            let every = pair[1] - pair[0];
+            // The first wait is for the place before the push.
+            let known = every == *usual || (n == 0 && bds.every.contains_key(&every));
+            assert!(known, "{away}: {born:?}");
         }
     }
+    assert_eq!(compared, 3);
 }
 
 /// `projectile` `homing`: every flight BDS's bullets made, at cows and at players, from the
@@ -672,14 +697,34 @@ fn the_blocks_that_hold_a_shulker_are_those_of_bds() {
             unknown.push(name.as_str());
             continue;
         };
-        // One that holds none on its top but shuts one in.
-        let held = held || bds.shuts_in.contains(name);
-        if holds(world, state) != held {
+        // One was asked that holds none on its top but shuts one in.
+        let shuts_in = held || bds.shuts_in.contains(name);
+        if holds_at(world, state, Face::Down) != held || holds(world, state) != shuts_in {
             wrong.push(name.as_str());
         }
     }
     assert!(asked > 1200 && unknown.len() < 40, "{unknown:?}");
     assert!(wrong.is_empty(), "{wrong:?}");
+}
+
+/// A piston holds a shulker at every side but on its top, a sticky one there too. (BDS was
+/// asked about the top; that a piston holds one under it and at its west side is
+/// how two shulkers of `pistons` sat before their push; the rest is taken to be alike.)
+#[test]
+fn only_the_top_of_a_piston_holds_no_shulker() {
+    let mut a = quiet(28, GameMode::Creative);
+    let world = a.world();
+    let state = |name| {
+        BlockRegistry::vanilla()
+            .default_state_id_by_name(name)
+            .unwrap()
+    };
+    for face in FACES {
+        let top = face == Face::Down;
+        assert_eq!(holds_at(world, state("minecraft:piston"), face), !top);
+        assert!(holds_at(world, state("minecraft:sticky_piston"), face));
+        assert!(!holds_at(world, state("minecraft:glass"), face));
+    }
 }
 
 /// Which side a shulker takes that loses its block between two others.
@@ -733,8 +778,11 @@ fn glass_before_its_opening_does_not_shut_a_shulker_in() {
     }
 }
 
-/// `pushable_by_block` and a piston's head: each takes a shulker where it does on BDS, from
-/// every side, whatever it sits on, also when the cell ahead is taken.
+/// `pushable_by_block` and a piston's head: each takes a shulker where it does on BDS, in the
+/// cases the table has. It has none of a push up into a taken cell, of 13 in which BDS's was
+/// gone before the push, nor of five in which it was somewhere else by the tick that was read:
+/// from the ground up by slime, from the east wall south and north and from the south wall
+/// north and up by a head.
 #[test]
 fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
     let (mut compared, mut wrong) = (0, Vec::new());
@@ -806,15 +854,22 @@ fn pistons_and_their_blocks_move_a_shulker_as_on_bds() {
                 break;
             }
         }
-        if bds.to == [0; 3] && by == "stone" {
-            // The stone comes into its cell and hurts it, and it leaves for anywhere.
-            if lost(&mut a, mob) == 0.0 && to != home {
-                wrong.push(format!("{label}: unhurt to {to}"));
+        let went = (to - home).as_ivec3();
+        if let Some(there) = bds.to {
+            if went != IVec3::from(there) {
+                wrong.push(format!("{label}: {went}, BDS {there:?}"));
             }
         } else {
-            let went = (to - home).as_ivec3();
-            if went != IVec3::from(bds.to) {
-                wrong.push(format!("{label}: {went}, BDS {:?}", bds.to));
+            // The stone is in its cell. It is not carried along, and leaves for anywhere.
+            if went != IVec3::ZERO && lost(&mut a, mob) == 0.0 {
+                wrong.push(format!("{label}: carried to {went}"));
+            }
+            let leaves = (0..400).any(|_| {
+                a.ticks(1);
+                a.feet(mob) != home
+            });
+            if !(leaves && lost(&mut a, mob) > 0.0) {
+                wrong.push(format!("{label}: it stays in the stone"));
             }
         }
         compared += 1;
@@ -945,6 +1000,54 @@ fn bullet_into(a: &mut Arena, mob: Entity, shooter: Entity) {
     world.entity_mut(bullet).insert(Velocity(-out));
     a.ticks(2);
 }
+/// A shulker that flees on the spot is shown shut, also while it has a target, and only its
+/// teleport is heard.
+#[test]
+fn viewers_see_a_shulker_shut_that_flees_on_the_spot() {
+    let mut a = quiet(29, GameMode::Creative);
+    let cow = dummy(&mut a, COW, GROUND + DVec3::new(-10.0, 0.0, -10.0));
+    let mob = shulker(&mut a, GROUND);
+    open_for(&mut a, mob, cow);
+    a.world().get_mut::<Health>(mob).unwrap().current = 10.0;
+    let id = a.world().get::<RuntimeId>(mob).unwrap().0;
+    for _ in 0..400 {
+        a.packets();
+        combat::hurt_mob(a.world(), mob, hit(0.01, ActorDamageCause::Override));
+        if !is_shut(a.world(), mob) {
+            continue;
+        }
+        let mut sent = a.packets();
+        a.ticks(1);
+        sent.extend(a.packets());
+        let heard = sounds(&sent);
+        assert!(heard.iter().any(|name| name == "teleport"), "{heard:?}");
+        assert!(!heard.iter().any(|name| name == "shulker.close"));
+        let shown: Vec<i32> = sent
+            .iter()
+            .filter_map(|packet| match packet {
+                McpePacketData::SetActorDataPacket(data)
+                    if data.target_runtime_id.actor_runtime_id == id as u64 =>
+                {
+                    Some(&data.actor_data.data)
+                }
+                _ => None,
+            })
+            .flatten()
+            .filter(|entry| entry.id == ids::PEEK_ID)
+            .filter_map(|entry| match &entry.payload {
+                DataItemEntryPayload::DataItemIntPayload(row) => Some(row.value),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(shown, [0]);
+        // It still has its target, and opens again.
+        a.ticks(2);
+        assert_eq!(peek(&mut a, mob), 100);
+        return;
+    }
+    panic!("it never fled in 400 hits");
+}
+
 /// How often a bullet into an open shulker makes another, with `others` 2 blocks away or
 /// all at one distance, against BDS.
 fn copies(others: &[IVec3], hits: u32) -> u32 {
@@ -1129,7 +1232,19 @@ fn a_shulkers_record_keeps_its_side_and_colour() {
     let says = |name: &[u8]| record.windows(name.len()).any(|bytes| bytes == name);
     assert!(says(b"Variant") && !says(b"Attach") && !says(b"Peek"));
     a.world().despawn(mob);
-    let mob = restore_mob(a.world(), &record).unwrap();
+    // A record of this server's from before says it, wrongly by now, and says it no more.
+    let mut fields = match NBTTag::read(&mut &record[..], LittleEndian).unwrap() {
+        NBTTag::Compound(compound) => compound.0,
+        other => panic!("{other:?}"),
+    };
+    fields.insert("AttachFace".into(), NBTTag::Byte(1u8.into()));
+    let mut old = Vec::new();
+    NBTTag::Compound(fields.into())
+        .write(&mut old, LittleEndian)
+        .unwrap();
+    let mob = restore_mob(a.world(), &old).unwrap();
+    let again = encode_for_tests(a.world(), mob);
+    assert!(!again.windows(6).any(|bytes| bytes == b"Attach"));
     assert_eq!(data(&mut a, mob, ids::VARIANT), 4);
     a.ticks(3);
     assert_eq!((a.feet(mob), face(&mut a, mob)), (feet, 2));
