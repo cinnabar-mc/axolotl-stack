@@ -132,7 +132,7 @@ pub fn shoot(world: &mut World, shooter: Entity, target: Entity) {
 /// A witch's potion starts this far before its feet and this high above them, at the
 /// shooter's `power` and without spread, at a point a little over half way up its
 /// target. How high, and the share of gravity its arc is reckoned with, are fitted: they
-/// give the speed of each throw to 0.002 (BDS 1.26.71: 151 throws over 2.3 to 8.7 blocks at a player and an iron
+/// give the speed of each throw to 0.002 (BDS 1.26.71: 151 throws over 2.3 to 9.0 blocks at a player and an iron
 /// golem, `mob/ai/testdata/bds-1.26.71-witch.json`).
 const THROW_FORWARD: f64 = 1.15;
 const THROW_HEIGHT: f64 = 1.415;

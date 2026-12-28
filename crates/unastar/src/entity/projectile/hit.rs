@@ -14,7 +14,7 @@ use super::flight::Target;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Rotation};
 use crate::entity::definition::apply_pending_definitions;
-use crate::entity::mob::combat::{Hit, enchant, knockback_power_of};
+use crate::entity::mob::combat::{Hit, HurtTimer, enchant, knockback_power_of, on_hurt};
 use crate::entity::mob::constants::{
     DEFAULT_POTION_COLOUR_ARGB, ICONCRACK_ITEM_SHIFT, POTION_SPLASH_LEVEL_EVENT,
     PROJECTILE_PARTICLE_LEVEL_EVENT, SHOT_DAMAGE_PER_DIFFICULTY, SHOT_DAMAGE_SPREAD,
@@ -307,7 +307,23 @@ fn impact_damage(
     let weapon = enchants
         .as_ref()
         .map_or_else(Default::default, ArrowEnchants::hit);
+    let timer = world.get::<HurtTimer>(actor).copied();
     let applied = enchant::deal(world, actor, hit, weapon);
+    // A player's throw without damage is not the last hurt of whom it hits, but still a
+    // player's hit to `on_hurt` (BDS 1.26.71: a snowball at a pillager, an egg at either,
+    // `mob/ai/testdata/bds-1.26.71-hurts.json`). A new timer tells that it landed.
+    if let Some(player) = owner
+        .filter(|_| !names_attacker)
+        .filter(|owner| world.get::<Player>(*owner).is_some())
+        && world.get::<HurtTimer>(actor).copied() != timer
+    {
+        let thrown = Hit {
+            attacker: Some(player),
+            by_player: true,
+            ..hit
+        };
+        on_hurt::fire(world, actor, &thrown);
+    }
     if applied > 0.0 {
         if enchants.is_some_and(|enchants| enchants.flame) {
             enchant::ignite(world, actor, enchanted::FLAME_TICKS);

@@ -332,7 +332,7 @@ export const world = {
   afterEvents: new Proxy({}, { get: (_, key) => (key === 'worldLoad' ? { subscribe: (go) => setTimeout(go) } : quiet()) }),
   beforeEvents: quiet(),
 };
-export const BlockPermutation = quiet(), EquipmentSlot = {}, ItemStack = quiet();
+export const BlockPermutation = quiet(), EnchantmentType = quiet(), EquipmentSlot = {}, ItemStack = quiet();
 export const spawnSimulatedPlayer = quiet();
 """
 JS = shutil.which('node') or shutil.which('bun')

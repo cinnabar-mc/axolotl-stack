@@ -7,6 +7,7 @@
     python tools/bds-sweep/illager_fixture.py ravager OUT.json ROARS.json
     python tools/bds-sweep/illager_fixture.py vex OUT.json WOLOLO.json WOLOLO.json
     python tools/bds-sweep/illager_fixture.py patrols OUT.json PATROLS_COME.json
+    python tools/bds-sweep/illager_fixture.py hurts OUT.json GAMETEST/HURTS.json [...]
 
 Each input is a run's JSON; its client's capture lies in the folder of the same name. Places count from the scene's corner, ticks from
 the first of what the row is about. No packet bytes and no names BDS keeps to itself.
@@ -424,9 +425,37 @@ def comes(paths: list[str]) -> dict:
     return {'asked': asked, 'patrols': out}
 
 
+def hurts(paths: list[str]) -> dict:
+    """Of `tools/bds-gametest/scenarios/hurts.js`, for each mob and blow: the cause BDS named, the hits that landed and their least and most damage;
+    then `[hits, events, times]`: how often so many hits landed in one tick with so many events of `on_hurt` and `on_hurt_by_player` (each mob names
+    one event in both). Arenas with an error are left out, and so are the falls of a mob that a blow threw up."""
+    struck: dict = {}
+    for path in paths:
+        for name, arena in json.loads(Path(path).read_text(encoding='utf-8'))['arenas'].items():
+            if arena['errors'] or arena['ticks'] is None:
+                continue
+            kind, blow = re.fullmatch(r'hurts (\w+) struck by (.+)@\d+', name).groups()
+            event = {'blaze': 'minecraft:on_hurt_event', 'pillager': 'minecraft:ranged_mode'}[kind]
+            row = struck.setdefault((kind, blow), {'arenas': 0, 'causes': set(), 'damage': [], 'fired': Counter()})
+            row['arenas'] += 1
+            mine = [(tick, what, value) for tick, what, value in arena['events'] if value.get('who') == 'struck']
+            hits: dict = {}
+            for tick, what, value in mine:
+                if what == 'entityHurt' and (blow == 'a fall' or value['cause'] != 'fall'):
+                    hits.setdefault(tick, []).append(value)
+            for tick, blows in hits.items():
+                row['causes'] |= {value['cause'] for value in blows}
+                row['damage'] += [value['damage'] for value in blows]
+                row['fired'][len(blows), sum(at == tick and what == 'dataDrivenEntityTrigger' and value['event'] == event for at, what, value in mine)] += 1
+    return {'struck': [{'struck': kind, 'by': blow, 'arenas': row['arenas'], 'cause': ' '.join(sorted(row['causes'])) or None, 'hits': len(row['damage']),
+                        'damage': [min(row['damage']), max(row['damage'])] if row['damage'] else None,
+                        'events': [[hits, events, times] for (hits, events), times in sorted(row['fired'].items())]}
+                       for (kind, blow), row in sorted(struck.items())]}
+
+
 def main() -> None:
     kind, out, *paths = sys.argv[1:]
-    table = {'evoker': evoker, 'pillager': pillager, 'raid': raid, 'witch': witch, 'ravager': ravager, 'vex': vex, 'patrols': comes}[kind](paths)
+    table = {'evoker': evoker, 'pillager': pillager, 'raid': raid, 'witch': witch, 'ravager': ravager, 'vex': vex, 'patrols': comes, 'hurts': hurts}[kind](paths)
     head = {'source': 'BDS 1.26.71, tools/bds-sweep/illager_fixture.py', 'runs': [Path(path).stem for path in paths]}
     lines = [f' {json.dumps(key)}: ' + (json.dumps(value, separators=(',', ':')) if not isinstance(value, list) or not value or not isinstance(value[0], (dict, list))
                                          else '[\n' + ',\n'.join('  ' + json.dumps(row, separators=(',', ':')) for row in value) + '\n ]') for key, value in {**head, **table}.items()]

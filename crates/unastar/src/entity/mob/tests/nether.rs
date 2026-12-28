@@ -736,7 +736,7 @@ fn a_fresh_piglin_loads_its_crossbow_and_shoots() {
     assert!(!loaded(&mut a), "the bolt is gone");
     a.ticks(1);
     let packets = a.packets();
-    // A piglin of BDS 1.26.71 is heard to `shoot`, and nobody is named as loading.
+    // As the pillager of BDS 1.26.71: `shoot`, and nobody is named as loading.
     for sound in ["crossbow.loading.end", "shoot"] {
         assert!(sounds(&packets, sound) > 0, "{sound}");
     }

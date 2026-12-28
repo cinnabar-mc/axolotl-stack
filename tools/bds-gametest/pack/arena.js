@@ -1,7 +1,7 @@
 // One arena: a walled box of its own, what a scenario may do in it, and what is recorded about it.
 // Only Mojang's public script API and commands. Positions are relative to the arena's floor corner:
 // [0, 0, 0] is the first block of air over the floor.
-import { BlockPermutation, EquipmentSlot, ItemStack, world } from '@minecraft/server';
+import { BlockPermutation, EnchantmentType, EquipmentSlot, ItemStack, world } from '@minecraft/server';
 import { spawnSimulatedPlayer } from '@minecraft/server-gametest';
 import { place } from './origin.js';
 
@@ -95,7 +95,7 @@ export class Arena {
   }
   item(name, amount = 1, enchantments = {}) {
     const item = new ItemStack(full(name), amount);
-    const list = Object.entries(enchantments).map(([type, level]) => ({ type, level }));
+    const list = Object.entries(enchantments).map(([type, level]) => ({ type: new EnchantmentType(type), level }));
     if (list.length) item.getComponent('minecraft:enchantable').addEnchantments(list);
     return item;
   }

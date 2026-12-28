@@ -132,7 +132,7 @@ const TOLL_TICKS: RangeInclusive<u32> = 60..=100;
 /// Where a wave comes: from the middle of the village straight out in a random
 /// direction, this far beyond the side of its bounds and up or down, on one of so
 /// many random columns, and the room it needs. Each raider has a block of its own at
-/// most so far from there. (80 waves of BDS 1.26.51 and 1.26.71 lie 6.1 to 26.4 beyond,
+/// most so far from there. (40 waves of BDS 1.26.71 lie 6.1 to 25.4 beyond,
 /// evenly and on all sides; the bell, which stood 4 to 30 blocks off, has no part in it:
 /// `raid/testdata/bds-1.26.71-waves.json`.)
 pub(super) const WAVE_BEYOND: Range<f64> = 6.0..26.0;
@@ -882,7 +882,7 @@ fn health_of(world: &World, raider: Entity) -> f32 {
         .map_or(0.0, |health| health.current)
 }
 
-/// Where a wave can stand around `centre`: on the highest whole block of a
+/// Where a wave can stand beyond the sides of `bounds`: on the highest whole block of a
 /// random column, in the dry and with room for a ravager.
 pub(super) fn wave_place(world: &mut World, bounds: Bounds) -> Option<DVec3> {
     let centre = bounds.centre();

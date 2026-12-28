@@ -318,7 +318,7 @@ fn a_witchs_splash_reaches_the_mobs_beside_its_target() {
 }
 
 /// Where a potion starts and how fast: every different throw of BDS 1.26.71 at a player
-/// and at an iron golem that stood still, 2.3 to 8.7 blocks away.
+/// and at an iron golem that stood still, 2.3 to 9.0 blocks away.
 #[test]
 fn a_witch_aims_as_on_bds() {
     let recording: serde_json::Value =

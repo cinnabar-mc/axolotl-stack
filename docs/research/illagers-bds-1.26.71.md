@@ -31,14 +31,14 @@ Whose blow fires what and how many vexes an evoker suffers comes from the arenas
 | A vex in water | `v = 0.8 v - 0.02` and 0.04 up in most ticks | only the 0.04 |
 | Loading a crossbow | `USINGITEM` and the share loaded, of 127, each tick; then `CHARGED`. No `CHARGING` | `CHARGING`, no share until it is full |
 | Loaded to shot, shot to shot | 21 and 46 ticks | 23 and 49 |
-| The shot's sound, a piglin's too | `shoot` | `crossbow.shoot` |
+| The shot's sound, a piglin's too (heard in `crossbow_sounds`, a run that is not committed) | `shoot` | `crossbow.shoot` |
 | A follower farther than 5 blocks from its captain | walks 47 blocks toward where the captain stood, past it, and turns when it leaves the 5 blocks again or is at the end | goes to the captain and stops |
 | A captain's way | sets out diagonally (nine of ten), then by turns diagonally and along an axis; what makes it turn is not known | straight at the place |
 | A witch's look for a drink | every 6 ticks, counted anew from 5 ticks after each drink | every 6 ticks of its age |
 | Holding ground | the target must have been farther than 10 blocks first; its kind within 8 blocks of the box hear of it, whether they have a target or not | any target within 10; only those without a target |
 | A roar at a creative or spectator player | throws it like anybody, 1.2 along and 0.4 up, without damage | nothing |
 | A witch's throw | starts 1.15 before and 1.415 above its feet, at 0.525 of its target's height less 0.09 (fitted to 151 throws, 0.002 off at most) | 1.0 and 1.71, at the middle |
-| What `on_hurt` answers to | only a player's hit, like `on_hurt_by_player`; a snowball counts, a golem's blow, a skeleton's arrow and a fall do not (pillager and blaze, the two that have it) | any hit |
+| What `on_hurt` answers to | only a player's hit, like `on_hurt_by_player`: a blow, an arrow, a snowball, an egg, TNT the player lit, Thorns; not a golem's blow, a skeleton's arrow, a snow golem's snowball, a fall, fire, water or TNT lit by redstone (pillager and blaze, the two that have it) | any hit |
 | Where a wave stands | from the middle of the village's bounds (its first bed) straight out, 6 to 26 blocks beyond their side | 52 to 72 blocks from the middle |
 
 What agreed: the shape, number and delays of rings and lines; 6 magic damage that armour does not lower and Resistance does; a reach of 0.2 beside
@@ -69,8 +69,17 @@ evokers).
 `wololo` adds a component group the red sheep keeps when a script dyes it blue again. BDS turned such a sheep red 16 times of 16, so adding a group
 again sets its components again. Ours takes a repeated addition for nothing (`entity/definition/stack.rs`), for all mobs.
 
+## A snowball at a pillager and a blaze
+
+Thrown by a simulated player from its hand, three times each: 3 damage to the blaze, 0 to the pillager, and `on_hurt` and `on_hurt_by_player` fired once each
+on both, in the tick of the hit. An egg does 0 to both and fires both. A snow golem's snowball does the same damage and fires neither. A snowball "without damage" is still
+a hit; what counts is whose it is. Whether such a hit also counts for a kill or makes the mob turn on the thrower was not looked at: the pack's default
+(`set_last_hurt_requires_damage`) says no, and ours follows it.
+
 ## Not answered
 
+- How often Thorns fires `on_hurt`. Each piece of armour strikes by itself on BDS, sometimes two in one tick and both in full; ours strikes once with the
+  strongest. Two ticks with one strike of Thorns brought three events, not two. The event only adds what is there already.
 - **Where plants stand in their cells.** 48 poppies, dandelions, grasses and ferns were found from the west and the north by a ravager pushed up to
   them (`plants` in the ravager table). They lie within a quarter of a block of the middle, but not where Java Edition's hash of the place puts them.
 - Whether those who hear of a target without having one take it: a pillager in a closed room had found the villager by itself.
