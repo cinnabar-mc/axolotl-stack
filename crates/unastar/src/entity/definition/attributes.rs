@@ -256,25 +256,31 @@ impl ActorAttributes {
     pub fn take_changes(&mut self) -> Vec<AttributeData> {
         let changes = std::mem::take(&mut self.changes);
         self.clean_revision = self.revision;
-        changes
-            .into_iter()
-            .map(|index| {
-                let (value, default) = (self.values[index], self.defaults[index]);
-                AttributeData {
-                    min_value: value.min,
-                    max_value: value.max,
-                    current_value: value.current,
-                    default_min_value: default.min,
-                    default_max_value: default.max,
-                    default_value: default.current,
-                    name: self.layout.names[index].as_ref().into(),
-                    modifiers: self.modifiers[index]
-                        .iter()
-                        .map(WireModifier::to_wire)
-                        .collect(),
-                }
-            })
+        changes.into_iter().map(|index| self.entry(index)).collect()
+    }
+
+    /// The `UpdateAttributes` entries of all attributes, in layout order, whatever changed.
+    pub fn all_entries(&self) -> Vec<AttributeData> {
+        (0..self.values.len())
+            .map(|index| self.entry(index))
             .collect()
+    }
+
+    fn entry(&self, index: usize) -> AttributeData {
+        let (value, default) = (self.values[index], self.defaults[index]);
+        AttributeData {
+            min_value: value.min,
+            max_value: value.max,
+            current_value: value.current,
+            default_min_value: default.min,
+            default_max_value: default.max,
+            default_value: default.current,
+            name: self.layout.names[index].as_ref().into(),
+            modifiers: self.modifiers[index]
+                .iter()
+                .map(WireModifier::to_wire)
+                .collect(),
+        }
     }
 
     pub fn layout(&self) -> &Arc<AttributeLayout> {

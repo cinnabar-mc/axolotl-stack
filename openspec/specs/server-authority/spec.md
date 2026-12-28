@@ -19,11 +19,27 @@ What `unastar` re-checks on the server instead of trusting the client: how clien
 Evidence: crates/unastar/src/server/game/packets.rs (`route_packet`, `route_owned_packet`), crates/unastar/src/server/game/packet_queues.rs
 
 ### Requirement: Inbound packets are bounded per session and per tick
-Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. The session routed first MUST rotate each tick. A session whose queue is full MUST stop reading until a tick makes room. A client that has sent over 512 packets more than 64 per 50 ms of real time MUST be sent `Disconnect` (`Kicked`, "Too many packets.").
+Each session SHALL have 2,048 slots and suspend reads when full. Ticks MUST rotate the first session, route batches in order and stop starting batches at 256 packets per session. A partial batch MAY drain only if it fills every slot, admission needs bytes or a stalled write holds shared bytes. More than 3,200 packets ahead of 1,280 per second of real time MUST cause a `Disconnect` (`Kicked`, "Too many packets.").
 
 #### Scenario: Burst over the per-tick budget
-- **WHEN** one session delivers 70 packets before a tick
-- **THEN** the first 64 are routed that tick and the remaining 6 are routed, in order, on the next tick
+- **WHEN** batches of 200, 1,600 and one packet are ready
+- **THEN** the first tick routes 1,800 packets and the next routes one
+
+#### Scenario: Tick during admission
+- **WHEN** only part of a batch has been admitted, room remains and writes can progress
+- **THEN** the tick routes none of that batch
+
+#### Scenario: A batch cannot fit its own budget
+- **WHEN** admitting the next packet requires bytes held by the current batch
+- **THEN** a tick can route the prefix and release its charge before the rest arrives
+
+#### Scenario: A custom batch exceeds queue capacity
+- **WHEN** a stream allows a batch of 2,049 packets
+- **THEN** one tick can route the first 2,048 packets and free a slot for the last
+
+#### Scenario: A write stalls during admission
+- **WHEN** a session holds shared bytes in a partial batch and its outbound flush stalls
+- **THEN** the tick can route the prefix and release those bytes while the flush remains blocked
 
 #### Scenario: Each session has its own budget and queue
 - **WHEN** one session's queue is full and another session sends a packet
@@ -34,21 +50,21 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 - **THEN** the session routed first alternates between them
 
 #### Scenario: Flooding client
-- **WHEN** a client sends 700 packets at once
+- **WHEN** a client exceeds the burst of 3,200 plus the sustained allowance
 - **THEN** the server logs `Too many inbound packets; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
 
 #### Scenario: Slow server
 - **WHEN** the tick loop stands still for a minute while a client sends 3 packets every 50 ms
-- **THEN** the client is not a flooder: its session stops reading once 512 packets wait, and they are routed in order when the ticks come back
+- **THEN** the client is not a flooder: its session queues 2,048 packets before suspending reads and resumes in order when ticks return
 
-Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
+Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`, `a_tick_during_enqueue_sees_only_complete_batches`, `a_batch_can_release_the_bytes_its_next_frame_needs`, `unfinished_batches_can_release_a_full_shared_pool`), crates/unastar/src/network/tests.rs (`a_full_wire_batch_reaches_one_tick`, `a_combat_batch_reaches_one_tick`, `a_custom_batch_larger_than_the_queue_makes_progress`, `a_stalled_flush_releases_shared_bytes_mid_batch`, `a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
 ### Requirement: A leaving session keeps its last routed packets
 When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then take the player's record for its save (`world-storage`) and despawn it. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above does that.
 
 #### Scenario: Leaver with a queued backlog
-- **WHEN** a session with more than 64 queued packets disconnects
-- **THEN** its first 64 packets are applied by the game tick and are part of its save, the rest are dropped, and the player is despawned
+- **WHEN** a session disconnects with batches of 200, 100 and one packet queued
+- **THEN** its first 300 packets are applied by the game tick and are part of its save, the rest are dropped, and the player is despawned
 
 #### Scenario: Client Disconnect packet
 - **WHEN** a client sends a `Disconnect` packet and its connection ends
@@ -64,6 +80,27 @@ Each joined session SHALL have an outbound queue of 1024 packets. `PlayerSession
 - **THEN** `send` returns `false`, `packets_dropped` increases and the tick continues
 
 Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send`, `packets_dropped`), crates/unastar/src/server/runtime.rs (`OUTBOUND_CHANNEL_CAPACITY`), crates/unastar/src/network/mod.rs (`run_network_loop`, `terminates_connection`), crates/unastar/src/server/game/mod.rs (test `player_spawn_sets_join_chunk_gate_without_network_io`)
+
+### Requirement: A full outbound queue leaves no stale actor
+A `RemoveActor` the outbound queue has no room for SHALL be kept, once per actor, and MUST go out before any later packet, in the first tick with room. A viewer that missed an update of a mob MUST be told the mob's whole state at once when its queue has room for all of it, none of its updates before that, and what it wears on its body after it; the viewers that got the update MUST NOT be told again.
+
+#### Scenario: An actor goes while the queue is full
+- **WHEN** an actor leaves a viewer's send range or despawns while the viewer's queue is full
+- **THEN** the viewer gets its `RemoveActor` once the queue drained, and before an `AddActor` that shows it again
+
+#### Scenario: A mob changes while the queue is full
+- **WHEN** a mob's actor data, attributes, equipment or position change while one viewer's queue is full
+- **THEN** that viewer gets them all once its queue drained, and no other viewer gets them twice
+
+#### Scenario: A full queue that drains one packet a tick
+- **WHEN** a moving mob changed while a viewer's queue was full, and one packet leaves that queue a tick
+- **THEN** the viewer gets the mob's state once, when it has room for all of it
+
+#### Scenario: Body armour while the queue is full
+- **WHEN** a harness or horse armour is put on or taken off while a viewer's queue is full, or the viewer catches up with a mob that wears one
+- **THEN** the viewer sees on the mob what it wears once its queue drained
+
+Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send_owed`, `PlayerSession::send_all`, tests `a_removal_waits_for_room_and_goes_first`, `packets_sent_together_need_room_for_all`, `a_closed_queue_forgets_what_it_owes`), crates/unastar/src/server/player_view.rs (test `a_full_queue_leaves_no_ghost`), crates/unastar/src/entity/mob/net/network.rs (`MobNetState::missed_by`, `CATCH_UP_ROOM`, tests `a_viewer_with_a_full_queue_catches_up`, `a_viewer_with_one_free_slot_a_tick_catches_up`, `body_armour_outlives_a_full_queue`, `a_new_pilot_that_catches_up_is_not_moved`), crates/unastar/src/entity/mob/mounts/storage.rs (`ArmourShown`)
 
 ### Requirement: Player movement is simulated and judged by the server
 The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it unless the player rides, and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with a `CorrectPlayerMovePrediction` of the copy's state. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
@@ -568,13 +605,17 @@ A command that runs later than it was given, a queued request or a scheduled fun
 Evidence: crates/unastar/src/command/context.rs (`CommandSource::resumed`), crates/unastar/src/command/exec/function.rs (`run_due`), crates/unastar/src/server/game/commands.rs (`run_player_request`), crates/unastar/src/command/exec/kick.rs (`kick_player`), crates/unastar/src/server/game/packets.rs (`route_packet`), crates/unastar/src/server/game/privilege_tests.rs (`a_scheduled_function_keeps_no_rights_its_operator_lost`, `a_queued_command_loses_the_rights_its_sender_lost`, `a_kicked_operator_runs_nothing_more`, `an_operator_a_plugin_kicks_runs_nothing_more`)
 
 ### Requirement: Chunk radius requests are clamped
-A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius, client max)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
+A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
 
 #### Scenario: Oversized request
 - **WHEN** a client asks for radius 64 on a server whose `max_chunk_radius` is 12
 - **THEN** the player's chunk radius becomes 12 and `ChunkRadiusUpdated` says 12
 
-Evidence: crates/unastar/src/server/game/chunks.rs (`handle_chunk_radius_request`, `granted_chunk_radius`, test `chunk_radius_requests_are_clamped`)
+#### Scenario: Live view exceeds the client generation hint
+- **WHEN** a stationary player requests 120 chunks with a generation hint of 28 and a server limit of 255
+- **THEN** `ChunkRadiusUpdated` grants 120 and `NetworkChunkPublisherUpdate` announces 1920 blocks in the same tick
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`chunk_radius_requests_are_clamped`, `live_chunk_radius_exceeds_the_generation_hint`, `live_chunk_radius_respects_the_server_limit`)
 
 ### Requirement: Command lines cannot exhaust the stack
 Parsing a command line and running it SHALL NOT recurse per subcommand or per nested command: the parser MUST check a line of any length, nested `run` lines included, with a stack of its own, and `/execute` MUST run its chain and the `/execute` lines it runs on a stack of its own. A chain whose contexts would run through more than 640 subcommands, counting those of the `/execute` lines it runs, MUST answer one failure and nothing else. See decision 0058.
@@ -640,6 +681,19 @@ A sub-chunk in the player's view SHALL wait at most once however often it is nam
 - **THEN** the tick answers at most 16,384 of the copies, none of them waits, and the player's next request is still answered
 
 Evidence: crates/unastar/src/server/game/chunks.rs (`take_wanted`, `handle_subchunk_request`, tests `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`)
+
+### Requirement: A full outbound queue leaves no missing sub-chunk
+A sub-chunk in the player's view whose answer the outbound queue has no room for SHALL wait for a later tick. A column MUST NOT count as acknowledged while anything asked of it waits, in whichever request. The player MUST NOT become a viewer of a column nothing was sent of.
+
+#### Scenario: Sub-chunks asked for while the outbound queue is full
+- **WHEN** a player asks for the sub-chunks of its view while its outbound queue has no room, or room for one packet
+- **THEN** each is answered once, as room comes, and a column is acknowledged when all of it was answered
+
+#### Scenario: Two requests for one column
+- **WHEN** two requests name different heights of a column in one tick and there is room for the answer to the first only
+- **THEN** the column is acknowledged once the second is answered as well
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`apply_chunk_requests`, `send_answer`, tests `answers_a_full_queue_refused_are_given_later`, `a_column_is_not_acknowledged_while_a_part_of_it_waits`, `a_column_nothing_was_sent_of_has_no_viewer`)
 
 ### Requirement: Chunk sends are clocked by acknowledgements
 Chunk streaming SHALL apply no per-tick count. Each player MUST have a send window of `LevelChunk`s not yet acknowledged by an answered `SubChunkRequest`: it starts at 128, grows by one per acknowledgement within 400 ms up to 256, halves (at most once per 400 ms, never below 8) when acknowledgements come later, and stops counting a column after 3 s. A single `SubChunk` packet MUST carry about 128 KiB of answers at most.

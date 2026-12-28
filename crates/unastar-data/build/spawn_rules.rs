@@ -4,15 +4,11 @@
 //! actor component lowering ([`crate::actor_components::schema_items`]):
 //! `Spawn Rules.json` is the `minecraft:spawn_rules` object, each condition
 //! is a `SpawnBiomeConditions` whose fields are the condition components
-//! (`minecraft:herd` → `herd`). The vanilla documents are read from the
-//! pinned pack (comments stripped) and embedded as canonical JSON; the
-//! runtime decodes them once into the generated types.
+//! (`minecraft:herd` → `herd`).
 
 use std::path::Path;
 
 use quote::quote;
-use serde_json::{Value, json};
-use unastar_packs::packs::{Family, PackStack};
 
 /// The pinned spawn schema version (the only one published).
 const SCHEMA_VERSION: &str = "1.21.50";
@@ -49,30 +45,4 @@ pub fn write(pack: &Path, out: &Path) {
     source.push('\n');
     source.push_str(&prettyplease::unparse(&file));
     std::fs::write(out.join("spawn_rules.rs"), source).expect("writing spawn rule bodies");
-
-    let stack = PackStack::single_pack("bedrock-samples", pack);
-    println!(
-        "cargo:rerun-if-changed={}",
-        pack.join("spawn_rules").display()
-    );
-    for input in stack.inputs(Family::SpawnRules) {
-        println!("cargo:rerun-if-changed={}", input.display());
-    }
-    let mut rows: Vec<Value> = stack
-        .files(Family::SpawnRules)
-        .expect("reading vanilla spawn rules")
-        .into_iter()
-        .map(|file| {
-            let document = unastar_packs::json::parse(&file.origin, &file.bytes)
-                .unwrap_or_else(|e| panic!("{e}"));
-            json!({ "source": file.entry, "document": document })
-        })
-        .collect();
-    assert!(!rows.is_empty(), "vanilla spawn rules are empty");
-    rows.sort_by(|a, b| a["source"].as_str().cmp(&b["source"].as_str()));
-    std::fs::write(
-        out.join("spawn_rules.json"),
-        serde_json::to_vec(&rows).expect("spawn rules serialize"),
-    )
-    .expect("writing canonical embedded spawn rules");
 }

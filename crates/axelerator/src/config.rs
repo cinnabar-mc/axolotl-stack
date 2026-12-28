@@ -75,7 +75,7 @@ pub struct AxeleratorConfig {
     /// Interval for tampering checks (seconds).
     pub monitor_interval: u64,
 
-    /// Automatically block (unfriend) detected attackers.
+    /// Remove one-way followers in a confirmed tampered session after attempting repair.
     pub auto_block_attackers: bool,
 
     /// Friend expiry configuration.

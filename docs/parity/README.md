@@ -33,7 +33,7 @@ version adds rows automatically. The generators live in `crates/parity/src/sourc
 | items | every item; sub-rows `<item>/<facet>` for each server-side behaviour | BDS 1.26.51 item registry (`unastar_data::items`), facets from native properties/tags, the measured BDS fuel/armour/melee tables, vanilla item documents and the block/actor registries | the item's most specific facet |
 | commands | every advertised command, and every command the packet only names | the commands lane's decoded BDS 1.26.51 `AvailableCommands` capture, `crates/unastar-data/output/available_commands.json` | permission level; `hidden` for those without an entry of their own |
 | protocol | every packet | `crates/valentine_gen/protocolgen/generated/1.26.51/manifest.json` | manifest direction (`bidirectional` includes client-to-server packets) |
-| worldgen | Java 1.21.11 and Bedrock 1.26.51 biomes, features, structures, carvers and surface rules per dimension | Java: `crates/unastar_noise/worldgen_data` and its biome tags. Bedrock: the BDS install through `unastar_bedrock_codegen::model::Model` (rows cached in `source/bedrock-worldgen.tsv`) | `<edition>/<dimension>/<kind>` |
+| worldgen | Java 1.21.11 and Bedrock 1.26.51 biomes, features, structures, carvers and surface rules per dimension | Java registries and biome tags from `UNASTAR_JAVA_DATA_DIR` (rows cached in `source/java-worldgen.tsv`). Bedrock: the BDS install through `unastar_bedrock_codegen::model::Model` (rows cached in `source/bedrock-worldgen.tsv`) | `<edition>/<dimension>/<kind>` |
 | systems | cross-cutting systems no data file enumerates (redstone, liquids, weather, lighting, enchanting, raids, ..., and speed against BDS) | hand-maintained list in `crates/parity/src/sources/systems.rs` | world, mobs, player, crafting, interface, platform, performance |
 
 Notes on ids:
@@ -42,6 +42,8 @@ Notes on ids:
   block-placing leaves of the dimension's `noise_settings` rule tree in rule order.
 - `bedrock/unmatched/*` are feature rules whose biome filter matches no biome of any
   dimension under our filter evaluation (the same one the Bedrock generator uses).
+- With `UNASTAR_JAVA_DATA_DIR` set, `generate` refreshes the Java row identifiers
+  and `check` verifies them. Otherwise both use the saved identifiers.
 - Bedrock worldgen data ships only inside BDS (Minecraft EULA). The snapshot holds row ids
   and short labels only. Without `UNASTAR_BDS_DIR`, both commands use the snapshot; with it,
   `generate` refreshes the snapshot and `check` fails if the snapshot is stale.

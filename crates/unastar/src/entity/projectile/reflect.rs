@@ -79,14 +79,7 @@ pub fn struck_by_player(world: &mut World, player: Entity, projectile: Entity) -
     let (yaw, pitch) = heading(velocity);
     let mut entity = world.entity_mut(projectile);
     // A projectile's head yaw stays 0, as at its launch.
-    entity.insert((
-        Velocity(velocity),
-        Rotation::with_head_yaw(yaw, pitch, 0.0),
-        ProjectileFlight {
-            bounced_off: None,
-            ..flight
-        },
-    ));
+    entity.insert((Velocity(velocity), Rotation::with_head_yaw(yaw, pitch, 0.0)));
     super::own(world, projectile, player);
     true
 }
@@ -100,12 +93,29 @@ fn turned(velocity: DVec3, azimuth: f32, elevation: f32, scale: f32) -> DVec3 {
     direction * velocity.length() * f64::from(scale)
 }
 
+/// How much of its climb or fall a bounced projectile keeps, in degrees over degrees: BDS
+/// 1.26.71 turned 5.7 to 17.4 degrees down into 2.2 to 8.2, 0.39 to 0.48 of them. The rule
+/// behind that is not known.
+const FLATTENS: f64 = 0.4;
+
+/// A projectile that bounced off this mob and is still held by it ([`bounce`]).
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+#[component(storage = "SparseSet")]
+pub struct Held(Entity);
+
 /// `minecraft:reflect_projectiles`: `projectile`, which met `mob` at `at`,
 /// bounces off it instead of hitting it, if the mob names its type. Whether it
-/// did. It stays its owner's, so a pearl still takes its thrower along and a
-/// kill is the shooter's, but from then on it can hit its owner too, and not the
-/// mob again. Provisional: what BDS makes of the owner is not measured.
+/// did.
+///
+/// BDS 1.26.71 turns it and halves its speed once, and then holds it: as long as the mob
+/// stands where it was met it stays there, while its motion goes on ageing (gravity,
+/// drag). Once the mob is away it flies on with what is left. It stays its owner's: a
+/// pearl still takes its thrower along, and flies through them as it did on its way out.
 pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVec3) -> bool {
+    if world.get::<Held>(projectile) == Some(&Held(mob)) {
+        age(world, projectile);
+        return true;
+    }
     let Some(config) = world.get::<ReflectConfig>(mob) else {
         return false;
     };
@@ -136,27 +146,41 @@ pub(super) fn bounce(world: &mut World, projectile: Entity, mob: Entity, at: DVe
     };
     let (azimuth, elevation) = (value(&config.azimuth, 0.0), value(&config.elevation, 0.0));
     let scale = value(&config.scale, 1.0);
-    let (Some(velocity), Some(flight)) = (
-        world.get::<Velocity>(projectile).map(|v| v.0),
-        world.get::<ProjectileFlight>(projectile).copied(),
-    ) else {
+    let Some(velocity) = world.get::<Velocity>(projectile).map(|v| v.0) else {
         return false;
     };
+    let level = velocity.with_y(0.0).length();
+    let pitch = velocity.y.atan2(level) * FLATTENS;
+    let flat = velocity.with_y(0.0).normalize_or_zero() * pitch.cos();
+    let velocity = (flat + DVec3::Y * pitch.sin()) * velocity.length();
     let velocity = turned(velocity, azimuth, elevation, scale);
     let (yaw, pitch) = heading(velocity);
     world.entity_mut(projectile).insert((
         Position(at),
         Velocity(velocity),
         Rotation::with_head_yaw(yaw, pitch, 0.0),
-        ProjectileFlight {
-            bounced_off: Some(mob),
-            ..flight
-        },
+        // It meets the mob again on every tick it is held.
+        Held(mob),
     ));
+    age(world, projectile);
     if let Some(centre) = body_centre(world, mob) {
         play_level_sound(world, Some(mob), centre, &config.sound, -1);
     }
     true
+}
+
+/// What a tick does to the motion of a projectile that is held.
+fn age(world: &mut World, projectile: Entity) {
+    let Some(rules) = world
+        .get::<ProjectileConfig>(projectile)
+        .map(|config| config.0.clone())
+    else {
+        return;
+    };
+    if let Some(mut velocity) = world.get_mut::<Velocity>(projectile) {
+        velocity.0 *= rules.inertia;
+        velocity.0.y -= rules.gravity;
+    }
 }
 
 #[cfg(test)]

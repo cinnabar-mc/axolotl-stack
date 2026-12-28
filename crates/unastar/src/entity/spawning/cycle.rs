@@ -26,7 +26,6 @@
 //! Each herd member then passes its native class's spawn check
 //! (`spawn_check.rs`) and must not overlap block collision.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -37,16 +36,14 @@ use super::SurfaceMob;
 use super::position::{
     block, find_spawn_block, material, nearest_player, slab_half, spawn_position_ok,
 };
-use super::rules::{Category, Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget, total_weight};
+use super::rules::{Herd, NaturalSpawnRules, SpawnEntry, SpawnTarget, total_weight};
 use super::spawn_check::{RAIN_DARKEN, raining};
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, PhysicsBody, Player, Position};
 use crate::entity::mob::constants::{
-    MATERIAL_LAVA, MATERIAL_LEAVES, MATERIAL_WATER, MOBS_PER_CHUNK_SURFACE,
-    MOBS_PER_CHUNK_UNDERGROUND, SPAWN_CENSUS_RADIUS_CHUNKS, SPAWN_DISTANCE_CAP,
-    SPAWN_GLOBAL_MOB_LIMIT, SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX,
-    TICKS_PER_SECOND,
+    MATERIAL_LAVA, MATERIAL_LEAVES, MATERIAL_WATER, SPAWN_DISTANCE_CAP, SPAWN_GLOBAL_MOB_LIMIT,
+    SPAWN_POSITION_OFFSET, SPAWN_TICK_ROLL, SPAWN_TICK_ROLL_MAX, TICKS_PER_SECOND,
 };
 use crate::entity::mob::native::SpawnClass;
 use crate::entity::mob::state::Persistent;
@@ -62,7 +59,10 @@ use crate::world::ecs::{ChunkData, ChunkLoadConfig, ChunkManager, ChunkStateFlag
 use crate::world::light::{brightness, brightness_with_darken};
 use crate::world::rules::{Difficulty, GameRules};
 
+mod census;
 mod structure;
+
+use census::{Census, Near};
 
 const MIN_Y: i32 = Chunk::STORAGE.start;
 /// One above the highest block of any dimension (the spawn column search
@@ -93,8 +93,8 @@ pub(super) struct Tick {
     age: u64,
     /// Positions of the players that can be spawned around.
     pub(super) players: Vec<DVec3>,
-    /// Spawnable mobs at the start of the tick (the global limit).
-    spawnable: u32,
+    /// The mobs there are, once a herd asked.
+    census: Option<Census>,
     blocks: Arc<BlockRegistry>,
 }
 
@@ -109,12 +109,7 @@ pub(super) fn hosts(world: &mut World) -> Vec<DVec3> {
 }
 
 impl Tick {
-    pub(super) fn new(world: &mut World, rules: &NaturalSpawnRules, players: Vec<DVec3>) -> Self {
-        let mut mobs = world.query::<&MobKind>();
-        let spawnable = mobs
-            .iter(world)
-            .filter(|kind| rules.category(&kind.0.identifier).is_some())
-            .count();
+    pub(super) fn new(world: &World, players: Vec<DVec3>) -> Self {
         let now = world.resource::<TickCounter>().current;
         Self {
             now,
@@ -122,17 +117,10 @@ impl Tick {
             difficulty: *world.resource::<Difficulty>(),
             age: now / TICKS_PER_SECOND as u64,
             players,
-            spawnable: u32::try_from(spawnable).unwrap_or(u32::MAX),
+            census: None,
             blocks: Arc::clone(&world.resource::<BlockRegistryResource>().0),
         }
     }
-}
-
-/// Mob counts in the census area, `[surface as usize]`.
-#[derive(Default)]
-struct Census {
-    base: [[i32; 7]; 2],
-    types: [HashMap<Arc<str>, i32>; 2],
 }
 
 /// System: the natural spawn cycle (see the module docs).
@@ -161,17 +149,17 @@ fn run(world: &mut World, rules: &NaturalSpawnRules) {
         return;
     }
     chunks.sort_unstable_by_key(|(coords, _, _)| *coords);
-    let tick = Tick::new(world, rules, players);
+    let mut tick = Tick::new(world, players);
     for (coords, entity, needs_population) in chunks {
         if needs_population
-            && populate(world, rules, &tick, coords)
+            && populate(world, rules, &mut tick, coords)
             && let Some(mut flags) = world.get_mut::<ChunkStateFlags>(entity)
         {
             flags.clear_needs_population();
         }
         if random_int(world, SPAWN_TICK_ROLL) <= SPAWN_TICK_ROLL_MAX {
-            spawn_in_chunk(world, rules, &tick, coords);
-            structure::spawn_in_chunk(world, rules, &tick, coords);
+            spawn_in_chunk(world, rules, &mut tick, coords);
+            structure::spawn_in_chunk(world, rules, &mut tick, coords);
         }
     }
 }
@@ -196,7 +184,7 @@ fn population_due(world: &World, tick: &Tick, (cx, cz): (i32, i32)) -> bool {
 fn populate(
     world: &mut World,
     rules: &NaturalSpawnRules,
-    tick: &Tick,
+    tick: &mut Tick,
     (cx, cz): (i32, i32),
 ) -> bool {
     let in_area = world
@@ -233,7 +221,12 @@ fn populate(
 }
 
 /// A spawn attempt: the surface of a random column, then every floor below.
-fn spawn_in_chunk(world: &mut World, rules: &NaturalSpawnRules, tick: &Tick, (cx, cz): (i32, i32)) {
+fn spawn_in_chunk(
+    world: &mut World,
+    rules: &NaturalSpawnRules,
+    tick: &mut Tick,
+    (cx, cz): (i32, i32),
+) {
     let x = cx * 16 + random_int(world, 16);
     let z = cz * 16 + random_int(world, 16);
     let mut pos = IVec3::new(x, MAX_Y, z);
@@ -311,7 +304,7 @@ enum Pool<'r> {
 fn spawn_cluster(
     world: &mut World,
     rules: &NaturalSpawnRules,
-    tick: &Tick,
+    tick: &mut Tick,
     mut conditions: Conditions,
     pool: Pool<'_>,
 ) {
@@ -388,28 +381,27 @@ pub(super) fn draw_size(world: &mut World, herd: &Herd) -> i32 {
 pub(super) fn spawn_herd(
     world: &mut World,
     rules: &NaturalSpawnRules,
-    tick: &Tick,
+    tick: &mut Tick,
     entry: &SpawnEntry,
     (herd, mut count): (&Herd, i32),
     conditions: &Conditions,
 ) -> bool {
     let chunk = world_to_chunk_coords(conditions.pos.x, conditions.pos.z);
-    let global_room = SPAWN_GLOBAL_MOB_LIMIT.saturating_sub(tick.spawnable) as i32;
-    if tick.spawnable + count as u32 > SPAWN_GLOBAL_MOB_LIMIT {
+    let census = tick
+        .census
+        .get_or_insert_with(|| Census::take(world, rules));
+    let global_room = SPAWN_GLOBAL_MOB_LIMIT.saturating_sub(census.spawnable()) as i32;
+    if census.spawnable() + count as u32 > SPAWN_GLOBAL_MOB_LIMIT {
         count = global_room;
     }
-    let mut census = census(world, rules, chunk);
-    let surface = usize::from(conditions.surface);
     let limit = entry.density[usize::from(!conditions.surface)];
     if limit >= 0 {
-        let current = census.types[surface]
-            .get(&entry.identifier)
-            .copied()
-            .unwrap_or(0);
+        let current = census.of_type(chunk, &entry.identifier, conditions.surface);
         if limit <= current + count {
             count = limit - current;
         }
     }
+    let mut near = census.near(chunk, conditions.surface);
     let position = DVec3::new(
         f64::from(conditions.pos.x) + SPAWN_POSITION_OFFSET,
         f64::from(conditions.pos.y + 1),
@@ -425,32 +417,17 @@ pub(super) fn spawn_herd(
         }
         let guaranteed = (permutation.min_guaranteed as i32).min(count);
         for _ in 0..guaranteed {
-            if pop_cap_allows(&census, entry.category, conditions.surface) {
-                spawn_one(
-                    world,
-                    rules,
-                    &mut census,
-                    &permutation.target,
-                    position,
-                    conditions.surface,
-                    &mut spawned,
-                );
+            if near.allows(entry.category) {
+                let target = &permutation.target;
+                spawned.extend(spawn_one(world, rules, &mut near, target, position));
             }
         }
         count -= guaranteed;
     }
     while count > 0 {
-        if pop_cap_allows(&census, entry.category, conditions.surface) {
+        if near.allows(entry.category) {
             let target = permuted(world, entry);
-            spawn_one(
-                world,
-                rules,
-                &mut census,
-                target,
-                position,
-                conditions.surface,
-                &mut spawned,
-            );
+            spawned.extend(spawn_one(world, rules, &mut near, target, position));
         }
         count -= 1;
     }
@@ -533,53 +510,15 @@ pub(super) fn can_spawn_in_conditions(
         && tick.age > 0
 }
 
-fn pop_cap_allows(census: &Census, category: Option<Category>, surface: bool) -> bool {
-    let Some(category) = category else {
-        return false;
-    };
-    let caps = if surface {
-        &MOBS_PER_CHUNK_SURFACE
-    } else {
-        &MOBS_PER_CHUNK_UNDERGROUND
-    };
-    let cap = caps[category.index()] as i32;
-    cap > 0 && census.base[usize::from(surface)][category.index()] < cap
-}
-
-/// Mobs within [`SPAWN_CENSUS_RADIUS_CHUNKS`] of `chunk`, by category and
-/// type, split by whether the natural cycle spawned them on the surface.
-fn census(world: &mut World, rules: &NaturalSpawnRules, (cx, cz): (i32, i32)) -> Census {
-    let mut census = Census::default();
-    let mut mobs = world.query::<(&MobKind, &Position, Has<SurfaceMob>)>();
-    for (kind, position, surface) in mobs.iter(world) {
-        let at = position.0.floor().as_ivec3();
-        let (mx, mz) = world_to_chunk_coords(at.x, at.z);
-        if (mx - cx).abs() > SPAWN_CENSUS_RADIUS_CHUNKS
-            || (mz - cz).abs() > SPAWN_CENSUS_RADIUS_CHUNKS
-        {
-            continue;
-        }
-        let actor = &kind.0.identifier;
-        let pool = usize::from(surface);
-        if let Some(category) = rules.category(actor) {
-            census.base[pool][category.index()] += 1;
-        }
-        *census.types[pool].entry(Arc::clone(actor)).or_default() += 1;
-    }
-    census
-}
-
 /// Spawn one herd member when its native class's spawn check passes and its
 /// body does not overlap block collision.
 fn spawn_one(
     world: &mut World,
     rules: &NaturalSpawnRules,
-    census: &mut Census,
+    near: &mut Near<'_>,
     target: &SpawnTarget,
     position: DVec3,
-    surface: bool,
-    spawned: &mut Vec<Entity>,
-) {
+) -> Option<Entity> {
     let SpawnTarget::Mob {
         actor,
         class,
@@ -587,13 +526,13 @@ fn spawn_one(
         event,
     } = target
     else {
-        return;
+        return None;
     };
     let (class, immune_to_wither) = (*class, *immune_to_wither);
     let feet = position.floor().as_ivec3();
     // On the surface of a swamp it needs no slime chunk.
     let class = if class == SpawnClass::Slime
-        && surface
+        && near.surface
         && world.resource_scope(|world, mut random: Mut<EntityRandom>| {
             super::spawn_check::in_swamp(world, feet, &mut random.0)
         }) {
@@ -605,7 +544,7 @@ fn spawn_one(
         .native_blocks
         .allows(world, class, immune_to_wither, feet)
     {
-        return;
+        return None;
     }
     let reference = ActorReference {
         identifier: Arc::clone(actor),
@@ -615,7 +554,7 @@ fn spawn_one(
         Ok(mob) => mob,
         Err(error) => {
             tracing::warn!(%actor, %error, "natural spawn failed");
-            return;
+            return None;
         }
     };
     let obstructed = world.get::<PhysicsBody>(mob).is_some_and(|body| {
@@ -623,17 +562,15 @@ fn spawn_one(
     });
     if obstructed {
         world.despawn(mob);
-        return;
+        return None;
     }
-    if surface {
+    if near.surface {
         world.entity_mut(mob).insert(SurfaceMob);
     }
-    let pool = usize::from(surface);
-    if let Some(category) = rules.category(actor) {
-        census.base[pool][category.index()] += 1;
+    if let Some(kind) = world.get::<MobKind>(mob) {
+        near.add(rules, actor, &kind.0.identifier);
     }
-    *census.types[pool].entry(Arc::clone(actor)).or_default() += 1;
-    spawned.push(mob);
+    Some(mob)
 }
 
 /// `initial_event` on the first `initial_event_count` members, `event` on

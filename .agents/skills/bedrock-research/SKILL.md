@@ -28,7 +28,7 @@ rg -n '<id>' docs/parity/*.toml
    measured, not copied from wiki tables.
 
 For the Java-style generator, the reference is Java Edition 1.21.11: its public worldgen data
-(`crates/unastar_noise/worldgen_data`), reference worlds and open-source ports such as cubiomes.
+(`$UNASTAR_JAVA_DATA_DIR/worldgen_data`), reference worlds and open-source ports such as cubiomes.
 
 ## Get the whole rule
 

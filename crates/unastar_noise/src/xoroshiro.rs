@@ -284,6 +284,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(feature = "java-data")]
     fn generated_stream_hashes_match_md5() {
         // md5("minecraft:ore") = 9b88124de600116d 2ae68055aa4a7761
         assert_eq!(

@@ -5,21 +5,32 @@
 //! thrown straight down, anything else falls as an item, and it is gone.
 //! `server::game::block_update::trial_spawner` puts them there.
 //!
-//! The vanilla pack has the actor without any component and the items; when and how it
-//! lets go follows public reference (minecraft.wiki "Ominous Item Spawner", Java
-//! Edition's numbers). Nothing of it is measured on BDS 1.26.51.
+//! Measured on BDS 1.26.71 (`docs/research/trial-mobs-bds-1.26.71.md`): the waits, the
+//! warning, the sounds, and that its actor data tell the clients the item
+//! (`DISPLAY_TILE_RUNTIME_ID`) and the wait (`DISPLAY_OFFSET`). A lingering potion leaves
+//! at 0.5 a tick, a wind charge at 1.5 and an arrow at 1.1, as from a dispenser. What
+//! happens to an item dispensers do not throw follows public reference: its tables have
+//! none.
 
 use std::ops::RangeInclusive;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::actor_data_i_ds as ids;
+use jolyne::valentine::bedrock::codec::Nbt;
+use jolyne::valentine::types::{
+    DataItemCompoundTagPayload, DataItemEntryPayload, EnumsDataItemType,
+};
 use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_identifiers::ActorType;
+use zuri_nbt::encoding::NetworkLittleEndian;
 
 use super::launch_dispensed;
+use crate::block_entity::item_to_nbt;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::Position;
+use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::net::network::record_spawn_state;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::{SpawnCause, spawn_mob};
@@ -28,7 +39,7 @@ use crate::item::ItemStack;
 
 const WAITS: RangeInclusive<u64> = 60..=120;
 /// It is heard this many ticks before it lets go.
-const WARNS: u64 = 36;
+const WARNS: u64 = 35;
 
 /// What one lets go, and the tick it does.
 #[derive(Component, Debug, Clone, PartialEq)]
@@ -53,7 +64,23 @@ pub(crate) fn hang(world: &mut World, at: DVec3, item: &ItemStack) -> bool {
         .gen_range(WAITS);
     let due = world.resource::<TickCounter>().current + waits;
     let item = item.clone().with_count(1);
-    world.entity_mut(spawner).insert(ItemSpawner { item, due });
+    let mut nbt = Vec::new();
+    if let Err(error) = item_to_nbt(&item).write(&mut nbt, NetworkLittleEndian) {
+        warn!(%error, "an ominous item did not encode");
+        nbt = b"\n\0\0".to_vec();
+    }
+    let mut entity = world.entity_mut(spawner);
+    if let Some(mut metadata) = entity.get_mut::<EntityMetadata>() {
+        metadata.set_payload(
+            ids::DISPLAY_TILE_RUNTIME_ID,
+            DataItemEntryPayload::DataItemCompoundTagPayload(DataItemCompoundTagPayload {
+                type_: EnumsDataItemType::CompoundTag,
+                value: Nbt(nbt.into()),
+            }),
+        );
+        metadata.set_int(ids::DISPLAY_OFFSET, waits as i32);
+    }
+    entity.insert(ItemSpawner { item, due });
     record_spawn_state(world, spawner, Some(false));
     play_level_sound(world, None, at, "ominous_item_spawner.spawn_item_begin", -1);
     true

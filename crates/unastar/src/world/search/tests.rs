@@ -1,21 +1,29 @@
 //! Searches in a Java-style world, of which no chunk is ever generated.
 
+#[cfg(feature = "java-data")]
 use std::sync::mpsc;
+#[cfg(feature = "java-data")]
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::world::WorldConfig;
+#[cfg(feature = "java-data")]
+use crate::world::WorldGenerator;
+#[cfg(feature = "java-data")]
 use crate::world::generator::JavaGenerator;
-use crate::world::{WorldConfig, WorldGenerator};
 
+#[cfg(feature = "java-data")]
 const SEED: i64 = 12345;
 const HOME: glam::IVec3 = glam::IVec3::new(8, 70, 8);
 
 /// Run `test` inside a runtime, which the generation pool needs, on a stack that
 /// holds unoptimised worldgen, with the chunk manager of a Java-style world.
+#[cfg(feature = "java-data")]
 pub(crate) fn with_java_chunks(test: impl FnOnce(ChunkManager) + Send + 'static) {
     with_java_chunks_of(crate::dimension::Dimension::Overworld, test);
 }
 
+#[cfg(feature = "java-data")]
 fn with_java_chunks_of(
     dimension: crate::dimension::Dimension,
     test: impl FnOnce(ChunkManager) + Send + 'static,
@@ -45,6 +53,7 @@ fn with_java_chunks_of(
         .unwrap();
 }
 
+#[cfg(feature = "java-data")]
 fn in_a_java_world(test: impl FnOnce(&mut World) + Send + 'static) {
     with_java_chunks(|chunks| {
         let mut world = World::new();
@@ -54,6 +63,7 @@ fn in_a_java_world(test: impl FnOnce(&mut World) + Send + 'static) {
 }
 
 /// Run ticks until nothing is searched for any more.
+#[cfg(feature = "java-data")]
 fn finish_all(world: &mut World) {
     let deadline = Instant::now() + Duration::from_secs(120);
     while !world.resource::<Searches>().running.is_empty() {
@@ -67,6 +77,7 @@ fn finish_all(world: &mut World) {
 #[derive(Resource, Default)]
 struct Notes(Vec<Option<(i32, i32)>>);
 
+#[cfg(feature = "java-data")]
 #[test]
 fn a_search_names_a_place_the_generator_fills() {
     in_a_java_world(|world| {
@@ -93,6 +104,7 @@ fn a_search_names_a_place_the_generator_fills() {
 
 /// Every structure `/locate` of BDS names that Java Edition has too is one the Java-style
 /// generator of some dimension makes; the camps are Bedrock's alone.
+#[cfg(feature = "java-data")]
 #[test]
 fn a_java_style_world_has_every_structure_bds_builds_in_code() {
     use crate::dimension::Dimension;
@@ -134,6 +146,7 @@ fn a_java_style_world_has_every_structure_bds_builds_in_code() {
 }
 
 /// `/execute in nether run locate …`: each dimension finds what its own generator makes.
+#[cfg(feature = "java-data")]
 #[test]
 fn the_nether_and_the_end_find_their_own_structures() {
     use crate::dimension::Dimension;
@@ -186,6 +199,7 @@ fn structures_are_named_where_bds_names_them() {
     assert_eq!(named_at("minecraft:village", (5, 6)), (5, 6));
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn a_biome_search_names_a_place_with_the_biome() {
     in_a_java_world(|world| {
@@ -202,6 +216,7 @@ fn a_biome_search_names_a_place_with_the_biome() {
     });
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn a_player_has_one_search_and_the_server_a_limited_number() {
     in_a_java_world(|world| {
@@ -236,6 +251,7 @@ fn a_player_has_one_search_and_the_server_a_limited_number() {
     });
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn a_search_ends_with_its_player_and_one_that_panics_ends_alone() {
     in_a_java_world(|world| {

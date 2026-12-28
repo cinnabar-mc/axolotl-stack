@@ -79,6 +79,15 @@ impl Transport for NetherNetTransport {
         self.stream.rtt()
     }
 
+    fn send_queue_probe(&self) -> Option<super::SendQueueProbe> {
+        let queue = self.stream.monitor();
+        let link = queue.clone();
+        Some(
+            super::SendQueueProbe::new(move || queue.queued_bytes())
+                .with_round_trip(move || link.rtt()),
+        )
+    }
+
     fn proven_peer_key(&self) -> Option<p384::PublicKey> {
         self.stream
             .remote_identity()

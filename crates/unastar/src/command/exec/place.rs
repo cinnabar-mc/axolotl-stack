@@ -174,7 +174,12 @@ fn feature_answer(world: &mut World, name: &str, at: glam::IVec3) -> CommandResu
     packs::answer(crate::server::game::placing::feature(world, name, at))
 }
 
-#[cfg(not(feature = "bedrock-worldgen"))]
+#[cfg(not(feature = "java-data"))]
+fn feature_answer(_: &mut World, _: &str, _: glam::IVec3) -> CommandResult {
+    Err(CommandOutput::not_implemented("place"))
+}
+
+#[cfg(all(feature = "java-data", not(feature = "bedrock-worldgen")))]
 fn feature_answer(world: &mut World, name: &str, at: glam::IVec3) -> CommandResult {
     use crate::server::game::growth::{NotBuilt, place_feature};
     match place_feature(world, name, at) {
@@ -500,6 +505,7 @@ mod tests {
     }
 
     /// A vein of coal goes into stone, all of it or nothing.
+    #[cfg(feature = "java-data")]
     #[test]
     fn place_feature_builds_in_loaded_chunks_only() {
         use crate::command::exec::test_support::Harness;
@@ -549,6 +555,7 @@ mod tests {
     }
 
     /// Empty chunks beside the harness's own, from -1 to `last` along x.
+    #[cfg(feature = "java-data")]
     fn with_chunks_around(h: &mut crate::command::exec::test_support::Harness, last: i32) {
         use crate::world::chunk::Chunk;
         use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition};
@@ -622,6 +629,7 @@ mod tests {
     }
 
     /// A geode digs through nearly anything, but goes round a barrel.
+    #[cfg(feature = "java-data")]
     #[test]
     fn place_feature_leaves_what_a_block_holds() {
         use crate::command::exec::test_support::Harness;
@@ -675,6 +683,7 @@ mod tests {
 
     /// In generated terrain the answer comes when the search is done, to the
     /// request that asked, and only one search of a player runs.
+    #[cfg(feature = "java-data")]
     #[test]
     fn locate_answers_later_in_generated_terrain() {
         use crate::command::exec::test_support::Harness;

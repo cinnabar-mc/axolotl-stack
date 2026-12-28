@@ -532,7 +532,8 @@ fn generate(reference: &Capture) -> Result<Capture, String> {
                 pipeline.native_full_snapshot(pos)
             } else {
                 pipeline.native_snapshot(pos)
-            };
+            }
+            .map_err(|e| e.to_string())?;
             Some(snapshot.ok_or("native FEATURES request produced no source snapshot")?)
         } else {
             None
@@ -659,6 +660,7 @@ fn generate(reference: &Capture) -> Result<Capture, String> {
         if stage.is_none() {
             let frozen = pipeline
                 .native_worldgen_heightmaps(pos)
+                .map_err(|e| e.to_string())?
                 .ok_or("native FEATURES snapshot lost its frozen worldgen heightmaps")?;
             for (_, kind, heights) in &mut maps {
                 let index = match kind {

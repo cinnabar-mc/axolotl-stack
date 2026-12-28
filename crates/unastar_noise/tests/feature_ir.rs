@@ -1,3 +1,5 @@
+#![cfg(feature = "java-data")]
+
 //! The feature IR rejects unknown data, and the generated decoration order is
 //! consistent with every biome's feature lists.
 
