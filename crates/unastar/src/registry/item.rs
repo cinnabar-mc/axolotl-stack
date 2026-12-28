@@ -952,7 +952,7 @@ mod tests {
 
         let capture = std::fs::read(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../bds-extractor/captures/1.26.51/member/join/00030-ItemRegistryPacket.bin"
+            "/../bds-extractor/captures/1.26.71/member/join/00031-ItemRegistryPacket.bin"
         ))
         .unwrap();
         let (header, mut payload) = capture.split_at(2);
@@ -979,7 +979,7 @@ mod tests {
                 with_components += 1;
             }
         }
-        assert_eq!(with_components, 78);
+        assert_eq!(with_components, 81);
     }
 
     #[test]

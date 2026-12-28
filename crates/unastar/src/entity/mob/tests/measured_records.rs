@@ -35,6 +35,11 @@ use crate::world::rules::Difficulty;
 /// `<record>: <what>` of every difference that waits for its lane; see
 /// `docs/research/differences-found.md`.
 const OPEN: &[&str] = &[
+    // The records are of 1.26.51; the pack of 1.26.70 lets both hit harder.
+    "elder_guardian, plain: groups, attack Some(8.0), BDS Some(5.0)",
+    "elder_guardian, young: groups, attack Some(8.0), BDS Some(5.0)",
+    "guardian, plain: groups, attack Some(6.0), BDS Some(5.0)",
+    "guardian, young: groups, attack Some(6.0), BDS Some(5.0)",
     // BDS saves both, ours takes the pack's boundless health for its own.
     "npc, named: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
     "npc, plain: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",

@@ -7,7 +7,7 @@
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{AddActorPacket, McpePacket};
+use jolyne::valentine::{AddActorPacket, McpePacket, McpePacketData};
 use serde_json::json;
 use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
@@ -29,6 +29,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::net::network::add_actor_packet;
 use crate::entity::mob::*;
+use crate::server::game::capture_replay::then;
 use crate::server::game::{GameServer, ServerConfig};
 use crate::world::chunk::{Chunk, blocks};
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
@@ -97,7 +98,11 @@ fn flag(world: &World, mob: Entity, index: u32) -> bool {
 
 /// [`native`] for a recording of 1.26.51 (protocol 2193).
 pub(super) fn native_of_1_26_51(bytes: &[u8]) -> AddActorPacket {
-    native(&bedrock_recordings::upgrade(bytes).unwrap())
+    let actor = native(&bedrock_recordings::upgrade(bytes).unwrap());
+    match then::today(actor.into()) {
+        McpePacketData::AddActorPacket(actor) => *actor,
+        _ => unreachable!(),
+    }
 }
 
 pub(super) fn native(bytes: &[u8]) -> AddActorPacket {
@@ -832,6 +837,7 @@ fn summoned_zombie_villager_is_a_v2_whose_add_actor_matches_native_summon() {
                 "minecraft:zombie_villager_v2"
             );
             let native_like = flag(world, mob, actor_flags::BABY)
+                && flag(world, mob, actor_flags::DOOR_BREAKER)
                 && drawn(world, mob, jolyne::valentine::actor_data_i_ds::VARIANT) == Some(6)
                 && drawn(world, mob, jolyne::valentine::actor_data_i_ds::SKIN_ID) == Some(1);
             if native_like {

@@ -43,7 +43,7 @@ const MAX_PERMUTATIONS: usize = 1024;
 const MAX_CHECKS: usize = 1 << 21;
 
 /// Components of the server alone: no definition of BDS has them.
-const UNTOLD: [&str; 8] = [
+const UNTOLD: [&str; 9] = [
     "tags",
     "loot",
     "destructible_by_explosion",
@@ -52,16 +52,18 @@ const UNTOLD: [&str; 8] = [
     "movable",
     "instrument_sound",
     "chest_obstruction",
+    "vibration_properties",
 ];
 
 /// Components this server does nothing with, whether clients are told or not.
-const WITHOUT_EFFECT: [&str; 6] = [
+const WITHOUT_EFFECT: [&str; 7] = [
     "chest_obstruction",
     "connection_rule",
     "instrument_sound",
     "liquid_detection",
     "precipitation_interactions",
     "support",
+    "vibration_properties",
 ];
 
 /// A block a pack defines.
@@ -962,10 +964,10 @@ mod tests {
         Tag::Compound(data)
     }
 
-    /// Every data-driven block of BDS 1.26.51, defined from its pack document,
+    /// Every data-driven block of BDS 1.26.71, defined from its pack document,
     /// is what BDS sends in `StartGame`.
     #[test]
-    fn vanilla_blocks_are_defined_as_bds_1_26_51_defines_them() {
+    fn vanilla_blocks_are_defined_as_bds_defines_them() {
         let folder = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../unastar-data/data/vanilla_bp/behavior_pack/blocks"
@@ -984,7 +986,7 @@ mod tests {
             assert_eq!(block.untold(), Vec::<String>::new(), "{origin}");
             made += 1;
         }
-        assert_eq!(made, 98);
+        assert_eq!(made, 125);
     }
 
     fn marble() -> Value {

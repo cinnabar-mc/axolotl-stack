@@ -713,6 +713,10 @@ fn watch_zombies(
     let mut seen = std::collections::HashSet::new();
     for _ in 0..ticks {
         tick(server, rx, 1);
+        // A zombie horse brings its own rider, which is no herd once it gets off.
+        let world = server.ecs.world_mut();
+        let mut riders = world.query_filtered::<Entity, With<Riding>>();
+        seen.extend(riders.iter(world));
         let zombies: Vec<_> = mobs(server)
             .into_iter()
             .filter(|(_, id, _, _)| ZOMBIES.contains(&id.as_str()))
@@ -797,7 +801,8 @@ fn no_vanilla_rule_is_taken_out_of_a_draw() {
     }
     assert_eq!(
         blocked.into_iter().collect::<Vec<_>>(),
-        ["minecraft:phantom"]
+        // The frostbite is not in the game yet.
+        ["minecraft:frostbite", "minecraft:phantom"]
     );
 }
 

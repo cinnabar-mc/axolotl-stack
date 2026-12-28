@@ -53,6 +53,12 @@ fn zombies_and_projectiles_compile_without_authoring_metadata() {
     for actor in definitions.iter() {
         if actor.components.contains_key("minecraft:projectile") {
             let name = actor.identifier();
+            if name == "minecraft:ice_ball" {
+                // What its `iceballbreak` is on the wire is not measured.
+                let reason = mobs.unsupported_reason(name).unwrap();
+                assert!(reason.contains("Iceballbreak"), "{reason}");
+                continue;
+            }
             assert!(
                 mobs.get(name).is_some_and(|mob| mob.projectile),
                 "{name}: {:?}",

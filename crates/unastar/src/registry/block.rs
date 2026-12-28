@@ -938,7 +938,7 @@ mod tests {
                 data_driven.insert(name.to_owned());
             }
         }
-        assert_eq!(data_driven.len(), 98);
+        assert_eq!(data_driven.len(), 125);
         assert_eq!(defined, data_driven);
     }
 

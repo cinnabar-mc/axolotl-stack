@@ -165,6 +165,7 @@ mod tests {
 
     use super::*;
     use crate::registry::BlockRegistry;
+    use crate::server::game::capture_replay::then;
 
     fn recorded() -> Vec<Value> {
         let text = include_str!("../../storage/testdata/bds-1.26.51-pending-ticks.json");
@@ -205,7 +206,15 @@ mod tests {
             assert_eq!(&ours, expected, "{name}");
             let written = encode(&ticks).unwrap();
             assert_eq!(decode(&written, chunk(&record)).unwrap(), ticks, "{name}");
-            if record["sorted"].as_bool().unwrap() {
+            // The recording is of 1.26.51: fire has more states since.
+            let same = ticks.iter().all(|tick| {
+                let block = BlockRegistry::vanilla()
+                    .get_by_runtime_id(tick.state)
+                    .unwrap();
+                let mut properties = block.data.properties.iter();
+                !properties.any(|property| then::shows_more(&block.string_id, property.name))
+            });
+            if record["sorted"].as_bool().unwrap() && same {
                 assert_eq!(written, bds, "{name}");
                 alike += 1;
             }

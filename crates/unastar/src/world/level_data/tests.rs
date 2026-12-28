@@ -127,6 +127,18 @@ fn console(h: &mut Harness, line: &str) -> Vec<ConsoleRecord> {
     console_records(&execute(h.world(), CommandSource::server(), line))
 }
 
+/// The recording is of 1.26.51; 1.26.71 names the clock, says what an added time makes,
+/// and has a rule more (`docs/research/changes-bds-1.26.71.md`).
+fn since_1_26_71(text: &str) -> String {
+    if let Some(time) = text.strip_prefix("Set the time to ") {
+        return format!("Set the time of 'minecraft:overworld' to {time}");
+    }
+    if text.starts_with("commandBlockOutput = ") {
+        return format!("{text}, invisibleArmor = false");
+    }
+    text.to_owned()
+}
+
 fn captured_records(step: &serde_json::Value) -> Vec<ConsoleRecord> {
     step["records"]
         .as_array()
@@ -135,7 +147,7 @@ fn captured_records(step: &serde_json::Value) -> Vec<ConsoleRecord> {
         .map(|r| {
             ConsoleRecord::new(
                 r["level"].as_str().expect("level"),
-                r["text"].as_str().expect("text"),
+                since_1_26_71(r["text"].as_str().expect("text")),
             )
         })
         .collect()
@@ -1047,7 +1059,22 @@ async fn bds_reads_the_level_unastar_writes() {
     // ticking areas' random uuids.
     let mut ours = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
     let theirs = LevelDat::read(&hex(shown["level.dat"].as_str().unwrap())).unwrap();
-    ours.set("LastPlayed", theirs.root["LastPlayed"].clone());
+    // The recording is of 1.26.51, whose version stands in five tags, and lacks two that
+    // 1.26.71 writes.
+    for name in [
+        "LastPlayed",
+        "BiomeOverride",
+        "InventoryVersion",
+        "MinimumCompatibleClientVersion",
+        "NetworkVersion",
+        "lastOpenedWithVersion",
+    ] {
+        assert!(ours.root.contains_key(name), "{name}");
+        ours.set(name, theirs.root[name].clone());
+    }
+    for name in ["editorLevelMigrationVersion", "invisiblearmor"] {
+        assert!(ours.root.remove(name).is_some(), "{name}");
+    }
     assert_eq!(ours, theirs);
     let without_uuids = |records: Vec<(String, Vec<u8>)>| -> Vec<(String, Vec<u8>)> {
         let mut records: Vec<(String, Vec<u8>)> = records

@@ -543,14 +543,14 @@ fn a_rider_freezes_only_where_its_mount_takes_it() {
     );
     let cow = a.adult("minecraft:cow", DVec3::new(6.5, SURFACE, 0.5));
     a.world().entity_mut(cow).remove::<ai::MobBrain>();
-    let baby = spawn(&mut a, "minecraft:zombie<minecraft:as_baby>", snow);
-    a.world().entity_mut(baby).insert(MobEquipment::default());
-    mount(a.world(), baby, cow, Boarding::Placed).unwrap();
+    let rider = a.adult("minecraft:pillager", snow);
+    a.world().entity_mut(rider).insert(MobEquipment::default());
+    mount(a.world(), rider, cow, Boarding::Placed).unwrap();
     for (at, freezes) in [(snow, true), (DVec3::new(6.5, SURFACE, 0.5), false)] {
         a.world().get_mut::<Position>(cow).unwrap().0 = at;
         a.ticks(6);
-        assert_seated(&mut a, baby, cow);
-        let cold = a.world().get::<Freezing>(baby).is_some();
+        assert_seated(&mut a, rider, cow);
+        let cold = a.world().get::<Freezing>(rider).is_some();
         assert_eq!(cold, freezes, "at {at}");
     }
 }

@@ -3018,14 +3018,14 @@ mod tests {
         );
     }
 
-    /// The creative inventory is the one BDS 1.26.51 sends: every group with its
+    /// The creative inventory is the one BDS 1.26.71 sends: every group with its
     /// icon and every item in order, with network id, data value, block and user
     /// data (the join capture; `creative_inventory.json` is the same list).
     #[test]
     fn the_creative_inventory_is_the_one_bds_sends() {
         use jolyne::valentine::bedrock::codec::{BedrockCodec, VarUInt};
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../bds-extractor/captures/1.26.51/member/join/00047-CreativeContentPacket.bin");
+            .join("../bds-extractor/captures/1.26.71/member/join/00048-CreativeContentPacket.bin");
         let bytes = std::fs::read(path).unwrap();
         let mut input = bytes.as_slice();
         let _header = VarUInt::decode(&mut input, ()).unwrap();
@@ -3040,7 +3040,7 @@ mod tests {
             &blocks,
             crate::registry::block::BlockNetworkIds::Hashed,
         );
-        assert_eq!((bds.groups.len(), bds.entries.len()), (124, 1980));
+        assert_eq!((bds.groups.len(), bds.entries.len()), (124, 2015));
         for (index, (ours, bds)) in ours.groups.iter().zip(&bds.groups).enumerate() {
             assert_eq!(ours, bds, "group {index}");
         }

@@ -17,6 +17,7 @@ use super::test_support::Harness;
 use crate::command::{CommandMessage, CommandOutput, CommandSource, execute};
 use crate::ecs::resources::TickCounter;
 use crate::server::game::ServerConfigResource;
+use crate::server::game::capture_replay::then;
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
 use jolyne::valentine::{McpePacketArgs, McpePacketData};
@@ -104,6 +105,16 @@ fn since_1_26_71(mut message: CommandMessage) -> CommandMessage {
     message
 }
 
+/// A line of the console likewise: two texts are shorter in the en_US.lang of 1.26.70.
+fn text_since_1_26_71(text: &str) -> String {
+    text.replacen("Could not op (already op or higher):", "Could not op:", 1)
+        .replacen(
+            "Could not de-op (permission level too high):",
+            "Could not de-op:",
+            1,
+        )
+}
+
 fn named<'a>(packets: &'a [McpePacketData], name: &str) -> Vec<&'a McpePacketData> {
     packets
         .iter()
@@ -120,7 +131,7 @@ pub fn packet_name(packet: &McpePacketData) -> String {
 /// Decodes one packet (header and payload, as the capture stores it).
 pub fn decode(bytes: &[u8]) -> McpePacketData {
     // Recorded in protocol 2193.
-    decode_current(&bedrock_recordings::upgrade(bytes).unwrap())
+    then::today(decode_current(&bedrock_recordings::upgrade(bytes).unwrap()))
 }
 
 /// [`decode`] for a packet recorded in the protocol Valentine speaks.
@@ -184,7 +195,7 @@ pub fn capture() -> &'static [Captured] {
                             .map(|r| {
                                 ConsoleRecord::new(
                                     r["level"].as_str().unwrap_or_default(),
-                                    r["text"].as_str().unwrap_or_default(),
+                                    text_since_1_26_71(r["text"].as_str().unwrap_or_default()),
                                 )
                             })
                             .filter(|record| !is_session_log(record))

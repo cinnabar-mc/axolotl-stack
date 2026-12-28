@@ -159,7 +159,7 @@ fn native_integer_snapshots_exclude_interleaved_server_only_properties() {
 fn vanilla_descriptors_equal_all_retained_native_property_schemas() {
     let registry = ActorPropertyRegistry::compile(&ActorDefinitionRegistry::vanilla()).unwrap();
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../bds-extractor/captures/1.26.51/member");
+        .join("../bds-extractor/captures/1.26.71/member");
     let sequence: Vec<Value> =
         serde_json::from_slice(&std::fs::read(root.join("join-sequence.json")).unwrap()).unwrap();
     let expected: Vec<_> = sequence

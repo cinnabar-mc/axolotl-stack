@@ -1877,6 +1877,9 @@ mod tests {
         let mut numbered = Chunk::new(pos.x, pos.z);
         for section in chunk.section_y_indices() {
             let base = i16::from(section) * 16;
+            // Without the air a new chunk is full of, whose number was another one.
+            let index = section - (Chunk::STORAGE.start / 16) as i8;
+            numbered.fill_subchunk_solid(index as usize, then(*blocks::AIR));
             for cell in 0..4096i16 {
                 let (x, y, z) = (
                     (cell & 15) as u8,

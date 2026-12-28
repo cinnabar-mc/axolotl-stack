@@ -200,15 +200,14 @@ fn start_game_is_the_one_of_bds() {
 /// The definitions of the blocks that need one are BDS's, in another order.
 #[test]
 fn start_game_defines_the_blocks_of_bds() {
-    let recorded = include_bytes!(
-        "../../../../bds-extractor/captures/1.26.51/member/join/00016-StartGamePacket.bin"
-    );
-    let (mut ours, mut bds) = ours_and_bds(&bedrock_recordings::upgrade(recorded).unwrap());
+    let (mut ours, mut bds) = ours_and_bds(include_bytes!(
+        "../../../../bds-extractor/captures/1.26.71/member/join/00016-StartGamePacket.bin"
+    ));
     for start in [&mut ours, &mut bds] {
         let blocks = &mut start.block_properties;
         blocks.sort_by_key(|block| block.block_name.to_string());
     }
-    assert_eq!(bds.block_properties.len(), 98);
+    assert_eq!(bds.block_properties.len(), 125);
     assert!(ours.block_properties == bds.block_properties);
 }
 
@@ -344,7 +343,7 @@ fn gamerule_keepinventory_changes_the_rule_and_broadcasts_it() {
     let start = start_game(&server);
     assert!(start.settings.rule_data.rules_list.contains(&changed));
     // StartGame carries every BDS rule.
-    assert_eq!(start.settings.rule_data.rules_list.len(), 39);
+    assert_eq!(start.settings.rule_data.rules_list.len(), 40);
 
     command(&mut server, &op, "/gamerule KeepInventory");
     assert_eq!(

@@ -105,9 +105,13 @@ fn measured_break_times_match_bds_within_a_tick() {
     for (state, cells) in measured() {
         let block = block_of(&state);
         for (variant, cell) in &cells {
+            // Those are set up with other commands than effects.
+            if variant.ends_with("+underwater") {
+                continue;
+            }
             let effects = conditions(cell);
             // Both effects count otherwise since 1.26.71 (the test below).
-            if variant.ends_with("+underwater") || effects.haste + effects.mining_fatigue > 0 {
+            if effects.haste + effects.mining_fatigue > 0 {
                 continue;
             }
             let measured = cell

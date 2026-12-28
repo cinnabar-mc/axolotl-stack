@@ -275,6 +275,35 @@ mod tests {
         h.run(op, "/time set night");
         assert_eq!(h.world().resource::<WorldTime>().ticks, 13_000);
     }
+
+    #[test]
+    fn a_named_clock_is_set_to_a_marker_and_stopped() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        let clock = |h: &mut Harness| *h.world().resource::<WorldTime>();
+        h.world().resource_mut::<WorldTime>().ticks = 30_000;
+        for (line, ticks) in [
+            ("/time of overworld set noon", 30_000),
+            ("/time set noon previous", 6_000),
+            ("/time set midnight", 18_000),
+            ("/time set noon next", 30_000),
+            ("/time set night stay", 37_000),
+        ] {
+            assert!(h.run(op, line).is_success(), "{line}");
+            assert_eq!(clock(&mut h).ticks, ticks, "{line}");
+        }
+        assert!(h.run(op, "/time pause").is_success());
+        assert!(clock(&mut h).paused);
+        assert!(
+            h.run(op, "/time of minecraft:overworld resume")
+                .is_success()
+        );
+        assert!(!clock(&mut h).paused);
+        assert_eq!(
+            h.run(op, "/time of the_nether pause"),
+            CommandOutput::failure("commands.time.clock.failed", vec!["the_nether".into()])
+        );
+    }
 }
 
 /// Replays of the committed BDS 1.26.51 command capture

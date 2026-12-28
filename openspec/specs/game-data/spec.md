@@ -155,7 +155,7 @@ Facts BDS sends at join SHALL be committed only from real BDS 1.26.51 captures m
 - **WHEN** the committed command and game-rule artefacts are decoded
 - **THEN** they validate and every captured syntax resolves
 
-Evidence: crates/unastar-data/output/actor_identifiers.json, crates/unastar-data/output/available_commands.json, crates/unastar-data/output/game_rules.json, crates/unastar-data/src/commands.rs (test `captured_syntax_decodes_and_resolves`), crates/unastar-data/src/game_rules.rs (test `captured_rules_decode_with_bds_defaults`), crates/unastar-data/src/actor_identifiers.rs (test `actor_types_cover_every_captured_identifier`), crates/unastar/src/registry/entity.rs (test `available_identifiers_equal_bds_1_26_51_byte_for_byte`), crates/unastar/src/registry/item.rs (test `vanilla_item_registry_packet_matches_bds_capture`)
+Evidence: crates/unastar-data/output/actor_identifiers.json, crates/unastar-data/output/available_commands.json, crates/unastar-data/output/game_rules.json, crates/unastar-data/src/commands.rs (test `captured_syntax_decodes_and_resolves`), crates/unastar-data/src/game_rules.rs (test `captured_rules_decode_with_bds_defaults`), crates/unastar-data/src/actor_identifiers.rs (test `actor_types_cover_every_captured_identifier`), crates/unastar/src/registry/entity.rs (test `available_identifiers_equal_bds_byte_for_byte`), crates/unastar/src/registry/item.rs (test `vanilla_item_registry_packet_matches_bds_capture`)
 Verified by: `crates/bds-extractor`
 
 ### Requirement: Comparison of samples against a BDS install

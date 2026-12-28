@@ -118,6 +118,8 @@ pub(super) fn written(state: u32) -> String {
         .data
         .properties
         .iter()
+        // The sweeps are of 1.26.51.
+        .filter(|property| !then::shows_more(&block.string_id, property.name))
         .map(|property| {
             let name = bare(property.name);
             let value = match block.state_value(state, property.name).unwrap() {

@@ -143,9 +143,12 @@ fn recipe_trims(recipes: &[PackRecipe]) -> TrimDataPacket {
     fn expand(ingredient: &Ingredient, names: &mut BTreeSet<&'static str>) {
         match ingredient {
             Ingredient::Item { name, .. } => {
-                if let Some(item) = unastar_data::items::get(name) {
-                    names.insert(&item.identifier);
-                }
+                names.extend(
+                    unastar_data::items::vanilla()
+                        .iter()
+                        .filter(|item| item.identifier == *name)
+                        .map(|item| item.identifier.as_str()),
+                );
             }
             Ingredient::Tag { tag, .. } => {
                 names.extend(

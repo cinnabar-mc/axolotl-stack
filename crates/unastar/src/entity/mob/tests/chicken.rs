@@ -550,8 +550,6 @@ fn thrown_egg_follows_its_arc_breaks_on_the_floor_and_uses_one_egg() {
     let packets = drain(&mut h.rx);
     assert!(packets.iter().any(|p| matches!(p,
         McpePacketData::InventorySlotPacket(slot) if slot.slot == 0 && slot.item.stacksize == 2)));
-    assert!(packets.iter().any(|p| matches!(p,
-        McpePacketData::LevelSoundEventPacket(sound) if &*sound.sound_event == "throw")));
     let McpePacketData::AddActorPacket(add) = packets
         .iter()
         .find(|p| matches!(p, McpePacketData::AddActorPacket(add) if &*add.actor_type == "minecraft:egg"))
@@ -611,6 +609,15 @@ fn thrown_egg_follows_its_arc_breaks_on_the_floor_and_uses_one_egg() {
     assert!(expected.y > f64::from(FLOOR + 1));
     assert!(expected.y + velocity.y <= f64::from(FLOOR + 1) + 1e-9);
     let packets = drain(&mut h.rx);
+    // The egg is thrown out loud after it vanished, as on BDS 1.26.71.
+    let heard = |name: &str| {
+        packets.iter().position(|p| {
+            matches!(p, McpePacketData::LevelSoundEventPacket(sound)
+                if &*sound.sound_event == name && &*sound.actor_identifier == "minecraft:egg")
+        })
+    };
+    let (gone, thrown) = (heard("disappeared").unwrap(), heard("throw").unwrap());
+    assert!(gone < thrown, "{gone}, thrown {thrown}");
     let blue_egg = h
         .server
         .ecs

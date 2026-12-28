@@ -35,7 +35,10 @@ pub struct Record {
     pub packet: McpePacketData,
 }
 
-/// A recorded packet (hex, without its batch length prefix).
+pub mod then;
+
+/// A recorded packet (hex, without its batch length prefix), in the numbers and with the
+/// additions of today ([`then`]).
 pub fn decode(hex: &str) -> McpePacketData {
     let bytes: Vec<u8> = (0..hex.len())
         .step_by(2)
@@ -51,9 +54,9 @@ pub fn decode(hex: &str) -> McpePacketData {
     }
     framed.push(len as u8);
     framed.extend_from_slice(&bytes);
-    McpePacketData::decode_inner_bytes(&mut bytes::Bytes::from(framed), McpePacketArgs)
-        .unwrap()
-        .1
+    let packet =
+        McpePacketData::decode_inner_bytes(&mut bytes::Bytes::from(framed), McpePacketArgs);
+    then::today(packet.unwrap().1)
 }
 
 /// The records of a fixture.

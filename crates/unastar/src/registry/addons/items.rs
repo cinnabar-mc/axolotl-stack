@@ -581,7 +581,7 @@ fn told(c: &ItemComponents, untold: &mut Vec<String>) -> Result<BTreeMap<String,
             compound([
                 (
                     "minimum_critical_power",
-                    Tag::Float(projectile.minimum_critical_power.unwrap_or(0.0)),
+                    Tag::Float(projectile.minimum_critical_power.unwrap_or(-1.0)),
                 ),
                 // With an empty event, as BDS writes a reference to an entity.
                 ("projectile_entity", text(&format!("{namespace}{name}<>"))),
@@ -635,7 +635,7 @@ mod tests {
     /// is what BDS sends (the rows' component data is that of its item registry
     /// packet).
     #[test]
-    fn vanilla_items_are_told_as_bds_1_26_51_tells_them() {
+    fn vanilla_items_are_told_as_bds_tells_them() {
         let documents = unastar_data::item_components::decode_vanilla().unwrap();
         let mut made = 0;
         for vanilla in unastar_data::items::vanilla() {
@@ -651,6 +651,6 @@ mod tests {
             assert_eq!(row.data, *vanilla, "{}", vanilla.identifier);
             made += 1;
         }
-        assert_eq!(made, 31);
+        assert_eq!(made, 34);
     }
 }

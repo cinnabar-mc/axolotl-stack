@@ -4231,7 +4231,7 @@ mod persistent_form_tests {
             chunk.set_block(x as u8, (section * 16 + y) as i16, z as u8, id);
         }
         let mut loaded = Chunk::new(0, 0);
-        for y in 0..6 {
+        for y in 0..7 {
             let record = chunk.encode_subchunk_disk(y).unwrap();
             assert!(shape(&record).iter().all(|&(_, _, form)| form == 0));
             loaded.decode_subchunk(y, &record).unwrap();
