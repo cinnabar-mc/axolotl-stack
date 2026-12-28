@@ -51,8 +51,9 @@ native-correctness rule (`crates/unastar_bedrock_codegen/README.md`, "Java-exact
 - Good, because Java-style output is unchanged: its golden hashes match the fixture except for an
   unrelated data-marker fix.
 - Bad, because every Bedrock-style golden hash moved and the calibrated tuning is lost.
-- Neutral: the calibrated backend (`NoiseRegistry::new`, `CachingNoiseChunk`) no longer drives any
-  generator. Only examples and unit tests use it. Removing it is follow-up work.
+- Neutral: the retired calibrated backend (`NoiseRegistry::new`, `CachingNoiseChunk`, calibrated
+  AOT emission) no longer drove any generator and has since been removed; only the native
+  Java-exact backend remains.
 
 ### Confirmation
 

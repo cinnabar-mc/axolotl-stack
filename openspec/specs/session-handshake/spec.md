@@ -61,7 +61,8 @@ The server SHALL send `NetworkSettings` carrying the configured algorithm and th
 
 #### Scenario: Defaults
 - **WHEN** `CompressionConfig::default()` is used
-- **THEN** the algorithm is raw DEFLATE (marker `0x00`, advertised as `Zlib`) at level 7 with threshold 1; Snappy is marker `0x01`
+- **THEN** the server advertises Snappy (marker `0x01`) with threshold 1
+- **AND** explicitly selecting Deflate advertises Zlib (raw DEFLATE, marker `0x00`)
 
 #### Scenario: Levels
 - **WHEN** a deflate level above 9 is configured
@@ -79,7 +80,7 @@ The server SHALL send `NetworkSettings` carrying the configured algorithm and th
 - **WHEN** a join completes under Deflate, Snappy or None with threshold 0
 - **THEN** play packets travel compressed and encrypted in both directions
 
-Evidence: crates/jolyne/src/config.rs (`CompressionConfig`), crates/jolyne/src/proto/batch.rs (`BatchCodec`, `threshold_selects_marker_and_roundtrips_all_algorithms`, `rejects_wrong_marker_empty_payload_and_unknown_algorithm`), crates/jolyne/src/proto/compression.rs (`engine_follows_the_negotiated_algorithm_and_level`), crates/jolyne/src/proto/conn.rs (`enabling_compression_and_encryption_seals_pending_in_the_old_format`), crates/jolyne/src/proto/tests.rs (`compression_and_encryption_are_active_in_play`, `client_rejects_an_unknown_network_compression`)
+Evidence: crates/jolyne/src/config.rs (`CompressionConfig`), crates/jolyne/src/proto/batch.rs (`BatchCodec`, `threshold_selects_marker_and_roundtrips_all_algorithms`, `rejects_wrong_marker_empty_payload_and_unknown_algorithm`), crates/jolyne/src/proto/compression.rs (`engine_follows_the_negotiated_algorithm_and_level`), crates/jolyne/src/proto/conn.rs (`enabling_compression_and_encryption_seals_pending_in_the_old_format`), crates/jolyne/src/proto/tests.rs (`listener_advertises_snappy_by_default_and_honors_deflate`, `compression_and_encryption_are_active_in_play`, `client_rejects_an_unknown_network_compression`)
 
 ### Requirement: Batch framing and inbound limits
 A batch SHALL be `[0xFE when RakNet][algorithm byte once negotiated][(varuint length, header varuint, body)*]`, where the header holds a ten-bit packet ID and two two-bit subclient IDs. Inbound batches MUST be bounded by `BatchLimits`, and until a server has answered `LoginSuccess` also by `max_login_decompressed`; a violation MUST be a terminal error for the connection. A login's auth JSON MUST be at most 64 KiB.

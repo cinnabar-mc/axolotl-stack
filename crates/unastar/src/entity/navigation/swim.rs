@@ -27,17 +27,18 @@
 //! the surface is not modelled.
 
 use std::cmp::Ordering;
-use std::collections::{BinaryHeap, HashMap};
+use std::collections::BinaryHeap;
 
 use glam::{DVec3, IVec3};
 
-use super::{WalkMovement, WalkNavigation, WalkPathOutcome, WalkWaypoint};
+use super::{Grid, WalkMovement, WalkNavigation, WalkPathOutcome, WalkWaypoint};
 use crate::entity::mob::constants::PATH_ESTIMATE_WEIGHT;
 
 /// What one block cell is to a swimming body.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub(crate) enum SwimCell {
     /// No collision shape and no liquid.
+    #[default]
     Air,
     /// Water with no collision shape.
     Water,
@@ -116,9 +117,10 @@ impl Eq for Open {}
 #[derive(Debug, Default)]
 pub(crate) struct SwimScratch {
     nodes: Vec<Node>,
-    index: HashMap<IVec3, usize>,
+    index: Grid<usize>,
     open: BinaryHeap<Open>,
-    cells: HashMap<IVec3, SwimCell>,
+    cells: Grid<SwimCell>,
+    neighbours: Vec<(IVec3, bool)>,
     route: Vec<usize>,
 }
 
@@ -140,17 +142,19 @@ fn footprint(width: f64, height: f64) -> (i32, i32, i32) {
 
 struct Search<'a, F> {
     request: SwimPathRequest,
-    cells: &'a mut HashMap<IVec3, SwimCell>,
+    cells: &'a mut Grid<SwimCell>,
     classify: F,
     footprint: (i32, i32, i32),
 }
 
 impl<F: Fn(IVec3) -> SwimCell> Search<'_, F> {
     fn cell(&mut self, pos: IVec3) -> SwimCell {
-        *self
-            .cells
-            .entry(pos)
-            .or_insert_with(|| (self.classify)(pos))
+        if let Some(kind) = self.cells.get(pos) {
+            return kind;
+        }
+        let kind = (self.classify)(pos);
+        self.cells.insert(pos, kind);
+        kind
     }
 
     /// Every body cell at `cell` passes `test(row, kind)`.
@@ -285,23 +289,23 @@ pub(crate) fn find_swim_path(
 ) -> WalkPathOutcome {
     output.clear();
     scratch.nodes.clear();
-    scratch.index.clear();
     scratch.open.clear();
-    scratch.cells.clear();
     if !(request.start.is_finite() && request.goal.is_finite())
         || request.width <= 0.0
         || request.height <= 0.0
     {
         return WalkPathOutcome::Unreachable;
     }
+    let start = request.start.floor().as_ivec3();
+    let goal = request.goal.floor().as_ivec3();
+    scratch.index.begin(start);
+    scratch.cells.begin(start);
     let mut search = Search {
         request,
         cells: &mut scratch.cells,
         classify,
         footprint: footprint(request.width, request.height),
     };
-    let start = request.start.floor().as_ivec3();
-    let goal = request.goal.floor().as_ivec3();
     let starts_on_land = request.starts_dry && search.node(start) == Some(true);
     scratch.nodes.push(Node {
         cell: start,
@@ -320,7 +324,6 @@ pub(crate) fn find_swim_path(
     let mut best = (start.as_dvec3().distance(goal.as_dvec3()), 0);
     let mut reached = None;
     let mut budget_hit = false;
-    let mut neighbours = Vec::new();
     while let Some(open) = scratch.open.pop() {
         let node = scratch.nodes[open.node];
         if node.closed {
@@ -335,18 +338,19 @@ pub(crate) fn find_swim_path(
         if left < best.0 {
             best = (left, open.node);
         }
-        neighbours.clear();
+        scratch.neighbours.clear();
         // Only a search from dry land steps down: one from the water, deep or
         // not, is the drowned's, replayed against BDS without it.
-        search.neighbours(node.cell, starts_on_land && node.land, &mut neighbours);
-        for &(cell, land) in &neighbours {
+        let steps_down = starts_on_land && node.land;
+        search.neighbours(node.cell, steps_down, &mut scratch.neighbours);
+        for &(cell, land) in &scratch.neighbours {
             let offset = (cell - start).abs();
             if offset.max_element() > request.max_range {
                 continue;
             }
             let cost = node.cost + cell.as_dvec3().distance(node.cell.as_dvec3());
-            let index = match scratch.index.get(&cell) {
-                Some(&index) => {
+            let index = match scratch.index.get(cell) {
+                Some(index) => {
                     let known = &mut scratch.nodes[index];
                     if known.closed || cost >= known.cost {
                         continue;

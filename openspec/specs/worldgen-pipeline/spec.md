@@ -1,43 +1,74 @@
 # worldgen-pipeline Specification
 
 ## Purpose
-World generation for `unastar`: the Java-style and Bedrock-style generators behind one `Generator` trait and `ChunkPipeline` (`crates/unastar/src/world/generator/`), the Java-data AOT toolchain (`crates/unastar_noise`) and the BDS-data AOT toolchain (`crates/unastar_bedrock_codegen`). It covers build inputs, compilation, generator selection, determinism, caching and the fixture, hash and performance gates. What vanilla worldgen does is catalogued in `docs/parity/worldgen.toml`, `docs/quirks/java.md` and `docs/quirks/bds.md`; the reasons are decisions 0001-0005, 0017-0019, 0026-0032 and 0034 (proposed) in `docs/decisions/`. How `world.bounds` is configured is specified in `server-config`. The parity catalog itself is specified in `parity-catalog`.
+World generation for `unastar`: the Java-style and Bedrock-style generators behind one `Generator` trait and `ChunkPipeline` (`crates/unastar/src/world/generator/`), runtime and ahead-of-time (AOT) Java data (`crates/unastar_noise`) and runtime and AOT BDS packs (`crates/unastar_bedrock_codegen`). It covers build inputs, compilation, generator selection, determinism, caching and the fixture, hash and performance gates. What vanilla worldgen does is catalogued in `docs/parity/worldgen.toml`, `docs/quirks/java.md` and `docs/quirks/bds.md`; the reasons are decisions 0001-0005, 0017-0019, 0026-0032 and 0034 (proposed) in `docs/decisions/`. How `world.bounds` is configured is specified in `server-config`. The parity catalog itself is specified in `parity-catalog`.
 
 ## Requirements
 
 ### Requirement: Generator selected by world config
-The world config SHALL select exactly one generator through `world.generator.kind`: `super_flat`, `void_spawn_platform` (with `platform_radius_chunks`), `java` (with `seed`) or `bedrock` (with `seed`). Unknown kinds and unknown fields MUST fail to parse. `WorldGenerator::build` MUST return the chosen generator as `Arc<dyn Generator>`, and every kind MUST run through the same `ChunkPipeline` (decision 0018).
+`world.generator.kind` SHALL select `super_flat` (default), `void_spawn_platform`, `java`, `runtime_overworld` or `bedrock`. Unknown kinds and fields MUST fail to parse. `WorldGenerator::build` MUST return the chosen generator as `Arc<dyn Generator>`. Every kind runs through the same `ChunkPipeline` (decision 0018).
 
 #### Scenario: Every kind round-trips through TOML
-- **WHEN** a `WorldConfig` with each of `SuperFlat`, `VoidSpawnPlatform { platform_radius_chunks: 2 }`, `Java { seed: 42 }` and `Bedrock { seed: 42 }` is serialised to TOML and parsed back
+- **WHEN** a `WorldConfig` with each of `SuperFlat`, `VoidSpawnPlatform { platform_radius_chunks: 2 }`, `Java { seed: 42 }`, `RuntimeOverworld { seed: 42 }` and `WorldGenerator::bedrock(42)` is serialised to TOML and parsed back
 - **THEN** the parsed config equals the original
 
 #### Scenario: Expensive generators use the generation pool
 - **WHEN** `uses_generation_pool` is asked for each kind
-- **THEN** it is `true` for `java` and `bedrock` and `false` for `super_flat` and `void_spawn_platform`
+- **THEN** it is `true` for `java`, `runtime_overworld` and `bedrock` and `false` for `super_flat` and `void_spawn_platform`
 
 Evidence: crates/unastar/src/world/mod.rs (`WorldGenerator`, `build`, `uses_generation_pool`), crates/unastar/src/config/tests.rs (`strict_world_variants_still_load_valid_options`), docs/decisions/0018-ship-java-style-and-bedrock-style-generators.md
 
 ### Requirement: Config validation refuses generators the build cannot run
-`UnastarConfig::validate` SHALL reject a `bedrock` generator when the binary was built without the `bedrock-worldgen` feature, and a `java` generator when no Java structure templates were embedded (`TEMPLATES_EMBEDDED` is false). The error text MUST name the missing build feature and its environment variable, so a server never starts a world its build cannot generate.
+`UnastarConfig::validate` SHALL require a local BDS directory or ZIP for `bedrock` unless baked data is available. An explicit `world.generator.bds_dir` MUST select runtime packs even in a baked build. Only a build without baked data uses `UNASTAR_BDS_DIR` as a default. The `java` kind MUST require `java-worldgen`.
 
-#### Scenario: Bedrock world without the feature
-- **WHEN** a config selecting `bedrock` is validated in a build without `bedrock-worldgen`
-- **THEN** validation fails with a message naming `--features bedrock-worldgen` and `UNASTAR_BDS_DIR`
-- **AND** with the feature, the same config validates
+#### Scenario: Bedrock without a pack
+- **WHEN** a default build validates `bedrock` without a runtime source
+- **THEN** validation names `bds_dir`, `UNASTAR_BDS_DIR` and `bedrock-worldgen`
 
-#### Scenario: Default Java world without templates
-- **WHEN** the default config (a `java` world) is loaded in a build without `java-worldgen`
-- **THEN** loading fails with `ConfigError::Validation` whose message contains `java-worldgen`
+#### Scenario: Base data and runtime terrain together
+- **WHEN** startup has a base data directory and a runtime BDS source
+- **THEN** validation checks the path and the server installs base data before binding worldgen biome IDs
 
-Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_config_requires_the_build_time_pack_feature`, `default_java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`)
+#### Scenario: Standalone Nether or End
+- **WHEN** a standalone runtime Bedrock dimension has a generator record from a build that used Overworld terrain
+- **THEN** startup refuses to replace its terrain or rewrite the record
+
+#### Scenario: Explicit Java world without templates
+- **WHEN** a build without `java-worldgen` loads a config selecting `java`
+- **THEN** validation names the feature and its Java inputs
+
+#### Scenario: Flat world from before generator records
+- **WHEN** a legacy flat world opens with implicit secondary dimensions
+- **THEN** its Nether and End keep Java terrain with seed 0
+- **AND** a build without `java-data` refuses the world before writing a record
+
+#### Scenario: Non-flat BDS world without a generator record
+- **WHEN** the server opens a non-flat BDS world with the default config
+- **THEN** it uses the Bedrock generator and the seed from `level.dat`
+- **AND** a build without `bedrock-worldgen` refuses the world before writing a record
+
+#### Scenario: Legacy Java world without a generator record
+- **WHEN** the default config opens non-flat Unastar terrain in any primary dimension
+- **THEN** the server restores the Java generator with the seed from `level.dat`
+- **AND** a build without `java-worldgen` refuses the world before writing a record
+
+#### Scenario: Saved terrain without level data
+- **WHEN** the default config finds saved chunks without a generator record, `level.dat` or a recognizable flat floor
+- **THEN** startup fails before writing a generator record
+
+Evidence: crates/unastar/src/config/mod.rs (`validate`), crates/unastar/src/world/mod.rs (`BEDROCK_BUILD_REQUIREMENT`), crates/unastar/src/config/tests.rs (`bedrock_without_packs_requires_the_build_time_feature`, `java_world_requires_the_java_worldgen_feature`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`), crates/unastar/src/world/made_by/tests.rs (`a_legacy_flat_world_keeps_its_java_dimensions`, `a_non_flat_bds_world_requires_the_bedrock_generator`, `legacy_java_terrain_keeps_the_saved_seed_in_every_dimension`, `incomplete_legacy_terrain_stays_unrecorded`, `terrain_without_level_data_refuses_the_flat_default`)
 
 ### Requirement: Worldgen data compiles ahead of time into OUT_DIR
-Worldgen derived from data SHALL be compiled by build scripts into Rust under `OUT_DIR` and included from there; generated worldgen code MUST NOT be committed and there MUST be no runtime interpreter for vanilla worldgen data. The build scripts MUST declare `rerun-if-changed` for every input they read and `rerun-if-env-changed` for the install variables (decisions 0001, 0002, 0004, 0017).
+AOT features SHALL compile data into Rust under `OUT_DIR` and declare their file and environment inputs to Cargo. Generated modules MUST stay out of the repository. Runtime generators bind local data at startup independently of those features.
+
+#### Scenario: Data-free build
+- **WHEN** no AOT features are enabled
+- **THEN** flat and void worlds run without local game data
 
 #### Scenario: Java toolchain output
-- **WHEN** `unastar_noise` builds
-- **THEN** its build script parses `worldgen_data/` and `java_data/`, writes the generated modules and `OUT_DIR/mod.rs`, and the crate includes `OUT_DIR/mod.rs`
+- **WHEN** `unastar_noise` builds with `java-data`, including through either terrain generator
+- **THEN** its build script parses `worldgen_data/` and `java_data/` under `UNASTAR_JAVA_DATA_DIR`, writes the generated modules and `OUT_DIR/mod.rs`, and the crate includes `OUT_DIR/mod.rs`
+- **AND** a missing directory fails the build with a message naming `UNASTAR_JAVA_DATA_DIR`
 
 #### Scenario: Bedrock toolchain output
 - **WHEN** `unastar` builds with `bedrock-worldgen`
@@ -45,6 +76,58 @@ Worldgen derived from data SHALL be compiled by build scripts into Rust under `O
 - **AND** without the feature the build script does nothing
 
 Evidence: crates/unastar_noise/build.rs, crates/unastar_noise/codegen/emitter/mod.rs (`emit_all`), crates/unastar_noise/src/lib.rs, crates/unastar/build.rs, crates/unastar/src/world/generator/bedrock/mod.rs, docs/decisions/0001-compile-density-functions-to-rust-at-build-time.md, docs/decisions/0002-generate-worldgen-code-in-build-script.md, docs/decisions/0017-compile-worldgen-ahead-of-time-end-to-end.md
+
+### Requirement: Runtime Overworld terrain and Bedrock decoration
+A runtime Overworld SHALL compile Java 1.21.11 density functions, splines and noise for its seed from `java_data_dir` or `java_server_jar`. When neither is set, it MUST use `UNASTAR_JAVA_DATA_DIR` and `UNASTAR_JAVA_SERVER_JAR`. The verified game JAR supplies registries when present. A climate report supplies 3D biomes. Without one the generator uses plains. Settlement, generation and spawn search MUST share live tables only for matching inputs and seed.
+
+#### Scenario: Launcher probes a default build
+- **WHEN** `unastar --capabilities` runs without installed packs
+- **THEN** it reports `super_flat`, `void_spawn_platform`, `runtime_overworld` and `bedrock`
+- **AND** builds with `java-worldgen` also advertise `java`
+
+#### Scenario: Combined runtime world
+- **WHEN** a new `bedrock` Overworld has runtime BDS packs and Java inputs
+- **THEN** the pack applies supported surfaces, ores, features and structure templates over the Java terrain, and spawn search uses the finished chunks within bounds
+- **AND** the Nether and End do not use Overworld density tables
+
+#### Scenario: One data source
+- **WHEN** a new runtime `bedrock` world has no Java inputs
+- **THEN** the server logs the choice and uses standalone BDS terrain
+
+#### Scenario: Java terrain alone
+- **WHEN** a config selects `runtime_overworld`
+- **THEN** startup requires Java inputs and produces undecorated Overworld terrain
+
+#### Scenario: Failed startup
+- **WHEN** the selected runtime inputs are invalid, or a saved runtime Bedrock Overworld would switch between standalone and Java terrain
+- **THEN** startup fails before writing a generator record
+
+Evidence: crates/unastar/src/world/generator/bedrock/runtime/tests.rs, crates/unastar/src/world/generator/runtime.rs, crates/unastar_noise/tests/runtime.rs
+
+### Requirement: Startup cache
+After a successful start the server SHALL keep the Overworld resources of a verified Java JAR and the spawn found in generated terrain in `UNASTAR_CACHE_DIR`, by default `.unastar-cache` beside the world. An empty variable MUST turn this off. A kept value MUST be used only for the same inputs, configuration and server binary, and MUST give what an uncached start gives. The state of the cache MUST NOT stop a start.
+
+#### Scenario: Unchanged inputs
+- **WHEN** a server starts again with the same JAR, packs, configuration and binary
+- **THEN** it reads the cached files instead of the JAR and the terrain search, and does not write them again
+
+#### Scenario: Changed input
+- **WHEN** the JAR, a pack file, a Java resource, the seed, the generator's version, the bounds or the binary changed
+- **THEN** the server derives the value anew and replaces the file, after verifying the SHA-256 of a JAR it reads
+
+#### Scenario: Unusable cache
+- **WHEN** a cache file is damaged, cut off or larger than expected, or the folder cannot be written
+- **THEN** the server starts as without a cache, and logs a warning when it cannot write
+
+#### Scenario: Whole file with unusable resources
+- **WHEN** kept Java resources pass their checksum but do not compile
+- **THEN** the server logs a warning, reads and verifies the JAR, and replaces the file
+
+#### Scenario: Failed startup
+- **WHEN** startup fails, or `unastar --capabilities` runs
+- **THEN** no cache file was written
+
+Evidence: crates/unastar-packs/src/cache.rs, crates/unastar_noise/src/runtime/input.rs (`kept_resources_make_the_same_terrain_bit_for_bit`, `a_changed_jar_is_verified_again`, `a_damaged_cache_falls_back_to_the_jar`, `kept_resources_that_do_not_compile_are_read_from_the_jar_again`), crates/unastar/src/world/generator/runtime.rs (`a_kept_spawn_follows_the_terrain_the_seed_and_the_bounds`), crates/unastar/src/world/generator/bedrock/runtime/tests.rs (`each_version_of_a_seed_keeps_its_own_spawn`), crates/unastar/tests/startup_cache.rs, crates/unastar/tests/capabilities.rs
 
 ### Requirement: Unknown Java data constructs fail the build
 The Java toolchain SHALL parse vanilla data into closed, typed IR and MUST fail generation on an unknown feature type, placement modifier, config field, structure field, density-function reference or block actor id, never skipping it or substituting a default. A density input that would lose its vertical coordinate in a 2D cache MUST fail rather than sample at Y=0 (decision 0003).
@@ -80,8 +163,8 @@ With `bedrock-worldgen`, the build SHALL read feature rules, features and biomes
 
 Evidence: crates/unastar/build.rs, crates/unastar_bedrock_codegen/src/model.rs (`reachable_features`), crates/unastar_bedrock_codegen/src/builtin.rs, crates/unastar_bedrock_codegen/src/ir.rs (`unknown_keys_and_passes_are_rejected`), crates/unastar_bedrock_codegen/src/blocks.rs (`unknown_legacy_values_fail`), crates/unastar_bedrock_codegen/tests/bds_install.rs (`resolves_the_1_26_51_stack`, `every_document_parses_and_every_reachable_feature_resolves`, `the_whole_stack_compiles_to_parseable_rust`), docs/decisions/0026-bedrock-features-from-the-bds-install.md
 
-### Requirement: Mojang assets are read at build time and never committed
-Java structure templates SHALL be read only at build time from the server jar named by `UNASTAR_JAVA_SERVER_JAR`, and only with the `unastar_noise` feature `java-templates` (forwarded by `unastar`'s `java-worldgen`); BDS packs SHALL be read only through `UNASTAR_BDS_DIR`. Neither MUST be copied into the repository (decision 0024).
+### Requirement: Local game assets stay out of the repository
+Java structure templates SHALL be embedded only by `java-templates` (forwarded by `java-worldgen`). Runtime Java terrain MUST NOT require embedded templates. Neither AOT nor runtime inputs from game installations may be committed.
 
 #### Scenario: Templates feature without a jar
 - **WHEN** `unastar_noise` builds with `java-templates` and `UNASTAR_JAVA_SERVER_JAR` unset
@@ -105,8 +188,8 @@ Evidence: crates/unastar_noise/build.rs, crates/unastar_noise/codegen/templates.
 - **THEN** the write appears in the neighbouring finished chunk
 
 #### Scenario: Generators without decoration
-- **WHEN** `decorates()` is false (flat, void)
-- **THEN** the 3x3 decoration stage is skipped and the chunk is the proto with its biomes
+- **WHEN** `decorates()` is false, including runtime packs with no bound rules
+- **THEN** the 3x3 decoration stage is skipped and supplied column biomes take precedence over proto quarts
 
 Evidence: crates/unastar/src/world/generator/pipeline.rs (`ChunkCache`, `DEFAULT_PROTO_CACHE`, `generate`, `generate_native`, `protos_are_generated_once_per_position`, `decoration_spills_into_neighbours_and_is_order_independent`, `heightmap_tracks_writes_in_the_region`)
 
@@ -141,7 +224,7 @@ The Java-style generator SHALL report `decorates_in_order()` true and MUST decor
 Evidence: crates/unastar/src/world/generator/terrain.rs (`decorates_in_order`), crates/unastar/src/world/generator/pipeline.rs (`decorate_origin`, `generate_native`, `native_full_snapshot`), crates/unastar/src/world/generator/pipeline/native.rs (`NativeSession`, `finished_native_actor_saves_match_actual_full_promotion`), crates/unastar/tests/fixtures/native_pending_full_actor_save_boundaries_1_21_11.json, docs/decisions/0031-parallel-chunk-generation-is-allowed.md, docs/decisions/0034-bound-the-java-native-session.md
 
 ### Requirement: Generation pool loads before it generates
-`ChunkGenerationWorker` SHALL run on a fixed number of worker threads with 16 MiB stacks, and MUST generate a chunk only after an explicit storage miss; a storage read error MUST be returned to the caller and never replaced by generated terrain. A missing chunk outside `world.bounds` MUST be generated as all air. A configured thread count of 0 MUST mean half the available cores clamped to `1..=8`.
+`ChunkGenerationWorker` SHALL run on a fixed number of worker threads with 16 MiB stacks, and MUST generate a chunk only after an explicit storage miss; a storage read error MUST be returned to the caller and never replaced by generated terrain. A missing chunk outside `world.bounds` MUST be generated as all air. A configured thread count of 0 MUST mean every available core but one, clamped to `1..=32`.
 
 #### Scenario: Missing chunk is generated
 - **WHEN** the pool is asked for a chunk with no provider
@@ -153,9 +236,30 @@ Evidence: crates/unastar/src/world/generator/terrain.rs (`decorates_in_order`), 
 
 #### Scenario: Automatic thread count
 - **WHEN** `generation_threads(0)` and `generation_threads(3)` are called
-- **THEN** the first is within `1..=8` and the second is `3`
+- **THEN** the first is one less than the available cores, within `1..=32`, and the second is `3`
 
-Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`generation_threads`, `run_worker`, `pool_generates_requested_chunks`, `pool_generates_air_outside_world_bounds`, `auto_thread_count_is_bounded`), crates/unastar/src/world/generator/pipeline.rs (`ChunkPipeline::generate_within`), crates/unastar/src/world/ecs/manager.rs
+Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`generation_threads`, `run_worker`, `pool_generates_requested_chunks`, `pool_generates_air_outside_world_bounds`, `auto_thread_count_leaves_a_core_to_the_tick`), crates/unastar/src/world/generator/pipeline.rs (`ChunkPipeline::generate_within`), crates/unastar/src/world/ecs/manager.rs
+
+### Requirement: Generation workers do not wait for a tick
+A generation worker SHALL take its next request as soon as it finished the last. Every tick MUST rank the requests that still wait by how near a player wants the chunk, and workers MUST serve them in that order. A request without a rank, or that nobody waits for any more, MUST be dropped without being generated. The columns a dimension has waiting, generating or generated but not spawned MUST stay within one fixed bound, whether a tick, a storage miss or the game asked for them.
+
+#### Scenario: More chunks than workers in one tick
+- **WHEN** one tick asks for 400 chunks of a world with two workers and no other tick follows
+- **THEN** the workers generate 256 of them, and no more until finished columns are spawned
+
+#### Scenario: Chunk that left every view
+- **WHEN** a waiting chunk is no longer in or ahead of a player's view, kept or asked for by the game
+- **THEN** it is not generated, and it can be asked for again
+
+#### Scenario: Requested chunk without room
+- **WHEN** the game asks for a missing chunk while the bound is reached
+- **THEN** the request stays loading, and the chunk is queued before those of the views once there is room
+
+#### Scenario: World dropped with chunks waiting
+- **WHEN** a world is dropped while its chunks wait and the runtime goes on
+- **THEN** no waiting chunk is generated and the workers end
+
+Evidence: crates/unastar/src/world/ecs/generation_worker.rs (`Rank`, `rank`, `waiting_requests_follow_the_latest_ranking`), crates/unastar/src/world/ecs/loader.rs (`ranks_follow_the_view_then_the_way_ahead`), crates/unastar/src/world/ecs/streaming.rs (`MAX_GENERATIONS_AHEAD`), crates/unastar/src/world/ecs/systems.rs (`one_tick_keeps_the_generation_pool_busy_for_hundreds_of_chunks`, `columns_that_left_every_view_are_not_generated`, `missing_columns_of_a_stored_world_stay_within_the_bound`, `requested_columns_wait_for_room_and_come_before_the_views`, `a_dropped_world_leaves_its_waiting_columns_ungenerated`)
 
 ### Requirement: The spawn search stays inside the world bounds
 For the Java-style and Bedrock-style generators, `ChunkPipeline::find_spawn_within` SHALL centre the spawn search on the chunk inside `world.bounds` nearest to the climate start, and MUST search only chunks from `generate_within`, so chunks outside the bounds are air and the spawn is inside the bounds. Flat and void return a fixed spawn; `server-config` refuses startup when it is outside the bounds.
@@ -208,8 +312,8 @@ Verified by: `cargo run -p unastar --example worldgen_parity_report`; Bedrock re
 Evidence: crates/unastar/examples/worldgen_bench.rs, tools/worldgen-perf/ratchet-java.json, tools/worldgen-perf/ratchet-bedrock.json, tools/worldgen-perf/README.md
 Verified by: `tools/worldgen-perf`
 
-### Requirement: Two numeric backends selected per generator
-The noise layer SHALL keep two numeric backends: the calibrated backend (`NoiseRegistry::new`) and the native Java-exact backend (`NoiseRegistry::with_router_settings`). The Java-style generator and the Bedrock-style shared terrain MUST both use the native backend; the Bedrock-style core skips Java's structure starts and beardifier and keeps its own biome lookup. Selecting one backend MUST NOT change the other's arithmetic (decision 0053, superseding 0032).
+### Requirement: Single native Java-exact numeric backend
+The AOT noise layer SHALL provide the native Java-exact numeric backend (`NoiseRegistry::with_router_settings`). The Java-style generator and the Bedrock-style shared terrain MUST both use the native backend; the Bedrock-style core skips Java's structure starts and beardifier and keeps its own biome lookup (decision 0053, superseding 0032; the retired calibrated backend has been removed).
 
 #### Scenario: Native backend matches captured Java bits
 - **WHEN** the native registry samples legacy climate, blended noise or modern octave sums at the pinned seeds and positions
@@ -219,4 +323,4 @@ The noise layer SHALL keep two numeric backends: the calibrated backend (`NoiseR
 - **WHEN** a `JavaGenerator` is built with `JavaGenerator::new(seed)` or `JavaGenerator::for_bedrock_shared_terrain(seed)`
 - **THEN** both use the native backend from `NoiseRegistry::with_router_settings`; the first decorates in order, the second generates no Java structure starts
 
-Evidence: crates/unastar/src/world/generator/density/types.rs (`NoiseRegistry::new`, `with_router_settings`, `NativeNoiseRegistry`, `legacy_java_climate_matches_native_scalar_and_simd_bits`, `java_blended_simd_preserves_scalar_bits_across_smear_and_height_boundaries`, `native_modern_router_uses_exact_octave_persistence`), crates/unastar/src/world/generator/terrain.rs (`TerrainBackend`, `for_bedrock_shared_terrain`), crates/unastar/src/world/generator/terrain/native.rs (`overworld_native_cells`), crates/unastar_noise/src/native_density.rs (`native_float_spline_segments_preserve_measured_bits`), docs/decisions/0053-bedrock-terrain-uses-java-exact-noise.md
+Evidence: crates/unastar/src/world/generator/density/types.rs (`with_router_settings`, `NativeNoiseRegistry`, `legacy_java_climate_matches_native_scalar_and_simd_bits`, `java_blended_simd_preserves_scalar_bits_across_smear_and_height_boundaries`, `native_modern_router_uses_exact_octave_persistence`), crates/unastar/src/world/generator/terrain.rs (`TerrainBackend`, `for_bedrock_shared_terrain`), crates/unastar/src/world/generator/terrain/native.rs (`overworld_native_cells`), crates/unastar_noise/src/native_density.rs (`native_float_spline_segments_preserve_measured_bits`), docs/decisions/0053-bedrock-terrain-uses-java-exact-noise.md

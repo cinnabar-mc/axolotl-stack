@@ -67,7 +67,8 @@ Extends the root [AGENTS.md](../../AGENTS.md). Behaviour, configuration and evid
 
 ## Features and validation
 
-- `java-worldgen` needs `UNASTAR_JAVA_SERVER_JAR` (Java 1.21.11 `server.jar`, never committed);
+- Both terrain features need `UNASTAR_JAVA_DATA_DIR` ([setup](../unastar_noise/java_data/README.md)).
+- `java-worldgen` also needs `UNASTAR_JAVA_SERVER_JAR` (Java 1.21.11 `server.jar`, never committed);
   `bedrock-worldgen` needs `UNASTAR_BDS_DIR` (local BDS 1.26.51). Default builds need neither.
 - Never commit Mojang assets or BDS binaries; captures and caches live under the gitignored `/.cache/`.
 

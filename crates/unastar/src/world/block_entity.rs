@@ -4,7 +4,7 @@
 
 use std::io::{self, Read};
 
-use unastar_noise::features::eval::BlockEntityData;
+use unastar_noise::features::entities::BlockEntityData;
 use unastar_noise::structures::native_actor::{self, Tag as JavaTag};
 use valentine::bedrock::codec::Nbt;
 use zuri_nbt::{NBTTag, encoding::NetworkLittleEndian, reader::Reader};
@@ -45,6 +45,14 @@ pub enum LootTable<'a> {
 impl BlockEntity {
     pub fn position(&self) -> [i32; 3] {
         self.position
+    }
+
+    /// Source recipe before FULL promotion or conversion to Bedrock.
+    pub(in crate::world) fn java_recipe(&self) -> (&'static str, BlockEntityData) {
+        match self.data {
+            ActorData::Java(recipe) | ActorData::JavaPending(recipe) => (recipe.block, recipe.data),
+            ActorData::Bedrock(_) => unreachable!("Bedrock actors carry encoded NBT"),
+        }
     }
 
     /// The rooted network NBT, still encoded; `None` for a Java actor.
@@ -251,6 +259,7 @@ impl BlockEntity {
     /// instantiated from the block *currently* at its position; a block without
     /// a native constructor (including `moving_piston`'s null factory) drops it.
     /// Returns whether the actor remains. Live actors are unchanged.
+    #[cfg(feature = "java-data")]
     pub(crate) fn promote_java_pending(&mut self, current_block: &'static str) -> bool {
         if !self.is_java_pending() {
             return true;
@@ -269,6 +278,7 @@ impl BlockEntity {
 
     /// Native feature setters mutate the instantiated actor, retaining its
     /// original type/template even if another actor block now occupies the cell.
+    #[cfg(feature = "java-data")]
     pub(crate) fn with_java_feature_data(&self, data: BlockEntityData) -> Self {
         assert!(
             data.template_nbt.is_none(),
@@ -721,7 +731,7 @@ mod tests {
     #[test]
     fn native_feature_actor_payloads_match_actual_saves() {
         use unastar_noise::features::BlockPos;
-        use unastar_noise::features::eval::HiveOccupants;
+        use unastar_noise::features::entities::HiveOccupants;
         let fixture: serde_json::Value = serde_json::from_str(include_str!(
             "../../tests/fixtures/native_feature_actor_payloads_1_21_11.json"
         ))
@@ -898,10 +908,7 @@ mod tests {
             [-861, 66, -913],
             "minecraft:end_gateway",
             BlockEntityData {
-                gateway_exit: Some((
-                    unastar_noise::features::blocks::BlockPos::new(100, 50, 0),
-                    true,
-                )),
+                gateway_exit: Some((unastar_noise::features::BlockPos::new(100, 50, 0), true)),
                 ..BlockEntityData::NONE
             },
         );

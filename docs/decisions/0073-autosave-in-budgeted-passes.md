@@ -36,6 +36,10 @@ snapshot and the providers that unloading already uses.
   position, motion and the like into it. A chunk with thousands of new ones is encoded over several ticks before it
   is copied, so that the closing tick finds them ready. The age of what lies on the ground is written in every tenth
   pass, at an unload and at a stop; otherwise a pile of items would have its chunk written by every pass.
+- On LevelDB a save writes only the records of a chunk that differ from the stored ones: a mob's step takes the
+  mob's record, a placed block its section's. The write compares them with the database, so no list of changed
+  sections can be wrong. While a chunk's revision is the one a pass stored, its blocks and biomes are left out
+  before that.
 - The copying ends with one closing tick: all players, those who left since the last pass, and the chunks in which
   something may have changed hands since the pass copied them, at most 64. Something may have when a block or a
   container changed that does not change by itself, when an actor stored with the chunk died or was picked up,

@@ -41,10 +41,8 @@ sha2 = "0.11"
 zeroize = "1.8"
 aes = "0.9"
 ctr = "0.10"
-aes-gcm.workspace = true
 p384.workspace = true
 rand.workspace = true
-once_cell.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
