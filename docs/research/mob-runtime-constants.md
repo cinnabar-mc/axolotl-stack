@@ -231,6 +231,7 @@ the ocelot's `behavior.leap_at_target` `target_dist` and the wolf's
 strong or weak: which way the strength counts is not measured) are read
 without effect. The fishing hook adds
 `transient` (projectiles are never saved). The villager adds `hide` (a mark;
-`behavior.hide` does it).
+`behavior.hide` does it). The ender dragon adds `behavior.dragonchargeplayer`: BDS's
+never charges (`docs/research/dragon-bds-1.26.71.md`).
 The dolphin's `behavior.find_underwater_treasure` runs (`mob/ai/dolphin.rs`); that its
 `search_range` counts chunks is ours.

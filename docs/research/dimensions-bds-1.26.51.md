@@ -635,7 +635,8 @@ Fixture, the record's bytes and its values at each stage: `crates/unastar/tests/
   at the head cost 2.955, 2.523 and 2.666, which fits the same rule. `/damage` without a player as its source is refused for every cause tried
   (`entity_attack`, `fall`, `magic`, `void`, `override`, `entity_explosion`): `Could not apply damage to Ender Dragon`.
 - **Healing.** 1 point every 10 ticks while a crystal is near: none on the perch, where the nearest was 40 blocks away; it had stopped at 34 to 37 blocks and
-  went on at 24 to 33. Nothing about the healing is sent but the health itself (no beam target).
+  went on at 24 to 33. Nothing about the healing is sent but the health itself (no beam target). Measured closer on BDS 1.26.71 it
+  is 32 blocks from the dragon's feet (`dragon-bds-1.26.71.md`, End crystals).
 - **A crystal** hit for 1 blows up: `LevelEvent` 2025 with data 6 at its position, sound `explode`, the blocks round it broken, `RemoveActor`.
   TNT near it does the same a tick after its own blast. One taken with `/kill` just goes.
 - **The death**, ticks from the last blow:

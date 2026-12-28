@@ -382,8 +382,8 @@ pub const XP_ORB_SIZES: [u32; 11] = [2477, 1237, 617, 307, 149, 73, 37, 17, 7, 3
 /// Knockback adds `KNOCKBACK_VERTICAL × this` to the vertical velocity
 /// (before the cap), so a grounded mob leaves at the 0.4 cap.
 pub const KNOCKBACK_VERTICAL_SCALE: f64 = 1.2;
-/// Farthest a player's eye may be from the nearest part of a dragon to land a melee hit;
-/// ours. Mobs are reached by where they stand (`mob::interaction::interact::reach`).
+/// Farthest a player's eye may be from a painting or a projectile to hit it; ours.
+/// Mobs are reached by where they stand (`mob::interaction::interact::reach`).
 pub const MELEE_REACH: f64 = 6.0;
 /// A mob counts as "last hit by a player" (loot `killed_by_player`,
 /// `query.last_hit_by_player`) for this many ticks after a player's hit
