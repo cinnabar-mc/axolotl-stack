@@ -1278,11 +1278,6 @@ fn apply_break_block(world: &mut World, breaking_player: Entity, x: i32, y: i32,
         return;
     }
 
-    if let Some(mut state_flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk_entity)
-    {
-        state_flags.mark_needs_rebroadcast();
-    }
-
     // Trigger observer and write message
     world.trigger(BlockChanged {
         chunk_entity,
@@ -2239,11 +2234,6 @@ pub(crate) fn store_untold(
         chunk_data.inner.set_block_entity(actor);
     }
 
-    if let Some(mut state_flags) = world.get_mut::<crate::world::ecs::ChunkStateFlags>(chunk_entity)
-    {
-        state_flags.mark_needs_rebroadcast();
-    }
-
     world.trigger(BlockChanged {
         chunk_entity,
         block_pos: IVec3::new(x, y, z),
@@ -2307,7 +2297,6 @@ pub(crate) fn store_layer(world: &mut World, pos: IVec3, state: u32) -> Option<E
         } else {
             flags.mark_dirty();
         }
-        flags.mark_needs_rebroadcast();
     }
     Some(chunk)
 }

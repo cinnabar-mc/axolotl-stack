@@ -691,7 +691,8 @@ mod actor_viewer_tests {
     fn rejected_spawn_is_not_recorded_as_visible_and_reconciles_after_backpressure() {
         let (mut world, _, player, mut rx) = setup();
         let session = world.get::<PlayerSession>(player).unwrap();
-        let filler = McpePacket::from(build_remove_actor_packet(99));
+        let filler =
+            McpePacket::from(jolyne::valentine::ChunkRadiusUpdatedPacket { chunk_radius: 1 });
         while session.send(filler.clone()) {}
         let sand = crate::registry::BlockRegistry::vanilla()
             .default_state_id_by_name("minecraft:sand")

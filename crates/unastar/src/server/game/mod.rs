@@ -65,7 +65,6 @@ mod movement;
 pub(crate) mod nature;
 pub(crate) mod operator_blocks;
 pub(crate) mod packet_apply;
-mod packet_domains;
 mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
@@ -153,7 +152,7 @@ use crate::entity::mob::persistence::{
 use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::entity::systems::{
     despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_damage_immunity,
-    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
+    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics,
 };
 use crate::network::SessionId;
 use crate::registry::addons::Addons;
@@ -489,7 +488,26 @@ impl GameServer {
     }
 
     /// A server whose data are the vanilla ones with `addons` laid over them.
-    pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
+    pub fn with_addons(config: ServerConfig, addons: Addons) -> Self {
+        Self::try_with_addons(config, addons).expect("cannot initialize world generator")
+    }
+
+    /// Returns a startup error when the selected generator or its local inputs are unavailable.
+    pub fn try_with_config(config: ServerConfig) -> Result<Self, String> {
+        Self::try_with_addons(config, Addons::default())
+    }
+
+    pub(crate) fn try_with_addons(
+        config: ServerConfig,
+        mut addons: Addons,
+    ) -> Result<Self, String> {
+        let generator = match config.world.standalone_bedrock()? {
+            Some(generator) => generator,
+            None => config.world.generator.build_with_data(
+                config.java_data_dir.as_deref(),
+                config.java_server_jar.as_deref(),
+            )?,
+        };
         let content = Content::of(&mut addons, config.block_network_ids);
         for problem in addons.problems() {
             warn!("Behaviour pack: {problem}");
@@ -597,7 +615,7 @@ impl GameServer {
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
             .insert_resource(ParkedWorlds::new(runs, Self::build_world));
-        let mut chunks = ChunkManager::new(config.world);
+        let mut chunks = ChunkManager::with_generator(config.world, generator);
         let blocks = &ecs.world().resource::<types::BlockRegistryResource>().0;
         if blocks.has_added() {
             chunks.set_added_blocks(Arc::clone(blocks));
@@ -605,7 +623,7 @@ impl GameServer {
         Self::install_dimension(&mut ecs, home, rules, chunks, &config);
 
         info!("Registries loaded");
-        Self { ecs }
+        Ok(Self { ecs })
     }
 
     /// The world of `dimension`, for a server whose current world is `current`.
@@ -653,7 +671,8 @@ impl GameServer {
             dimension: dimension.wire(),
             ..ChunkLoadConfig::from_server_config(config)
         });
-        ecs.world_mut().init_resource::<ColumnLoads>();
+        ecs.world_mut()
+            .insert_resource(ColumnLoads::with_compression(config.batch_compression));
         ecs.world_mut()
             .init_resource::<crate::world::light::WorldLight>();
         ecs.world_mut().init_resource::<ChunkTickingState>();
@@ -1008,7 +1027,6 @@ impl GameServer {
                 merge_item_entities,
                 items::pickup_items,
                 despawn_out_of_world,
-                tick_projectile_lifetime,
                 despawn_dead,
             )
                 .chain()

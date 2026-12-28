@@ -1,7 +1,7 @@
 //! Typed actor component identities and bodies (D2).
 //!
 //! [`ActorComponent`] names every component in the pinned registry. Bodies
-//! with a published stable schema are generated at build time
+//! with a published stable schema are generated offline
 //! (`build/actor_components.rs`, highest stable version per component); the
 //! "Dynamic value" components the runtime needs are hand-written in
 //! [`dynamic`] with the same conventions: closed structs
@@ -18,13 +18,12 @@ mod sound_names;
 mod taming;
 
 mod generated {
-    include!(concat!(env!("OUT_DIR"), "/actor_components.rs"));
+    include!("../bindings/actor_components.rs");
 }
 
 /// The generated source above, hashed into the pack manifest
 /// ([`crate::pack_manifest`]) so a schema or generator change is reviewable.
-pub(crate) const GENERATED_SOURCE: &str =
-    include_str!(concat!(env!("OUT_DIR"), "/actor_components.rs"));
+pub(crate) const GENERATED_SOURCE: &str = include_str!("../bindings/actor_components.rs");
 
 pub use generated::ActorComponent;
 

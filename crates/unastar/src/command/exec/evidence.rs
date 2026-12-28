@@ -106,13 +106,6 @@ pub fn packet_name(packet: &McpePacketData) -> String {
     debug.split('(').next().unwrap_or_default().to_owned()
 }
 
-fn decode_hex(hex: &str) -> Vec<u8> {
-    (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).expect("capture hex"))
-        .collect()
-}
-
 /// Decodes one packet (header and payload, as the capture stores it).
 pub fn decode(bytes: &[u8]) -> McpePacketData {
     // Recorded in protocol 2193.
@@ -149,7 +142,7 @@ fn decode_packets(list: &serde_json::Value) -> Vec<McpePacketData> {
     list.as_array()
         .expect("packets")
         .iter()
-        .map(|p| decode(&decode_hex(p["hex"].as_str().expect("hex"))))
+        .map(|p| crate::server::game::capture_replay::decode(p["hex"].as_str().expect("hex")))
         .collect()
 }
 

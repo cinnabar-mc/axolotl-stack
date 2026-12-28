@@ -10,8 +10,6 @@ use std::process::Command;
 use tracing::info;
 use walkdir::WalkDir;
 
-use crate::bds;
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ManifestSource {
     pub name: String,
@@ -58,9 +56,7 @@ pub struct ManifestInputs<'a> {
     pub block_loot_path: &'a Path,
     pub overrides_path: &'a Path,
     pub upstream_path: &'a Path,
-    pub pmmp_path: &'a Path,
     pub native_path: &'a Path,
-    pub bds_extraction_path: Option<&'a Path>,
 }
 
 pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette::Result<()> {
@@ -110,14 +106,6 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
             "schema_metadata",
             inputs.upstream_path,
             upstream_version(inputs.upstream_path)?,
-            "medium",
-            false,
-        )?,
-        source_from_path(
-            "pmmp_bedrock_data",
-            "external_json",
-            inputs.pmmp_path,
-            Some("pmmp-bedrockdata-embedded-v1".to_string()),
             "medium",
             false,
         )?,
@@ -279,16 +267,6 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
             false,
         )?);
     }
-    if let Some(path) = inputs.bds_extraction_path {
-        sources.push(source_from_path(
-            "bds_extractor_capture",
-            "bds_extractor_json",
-            path,
-            bds::extraction_version(path)?,
-            "high",
-            false,
-        )?);
-    }
 
     for source in &sources {
         source
@@ -319,11 +297,7 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
     )
     .map_err(|e| miette::miette!("{}: {e}", pack_path.display()))?;
 
-    let bds_artifact_names = inputs
-        .bds_extraction_path
-        .map(bds::capture_artifact_names)
-        .transpose()?;
-    let artifacts = collect_artifacts(output_dir, bds_artifact_names.as_deref())?;
+    let artifacts = collect_artifacts(output_dir)?;
     let manifest = render_manifest(&sources, &artifacts);
     let path = output_dir.join("manifest.kdl");
     std::fs::write(&path, manifest)
@@ -361,26 +335,8 @@ fn source_from_path(
     })
 }
 
-fn collect_artifacts(
-    output_dir: &Path,
-    bds_artifact_names: Option<&[&str]>,
-) -> miette::Result<Vec<ManifestArtifact>> {
+fn collect_artifacts(output_dir: &Path) -> miette::Result<Vec<ManifestArtifact>> {
     let mut artifacts = Vec::new();
-    for name in bds::BDS_ARTIFACT_NAMES {
-        let path = output_dir.join(name);
-        if path.exists() && !bds_artifact_names.is_some_and(|names| names.contains(&name)) {
-            let reason = if bds_artifact_names.is_some() {
-                "not produced by the supplied --bds-extraction capture"
-            } else {
-                "no --bds-extraction source was supplied"
-            };
-            return Err(miette::miette!(
-                "{} exists but {} for manifest provenance",
-                path.display(),
-                reason
-            ));
-        }
-    }
 
     for name in [
         "blocks.kdl",
@@ -408,18 +364,6 @@ fn collect_artifacts(
             path: crate::shapes::ARTIFACT.to_string(),
             hash: hash_path(&shapes)?,
         });
-    }
-    if let Some(bds_artifact_names) = bds_artifact_names {
-        for name in bds_artifact_names {
-            let path = output_dir.join(name);
-            if path.exists() {
-                artifacts.push(ManifestArtifact {
-                    name: name.strip_suffix(".kdl").unwrap_or(name).to_string(),
-                    path: name.to_string(),
-                    hash: hash_path(&path)?,
-                });
-            }
-        }
     }
 
     Ok(artifacts)
@@ -690,47 +634,6 @@ mod tests {
         assert!(manifest.contains("source \"vanilla\""));
         assert!(manifest.contains("artifact \"entities\""));
         assert!(manifest.contains("schema_version=\"1\""));
-    }
-
-    #[test]
-    fn collect_artifacts_rejects_bds_artifact_without_capture_source() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "unastar-manifest-bds-test-{}-{}",
-            std::process::id(),
-            unique_suffix()
-        ));
-        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
-        std::fs::write(
-            temp_dir.join("biome_packets.kdl"),
-            "biome_packet minecraft:plains\n",
-        )
-        .expect("write stale artifact");
-
-        let err = collect_artifacts(&temp_dir, None).expect_err("missing BDS source is invalid");
-
-        assert!(err.to_string().contains("no --bds-extraction source"));
-        let _ = std::fs::remove_dir_all(temp_dir);
-    }
-
-    #[test]
-    fn collect_artifacts_rejects_bds_artifact_not_present_in_capture() {
-        let temp_dir = std::env::temp_dir().join(format!(
-            "unastar-manifest-bds-stale-test-{}-{}",
-            std::process::id(),
-            unique_suffix()
-        ));
-        std::fs::create_dir_all(&temp_dir).expect("create temp dir");
-        std::fs::write(
-            temp_dir.join("biome_packets.kdl"),
-            "biome_packet minecraft:plains\n",
-        )
-        .expect("write stale artifact");
-
-        let err = collect_artifacts(&temp_dir, Some(&["entity_identifiers.kdl"]))
-            .expect_err("stale biome packet artifact is invalid");
-
-        assert!(err.to_string().contains("not produced by the supplied"));
-        let _ = std::fs::remove_dir_all(temp_dir);
     }
 
     #[test]

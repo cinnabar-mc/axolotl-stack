@@ -48,3 +48,13 @@ CLAUDE.local.md
 # Python bytecode
 __pycache__/
 *.pyc
+
+# Local worldgen inputs and Java reference tools
+/crates/unastar_noise/worldgen_data/
+/crates/unastar_noise/java_data/dimension_type/
+/crates/unastar_noise/java_data/tags/
+/crates/unastar_noise/java_data/biome_parameters_*.json
+/crates/unastar_noise/java_data/block_kinds.json
+/crates/unastar_noise/java_data/blocks.json
+server.jar
+server-mappings.txt
