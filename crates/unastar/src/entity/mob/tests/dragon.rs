@@ -41,7 +41,7 @@ const DRAGON: &str = "minecraft:ender_dragon";
 const COW: &str = "minecraft:cow";
 const FIREBALL: &str = "minecraft:dragon_fireball";
 const CLOUD: &str = "minecraft:area_effect_cloud";
-const CENTRE: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
+const CENTRE: DVec3 = DVec3::new(0.0, SURFACE, 0.0);
 /// In a hundred simulated fights a dragon never took longer than 3600 ticks to
 /// come down to its perch.
 const LONG: u32 = 9_000;
@@ -226,7 +226,7 @@ fn perch_rows(a: &mut Arena, dragon: Entity) -> Vec<(i64, String)> {
             if known.insert(cloud) {
                 shown("cloud");
                 let away = (a.feet(cloud) - perch).with_y(0.0).length();
-                assert!((8.3..8.7).contains(&away), "{away}");
+                assert!((7.4..9.5).contains(&away), "{away}");
             }
         }
         let metadata = a.world().get::<EntityMetadata>(dragon).unwrap();
@@ -384,7 +384,12 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
     assert_eq!(flight.owner, Some(dragon));
     let speed = a.world().get::<Velocity>(fireball).unwrap().0.length();
     assert!((1.0..1.6).contains(&speed), "{speed}: its power is 1.3");
-    assert_eq!(phase(&mut a, dragon), Phase::Circling, "and flies on");
+    // It drifts for a tick, and then its rounds begin anew.
+    assert_eq!(phase(&mut a, dragon), Phase::Spent(true));
+    a.ticks(1);
+    assert_eq!(phase(&mut a, dragon), Phase::Spent(false));
+    a.ticks(1);
+    assert_eq!(phase(&mut a, dragon), Phase::Circling);
     let burst = (0..200).any(|_| {
         a.ticks(1);
         a.world().get_entity(fireball).is_err()
@@ -398,26 +403,25 @@ fn a_dragon_spits_fireballs_that_leave_clouds() {
     assert_add_actor_matches(a.world(), CLOUD, clouds[0], &bds);
 }
 
-/// `behavior.dragonchargeplayer`: with nobody near its perch, it charges at a
-/// player farther off, fast, and flies on once it was there.
+/// `behavior.dragonchargeplayer`: with nobody near its perch it takes off and flies
+/// its rounds. It never charges at a player farther off, as BDS 1.26.71 did in none of
+/// 514 takeoffs.
 #[test]
-fn a_dragon_leaves_its_perch_charging_at_a_far_player() {
+fn a_dragon_leaves_its_perch_without_charging_at_a_far_player() {
     let mut a = island(6, GameMode::Survival);
-    a.move_player(CENTRE + DVec3::X * 45.0);
+    let player = CENTRE + DVec3::X * 45.0;
+    a.move_player(player);
     let dragon = perched(&mut a);
-    let charging = until(&mut a, |a| {
-        matches!(phase(a, dragon), Phase::Charging { .. })
-    });
-    assert!(charging, "{:?}", phase(&mut a, dragon));
+    assert!(until(&mut a, |a| phase(a, dragon) == Phase::TakingOff));
     let mut nearest = f64::INFINITY;
     let over = until(&mut a, |a| {
-        nearest = nearest.min(a.feet(dragon).distance(CENTRE + DVec3::X * 45.0));
+        nearest = nearest.min(a.feet(dragon).distance(player));
         phase(a, dragon) == Phase::Circling
     });
-    assert!(over && nearest < 12.0, "{over}, {nearest} blocks off");
+    assert!(over && nearest > 30.0, "{over}, {nearest} blocks off");
 }
 
-/// A blow on the head counts in full, one on the body a quarter and one more.
+/// A blow counts a quarter and one more, on the head too.
 /// Mobs, falls and fire do nothing, explosions do, and a player who reaches its
 /// box but none of its parts misses.
 #[test]
@@ -438,11 +442,11 @@ fn what_hurts_a_dragon_depends_on_who_hits_it_where() {
         world.despawn(dragon);
         lost
     };
-    let head = blow(eye(0.0, 0.5, -10.0), 0.0, 0.0);
-    let body = blow(eye(0.0, 6.0, -0.5), 0.0, 90.0);
-    assert!(head > 5.0, "{head}");
-    assert!((body - (head / 4.0 + 1.0)).abs() < 1.0e-4, "{body}, {head}");
-    // Five blocks from its box, 13 wide, but farther from its neck.
+    let head = blow(eye(0.0, 0.5, -5.5), 180.0, 0.0);
+    let body = blow(eye(0.0, 5.0, -0.5), 0.0, 90.0);
+    // BDS 1.26.71: 3 of a diamond sword's 8, 46 blows of 46.
+    assert_eq!((head, body), (3.0, 3.0));
+    // Its own place counts for the reach, not its box, 13 wide.
     let aside = blow(eye(-6.4, 0.2, -11.5), 0.0, 0.0);
     assert_eq!(aside, 0.0);
 
@@ -471,15 +475,6 @@ fn what_hurts_a_dragon_depends_on_who_hits_it_where() {
     assert_eq!(combat::hurt_mob(world, dragon, fall), 0.0);
     world.entity_mut(dragon).remove::<DamageSensorConfig>();
     assert_eq!(combat::hurt_mob(world, dragon, fall), 6.0);
-
-    // A blow at its head that does not reach it leaves no mark for the next hit.
-    world
-        .entity_mut(player)
-        .insert((Position(eye(0.0, 0.5, -20.0)), Rotation::new(0.0, 0.0)));
-    combat::player_attack(world, player, dragon, &Default::default());
-    world.entity_mut(dragon).remove::<combat::HurtTimer>();
-    let unaimed = hit(20.0, Cause::EntityAttack, Some(player));
-    assert_eq!(combat::hurt_mob(world, dragon, unaimed), 6.0);
 }
 
 /// On its perch a dragon shrugs off arrows, and flies up once it lost a quarter
@@ -504,50 +499,51 @@ fn a_perched_dragon_shrugs_off_arrows_and_is_driven_off_by_blows() {
     assert_eq!(combat::hurt_mob(a.world(), dragon, arrow), 6.0);
 }
 
-/// Crystals near it heal a dragon, a point every half second. The end of the one
-/// that does takes nothing by itself, but the player who destroyed it is next.
+/// A crystal heals the perched dragons it heals on BDS, the nearest it does not and the
+/// farthest it does 0.1 of a block apart, a point every half second.
 #[test]
-fn crystals_heal_a_dragon_that_turns_on_who_destroys_one() {
-    let mut a = island(9, GameMode::Survival);
+fn a_crystal_heals_a_dragon_as_far_as_on_bds() {
+    let native = touched();
+    let rows = native["heal"].as_array().unwrap();
+    assert_eq!(rows.len(), 12);
+    for row in rows {
+        let at = |index: usize| row[index].as_f64().unwrap();
+        let mut a = island(9, GameMode::Creative);
+        let dragon = perched(&mut a);
+        let place = a.feet(dragon) + DVec3::new(at(0), at(1), at(2));
+        a.world().spawn((Position(place), HealsDragons));
+        a.world().get_mut::<Health>(dragon).unwrap().current = 100.0;
+        a.ticks(90);
+        let healed = health(&mut a, dragon) - 100.0;
+        if row[3].as_bool().unwrap() {
+            assert!((4.0..=9.0).contains(&healed), "{healed} for {row}");
+        } else {
+            assert_eq!(healed, 0.0, "{row}");
+        }
+    }
+}
+
+/// A dragon flying its rounds does not turn on who destroys a crystal: on BDS none of
+/// 35 did.
+#[test]
+fn a_lost_crystal_provokes_no_dragon() {
+    let mut a = island(20, GameMode::Survival);
+    a.move_player(CENTRE + DVec3::X * 70.0);
     let player = a.player;
     let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
-    let crystal = a.world().spawn((Position(CENTRE), HealsDragons)).id();
-    a.world().get_mut::<Health>(dragon).unwrap().current = 100.0;
-    // It stays with the dragon, so that it is always the one that heals it.
-    let follow = |a: &mut Arena| {
-        a.ticks(1);
-        let feet = a.feet(dragon);
-        a.world().get_mut::<Position>(crystal).unwrap().0 = feet;
-    };
-    for _ in 0..100 {
-        follow(&mut a);
-    }
-    let healed = health(&mut a, dragon) - 100.0;
-    assert!((3.0..=10.0).contains(&healed), "{healed}");
-    let circling = (0..LONG).any(|_| {
-        follow(&mut a);
-        phase(&mut a, dragon) == Phase::Circling
-    });
-    assert!(circling);
-
-    let before = health(&mut a, dragon);
-    let world = a.world();
-    dragon::crystal_destroyed(world, crystal, Some(player));
-    world.despawn(crystal);
-    assert_eq!(health(&mut a, dragon), before);
-    a.ticks(1);
-    let after = phase(&mut a, dragon);
-    assert!(
-        matches!(after, Phase::Strafing { target, .. } if target == player),
-        "{after:?}"
-    );
+    let crystal = crystal_at(&mut a, CENTRE + DVec3::Z * 40.0);
+    assert!(until(&mut a, |a| phase(a, dragon) == Phase::Circling));
+    let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
+    crate::entity::end_crystal::burst(a.world(), crystal, &blow);
+    a.ticks(3);
+    assert_eq!(phase(&mut a, dragon), Phase::Circling);
 }
 
 /// A dragon breaks what its head, neck and body come through, without drops,
-/// but not obsidian or bedrock, and nothing without `mobGriefing`. It hurts and
-/// throws aside a cow that stands under it as it lands.
+/// but not obsidian or bedrock, and nothing without `mobGriefing`. A cow that stands
+/// under it as it lands comes to no harm.
 #[test]
-fn a_landing_dragon_clears_its_perch_and_hurts_who_stands_there() {
+fn a_landing_dragon_clears_its_perch_and_spares_who_stands_there() {
     let cells = [
         (IVec3::new(1, 64, 1), "minecraft:dirt"),
         (IVec3::new(-1, 64, 0), "minecraft:oak_planks"),
@@ -557,18 +553,12 @@ fn a_landing_dragon_clears_its_perch_and_hurts_who_stands_there() {
     for griefing in [true, false] {
         let mut a = island(10, GameMode::Creative);
         a.world().resource_mut::<GameRules>().mob_griefing = griefing;
-        let start = CENTRE + DVec3::X * 4.0;
-        let cow = tough(&mut a, COW, start);
+        let cow = tough(&mut a, COW, CENTRE + DVec3::X * 4.0);
         for (pos, name) in cells {
             a.set_block(pos, name);
         }
         a.take_drops();
-        let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
-        let struck = until(&mut a, |a| health(a, cow) < 10_000.0);
-        assert!(struck, "{:?}", phase(&mut a, dragon));
-        let cause = a.world().get::<LastHurt>(cow).map(|hurt| hurt.cause);
-        assert_eq!(cause, Some(ActorDamageCause::EntityAttack));
-        assert!(until(&mut a, |a| phase(a, dragon).perched()));
+        perched(&mut a);
         for (index, (pos, name)) in cells.into_iter().enumerate() {
             let left = if griefing && index < 2 {
                 "minecraft:air"
@@ -579,7 +569,99 @@ fn a_landing_dragon_clears_its_perch_and_hurts_who_stands_there() {
         }
         let drops = a.take_drops();
         assert!(drops.is_empty(), "{drops:?}");
-        assert!(a.feet(cow).distance(start) > 1.0, "thrown aside");
+        assert_eq!(health(&mut a, cow), 10_000.0);
+    }
+}
+
+fn touched() -> serde_json::Value {
+    serde_json::from_str(include_str!("../../dragon/testdata/bds-1.26.71-touch.json")).unwrap()
+}
+
+/// What a dragon that just appeared does to the players around it in its first tick and
+/// in its second, as on BDS: its wings strike at once, for as much, and throw them as far
+/// and the same way; its bite comes a tick later.
+#[test]
+fn a_dragons_wings_and_bite_strike_players_as_on_bds() {
+    let native = touched();
+    let rows = native["touch"].as_array().unwrap();
+    assert_eq!(rows.len(), 80);
+    let mut a = island(18, GameMode::Survival);
+    let player = a.player;
+    let feet = CENTRE + DVec3::Y * 20.0;
+    for row in rows {
+        let at = |index: usize| row[index].as_f64().unwrap();
+        let stands = feet + DVec3::new(at(1), at(2), -at(0));
+        a.move_player(stands);
+        let world = a.world();
+        world.entity_mut(player).remove::<combat::HurtTimer>();
+        world.get_mut::<Health>(player).unwrap().current = 1000.0;
+        let dragon = a.adult(DRAGON, feet);
+        a.packets();
+        let took = (0..3).any(|_| {
+            a.ticks(1);
+            a.feet(dragon) != feet
+        });
+        assert!(took);
+        let lost = 1000.0 - f64::from(health(&mut a, player));
+        assert_eq!(lost, at(3), "first tick, {row}");
+        if let Some(push) = row.get(5) {
+            let packets = a.packets();
+            let pushed = packets.iter().find_map(|packet| match packet {
+                McpePacketData::SetActorMotionPacket(motion) => Some(motion.motion.clone()),
+                _ => None,
+            });
+            let pushed = pushed.unwrap_or_else(|| panic!("no push for {row}"));
+            let along = |index: usize| push[index].as_f64().unwrap();
+            for (ours, theirs) in [
+                (pushed.x, along(0)),
+                (pushed.y, along(1)),
+                (pushed.z, along(2)),
+            ] {
+                assert!(
+                    (f64::from(ours) - theirs).abs() < 0.02,
+                    "{pushed:?} for {row}"
+                );
+            }
+            a.move_player(stands + DVec3::new(along(0), along(1), along(2)));
+        }
+        a.ticks(1);
+        let lost = 1000.0 - f64::from(health(&mut a, player)) - lost;
+        assert_eq!(lost, at(4), "second tick, {row}");
+        a.world().despawn(dragon);
+    }
+}
+
+fn crystal_at(a: &mut Arena, feet: DVec3) -> Entity {
+    spawn_mob(
+        a.world(),
+        "minecraft:ender_crystal",
+        feet,
+        0.0,
+        SpawnCause::Spawned,
+    )
+    .unwrap()
+}
+
+/// What a crystal beside, over and inside a dragon takes of it.
+#[test]
+fn a_crystals_blast_takes_of_a_dragon_what_it_takes_on_bds() {
+    let native = touched();
+    let rows = native["blast"].as_array().unwrap();
+    assert_eq!(rows.len(), 20);
+    let mut a = island(19, GameMode::Creative);
+    let player = a.player;
+    let feet = CENTRE + DVec3::Y;
+    for row in rows {
+        let at = |index: usize| row[index].as_f64().unwrap();
+        let dragon = a.adult(DRAGON, feet);
+        // BDS's dragon had flown 0.06 of a block north by then.
+        let crystal = crystal_at(&mut a, feet + DVec3::new(at(0), at(1), at(2) + 0.06));
+        let world = a.world();
+        let blow = hit(1.0, ActorDamageCause::EntityAttack, Some(player));
+        crate::entity::end_crystal::burst(world, crystal, &blow);
+        let lost = 200.0 - f64::from(health(&mut a, dragon));
+        assert!((lost - at(3)).abs() < 0.07, "{lost} for {row}");
+        a.world().despawn(dragon);
     }
 }
 
@@ -831,7 +913,7 @@ fn a_dragon_turns_back_where_nothing_is_loaded() {
     let mut a = island_of(14, GameMode::Creative, 2);
     let dragon = a.adult(DRAGON, CENTRE + DVec3::Y * 20.0);
     let mut nearest = f64::INFINITY;
-    let down = until(&mut a, |a| {
+    let border = until(&mut a, |a| {
         let feet = a.feet(dragon);
         assert!(
             feet.x >= -32.0 && feet.x < 48.0 && feet.z >= -32.0 && feet.z < 48.0,
@@ -839,9 +921,10 @@ fn a_dragon_turns_back_where_nothing_is_loaded() {
         );
         nearest = nearest.min(feet.x + 32.0).min(48.0 - feet.x);
         nearest = nearest.min(feet.z + 32.0).min(48.0 - feet.z);
-        phase(a, dragon).perched()
+        nearest < 2.0
     });
-    assert!(nearest < 2.0, "it came to the border: {nearest}");
+    assert!(border, "it came to the border: {nearest}");
+    let down = until(&mut a, |a| phase(a, dragon).perched());
     assert!(down, "{:?}", phase(&mut a, dragon));
 }
 

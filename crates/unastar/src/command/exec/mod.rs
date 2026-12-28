@@ -26,6 +26,7 @@ mod gamerule;
 mod gametest;
 mod give;
 mod help;
+mod hidden;
 mod inputpermission;
 mod kick;
 mod kill;
@@ -125,6 +126,12 @@ pub fn register_vanilla(registry: &mut CommandRegistry) {
         .register(gametest::run_gametest)
         .register(give::run)
         .register(help::run)
+        .register(hidden::run_actorinfo)
+        .register(hidden::run_querytarget)
+        .register(hidden::run_listd)
+        .register(hidden::run_gettopsolidblock)
+        .register(hidden::run_clearrealmevents)
+        .register_raw("agent", hidden::run_agent)
         .register(visuals::run_hud)
         .register(inputpermission::run)
         .register(kick::run)

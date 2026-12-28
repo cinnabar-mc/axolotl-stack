@@ -6,8 +6,9 @@
 //! - `/me waves` sends no command output; every player gets a `Text` chat
 //!   `* source waves` with an empty player name.
 //! - `/tell @s secret` whispers `secret` to each target (player name: the
-//!   source) and answers `commands.message.display.outgoing` (target,
-//!   message); telling yourself works.
+//!   source) and answers `commands.message.display.outgoing` (the targets'
+//!   names, message), counting them; telling yourself works. A selector is
+//!   an operator's (`command::prepare`).
 //! - `/list` answers `commands.players.list` (online, max) and
 //!   `commands.players.list.names` (the names, `, `-joined).
 //! - `/me` and `/tell @s` without a message answer
@@ -90,22 +91,20 @@ pub fn run_tell(ctx: &mut CommandContext<'_>, args: TellArgs) -> CommandResult {
     let TellArgs::Tell { target, message } = args;
     let message = nonempty(&message)?;
     let targets = ctx.players(Some(&target))?;
-    // The answer repeats the message for each target.
     let message = spoken(ctx, message, targets.len())?;
     let packet = text(
         TextPacketPayloadAuthorAndMessageMessageType::Whisper,
         &ctx.source.name,
         message.clone(),
     );
-    let mut output = CommandOutput::default();
-    for target in targets {
+    for &target in &targets {
         ctx.send(target, packet.clone());
-        output.add_success(
-            "commands.message.display.outgoing",
-            vec![ctx.name(target), message.clone()],
-        );
     }
-    Ok(output)
+    let answer = CommandOutput::success(
+        "commands.message.display.outgoing",
+        vec![ctx.names(&targets), message],
+    );
+    Ok(answer.with_count(targets.len()))
 }
 
 /// The message, unless it is empty or blank (`commands.generic.invalidMessage`).
@@ -319,7 +318,7 @@ mod tests {
     #[test]
     fn tell_and_msg_whisper_to_the_targets() {
         let mut h = Harness::new();
-        let alice = h.player("Alice", false);
+        let alice = h.player("Alice", true);
         let bob = h.player("Bob", false);
 
         let output = h.run(alice, "/tell @s secret message");
@@ -351,11 +350,12 @@ mod tests {
     /// A message that names everyone again and again is refused whole, and a
     /// player that repeats itself is not heard once its relays are spent.
     #[test]
-    fn a_member_cannot_flood_the_others_with_names_or_repeats() {
+    fn a_player_cannot_flood_the_others_with_names_or_repeats() {
         use crate::ecs::resources::TickCounter;
         use limits::{RELAY_BURST, RELAY_PER_TICK};
         let mut h = Harness::new();
-        let alice = h.player("Alice", false);
+        // Only an operator names others by a selector.
+        let alice = h.player("Alice", true);
         for index in 0..99 {
             h.player(&format!("PlayerNumber{index:03}"), false);
         }
