@@ -14,8 +14,9 @@ Four spiders at a time were dropped 1 to 5 blocks from a player, half of them un
 
 - A leap sets the velocity to 0.4 toward the player and 0.4 up, plus 1.2 times its own horizontal velocity after the
   air's friction. All 341 fit within 0.001, 30 of them with a velocity of their own.
-- It starts 2.00 to 3.98 blocks from the feet to the player's eyes.  Falling ticks with a target below 2 blocks (529) and beyond 4 (5207) gave none.
-- Never in the tick the target is taken (0 of 436), 45 of 407 in the next, then 0.20 a tick (296 of 1474).
+- It starts 2.00 to 3.98 blocks from the feet to the player's eyes. Falling ticks with a target below 2 blocks (528) and
+  beyond 4 (5204) gave none.
+- Never in the tick the target is taken (0 of 435), 45 of 406 in the next, then 0.20 a tick (296 of 1471).
 - Both kinds do the same. On the ground neither leaps: the 0.42 rises of the walking runs are plain jumps.
 - Bites come every 20 ticks.
 
