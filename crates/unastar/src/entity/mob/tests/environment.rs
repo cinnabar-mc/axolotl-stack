@@ -463,6 +463,10 @@ fn water_breathing_keeps_a_mob_from_drowning() {
 #[test]
 fn mobs_suffocate_inside_solid_blocks() {
     for (identifier, _) in BREATHERS {
+        // Nothing hurts a wither while it grows.
+        if identifier == "minecraft:wither" {
+            continue;
+        }
         let mut a = floor(303, Difficulty::Normal, GameMode::Creative);
         bury(&mut a, "minecraft:stone");
         let mob = still(&mut a, identifier, GROUND);
