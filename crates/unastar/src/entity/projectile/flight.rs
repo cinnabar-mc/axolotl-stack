@@ -96,7 +96,7 @@ pub struct ProjectileScratch {
 #[derive(Default)]
 struct FlightScratch {
     neighbours: Neighbours,
-    /// The projectiles a hit sends back (`super::reflect`).
+    /// The fireballs a shot sends back (`super::reflect`).
     balls: Vec<Entity>,
     near: Vec<Entity>,
     boxes: Vec<Aabb>,
@@ -129,7 +129,7 @@ pub fn tick_projectiles(
     flight.balls.extend(
         due.iter()
             .filter(|(ball, rules)| {
-                rules.reflects_after.is_some() && super::reflect::minds_hits(world, *ball)
+                rules.reflects_after.is_some() && super::reflect::is_ball(world, *ball)
             })
             .map(|&(ball, _)| ball),
     );

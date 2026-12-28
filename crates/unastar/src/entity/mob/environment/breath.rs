@@ -66,9 +66,7 @@ pub enum Medium {
     Air,
     Water,
     Lava,
-    /// Inside a block's collision shape whose native `solid` flag is set.
-    /// Provisional: public references also name ice, farmland and dirt
-    /// paths, whose flag is off.
+    /// Inside the collision shape of a block that suffocates ([`in_solid`]).
     Solid,
     /// A bubble column: the air is full at once, as a player's.
     Bubbles,
@@ -95,8 +93,9 @@ fn medium_at(world: &World, point: DVec3) -> Option<(Medium, u32)> {
     Some((medium, state))
 }
 
-/// Suffocates without the native `solid` flag (BDS 1.26.71; ice, glass and farmland do
-/// not).
+/// Suffocates without the native `solid` flag (BDS 1.26.71, a ghast's; ice, glass and
+/// farmland do not). That ghast was first hurt in its 21st tick there, not its seventh,
+/// which is not copied (`docs/parity`, `minecraft:ghast/breathable`).
 const CRUSHES: [&str; 1] = ["minecraft:grass_path"];
 
 /// Whether `point` is inside the collision shape of a solid block `state`.

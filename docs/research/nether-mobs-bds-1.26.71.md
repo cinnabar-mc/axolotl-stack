@@ -26,7 +26,7 @@ Velocities are blocks a tick.
 
 - `float_wander` with `must_reach`: points are corners of the block grid, up to 10 blocks on x and z and 7 on y from the
   block it is in. One is drawn a tick until one is reachable: its box, a hundredth of a block smaller, meets nothing on
-  the way (182 of 657 draws refused; the rule gives 177). Under one block from its point it takes the next; every 40 to
+  the way (181 of 659 draws refused; the rule gives 177). Under one block from its point it takes the next; every 40 to
   140 ticks too, on a clock of its own.
 - In water: 0.8 of the last speed a tick, and 0.04 up on about four ticks of five. It drowns from tick 300 on, 2 every 10
   ticks, with water at its feet alone. So does the happy ghast; a pig drowns in one block of water because its head is
@@ -50,14 +50,28 @@ BDS lets nobody summon them; one that a mob shot was taken and sent off again.
 ## Buried mobs
 
 2 damage every 10 ticks, the first in the seventh tick inside the block, for all 24 kinds tried, those that breathe water
-and those without `minecraft:breathable` (blaze, strider) too, and for a player. Stone, sand, soul sand and dirt paths do it; ice, glass and farmland do not.
+and those without `minecraft:breathable` (blaze, strider) too, and for a player. The enderman, a 25th, left unhurt. A ghast was put into other blocks than stone: sand and soul sand
+do the same, dirt paths do it from the 21st tick on (ours from the seventh), and ice, glass and farmland do not. Those that
+breathe water were the drowned, guardian, turtle, axolotl, zoglin and the undead; no fish or squid was tried.
 
 ## Piglins, brutes and hoglins
 
 - Numbers: one against one and two against two nobody flees; with more on one side the other does, once those have a
   target. A friend that comes later counts after 3 to 19 ticks.
-- Piglins, hoglins, creepers, spiders and villagers mind a mob only from under 4 blocks, whatever `max_dist` says and
-  wherever they look: at 3 and 3.5 they ran at once, from 4.5 to 10.5 never. Players as the ones avoided were not tried.
+- Piglins and hoglins mind a mob only from under 4 blocks, whatever `max_dist` says and wherever they look: at 3 and 3.5
+  they ran at once, from 4.5 to 10.5 never. Players as the ones avoided were not tried.
+- The same of mobs from elsewhere (the `others` scenes, two runs a distance; "fled" is a step of over 0.12 blocks within 20
+  ticks of being let go):
+
+  | Runs that fled, of 2 | 2.5 | 3.5 | 3.9 | 4.5 | 5.5 | 7.5 |
+  |---|---|---|---|---|---|---|
+  | spider, from an armadillo | 2 | 2 | 2 | 0 | 0 | 0 |
+  | creeper, from a cat | 2 | 1 | 0 | 0 | 0 | 0 |
+  | villager, from a zombie | 2 | 2 | 0 | 0 | 1 | 1 |
+
+  Only the spider's fit the 4 blocks. The villager's two far ones may be a step of another goal, as nothing but its speed was
+  looked at, and the creeper stops short of 4; both keep `max_dist` here. The scenes also have a skeleton with a wolf and a
+  wandering trader with a zombie: `distill.py` leaves them out of the table, so nothing is claimed of them.
 - The target is dropped as the flight begins; `on_escape_event` fires as it ends.
 - `avoid_block`: 8 blocks far and 4 high count, 9 and 5 do not. A hoglin that hunted a player dropped it as it set off and
   as it arrived. A piglin runs while the block is nearer than 8 to 8.9 blocks.
@@ -82,7 +96,7 @@ and those without `minecraft:breathable` (blaze, strider) too, and for a player.
 
 - It rises 0.0098 a tick and stops in the first tick with its feet 0.4 over the bottom of the lava's top block. Dropped, it
   sinks a block in and rises again.
-- It never goes to lava: in 36 runs of 500 to 900 ticks beside, above and in sight of lava its fastest step on land was a stroll's.
+- It never goes to lava: in 33 runs of 500 to 900 ticks beside, above and in sight of lava its fastest step on land was a stroll's.
 - Steered, it and the pig are pushed by `movement` (in lava `lava_movement`) × `movement` × `mount_speed_multiplier` from
   the first tick, and 3.055 times that for the 320 ticks of a boost, which authors 1.35. They turn 5 degrees a tick.
 - It brings its baby, and never the zombified piglin, whose spawn event gives it no family.

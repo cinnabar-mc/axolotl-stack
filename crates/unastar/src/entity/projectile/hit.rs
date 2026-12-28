@@ -130,7 +130,7 @@ pub(super) fn on_hit(
     }
     super::trident::landed(world, projectile, rules, (origin, at), target);
     if let Some(event) = &rules.hit_event {
-        super::incendiary::hit_event(world, projectile, owner, event, at, target);
+        removed |= super::incendiary::hit_event(world, projectile, owner, event, at, target);
     }
     removed
 }

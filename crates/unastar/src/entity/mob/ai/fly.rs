@@ -17,7 +17,7 @@
 //! point is a corner of the block grid: whole blocks, up to `xz_dist` and
 //! `y_dist`, off the block the feet are in. It is kept when the mob's box,
 //! less [`REACH_SLACK`], meets no block on the straight way to it: BDS took
-//! points a hundredth of a block too close to a wall and refused 182 of 657
+//! points a hundredth of a block too close to a wall and refused 181 of 659
 //! draws in a closed hall, where this rule refuses 177. A mob nearer than
 //! [`ARRIVED`] draws its next point while the wander's time runs on.
 //!

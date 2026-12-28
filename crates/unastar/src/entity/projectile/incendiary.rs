@@ -18,7 +18,7 @@ use crate::ecs::resources::TickCounter;
 use crate::entity::components::{ActiveEffect, GameMode, Player, Position, Velocity};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::MobKind;
-use crate::entity::mob::combat::fire;
+use crate::entity::mob::combat::{explode, fire};
 use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::events::{MobFacts, fire_event};
 use crate::entity::player_life::environment::ignite_player;
@@ -121,9 +121,11 @@ pub(super) fn give_effects(world: &mut World, rules: &ProjectileRules, actor: En
 }
 
 /// `definition_event`: fire the event on the projectile, its shooter and the
-/// actor it hit, as the definition asks. An event that lights a
-/// `minecraft:explode` without a fuse stops the projectile at the hit; it goes off
-/// there in the next tick, after the impact damage (BDS 1.26.71).
+/// actor it hit, as the definition asks. Returns whether the projectile went off:
+/// an event that lights a `minecraft:explode` without a fuse explodes it at the hit,
+/// instead of where this tick's move would have taken it. A ghast's fireball stops
+/// there and goes off in the next tick (BDS 1.26.71); the wither's skulls were not
+/// tried.
 pub(super) fn hit_event(
     world: &mut World,
     projectile: Entity,
@@ -131,7 +133,7 @@ pub(super) fn hit_event(
     event: &HitEvent,
     at: DVec3,
     target: Target,
-) {
+) -> bool {
     let hit = match target {
         Target::Actor(actor) => Some(actor),
         Target::Block => None,
@@ -166,14 +168,19 @@ pub(super) fn hit_event(
         .get::<Fuse>(projectile)
         .is_none_or(|fuse| fuse.remaining > 0)
     {
-        return;
+        return false;
+    }
+    world.entity_mut(projectile).insert(Position(at));
+    if !super::reflect::is_ball(world, projectile) {
+        explode::explode_actor(world, projectile);
+        return true;
     }
     let since = world.resource::<TickCounter>().current;
     world.entity_mut(projectile).insert((
-        Position(at),
         Velocity(DVec3::ZERO),
         Stuck { since },
         // One is burned in this tick, after the flight.
         Fuse { remaining: 1 },
     ));
+    false
 }

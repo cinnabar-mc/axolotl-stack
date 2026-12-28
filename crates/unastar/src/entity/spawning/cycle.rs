@@ -361,7 +361,7 @@ fn spawn_cluster(
     spawn_herd(world, rules, tick, entry, (&herd, count), &conditions);
 }
 
-/// The one mob BDS never spawns in herds, whatever its rule says: 353 zombified
+/// The one mob BDS never spawns in herds, whatever its rule says: 371 zombified
 /// piglins came one by one in 20 minutes over the wastes and the crimson forest,
 /// where its rule asks for two to four, while piglins, hoglins, magma cubes and
 /// striders came as theirs ask (BDS 1.26.71,

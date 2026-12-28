@@ -3,14 +3,16 @@
 //! shulker's bullet a player hits breaks (`destroy_on_hurt`,
 //! [`super::homing::shatter`]).
 //!
-//! `reflect_on_hurt`: a player hits a fireball back, by hand or with an arrow,
-//! a snowball or an egg ([`shoot_back`]).
+//! `reflect_on_hurt`: a player hits a projectile back. It flies where the player
+//! looks, and the player becomes its owner: it can now hit its first shooter, no
+//! longer hits the player, and its damage and explosion count for the player.
 //!
-//! The fireball flies where the player looks, at [`REFLECTED_SPEED`] whatever its
-//! speed was, and the player becomes its owner: it can now hit its first shooter,
-//! no longer hits the player, and its damage and explosion count for the player.
-//! Measured on BDS 1.26.71 (`mob/testdata/bds-1.26.71-nether.json`), where nothing
-//! sends a blaze's small fireball back, though it authors `reflect_on_hurt` too.
+//! Measured on BDS 1.26.71 (`mob/testdata/bds-1.26.71-nether.json`) are two of them.
+//! A ghast's fireball flies at [`REFLECTED_SPEED`] whatever its speed was, and a
+//! player's arrow, snowball or egg sends it back as well ([`shoot_back`]). Nothing
+//! sends a blaze's small fireball back, though it authors the field too. The others
+//! (wind charges, the dragon's fireball) were not tried: only a hit by hand turns
+//! them, at the speed they had, as Java Edition's.
 
 use std::sync::Arc;
 
@@ -36,15 +38,19 @@ use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 
-/// The speed of a projectile that was hit back, blocks a tick.
+/// The speed of a ghast's fireball that was hit back, blocks a tick.
 pub const REFLECTED_SPEED: f64 = 1.0;
 
-/// Whether hits do anything to `projectile`: none does to a blaze's small fireball,
-/// which shots fly through.
-pub(super) fn minds_hits(world: &World, projectile: Entity) -> bool {
+fn is(world: &World, projectile: Entity, actor: ActorType) -> bool {
     world
         .get::<MobKind>(projectile)
-        .is_some_and(|kind| kind.0.actor_type != Some(ActorType::SmallFireball))
+        .is_some_and(|kind| kind.0.actor_type == Some(actor))
+}
+
+/// Whether arrows, snowballs and eggs meet `projectile` and may send it back: a
+/// ghast's fireball. They fly through a blaze's; the others were not tried.
+pub(super) fn is_ball(world: &World, projectile: Entity) -> bool {
+    is(world, projectile, ActorType::Fireball)
 }
 
 /// Whether a hit sends `projectile` back by now.
@@ -56,7 +62,7 @@ fn reflects(world: &World, projectile: Entity) -> bool {
         return false;
     };
     let now = world.resource::<TickCounter>().current;
-    minds_hits(world, projectile)
+    !is(world, projectile, ActorType::SmallFireball)
         && config
             .0
             .reflects_after
@@ -69,7 +75,15 @@ fn send_back(world: &mut World, projectile: Entity, owner: Entity) -> bool {
     let Some(look) = world.get::<Rotation>(owner).copied() else {
         return false;
     };
-    let velocity = view_direction(look.yaw, look.pitch) * REFLECTED_SPEED;
+    let speed = if is_ball(world, projectile) {
+        REFLECTED_SPEED
+    } else {
+        let Some(velocity) = world.get::<Velocity>(projectile) else {
+            return false;
+        };
+        velocity.0.length()
+    };
+    let velocity = view_direction(look.yaw, look.pitch) * speed;
     if !velocity.is_finite() {
         return false;
     }
@@ -81,8 +95,8 @@ fn send_back(world: &mut World, projectile: Entity, owner: Entity) -> bool {
     true
 }
 
-/// Whether `shot` meets projectiles that are hit back: arrows, snowballs and eggs do
-/// (BDS 1.26.71), the others were not tried.
+/// Whether `shot` meets a ghast's fireball ([`is_ball`]): arrows, snowballs and eggs
+/// do (BDS 1.26.71), the others were not tried.
 pub(super) fn meets_balls(world: &World, shot: Entity) -> bool {
     let kind = world
         .get::<MobKind>(shot)
@@ -93,7 +107,7 @@ pub(super) fn meets_balls(world: &World, shot: Entity) -> bool {
     )
 }
 
-/// `shot` met the projectile `ball`: a player's sends a fireball where the player looks.
+/// `shot` met the fireball `ball`: a player's sends it where the player looks.
 /// The arrow bounces off, a snowball and an egg break. Whether `shot` is gone.
 /// Provisional: what a mob or nobody shot does nothing to it.
 pub(super) fn shoot_back(world: &mut World, shot: Entity, ball: Entity) -> bool {

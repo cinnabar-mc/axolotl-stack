@@ -40,18 +40,18 @@ use crate::entity::mob::constants::SWIM_SEARCH_TICKS;
 use crate::entity::mob::events::MobFacts;
 
 /// These flee a mob only when it is nearer than this, whatever `max_dist` says (BDS
-/// 1.26.71, `mob/testdata/bds-1.26.71-nether.json`: piglins with 6 and hoglins with
-/// 10 ran from mobs 3 and 3.5 blocks away at once and never from 4.5 to 10.5,
-/// whichever way they looked; creepers, spiders and villagers did alike). The others
-/// were not tried and keep `max_dist`, as all do for players.
+/// 1.26.71, `mob/testdata/bds-1.26.71-nether.json`, `flees_at`: piglins with 6 and
+/// hoglins with 10 ran from mobs 3 and 3.5 blocks away at once and never from 4.5 to
+/// 10.5, whichever way they looked; spiders with 6 ran from an armadillo at 2.5, 3.5
+/// and 3.9 in two runs of two each, and at 4.5, 5.5 and 7.5 in none).
+///
+/// Two more kinds were tried and fit no such line, so they keep `max_dist`: creepers
+/// ran from a cat in two runs of two at 2.5, one of two at 3.5 and none from 3.9 on;
+/// villagers from a zombie in both at 2.5 and 3.5, none at 3.9 and 4.5, and one of two
+/// at 5.5 and at 7.5. The others were not compared and keep it too, as all do for
+/// players.
 const MOB_NOTICED: f64 = 4.0;
-const NOTICES_LATE: [ActorType; 5] = [
-    ActorType::Piglin,
-    ActorType::Hoglin,
-    ActorType::Creeper,
-    ActorType::Spider,
-    ActorType::VillagerV2,
-];
+const NOTICES_LATE: [ActorType; 3] = [ActorType::Piglin, ActorType::Hoglin, ActorType::Spider];
 
 /// Runtime state of the avoid goal.
 #[derive(Debug, Default)]

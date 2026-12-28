@@ -788,6 +788,83 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
     }
 }
 
+/// `reflect_on_hurt` of what is no ghast's fireball: a hit by hand turns it at the
+/// speed it had, and a player's snowball does nothing to it. BDS 1.26.71 was asked
+/// about the ghast's and the blaze's alone (`super::nether_bds`).
+#[test]
+fn only_a_ghasts_fireball_is_shot_back_and_changes_its_speed() {
+    for actor in [
+        FIREBALL,
+        "minecraft:wind_charge_projectile",
+        "minecraft:breeze_wind_charge_projectile",
+        "minecraft:dragon_fireball",
+        "minecraft:llama_spit",
+        "minecraft:wither_skull_dangerous",
+    ] {
+        let ghasts = actor == FIREBALL;
+        for by_hand in [true, false] {
+            let name = format!("{actor}, by hand {by_hand}");
+            let mut a = quiet(17, Difficulty::Normal, GameMode::Creative);
+            let player = a.player;
+            a.move_player(GROUND);
+            // East, away from where it flies.
+            *a.world().get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, 0.0);
+            let shooter = dummy(&mut a, COW, GROUND + DVec3::X * 12.0);
+            let flying = DVec3::NEG_X * 0.1;
+            let high = GROUND + DVec3::Y * 20.0;
+            let ball = shot(&mut a, actor, shooter, high, flying);
+            // A wind charge minds no hit in its first half second.
+            a.ticks(12);
+            let at = GROUND + DVec3::new(2.5, if by_hand { 1.2 } else { 10.0 }, 0.0);
+            a.world()
+                .entity_mut(ball)
+                .insert((Position(at), Velocity(flying)));
+            if by_hand {
+                assert!(struck_by_player(a.world(), player, ball), "{name}");
+                let velocity = a.world().get::<Velocity>(ball).unwrap().0;
+                let speed = if ghasts { 1.0 } else { 0.1 };
+                assert!(
+                    velocity.distance(DVec3::X * speed) < 1.0e-6,
+                    "{name}: {velocity}"
+                );
+            } else {
+                let from = at + DVec3::new(-3.0, 0.2, 0.0);
+                shot(&mut a, "minecraft:snowball", player, from, DVec3::X * 1.2);
+                a.ticks(6);
+                let velocity = a.world().get::<Velocity>(ball).unwrap().0;
+                assert_eq!(velocity.x > 0.0, ghasts, "{name}: {velocity}");
+            }
+            let owner = a.world().get::<ProjectileFlight>(ball).unwrap().owner;
+            let turned = by_hand || ghasts;
+            assert_eq!(owner, Some(if turned { player } else { shooter }), "{name}");
+        }
+    }
+}
+
+/// A ghast's fireball goes off in the tick after its hit (BDS 1.26.71), a wither's
+/// skull, which nobody asked BDS about, in the tick of it.
+#[test]
+fn only_a_ghasts_fireball_waits_a_tick_to_go_off() {
+    for actor in [FIREBALL, WITHER_SKULLS[0], WITHER_SKULLS[1]] {
+        let mut a = quiet(18, Difficulty::Normal, GameMode::Creative);
+        let shooter = dummy(&mut a, COW, GROUND);
+        let victim = dummy(&mut a, COW, GROUND + DVec3::X * 6.0);
+        let from = GROUND + DVec3::new(2.0, 0.8, 0.0);
+        let ball = shot(&mut a, actor, shooter, from, DVec3::X * 1.2);
+        for _ in 0..12 {
+            a.ticks(1);
+            if a.world().get::<LastHurt>(victim).is_some() {
+                break;
+            }
+        }
+        assert!(a.world().get::<LastHurt>(victim).is_some(), "{actor}");
+        let waits = a.world().get_entity(ball).is_ok();
+        assert_eq!(waits, actor == FIREBALL, "{actor}");
+        a.ticks(1);
+        assert!(a.world().get_entity(ball).is_err(), "{actor}");
+    }
+}
+
 /// A fireball that hits nothing is removed once it leaves the loaded chunks
 /// or the sky; one still over them flies on. An arrow, which gravity brings
 /// down, waits for its chunk however long that takes; with a loaded chunk

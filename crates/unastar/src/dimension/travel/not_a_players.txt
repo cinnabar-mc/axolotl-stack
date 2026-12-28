@@ -67,6 +67,7 @@ BreedGoal
 BreedableConfig
 BribeableConfig
 Bribed
+Buried
 BuoyantConfig
 BurnsInDaylightConfig
 CameThrough
@@ -207,6 +208,7 @@ HealableConfig
 HealsDragons
 HeardNoteBlock
 HeartbeatConfig
+Held
 HideGoal
 HighestDamageGoal
 HoldGroundGoal

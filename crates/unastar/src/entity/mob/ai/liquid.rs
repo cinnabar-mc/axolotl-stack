@@ -153,7 +153,7 @@ impl GoalContext<'_> {
             return false;
         };
         // The one vanilla mob with the goal is the strider, for lava, and BDS
-        // 1.26.71's never went: in 36 runs of 500 to 900 ticks with lava 1 to 18
+        // 1.26.71's never went: in 33 runs of 500 to 900 ticks with lava 1 to 18
         // blocks away, level with the ground, below it and in a pool, no strider
         // took a step at the goal's speed; they got to the lava by strolling
         // (`docs/quirks/bds.md`).

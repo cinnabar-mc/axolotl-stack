@@ -918,7 +918,7 @@ fn mobs_are_fled_from_as_near_as_on_bds() {
     let mut wrong = Vec::new();
     for row in rows("flees_at") {
         let (mob, foe) = (text(&row["mob"]), text(&row["foe"]));
-        // The creeper and the villager do other things too.
+        // The creeper's and the villager's runs draw no line (`mob::ai::avoid`).
         if !matches!(mob, "piglin" | "hoglin" | "spider") {
             continue;
         }
