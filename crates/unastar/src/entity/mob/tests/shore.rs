@@ -871,12 +871,10 @@ fn a_frog_eats_small_slimes() {
     }
 }
 
-/// Prey on ground a frog cannot get to costs it a search for a way every ten
-/// ticks, not every tick.
-#[test]
-fn a_frog_rests_between_searches_for_prey_out_of_reach() {
+/// A frog that hunts a slime on ground it cannot get to.
+fn stranded_prey(seed: u64) -> (Arena, Entity, Entity) {
     // The slime's island: nothing under the three blocks around it.
-    let mut a = field(46, GameMode::Creative, 1, |pos| {
+    let mut a = field(seed, GameMode::Creative, 1, |pos| {
         let off = (pos.x - 7).abs().max(pos.z.abs());
         (pos.y == 63 && (2..=4).contains(&off)).then(|| block("minecraft:air"))
     });
@@ -886,21 +884,70 @@ fn a_frog_rests_between_searches_for_prey_out_of_reach() {
     let island = ASHORE + DVec3::X * 7.0;
     let slime = super::drowned::summon(&mut a, "minecraft:slime", "spawn_small", island, 0.0);
     a.world().entity_mut(slime).remove::<ai::MobBrain>();
-    let hunts = |a: &mut Arena| {
-        let target = a.world().get::<AttackTarget>(frog);
-        target.is_some_and(|target| target.0 == slime)
-    };
     let found = (0..600).any(|_| {
         a.ticks(1);
-        hunts(&mut a)
+        hunts(&mut a, frog, slime)
     });
     assert!(found, "the frog never saw the slime");
+    (a, frog, slime)
+}
+
+fn hunts(a: &mut Arena, mob: Entity, prey: Entity) -> bool {
+    let target = a.world().get::<AttackTarget>(mob);
+    target.is_some_and(|target| target.0 == prey)
+}
+
+/// Prey on ground a frog cannot get to costs it a search for a way every ten
+/// ticks, not every tick.
+#[test]
+fn a_frog_rests_between_searches_for_prey_out_of_reach() {
+    let (mut a, frog, slime) = stranded_prey(46);
     let searches = |a: &mut Arena| a.world().get::<ai::MobBrain>(frog).unwrap().searches();
     let before = searches(&mut a);
     a.ticks(100);
-    assert!(hunts(&mut a));
+    assert!(hunts(&mut a, frog, slime));
     let made = searches(&mut a) - before;
     assert!((3..=15).contains(&made), "{made} searches in 100 ticks");
+}
+
+/// A frog that knows it has no way on foot still looks for one across the shore.
+/// It waits its turn for that, and the search counts among those of its tick.
+#[test]
+fn a_frog_looks_across_the_shore_in_its_turn() {
+    let (mut a, frog, slime) = stranded_prey(46);
+    let counts = |a: &mut Arena| {
+        let brain = a.world().get::<ai::MobBrain>(frog).unwrap();
+        (brain.searches(), brain.served(), brain.walk_searches())
+    };
+    // Whether the frog asked in this tick and knew that it cannot walk there.
+    let knew = |a: &mut Arena| {
+        let before = counts(a);
+        a.ticks(1);
+        let after = counts(a);
+        after.1 > before.1 && after.2 == before.2
+    };
+    // It comes as near as it can. From where it stands then it knows.
+    let mut feet = a.feet(frog);
+    let stands = (0..40).any(|_| {
+        a.ticks(20);
+        std::mem::replace(&mut feet, a.feet(frog)) == feet
+    });
+    assert!(stands, "it never stood still");
+    assert!((0..40).any(|_| knew(&mut a)), "it never knew");
+
+    a.world().insert_resource(ai::WalkBudget::of(0));
+    let before = counts(&mut a);
+    a.ticks(40);
+    let after = counts(&mut a);
+    assert_eq!(a.feet(frog), feet);
+    assert!(hunts(&mut a, frog, slime));
+    assert!(after.0 >= before.0 + 3, "{before:?}, {after:?}");
+    assert_eq!(after.1, before.1, "there were no nodes left for it");
+
+    a.world().insert_resource(ai::WalkBudget::of(4_096));
+    assert!((0..200).any(|_| knew(&mut a)), "it never got its turn");
+    let kept = a.world().resource::<ai::WalkBudget>().kept();
+    assert!(kept > 1, "{kept} nodes");
 }
 
 /// A frog leaves a slime of a larger size alone.

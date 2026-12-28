@@ -481,6 +481,68 @@ fn everybody_gets_a_path_search_in_turn() {
     assert!(left < 12.0, "the villager is {left} from its bed");
 }
 
+/// Zombies in a fence see a player outside and ask for a way to it on every
+/// tick. They do not look everywhere each time, though they jostle, but at once
+/// when the player goes elsewhere, and when the fence opens they come out.
+#[test]
+fn zombies_shut_in_do_not_search_until_something_changes() {
+    const TICKS: u32 = 200;
+    let mut a = plain(144, NIGHT);
+    let player = tough_player(&mut a);
+    a.world().entity_mut(player).insert(GameMode::Survival);
+    for x in -3..=3i32 {
+        for z in -3..=3i32 {
+            if x.abs().max(z.abs()) == 3 {
+                put(&mut a, IVec3::new(x, 64, z), "minecraft:oak_fence");
+            }
+        }
+    }
+    a.move_player(DVec3::new(8.5, SURFACE, 0.5));
+    let zombies: Vec<Entity> = (0..8)
+        .map(|index| {
+            let (x, z) = (f64::from(index % 3), f64::from(index / 3));
+            let feet = DVec3::new(-0.7 + x * 0.6, SURFACE, -0.7 + z * 0.6);
+            let zombie = a.adult("minecraft:zombie", feet);
+            without::<RandomStrollGoal>(&mut a, zombie);
+            zombie
+        })
+        .collect();
+    let counts = |a: &mut Arena| -> Vec<(u32, u32)> {
+        let brains = zombies.iter().map(|zombie| {
+            let brain = a.world().get::<ai::MobBrain>(*zombie).unwrap();
+            (brain.searches(), brain.walk_searches())
+        });
+        brains.collect()
+    };
+    a.ticks(40);
+    let before = counts(&mut a);
+    a.ticks(u64::from(TICKS));
+    let after = counts(&mut a);
+    for (before, after) in before.iter().zip(&after) {
+        let (asked, searched) = (after.0 - before.0, after.1 - before.1);
+        assert!(asked >= TICKS * 9 / 10, "asked {asked} times");
+        // One in twenty ticks, and the blocks they are pushed to.
+        assert!(searched <= TICKS / 8, "searched {searched} times");
+    }
+
+    a.move_player(DVec3::new(8.5, SURFACE, 2.5));
+    a.ticks(4);
+    let moved = counts(&mut a);
+    for (before, after) in after.iter().zip(&moved) {
+        assert!(after.1 > before.1, "the player went elsewhere");
+    }
+
+    put(&mut a, IVec3::new(3, 64, 0), "minecraft:air");
+    a.ticks(4);
+    for zombie in &zombies {
+        let brain = a.world().get::<ai::MobBrain>(*zombie).unwrap();
+        assert!(brain.is_navigating(), "the fence is open");
+    }
+    a.ticks(200);
+    let out = zombies.iter().filter(|zombie| a.feet(**zombie).x > 4.0);
+    assert_eq!(out.count(), zombies.len());
+}
+
 /// A villager whose bed is walled in finds a way neither to it nor to its four
 /// sides. That uses up the searches of the tick, and still it rests before it tries
 /// again.

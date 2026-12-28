@@ -41,7 +41,9 @@ use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::{self, Candidate, untargetable_player};
 use crate::entity::mob::combat::death::{RewardMolang, last_hit_by_player};
 use crate::entity::mob::combat::{Hit, send_actor_event};
-use crate::entity::mob::components::warden::{AngerConfig, HeartbeatConfig, SuspectTracking};
+use crate::entity::mob::components::warden::{
+    AngerConfig, DigGoal, HeartbeatConfig, SuspectTracking,
+};
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::life::anger::head;
@@ -231,8 +233,20 @@ fn evaluate(world: &World, mob: Entity, expr: &Expr) -> Option<f32> {
     evaluate_num(expr, &mut context).ok()
 }
 
-/// Something `actor` did angers `mob` by `amount`; `aloud` it says so.
-pub(crate) fn provoke(world: &mut World, mob: Entity, actor: Entity, amount: i32, aloud: bool) {
+/// Sensory events apply their own dig settings, even when they also raise anger.
+pub(crate) enum Provocation {
+    Combat,
+    Sensed,
+}
+
+/// Raises anger and plays the matching sound for a sensed nuisance.
+pub(crate) fn provoke(
+    world: &mut World,
+    mob: Entity,
+    actor: Entity,
+    amount: i32,
+    cause: Provocation,
+) {
     if !can_suspect(world, mob, actor) {
         return;
     }
@@ -246,7 +260,9 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, actor: Entity, amount: i32
     };
     let before = suspicion.anger_at(actor);
     let anger = suspicion.raise(actor, id, amount, config.max_anger);
-    suspicion.disturbed_at = Some(tick);
+    if matches!(cause, Provocation::Combat) {
+        suspicion.disturbed_at = Some(tick);
+    }
     // A player it turns on is worth more than the mob it hunts.
     let turns = before < config.angry_threshold && anger >= config.angry_threshold;
     let hunts_a_mob = world
@@ -255,7 +271,7 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, actor: Entity, amount: i32
     if turns && hunts_a_mob && world.get::<Player>(actor).is_some() {
         ai::drop_target(world, mob);
     }
-    if !aloud {
+    if matches!(cause, Provocation::Combat) {
         return;
     }
     let sound = config.sounds.iter().find(|(condition, _)| {
@@ -273,6 +289,14 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, actor: Entity, amount: i32
 /// `mob` turns to look for what disturbed it at `place`, unless it has
 /// somebody to hunt.
 pub(crate) fn disturb(world: &mut World, mob: Entity, place: DVec3) {
+    let delays_dig = world
+        .get::<DigGoal>(mob)
+        .is_some_and(|goal| goal.suspicions_disturb);
+    remember_place(world, mob, place, delays_dig);
+}
+
+/// A vibration sets the idle clock when heard, independently of location tracking.
+fn remember_place(world: &mut World, mob: Entity, place: DVec3, delays_dig: bool) {
     if world.get::<SuspectTracking>(mob).is_none()
         || world.get::<AttackTarget>(mob).is_some()
         || enemy(world, mob).is_some()
@@ -282,7 +306,9 @@ pub(crate) fn disturb(world: &mut World, mob: Entity, place: DVec3) {
     let tick = now(world);
     if let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
         suspicion.place = Some((place, tick));
-        suspicion.disturbed_at = Some(tick);
+        if delays_dig {
+            suspicion.disturbed_at = Some(tick);
+        }
     }
 }
 
@@ -319,10 +345,16 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
         return;
     };
     let tick = now(world);
+    let delays_dig = world
+        .get::<DigGoal>(mob)
+        .is_some_and(|goal| goal.vibrations_disturb);
     let second = {
         let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) else {
             return;
         };
+        if delays_dig {
+            suspicion.disturbed_at = Some(tick);
+        }
         suspicion.deaf_until = tick + DEAF_TICKS;
         tick < suspicion.projectile_until
     };
@@ -343,10 +375,10 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
             } else {
                 config.projectile_annoyingness
             };
-            provoke(world, mob, shooter, amount, true);
+            provoke(world, mob, shooter, amount, Provocation::Sensed);
         }
     } else if let Some(source) = source {
-        provoke(world, mob, source, config.annoyingness, true);
+        provoke(world, mob, source, config.annoyingness, Provocation::Sensed);
     }
     if shot && let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
         suspicion.projectile_until = tick + PROJECTILE_TICKS;
@@ -354,7 +386,7 @@ pub(crate) fn heard(world: &mut World, mob: Entity, heard: Heard) {
     // Somebody else it minds more keeps its attention.
     let minds = angriest(world, mob).map(|(suspect, _)| suspect);
     if shot || minds.is_none() || minds == source {
-        disturb(world, mob, place);
+        remember_place(world, mob, place, false);
     }
 }
 
@@ -365,7 +397,7 @@ pub(crate) fn hurt(world: &mut World, mob: Entity, hit: &Hit) {
         return;
     };
     let amount = config.angry_threshold.saturating_add(config.angry_boost);
-    provoke(world, mob, attacker, amount, false);
+    provoke(world, mob, attacker, amount, Provocation::Combat);
     let near = hit.cause == ActorDamageCause::EntityAttack
         || feet(world, mob)
             .zip(feet(world, attacker))
@@ -492,7 +524,13 @@ fn touch(
     if let Some(mut suspicion) = world.get_mut::<Suspicion>(mob) {
         suspicion.touch_from = tick + TOUCH_TICKS;
     }
-    provoke(world, mob, other.entity, config.annoyingness, true);
+    provoke(
+        world,
+        mob,
+        other.entity,
+        config.annoyingness,
+        Provocation::Sensed,
+    );
     disturb(world, mob, other.feet());
 }
 

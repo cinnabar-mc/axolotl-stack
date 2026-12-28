@@ -169,12 +169,20 @@ fn equipment_events(
     events
 }
 
-/// The horse armour or harness viewers were last shown, and which viewers.
+/// The horse armour or harness viewers were last shown, and which viewers know. One whose
+/// outbound queue was full does not. Empty: some still have to be told that it came off.
 #[derive(Component, Debug, Default)]
 #[component(storage = "SparseSet")]
 pub struct ArmourShown {
     stack: ItemStack,
     viewers: Vec<Entity>,
+}
+
+impl ArmourShown {
+    /// `viewer` was sent the mob's other armour again, which took this off for it.
+    pub fn forget(&mut self, viewer: Entity) {
+        self.viewers.retain(|known| *known != viewer);
+    }
 }
 
 type ArmourWearer = (Entity, &'static ActorViewers, Option<&'static ArmourShown>);
@@ -213,10 +221,11 @@ pub fn show_body_armour(
 
 fn show_armour_of(world: &mut World, mount: Entity) {
     let worn = body_armour(world, mount).cloned().unwrap_or_default();
-    let viewers = world
+    let mut told = world
         .get::<ActorViewers>(mount)
         .map(|viewers| viewers.viewers.clone())
         .unwrap_or_default();
+    let viewers = told.len();
     let shown = world
         .entity_mut(mount)
         .take::<ArmourShown>()
@@ -237,18 +246,18 @@ fn show_armour_of(world: &mut World, mount: Entity) {
             body: item_descriptor(&worn, &items.0, block_network_ids(world)).unwrap_or_default(),
             ..Default::default()
         });
-        for viewer in &viewers {
-            if (changed || !shown.viewers.contains(viewer))
-                && let Some(session) = world.get::<PlayerSession>(*viewer)
-            {
-                let _ = session.send(packet.clone());
-            }
-        }
+        // Who has no room for it is told in a later tick.
+        told.retain(|viewer| {
+            !changed && shown.viewers.contains(viewer)
+                || world
+                    .get::<PlayerSession>(*viewer)
+                    .is_none_or(|session| session.has_room() && session.send(packet.clone()))
+        });
     }
-    if !worn.is_empty() {
+    if !worn.is_empty() || told.len() < viewers {
         world.entity_mut(mount).insert(ArmourShown {
             stack: worn,
-            viewers,
+            viewers: told,
         });
     }
 }

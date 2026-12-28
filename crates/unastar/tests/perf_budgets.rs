@@ -1,0 +1,113 @@
+//! Count allocations on the calling thread, excluding test harness activity.
+
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::sync::Arc;
+
+use bevy_ecs::prelude::*;
+use bevy_ecs::system::System as _;
+use glam::DVec3;
+use jolyne::stream::transport::SendQueueProbe;
+use unastar::entity::components::{ActorViewers, Player, PlayerSession};
+use unastar::entity::send_range::{Candidates, ViewerChanges};
+use unastar::world::ecs::{
+    ChunkData, ChunkLoadConfig, ChunkLoader, ChunkManager, ChunkNetCache, ChunkPosition,
+    ColumnLoads, EncodedColumn, LastPublisherState, SendWindow, StreamStats,
+    systems::stream_chunks,
+};
+use unastar::world::{Chunk, WorldConfig};
+
+struct Counting;
+
+thread_local! {
+    static BYTES: Cell<usize> = const { Cell::new(0) };
+    static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
+}
+
+// SAFETY: Every request goes to System with the original pointer and layout.
+unsafe impl GlobalAlloc for Counting {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        BYTES.with(|n| n.set(n.get().wrapping_add(layout.size())));
+        ALLOCATIONS.with(|n| n.set(n.get().wrapping_add(1)));
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        unsafe { System.dealloc(ptr, layout) }
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Counting = Counting;
+
+/// An unchanged multi-word viewer set must not allocate temporary or result lists.
+#[test]
+fn unchanged_viewers_work_budget() {
+    let mut world = World::new();
+    let players: Vec<_> = (0..193).map(|_| world.spawn_empty().id()).collect();
+    let candidates = Candidates::new(players.iter().map(|&id| (id, DVec3::ZERO)));
+    let desired = candidates.all();
+    let mut viewers = ActorViewers::default();
+    let initial = ViewerChanges::update(&mut viewers, &desired, &candidates);
+    assert_eq!(initial.fresh, players);
+    viewers.viewers = initial.fresh;
+    viewers.leaving.push(players[64]);
+    ALLOCATIONS.set(0);
+    for _ in 0..32 {
+        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        assert!(changes.fresh.is_empty() && changes.gone.is_empty() && changes.left.is_empty());
+    }
+    assert_eq!(ALLOCATIONS.get(), 0);
+    assert_eq!(viewers.viewers, players);
+    assert!(viewers.leaving.is_empty());
+}
+
+/// A full transport must never copy a large backlog, including on the cleanup tick.
+#[test]
+fn blocked_view_work_budget() {
+    let mut world = World::new();
+    let config = ChunkLoadConfig::default();
+    let loader = ChunkLoader::new_at(64, (0, 0));
+    let queued = loader.queue_len();
+    let mut manager = ChunkManager::new(WorldConfig::void_spawn_platform(1));
+    // The first column stops the sender. All coordinates share its ready encoding.
+    let data = ChunkData::new(Chunk::new(0, 0));
+    let encoded = EncodedColumn::encode(&data.inner, config.block_network_ids);
+    let chunk = world
+        .spawn((data, ChunkNetCache::new(Arc::new(encoded))))
+        .id();
+    for &(x, z) in loader.queue() {
+        manager.insert(ChunkPosition::new(x, z), chunk);
+    }
+    world.insert_resource(manager);
+    world.insert_resource(config);
+    world.init_resource::<ColumnLoads>();
+    world.init_resource::<StreamStats>();
+    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    let mut session = PlayerSession::new(1, String::new(), None, None, tx);
+    session.set_send_queue(SendQueueProbe::new(|| SendWindow::BYTE_BUDGET));
+    let player = world
+        .spawn((
+            Player,
+            session,
+            loader,
+            LastPublisherState {
+                radius: 64 * 16,
+                ..Default::default()
+            },
+        ))
+        .id();
+    let mut stream = IntoSystem::into_system(stream_chunks);
+    stream.initialize(&mut world);
+    stream.run((), &mut world).unwrap();
+    for _ in 0..200 {
+        BYTES.set(0);
+        stream.run((), &mut world).unwrap();
+        let bytes = BYTES.get();
+        assert!(bytes <= 4096, "{bytes} bytes for one blocked player");
+    }
+    assert_eq!(
+        world.get::<ChunkLoader>(player).unwrap().queue_len(),
+        queued
+    );
+}

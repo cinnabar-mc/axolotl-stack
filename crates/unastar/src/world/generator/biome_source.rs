@@ -22,11 +22,7 @@ pub use native::{
 pub(crate) use native::{fill_overworld_native_with, overworld_target_native};
 
 use sha2::{Digest, Sha256};
-use unastar_noise::{
-    FunctionContext, compute_continents_uncached, compute_erosion_uncached,
-    compute_ridges_uncached, compute_temperature_uncached, compute_vegetation_uncached,
-    overworld_biome_source, overworld_settings,
-};
+use unastar_noise::{FunctionContext, overworld_biome_source, overworld_settings};
 
 /// Block column (x, z) where Java's world-spawn search starts: the position closest to
 /// the origin whose climate (at y = 0, depth forced to 0) best fits the noise settings'
@@ -36,25 +32,14 @@ use unastar_noise::{
 pub fn spawn_search_start<N: unastar_noise::NoiseSource>(noises: &N) -> (i32, i32) {
     let fitness = |x: i32, z: i32| -> i64 {
         let ctx = FunctionContext::new((x >> 2) << 2, 0, (z >> 2) << 2);
-        let target = if N::NATIVE_JAVA {
-            overworld_biome_source::target(
-                unastar_noise::compute_temperature_native_uncached(&ctx, noises),
-                unastar_noise::compute_vegetation_native_uncached(&ctx, noises),
-                unastar_noise::compute_continents_native_uncached(&ctx, noises),
-                unastar_noise::compute_erosion_native_uncached(&ctx, noises),
-                0.0,
-                unastar_noise::compute_ridges_native_uncached(&ctx, noises),
-            )
-        } else {
-            overworld_biome_source::target(
-                compute_temperature_uncached(&ctx, noises),
-                compute_vegetation_uncached(&ctx, noises),
-                compute_continents_uncached(&ctx, noises),
-                compute_erosion_uncached(&ctx, noises),
-                0.0,
-                compute_ridges_uncached(&ctx, noises),
-            )
-        };
+        let target = overworld_biome_source::target(
+            unastar_noise::compute_temperature_native_uncached(&ctx, noises),
+            unastar_noise::compute_vegetation_native_uncached(&ctx, noises),
+            unastar_noise::compute_continents_native_uncached(&ctx, noises),
+            unastar_noise::compute_erosion_native_uncached(&ctx, noises),
+            0.0,
+            unastar_noise::compute_ridges_native_uncached(&ctx, noises),
+        );
         let distance = overworld_settings::SPAWN_TARGET
             .iter()
             .map(|point| {

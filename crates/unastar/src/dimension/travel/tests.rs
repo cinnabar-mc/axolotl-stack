@@ -1459,6 +1459,7 @@ fn a_player_joins_again_in_the_nether_of_the_saved_world() {
             &PlayerDataStore::new(dir.0.join("players")),
             saved.as_ref(),
             None,
+            None,
         ));
         assert_eq!(place.dimension, Nether);
         let position = DVec3::new(

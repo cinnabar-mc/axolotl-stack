@@ -53,7 +53,7 @@ pub struct Seat {
 }
 
 /// `minecraft:rideable`.
-#[derive(Component, Debug, Clone, PartialEq)]
+#[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct RideableConfig {
     pub seats: Arc<[Seat]>,
     /// `rotate_rider_by` of the seats that turn their rider, in degrees,

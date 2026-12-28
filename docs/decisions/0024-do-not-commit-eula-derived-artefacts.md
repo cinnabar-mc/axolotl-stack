@@ -19,8 +19,8 @@ must be CC0, Apache-2.0 or MIT. Earlier rule P1 committed golden KDL output.
 ## Decision Outcome
 
 Chosen option: artefacts derived from bedrock-samples are generated at build time, not committed;
-only manifests are committed. The Java worldgen data (`crates/unastar_noise/worldgen_data`) stays
-committed so default builds work without a local jar.
+only manifests are committed. Java terrain builds read [local inputs](../../crates/unastar_noise/java_data/README.md).
+The default flat and void generators need no Java files.
 
 ### Consequences
 

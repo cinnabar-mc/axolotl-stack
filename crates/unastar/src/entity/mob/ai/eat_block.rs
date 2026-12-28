@@ -27,7 +27,7 @@ use crate::entity::mob::components::EatBlockGoal;
 use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_DESTROY_BLOCK;
 use crate::entity::systems::BlockSource;
 use crate::world::ecs::{
-    BlockBroadcastEvent, BlockChanged, ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers,
+    BlockBroadcastEvent, BlockChanged, ChunkData, ChunkManager, ChunkViewers,
     world_to_chunk_coords, world_to_local_coords,
 };
 
@@ -159,9 +159,6 @@ pub(super) fn replace_block(
     };
     let old = data.inner.get_block(lx, ly, lz);
     data.inner.set_block(lx, ly, lz, state);
-    if let Some(mut flags) = world.get_mut::<ChunkStateFlags>(chunk) {
-        flags.mark_needs_rebroadcast();
-    }
     world.trigger(BlockChanged {
         chunk_entity: chunk,
         block_pos: pos,

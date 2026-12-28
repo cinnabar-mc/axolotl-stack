@@ -20,10 +20,6 @@ bitflags! {
         /// Used by persistence system to know what needs saving.
         const DIRTY = 1 << 1;
 
-        /// Chunk block data has changed and needs network re-encoding.
-        /// Used by broadcast system to re-encode and send to viewers.
-        const NEEDS_REBROADCAST = 1 << 2;
-
         /// Freshly generated and not yet populated with mobs: natural
         /// spawning runs its world-generation pass the first tick the chunk
         /// is ticking (in a ticking area, once a player is near enough for
@@ -97,18 +93,6 @@ impl ChunkStateFlags {
     pub fn clear_dirty(&mut self) {
         self.flags
             .remove(ChunkFlags::DIRTY | ChunkFlags::UNTOUCHED | ChunkFlags::EXCHANGED);
-    }
-
-    pub fn needs_rebroadcast(&self) -> bool {
-        self.flags.contains(ChunkFlags::NEEDS_REBROADCAST)
-    }
-
-    pub fn mark_needs_rebroadcast(&mut self) {
-        self.flags.insert(ChunkFlags::NEEDS_REBROADCAST);
-    }
-
-    pub fn clear_needs_rebroadcast(&mut self) {
-        self.flags.remove(ChunkFlags::NEEDS_REBROADCAST);
     }
 
     pub fn needs_population(&self) -> bool {

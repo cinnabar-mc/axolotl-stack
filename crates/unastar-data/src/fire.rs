@@ -69,6 +69,9 @@ mod tests {
     /// the measured table as the pack says.
     #[test]
     fn the_measured_odds_are_the_packs_where_the_packs_have_any() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let dir = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/data/vanilla_bp/behavior_pack/blocks"

@@ -63,12 +63,16 @@ pub enum RuleError {
 
 impl StationRules {
     pub fn compile(items: &ItemRegistry) -> Result<Self, RuleError> {
+        Self::with_trims(items, &super::super::join_data::trim_data())
+    }
+
+    pub(crate) fn with_trims(
+        items: &ItemRegistry,
+        trims: &jolyne::valentine::TrimDataPacket,
+    ) -> Result<Self, RuleError> {
         Ok(Self {
             repairs: Arc::new(repair::Repairs::compile(items)?),
-            trims: Arc::new(smithing::Trims::compile(
-                &super::super::join_data::trim_data(),
-                items,
-            )?),
+            trims: Arc::new(smithing::Trims::compile(trims, items)?),
             maps: MapItems::resolve(items).map_err(RuleError::MapItem)?,
         })
     }

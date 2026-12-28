@@ -36,7 +36,7 @@ use crate::entity::mob::components::warden::{
     AngerConfig, DigGoal, EmergeGoal, InvestigateGoal, RoarGoal, SniffGoal, SonicBoomGoal,
 };
 use crate::entity::mob::constants::{KNOCKBACK_HORIZONTAL, KNOCKBACK_VERTICAL_SCALE};
-use crate::entity::mob::life::suspicion::{self, Suspicion};
+use crate::entity::mob::life::suspicion::{self, Provocation, Suspicion};
 use crate::entity::mob::net::sound::{body_centre, particle};
 use crate::entity::mob::state::Dead;
 
@@ -189,7 +189,10 @@ impl GoalContext<'_> {
             .suspicion()
             .is_some_and(|held| held.undisturbed_for(goal.idle_ticks, self.tick));
         let named = crate::command::context::name_tag(self.world, self.entity).is_some();
-        undisturbed
+        let daylight = goal.digs_in_daylight
+            && crate::world::clock::is_daytime(self.world)
+            && !super::flee_sun::covered(self.world, self.body.feet.floor().as_ivec3());
+        (undisturbed || daylight)
             && self.body.on_ground
             && self.states.targets.target.is_none()
             && (goal.when_named || !named)
@@ -444,12 +447,12 @@ pub(super) fn finish(world: &mut World, mob: Entity, work: WardenWork) {
     match work {
         WardenWork::Roared(enemy) => {
             if let Some((_, boost)) = amounts {
-                suspicion::provoke(world, mob, enemy, boost, false);
+                suspicion::provoke(world, mob, enemy, boost, Provocation::Combat);
             }
         }
         WardenWork::Smelled { player, near } => {
             if let Some((annoyingness, _)) = amounts.filter(|_| near) {
-                suspicion::provoke(world, mob, player, annoyingness, true);
+                suspicion::provoke(world, mob, player, annoyingness, Provocation::Sensed);
             }
             if let Some(smelled) = Candidate::of(world, player) {
                 suspicion::disturb(world, mob, smelled.feet());
