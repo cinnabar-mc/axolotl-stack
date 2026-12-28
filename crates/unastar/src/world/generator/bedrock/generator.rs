@@ -10,6 +10,7 @@ use super::biome_zoom::{self, BiomeZoom};
 use super::decorate::Decorator;
 use super::features::carver;
 use super::generated::{self, bb, props};
+use super::geology::{self, BaseRocks};
 use super::overworld_carvers::{Carvers, Openings};
 use super::rng::BedrockRandom;
 use super::surface::{self, ColumnInput, SurfaceColumn, SurfaceNoises};
@@ -25,7 +26,7 @@ use crate::world::generator::{
 use crate::world::java_states::as_bedrock;
 use crate::world::known_structures::KnownStructure;
 use std::ops::Range;
-use unastar_noise::features::java_blocks::JavaState;
+use unastar_noise::features::blocks::JavaState;
 use unastar_noise::overworld_biome_source::find_bedrock;
 
 mod known;
@@ -51,6 +52,7 @@ pub struct BedrockGenerator {
 struct Exact {
     zoom: BiomeZoom,
     carvers: Carvers,
+    rocks: BaseRocks,
 }
 
 /// A chunk under its surfaces, before anything is carved.
@@ -66,8 +68,9 @@ impl BedrockGenerator {
         let level_seed = super::level_seed(seed);
         Self {
             exact: Some(Exact {
-                zoom: BiomeZoom::new(seed),
+                zoom: BiomeZoom::new(level_seed),
                 carvers: Carvers::new(level_seed, &generated::CAVE_CARVERS),
+                rocks: BaseRocks::new(seed),
             }),
             ..Self::with_level_seed(seed, level_seed)
         }
@@ -94,12 +97,16 @@ impl BedrockGenerator {
         }
     }
 
+    /// The climate's biome, which `/locate biome` answers with.
     fn sample_biome(&self, x: i32, y: i32, z: i32) -> u16 {
-        let [x, y, z] = self
-            .exact
-            .as_ref()
-            .map_or([x, y, z], |exact| exact.zoom.source(x, y, z));
         find_bedrock(&self.core.sample_climate(x, y, z))
+    }
+
+    /// The biome a block has, which structures start by.
+    fn block_biome(&self, x: i32, y: i32, z: i32) -> u16 {
+        let source = |exact: &Exact| exact.zoom.source(x, y, z);
+        let [x, y, z] = self.exact.as_ref().map_or([x, y, z], source);
+        self.sample_biome(x, y, z)
     }
 
     fn raw_height(&self, x: i32, z: i32) -> i32 {
@@ -160,10 +167,13 @@ impl BedrockGenerator {
             .noise_heights
             .get_or_compute(pos, || column_heights(&blocks, props::blocks_motion));
         let population_seed = self.decorator.chunk_seed(pos.x, pos.z);
-        super::geology::apply(
-            &mut blocks,
-            &mut BedrockRandom::new(population_seed ^ super::geology::SALT),
-        );
+        match exact {
+            Some(exact) => exact.rocks.apply(&mut blocks, pos),
+            None => geology::first(
+                &mut blocks,
+                &mut BedrockRandom::new(population_seed ^ geology::SALT),
+            ),
+        }
         let mut rng = BedrockRandom::new(population_seed);
         for z in 0..16u8 {
             for x in 0..16u8 {
@@ -198,6 +208,7 @@ impl BedrockGenerator {
                     z: wz,
                     biome,
                     sea_level: JavaGenerator::SEA_LEVEL,
+                    dry_hollows: exact.is_some(),
                     neighbour_heights: neighbor_heights,
                 };
                 let mut col = Column::new(&mut blocks, x, z, MIN_Y..MIN_Y + WORLD_HEIGHT);
@@ -354,7 +365,7 @@ impl Generator for BedrockGenerator {
             origin.x,
             origin.z,
             &|x, z| self.surface_height(x, z),
-            &|x, y, z| self.sample_biome(x, y, z),
+            &|x, y, z| self.block_biome(x, y, z),
         );
         self.decorator
             .decorate(&mut world, origin.x, origin.z, &set);

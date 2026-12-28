@@ -1216,10 +1216,7 @@ fn chunks_know_the_camps_and_ruins_of_bds() {
                 }
             }
         }
-        // Not built here: our lush caves reach the height of its start, y 79, where
-        // BDS saved a mega taiga down to y 75. What makes the borders of BDS's biomes
-        // ragged is not found.
-        assert_eq!(missing, [(12345, "minecraft:trail_ruins", 610, 30)]);
+        assert!(missing.is_empty(), "{missing:?}");
     });
 }
 

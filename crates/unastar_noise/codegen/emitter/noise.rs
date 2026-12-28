@@ -115,6 +115,11 @@ pub fn emit_random_hashes() -> TokenStream {
         ("AQUIFER", "minecraft:aquifer", "Aquifer positional random."),
         ("ORE", "minecraft:ore", "Ore vein positional random."),
         (
+            "DEPTH_BASED_LAYER",
+            "minecraft:depth_based_layer",
+            "Where Bedrock has deepslate in place of stone.",
+        ),
+        (
             "CLAY_BANDS",
             "minecraft:clay_bands",
             "Badlands terracotta bands.",

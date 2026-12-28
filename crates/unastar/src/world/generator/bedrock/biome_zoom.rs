@@ -2,7 +2,7 @@
 //!
 //! BDS asks its climate for a biome every 8 blocks in each direction and gives a block the biome of the nearest of the 8
 //! points around it. A point does not lie on its corner: it is moved by up to 0.45 cells along each axis, by Java's 48-bit
-//! random at the corner's position ([`get_seed`]) under the bare world seed. That is what makes borders ragged.
+//! random at the corner's position ([`get_seed`]) under the low half of the world seed. That is what makes borders ragged.
 //!
 //! Java does the same with cells of 4 blocks, moved by half a cell, and another random. Measured on 2,806 whole chunks
 //! BDS 1.26.51 saved at the seeds 12345 and 1: 99.97 % of 89 million blocks, all but 29 chunks to the block. There a climate
@@ -32,8 +32,11 @@ fn corner(index: usize) -> [i32; 3] {
 }
 
 impl BiomeZoom {
-    pub(super) fn new(seed: i64) -> Self {
-        Self { seed }
+    /// BDS mixes in the low half of the world seed, without a sign.
+    pub(super) fn new(level_seed: u32) -> Self {
+        Self {
+            seed: level_seed.into(),
+        }
     }
 
     /// Where the point of the corner at `cell` lies, in cells from that corner's cell `offset`.

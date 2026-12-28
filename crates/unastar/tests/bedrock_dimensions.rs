@@ -265,6 +265,27 @@ fn both_dimensions_are_the_same_in_every_order() {
     });
 }
 
+/// The bedrock below and above 228 chunks BDS saved at three seeds, block by block.
+#[test]
+fn the_nethers_bedrock_is_that_of_bds() {
+    use unastar::world::generator::parity::DimensionFixture;
+    on_a_big_stack(|| {
+        for seed in [12345, 1, 0] {
+            let fixture = DimensionFixture::load(seed, "nether").unwrap();
+            let nether = for_dimension(seed, JavaDimension::Nether);
+            for chunk in &fixture.chunks {
+                let proto = nether.generate_proto(chunk.pos);
+                for i in 0..256 * fixture.height {
+                    let (y, z, x) = (i >> 8, i >> 4 & 15, i & 15);
+                    let ours = proto.chunk.get_block(x as u8, y as i16, z as u8) == bb::BEDROCK;
+                    let bds = fixture.block(chunk, x, y, z) == "bedrock";
+                    assert_eq!(ours, bds, "{x} {y} {z} in {:?} of seed {seed}", chunk.pos);
+                }
+            }
+        }
+    });
+}
+
 /// Every Nether of another seed is closed by bedrock, has its lava sea below y
 /// 32, and has places to stand on in it.
 #[test]

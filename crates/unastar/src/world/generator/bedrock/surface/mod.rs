@@ -162,6 +162,10 @@ pub struct ColumnInput<'a> {
     /// Dimension sea level (63 overworld, 32 nether): water fills up to
     /// `sea_level - 1`.
     pub sea_level: i32,
+    /// Whether hollows under the sea's level that the Overworld's noise leaves
+    /// without water stay dry and have the ground of dry land, as in BDS. Not so
+    /// in versions 1 and 2 of the generator (decision 0154).
+    pub dry_hollows: bool,
     /// y of the highest non-air, non-liquid block of the four horizontal
     /// neighbour columns: north (z - 1), south (z + 1), west (x - 1), east
     /// (x + 1). Used for `mountain_parameters` steep slopes.
@@ -242,6 +246,7 @@ struct Column<'a> {
     x: i32,
     z: i32,
     sea_level: i32,
+    dry_hollows: bool,
     biome: &'a BiomeData,
     noises: &'a SurfaceNoises,
     /// Surface noise at the default scale, roughly `[-1, 1]`.
@@ -288,6 +293,7 @@ impl<'a> Column<'a> {
             x: input.x,
             z: input.z,
             sea_level: input.sea_level,
+            dry_hollows: input.dry_hollows,
             biome,
             noises,
             noise,
@@ -430,11 +436,12 @@ fn is_foundation(id: u32, foundation: u32) -> bool {
     id == bb::STONE || id == foundation
 }
 
-/// A surface block at `y` is underwater when it is below the water surface
-/// level or covered by liquid (also lakes above sea level).
+/// A surface block at `y` is underwater when it is covered by liquid (also
+/// lakes above sea level) or, unless hollows stay dry, below the water surface
+/// level.
 #[inline]
-fn underwater<C: SurfaceColumn>(col: &C, y: i32, sea_level: i32) -> bool {
-    y < sea_level - 1 || (y + 1 < col.max_y() && is_liquid(col.get(y + 1)))
+fn underwater<C: SurfaceColumn>(col: &C, c: &Column<'_>, y: i32) -> bool {
+    (!c.dry_hollows && y < c.sea_level - 1) || (y + 1 < col.max_y() && is_liquid(col.get(y + 1)))
 }
 
 /// Highest non-air block of `lo..hi` and its id.
@@ -446,7 +453,8 @@ fn first_non_air<C: SurfaceColumn>(col: &C, lo: i32, hi: i32) -> Option<(i32, u3
 }
 
 /// `sea_material` fills the open sea: in overworld biomes the air between
-/// the first non-air block from the top and sea level (surface pass only);
+/// the first non-air block from the top and sea level (surface pass only),
+/// unless hollows stay dry: the noise has placed all the water there is then;
 /// in other dimensions every air block of the window below sea level, as
 /// the classic nether generator floods its caverns with lava.
 ///
@@ -463,6 +471,9 @@ fn fill_sea<C: SurfaceColumn>(col: &mut C, c: &Column<'_>, sea: u32) -> i32 {
         }
     } else if c.surface {
         let floor = first_non_air(col, c.lo, c.hi).map_or(c.lo, |(y, _)| y + 1);
+        if c.dry_hollows {
+            return floor;
+        }
         for y in floor..top {
             col.set(y, sea);
         }
@@ -581,6 +592,7 @@ mod test_support {
             z,
             biome,
             sea_level: SEA,
+            dry_hollows: false,
             neighbour_heights: [70; 4],
         }
     }
@@ -652,6 +664,30 @@ mod tests {
         );
         assert_eq!(col.get(SEA - 3), bb::DIRT);
         assert_eq!(col.count(|id| id == bb::GRASS_BLOCK || id == bb::GRAVEL), 0);
+    }
+
+    #[test]
+    fn hollows_without_water_are_dry_land() {
+        let (noises, b) = (noises(), biome(Builder::Overworld(PLAINS)));
+        let hollows = |x| ColumnInput {
+            dry_hollows: true,
+            ..input(&b, x, 5)
+        };
+        for x in 0..16 {
+            for top in [30, SEA - 3] {
+                let mut dry = VecColumn::terrain(top, None);
+                build_column(&mut dry, &hollows(x), &noises, &mut BedrockRandom::new(1));
+                assert_eq!(dry.get(top), bb::GRASS_BLOCK);
+                assert_eq!(dry.count(|id| id == bb::WATER), 0);
+                // Where the noise has the sea, it makes no difference.
+                let mut wet = [(); 2].map(|()| VecColumn::terrain(top, Some(SEA - 1)));
+                for (col, input) in wet.iter_mut().zip([hollows(x), input(&b, x, 5)]) {
+                    build_column(col, &input, &noises, &mut BedrockRandom::new(1));
+                }
+                let [ours, before] = &wet;
+                assert!((ours.min_y..=SEA).all(|y| ours.get(y) == before.get(y)));
+            }
+        }
     }
 
     #[test]

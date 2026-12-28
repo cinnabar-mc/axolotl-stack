@@ -23,7 +23,7 @@ The noise was not. Terrain, noise caves and aquifers from Java's exact noise (de
 
 BDS asks the climate every 8 blocks along each axis. A block has the biome of the nearest of the 8 points around it, and each
 point is moved off its corner by `(f - 0.5) * 0.9` cells along x, y and z. The three `f` are the first floats of Java's 48-bit
-random at the position of the corner (counted in cells), xor the world seed itself. `bedrock/biome_zoom.rs`.
+random at the position of the corner (counted in cells), xor the low 32 bits of the world seed, without a sign. `bedrock/biome_zoom.rs`.
 
 How it was found, since earlier attempts had failed on the assumption of Java's cells of 4:
 
@@ -72,6 +72,13 @@ of them on 1.26.51 as well.
 - **Deepslate** at y 1 to 7 is `f < 1 - y / 8`, `f` being the first float of Java's positional Xoroshiro random named
   `minecraft:depth_based_layer`, from all 64 bits of the seed. 0 of 4.1 million blocks of stone and deepslate are wrong. A trap on the
   way: with a wrong name up to 98 % are right.
+
+## Dry hollows under the sea's level
+
+The noise places all the water. Ground it leaves dry below y 62 stays dry in BDS and has the biome's top block: 1,982 such
+columns out of reach of the carvers, in 94 chunks at both seeds, most of them grass over dirt, none of them sea floor. 158 have
+water above now, which features can bring. Our surface builder used to fill every such column up to the sea's level and gave it
+the ground of shallow water.
 
 ## 1.26.71
 

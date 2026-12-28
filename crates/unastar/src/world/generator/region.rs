@@ -14,7 +14,7 @@ use std::ops::Range;
 
 use unastar_noise::block_class;
 
-use super::proto::{NativeBiome, ProtoChunk, QuartBiomes, WORLD_HEIGHT};
+use super::proto::{NativeBiome, ProtoChunk, WORLD_HEIGHT};
 use crate::world::ChunkPos;
 use crate::world::block_entity::BlockEntity;
 use crate::world::chunk::{BlockStateSpace, Chunk, MIN_Y, SUBCHUNK_COUNT, SubChunk};
@@ -517,7 +517,8 @@ impl<'a> DecorationRegion<'a> {
     /// Slot and local coordinates of an absolute block column, if inside the 3x3 area.
     #[inline]
     /// The biomes of the chunk that is decorated.
-    pub(super) fn origin_biomes(&self) -> &QuartBiomes {
+    #[cfg(feature = "bedrock-worldgen")]
+    pub(super) fn origin_biomes(&self) -> &super::proto::QuartBiomes {
         &self.protos.get(slot_of(0, 0)).biomes
     }
 

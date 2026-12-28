@@ -64,7 +64,7 @@ pub(super) fn build<C: SurfaceColumn>(
             started = true;
             let m = c.materials(base, y);
             foundation = m.foundation;
-            let (top, layer) = if underwater(col, y, c.sea_level) {
+            let (top, layer) = if underwater(col, c, y) {
                 if y < c.sea_level - m.sea_floor_depth - depth {
                     (m.sea_floor, m.foundation)
                 } else {

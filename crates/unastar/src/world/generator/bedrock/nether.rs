@@ -139,11 +139,7 @@ impl BedrockNether {
         let population_seed = self.decorator.chunk_seed(pos.x, pos.z);
         // Before the surfaces: the rock right under the roof is their first ground,
         // and has 40 % of all nylium in BDS's forests.
-        geology::nether(
-            &mut blocks,
-            BOUNDS,
-            &mut BedrockRandom::new(population_seed ^ geology::SALT),
-        );
+        geology::nether(&mut blocks, BOUNDS, pos);
         let mut rng = BedrockRandom::new(population_seed);
         for z in 0..16u8 {
             for x in 0..16u8 {
@@ -153,6 +149,7 @@ impl BedrockNether {
                     z: pos.z * 16 + i32::from(z),
                     biome: generated::biome(biome).expect("the climate table names shipped biomes"),
                     sea_level: SEA_LEVEL,
+                    dry_hollows: false,
                     // Only mountains look at their neighbours.
                     neighbour_heights: [0; 4],
                 };

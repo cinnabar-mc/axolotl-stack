@@ -1,44 +1,93 @@
-//! Base rocks measured from BDS 1.26.51 seed 12345, chunks (6,-4)..(7,-3).
+//! The rocks under everything: bedrock at the ends of the world, and deepslate in place of stone.
 //!
-//! `tests/fixtures/bds_1_26_51_seed_12345_geology.json` records contiguous
-//! bedrock columns of thickness 2..=5, stone absent through y=0, mixed stone
-//! and deepslate at y=1..=7, and no deepslate from y=8 upward. This differs
-//! from the shared Java surface pass, which must not run for Bedrock.
-//!
-//! **unmeasured: to confirm by BDS fixture**: the per-column thickness draw
-//! order/seeding and exact deepslate threshold RNG. Uniform thickness and a
-//! linear 0..8 transition fit the observed layer counts; they are not yet
-//! established across seeds or matched block-for-block.
+//! BDS's block for block. Right for every block counted: the Overworld's in 3,108 chunks of eleven seeds, the Nether's
+//! in 228 of three (`docs/research/bedrock-same-seed-overworld.md`, "Base rocks").
+
+use std::ops::Range;
+
+use unastar_noise::random_hashes::DEPTH_BASED_LAYER;
+use unastar_noise::xoroshiro::PositionalRandomFactory;
 
 use super::generated::bb;
 use super::rng::BedrockRandom;
+use crate::world::ChunkPos;
 use crate::world::chunk::MIN_Y;
 use crate::world::generator::proto::DenseBlocks;
-use std::ops::Range;
 
-/// Keeps the stream of the base rocks apart from the surfaces' stream.
-pub(super) const SALT: u32 = 0x6261_7365;
+/// Above y 0 there is less deepslate the higher it is, and from here on none.
+const ONLY_STONE: i32 = 8;
+
+/// The random of a chunk's bedrock. It knows the place alone: every world has the same bedrock.
+fn bedrock_random(pos: ChunkPos, [x, z]: [u32; 2]) -> BedrockRandom {
+    let place = (pos.x as u32).wrapping_mul(x);
+    BedrockRandom::new(place.wrapping_add((pos.z as u32).wrapping_mul(z)))
+}
+
+/// What a draw for each column says, by `x * 16 + z`: `least` and up to `bound - 1` more.
+fn thickness(random: &mut BedrockRandom, least: i32, bound: i32) -> [i32; 256] {
+    std::array::from_fn(|_| least + random.next_int(bound))
+}
 
 /// Bedrock at the bottom and at the top of the Nether.
-///
-/// Unbroken columns of 2 to 5 blocks below and 1 to 5 above, each as common as
-/// the others: counted in 100 BDS chunks
-/// (`tests/fixtures/bds_1_26_51_seed_12345_nether.json`).
-///
-/// **unmeasured: to confirm by BDS fixture**: which column gets which.
-pub(super) fn nether(blocks: &mut DenseBlocks, bounds: Range<i32>, rng: &mut BedrockRandom) {
-    for z in 0..16 {
-        for x in 0..16 {
-            let floor = bounds.start..bounds.start + 2 + rng.next_int(4);
-            let roof = bounds.end - 1 - rng.next_int(5)..bounds.end;
-            for y in floor.chain(roof) {
-                blocks.set_block(x, y as i16, z, bb::BEDROCK);
+pub(super) fn nether(blocks: &mut DenseBlocks, bounds: Range<i32>, pos: ChunkPos) {
+    // The low halves of the numbers Java mixes chunk positions with.
+    let mut random = bedrock_random(pos, [0x9939_f508, 0xf156_5bd5]);
+    let floor = thickness(&mut random, 2, 4);
+    let roof = thickness(&mut random, 1, 5);
+    for (column, (floor, roof)) in floor.into_iter().zip(roof).enumerate() {
+        let below = bounds.start..bounds.start + floor;
+        for y in below.chain(bounds.end - roof..bounds.end) {
+            blocks.set_block(
+                (column >> 4) as u8,
+                y as i16,
+                (column & 15) as u8,
+                bb::BEDROCK,
+            );
+        }
+    }
+}
+
+/// The Overworld's.
+pub(super) struct BaseRocks {
+    deepslate: PositionalRandomFactory,
+}
+
+impl BaseRocks {
+    pub(super) fn new(seed: i64) -> Self {
+        Self {
+            deepslate: PositionalRandomFactory::new(seed).fork_from_hash(DEPTH_BASED_LAYER),
+        }
+    }
+
+    fn is_deepslate(&self, x: i32, y: i32, z: i32) -> bool {
+        y <= 0 || self.deepslate.at(x, y, z).next_float() < 1.0 - y as f32 / ONLY_STONE as f32
+    }
+
+    pub(super) fn apply(&self, blocks: &mut DenseBlocks, pos: ChunkPos) {
+        // Not Java's numbers, but theirs with digits missing.
+        let mut random = bedrock_random(pos, [341_872_712, 132_899_541]);
+        let floor = thickness(&mut random, 2, 4);
+        for (column, floor) in floor.into_iter().enumerate() {
+            let (x, z) = ((column >> 4) as u8, (column & 15) as u8);
+            let (block_x, block_z) = (pos.x * 16 + i32::from(x), pos.z * 16 + i32::from(z));
+            for y in MIN_Y..ONLY_STONE {
+                if y < MIN_Y + floor {
+                    blocks.set_block(x, y as i16, z, bb::BEDROCK);
+                } else if blocks.get_block(x, y as i16, z) == bb::STONE
+                    && self.is_deepslate(block_x, y, block_z)
+                {
+                    blocks.set_block(x, y as i16, z, bb::DEEPSLATE);
+                }
             }
         }
     }
 }
 
-pub(super) fn apply(blocks: &mut DenseBlocks, rng: &mut BedrockRandom) {
+/// Keeps the stream of [`first`] apart from the surfaces' stream.
+pub(super) const SALT: u32 = 0x6261_7365;
+
+/// The Overworld's in worlds of version 1 and 2: as thick and as mixed as BDS's, at places of our own.
+pub(super) fn first(blocks: &mut DenseBlocks, rng: &mut BedrockRandom) {
     for z in 0..16 {
         for x in 0..16 {
             let thickness = 2 + rng.next_int(4);
@@ -49,7 +98,7 @@ pub(super) fn apply(blocks: &mut DenseBlocks, rng: &mut BedrockRandom) {
                     blocks.set_block(x, y as i16, z, bb::DEEPSLATE);
                 }
             }
-            for y in 1..8 {
+            for y in 1..ONLY_STONE {
                 if blocks.get_block(x, y as i16, z) == bb::STONE && rng.next_int(8) >= y {
                     blocks.set_block(x, y as i16, z, bb::DEEPSLATE);
                 }
