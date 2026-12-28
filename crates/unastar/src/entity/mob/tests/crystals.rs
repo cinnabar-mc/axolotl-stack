@@ -113,8 +113,8 @@ fn a_summoned_crystals_add_actor_matches_bds() {
 }
 
 /// A crystal goes on obsidian and bedrock, whichever side is clicked, and uses one
-/// item outside creative; on anything else, under a block and where another
-/// stands it does not.
+/// item outside creative; on anything else, under a block one or two up and where
+/// another stands it does not (BDS 1.26.71: under stone and a pane two up as well).
 #[test]
 fn a_crystal_is_placed_on_obsidian_and_bedrock_only() {
     for (base, face, over, placed) in [
@@ -122,15 +122,23 @@ fn a_crystal_is_placed_on_obsidian_and_bedrock_only() {
         ("minecraft:bedrock", 5, None, true),
         ("minecraft:stone", 1, None, false),
         ("minecraft:crying_obsidian", 1, None, false),
-        ("minecraft:obsidian", 1, Some("minecraft:glass"), false),
+        ("minecraft:obsidian", 1, Some((1, "minecraft:glass")), false),
+        ("minecraft:obsidian", 1, Some((2, "minecraft:stone")), false),
+        (
+            "minecraft:obsidian",
+            1,
+            Some((2, "minecraft:glass_pane")),
+            false,
+        ),
+        ("minecraft:obsidian", 1, Some((3, "minecraft:stone")), true),
     ] {
         for mode in [GameMode::Survival, GameMode::Creative] {
             let mut a = quiet(2, mode);
             a.move_player(GROUND);
             let clicked = IVec3::new(3, 64, 0);
             a.set_block(clicked, base);
-            if let Some(over) = over {
-                a.set_block(clicked + IVec3::Y, over);
+            if let Some((up, over)) = over {
+                a.set_block(clicked + IVec3::Y * up, over);
             }
             a.hold("minecraft:end_crystal", 5);
             click(&mut a, clicked, face);

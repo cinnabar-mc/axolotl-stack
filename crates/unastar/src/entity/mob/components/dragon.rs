@@ -9,7 +9,7 @@ use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, FloatRange};
 
-use super::common::{insert, insert_infallible};
+use super::common::{inert, insert, insert_infallible};
 use crate::entity::definition::{ComponentError, ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::constants::TICKS_PER_SECOND;
 
@@ -53,17 +53,6 @@ pub struct DragonScanning;
 /// `minecraft:behavior.dragondeath`: die with a show.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DragonDeath;
-
-/// `minecraft:behavior.dragonchargeplayer`.
-#[derive(Component, Debug, Clone, Copy, PartialEq)]
-pub struct DragonCharge {
-    pub speed: f64,
-    pub turn: f64,
-    /// Distances from the point it charges at.
-    pub zone: (f64, f64),
-    /// It gives up this many ticks after it left the zone.
-    pub give_up: u32,
-}
 
 /// `minecraft:behavior.dragonstrafeplayer`.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -124,18 +113,6 @@ fn colour(text: &str) -> Result<i32, DragonError> {
         .ok_or_else(|| DragonError::Colour(text.to_owned()))
 }
 
-fn compile_charge(b: body::BehaviorDragonchargeplayer) -> Result<DragonCharge, DragonError> {
-    Ok(DragonCharge {
-        speed: f64::from(bounded("active_speed", b.active_speed, MAX_SPEED)?),
-        turn: f64::from(bounded("turn_speed", b.turn_speed, MAX_SPEED)?),
-        zone: zone(b.target_zone)?,
-        give_up: ticks(
-            "continue_charge_threshold_time",
-            b.continue_charge_threshold_time,
-        )?,
-    })
-}
-
 fn compile_strafe(b: body::BehaviorDragonstrafeplayer) -> Result<DragonStrafe, DragonError> {
     Ok(DragonStrafe {
         speed: f64::from(bounded("active_speed", b.active_speed, MAX_SPEED)?),
@@ -178,7 +155,7 @@ pub fn register_component_kinds(
     insert_infallible(builder, |_: body::BehaviorDragontakeoff| DragonTakeoff)?;
     insert_infallible(builder, |_: body::BehaviorDragonscanning| DragonScanning)?;
     insert_infallible(builder, |_: body::BehaviorDragondeath| DragonDeath)?;
-    insert(builder, compile_charge)?;
+    inert::<body::BehaviorDragonchargeplayer>(builder)?;
     insert(builder, compile_strafe)?;
     insert(builder, compile_flaming)
 }

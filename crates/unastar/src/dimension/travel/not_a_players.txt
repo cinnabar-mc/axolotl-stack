@@ -117,7 +117,6 @@ DespawnTimer
 DigGoal
 DoorBreakState
 Dragon
-DragonCharge
 DragonDeath
 DragonFlaming
 DragonHoldingPattern

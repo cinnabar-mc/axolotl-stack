@@ -1,17 +1,18 @@
 //! What a hit does to the dragon.
 //!
-//! A hit on the head counts in full, one anywhere else a quarter and one point
-//! more at most. Only players and explosions hurt it; what players shoot does not
-//! while it perches. After a quarter of its health in damage it leaves its perch.
-//! BDS 1.26.51 shows the quarter, for blows, arrows and explosions, and the arrows
-//! that do nothing to a perched dragon, wherever they hit it. The head and the
-//! leaving are provisional: Java Edition's rules, which public references give for
-//! Bedrock too.
+//! A shot that meets its head or neck counts in full, one anywhere else a quarter and
+//! one point more at most; a blow always counts as the latter. Only players and
+//! explosions hurt it; what players shoot does not while it perches. When it lost more
+//! than a quarter of its health on its perch it leaves. All measured on BDS 1.26.71
+//! (`docs/research/dragon-bds-1.26.71.md`).
+//!
+//! Where the part that counts in full ends is provisional: of 49 slow arrows that met
+//! the neck as it is here, 31 counted in full, and an arrow's place is only known once a
+//! tick.
 //!
 //! The hit does not say which part it met. Whoever deals it notes that first
-//! ([`aim_blow`], [`aim_shot`]), worked out here from where the attacker stands and
-//! looks, not from what a client says; without a note it is the body. An explosion
-//! never meets the head.
+//! ([`aim_blow`], [`aim_shot`]), worked out here, not from what a client says; without a
+//! note it is the body. An explosion never meets the head.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -20,10 +21,8 @@ use unastar_data::actor_components::body::ActorDamageCause;
 use super::Dragon;
 use super::crystals::Shielded;
 use super::parts::{Part, Parts, met, nearest};
-use crate::entity::components::{Health, Player, Position, Rotation};
+use crate::entity::components::{Health, Player, Position};
 use crate::entity::mob::combat::Hit;
-use crate::entity::mob::constants::MELEE_REACH;
-use crate::entity::projectile::view_direction;
 
 /// The share of a hit past the head, and the most it adds.
 const DULLED: f32 = 0.25;
@@ -38,30 +37,12 @@ fn parts(world: &World, dragon: Entity) -> Option<Parts> {
     Some(world.get::<Dragon>(dragon)?.pose(feet).parts())
 }
 
-/// A player with its eye at `eye` strikes `dragon`: the square of how far away
-/// what it strikes is. That is the part it looks at within its reach, else the
-/// nearest, which is only noted if it is within reach. `None` for what is no
-/// dragon.
-pub(crate) fn aim_blow(
-    world: &mut World,
-    dragon: Entity,
-    player: Entity,
-    eye: DVec3,
-) -> Option<f64> {
-    let parts = parts(world, dragon)?;
-    let ahead = world
-        .get::<Rotation>(player)
-        .map(|look| view_direction(look.yaw, look.pitch) * MELEE_REACH)
-        .filter(|ahead| ahead.is_finite());
-    let (part, far) = ahead
-        .and_then(|ahead| {
-            let (part, way) = met(&parts, eye, ahead, 0.0)?;
-            Some((part, (ahead * way).length_squared()))
-        })
-        .unwrap_or_else(|| nearest(&parts, eye));
-    let struck = (far <= MELEE_REACH * MELEE_REACH).then_some(part);
-    world.get_mut::<Dragon>(dragon)?.struck = struck;
-    Some(far)
+/// A player strikes `target`. BDS 1.26.71 takes a blow on a dragon as one on the body,
+/// wherever the player stands and looks: what a shot noted does not count for it.
+pub(crate) fn aim_blow(world: &mut World, target: Entity) {
+    if let Some(mut state) = world.get_mut::<Dragon>(target) {
+        state.struck = None;
+    }
 }
 
 /// How far along `velocity` from `from` a projectile meets a part of `dragon`,
@@ -109,7 +90,7 @@ pub(crate) fn taken(world: &mut World, target: Entity, hit: Hit) -> Option<Hit> 
     if !(explosion || by_player) {
         return None;
     }
-    let damage = if part == Part::Head {
+    let damage = if matches!(part, Part::Head | Part::Neck) {
         hit.damage
     } else {
         hit.damage * DULLED + hit.damage.min(AT_LEAST)
