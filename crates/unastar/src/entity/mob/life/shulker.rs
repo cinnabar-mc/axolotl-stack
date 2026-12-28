@@ -1,30 +1,26 @@
 //! The shulker: a mob that sits on the side of a block in a shell.
 //!
 //! BDS 1.26.51's summon gives the actor data it starts with ([`actor_data`]) and
-//! the pack its health, goals, colours and shot. What the shell does is described
-//! nowhere and not measured; it follows Java Edition:
+//! the pack its health, goals, colours and shot. What the shell does is measured on
+//! BDS 1.26.71 (`docs/research/shulker-bds-1.26.71.md`):
 //!
-//! - It fills its block and does not move. The block at its face holds it, by a
-//!   whole side, and the cell it opens into must have no collision. When either
-//!   goes it turns to another side that fits, else it teleports.
+//! - It fills its cell and does not move. The block at its face holds it if it is one
+//!   that does ([`holds`]), and one that does not may be before its opening. When its
+//!   holder goes or it is shut in it turns to the first other side that fits, else it
+//!   teleports. A liquid in its cell makes it teleport as well.
 //! - Without a target it opens a little now and then to look around. While it has
 //!   one it is wide open, and shoots (`mob::ai::ranged`,
 //!   `entity::projectile::homing`).
-//! - Shut, it has [`SHELL_ARMOUR`] armour points and arrows and tridents bounce
-//!   off it.
-//! - In a boat or minecart it opens and shuts all the same and nothing holds it;
-//!   it teleports out of one.
-//! - A piston's head that comes into its cell makes it jump one cell ahead, and one that
-//!   comes up from below one cell down, into the piston, where it stays (BDS 1.26.51,
-//!   `data/measured/mobs/pushed.json`). A head beside it and the blocks a piston moves
-//!   do not move it; one that lands in its cell hurts it, and then it teleports (BDS: 1
-//!   and 5 ticks after the first hurt, here 1). Provisional: that a head from above sends
-//!   it ahead too, and that it does not jump into a cell that is taken.
+//! - Shut, it has [`SHELL_ARMOUR`] armour points and no projectile hurts it.
+//! - In a boat or minecart it opens and shuts all the same and nothing holds it.
+//! - A piston's head or a block it moves that comes into its cell takes it one cell along
+//!   ([`after_pistons`]). A block that gets there otherwise hurts it, and the tick after it
+//!   teleports.
 //! - Teleporting tries [`TELEPORT_TRIES`] random cells near it. A hit that leaves
-//!   it under half its health makes it try one time in four.
-//! - A shulker's bullet that hits an open one makes it teleport and leave another
-//!   of its colour behind, less likely the more shulkers are around: that keeps
-//!   their number in bounds.
+//!   it under half its health makes it try one time in four, but it comes back at once
+//!   ([`flee`]).
+//! - A shulker's bullet that hits an open one makes another without a colour, less likely
+//!   the more shulkers are around ([`multiply`]): that keeps their number in bounds.
 
 use std::collections::HashMap;
 
@@ -35,29 +31,25 @@ use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
-use zuri_nbt::NBTTag;
 
 use crate::dimension::build_range;
 use crate::ecs::TickCounter;
 use crate::entity::EntityRandom;
-use crate::entity::components::{FallDistance, Health, Position, Rotation, Velocity};
-use crate::entity::definition::DefinitionState;
+use crate::entity::components::{FallDistance, Health, Position, Rotation, RuntimeId, Velocity};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::drop_target;
 use crate::entity::mob::combat::Hit;
 use crate::entity::mob::components::{PeekConfig, SelfEvent};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::net::network::MobNetState;
-use crate::entity::mob::net::sound::play_level_sound;
-use crate::entity::mob::persistence::ActorDecodeError;
+use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
 use crate::entity::mob::state::{AttackTarget, Dead, StruckBy};
-use crate::entity::mob::{Inherited, MobKind, spawn_offspring};
+use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::player_life::authority::push_players_out;
 use crate::entity::riding::{Leave, Riding, dismount};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::BlockId;
-use crate::registry::collision::block_collision_aabbs;
-use crate::server::game::block_update::support::{Face, face_covered};
+use crate::server::game::block_update::support::Face;
 use crate::server::game::redstone::Redstone;
 use crate::server::game::redstone::kinds::FACES;
 use crate::world::chunk::blocks;
@@ -68,27 +60,27 @@ pub(crate) const SHELL_ARMOUR: f32 = 20.0;
 const IDLE_PEEK: u8 = 30;
 const ATTACK_PEEK: u8 = 100;
 const LID_STEP: u8 = 5;
-/// It looks around one tick in this many, for one to three times [`IDLE_TICKS`].
+/// It looks around one tick in this many, for one to three times [`IDLE_TICKS`] less
+/// the tick it opens in: 19, 39 or 59.
 const IDLE_CHANCE: u32 = 40;
 const IDLE_TICKS: u32 = 20;
 const TELEPORT_TRIES: usize = 5;
 /// How far it teleports, in blocks on each axis.
 const TELEPORT_REACH: i32 = 8;
-/// Hurt below this share of its health, it teleports one time in
-/// [`FLEE_CHANCE`].
+/// Hurt below this share of its health, in whole points rounded up, it teleports one time
+/// in [`FLEE_CHANCE`].
 const FLEE_HEALTH: f32 = 0.5;
 const FLEE_CHANCE: u32 = 4;
-/// Every other shulker this near takes a fifth off the chance that a bullet
-/// makes one more.
-const CROWD_RANGE: f64 = 8.0;
+/// Every shulker this near, but for the one that was hit and one more, takes a fifth off
+/// the chance that a bullet makes another. To the side 4 blocks count and 5 do not, over
+/// it 8 do and 9 do not.
+const CROWD_REACH: f64 = 4.5;
+const CROWD_HEIGHT: f64 = 8.0;
 const CROWD: f32 = 5.0;
 
 const OPEN_SOUND: &str = "shulker.open";
 const CLOSE_SOUND: &str = "shulker.close";
 const TELEPORT_SOUND: &str = "teleport";
-
-/// The side it sits on, as Java Edition's records name it.
-const FACE_TAG: &str = "AttachFace";
 
 /// The shell of a shulker.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
@@ -106,6 +98,10 @@ pub(crate) struct Shell {
     fits: Option<[u32; 3]>,
     /// The tick from which on it teleports, because a block choked it.
     leaves: Option<u64>,
+    /// The tick a piston last came at it in: a move takes two, and only one counts.
+    pushed: Option<u64>,
+    /// A hit just shut it ([`flee`]): it stays shut for the next tick of its own.
+    fled: bool,
 }
 
 /// How wide and high a shut shell is to a player: it lands 0.98 over the floor and stops
@@ -149,6 +145,8 @@ impl Default for Shell {
             idle: 0,
             fits: None,
             leaves: None,
+            pushed: None,
+            fled: false,
         }
     }
 }
@@ -161,10 +159,6 @@ fn cell_of(feet: DVec3) -> IVec3 {
 /// Where a shulker in `cell` stands.
 fn feet_in(cell: IVec3) -> DVec3 {
     cell.as_dvec3() + DVec3::new(0.5, 0.0, 0.5)
-}
-
-fn middle(feet: DVec3) -> DVec3 {
-    feet + DVec3::Y * 0.5
 }
 
 /// The rows a new shulker has besides every living mob's (BDS 1.26.51's summon,
@@ -191,17 +185,58 @@ fn surroundings(world: &World, cell: IVec3, face: Face) -> Option<[u32; 3]> {
     ])
 }
 
-fn fits([own, holder, opens_into]: [u32; 3], face: Face) -> bool {
-    own == *blocks::AIR
-        && face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
-        && block_collision_aabbs(opens_into).next().is_none()
+/// Solid blocks that hold no shulker all the same, and others that do (BDS 1.26.71, 1,227
+/// blocks in their default state).
+const HOLDS_NOT: [&str; 5] = [
+    "minecraft:beacon",
+    "minecraft:glowstone",
+    "minecraft:honey_block",
+    "minecraft:sea_lantern",
+    "minecraft:tnt",
+];
+const HOLDS_TOO: [&str; 7] = [
+    "minecraft:chorus_flower",
+    "minecraft:chorus_plant",
+    "minecraft:farmland",
+    "minecraft:grass_path",
+    "minecraft:mangrove_roots",
+    "minecraft:piston",
+    "minecraft:sticky_piston",
+];
+/// So do the copper grates, of every age and waxed.
+const GRATE: &str = "copper_grate";
+
+/// Whether a block of `state` holds a shulker at any of its sides and, before the opening
+/// of one, shuts it in. Its shape does not count: glass, leaves and top slabs do neither.
+pub(crate) fn holds(world: &World, state: u32) -> bool {
+    world
+        .registry()
+        .get_by_runtime_id(state)
+        .is_some_and(|entry| {
+            let name = entry.string_id.as_str();
+            HOLDS_TOO.contains(&name)
+                || name.ends_with(GRATE)
+                || (entry.data.solid && !HOLDS_NOT.contains(&name))
+        })
+}
+
+/// Whether a block of `state` holds a shulker whose side `face` it is at. A piston holds
+/// none on top of it; a sticky one does. (Every block was asked about its top and,
+/// for what shuts a shulker in, its underside. That the other sides hold alike is
+/// provisional.)
+pub(crate) fn holds_at(world: &World, state: u32, face: Face) -> bool {
+    holds(world, state) && !(face == Face::Down && world.registry().is(state, BlockId::PISTON))
+}
+
+fn fits(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool {
+    own == *blocks::AIR && holds_at(world, holder, face) && !holds(world, opens_into)
 }
 
 /// The first side of `cell` a shell fits on.
 fn side_to_hold(world: &World, cell: IVec3) -> Option<Face> {
-    FACES
-        .into_iter()
-        .find(|&face| surroundings(world, cell, face).is_some_and(|around| fits(around, face)))
+    FACES.into_iter().find(|&face| {
+        surroundings(world, cell, face).is_some_and(|around| fits(world, around, face))
+    })
 }
 
 /// A shulker, whether it has a target and whether it rides.
@@ -210,67 +245,116 @@ type Shelled = (
     Has<AttackTarget>,
     Has<Riding>,
     Option<&'static MobNetState>,
+    &'static Position,
+    &'static RuntimeId,
 );
+
+/// One that is due: its id, whether it has a target and whether it rides.
+type Due = (i64, Entity, bool, bool);
 
 /// System (exclusive, `PhysicsSet`, between the AI and the move): keep every
 /// shulker in its place, unless it rides, and open and shut its shell. One that
-/// has just appeared waits for the next tick.
+/// has just appeared waits for the next tick. One that shares its cell with another tries to
+/// teleport until it is alone, the newest first.
 pub(crate) fn tick_shulkers(
     world: &mut World,
     shulkers: &mut QueryState<Shelled, (With<Shell>, Without<Dead>)>,
-    mut due: Local<Vec<(Entity, bool, bool)>>,
+    mut due: Local<Vec<Due>>,
 ) {
-    due.extend(
-        shulkers
-            .iter(world)
-            .filter(|(_, _, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
-            .map(|(mob, hunting, rides, _)| (mob, hunting, rides)),
-    );
+    let mut cells: HashMap<IVec3, u32> = HashMap::new();
+    for (mob, hunting, rides, net, position, id) in shulkers.iter(world) {
+        if !rides {
+            *cells.entry(cell_of(position.0)).or_default() += 1;
+        }
+        if !net.is_some_and(MobNetState::in_spawn_tick) {
+            due.push((id.0, mob, hunting, rides));
+        }
+    }
     if due.is_empty() {
         return;
     }
-    let heads: Vec<(IVec3, IVec3)> = world
+    let comers: Vec<Comer> = world
         .get_resource::<Redstone>()
         .map(Redstone::actor_pushes)
         .into_iter()
         .flatten()
-        .filter_map(|push| Some((push.head?, push.dir)))
+        .flat_map(|push| {
+            // A head comes in the first tick of a move, the blocks before it land in the
+            // second.
+            let landed = push.carry_once.then_some(push.pushers);
+            let landed = landed.into_iter().flatten();
+            let landed = landed.map(|(aabb, _)| (aabb.min.floor().as_ivec3(), false));
+            let heads = push.head.map(|cell| (cell, true));
+            let cells: Vec<(IVec3, bool)> = heads.into_iter().chain(landed).collect();
+            let way = push.dir;
+            cells
+                .into_iter()
+                .map(move |(cell, head)| Comer { cell, way, head })
+        })
         .collect();
-    for (mob, hunting, rides) in due.drain(..) {
-        tick(world, mob, hunting, rides, &heads);
+    due.sort_unstable_by_key(|(id, ..)| std::cmp::Reverse(*id));
+    for (_, mob, hunting, rides) in due.drain(..) {
+        let cell = world.get::<Position>(mob).map(|at| cell_of(at.0));
+        if !rides
+            && let Some(sharing) = cell.and_then(|cell| cells.get_mut(&cell))
+            && *sharing > 1
+            && teleport(world, mob)
+        {
+            *sharing -= 1;
+            continue;
+        }
+        tick(world, mob, hunting, rides, &comers);
     }
 }
 
-/// Where a shulker in `cell` is after the piston heads `heads`, each with its way, came
-/// out in this tick.
-fn after_pistons(world: &World, cell: IVec3, heads: &[(IVec3, IVec3)]) -> IVec3 {
-    let Some((_, way)) = heads.iter().find(|(head, _)| *head == cell) else {
+/// What a piston brings into a cell in this tick.
+#[derive(Debug, Clone, Copy)]
+struct Comer {
+    cell: IVec3,
+    way: IVec3,
+    /// The head, not a block before it.
+    head: bool,
+}
+
+/// Where a shulker in `cell`, held at `face`, is after pistons moved `comers`: one cell
+/// along. If that is taken a head lifts it on top of what is there, leaves it on the way
+/// west and down, and puts it into the block on the way up, which it then leaves. A block
+/// comes into its cell and hurts it, but to the west and north it gets under what is ahead,
+/// unless it sat on the ground. (BDS 1.26.71, three of each and alike but for one, which stayed
+/// where two climbed. Provisional: the way up, of which the recorded table has nothing.)
+fn after_pistons(world: &World, cell: IVec3, face: Face, comers: &[Comer]) -> IVec3 {
+    let Some(comer) = comers.iter().find(|comer| comer.cell == cell) else {
         return cell;
     };
-    let to = if *way == IVec3::Y {
-        cell - *way
-    } else {
-        cell + *way
+    let free = |cell: IVec3| world.block_at(cell) == Some(*blocks::AIR);
+    let ahead = cell + comer.way;
+    let instead = match (comer.head, comer.way) {
+        (_, _) if free(ahead) => return ahead,
+        (true, IVec3::Y) => return ahead,
+        (true, IVec3::X | IVec3::Z | IVec3::NEG_Z) => ahead + IVec3::Y,
+        (false, IVec3::NEG_X | IVec3::NEG_Z) if face != Face::Down => ahead - IVec3::Y,
+        _ => return cell,
     };
-    let free = world
-        .block_at(to)
-        .is_some_and(|state| state == *blocks::AIR || is_piston(world, state));
-    if free { to } else { cell }
+    if free(instead) { instead } else { cell }
 }
 
-fn is_piston(world: &World, state: u32) -> bool {
-    let blocks = world.registry();
-    blocks.is(state, BlockId::PISTON) || blocks.is(state, BlockId::STICKY_PISTON)
+/// Whether the block at `cell` is one a piston moves right now.
+fn on_the_way(world: &World, cell: IVec3) -> bool {
+    world.block_at(cell).is_some_and(|state| {
+        let entry = world.registry().get_by_runtime_id(state);
+        entry.is_some_and(|entry| entry.string_id == "minecraft:moving_block")
+    })
 }
 
-/// Whether a shell held at `face` stays where it is. What came into its own cell does not
-/// move it, only hurt it ([`after_hurt`]); in a piston it stays whatever is over it.
+/// Whether a shell stays where it is. Of what came into its own cell only a liquid moves it;
+/// a block does not, only hurts it ([`after_hurt`]).
 fn stays(world: &World, [own, holder, opens_into]: [u32; 3], face: Face) -> bool {
-    face_covered(holder, face.opposite(), [0.0, 1.0, 0.0, 1.0])
-        && (is_piston(world, own) || block_collision_aabbs(opens_into).next().is_none())
+    holds_at(world, holder, face)
+        && !holds(world, opens_into)
+        && world.registry().liquid_state(own).is_none()
 }
 
-fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IVec3, IVec3)]) {
+fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, comers: &[Comer]) {
     let (Some(mut feet), Some(mut shell)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world.get::<Shell>(mob).copied(),
@@ -290,8 +374,19 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
         shell.leaves = None;
     }
     if !rides {
-        cell = after_pistons(world, cell, heads);
-        if let Some(around) = surroundings(world, cell, shell.face)
+        let from = cell;
+        let pushed_before = shell.pushed.is_some_and(|tick| tick + 1 == now);
+        if !pushed_before && comers.iter().any(|comer| comer.cell == cell) {
+            cell = after_pistons(world, cell, shell.face, comers);
+            shell.pushed = Some(now);
+        }
+        // One that was pushed looks for a hold in the next tick, and one whose holder is on
+        // its way, or a block into its own cell, waits for it.
+        if cell == from
+            && ![cell, cell + shell.face.offset()]
+                .into_iter()
+                .any(|cell| on_the_way(world, cell))
+            && let Some(around) = surroundings(world, cell, shell.face)
             && shell.fits != Some(around)
         {
             if stays(world, around, shell.face) {
@@ -310,10 +405,14 @@ fn tick(world: &mut World, mob: Entity, hunting: bool, rides: bool, heads: &[(IV
         hold_still(world, mob, feet);
     }
 
-    let peek = next_peek(world, &mut shell, hunting);
+    let peek = if std::mem::take(&mut shell.fled) {
+        0
+    } else {
+        next_peek(world, &mut shell, hunting)
+    };
     if peek != shell.peek {
         shell.peek = peek;
-        turn_lid(world, mob, peek, middle(feet));
+        turn_lid(world, mob, peek, feet);
     }
     let was = shell.lid;
     shell.lid = if shell.lid < peek {
@@ -363,16 +462,16 @@ fn next_peek(world: &mut World, shell: &mut Shell, hunting: bool) -> u8 {
     } else {
         let rng = &mut world.resource_mut::<EntityRandom>().0;
         if rng.gen_range(0..IDLE_CHANCE) == 0 {
-            shell.idle = IDLE_TICKS * rng.gen_range(1..=3);
+            shell.idle = IDLE_TICKS * rng.gen_range(1..=3) - 1;
         }
     }
     if shell.idle > 0 { IDLE_PEEK } else { 0 }
 }
 
-/// The shell starts to open to `peek`, or to shut.
+/// The shell starts to open to `peek`, or to shut. It is heard a tick later, at its feet.
 fn turn_lid(world: &mut World, mob: Entity, peek: u8, at: DVec3) {
     let sound = if peek == 0 { CLOSE_SOUND } else { OPEN_SOUND };
-    play_level_sound(world, Some(mob), at, sound, -1);
+    queue_synced_sound(world, Some(mob), at, sound, -1);
     let Some(config) = world.get::<PeekConfig>(mob).cloned() else {
         return;
     };
@@ -391,12 +490,9 @@ fn turn_lid(world: &mut World, mob: Entity, peek: u8, at: DVec3) {
     }
 }
 
-/// Teleport `mob` to a cell near it that fits; whether it found one.
-pub(crate) fn teleport(world: &mut World, mob: Entity) -> bool {
-    let Some(from) = world.get::<Position>(mob).map(|position| position.0) else {
-        return false;
-    };
-    let start = cell_of(from);
+/// A cell near `mob` that fits, and the side of it to sit on, if a few tries find one.
+fn place_near(world: &mut World, mob: Entity) -> Option<(IVec3, Face)> {
+    let start = cell_of(world.get::<Position>(mob)?.0);
     let taken: Vec<IVec3> = world
         .query_filtered::<&Position, With<Shell>>()
         .iter(world)
@@ -414,12 +510,47 @@ pub(crate) fn teleport(world: &mut World, mob: Entity) -> bool {
             continue;
         }
         if let Some(face) = side_to_hold(world, cell) {
-            play_level_sound(world, Some(mob), middle(from), TELEPORT_SOUND, -1);
-            settle(world, mob, cell, face);
-            return true;
+            return Some((cell, face));
         }
     }
-    false
+    None
+}
+
+/// Teleport `mob` to a cell near it that fits; whether it found one.
+pub(crate) fn teleport(world: &mut World, mob: Entity) -> bool {
+    let Some(from) = world.get::<Position>(mob).map(|position| position.0) else {
+        return false;
+    };
+    let Some((cell, face)) = place_near(world, mob) else {
+        return false;
+    };
+    play_level_sound(world, Some(mob), from, TELEPORT_SOUND, -1);
+    settle(world, mob, cell, face);
+    true
+}
+
+/// A hit makes `mob` teleport, and it comes back in the same tick: on BDS 1.26.71 its
+/// teleport is heard, its viewers are told that it is shut, without the sound of that, and it
+/// has not moved. (1.26.51's was elsewhere afterwards.) They are told of the other cell and
+/// side in that tick as well, which this server leaves out. Provisional: that one with a
+/// target opens again a tick later.
+fn flee(world: &mut World, mob: Entity) -> bool {
+    let Some(from) = world.get::<Position>(mob).map(|position| position.0) else {
+        return false;
+    };
+    if place_near(world, mob).is_none() {
+        return false;
+    }
+    play_level_sound(world, Some(mob), from, TELEPORT_SOUND, -1);
+    if let Some(mut shell) = world.get_mut::<Shell>(mob) {
+        shell.peek = 0;
+        shell.idle = 0;
+        shell.fled = true;
+    }
+    if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
+        metadata.set_int(ids::PEEK_ID, 0);
+    }
+    true
 }
 
 /// `mob` is in `cell` from now on, off whatever it rode, shutting, with nobody in
@@ -447,9 +578,10 @@ fn settle(world: &mut World, mob: Entity, cell: IVec3, face: Face) {
     }
 }
 
-/// Whether `mob` is a shulker in a shut shell.
+/// Whether `mob` is a shulker in a shut shell: from the tick it starts to shut to the
+/// tick it starts to open, wherever its lid is.
 pub(crate) fn is_shut(world: &World, mob: Entity) -> bool {
-    world.get::<Shell>(mob).is_some_and(|shell| shell.lid == 0)
+    world.get::<Shell>(mob).is_some_and(|shell| shell.peek == 0)
 }
 
 /// The projectile that hits `actor` this tick.
@@ -461,15 +593,10 @@ fn struck_by(world: &World, actor: Entity) -> Option<ActorType> {
         .and_then(|struck| struck.actor_type)
 }
 
-/// Whether a hit of `cause` bounces off the shut shell of `mob`: an arrow's or a
-/// trident's.
+/// Whether a hit of `cause` does nothing to `mob`, because its shell is shut: no projectile
+/// gets through one.
 pub(crate) fn deflects(world: &World, mob: Entity, cause: ActorDamageCause) -> bool {
-    cause == ActorDamageCause::Projectile
-        && is_shut(world, mob)
-        && matches!(
-            struck_by(world, mob),
-            Some(ActorType::Arrow | ActorType::ThrownTrident)
-        )
+    cause == ActorDamageCause::Projectile && is_shut(world, mob)
 }
 
 /// `hit` hurt `mob` and it lives: a shulker may teleport away.
@@ -479,7 +606,7 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
     }
     let weak = world
         .get::<Health>(mob)
-        .is_some_and(|health| health.current < health.max * FLEE_HEALTH);
+        .is_some_and(|health| health.current.ceil() < health.max * FLEE_HEALTH);
     let flees = weak
         && world
             .resource_mut::<EntityRandom>()
@@ -487,7 +614,7 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
             .gen_range(0..FLEE_CHANCE)
             == 0;
     if flees {
-        teleport(world, mob);
+        flee(world, mob);
     } else if hit.cause == ActorDamageCause::Suffocation {
         // A block in its cell chokes it.
         let next = world.resource::<TickCounter>().current + 1;
@@ -501,12 +628,14 @@ pub(crate) fn after_hurt(world: &mut World, mob: Entity, hit: &Hit) {
     }
 }
 
-/// A bullet hit an open shulker: it teleports, and another may take its place.
+/// A bullet hit an open shulker: it teleports as from any hit, back to where it is
+/// ([`flee`]), and another without its colour comes into the same cell, which one
+/// of them leaves ([`tick_shulkers`]).
 fn multiply(world: &mut World, mob: Entity) {
     if is_shut(world, mob) {
         return;
     }
-    let (Some(from), Some(identifier)) = (
+    let (Some(at), Some(identifier)) = (
         world.get::<Position>(mob).map(|position| position.0),
         world
             .get::<MobKind>(mob)
@@ -514,73 +643,24 @@ fn multiply(world: &mut World, mob: Entity) {
     ) else {
         return;
     };
-    // Its colour is the group it was given last.
-    let colour = world.get::<DefinitionState>(mob).and_then(|state| {
-        state
-            .group_history()
-            .filter(|(_, added)| *added)
-            .last()
-            .map(|(group, _)| group.to_owned())
-    });
-    if !teleport(world, mob) {
+    if !flee(world, mob) {
         return;
     }
     let near = world
         .query_filtered::<&Position, (With<Shell>, Without<Dead>)>()
         .iter(world)
-        .filter(|position| (position.0 - from).abs().max_element() <= CROWD_RANGE + 1.0)
+        .filter(|position| {
+            let away = (position.0 - at).abs();
+            away.x.max(away.z) <= CROWD_REACH && away.y <= CROWD_HEIGHT
+        })
         .count();
+    // Neither the one that was hit nor the first beside it counts.
+    let crowd = near.saturating_sub(2) as f32;
     let roll: f32 = world.resource_mut::<EntityRandom>().0.r#gen();
-    if roll < near.saturating_sub(1) as f32 / CROWD {
+    if roll < crowd / CROWD {
         return;
     }
-    let inherited = Inherited {
-        groups: [colour.as_deref(), None, None],
-        owner: None,
-    };
-    if let Err(error) = spawn_offspring(world, &identifier, from, inherited) {
+    if let Err(error) = spawn_mob(world, &identifier, at, 0.0, SpawnCause::Spawned) {
         warn!(%error, "a bullet could not make another shulker");
     }
-}
-
-/// The tags of a shulker's record.
-pub(crate) fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
-    let shell = world.get::<Shell>(mob)?;
-    Some((FACE_TAG, NBTTag::Byte((shell.face as u8).into())))
-}
-
-/// Give a restored shulker the side its record names. It comes back shut.
-pub(crate) fn restore(
-    world: &mut World,
-    mob: Entity,
-    fields: &HashMap<String, NBTTag>,
-) -> Result<(), ActorDecodeError> {
-    let number = match fields.get(FACE_TAG) {
-        None => return Ok(()),
-        Some(NBTTag::Byte(value)) => value.0,
-        Some(_) => {
-            return Err(ActorDecodeError::WrongType {
-                name: FACE_TAG,
-                kind: "a Byte",
-            });
-        }
-    };
-    let Some(cell) = world
-        .get::<Position>(mob)
-        .map(|position| cell_of(position.0))
-    else {
-        return Ok(());
-    };
-    // A side that is none, or no longer holds it, is found out at its first tick.
-    let Some(face) = FACES.get(usize::from(number)).copied() else {
-        return Ok(());
-    };
-    let shell = world.get_mut::<Shell>(mob).map(|mut shell| {
-        shell.face = face;
-        *shell
-    });
-    if let (Some(shell), Some(mut metadata)) = (shell, world.get_mut::<EntityMetadata>(mob)) {
-        show(&mut metadata, &shell, cell);
-    }
-    Ok(())
 }

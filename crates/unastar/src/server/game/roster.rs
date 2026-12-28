@@ -573,6 +573,7 @@ pub fn build_platform(device_os: i32) -> EnumsBuildPlatform {
 }
 
 mod skin;
+pub(crate) use skin::float_text;
 pub use skin::{MAX_SKIN_BYTES, SkinRefusal, checked, login_skin, plain, written_geometry};
 
 #[cfg(test)]

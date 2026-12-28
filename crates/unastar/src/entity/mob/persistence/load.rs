@@ -438,7 +438,7 @@ fn restore_record(
 
 /// Whether the record of `mob` keeps what this server does not know: a boat's or
 /// minecart's, an end crystal's and a shulker's. The first says what BDS runs and
-/// this server does not; no BDS record of the others was seen, so what theirs say
+/// this server does not. BDS's shulkers say nothing of their shell; what a crystal's says
 /// beside [`super`]'s tags is not known.
 fn keeps_tags(world: &World, mob: Entity) -> bool {
     let mob = world.entity(mob);
@@ -784,7 +784,6 @@ fn restore_state(
     if let Some(ticks) = fields.int(bribe::BRIBE_TIME)? {
         bribe::restore(world, mob, ticks);
     }
-    crate::entity::mob::life::shulker::restore(world, mob, fields.0)?;
     crate::entity::mob::ai::spell::restore(world, mob, fields.0)?;
     crate::entity::riding::persist::restore(world, mob, fields.0)?;
     // A projectile's owner is who threw it.

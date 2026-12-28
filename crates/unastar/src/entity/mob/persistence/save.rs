@@ -64,6 +64,9 @@ const OPTIONAL_TAGS: [&str; 20] = [
     TIMER_SPAN,
 ];
 
+/// Tags this server once wrote and BDS never did: the side of a shulker, which finds it anew.
+const OLD_TAGS: [&str; 1] = ["AttachFace"];
+
 /// What the record of a vehicle, an end crystal or a shulker says that this
 /// server does not run: the command of a command block minecart, the block a
 /// minecart shows, a loot table no pack here has, whatever holds a crystal's
@@ -83,7 +86,8 @@ impl KeptTags {
                 // Only the storage key was in it, which is left out as it is read.
                 let emptied = *name == COMPONENTS
                     && matches!(value, NBTTag::Compound(value) if value.0.is_empty());
-                !(emptied || OPTIONAL_TAGS.contains(&name.as_str()))
+                let name = name.as_str();
+                !(emptied || OPTIONAL_TAGS.contains(&name) || OLD_TAGS.contains(&name))
             })
             .map(|(name, value)| (name.clone(), value.clone()));
         Self(kept.collect())
@@ -284,9 +288,6 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
         put(name, value);
     }
     if let Some((name, value)) = crate::entity::mob::ai::spell::save(world, mob) {
-        put(name, value);
-    }
-    if let Some((name, value)) = crate::entity::mob::life::shulker::save(world, mob) {
         put(name, value);
     }
     if let Some((name, links)) = crate::entity::riding::persist::save(world, mob) {
