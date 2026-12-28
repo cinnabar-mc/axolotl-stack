@@ -40,7 +40,9 @@ use crate::entity::mob::interaction::actions::MobActionQueue;
 #[cfg(feature = "java-data")]
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, make_maps, stock};
+#[cfg(feature = "java-data")]
+use crate::entity::mob::trade::make_maps;
+use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, stock};
 use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::xp_orb::XpOrb;
@@ -902,7 +904,11 @@ fn a_cartographer_sells_maps_to_what_the_world_has() {
         h.world().insert_resource(chunks);
         let mob = villager(&mut h, CARTOGRAPHER);
         assert!(stock(h.world(), mob));
-        assert_eq!(h.world().resource::<Maps>().count(), 0, "nobody looked yet");
+        assert_eq!(
+            h.world().resource::<Maps>().count_with_promised(),
+            0,
+            "nobody looked yet"
+        );
         make_maps(h.world(), mob);
         let sold = maps_of(&mut h, mob);
         make_maps(h.world(), mob);

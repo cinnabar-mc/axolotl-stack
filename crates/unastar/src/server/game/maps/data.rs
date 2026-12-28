@@ -350,8 +350,8 @@ impl Maps {
     }
 
     /// How many maps there are, those promised too.
-    #[cfg(test)]
-    pub(crate) fn count(&self) -> usize {
+    #[cfg(all(test, feature = "java-data"))]
+    pub(crate) fn count_with_promised(&self) -> usize {
         self.by_id.len() + self.promised.lock().len()
     }
 

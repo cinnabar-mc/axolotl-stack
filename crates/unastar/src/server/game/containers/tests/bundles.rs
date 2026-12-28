@@ -826,7 +826,7 @@ fn a_bundle_that_went_on_stays_open_for_long_as_on_bds() {
                         h.request(vec![throw(7, inside(bundle, 0, seven))]);
                     }
                     "late, the bundle taken" => {
-                        let there = At(Name::Levelentitycontainer, None, 0, bundle);
+                        let there = At(Name::LevelEntityContainer, None, 0, bundle);
                         h.request(vec![take(1, there, main(4, 0))]);
                     }
                     name => {

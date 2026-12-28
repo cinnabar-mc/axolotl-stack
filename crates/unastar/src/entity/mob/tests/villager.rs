@@ -32,7 +32,9 @@ use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::life::ageing::BabyAge;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
-use crate::entity::mob::trade::{Trades, make_maps, stock};
+#[cfg(feature = "java-data")]
+use crate::entity::mob::trade::make_maps;
+use crate::entity::mob::trade::{Trades, stock};
 use crate::entity::mob::village::bed::Asleep;
 use crate::entity::mob::village::poi::{Claims, JOB_SITES, Poi, PointsOfInterest, Search};
 use crate::entity::mob::village::{NextLook, PLACE_REACH};
@@ -43,9 +45,12 @@ use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::blocks::set_block;
+#[cfg(feature = "java-data")]
 use crate::server::game::maps::Maps;
 use crate::server::game::world_stack;
-use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, world_to_chunk_coords};
+#[cfg(feature = "java-data")]
+use crate::world::ecs::ChunkPosition;
+use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 use crate::world::rules::{Difficulty, GameRules};
 use crate::world::weather::lightning;
 
@@ -305,6 +310,7 @@ fn only_a_villager_that_traded_keeps_its_trade_without_a_job_site() {
 
 /// A cartographer whose table is taken away and brought back has new offers each time, but
 /// no map is made before somebody looks at them: a piston cannot fill the world with maps.
+#[cfg(feature = "java-data")]
 #[test]
 fn a_table_that_comes_and_goes_makes_no_maps() {
     crate::world::search::tests::with_java_chunks(|mut chunks| {
@@ -322,7 +328,7 @@ fn a_table_that_comes_and_goes_makes_no_maps() {
         let table = IVec3::new(3, 64, -3);
         put_bed(&mut a, IVec3::new(-4, 64, 1));
         let mob = villager(&mut a, UNSKILLED, GROUND);
-        let maps = |a: &mut Arena| a.world().resource::<Maps>().count();
+        let maps = |a: &mut Arena| a.world().resource::<Maps>().count_with_promised();
         let mut sold = 0;
         for _ in 0..100 {
             put(&mut a, table, "minecraft:cartography_table");
