@@ -70,6 +70,7 @@ use jolyne::valentine::types::{ActorRuntimeId, EnumsMobEffectPacketPayloadEvent,
 use jolyne::valentine::{McpePacket, MobEffectPacket, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
+use crate::command::exec::speed::PlayerSpeed;
 use crate::entity::components::{
     ActiveEffect, ActorViewers, EffectType, Effects, GameMode, Health, Hunger, Player,
     PlayerSession, RuntimeEntityId, RuntimeId,
@@ -156,6 +157,12 @@ impl EffectModifiers {
         amounts(false)
             .fold(base, |speed, amount| speed * (1.0 + amount))
             .max(0.0)
+    }
+
+    /// These modifiers with what `/speed` does after them.
+    pub fn with_speed(mut self, speed: Option<&PlayerSpeed>) -> Self {
+        self.movement.extend(speed.and_then(PlayerSpeed::modifier));
+        self
     }
 
     /// These modifiers with the slowdown of a mob's cold before them.

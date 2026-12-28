@@ -7,11 +7,12 @@ use super::client_packets::permissions::{Access, access_of};
 use super::client_packets::screens::ScreenOptions;
 use super::roster;
 use crate::command::exec::PermissionLevel;
+use crate::command::exec::speed::PlayerSpeed;
 use crate::dimension::ActorRef;
 use crate::dimension::Dimension;
 use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, Hunger, MainInventory, OffhandSlot,
-    PlayerSession, PlayerUi, RuntimeEntityId,
+    PlayerSession, PlayerState, PlayerUi, RuntimeEntityId,
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, join_actor_data};
 use crate::entity::player_life::anchor_spawn::AnchorSpawn;
@@ -93,12 +94,17 @@ pub(crate) fn abilities_packet(
     }
 }
 
-/// A player's current abilities, from its game mode and operator status;
+/// A player's current abilities, from its game mode, operator status and `/speed`;
 /// players use one id as unique and runtime id.
 pub(crate) fn player_abilities(world: &World, player: Entity) -> Option<UpdateAbilitiesPacket> {
     let id = world.get::<RuntimeEntityId>(player)?.0;
     let mode = world.get::<GameMode>(player).copied().unwrap_or_default();
-    Some(abilities_packet(id, mode, access_of(world, player)))
+    let mut packet = abilities_packet(id, mode, access_of(world, player));
+    if let Some(speed) = world.get::<PlayerSpeed>(player) {
+        let state = world.get::<PlayerState>(player);
+        speed.show(&mut packet.data.layers, state.is_some_and(|s| s.flying));
+    }
+    Some(packet)
 }
 
 impl GameServer {

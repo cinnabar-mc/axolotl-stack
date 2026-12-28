@@ -29,6 +29,7 @@ mod respawn;
 mod respawn_screen;
 mod riding;
 mod rules;
+mod speed;
 
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;

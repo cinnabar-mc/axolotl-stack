@@ -16,6 +16,7 @@ use glam::DVec3;
 use super::exchange::{self, Arriving, Landing};
 use super::{Arrival, Departing};
 use crate::command::Operator;
+use crate::command::exec::speed::PlayerSpeed;
 use crate::command::exec::{CameraState, FogStack, FunctionSchedule, Kicked, UnlockedRecipes};
 use crate::crafting::unlocks::RecipeWatch;
 use crate::dimension::portal::end::{self, SeenCredits, WatchingCredits};
@@ -151,6 +152,7 @@ carried! {
     state: PlayerState,
     input: PlayerInput,
     input_locks: InputLocks,
+    speed: PlayerSpeed,
     rotation: Rotation,
     chunk_radius: ChunkRadius,
     health: Health,

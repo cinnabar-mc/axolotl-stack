@@ -1,8 +1,9 @@
 //! Vanilla commands with BDS 1.26.51 syntax and feedback.
 //!
 //! - **Syntax is data**: [`schema::CommandSchema`] is built from the captured
-//!   `AvailableCommandsPacket` (`unastar_data::commands`), sent unchanged to every
-//!   player at join, and drives the one generic [`parser`].
+//!   `AvailableCommandsPacket` (`unastar_data::commands`), sent to every player at
+//!   join with one command of ours behind it (`exec::speed`), and drives the one
+//!   generic [`parser`].
 //! - **Behaviour is code**: one executor function per command in [`exec`],
 //!   registered by name in the [`CommandRegistry`]. Executors read typed
 //!   arguments ([`Args::get`], [`Args::choice`]), resolve targets and positions

@@ -14,7 +14,7 @@
 //! (`entity::effects::EffectModifiers`) go with them, as BDS 1.26.51 sends
 //! them: health boost raises the maximum with a `HealthBoost` modifier while
 //! the defaults stay 20, speed and slowness modify the 0.1 movement (one
-//! entry per modifier added or removed).
+//! entry per modifier added or removed). `/speed`, which is ours, adds one of its own.
 
 use std::cmp::Reverse;
 
@@ -22,6 +22,7 @@ use bevy_ecs::prelude::*;
 use jolyne::valentine::types::{ActorRuntimeId, AttributeData};
 use jolyne::valentine::{McpePacket, UpdateAttributesPacket};
 
+use crate::command::exec::speed::PlayerSpeed;
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::{
     ActorViewers, Experience, Health, Hunger, Player, PlayerInput, PlayerSession, PlayerState,
@@ -172,7 +173,8 @@ pub fn every_attribute(world: &World, player: Entity) -> Vec<AttributeData> {
         .get::<EffectModifiers>(player)
         .cloned()
         .unwrap_or_default()
-        .with_cold(world.get::<Freezing>(player).copied());
+        .with_cold(world.get::<Freezing>(player).copied())
+        .with_speed(world.get::<PlayerSpeed>(player));
     let sprinting = world
         .get::<PlayerState>(player)
         .is_some_and(|state| state.sprinting);
@@ -342,6 +344,7 @@ pub fn sync_player_attributes(
             Option<&EffectModifiers>,
             Option<&Freezing>,
             Option<&PlayerMotion>,
+            Option<&PlayerSpeed>,
         ),
         Option<&PlayerState>,
         Option<&ActorViewers>,
@@ -371,7 +374,7 @@ pub fn sync_player_attributes(
             health,
             hunger,
             absorb,
-            (effects, cold, motion),
+            (effects, cold, motion, speed),
             state,
             shown_to,
             mut sent,
@@ -380,7 +383,8 @@ pub fn sync_player_attributes(
             continue;
         };
         let effects = effects.unwrap_or(&none);
-        let chilled = cold.map(|cold| effects.clone().with_cold(Some(*cold)));
+        let altered = (cold.is_some() || speed.is_some())
+            .then(|| effects.clone().with_cold(cold.copied()).with_speed(speed));
         let sprinting = state.is_some_and(|state| state.sprinting);
         // Once for each input, not again in a tick without one.
         let walks = std::mem::replace(&mut sent.walked, input.tick) != input.tick;
@@ -393,7 +397,7 @@ pub fn sync_player_attributes(
             health,
             hunger,
             absorb.map_or(0.0, |a| a.0),
-            chilled.as_ref().unwrap_or(effects),
+            altered.as_ref().unwrap_or(effects),
             soul,
             sprinting,
         );

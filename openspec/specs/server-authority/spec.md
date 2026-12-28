@@ -241,7 +241,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`judge_position`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
 
 ### Requirement: A trust gives a client nothing it could not do
 For every trust but flight the copy SHALL simulate the input and follow the client no farther than it could have come itself with what the trust is about: in position, along a way the player's box fits through; in velocity; and in ground contact. What is left MUST be judged like any other input. A knockback SHALL keep half of the copy's velocity, never of the reported one.
@@ -835,3 +835,25 @@ A packet the server relays from one client to others waits in the send queue of 
 - **THEN** nobody receives it and the sender stays connected
 
 Evidence: crates/unastar/src/server/game/client_packets.rs (`relay_emote`, `relay_emote_list`), crates/unastar/src/server/broadcast.rs (`relay_player_swing`, `forged_or_non_swing_animations_are_ignored`), crates/unastar/src/server/game/client_packets/tests.rs (`hostile_emotes_are_bounded`, `emotes_reach_the_other_players_with_the_server_flag_like_bds`, `emote_lists_reach_the_other_players_unchanged_like_bds`)
+
+### Requirement: A player with a speed of its own is taken at its word
+`/speed` is ours, no command of BDS. It SHALL run for operators while cheats are allowed and change the player that runs it until it leaves. The server SHALL take the inputs of a player whose speed is not the normal one like a flying player's, up to 64 blocks times that speed (at least 64), and MUST NOT correct them. For 20 inputs after a change the faster speed counts. While such a player flies, each played input MUST be answered with the velocity its keys and yaw ask for.
+
+#### Scenario: A fast flight
+- **WHEN** a creative player at `/speed 200` flies forward 108.9 blocks an input
+- **THEN** the copy goes the same way, no correction is sent, and every input is answered with a velocity of 108.9 blocks a tick
+
+#### Scenario: A fast walk
+- **WHEN** a survival player at `/speed 10` walks 2.158 blocks an input
+- **THEN** the copy goes the same way and no correction is sent
+- **AND** after `/speed reset` the same inputs are corrected
+
+#### Scenario: Inputs on their way during a reset
+- **WHEN** a player at `/speed 5000` resets its speed and its next five inputs still go 2,722.5 blocks each
+- **THEN** the copy follows them, and 20 inputs later one that goes 100 blocks is refused
+
+#### Scenario: Somebody who may not
+- **WHEN** a member runs `/speed 10`, or an operator while cheats are off, or the console
+- **THEN** the command fails and nobody's speed changes
+
+Evidence: crates/unastar/src/command/exec/speed.rs (`run`, `PlayerSpeed`, tests `who_may_not_cheat_gets_no_speed`, `what_is_no_speed_changes_nothing`, `a_slower_speed_waits_for_the_client`), crates/unastar/src/server/game/movement.rs (`apply_movement`, `situation_of`), crates/unastar-rules/src/movement/server.rs (`Situation::flight`), crates/unastar/src/entity/player_life/tests/speed.rs (`a_fast_flight_is_followed`, `a_fast_walk_is_followed`, `a_reset_strands_nobody`), [decision 0163](../../../docs/decisions/0163-offer-speed-which-bds-does-not-have.md)

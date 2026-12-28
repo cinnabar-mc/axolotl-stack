@@ -1152,7 +1152,7 @@ fn the_double_tap_that_ends_a_flight_opens_an_elytra() {
         let mut motion = at_rest([0.5, 100.0, 0.5]);
         for (jump, flight) in [(false, true), (true, true), (false, true), (true, false)] {
             let situation = Situation {
-                flight,
+                flight: flight.then_some(MAX_TRUSTED_MOVE),
                 elytra,
                 ..Situation::default()
             };

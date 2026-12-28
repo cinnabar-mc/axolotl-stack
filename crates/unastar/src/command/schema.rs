@@ -4,7 +4,8 @@
 //! `AvailableCommandsPacket`. The packet is rebuilt from that data once and is
 //! byte-identical to the capture (see the tests); BDS sends the same packet to
 //! members and operators and the client hides what the player's command
-//! permission does not allow.
+//! permission does not allow. A server lists one command of ours behind BDS's
+//! ([`CommandSchema::with_names`]).
 
 use jolyne::valentine::AvailableCommandsPacket;
 use jolyne::valentine::types::{
@@ -76,29 +77,56 @@ static HELP: LazyLock<CommandDefinition> = LazyLock::new(|| {
     }
 });
 
+/// Adds `/speed` (`exec::speed`), which is ours and no command of BDS, behind the captured
+/// ones: without it the packet is BDS's.
+fn add_speed(syntax: &mut CommandsArtifact) {
+    let overload = |name: &str, kind, optional| CommandOverload {
+        chaining: false,
+        params: vec![CommandParam {
+            name: name.into(),
+            kind,
+            optional,
+            options: 0,
+        }],
+    };
+    let reset = CommandEnum {
+        name: "SpeedReset".into(),
+        // A captured value, which other commands take too.
+        values: vec!["reset".into()],
+    };
+    syntax.commands.push(CommandDefinition {
+        name: "speed".into(),
+        description: "Scales how fast you walk and fly; reset restores it".into(),
+        flags: 0,
+        permission: CommandPermission::GameDirectors,
+        aliases: None,
+        chained_subcommands: Vec::new(),
+        overloads: vec![
+            overload("reset", ParamKind::Enum(reset.name.clone()), false),
+            overload("multiplier", ParamKind::Basic(BasicType::Float), true),
+        ],
+    });
+    syntax.enums.push(reset);
+}
+
 impl CommandSchema {
     /// The vanilla BDS 1.26.51 syntax.
     pub fn vanilla() -> Self {
         Self::new(unastar_data::commands::vanilla())
     }
 
-    /// The vanilla syntax, in which commands take these items, entities and
-    /// blocks of packs too. Their full names only: whether BDS also lists them without
-    /// the namespace is not measured. The syntax is kept for the rest of the
-    /// process, as the vanilla one is.
+    /// The syntax a server offers: the vanilla one and `/speed`, in which commands
+    /// take these items, entities and blocks of packs too. Their full names only:
+    /// whether BDS also lists them without the namespace is not measured. The syntax
+    /// is kept for the rest of the process, as the vanilla one is.
     pub fn with_names(
         items: &[String],
         entities: &[String],
         blocks: &[String],
         cameras: &[String],
     ) -> Self {
-        if [items, entities, blocks, cameras]
-            .iter()
-            .all(|names| names.is_empty())
-        {
-            return Self::vanilla();
-        }
         let mut syntax = unastar_data::commands::vanilla().clone();
+        add_speed(&mut syntax);
         let presets = syntax
             .soft_enums
             .iter_mut()
@@ -371,6 +399,33 @@ mod tests {
             assert_eq!(first_difference, None);
             assert_eq!(bytes.len(), capture.len());
         }
+    }
+
+    /// What a server without packs offers besides BDS's commands is `/speed`, behind them.
+    #[test]
+    fn a_server_offers_bds_commands_and_speed() {
+        let mut offered = CommandSchema::with_names(&[], &[], &[], &[])
+            .packet()
+            .clone();
+        let speed = offered.commands.pop().unwrap();
+        assert_eq!(&*speed.name, "speed");
+        assert_eq!(&*speed.permission_level, "gamedirectors");
+        let names: Vec<_> = speed
+            .overloads
+            .iter()
+            .map(|overload| &*overload.parameter_data[0].name)
+            .collect();
+        assert_eq!(names, ["reset", "multiplier"]);
+        let reset = offered.enum_data.pop().unwrap();
+        assert_eq!(&*reset.name, "SpeedReset");
+        let [value] = reset.values[..] else {
+            panic!("one value: {reset:?}")
+        };
+        assert_eq!(&*offered.enum_values[value as usize], "reset");
+        assert_eq!(
+            packet_bytes(&offered),
+            packet_bytes(CommandSchema::vanilla().packet())
+        );
     }
 
     #[test]

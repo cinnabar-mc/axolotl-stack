@@ -27,9 +27,9 @@
 //! blocks, boots or crawl space in question. Its velocity and ground
 //! contact are bounded the same way, so a client gains nothing by reporting
 //! false ones, and a knockback keeps half of the copy's velocity, not of the
-//! reported one (`super::hurt`). Only flight, which the server grants, takes
-//! the client at its word (up to [`MAX_TRUSTED_MOVE`], beyond it the input is
-//! rejected whole). A teleport is enforced whatever the trust.
+//! reported one (`super::hurt`). Only flight and `/speed`, which the server
+//! grants, take the client at its word (up to [`MAX_TRUSTED_MOVE`], times the
+//! speed, beyond it the input is rejected whole). A teleport is enforced whatever the trust.
 //!
 //! **No faster than the time goes by.** BDS simulates every input that arrives,
 //! so a client that sends more of them moves faster. Here each player may send

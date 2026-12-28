@@ -46,6 +46,7 @@ mod server_tools;
 mod setblock;
 mod sound;
 mod spawnpoint;
+pub(crate) mod speed;
 mod spreadplayers;
 mod stop;
 pub(crate) mod structure;
