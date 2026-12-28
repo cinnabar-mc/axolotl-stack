@@ -1,6 +1,6 @@
 """The `timers` group: what becomes of a mob's `minecraft:timer` in a structure. Play it once, then `MODE=young --label timers_young`, which takes the structure the first one kept.
 
-The world of the first is kept as `OUT/worlds/timers`, the structure as `OUT/timers.mcstructure`. `once` goes off after 60 s, `loop` every 20 s, `some` every 15 to 45 s."""
+`OUT` is `player-world` in the working folder unless set. The world of the first is kept as `OUT/worlds/timers`, the structure as `OUT/timers.mcstructure`. `once` goes off after 60 s, `loop` every 20 s, `some` every 15 to 45 s."""
 
 import json
 import os
@@ -11,7 +11,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import leveldb_read  # noqa: E402
 
-OUT = Path(os.environ.get('OUT', 'C:/Users/jvigu/bds/player-world'))
+OUT = Path(os.environ.get('OUT', 'player-world'))
 TIMERS = {'once': {'looping': False, 'time': 60}, 'loop': {'looping': True, 'time': 20}, 'some': {'looping': True, 'time': [15, 45], 'randomInterval': True}}
 
 

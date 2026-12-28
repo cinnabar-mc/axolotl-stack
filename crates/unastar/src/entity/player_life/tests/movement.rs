@@ -983,10 +983,10 @@ fn a_pushed_player_is_moving() {
         theirs,
         [(1291, true), (1304, false), (1331, true), (1344, false)]
     );
-    // The server's copy flies, lands and is pulled towards the client (a
-    // tick late with each push) exactly as BDS's, and corrects it at 1301
-    // and 1341 as BDS did (the replay checks the corrections). After the second it stops
-    // sliding a tick sooner than BDS's; why is not known
+    // The server's copy is corrected at 1301 and 1341 as BDS's was (the
+    // replay checks the corrections), and after the first push it starts and
+    // stops moving in the same ticks. After the second it stops a tick sooner
+    // than BDS's, 1343 for 1344; why is not known
     // (`docs/research/differences-found.md`).
     let ours = moving_edges(&updates(&seen, SESSION, &keys));
     assert_eq!(ours[..3], theirs[..3]);
