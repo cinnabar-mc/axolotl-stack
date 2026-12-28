@@ -100,6 +100,49 @@ impl Database {
         self.try_write(batch).inspect_err(|_| writes.failed = true)
     }
 
+    /// Syncs all acknowledged writes to disk without compacting the whole database.
+    ///
+    /// Drains any in-flight immutable memtable compaction (whose L0 table and
+    /// manifest are synced before clearing) and suspends compaction across the
+    /// synchronous empty write so `MakeRoomForWrite` cannot rotate the active
+    /// WAL without syncing it when the memtable is full.
+    pub fn sync(&self) -> StorageResult<()> {
+        let mut writes = self.writes.lock();
+        if !writes.failed {
+            let Err(error) = self.try_sync(writes.held) else {
+                return Ok(());
+            };
+            writes.failed = true;
+            warn!(
+                path = %self.path.display(),
+                %error,
+                "A database sync failed; the database is opened again before the next write"
+            );
+        }
+        self.reopen(&mut writes)?;
+        self.try_sync(writes.held)
+            .inspect_err(|_| writes.failed = true)
+    }
+
+    fn try_sync(&self, held: bool) -> StorageResult<()> {
+        let batch = WriteBatch::new();
+        let options = WriteOptions::new();
+        options.sync(true);
+        match &*self.db.read() {
+            Some(db) => {
+                if !held {
+                    db.suspend_compaction();
+                }
+                let result = batch.write(db, &options).map_err(StorageError::Database);
+                if !held {
+                    db.resume_compaction();
+                }
+                result
+            }
+            None => Err(StorageError::Database("the database is closed".into())),
+        }
+    }
+
     fn try_write(&self, batch: &WriteBatch) -> StorageResult<()> {
         match &*self.db.read() {
             Some(db) => batch
@@ -205,6 +248,69 @@ impl Database {
         }
         Ok(())
     }
+}
+
+/// Every write in the logs of the database in `path`, in order: its key and the length of
+/// its value, `None` for a deletion. LevelDB appends each batch to its log before a table
+/// has it.
+#[cfg(test)]
+pub(crate) fn logged_writes(path: &Path) -> Vec<(Vec<u8>, Option<usize>)> {
+    /// A log is made of blocks of this size, and a record never starts in the last six
+    /// bytes of one.
+    const BLOCK: usize = 32 * 1024;
+    const HEADER: usize = 7;
+    fn length(bytes: &mut &[u8]) -> usize {
+        let mut value = 0;
+        for shift in (0..).step_by(7) {
+            let byte = bytes[0];
+            *bytes = &bytes[1..];
+            value |= usize::from(byte & 0x7f) << shift;
+            if byte < 0x80 {
+                break;
+            }
+        }
+        value
+    }
+    fn slice<'a>(bytes: &mut &'a [u8]) -> &'a [u8] {
+        let length = length(bytes);
+        let (slice, rest) = bytes.split_at(length);
+        *bytes = rest;
+        slice
+    }
+    let entries = std::fs::read_dir(path).unwrap().map(Result::unwrap);
+    let mut logs: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    logs.retain(|file| file.extension().is_some_and(|kind| kind == "log"));
+    logs.sort();
+    let mut writes = Vec::new();
+    for log in logs {
+        let mut batch = Vec::new();
+        for block in std::fs::read(log).unwrap().chunks(BLOCK) {
+            let mut rest = block;
+            while rest.len() >= HEADER {
+                let size = usize::from(u16::from_le_bytes([rest[4], rest[5]]));
+                // A whole batch, or the first, a middle or the last part of one.
+                let kind = rest[6];
+                if kind == 0 {
+                    break;
+                }
+                batch.extend_from_slice(&rest[HEADER..HEADER + size]);
+                rest = &rest[HEADER + size..];
+                if !matches!(kind, 1 | 4) {
+                    continue;
+                }
+                // The sequence number and the count come first.
+                let mut operations = &batch[12..];
+                while let Some((&put, after)) = operations.split_first() {
+                    operations = after;
+                    let key = slice(&mut operations).to_vec();
+                    let value = (put == 1).then(|| slice(&mut operations).len());
+                    writes.push((key, value));
+                }
+                batch.clear();
+            }
+        }
+    }
+    writes
 }
 
 #[cfg(test)]
@@ -349,6 +455,78 @@ mod tests {
         db.compact().unwrap();
         for n in 0..200 {
             assert!(db.get(&key(n)).unwrap() == Some(value(n)), "{n}");
+        }
+    }
+
+    /// When `mem_` exceeds `write_buffer_size` right before `sync()`, syncing
+    /// must fsync the current WAL in place rather than rotating `logfile_`
+    /// without syncing the outgoing WAL, and any prior `imm_` must finish
+    /// flushing before `sync()` returns.
+    #[test]
+    fn sync_does_not_rotate_full_memtable_wal_without_syncing() {
+        let log_files = |dir: &Path| -> Vec<String> {
+            let mut names: Vec<_> = std::fs::read_dir(dir)
+                .unwrap()
+                .map(Result::unwrap)
+                .map(|e| e.file_name().to_string_lossy().into_owned())
+                .filter(|name| name.ends_with(".log"))
+                .collect();
+            names.sort();
+            names
+        };
+
+        // Case 1: Fill `mem_` just past LevelDB'''s 4 MiB default write_buffer_size
+        // (64 * 64 KiB + skip-list overhead > 4 MiB, without having rotated yet).
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path(), options).unwrap();
+        for n in 0..64 {
+            write(&db, n).unwrap();
+        }
+        let logs_before = log_files(dir.path());
+        assert_eq!(
+            logs_before.len(),
+            1,
+            "expected a single active WAL before sync"
+        );
+
+        db.sync().unwrap();
+
+        let logs_after = log_files(dir.path());
+        assert_eq!(
+            logs_after, logs_before,
+            "sync() must not trigger WAL rotation (which closes the outgoing WAL without fsync)"
+        );
+
+        // Simulate instant power loss right after sync(): hold & copy files,
+        // then reopen and verify every single record is present.
+        db.hold().unwrap();
+        let copy = tempfile::tempdir().unwrap();
+        for entry in std::fs::read_dir(dir.path()).unwrap().map(Result::unwrap) {
+            if entry.file_name() != "LOCK" {
+                std::fs::copy(entry.path(), copy.path().join(entry.file_name())).unwrap();
+            }
+        }
+        db.release();
+        drop(db);
+
+        let reopened = Database::open(copy.path(), options).unwrap();
+        for n in 0..64 {
+            assert_eq!(reopened.get(&key(n)).unwrap(), Some(value(n)), "key {n}");
+        }
+
+        // Case 2: Write well past `write_buffer_size` (triggering at least one
+        // `imm_` rotation) and immediately sync; every record survives reopen.
+        let dir2 = tempfile::tempdir().unwrap();
+        let db2 = Database::open(dir2.path(), options).unwrap();
+        for n in 0..140 {
+            write(&db2, n).unwrap();
+        }
+        db2.sync().unwrap();
+        drop(db2);
+
+        let reopened2 = Database::open(dir2.path(), options).unwrap();
+        for n in 0..140 {
+            assert_eq!(reopened2.get(&key(n)).unwrap(), Some(value(n)), "key {n}");
         }
     }
 }

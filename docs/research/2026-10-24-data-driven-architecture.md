@@ -54,7 +54,7 @@ binding) and the entity model the owner confirmed on 2026-10-24. Inputs:
 | Layer | Contents | How it reaches the build |
 |---|---|---|
 | L1: committed open data | protocolgen native 1.26.51 tables (CC0: block states, per-state data, block/item properties, tags, biomes); protocolgen registry `items.nbt` and per-state shapes (CloudburstMC/Data geometry, Apache-2.0, pin a commit that matches 1.26.51); pmmp BedrockData user-data recipes and multi-recipe UUIDs (CC0); AllayMC 1.26.50 (CC0) as cross-check; measured sweep and capture outputs (L3) | In-repo files, read by `unastar-data` datagen/codegen |
-| L2: EULA data, read at build time | bedrock-samples 1.26.50.4 submodule (`crates/unastar-data/data/vanilla_bp`: entities, items, recipes, loot, trading, spawn_rules, biomes, `player.json`, command metadata, resource-pack `.lang`); BDS install via `UNASTAR_BDS_DIR` behind the off-by-default `bedrock-worldgen` feature (features, feature_rules, layered biomes, structures, the 1.26.51 layer stack for diff checks, the 99 block loot tables of 1.26.50); Java server jar via `UNASTAR_JAVA_SERVER_JAR` behind the off-by-default `java-templates` feature of `unastar_noise` (structure templates) | Build scripts; missing input fails the feature's build with a message naming the variable; tests that need it skip with a message |
+| L2: EULA data, read at build time | bedrock-samples 1.26.50.4 submodule (`crates/unastar-data/data/vanilla_bp`: entities, items, recipes, loot, trading, spawn_rules, biomes, `player.json`, command metadata, resource-pack `.lang`); BDS install via `UNASTAR_BDS_DIR` behind the off-by-default `bedrock-worldgen` feature (features, feature_rules, layered biomes, structures, the 1.26.51 layer stack for diff checks, the 99 block loot tables of 1.26.50); shared Java terrain tables via `UNASTAR_JAVA_DATA_DIR` with `java-data`, Java server jar via `UNASTAR_JAVA_SERVER_JAR` behind the off-by-default `java-templates` feature of `unastar_noise` (structure templates) | Build scripts; missing input fails the feature's build with a message naming the variable; tests that need it skip with a message |
 | L3: extraction from BDS for missing facts | `crates/bds-extractor` captures (AvailableActorIdentifiers, ItemRegistry, CreativeContent, BiomeDefinitionList, StartGame; to add: CraftingData, AvailableCommands per permission level, StartGame game rules, VoxelShapes, TrimData); `tools/client-diff` scripted sessions; Endstone native-plugin sweeps on loopback BDS (block drops per tool × enchantment × seed, break times, per-state and neighbour-dependent shapes, random-tick and replaceable flags, armour/attack/enchantability/burn time, furnace timing, fall multipliers) | Measured artefacts with provenance (BDS version, script, sample count) committed to L1 |
 
 One `.brarchive` reader and pack-stack resolver serve every consumer: the one WG-BEDROCK
@@ -73,6 +73,7 @@ flowchart LR
   subgraph L2["L2 EULA, read at build time"]
     BS[bedrock-samples submodule]
     BDS["BDS install (UNASTAR_BDS_DIR)"]
+    JAVA["Java terrain data (UNASTAR_JAVA_DATA_DIR)"]
     JAR["Java jar (UNASTAR_JAVA_SERVER_JAR)"]
   end
   subgraph L3["L3 extraction from BDS"]
@@ -92,8 +93,10 @@ flowchart LR
   DG --> SC["codegen: typed schemas (D2)"]
   DG --> EMB["embedded vanilla data"]
   BDS --> BC["unastar_bedrock_codegen (D6)"]
-  JAR --> NC["unastar_noise codegen (D6)"]
+  JAVA --> NC["unastar_noise codegen (D6)"]
+  JAR --> NC
   BC --> GEN[compiled Bedrock-style generator]
+  NC --> GEN
   NC --> GENJ[compiled Java-style generator]
   SC --> BIN[unastar binary]
   EMB --> BIN
@@ -122,7 +125,7 @@ flowchart LR
 | Commands | captured `AvailableCommands` per permission level (L3); command metadata (L2) | embedded | `unastar-data` | command registry |
 | Game-rule defaults and order | captured StartGame (L3) | embedded | `unastar-data` | `LevelRules` |
 | Language keys | resource-pack `.lang` (L2) | test input only | — | death/command feedback tests |
-| Java noise, router, surface rules, carvers, features, structures | Java `worldgen_data` + reports (committed today, see O6); templates from the jar (L2) | AOT (D6) | `unastar_noise` | Java-style generator |
+| Java noise, router, surface rules, carvers, features, structures | Local Java registries and reports from `UNASTAR_JAVA_DATA_DIR` and templates from the jar (L2) | AOT (D6) | `unastar_noise` | Java-style generator |
 | Bedrock biomes (surface builders), feature_rules, features, carvers, structures | BDS install (L2) | AOT (D6) | `unastar_bedrock_codegen` | Bedrock-style generator |
 | Block alias/upgrade table | native (L1) + codegen tables | build-time | `unastar_bedrock_codegen` | Bedrock codegen; world upgrades later |
 
@@ -331,7 +334,7 @@ brarchive reader, Molang parser, alias table or chunk pipeline.
 | O3 (entities Q4) | Mob order | zombie, skeleton, creeper, spider, cow, pig, sheep, chicken first, then by component coverage |
 | O4 (entities Q5) | Parked ENTITIES branch | Merge after E0, with the D4/D2 deviations recorded as known deviations; E9 removes them |
 | O5 (survival) | Parked SURVIVAL branch | Same as O4: merge after E2 with the unmeasured combat values and hand-written command overloads recorded as known deviations; S2/S4 remove them |
-| O6 (licensing) | EULA-derived artefacts in the repo | Artefacts derived from bedrock-samples (`unastar-data/output/{entities,biomes}.kdl` and successors) are generated at build time from the submodule; only manifests (hashes, counts) are committed. The Java worldgen data (`unastar_noise/worldgen_data`) stays committed so default builds work without a local jar |
+| O6 (licensing) | EULA-derived artefacts in the repo | Artefacts derived from bedrock-samples (`unastar-data/output/{entities,biomes}.kdl` and successors) are generated at build time from the submodule; only manifests (hashes, counts) are committed. Terrain builds read Java worldgen data from `UNASTAR_JAVA_DATA_DIR`. Default builds need no Java data |
 
 Also resolved and not reopened: D1-D8; entities Q3 (one Rust implementation per component
 kind, filter test, event action and AI goal, plus the actor-kind registry; parser

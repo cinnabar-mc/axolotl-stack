@@ -17,9 +17,12 @@
 //!   halfway along each side of the footprint: a solid block with a
 //!   non-solid block above must exist within `max_steepness` of the input y.
 
+#[cfg(feature = "bedrock-worldgen")]
 use super::super::generated::{self, bb, props};
-use super::super::structures::{BoundingBox, KEEP_LAYER, Template, world_pos};
+#[cfg(not(feature = "bedrock-worldgen"))]
+use super::super::runtime::{bb, props};
 use super::super::world::{BlockPos, BlockWorld, Ctx};
+use unastar_bedrock_codegen::structures::{KEEP_LAYER, rotate_offset};
 
 /// Rotation choice.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,14 +34,14 @@ pub enum Facing {
 
 /// `block_intersection` constraint.
 #[derive(Debug, Clone, Copy)]
-pub struct Intersection {
-    pub allowed: fn(u32) -> bool,
+pub struct Intersection<F = fn(u32) -> bool> {
+    pub allowed: F,
     pub motion_blocking_only: bool,
 }
 
 /// Compiled feature parameters.
 #[derive(Debug, Clone, Copy)]
-pub struct Params {
+pub struct Params<F = fn(u32) -> bool> {
     /// Index into `generated::STRUCTURE_TEMPLATES`.
     pub template: u16,
     pub adjustment_radius: i32,
@@ -49,7 +52,7 @@ pub struct Params {
     pub unburied: bool,
     /// `leveled.max_steepness`, when the constraint is present.
     pub leveled: Option<i32>,
-    pub intersection: Option<Intersection>,
+    pub intersection: Option<Intersection<F>>,
 }
 
 /// Integer square root of a non-negative value.
@@ -64,14 +67,76 @@ fn isqrt(v: i32) -> i32 {
     r
 }
 
+/// Geometry needed by the same constraints on packed and runtime templates.
+pub(crate) trait Shape {
+    fn size(&self) -> [i32; 3];
+    fn blocks(&self, rotation: u8) -> impl Iterator<Item = ([i32; 3], u32)>;
+    fn stamp<W: BlockWorld>(&self, ctx: &mut Ctx<'_, W>, origin: BlockPos, rotation: u8);
+}
+
+#[cfg(feature = "bedrock-worldgen")]
+impl Shape for super::super::structures::Template {
+    fn size(&self) -> [i32; 3] {
+        self.size
+    }
+    fn blocks(&self, rotation: u8) -> impl Iterator<Item = ([i32; 3], u32)> {
+        self.cells()
+            .map(move |(_, cell, entry)| (cell, self.state(entry, rotation)[0]))
+    }
+    fn stamp<W: BlockWorld>(&self, ctx: &mut Ctx<'_, W>, origin: BlockPos, rotation: u8) {
+        self.place(ctx, origin, rotation);
+    }
+}
+
+/// World position of a rotated local cell.
+pub(crate) fn at(origin: BlockPos, [x, y, z]: [i32; 3], rotation: u8) -> BlockPos {
+    let (x, z) = rotate_offset(x, z, rotation);
+    origin.offset(x, y, z)
+}
+
+struct Footprint {
+    min: BlockPos,
+    max: BlockPos,
+}
+
+impl Footprint {
+    /// Inclusive extents, anchored at the unrotated template origin.
+    fn new(origin: BlockPos, size: [i32; 3], rotation: u8) -> Self {
+        let end = at(origin, size.map(|n| n - 1), rotation);
+        Self {
+            min: BlockPos::new(origin.x.min(end.x), origin.y, origin.z.min(end.z)),
+            max: BlockPos::new(origin.x.max(end.x), end.y, origin.z.max(end.z)),
+        }
+    }
+
+    /// Centre rounded towards the larger coordinate.
+    fn center_xz(&self) -> (i32, i32) {
+        (
+            self.min.x + (self.max.x - self.min.x + 1) / 2,
+            self.min.z + (self.max.z - self.min.z + 1) / 2,
+        )
+    }
+}
+
 /// Place the template; `Some(position)` of the accepted placement.
+#[cfg(feature = "bedrock-worldgen")]
 pub fn place<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos, p: &Params) -> Option<BlockPos> {
     let t = generated::STRUCTURE_TEMPLATES.get(p.template as usize)?;
+    place_shape(ctx, pos, p, t)
+}
+
+/// Check the constraints at successive offsets before writing any cells.
+pub(crate) fn place_shape<W: BlockWorld, F: Fn(u32) -> bool>(
+    ctx: &mut Ctx<'_, W>,
+    pos: BlockPos,
+    p: &Params<F>,
+    t: &impl Shape,
+) -> Option<BlockPos> {
     let rotation = match p.facing {
         Facing::Random => ctx.rng.next_int(4) as u8,
         Facing::Fixed(r) => r % 4,
     };
-    let local = t.bounding_box(BlockPos::new(0, 0, 0), rotation);
+    let local = Footprint::new(BlockPos::new(0, 0, 0), t.size(), rotation);
     let (shift_x, shift_z) = if p.rotate_around_center {
         let (cx, cz) = local.center_xz();
         (-cx, -cz)
@@ -94,7 +159,7 @@ pub fn place<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos, p: &Params) -> 
                 let at = pos.offset(dx, 0, dz);
                 let origin = BlockPos::new(at.x + shift_x, at.y - p.ground_level, at.z + shift_z);
                 if fits(ctx, t, origin, rotation, at, p) {
-                    t.place(ctx, origin, rotation);
+                    t.stamp(ctx, origin, rotation);
                     return Some(at);
                 }
             }
@@ -106,21 +171,23 @@ pub fn place<W: BlockWorld>(ctx: &mut Ctx<'_, W>, pos: BlockPos, p: &Params) -> 
 /// Terrain surface sample at column `(x, z)`: a solid block with a non-solid
 /// block above, searched within `steepness` of `y`.
 fn level_sample<W: BlockWorld>(ctx: &Ctx<'_, W>, x: i32, y: i32, z: i32, steepness: i32) -> bool {
-    (y - steepness..=y + steepness).any(|top| {
-        props::is_solid(ctx.get(BlockPos::new(x, top - 1, z)))
-            && !props::is_solid(ctx.get(BlockPos::new(x, top, z)))
-    })
+    (y.saturating_sub(steepness).max(ctx.world.min_y())
+        ..=y.saturating_add(steepness).min(ctx.world.max_y()))
+        .any(|top| {
+            props::is_solid(ctx.get(BlockPos::new(x, top - 1, z)))
+                && !props::is_solid(ctx.get(BlockPos::new(x, top, z)))
+        })
 }
 
-fn fits<W: BlockWorld>(
+fn fits<W: BlockWorld, F: Fn(u32) -> bool>(
     ctx: &mut Ctx<'_, W>,
-    t: &Template,
+    t: &impl Shape,
     origin: BlockPos,
     rotation: u8,
     at: BlockPos,
-    p: &Params,
+    p: &Params<F>,
 ) -> bool {
-    let bbox: BoundingBox = t.bounding_box(origin, rotation);
+    let bbox = Footprint::new(origin, t.size(), rotation);
     if !ctx.in_height(bbox.min.y) || !ctx.in_height(bbox.max.y) {
         return false;
     }
@@ -158,13 +225,12 @@ fn fits<W: BlockWorld>(
             }
         }
     }
-    if let Some(i) = p.intersection {
-        for (_, cell, entry) in t.cells() {
-            let primary = t.state(entry, rotation)[0];
+    if let Some(i) = &p.intersection {
+        for (cell, primary) in t.blocks(rotation) {
             if i.motion_blocking_only && (primary == KEEP_LAYER || !props::blocks_motion(primary)) {
                 continue;
             }
-            if !(i.allowed)(ctx.get(world_pos(origin, cell, rotation))) {
+            if !(i.allowed)(ctx.get(self::at(origin, cell, rotation))) {
                 return false;
             }
         }

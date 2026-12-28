@@ -426,7 +426,11 @@ impl FriendsClient {
         // First unfriend them (if we follow them)
         self.remove_friend(token, xuid).await.ok();
 
-        // Then force remove them as a follower
+        self.remove_follower(token, xuid).await
+    }
+
+    /// Removes an inbound follow without changing whom the caller follows.
+    pub async fn remove_follower(&self, token: &XblToken, xuid: &str) -> XblResult<()> {
         let url = format!(
             "https://social.xboxlive.com/users/me/people/follower/xuid({})",
             xuid

@@ -16,8 +16,7 @@
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use tracing::warn;
-use unastar_noise::features::eval;
-use unastar_noise::structures::kinds::scattered::SWAMP_HUT_CAT;
+use unastar_noise::features::entities::{self as eval, SWAMP_HUT_CAT};
 
 use crate::entity::mob::persistence::mark_exchanged;
 use crate::entity::mob::state::Persistent;

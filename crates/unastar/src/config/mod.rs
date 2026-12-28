@@ -12,6 +12,7 @@ use crate::command::exec::PermissionLevel;
 use crate::protection::GameplayConfig;
 use crate::server::ServerConfig;
 use crate::server::house_rules::{ChatRestriction, HouseRules};
+use crate::world::generator::bedrock::BdsSource;
 use crate::world::{WorldBounds, WorldConfig, WorldGenerator};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
@@ -45,6 +46,10 @@ where
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct UnastarConfig {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_data_dir: Option<PathBuf>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub java_server_jar: Option<PathBuf>,
     pub server: ServerConfigFile,
     pub world: WorldConfig,
     pub players: PlayerStorageConfig,
@@ -61,6 +66,8 @@ pub struct UnastarConfig {
 impl Default for UnastarConfig {
     fn default() -> Self {
         Self {
+            java_data_dir: None,
+            java_server_jar: None,
             server: ServerConfigFile::default(),
             world: WorldConfig::default(),
             players: PlayerStorageConfig::default(),
@@ -156,6 +163,11 @@ impl UnastarConfig {
             default_gamemode: self.server.default_gamemode,
             difficulty: self.server.difficulty,
             block_network_ids: self.server.block_network_ids,
+            batch_compression: if self.server.compression_level == 0 {
+                jolyne::proto::batch::BatchCompression::None
+            } else {
+                self.server.compression_algorithm.into()
+            },
             protection: self.gameplay.resolve(),
             operators: self.server.operators.clone(),
             default_player_permission_level: self.server.default_player_permission_level,
@@ -175,15 +187,19 @@ impl UnastarConfig {
             simulation_distance: self.server.tick_distance,
             // Use defaults for new fields not in config file yet
             chunk_unload_ticks: defaults.chunk_unload_ticks,
+            java_data_dir: self.java_data_dir.clone(),
+            java_server_jar: self.java_server_jar.clone(),
             world: self.world,
         }
     }
 
     pub fn validate(&self) -> Result<(), String> {
-        #[cfg(not(feature = "bedrock-worldgen"))]
-        if matches!(self.world.generator, WorldGenerator::Bedrock { .. }) {
-            return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
-        }
+        self.validate_with_bds(BdsSource::environment())
+    }
+
+    /// Validate with a supplied fallback for `UNASTAR_BDS_DIR`. Pass `None` for the build alone.
+    pub fn validate_with_bds(&self, bds_env: Option<BdsSource>) -> Result<(), String> {
+        self.world.generator.validate_bedrock(bds_env)?;
         if self.spawn_rules.is_empty() {
             return Err("config requires at least one `[[spawn_rules]]` rule".into());
         }
@@ -235,8 +251,8 @@ impl UnastarConfig {
             );
         }
         self.gameplay.validate()?;
-        if !(1..=9).contains(&self.server.compression_level) {
-            return Err("`server.compression_level` must be 1..=9".into());
+        if !(0..=9).contains(&self.server.compression_level) {
+            return Err("`server.compression_level` must be 0..=9".into());
         }
         crate::dimension::Dimension::try_from(self.world.dimension)
             .map_err(|error| format!("`world.dimension`: {error}"))?;
@@ -265,9 +281,11 @@ impl UnastarConfig {
                 check_bounds(&format!("{name}.bounds"), bounds)?;
             }
             match other.generator {
-                #[cfg(not(feature = "bedrock-worldgen"))]
-                Some(WorldGenerator::Bedrock { .. }) => {
-                    return Err(crate::world::BEDROCK_BUILD_REQUIREMENT.to_owned());
+                Some(generator @ WorldGenerator::Bedrock { .. }) => {
+                    generator.validate_bedrock(bds_env)?
+                }
+                Some(WorldGenerator::RuntimeOverworld { .. }) => {
+                    return Err(format!("runtime_overworld cannot generate {name}"));
                 }
                 Some(WorldGenerator::Java { .. }) => {
                     check_java_templates(&format!("{name}.generator"))?;
@@ -285,6 +303,13 @@ impl UnastarConfig {
                 "spawn rule `{}` places players at ({}, {}, {}), outside `world.bounds`",
                 rule.name, at.x, at.y, at.z
             ));
+        }
+        if matches!(
+            self.world.generator,
+            WorldGenerator::RuntimeOverworld { .. }
+        ) && self.world.dimension != 0
+        {
+            return Err("runtime_overworld needs world.dimension = 0".into());
         }
         if matches!(self.world.generator, WorldGenerator::Java { .. }) {
             check_java_templates("world.generator")?;
@@ -325,7 +350,7 @@ fn check_bounds(name: &str, bounds: WorldBounds) -> Result<(), String> {
 /// Refuses a Java-style generator somebody asked for (its table is `name`) in
 /// a build that cannot make its structures.
 fn check_java_templates(name: &str) -> Result<(), String> {
-    if unastar_noise::structures::template_data::TEMPLATES_EMBEDDED {
+    if cfg!(feature = "java-worldgen") {
         return Ok(());
     }
     Err(java_build_requirement(&format!("`{name}.kind = \"java\"`")))
@@ -335,8 +360,8 @@ fn check_java_templates(name: &str) -> Result<(), String> {
 pub(crate) fn java_build_requirement(of: &str) -> String {
     format!(
         "the Java-style generator ({of}) needs structure templates \
-         from the Java server jar: build with `--features java-worldgen` and \
-         UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
+         and local worldgen data: build with `--features java-worldgen`, \
+         UNASTAR_JAVA_DATA_DIR=<data directory> and UNASTAR_JAVA_SERVER_JAR=<path to the Java Edition 1.21.11 server.jar>"
     )
 }
 
@@ -344,6 +369,7 @@ pub(crate) fn java_build_requirement(of: &str) -> String {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CompressionAlgorithm {
+    #[serde(alias = "deflate")]
     Zlib,
     Snappy,
 }
@@ -371,6 +397,9 @@ pub enum ServerTransport {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct ServerConfigFile {
+    /// Optional base packs and join payloads, overridden by UNASTAR_DATA_DIR.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub data_dir: Option<PathBuf>,
     pub transport: ServerTransport,
     /// Where the server listens (BDS `server-ip` and `server-port`): over NetherNet that is
     /// HTTP, and the game's UDP ports are on every address of the machine.
@@ -425,11 +454,9 @@ pub struct ServerConfigFile {
     pub disable_client_vibrant_visuals: bool,
     /// Block state numbering on the wire: "hashed" (BDS default) or "sequential".
     pub block_network_ids: crate::registry::block::BlockNetworkIds,
-    /// Deflate level (1-9) of outgoing batches. Lower levels compress
-    /// faster (terrain streams sooner) and send more bytes.
+    /// Zero sends uncompressed batches. Levels 1-9 tune Deflate and enable Snappy.
     pub compression_level: u32,
-    /// How outgoing batches are compressed (BDS `compression-algorithm`):
-    /// "zlib" or "snappy".
+    /// Snappy by default. "zlib" and "deflate" select raw DEFLATE.
     pub compression_algorithm: CompressionAlgorithm,
     /// Bytes from which a batch is compressed (BDS `compression-threshold`).
     pub compression_threshold: u16,
@@ -491,6 +518,7 @@ fn raw_ip(text: &str) -> Result<IpAddr, &'static str> {
 impl Default for ServerConfigFile {
     fn default() -> Self {
         Self {
+            data_dir: None,
             transport: ServerTransport::default(),
             bind_address: "127.0.0.1:19132".into(),
             bind_address_v6: "[::1]:19133".into(),
@@ -513,7 +541,7 @@ impl Default for ServerConfigFile {
             disable_client_vibrant_visuals: false,
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
             compression_level: 4,
-            compression_algorithm: CompressionAlgorithm::Zlib,
+            compression_algorithm: CompressionAlgorithm::Snappy,
             compression_threshold: 1,
             operators: Vec::new(),
             default_player_permission_level: PermissionLevel::Member,

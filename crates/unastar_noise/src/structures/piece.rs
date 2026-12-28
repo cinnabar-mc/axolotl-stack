@@ -459,10 +459,32 @@ pub fn create_chest_at<W: FeatureWorld + ?Sized>(
     true
 }
 
+/// Placement changes that the seed and the original biome choices cannot reproduce.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub enum PlacementState {
+    Scattered {
+        height_position: i32,
+        dy: i32,
+        flags: u8,
+    },
+    Igloo(i32),
+    Spider,
+}
+
 /// A structure piece placed per chunk during decoration.
 pub trait StructurePiece: Send + Sync + std::fmt::Debug {
     fn base(&self) -> &PieceBase;
     fn base_mut(&mut self) -> &mut PieceBase;
+
+    /// Only pieces changed by placement have a checkpoint.
+    fn placement_state(&self) -> Option<PlacementState> {
+        None
+    }
+
+    /// Apply a checkpoint to the same piece of a rebuilt start.
+    fn restore_placement(&mut self, _state: PlacementState) {
+        unreachable!("placement state on a stateless piece");
+    }
 
     /// Ordinary pieces are not pool pieces. Pool pieces override this with
     /// their actual projection, ground delta and source-side junctions.

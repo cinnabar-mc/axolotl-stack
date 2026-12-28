@@ -220,6 +220,7 @@ async fn provider_writes_independently_decodable_raw_zlib_tables() {
             .save_column(ChunkPos::new(0, 0), 0, &ChunkColumn::new(chunk))
             .await
             .unwrap();
+        provider.flush().await.unwrap();
         provider.close().await.unwrap();
     }
     let mut raw_blocks = 0;

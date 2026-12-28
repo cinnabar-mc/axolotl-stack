@@ -8,7 +8,8 @@
 //! disks, the 64-bit format, and more entries or bytes than [`Limits`] allow.
 //! Nothing is unpacked but the entry somebody asks for, and that up to a bound.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
+use std::collections::hash_map::Entry as Slot;
 use std::io::{Read, Write};
 
 use flate2::Compression;
@@ -95,6 +96,8 @@ pub struct Archive<'a> {
     origin: String,
     bytes: &'a [u8],
     entries: Vec<Entry>,
+    /// Where each name is in `entries`.
+    places: HashMap<String, usize>,
 }
 
 /// `N` bytes at `at`, if they are there.
@@ -135,9 +138,9 @@ impl<'a> Archive<'a> {
             origin: origin.to_owned(),
             bytes,
             entries: Vec::with_capacity(count.into()),
+            places: HashMap::with_capacity(count.into()),
         };
         let mut at = start as usize;
-        let mut names = HashSet::with_capacity(count.into());
         let (mut packed, mut unpacked) = (0u64, 0u64);
         for _ in 0..count {
             let (entry, next) = archive.entry_at(at, end).map_err(refuse)?;
@@ -152,12 +155,15 @@ impl<'a> Archive<'a> {
             if unpacked > limits.unpacked {
                 return Err(refuse("the archive unpacks to too much"));
             }
-            if !names.insert(entry.name.clone()) {
-                return Err(Error::data(
-                    origin,
-                    format!("two files are called {:?}", entry.name),
-                ));
-            }
+            match archive.places.entry(entry.name.clone()) {
+                Slot::Occupied(_) => {
+                    return Err(Error::data(
+                        origin,
+                        format!("two files are called {:?}", entry.name),
+                    ));
+                }
+                Slot::Vacant(place) => place.insert(archive.entries.len()),
+            };
             archive.entries.push(entry);
         }
         Ok(archive)
@@ -230,9 +236,10 @@ impl<'a> Archive<'a> {
     /// The contents of the file `name`, `None` when there is none. More than
     /// `most` bytes are an error, whatever the archive says its size is.
     pub fn read(&self, name: &str, most: usize) -> Result<Option<Vec<u8>>> {
-        let Some(entry) = self.entries.iter().find(|entry| entry.name == name) else {
+        let Some(&place) = self.places.get(name) else {
             return Ok(None);
         };
+        let entry = &self.entries[place];
         let refuse = |reason: &str| Error::data(format!("{}/{name}", self.origin), reason);
         if entry.size as usize > most {
             return Err(refuse("the file is too large"));
@@ -408,6 +415,22 @@ mod tests {
         assert!(archive.read("other", 1).unwrap().is_none());
         let error = archive.read(FILES[1].0, 4999).unwrap_err().to_string();
         assert!(error.contains("too large"), "{error}");
+    }
+
+    #[test]
+    fn each_name_finds_its_own_file() {
+        let mut builder = Builder::default();
+        for number in 0..500u32 {
+            let name = format!("a/{number}.json");
+            builder.add(&name, &number.to_le_bytes()).unwrap();
+        }
+        let bytes = builder.finish();
+        let archive = open(&bytes).unwrap();
+        for (number, entry) in archive.entries().iter().enumerate() {
+            let read = archive.read(&entry.name, 4).unwrap().unwrap();
+            assert_eq!(read, (number as u32).to_le_bytes(), "{}", entry.name);
+        }
+        assert!(archive.read("a/500.json", 4).unwrap().is_none());
     }
 
     #[test]

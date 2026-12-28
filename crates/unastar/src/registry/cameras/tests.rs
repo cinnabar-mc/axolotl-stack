@@ -137,7 +137,9 @@ fn compiled(documents: &[(&str, &str, Value)]) -> (Cameras, Vec<String>) {
         assert_eq!(said, Ok(Vec::new()));
     }
     let mut problems = Vec::new();
-    let cameras = all.compile(&mut problems).unwrap();
+    let cameras = all
+        .compile_over(&mut problems, join_data::tests::camera_fixture())
+        .unwrap();
     (cameras, problems)
 }
 
@@ -148,12 +150,12 @@ fn bds_documents_make_the_packets_bds_sends() {
     let documents = of_bds();
     let (mut all, said) = read(&documents);
     assert!(said.iter().all(|said| *said == Ok(Vec::new())), "{said:?}");
-    let presets = join_data::camera_presets().camera_presets.presets;
+    let (cameras, sent) = join_data::tests::camera_fixture();
+    let presets = cameras.camera_presets.presets;
     assert_eq!(all.presets.len(), presets.len());
     for preset in presets {
         assert_eq!(all.presets[&*preset.name].1, preset);
     }
-    let sent = join_data::camera_aim_assist_presets();
     assert_eq!(all.categories.len(), sent.camera_aim_assist_presets.len());
     for mut category in sent.camera_aim_assist_presets {
         let ours = all.categories.get_mut(&*category.name).unwrap();

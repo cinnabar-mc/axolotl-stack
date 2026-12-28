@@ -120,7 +120,7 @@ impl std::fmt::Debug for ConnectionOptions {
 /// Batch compression the server negotiates in `NetworkSettings`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CompressionConfig {
-    /// `Deflate` (vanilla default), `Snappy`, or `None`.
+    /// `Snappy` by default, or `Deflate` or `None`.
     pub algorithm: BatchCompression,
     /// Deflate level: 1..=9, larger values clamp to 9. `0` keeps the
     /// negotiated algorithm (`NetworkSettings` still advertises it) but sends
@@ -137,7 +137,7 @@ pub struct CompressionConfig {
 impl Default for CompressionConfig {
     fn default() -> Self {
         Self {
-            algorithm: BatchCompression::Deflate,
+            algorithm: BatchCompression::Snappy,
             level: 7,
             threshold: 1,
         }

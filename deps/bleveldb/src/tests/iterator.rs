@@ -407,3 +407,143 @@ fn test_iterator_range_scan() {
     assert_eq!(fruits_in_range[1], b"cherry");
     assert_eq!(fruits_in_range[2], b"date");
 }
+
+#[test]
+fn test_iterator_fresh_next_yields_all_items() {
+    let test_data: Vec<(&'static [u8], &'static [u8])> =
+        vec![(b"a", b"1"), (b"b", b"2"), (b"c", b"3")];
+    let (db, _temp_dir) = setup_test_db_with_data("test_fresh_next", &test_data);
+    let read_opts = ReadOptions::new();
+
+    let collected: Vec<_> = db.iter(&read_opts).collect();
+    assert_eq!(
+        collected,
+        vec![
+            (b"a".to_vec(), b"1".to_vec()),
+            (b"b".to_vec(), b"2".to_vec()),
+            (b"c".to_vec(), b"3".to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn test_iterator_prev_from_seek_to_last_includes_last_key() {
+    let test_data: Vec<(&'static [u8], &'static [u8])> =
+        vec![(b"a", b"1"), (b"b", b"2"), (b"c", b"3")];
+    let (db, _temp_dir) = setup_test_db_with_data("test_prev_last", &test_data);
+    let read_opts = ReadOptions::new();
+
+    let mut iter = db.iter(&read_opts);
+    iter.seek_to_last();
+
+    let mut collected = Vec::new();
+    while let Some(kv) = iter.prev() {
+        collected.push(kv);
+    }
+
+    assert_eq!(
+        collected,
+        vec![
+            (b"c".to_vec(), b"3".to_vec()),
+            (b"b".to_vec(), b"2".to_vec()),
+            (b"a".to_vec(), b"1".to_vec()),
+        ]
+    );
+    // Exhausted iterator stays exhausted on further prev() calls.
+    assert!(iter.prev().is_none());
+}
+
+#[test]
+fn test_iterator_fresh_prev_yields_all_items_reversed() {
+    let test_data: Vec<(&'static [u8], &'static [u8])> =
+        vec![(b"a", b"1"), (b"b", b"2"), (b"c", b"3")];
+    let (db, _temp_dir) = setup_test_db_with_data("test_fresh_prev", &test_data);
+    let read_opts = ReadOptions::new();
+
+    let mut iter = db.iter(&read_opts);
+    let mut collected = Vec::new();
+    while let Some(kv) = iter.prev() {
+        collected.push(kv);
+    }
+
+    assert_eq!(
+        collected,
+        vec![
+            (b"c".to_vec(), b"3".to_vec()),
+            (b"b".to_vec(), b"2".to_vec()),
+            (b"a".to_vec(), b"1".to_vec()),
+        ]
+    );
+}
+
+#[test]
+fn test_iterator_seek_past_end_next_does_not_restart() {
+    let test_data: Vec<(&'static [u8], &'static [u8])> =
+        vec![(b"a", b"1"), (b"b", b"2")];
+    let (db, _temp_dir) = setup_test_db_with_data("test_seek_past_end", &test_data);
+    let read_opts = ReadOptions::new();
+
+    let mut iter = db.iter(&read_opts);
+    iter.seek(b"z");
+    assert!(!iter.valid());
+    assert!(iter.next().is_none());
+    assert!(iter.prev().is_none());
+}
+
+#[test]
+fn test_iterator_native_step_on_invalid_is_safe() {
+    let test_data: Vec<(&'static [u8], &'static [u8])> =
+        vec![(b"a", b"1"), (b"b", b"2")];
+    let (db, _temp_dir) = setup_test_db_with_data("test_invalid_native", &test_data);
+    let read_opts = ReadOptions::new();
+
+    // Unpositioned iterator: next_native/prev_native must be no-ops.
+    let mut iter = db.iter(&read_opts);
+    assert!(!iter.valid());
+    iter.next_native();
+    assert!(!iter.valid());
+    iter.prev_native();
+    assert!(!iter.valid());
+
+    // Exhausted past end: next_native/prev_native must be no-ops.
+    iter.seek(b"z");
+    assert!(!iter.valid());
+    iter.next_native();
+    assert!(!iter.valid());
+    iter.prev_native();
+    assert!(!iter.valid());
+}
+
+#[test]
+fn test_iterator_key_value_bytes_and_status() {
+    let test_data: Vec<(&'static [u8], &'static [u8])> = vec![
+        (b"", b"empty_key"),
+        (b"empty_val", b""),
+        (b"k", b"v"),
+    ];
+    let (db, _temp_dir) = setup_test_db_with_data("test_bytes_status", &test_data);
+    let read_opts = ReadOptions::new();
+
+    let mut iter = db.iter(&read_opts);
+    assert!(iter.key_bytes().is_none());
+    assert!(iter.value_bytes().is_none());
+    assert!(iter.status().is_ok());
+
+    iter.seek_to_first();
+    let mut seen = Vec::new();
+    while iter.valid() {
+        let k = iter.key_bytes().unwrap().to_vec();
+        let v = iter.value_bytes().unwrap().to_vec();
+        seen.push((k, v));
+        iter.next_native();
+    }
+    assert!(iter.status().is_ok());
+    assert_eq!(
+        seen,
+        vec![
+            (b"".to_vec(), b"empty_key".to_vec()),
+            (b"empty_val".to_vec(), b"".to_vec()),
+            (b"k".to_vec(), b"v".to_vec()),
+        ]
+    );
+}

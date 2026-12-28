@@ -32,6 +32,8 @@ pub mod maps;
 
 pub use blazedb::BlazeDBProvider;
 pub use keys::*;
+#[cfg(test)]
+pub(crate) use leveldb::logged_writes;
 pub use leveldb_player::LevelDBPlayerProvider;
 pub use leveldb_world::LevelDBWorldProvider;
 pub use provider::*;

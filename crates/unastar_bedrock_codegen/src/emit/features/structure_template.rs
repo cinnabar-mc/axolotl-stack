@@ -15,13 +15,31 @@ use quote::quote;
 use serde_json::Value;
 
 /// An empty constraint object (`"unburied": {}`).
-fn empty_object(origin: &str, v: &Value) -> Result<()> {
-    Obj::new(origin, v)?.finish()
+fn empty_object(origin: &str, v: &Value, schema: ir::Schema) -> Result<()> {
+    Obj::new(origin, v)?.finish_for(schema)
 }
 
-pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
+/// Resolved constraints shared by emitted and runtime template placements.
+pub struct TemplateFeature {
+    pub template: u16,
+    pub radius: i32,
+    pub ground_level: i32,
+    pub facing: Option<u8>,
+    pub around: bool,
+    pub grounded: bool,
+    pub unburied: bool,
+    pub leveled: Option<i32>,
+    pub intersection: Option<(crate::blocks::IdSet, bool)>,
+}
+
+/// Bind template references and block tests once, before any placement.
+pub fn from_pack(model: &crate::model::Model, o: &Obj<'_>) -> Result<TemplateFeature> {
+    parse(model, o, ir::Schema::Runtime)
+}
+
+fn parse(model: &crate::model::Model, o: &Obj<'_>, schema: ir::Schema) -> Result<TemplateFeature> {
     let origin = o.origin;
-    let model = em.model;
+
     let name = o.str("structure_name")?;
     let template_index = model.structures.named_template(name).ok_or_else(|| {
         Error::data(
@@ -40,16 +58,14 @@ pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
         ));
     }
     // Quarter turns clockwise from the template's own orientation (north).
-    let fixed =
-        |quarter_turns: u8| quote!(features::structure_template::Facing::Fixed(#quarter_turns));
     let facing = match o.opt("facing_direction") {
-        None => quote!(features::structure_template::Facing::Random),
+        None => None,
         Some(v) => match v.as_str() {
-            Some("random") => quote!(features::structure_template::Facing::Random),
-            Some("north") => fixed(0),
-            Some("east") => fixed(1),
-            Some("south") => fixed(2),
-            Some("west") => fixed(3),
+            Some("random") => None,
+            Some("north") => Some(0),
+            Some("east") => Some(1),
+            Some("south") => Some(2),
+            Some("west") => Some(3),
             _ => return Err(Error::data(origin, format!("facing_direction {v}"))),
         },
     };
@@ -66,30 +82,29 @@ pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
 
     let mut grounded = false;
     let mut unburied = false;
-    let mut leveled = quote!(None);
-    let mut intersection = quote!(None);
-    let mut allowed_fn = quote!();
+    let mut leveled = None;
+    let mut intersection = None;
     if let Some(c) = o.opt("constraints") {
         let c = Obj::new(origin, c)?;
         if let Some(v) = c.opt("grounded") {
-            empty_object(origin, v)?;
+            empty_object(origin, v, schema)?;
             grounded = true;
         }
         if let Some(v) = c.opt("unburied") {
-            empty_object(origin, v)?;
+            empty_object(origin, v, schema)?;
             unburied = true;
         }
         if let Some(v) = c.opt("leveled") {
             let l = Obj::new(origin, v)?;
             let steepness = l.i32_or("max_steepness", 2)?;
-            l.finish()?;
+            l.finish_for(schema)?;
             if steepness < 0 {
                 return Err(Error::data(
                     origin,
                     format!("max_steepness {steepness} is negative"),
                 ));
             }
-            leveled = quote!(Some(#steepness));
+            leveled = Some(steepness);
         }
         if let Some(v) = c.opt("block_intersection") {
             let b = Obj::new(origin, v)?;
@@ -104,16 +119,53 @@ pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
             };
             let set = ir::block_set(&model.palette, origin, list)?;
             let motion = b.bool_or("only_check_intersection_for_motion_blocking_blocks", false)?;
-            b.finish()?;
+            b.finish_for(schema)?;
+            intersection = Some((set, motion));
+        }
+        c.finish_for(schema)?;
+    }
+    Ok(TemplateFeature {
+        template,
+        radius,
+        ground_level,
+        facing,
+        around,
+        grounded,
+        unburied,
+        leveled,
+        intersection,
+    })
+}
+
+pub fn emit(em: &mut Emitter<'_>, o: &Obj<'_>) -> Result<TokenStream> {
+    let TemplateFeature {
+        template,
+        radius,
+        ground_level,
+        facing,
+        around,
+        grounded,
+        unburied,
+        leveled,
+        intersection,
+    } = parse(em.model, o, ir::Schema::Strict)?;
+    let facing = match facing {
+        Some(r) => quote!(features::structure_template::Facing::Fixed(#r)),
+        None => quote!(features::structure_template::Facing::Random),
+    };
+    let leveled = leveled.map_or(quote!(None), |v| quote!(Some(#v)));
+    let mut allowed_fn = quote!();
+    let intersection = match intersection {
+        Some((set, motion)) => {
             let test = em.matches(quote!(b), &set);
             allowed_fn = quote!(fn allowed(b: u32) -> bool { #test });
-            intersection = quote!(Some(features::structure_template::Intersection {
+            quote!(Some(features::structure_template::Intersection {
                 allowed,
                 motion_blocking_only: #motion,
-            }));
+            }))
         }
-        c.finish()?;
-    }
+        None => quote!(None),
+    };
     Ok(quote!({
         #allowed_fn
         static PARAMS: features::structure_template::Params = features::structure_template::Params {

@@ -4,7 +4,8 @@
 //! (`entity::send_range`, the chunk circle every actor uses): `AddPlayer`
 //! in the tick one comes into range, `RemoveActor` a tick after it leaves,
 //! and when it leaves the game its `ActorViewers` removal sends
-//! `RemoveActor` to the rest.
+//! `RemoveActor` to the rest. One a viewer's full queue had no room for goes
+//! out in a later tick ([`PlayerSession::send_owed`]).
 //!
 //! Every `PlayerAuthInput` a player sends is relayed to its viewers as one
 //! `MovePlayer` (mode normal) with the eye position, ground contact and head
@@ -149,6 +150,9 @@ pub fn sync_player_viewers(
     blocks: crate::entity::systems::physics::WorldBlocks,
     mut boxes: Local<Vec<Aabb>>,
 ) {
+    for (_, session, _) in &sessions {
+        session.send_owed();
+    }
     let candidates = Candidates::new(
         sessions
             .iter()
@@ -243,5 +247,92 @@ pub fn sync_player_viewers(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use bevy_ecs::system::RunSystemOnce;
+    use jolyne::valentine::{ChunkRadiusUpdatedPacket, McpePacketData};
+    use tokio::sync::mpsc;
+    use uuid::Uuid;
+
+    use super::*;
+    use crate::server::{GameServer, ServerConfig};
+
+    fn player(world: &mut World, id: i64) -> (Entity, mpsc::Receiver<McpePacket>) {
+        let (tx, rx) = mpsc::channel(16);
+        let entity = world
+            .spawn((
+                Player,
+                Position(DVec3::new(0.5, 65.62, 0.5)),
+                Rotation::default(),
+                GameMode::Creative,
+                RuntimeEntityId(id),
+                PlayerUuid(Uuid::from_u128(id as u128)),
+                PlayerName(format!("player{id}")),
+                PlayerSession::new(id as u64, format!("player{id}"), None, None, tx),
+                ActorViewers::default(),
+                PlayerActorData::joined(id as i32),
+            ))
+            .id();
+        (entity, rx)
+    }
+
+    fn fill(world: &World, viewer: Entity) {
+        let queue = &world.get::<PlayerSession>(viewer).unwrap().outbound_tx;
+        let filler = McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
+        while queue.try_send(filler.clone()).is_ok() {}
+    }
+
+    /// Whom the client is shown (`true`) and rid of, in order.
+    fn seen(rx: &mut mpsc::Receiver<McpePacket>) -> Vec<(i64, bool)> {
+        std::iter::from_fn(|| rx.try_recv().ok())
+            .filter_map(|packet| match packet.data {
+                McpePacketData::AddPlayerPacket(add) => {
+                    Some((add.target_runtime_id.actor_runtime_id as i64, true))
+                }
+                McpePacketData::RemoveActorPacket(remove) => {
+                    Some((remove.target_actor_id.actor_unique_id, false))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Somebody who walks off, or leaves the game, while the queue of a viewer is full does
+    /// not stay on its client as a ghost.
+    #[test]
+    fn a_full_queue_leaves_no_ghost() {
+        let mut server = GameServer::with_config(ServerConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..ServerConfig::default()
+        });
+        let world = server.ecs.world_mut();
+        let sync = |world: &mut World| world.run_system_once(sync_player_viewers).unwrap();
+        let (viewer, mut rx) = player(world, 1);
+        let (walker, _walker_rx) = player(world, 2);
+        sync(world);
+        assert_eq!(seen(&mut rx), [(2, true)]);
+
+        // Gone, and back before there was room to say so.
+        fill(world, viewer);
+        world.get_mut::<Position>(walker).unwrap().0.x += 200.0;
+        sync(world);
+        sync(world);
+        world.get_mut::<Position>(walker).unwrap().0.x -= 200.0;
+        sync(world);
+        assert_eq!(seen(&mut rx), []);
+        sync(world);
+        assert_eq!(seen(&mut rx), [(2, false), (2, true)]);
+
+        fill(world, viewer);
+        world.despawn(walker);
+        sync(world);
+        assert_eq!(seen(&mut rx), []);
+        sync(world);
+        assert_eq!(seen(&mut rx), [(2, false)]);
+        sync(world);
+        assert_eq!(seen(&mut rx), []);
     }
 }

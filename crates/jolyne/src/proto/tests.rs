@@ -831,6 +831,35 @@ async fn packets_before_their_phase_are_replayed_into_play_in_order() {
     );
 }
 
+#[test]
+fn listener_advertises_snappy_by_default_and_honors_deflate() {
+    use super::batch::BatchCompression;
+    use crate::valentine::{
+        McpePacketData, NetworkSettingsPacketCompressionAlgorithm as Algorithm,
+    };
+
+    for (override_algorithm, expected) in [
+        (None, Algorithm::Snappy),
+        (Some(BatchCompression::Deflate), Algorithm::ZLib),
+    ] {
+        let mut config = BedrockListenerConfig::default();
+        if let Some(algorithm) = override_algorithm {
+            config.compression.algorithm = algorithm;
+        }
+        let harness = Harness::new(config);
+        let (mut server, mut client) = harness.start();
+        pump(&mut client, &mut server);
+        let mut server = next(server);
+        pump(&mut server, &mut client);
+        let packet = client.connection().next_packet().unwrap().unwrap();
+        let McpePacketData::NetworkSettingsPacket(settings) = packet.decode().unwrap().data else {
+            panic!("expected NetworkSettings");
+        };
+        assert_eq!(settings.compression_algorithm, expected);
+        assert_eq!(settings.compression_threshold, 1);
+    }
+}
+
 #[tokio::test]
 async fn compression_and_encryption_are_active_in_play() {
     for algorithm in [
