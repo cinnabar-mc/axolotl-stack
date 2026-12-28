@@ -152,12 +152,11 @@ pub fn player_attack(
         return;
     };
     let mob_box = Aabb::from_feet(feet, body.width, body.height);
-    // A dragon is struck on one of its parts, by the distance to it.
-    let (far_sq, reach) = match crate::entity::dragon::aim_blow(world, target, player, eye) {
-        Some(part) => (part, constants::MELEE_REACH),
-        None => (eye.distance_squared(feet), reach(world, player)),
-    };
-    if far_sq > reach * reach && !Protection::of(world).allows(Exploit::DistantHits) {
+    crate::entity::dragon::aim_blow(world, target);
+    let reach = reach(world, player);
+    if eye.distance_squared(feet) > reach * reach
+        && !Protection::of(world).allows(Exploit::DistantHits)
+    {
         report(world, player, Exploit::DistantHits);
         return;
     }

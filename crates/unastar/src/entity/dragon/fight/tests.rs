@@ -42,7 +42,9 @@ use crate::storage::level::{LevelFiles, LevelRecordStore};
 use crate::storage::{LevelDBWorldProvider, WorldProvider};
 use crate::world::WorldConfig;
 use crate::world::chunk::blocks::AIR;
-use crate::world::ecs::{ChunkData, ChunkManagerWorldExt, ChunkStateFlags, ChunkViewers};
+use crate::world::ecs::{
+    ChunkData, ChunkLoadConfig, ChunkManagerWorldExt, ChunkStateFlags, ChunkViewers,
+};
 use crate::world::level_data;
 use crate::world::rules::Difficulty;
 
@@ -505,7 +507,7 @@ fn four_crystals_bring_the_dragon_back_unless_one_is_destroyed() {
         // One more does not start another.
         end.world(crystal_placed);
         end.world(|world| {
-            crystal_destroyed(world, last, None);
+            crystal_destroyed(world, last);
             world.despawn(last);
         });
         assert!(!end.saved().respawning && end.portal_open());
@@ -725,6 +727,73 @@ fn a_dragon_survives_a_stop_and_so_does_its_death() {
     end.ticks(50);
     assert!(end.dragons().is_empty() && end.portal_open());
     assert_eq!(end.saved().gateways.len(), 19);
+}
+
+/// Whichever step it is in, a crystal that is hit ends a respawn and opens the portal,
+/// and for as long as nobody is in the End it stands still, as BDS's did while a ticking
+/// area kept the arena loaded.
+#[test]
+fn a_respawn_ends_and_waits_as_on_bds() {
+    let native = fixture(include_str!("../testdata/bds-1.26.71-respawn.json"));
+    let runs = native["runs"].as_array().unwrap();
+    assert_eq!(runs.len(), 5);
+    let seen = |run: &Json, what: &str, value: Json| -> Option<u32> {
+        let rows = run["seen"].as_array().unwrap();
+        let row = rows
+            .iter()
+            .find(|row| row[1] == what && row.get(2) == Some(&value));
+        row.map(|row| row[0].as_u64().unwrap() as u32)
+    };
+    for run in runs {
+        let dir = TempDir::new().unwrap();
+        let mut end = End::open(dir.path());
+        let player = end.enter();
+        end.ticks(ARRIVAL);
+        end.win();
+        let four = end.place_all();
+        assert!(!end.portal_open());
+        if let Some(hit) = run["hit"].as_u64() {
+            end.ticks(hit as u32);
+            assert!(end.saved().respawning && !end.portal_open(), "{run}");
+            let blow = Hit {
+                damage: 1.0,
+                cause: ActorDamageCause::EntityAttack,
+                attacker: None,
+                by_player: false,
+                knockback_from: None,
+                knockback_power: KnockbackPower::DEFAULT,
+            };
+            end.world(|world| hurt_mob(world, four[0], blow));
+            end.ticks(1);
+            let opens = seen(run, "portal", json!("end_portal")).unwrap();
+            assert_eq!(opens, hit as u32 + 1);
+            assert!(end.portal_open(), "{run}");
+            end.ticks(RETURN);
+            assert!(end.dragons().is_empty() && !end.saved().respawning);
+            assert_eq!(seen(run, "dragons", json!(1)), None);
+            continue;
+        }
+        let mut gone = 0;
+        if let Some(away) = run["away"].as_array() {
+            let [leaves, returns] = [0, 1].map(|end| away[end].as_u64().unwrap() as u32);
+            end.ticks(leaves);
+            end.world(|world| {
+                world.resource_mut::<ChunkLoadConfig>().unload_grace_ticks = u32::MAX;
+                world.despawn(player);
+            });
+            end.ticks(returns - leaves);
+            assert!(end.dragons().is_empty() && end.saved().respawning);
+            end.enter();
+            gone = returns;
+        }
+        let comes = seen(run, "dragons", json!(1)).unwrap();
+        let came = (gone + 1..comes + 20).find(|_| {
+            end.ticks(1);
+            !end.dragons().is_empty()
+        });
+        let late = i64::from(came.expect("a dragon")) - i64::from(comes);
+        assert!((0..=2).contains(&late), "{late} ticks late for {run}");
+    }
 }
 
 /// A respawn that ran when the server stopped starts over while its crystals
