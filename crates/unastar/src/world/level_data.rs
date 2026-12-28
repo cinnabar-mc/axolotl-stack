@@ -591,7 +591,10 @@ impl LoadedLevel {
             .scoreboard
             .map(|stored| Scoreboard::from_stored(stored).expect("checked when decoded"));
 
-        world.insert_resource(WorldTime { ticks: self.time });
+        world.insert_resource(WorldTime {
+            ticks: self.time,
+            paused: self.storage.clocks.paused(),
+        });
         world
             .get_resource_or_insert_with(TickCounter::default)
             .current = self.current_tick;
@@ -787,7 +790,7 @@ pub fn capture(world: &mut World) -> Option<LevelSave> {
     let dat = dat.clone();
 
     let mut puts = Vec::new();
-    storage.clocks.set_overworld(time.wire());
+    storage.clocks.set_overworld(time.wire(), time.paused);
     puts.push((records::WORLD_CLOCKS_KEY.to_vec(), storage.clocks.encode()));
     if let Some(end) = &storage.end {
         puts.push((records::THE_END_KEY.to_vec(), end.encode()));

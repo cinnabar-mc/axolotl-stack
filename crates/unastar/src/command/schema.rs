@@ -333,17 +333,17 @@ mod tests {
     /// The SHA-256 the committed bds-extractor manifest records for a capture.
     fn recorded_sha256(permission: &str) -> String {
         let path = format!(
-            "{}/../bds-extractor/captures/1.26.51/{permission}/manifest.json",
+            "{}/../bds-extractor/captures/1.26.71/{permission}/manifest.json",
             env!("CARGO_MANIFEST_DIR")
         );
         let manifest: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
-        let wanted = format!("commands/{permission}.bin");
+        let wanted = "join/00056-AvailableCommandsPacket.bin";
         manifest["files"]
             .as_array()
             .unwrap()
             .iter()
-            .find(|entry| entry["path"] == wanted.as_str())
+            .find(|entry| entry["path"] == wanted)
             .and_then(|entry| entry["sha256"].as_str())
             .unwrap()
             .to_owned()
@@ -353,6 +353,12 @@ mod tests {
     fn join_packet_is_byte_identical_to_the_bds_capture_for_member_and_operator() {
         let schema = CommandSchema::vanilla();
         let bytes = packet_bytes(schema.packet());
+        // First, as it says where they begin to differ.
+        let recorded = include_bytes!(
+            "../../../bds-extractor/captures/1.26.71/member/definitions/00056-AvailableCommandsPacket.bin"
+        );
+        let first_difference = bytes.iter().zip(recorded).position(|(a, b)| a != b);
+        assert_eq!((first_difference, bytes.len()), (None, recorded.len()));
         let ours = format!("{:x}", Sha256::digest(&bytes));
         for permission in ["member", "operator"] {
             assert_eq!(
@@ -360,16 +366,6 @@ mod tests {
                 recorded_sha256(permission),
                 "{permission} AvailableCommands differs from the BDS capture"
             );
-        }
-        // With the shared capture cache present, also compare the bytes so a
-        // regression reports where they first differ.
-        let cache = std::path::Path::new(
-            "C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z/operator/commands/operator.bin",
-        );
-        if let Ok(capture) = std::fs::read(cache) {
-            let first_difference = bytes.iter().zip(&capture).position(|(a, b)| a != b);
-            assert_eq!(first_difference, None);
-            assert_eq!(bytes.len(), capture.len());
         }
     }
 

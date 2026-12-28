@@ -121,11 +121,11 @@ mod tests {
     fn reads_the_world_difficulty_and_clock() {
         let mut world = World::new();
         world.insert_resource(Difficulty::Hard);
-        world.insert_resource(WorldTime { ticks: 0 });
+        world.insert_resource(WorldTime::at(0));
         assert_eq!(regional_difficulty(&world), 3.0 * (0.75 + 0.5));
         assert_eq!(clamped_regional_difficulty(&world), 0.875);
         world.insert_resource(Difficulty::Normal);
-        world.insert_resource(WorldTime { ticks: 1000 });
+        world.insert_resource(WorldTime::at(1000));
         assert_eq!(clamped_regional_difficulty(&world), 0.625);
     }
 }

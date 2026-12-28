@@ -63,15 +63,10 @@ struct Args {
     #[arg(long, conflicts_with_all = ["manifest_only", "items_only", "blocks_only", "biomes_only", "loot_only"])]
     shapes_only: bool,
 
-    /// Only refresh the captured command syntax (`available_commands.json`) and the
-    /// manifest; needs --commands-capture
-    #[arg(long, requires = "commands_capture", conflicts_with_all = ["manifest_only", "items_only", "blocks_only", "biomes_only", "loot_only", "shapes_only"])]
+    /// Only refresh the recorded command syntax and game rules (`available_commands.json`,
+    /// `game_rules.json`) and the manifest
+    #[arg(long, conflicts_with_all = ["manifest_only", "items_only", "blocks_only", "biomes_only", "loot_only", "shapes_only"])]
     commands_only: bool,
-
-    /// BDS capture session root holding `member/commands/member.bin` and
-    /// `operator/commands/operator.bin` (bds-runtime capture cache)
-    #[arg(long)]
-    commands_capture: Option<PathBuf>,
 
     /// With --commands-only: a bds-extractor `--commands` capture
     /// (`command-outputs.json`) of `/help 1` … `/help 39`, for `help_usage.json`
@@ -182,12 +177,7 @@ fn main() -> miette::Result<()> {
     }
 
     if args.commands_only {
-        let capture = args
-            .commands_capture
-            .as_ref()
-            .map(|path| resolve_cli_path(&manifest_dir, path))
-            .expect("clap requires --commands-capture");
-        commands::write_commands(&capture, &output_path)?;
+        commands::write_commands(&output_path)?;
         commands::write_game_rules(&output_path)?;
         if let Some(help) = args.help_capture.as_ref() {
             commands::write_help_usage(&resolve_cli_path(&manifest_dir, help), &output_path)?;

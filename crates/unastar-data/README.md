@@ -124,13 +124,13 @@ Current golden artifacts:
   protocol 2259), including JSON-less built-in actors. `actor_identifiers::vanilla`
   retains `rid`, `id`, `bid`, `hasspawnegg`, `summonable` and capture row order.
   The artefact records TOOLING's source path/commit and raw-packet SHA-256.
-- `available_commands.json`: the `AvailableCommands` packet BDS 1.26.51 sends at
-  join (82 commands, 253 enums, 14 soft enums), lossless: lists keep packet
+- `available_commands.json`: the `AvailableCommands` packet BDS 1.26.71 sends at
+  join (82 commands, 260 enums, 15 soft enums), lossless: lists keep packet
   order and every packet index is replaced by the name it points at.
   `commands::vanilla` validates and decodes it; `unastar` rebuilds the packet
   and tests it byte-identical to the member and operator captures (SHA-256 in
   the committed bds-extractor manifests; BDS sends both the same packet).
-- `game_rules.json`: the 39 game rules of the committed join
+- `game_rules.json`: the 40 game rules of the committed join
   `GameRulesChanged` fixture, in BDS order with defaults and modifiability
   (`game_rules::vanilla`).
 - `help_usage.json`: the 269 usage lines BDS's `/help` lists for an operator,
@@ -151,12 +151,12 @@ Current golden artifacts:
 - `lang::en_us()`: `en_US.lang` from the runtime resource pack, for console command feedback and the English
   item/entity names BDS writes into command messages.
 
-  Regenerate the three command artefacts (the capture cache is the untracked
-  shared one; the game rules come from the committed fixture):
+  Regenerate the three command artefacts (the commands and game rules come from the
+  committed recording of 1.26.71; the help lines, still those of 1.26.51, from the
+  untracked shared cache):
 
   ```powershell
   cargo run -p unastar-data-gen -- --commands-only `
-    --commands-capture C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z `
     --help-capture C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261029T162355Z/operator-commands/command-outputs.json
   ```
 - `shapes.json`: every state's collision, outline and liquid-clip geometry,

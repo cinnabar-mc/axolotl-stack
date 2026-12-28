@@ -73,9 +73,7 @@ fn clock_advances_every_tick_and_stops_without_the_daylight_cycle() {
     assert_eq!(server.ecs.world().resource::<WorldTime>().ticks, 3);
 
     // BDS keeps the clock in an i32 and restarts it past the top.
-    let mut time = WorldTime {
-        ticks: WorldTime::MAX,
-    };
+    let mut time = WorldTime::at(WorldTime::MAX);
     time.advance();
     assert_eq!(time.ticks, 1);
 }
@@ -164,7 +162,7 @@ fn clock_registry_matches_the_bds_join_capture() {
     let mut input = &bytes[2..];
     let native = SyncWorldClocksPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
-    assert_eq!(clock_registry_packet(WorldTime { ticks: 32 }), native);
+    assert_eq!(clock_registry_packet(WorldTime::at(32)), native);
 }
 
 #[test]

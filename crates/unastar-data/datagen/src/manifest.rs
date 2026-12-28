@@ -237,12 +237,12 @@ pub fn write_manifest(output_dir: &Path, inputs: &ManifestInputs<'_>) -> miette:
         false,
     )?);
     sources.push(source_from_path(
-        "bds_available_commands_1_26_51",
+        "bds_available_commands_1_26_71",
         "measured_available_commands",
         &PathBuf::from(env!("CARGO_MANIFEST_DIR"))
             .join("../output")
             .join(unastar_data::commands::ARTIFACT),
-        Some("BDS-1.26.51;protocol-2193;capture-681827fe".into()),
+        Some("BDS-1.26.71;protocol-2259;capture-ba4b1c1d".into()),
         "high",
         false,
     )?);

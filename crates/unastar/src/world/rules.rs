@@ -437,9 +437,19 @@ fn wire_rule(rule: &GameRuleDefault, value: GameRuleValue) -> WireGameRule {
 pub struct WorldTime {
     /// Signed like BDS's: `/time set -5` keeps a clock of -5.
     pub ticks: i64,
+    /// `/time pause`: the clock stands until `/time resume`.
+    pub paused: bool,
 }
 
 impl WorldTime {
+    /// A running clock at `ticks`.
+    pub const fn at(ticks: i64) -> Self {
+        Self {
+            ticks,
+            paused: false,
+        }
+    }
+
     pub const DAY_TICKS: i64 = 24_000;
     /// The largest clock value; the next tick restarts the clock at 1.
     pub const MAX: i64 = i32::MAX as i64;

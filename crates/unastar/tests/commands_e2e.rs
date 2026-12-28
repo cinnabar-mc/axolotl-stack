@@ -106,14 +106,14 @@ fn operator_commands_answer_like_bds_over_loopback() {
 /// operator's AvailableCommands capture.
 fn captured_commands_sha256() -> String {
     let manifest: serde_json::Value = serde_json::from_str(include_str!(
-        "../../bds-extractor/captures/1.26.51/operator/manifest.json"
+        "../../bds-extractor/captures/1.26.71/operator/manifest.json"
     ))
     .unwrap();
     manifest["files"]
         .as_array()
         .unwrap()
         .iter()
-        .find(|entry| entry["path"] == "commands/operator.bin")
+        .find(|entry| entry["path"] == "join/00056-AvailableCommandsPacket.bin")
         .and_then(|entry| entry["sha256"].as_str())
         .unwrap()
         .to_owned()

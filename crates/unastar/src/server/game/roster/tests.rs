@@ -100,7 +100,7 @@ fn packets_before_start_game_match_the_bds_member_join_byte_for_byte() {
         needed: 1,
         sleeping: 0,
     };
-    let ours = before_start_game(alone, &own, crate::world::rules::WorldTime { ticks: 32 });
+    let ours = before_start_game(alone, &own, crate::world::rules::WorldTime::at(32));
     let ours: Vec<McpePacketData> = ours.into_iter().map(|packet| packet.data).collect();
     let [
         McpePacketData::LevelEventGenericPacket(count),

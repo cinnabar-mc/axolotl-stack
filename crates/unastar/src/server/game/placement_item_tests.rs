@@ -1301,7 +1301,7 @@ impl Arena {
         arena
             .0
             .world()
-            .insert_resource(crate::world::rules::WorldTime { ticks: 6000 });
+            .insert_resource(crate::world::rules::WorldTime::at(6000));
         arena.open_the_sky();
         arena.clear();
         arena
