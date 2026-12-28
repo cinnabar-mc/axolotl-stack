@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ActorDefinitionTrigger, EventTrigger};
@@ -59,7 +60,7 @@ pub type AngerSound = (Option<Arc<Expr>>, Arc<str>);
 pub struct AngerConfig {
     /// Ticks between two points of anger it forgets.
     pub decrement_ticks: u64,
-    /// Added to the threshold when it turns on somebody.
+    /// Added when a roar turns it on somebody.
     pub angry_boost: i32,
     pub angry_threshold: i32,
     /// What one disturbance adds, and one by a projectile.
@@ -144,6 +145,15 @@ pub struct SniffGoal {
     pub radius: f64,
     /// A player this near, across and up or down, angers it.
     pub suspicion: (f64, f64),
+}
+
+impl SniffGoal {
+    /// Whether somebody at `other` is near enough to `own` to anger it.
+    pub fn is_near(&self, own: DVec3, other: DVec3) -> bool {
+        let (across, up) = self.suspicion;
+        let apart = other - own;
+        apart.with_y(0.0).length_squared() < across * across && apart.y.abs() <= up
+    }
 }
 
 /// `minecraft:behavior.sonic_boom`.
