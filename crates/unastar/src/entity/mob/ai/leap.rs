@@ -3,7 +3,9 @@
 //! The goal may start while the mob has a target whose squared distance
 //! from the mob's feet to the target's position (a player's eyes) lies in
 //! [`LEAP_MIN_DISTANCE_SQ`]`..=`[`LEAP_MAX_DISTANCE_SQ`], it stands on the
-//! ground when `must_be_on_ground`, and one roll in [`LEAP_CHANCE`] passes.
+//! ground when `must_be_on_ground`, and one roll in [`LEAP_CHANCE`] passes. It never
+//! starts in the tick the mob takes its target (BDS 1.26.71, 342 leaps of dropped
+//! spiders and cave spiders, `testdata/bds-1.26.71-spider-leaps.json`).
 //! Starting sets the mob's velocity to [`LEAP_HORIZONTAL_SPEED`] along the
 //! horizontal direction to the target plus [`LEAP_KEEPS`] of its own
 //! horizontal motion, and `yd` up, in place of the travel step's; the goal
@@ -27,6 +29,7 @@ use crate::entity::mob::components::LeapAtTargetGoal;
 use crate::entity::mob::constants::{
     LEAP_CHANCE, LEAP_HORIZONTAL_SPEED, LEAP_KEEPS, LEAP_MAX_DISTANCE_SQ, LEAP_MIN_DISTANCE_SQ,
 };
+use crate::entity::mob::state::AttackTarget;
 
 /// The velocity a leap from `feet` at a target at `target` gives a mob
 /// moving at `velocity`.
@@ -48,6 +51,11 @@ impl GoalContext<'_> {
         let Some(target) = self.leap_target() else {
             return false;
         };
+        // The mirror of last tick's target.
+        let taken = self.world.get::<AttackTarget>(self.entity);
+        if taken.is_none_or(|taken| taken.0 != target.entity) {
+            return false;
+        }
         let distance_sq = self.body.feet.distance_squared(target.pos);
         if !(LEAP_MIN_DISTANCE_SQ..=LEAP_MAX_DISTANCE_SQ).contains(&distance_sq) {
             return false;
@@ -120,5 +128,60 @@ mod tests {
         assert!((leap - bds).length() < 1.0e-3, "{leap} vs BDS {bds}");
         let distance_sq = feet(42).distance_squared(eyes);
         assert!((LEAP_MIN_DISTANCE_SQ..=LEAP_MAX_DISTANCE_SQ).contains(&distance_sq));
+    }
+
+    /// What BDS 1.26.71's dropped spiders and cave spiders did
+    /// (`tools/bds-gametest/scenarios/monster_spiders.js`).
+    #[derive(serde::Deserialize)]
+    struct Dropped {
+        /// Kind, ticks since it took its target, from its feet to the player's, its
+        /// velocity (after gravity, before the air's friction) and its leap step.
+        leaps: Vec<(String, u32, [f64; 3], [f64; 3], [f64; 3])>,
+        /// Lower bound of a half block of distance, ticks it fell there, leaps.
+        by_distance: Vec<(f64, u32, u32)>,
+        /// Ticks since it took its target, ticks 2 to 4 blocks away, leaps.
+        by_ticks: Vec<(u32, u32, u32)>,
+    }
+
+    #[test]
+    fn dropped_spiders_leap_like_bds_1_26_71() {
+        let bds: Dropped =
+            serde_json::from_str(include_str!("../testdata/bds-1.26.71-spider-leaps.json"))
+                .unwrap();
+        for kind in ["spider", "cave_spider"] {
+            assert!(bds.leaps.iter().filter(|leap| leap.0 == kind).count() > 100);
+        }
+        let mut outside = 0;
+        for (kind, _, way, velocity, step) in &bds.leaps {
+            let [way, velocity, step] = [way, velocity, step].map(|v| DVec3::from_array(*v));
+            let eyes = way + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+            let ours = leap_velocity(DVec3::ZERO, velocity * 0.91, eyes, 0.4);
+            assert!((ours - step).length() < 1.0e-3, "{kind}: {ours} vs {step}");
+            let range = LEAP_MIN_DISTANCE_SQ..=LEAP_MAX_DISTANCE_SQ;
+            outside += u32::from(!range.contains(&eyes.length_squared()));
+        }
+        // One of 342 leapt from 1.17: the player had just been pushed.
+        assert_eq!(outside, 1);
+        // They fell long enough outside the range to have leapt there.
+        let (short, far) = bds.by_distance.iter().fold((0, 0), |(short, far), row| {
+            (
+                short + if row.0 < 2.0 { row.1 } else { 0 },
+                far + if row.0 >= 4.0 { row.1 } else { 0 },
+            )
+        });
+        assert!(short > 500 && far > 5000);
+        // Never in the tick it takes its target; from the second after on, one
+        // roll in five.
+        assert_eq!((bds.by_ticks[0].0, bds.by_ticks[0].2), (0, 0));
+        assert!(bds.by_ticks[0].1 > 400);
+        let (ticks, leaps) = bds
+            .by_ticks
+            .iter()
+            .filter(|row| row.0 >= 2)
+            .fold((0, 0), |(ticks, leaps), row| (ticks + row.1, leaps + row.2));
+        let rate = f64::from(leaps) / f64::from(ticks);
+        let ours = 1.0 / f64::from(LEAP_CHANCE);
+        let error = (ours * (1.0 - ours) / f64::from(ticks)).sqrt();
+        assert!((rate - ours).abs() < 2.0 * error, "{rate} vs {ours}");
     }
 }

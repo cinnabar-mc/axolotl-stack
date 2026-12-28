@@ -1225,24 +1225,21 @@ pub const JUMP_TO_BLOCK_MAX_TICKS: u32 = 80;
 // --- Leaping (`behavior.leap_at_target`, `mob::ai::leap`) --------------------------
 
 /// A leap starts with the target at least this far (squared, from the mob's
-/// feet to a player's eyes) ...; provisional within the measured bracket:
-/// a BDS 1.26.51 spider leapt at 2.4 (`approach-4`), and another did not in
-/// five ticks from 0.9 to 1.9 (`approach-1`).
-pub const LEAP_MIN_DISTANCE_SQ: f64 = 2.25;
-/// ... and at most this; provisional within the measured bracket: BDS
-/// 1.26.51 spiders 3.9 from the player's eyes (squared 14.9) leapt, 4.8 and
-/// 5.7 away (squared 22.9 and 32.9) never did in 40 cycles.
+/// feet to a player's eyes) ... (BDS 1.26.71, `monster_spiders`: 341 of 342
+/// leaps of dropped spiders and cave spiders began 2.00 to 3.98 away, though
+/// they fell as long through 1 to 2 and 4 to 7).
+pub const LEAP_MIN_DISTANCE_SQ: f64 = 4.0;
+/// ... and at most this (same runs).
 pub const LEAP_MAX_DISTANCE_SQ: f64 = 16.0;
-/// One roll in this many per tick starts a leap; provisional: the six
-/// leaps of the sweeps came within a few ticks after they could, too few
-/// to fit a rate.
+/// One roll in this many per tick starts a leap (same runs: 0.20 a tick from
+/// the second tick after the target was taken on).
 pub const LEAP_CHANCE: u32 = 5;
 /// A leap's horizontal speed toward the target (BDS 1.26.51: exactly 0.4
 /// from a standing start).
 pub const LEAP_HORIZONTAL_SPEED: f64 = 0.4;
 /// ... to which the mob's own horizontal velocity is added this many times
-/// (BDS 1.26.51: 1.2 on both axes of the leap `approach-1` made in mid-air).
-/// One leap of one spider: provisional for every other mob that leaps.
+/// (BDS 1.26.51: 1.2 on both axes of the leap `approach-1` made in mid-air;
+/// every moving leap of the 1.26.71 runs).
 pub const LEAP_KEEPS: f64 = 1.2;
 
 // --- Teleporting (`minecraft:teleport`, `mob::life::teleport`) ---------------------
@@ -1256,11 +1253,10 @@ pub const TELEPORT_TRAIL_EVENT: i32 = 2023;
 pub const TELEPORT_TRAIL_COUNT: i32 = 128;
 /// The trail's `DirScale` (BDS 1.26.51).
 pub const TELEPORT_TRAIL_SCALE: f32 = 0.2;
-/// A spot is bright for a teleporting mob from this light at its feet on, and
-/// dark below it; provisional, unmeasured threshold: the daylight-burning
-/// brightness (above 0.5 on the ramp). BDS 1.26.51's rates at light 12 to 15
-/// (light blocks three over the feet, the sky at noon) and at 0 to 4 (a roof,
-/// midnight) fit either side of it.
+/// A spot is bright for a teleporting mob from this light a block over its feet
+/// on, and dark below it. BDS 1.26.71 (`monster_endermen`, midnight, the light in
+/// the blocks at its feet): 13, 14 and 15 gave the bright rate, 0 to 12 the dark
+/// one. BDS 1.26.51 with the light three blocks over its feet, 12 there: bright.
 pub const TELEPORT_LIGHT_BRIGHTNESS: u8 = 12;
 
 // --- Looked at (`minecraft:looked_at`, `mob::life::looked_at`) ----------------------
@@ -1286,8 +1282,8 @@ pub const HURT_TELEPORT_ATTEMPTS: u32 = 2;
 pub const PROJECTILE_DODGE_ATTEMPTS: u32 = 64;
 
 /// A teleport toward a far target lands up to this far off its aim on each
-/// axis; provisional: Java Edition's enderman (4, 8 and 4). BDS 1.26.51
-/// landed its six aimed teleports within 3.4 blocks of the aim sideways.
+/// axis (BDS 1.26.71, `monster_endermen`: 295 of them, up to 4.1 off across
+/// the way; the height only by how many aims fail in the ground).
 pub const TELEPORT_TOWARD_JITTER: glam::DVec3 = glam::DVec3::new(4.0, 8.0, 4.0);
 
 // --- Slimes and magma cubes (`mob::ai::hop`, `mob::life::split`) ------------------
@@ -1466,9 +1462,11 @@ pub const FREEZE_VULNERABLE_FACTOR: f32 = 5.0;
 pub const FREEZE_PROOF_ARMOUR_TAG: &str = "minecraft:leather_tier";
 
 /// Damage of a tick in a block a mob cannot breathe in, under the hurt
-/// timer (so every 10 ticks); provisional: Minecraft Wiki "Damage" (1 every
-/// half second, from the first tick).
-pub const SUFFOCATION_DAMAGE: f32 = 1.0;
+/// timer, so every 10 ticks (BDS 1.26.71, `monster_bones`: fourteen kinds).
+pub const SUFFOCATION_DAMAGE: f32 = 2.0;
+/// The tick in the block, counted from 1, that first hurts (same runs: 20 of 20 mobs
+/// walled in at ticks 20 to 29).
+pub const SUFFOCATION_DELAY: u32 = 7;
 
 /// Damage of a tick moving inside a grown sweet berry bush, under the hurt
 /// timer; provisional: Minecraft Wiki "Damage" (1 every half second).
@@ -1571,9 +1569,18 @@ pub const SEEK_REST_TICKS: u64 = 200;
 /// Ticks until a search whose block had no path starts again. A bound on
 /// search work, not a behaviour value.
 pub const SEEK_RETRY_TICKS: u64 = 20;
-/// Ticks a mob with `behavior.stomp_turtle_egg` tramples a clutch until it
-/// breaks, and between two of its sounds; provisional: Java Edition's zombie.
-pub const STOMP_TICKS: u32 = 60;
+/// Ticks from the first within `goal_radius` of a clutch until a mob with
+/// `behavior.stomp_turtle_egg` breaks it, all its eggs at once (BDS 1.26.71,
+/// `monster_zombies`: the same tick in 12 of 12, three of each kind).
+pub const STOMP_TICKS: u32 = 58;
+/// The mob hops on the eggs: every so many ticks, on this tick of them, it goes
+/// up at [`STOMP_HOP_SPEED`] if it stands on the clutch, and three ticks later
+/// down at the same speed wherever it is (same runs, to the tick).
+pub const STOMP_HOP_TICKS: u32 = 6;
+pub const STOMP_HOP_UP: u32 = 4;
+pub const STOMP_HOP_DOWN: u32 = 1;
+pub const STOMP_HOP_SPEED: f64 = 0.3;
+/// Ticks between two of its sounds; provisional: Java Edition's zombie.
 pub const STOMP_SOUND_TICKS: u32 = 6;
 /// `behavior.swim_up_for_breath` starts with less air than this left …
 /// provisional: Java Edition's dolphin.

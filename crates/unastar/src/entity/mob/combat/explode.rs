@@ -28,6 +28,12 @@ use crate::server::game::explosion::{
 };
 use crate::server::game::nature::zones::Doer;
 
+/// A creeper is in water while this height over its feet is in a water block: one that
+/// bobs hurts and breaks nothing until its feet are 0.65 up the top block of the water
+/// (BDS 1.26.71, `monster_creepers`: harmless in 91 of 96 explosions with the feet at
+/// most 0.64 up it, and it hurt in the 5 from 0.67 on).
+pub(crate) const CREEPER_WET_HEIGHT: DVec3 = DVec3::new(0.0, 0.35, 0.0);
+
 /// A lit fuse's actor, whether it is dead, and its spawn-tick state.
 type FuseQuery = (
     Entity,
@@ -116,7 +122,14 @@ pub(crate) fn explode_actor(world: &mut World, actor: Entity) {
     let source = BlastSource {
         entity: actor,
         feet,
-        in_water: in_water(world, feet),
+        in_water: in_water(
+            world,
+            if at_feet {
+                feet + CREEPER_WET_HEIGHT
+            } else {
+                feet
+            },
+        ),
         // The player who hit a fireball back answers for its explosion.
         igniter: world
             .get::<Igniter>(actor)

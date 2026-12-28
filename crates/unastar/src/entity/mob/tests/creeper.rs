@@ -526,9 +526,9 @@ fn an_approaching_creeper_walks_in_lights_and_explodes_like_bds() {
         let first = run.first_move(item.spawn_at());
         let lit = run.lit();
         // BDS samples before the tick's move, so its creeper took its first
-        // step on tick `bds_move - 1`: one tick after it took its target,
-        // where ours steps on the same tick (an open gap). From the first
-        // step on, the light and every step match.
+        // step on tick `bds_move - 1`: one tick after it took its target, as
+        // ours. From the first step on, the light and every step match.
+        assert_eq!(first, targeted + 1, "{}: first step", item.key);
         assert_eq!(lit - first, bds_lit + 1 - bds_move, "{}: light", item.key);
         assert_eq!(run.ignited.len(), 1, "{}: {:?}", item.key, run.ignited);
         let ours = run.steps(item.spawn_at(), first, 34);
@@ -795,4 +795,49 @@ fn a_tnt_lit_with_flint_and_steel_burns_from_its_next_tick() {
     }
     // Ticks count from 0, the tick of the use.
     assert_eq!(exploded, Some(81));
+}
+
+/// One explosion of BDS 1.26.71 in water (`monster_creepers.js`).
+#[derive(serde::Deserialize)]
+struct WetBlast {
+    /// Blocks of water over the floor.
+    deep: u32,
+    /// Its feet over the floor in the last three ticks before the explosion.
+    heights: [f64; 3],
+    hits: std::collections::BTreeMap<String, f64>,
+    blocks: u32,
+}
+
+/// A creeper bobbing in water hurts nobody until its feet are 0.65 up the top block of
+/// the water: BDS 1.26.71 dealt 0 damage in every explosion below that and full damage
+/// in every one above. The step of its last tick is the one it would have made, seen
+/// from the two before.
+#[test]
+fn a_bobbing_creeper_is_in_water_as_on_bds() {
+    use crate::entity::mob::combat::explode::CREEPER_WET_HEIGHT;
+    use crate::server::game::explosion::in_water;
+
+    #[derive(serde::Deserialize)]
+    struct Blasts {
+        water: Vec<WetBlast>,
+    }
+    let bds: Blasts =
+        serde_json::from_str(include_str!("../testdata/bds-1.26.71-creeper-water.json")).unwrap();
+    assert_eq!(bds.water.len(), 96);
+    let mut hurt = 0;
+    for blast in &bds.water {
+        let mut a = super::facets::floor(1, Difficulty::Hard, GameMode::Creative);
+        for y in 0..blast.deep {
+            a.set_block(IVec3::new(12, 64 + y as i32, 12), "minecraft:water");
+        }
+        let [first, second, last] = blast.heights;
+        let height = last + 2.0 * (last - second) - (second - first);
+        let feet = DVec3::new(12.5, 64.0 + height, 12.5);
+        let wet = in_water(a.world(), feet + CREEPER_WET_HEIGHT);
+        let harmless = blast.hits.values().all(|damage| *damage == 0.0);
+        assert_eq!(wet, harmless, "{height} in {} deep", blast.deep);
+        assert_eq!(blast.blocks, 0);
+        hurt += u32::from(!harmless);
+    }
+    assert_eq!(hurt, 5);
 }

@@ -16,8 +16,9 @@
 //!   `grow_tired_cooldown_time`.
 //! - `behavior.slime_keep_on_jumping` asks to move every tick at its speed;
 //!   `behavior.slime_float` does in water, where it also jumps with
-//!   `jump_chance_percentage` per tick (in lava it never runs: a magma cube
-//!   stays on the floor of a lava pool).
+//!   `jump_chance_percentage` per tick. In lava a slime does the same (BDS
+//!   1.26.71, `testdata/bds-1.26.71-slime-float.json`), a magma cube stays on
+//!   the floor of the pool.
 //!
 //! The control turns the body (and head) toward the wanted yaw by at most
 //! `max_turn` on the ticks a facing goal runs, so a calm slime turns only on
@@ -42,6 +43,7 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::constants::{SLIME_CLIENT_EVENT_LANDED, SLIME_CLIENT_EVENT_LEFT_GROUND};
 use crate::entity::mob::state::{AttackTarget, Dead};
+use crate::registry::block::LiquidKind;
 
 /// What the hop control and its goals keep between ticks.
 #[derive(Debug, Default)]
@@ -211,11 +213,18 @@ impl GoalContext<'_> {
         }
     }
 
-    /// In water only: BDS 1.26.51's magma cubes summoned into a lava pool
-    /// sat on its floor for 200 ticks without a hop.
+    /// In water, and in lava unless it is at home there: BDS 1.26.51's magma
+    /// cubes summoned into a lava pool sat on its floor for 200 ticks without a
+    /// hop, 1.26.71's slimes under Fire Resistance came up from it.
     pub(super) fn hop_float_can_start(&self) -> bool {
         self.config::<HopFloatGoal>().is_some()
-            && self.body.liquid == Some(crate::registry::block::LiquidKind::Water)
+            && match self.body.liquid {
+                Some(LiquidKind::Water) => true,
+                Some(LiquidKind::Lava) => {
+                    !crate::entity::mob::combat::hit::fire_immune(self.world, self.entity)
+                }
+                None => false,
+            }
     }
 
     pub(super) fn hop_float_tick(&mut self) {

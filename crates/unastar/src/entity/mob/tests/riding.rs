@@ -195,22 +195,6 @@ fn a_zombie_villager_with_a_trade_finds_no_mount() {
     assert!(riders_of(a.world(), chicken).is_empty());
 }
 
-#[test]
-fn a_jockey_without_a_mount_near_gives_up() {
-    let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
-    // 20 searches, one a second.
-    let baby = spawn(
-        &mut a,
-        "minecraft:zombie<minecraft:as_baby_jockey>",
-        DVec3::new(4.5, SURFACE, 4.5),
-    );
-    a.ticks(430);
-    let near = a.feet(baby) + DVec3::X;
-    let chicken = a.adult(CHICKEN, near);
-    a.ticks(200);
-    assert!(riders_of(a.world(), chicken).is_empty());
-}
-
 /// Every mount with `behavior.mount_pathing` and no target of its own takes
 /// a baby zombie to the player the zombie is after.
 #[test]

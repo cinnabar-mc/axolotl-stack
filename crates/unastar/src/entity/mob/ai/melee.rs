@@ -39,7 +39,7 @@ use super::targeting::Candidate;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::{AttackConfig, MeleeAttackGoal, MeleeReach};
 use crate::entity::mob::constants::{MELEE_REPATH_CHANCE, STOMP_WARNING_TICKS};
-use crate::entity::mob::state::{Dead, MeleeAttackedOnce};
+use crate::entity::mob::state::{AttackTarget, Dead, MeleeAttackedOnce};
 use crate::registry::collision::Aabb;
 use crate::world::rules::Difficulty;
 
@@ -211,6 +211,16 @@ impl GoalContext<'_> {
         let Some(target) = self.melee_target() else {
             return false;
         };
+        // The mirror of last tick's target: no chase starts in the tick it is taken
+        // (BDS 1.26.71: 40 zombies, husks and drowned and 12 creepers set off one or two
+        // ticks later, none at once; `testdata/bds-1.26.71-first-step.json`).
+        if self
+            .world
+            .get::<AttackTarget>(self.entity)
+            .is_none_or(|taken| taken.0 != target.entity)
+        {
+            return false;
+        }
         !self.airborne()
             && (self.chase_path_toward(Self::target_ground(&target))
                 || self.strikes_from_here(goal, &target))

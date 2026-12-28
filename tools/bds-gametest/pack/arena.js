@@ -17,6 +17,7 @@ export const attempt = (read) => {
 };
 const stack = (item) => (item ? `${short(item.typeId)}*${item.amount}` : null);
 const EMPTY = 'null';
+const WORN = { Mainhand: 'slot.weapon.mainhand', Offhand: 'slot.weapon.offhand', Head: 'slot.armor.head', Chest: 'slot.armor.chest', Legs: 'slot.armor.legs', Feet: 'slot.armor.feet' };
 export const SIZE = [16, 8, 16];
 
 export class Arena {
@@ -128,7 +129,11 @@ export class Arena {
     return player;
   }
   wear(entity, slot, item) {
-    entity.getComponent('minecraft:equippable').setEquipment(EquipmentSlot[slot], typeof item === 'string' ? this.item(item) : item);
+    const worn = entity.getComponent('minecraft:equippable');
+    if (worn) worn.setEquipment(EquipmentSlot[slot], typeof item === 'string' ? this.item(item) : item);
+    // Mobs have no such component: the command dresses them, with a plain item.
+    else if (typeof item !== 'string') throw new Error(`a ${short(entity.typeId)} wears plain items only`);
+    else entity.runCommand(`replaceitem entity @s ${WORN[slot]} 0 ${item}`);
   }
   // Puts an item into the hand (hotbar slot 0 unless named).
   hold(player, item, slot = 0) {

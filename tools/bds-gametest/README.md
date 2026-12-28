@@ -116,6 +116,10 @@ Things that spoil a scenario quietly:
 - `lookAtEntity` aims low: a full bow shot at a cow 8 blocks away hit the ground. Use `lookAtLocation` at its body.
 - `move`'s third argument did not slow it (0.3 and 1 go equally far).
 - `spawnSimulatedPlayer` drops the fraction of the place: asked for 6.5 it stands at 6. `a.player` moves it to the middle.
+- Mobs have no `equippable` component: `a.wear` dresses them with `/replaceitem`, so in plain items only.
+- An enderman's anger ends after 25 seconds. Count only the ticks with a `target`.
+- A run with more than one wave now and then stands still between two of them until `--timeout` (2 of 15 runs). What was
+  played is written; play the rest with `--only`.
 - A mob far from every player is gone within a tick unless it is persistent. `a.spawn` makes it so; with
   `initialPersistence: false` put a player near.
 - What a mob is born as is drawn: a baby horse has no tame or ride component. Use `a.grown`.
@@ -132,6 +136,11 @@ Things that spoil a scenario quietly:
 Both at once: `run FILE --only ONE_ARENA --observer PATH/bds-sweep-client.exe` logs one recording client in over NetherNet before
 the play. `a.observer([x, y, z])` brings it to the arena as a spectator, `a.mark('text')` leaves a line in its capture. The packets are in
 the folder named like the result, `packets.jsonl`. If the client ends before the run does, the run stops. Play one arena at a time with it: there is one observer.
+
+## Monsters
+
+`scenarios/monster_*.js` are the runs behind [the note on monsters](../../docs/research/monsters-bds-1.26.71.md).
+`monsters_fixture.py NAME RESULT.json ...` makes the fixtures of unastar's tests out of their results.
 
 ## First results (BDS 1.26.71, 2026-12-26)
 

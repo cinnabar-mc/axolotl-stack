@@ -8,14 +8,14 @@
 //! A goal looks at `search_count` random blocks of its box each tick (the
 //! published rule) and takes the nearest that suits, so a search never costs
 //! more than [`SEEK_MAX_BLOCKS_A_TICK`] blocks a tick. The stomp goal looks
-//! for the nearest egg once in `interval` ticks instead, on the mob's own
-//! turn, and skips every chunk section without one.
+//! for the nearest egg at once and then once in `interval` ticks instead, and
+//! skips every chunk section without one. The mob walks onto the clutch, hops
+//! on it and breaks it after [`STOMP_TICKS`], as on BDS 1.26.71.
 //!
-//! Provisional (none of these goals is measured): a mob that came ashore or
+//! Provisional (none of the others is measured): a mob that came ashore or
 //! into the water by one of these goals stays there for
 //! [`SEEK_REST_TICKS`] to twice that before it goes back; a search whose
-//! block has no path waits [`SEEK_RETRY_TICKS`]; an egg is stomped for
-//! [`STOMP_TICKS`].
+//! block has no path waits [`SEEK_RETRY_TICKS`].
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -27,7 +27,7 @@ use super::carry::griefing;
 use super::goals::{Goal, GoalContext};
 use super::path::solid;
 use super::swim::water_at;
-use super::turns::next_turn;
+use crate::entity::components::Velocity;
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::{
     AmphibiousMovement, BlockSeek, CroakGoal, EatMobGoal, EggRoom, FindTreasureGoal, LayEggGoal,
@@ -35,8 +35,8 @@ use crate::entity::mob::components::{
     SwimUpForBreathGoal, SwimWithEntityGoal,
 };
 use crate::entity::mob::constants::{
-    PANIC_WATER_RANGE, SEEK_MAX_BLOCKS_A_TICK, SEEK_REST_TICKS, SEEK_RETRY_TICKS,
-    STOMP_SOUND_TICKS, STOMP_TICKS,
+    PANIC_WATER_RANGE, SEEK_MAX_BLOCKS_A_TICK, SEEK_REST_TICKS, SEEK_RETRY_TICKS, STOMP_HOP_DOWN,
+    STOMP_HOP_SPEED, STOMP_HOP_TICKS, STOMP_HOP_UP, STOMP_SOUND_TICKS, STOMP_TICKS,
 };
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::cell_liquid;
@@ -52,6 +52,8 @@ pub struct ShoreState {
     water_at: u64,
     /// The tick it may look for a place for its egg again.
     lay_at: u64,
+    /// The tick it may look for eggs to stomp again.
+    stomp_at: u64,
     /// Where the running goal goes.
     target: DVec3,
     /// The block the running egg goal is about.
@@ -431,12 +433,10 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<StompTurtleEggGoal>() else {
             return false;
         };
-        let every = u64::from(goal.interval.max(1).unsigned_abs());
-        if next_turn(self.world, self.entity, self.tick, every) != self.tick
-            || !griefing(self.world)
-        {
+        if self.tick < self.states.shore.stomp_at || !griefing(self.world) {
             return false;
         }
+        self.states.shore.stomp_at = self.tick + u64::from(goal.interval.max(1).unsigned_abs());
         let reach = IVec3::new(goal.seek.range, goal.seek.height, goal.seek.range);
         let registry = self.world.registry();
         let is_egg = |state| registry.is(state, BlockId::TURTLE_EGG);
@@ -456,7 +456,9 @@ impl GoalContext<'_> {
             return false;
         };
         let way = foot(egg) - self.body.feet;
-        way.with_y(0.0).length() <= goal.seek.radius.max(1.0) && way.y.abs() <= 1.0
+        // Its hops count: a drowned of BDS 1.26.71 that rose 1.62 over the clutch
+        // broke it on the same tick as the others.
+        way.with_y(0.0).length() <= goal.seek.radius.max(1.0) && (-2.0..=1.0).contains(&way.y)
     }
 
     fn stomp_tick(&mut self) {
@@ -472,6 +474,18 @@ impl GoalContext<'_> {
         );
         self.states.shore.worked += 1;
         let worked = self.states.shore.worked;
+        let on_it = self.body.on_ground && self.body.feet.floor().as_ivec3() == egg;
+        let hop = match worked % STOMP_HOP_TICKS {
+            STOMP_HOP_UP if on_it => Some(STOMP_HOP_SPEED),
+            STOMP_HOP_DOWN => Some(-STOMP_HOP_SPEED),
+            _ => None,
+        };
+        if let Some(speed) = hop {
+            let now = self
+                .config::<Velocity>()
+                .map_or(DVec3::ZERO, |velocity| velocity.0);
+            self.effects.leap = Some(now.with_y(speed));
+        }
         if worked >= STOMP_TICKS {
             self.effects.egg = Some(EggWork::Stomp(egg));
             self.states.shore.block = None;

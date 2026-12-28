@@ -88,6 +88,7 @@ mod measured_despawns;
 mod measured_hands;
 mod measured_records;
 mod mob_facets;
+mod monsters;
 mod nautilus;
 mod nether;
 mod npc;

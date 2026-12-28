@@ -4,7 +4,11 @@
 //!   it there. The mount's own goals go on as usual; this one only runs when
 //!   none of a better priority moves it (a hostile spider's own attack does).
 //! - `minecraft:behavior.find_mount`: a mob (the baby zombie jockeys) looks
-//!   for the nearest mob it may ride, walks to it and mounts. A player's
+//!   for the nearest mob it may ride, walks to it and gets on from
+//!   [`MOUNT_REACH`] and the mount's width away. `start_delay` ticks lie before
+//!   every search, so a zombie looks once in 16 ticks and a husk, without a
+//!   delay, every tick; it never tires of finding none (BDS 1.26.71,
+//!   `testdata/bds-1.26.71-find-mount.json`). A player's
 //!   shoulders are looked for the same way: a pet only wants its owner's
 //!   (provisional), and only while they are steady (`entity::riding::shoulders`).
 //! - `minecraft:behavior.controlled_by_player`: a rider holding a steering
@@ -37,9 +41,11 @@ use crate::entity::riding::{can_ride, mount_of, riders_of, shoulders};
 /// Ticks between two paths to a rider's target or to a wanted mount.
 /// Provisional: the interval of the other goals that follow an actor.
 const REPATH_TICKS: u64 = 10;
-/// Ticks between two searches for a mount; each counts as one attempt of
-/// `max_failed_attempts`. Provisional.
-const SEARCH_TICKS: u64 = 20;
+/// A mob gets on a mount whose feet are nearer to its own than this and the
+/// mount's width, unless its goal says how near (BDS 1.26.71, `monster_mounts`:
+/// between 3.232 and 3.242 for a young husk and mounts 0.48 to 1.4 wide).
+/// Provisional for riders of other widths.
+const MOUNT_REACH: f64 = 3.2375;
 /// Mounts one search tries a path to, nearest first.
 const MOUNTS_TRIED: usize = 4;
 /// Headway per tick below which a steered mount counts as blocked.
@@ -50,10 +56,10 @@ const BLOCKED_HEADWAY: f64 = 1.0e-3;
 pub struct MountState {
     /// No path before this tick.
     next_path: u64,
-    /// The mount `find_mount` walks to, and the ticks until it sets off.
+    /// The mount `find_mount` walks to.
     wanted: Option<Entity>,
-    wait: u32,
-    next_search: u64,
+    /// The tick of its next search: `start_delay` ticks lie before each.
+    next_search: Option<u64>,
     failed: u32,
     /// How the rider steers this tick.
     pub(super) steer: Option<Steer>,
@@ -171,8 +177,14 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<FindMountGoal>() else {
             return false;
         };
+        let pause = u64::from(goal.start_delay);
+        let next = *self
+            .states
+            .mount
+            .next_search
+            .get_or_insert(self.tick + pause);
         let state = &self.states.mount;
-        if self.tick < state.next_search
+        if self.tick < next
             || goal
                 .max_failed_attempts
                 .is_some_and(|most| state.failed >= most)
@@ -181,7 +193,7 @@ impl GoalContext<'_> {
         {
             return false;
         }
-        self.states.mount.next_search = self.tick + SEARCH_TICKS;
+        self.states.mount.next_search = Some(self.tick + pause + 1);
         let radius = f64::from(goal.within_radius);
         let feet = self.body.feet;
         let mut mounts: Vec<(f64, Entity, DVec3)> = self
@@ -199,16 +211,19 @@ impl GoalContext<'_> {
             })
             .collect();
         mounts.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let any = !mounts.is_empty();
         self.states.mount.wanted = mounts
             .into_iter()
             .take(MOUNTS_TRIED)
             .find(|(_, _, at)| self.path_to_mount(goal, *at))
             .map(|(_, mount, _)| mount);
-        if self.states.mount.wanted.is_none() {
+        if any && self.states.mount.wanted.is_none() {
+            // Provisional: no way to any of those it found is a failed attempt,
+            // and one without a delay does not look again at once.
             self.states.mount.failed += 1;
-            return false;
+            self.states.mount.next_search = Some(self.tick + pause.max(REPATH_TICKS) + 1);
         }
-        true
+        self.states.mount.wanted.is_some()
     }
 
     /// A path to a mount at `feet`, dry when the goal wants it so.
@@ -221,9 +236,7 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn find_mount_start(&mut self) {
-        self.states.mount.wait = self
-            .config::<FindMountGoal>()
-            .map_or(0, |goal| goal.start_delay);
+        self.states.mount.next_path = 0;
         self.nav.stop(self.movement);
     }
 
@@ -238,10 +251,6 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn find_mount_tick(&mut self) {
-        if self.states.mount.wait > 0 {
-            self.states.mount.wait -= 1;
-            return;
-        }
         let (Some(goal), Some(mount)) = (
             self.config::<FindMountGoal>(),
             self.states
@@ -252,11 +261,7 @@ impl GoalContext<'_> {
             return;
         };
         let width = mount.aabb.max.x - mount.aabb.min.x;
-        // Provisional: a mob's attack distance by the two widths.
-        let reach = goal.mount_distance.map_or_else(
-            || ((2.0 * self.body.width).powi(2) + width).sqrt(),
-            f64::from,
-        );
+        let reach = goal.mount_distance.map_or(MOUNT_REACH + width, f64::from);
         if self.body.feet.distance(mount.feet()) <= reach {
             self.effects.mount = Some(mount.entity);
         } else if (self.nav.is_done() || self.tick >= self.states.mount.next_path)

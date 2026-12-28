@@ -19,9 +19,10 @@
 //!   (`testdata/bds-1.26.51-enderman-more.json`).
 //! - A mob whose target is farther than `target_distance` rolls the
 //!   target chance each tick and aims a teleport that far toward it (off by
-//!   up to 4, 8 and 4 blocks); a failed aim falls back to a random attempt
-//!   (BDS 1.26.51 `chase`: six of thirteen teleports of an enderman 17 to
-//!   40 blocks from its target landed within 4 blocks of that aim).
+//!   up to 4, 8 and 4 blocks). An aim into the ground fails, and nothing
+//!   comes in its place (BDS 1.26.71 `monster_endermen`: with a target on its
+//!   own height it got there on 0.022 of the ticks, with one 33 blocks up on
+//!   0.047, and teleported anywhere else as seldom with either).
 //! - Every hurt the mob takes makes two independent attempts in the same
 //!   tick (BDS 1.26.51 superflat: of 240 hurts, 64 teleported the enderman
 //!   no time, 120 once, 54 twice, as two coin flips would). A hit the hurt
@@ -115,7 +116,7 @@ pub fn tick_random_teleports(
 /// A mob whose target is farther than `target_distance` rolls the target
 /// chance each tick and teleports toward it: aimed `target_distance` along
 /// the line to the target, off by up to [`TELEPORT_TOWARD_JITTER`] on each
-/// axis. A failed aim falls back to a random attempt.
+/// axis.
 fn chase(world: &mut World, mob: Entity, config: &TeleportConfig) {
     let Some(target) = world.get::<AttackTarget>(mob).map(|t| t.0) else {
         return;
@@ -144,20 +145,18 @@ fn chase(world: &mut World, mob: Entity, config: &TeleportConfig) {
         )
     };
     let aim = feet + away.normalize() * reach + jitter;
-    if !teleport_to(world, mob, aim) {
-        random_teleport(world, mob, config);
-    }
+    teleport_to(world, mob, aim);
 }
 
 /// The chance a tick makes an attempt on top of the timer: the dark one where
-/// the light at the feet is below [`TELEPORT_LIGHT_BRIGHTNESS`], else the
+/// the light a block over the feet is below [`TELEPORT_LIGHT_BRIGHTNESS`], else the
 /// light one under the open sky and none under a roof. The sky is open where
 /// no block above takes any of its light.
 fn roll_chance(world: &World, mob: Entity, config: &TeleportConfig) -> f32 {
     let Some(feet) = world.get::<Position>(mob).map(|p| p.0.floor().as_ivec3()) else {
         return 0.0;
     };
-    if light::brightness(world, feet) < TELEPORT_LIGHT_BRIGHTNESS {
+    if light::brightness(world, feet + IVec3::Y) < TELEPORT_LIGHT_BRIGHTNESS {
         config.dark_chance
     } else if clock::sky_brightness_with_darken(world, feet, 0) == light::MAX_LIGHT {
         config.light_chance

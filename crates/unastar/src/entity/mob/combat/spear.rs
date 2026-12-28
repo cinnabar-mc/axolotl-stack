@@ -5,8 +5,8 @@
 //! conditions: to hurt, to push and to throw off a mount. Each has a time and
 //! speeds in blocks a second: `min_speed` of the holder along its view, and
 //! `min_relative_speed`, that less the target's. How they come together is Java
-//! Edition's rule for the same numbers, not measured on BDS (that a mob hits its
-//! target alone is ours):
+//! Edition's rule for the same numbers, not measured on BDS. Whom a mob hits is
+//! ([`spares`]):
 //!
 //! - the time runs from the end of the delay;
 //! - the damage is the holder's bare hit and the relative speed times the factor,
@@ -34,9 +34,11 @@ use crate::entity::components::{
     GameMode, Health, Hunger, PhysicsBody, Player, PlayerState, Position, Rotation, Velocity,
 };
 use crate::entity::mob::ai::targeting::Candidate;
+use crate::entity::mob::armor_stand::ArmorStand;
 use crate::entity::mob::components::{AttackConfig, KnockbackPower, UseKineticWeaponGoal};
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::gear::mainhand;
+use crate::entity::mob::native::SpawnClass;
 use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::state::{AttackTarget, Dead};
 use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
@@ -368,6 +370,18 @@ fn met(world: &World, lance: &Lance, bodies: &[(Entity, Aabb, DVec3)]) -> Vec<(E
         .collect()
 }
 
+/// Whether a mob's spear passes `target`, who is not its target, without harm: an
+/// animal or an armor stand. A zombie of BDS 1.26.71 hit players, villagers and other
+/// zombies on its way to somebody else, never the cows or the armor stands it ran
+/// between (`testdata/bds-1.26.71-spear.json`); that all animals are like the cow is
+/// ours.
+fn spares(world: &World, target: Entity) -> bool {
+    world.get::<ArmorStand>(target).is_some()
+        || world
+            .get::<MobKind>(target)
+            .is_some_and(|kind| kind.0.native.spawn_class == Some(SpawnClass::Animal))
+}
+
 /// `lance` meets `target`, which moves at `along` the same way.
 fn stab(world: &mut World, lance: &Lance, target: Entity, along: f64, now: u64) {
     let holder = lance.holder;
@@ -380,10 +394,9 @@ fn stab(world: &mut World, lance: &Lance, target: Entity, along: f64, now: u64) 
     let pushes = meets(&weapon.knockback_conditions);
     let unseats = meets(&weapon.dismount_conditions);
     let player = world.get::<Player>(holder).is_some();
-    // A mob runs its own kind over without a scratch: only its target is hit.
-    let meant = player || world.get::<AttackTarget>(holder) == Some(&AttackTarget(target));
+    let bystander = !player && world.get::<AttackTarget>(holder) != Some(&AttackTarget(target));
     if !(hurts || unseats)
-        || !meant
+        || (bystander && spares(world, target))
         || !may_hurt(world, holder, target)
         || !world
             .get_mut::<Charging>(holder)

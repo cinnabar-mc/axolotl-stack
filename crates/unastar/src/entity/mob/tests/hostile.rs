@@ -534,14 +534,9 @@ fn fire_immune_mobs_ignore_exactly_the_fire_causes_bds_ignores() {
                 "{name}"
             );
         } else {
-            // Fails on every mob, fire-immune or not: suffocation, which
-            // hurts no mob that breathes water.
+            // The command fails on every mob, fire-immune or not, for
+            // suffocation (`command::exec::damage`); a block does hurt them.
             fails_everywhere.push(name);
-            assert_eq!(
-                (ours_wither, ours_pigman, ours_control),
-                (0.0, 0.0, 0.0),
-                "{name}"
-            );
         }
         world.despawn(wither);
         world.despawn(pigman);

@@ -364,12 +364,9 @@ fn spawn_mob_with(
     let event = match cause {
         SpawnCause::Spawned => archetype.lifecycle.spawned.as_ref(),
         SpawnCause::Born => archetype.lifecycle.born.as_ref(),
-        // Provisional: an actor without the transformed event (the stray)
-        // runs its spawn event, or it would have nothing to attack with.
-        SpawnCause::Transformed => {
-            let events = &archetype.lifecycle;
-            events.transformed.as_ref().or(events.spawned.as_ref())
-        }
+        // An actor without the event (the stray) runs none (BDS 1.26.71,
+        // `testdata/bds-1.26.71-snow-and-light.json`).
+        SpawnCause::Transformed => archetype.lifecycle.transformed.as_ref(),
         SpawnCause::Loaded | SpawnCause::Event => None,
     };
     if let Some(event) = event
