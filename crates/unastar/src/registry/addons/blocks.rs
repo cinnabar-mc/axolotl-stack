@@ -315,7 +315,6 @@ impl PackBlock {
             |name: &str, unset: &str| text(menu.get(name).and_then(Value::as_str).unwrap_or(unset));
         let hidden = menu.get("is_hidden_in_commands") == Some(&Value::Bool(true));
         let mut fields = BTreeMap::from([
-            ("components".into(), told(&self.components)?),
             (
                 "menu_category".into(),
                 compound([
@@ -332,6 +331,14 @@ impl PackBlock {
             fields.insert("blockTags".into(), texts(&tags));
         }
         let mut permutations = Vec::new();
+        // BDS leaves an empty compound out (`packed_ice_brick_wall`).
+        let components = told(&self.components)?;
+        if components
+            .as_compound()
+            .is_some_and(|told| !told.is_empty())
+        {
+            fields.insert("components".into(), components);
+        }
         for permutation in &self.permutations {
             let components = told(&permutation.components)?;
             // One that only the server needs is not sent.
@@ -733,6 +740,9 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
             compound([
                 ("boxes", Tag::List(boxes.collect())),
                 ("enabled", flag(enabled)),
+                // Both since 1.26.71; no vanilla block uses them.
+                ("shape", text("")),
+                ("useVoxelShapes", flag(false)),
             ])
         }
         "selection_box" => {
