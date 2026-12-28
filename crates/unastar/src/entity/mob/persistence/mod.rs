@@ -41,6 +41,7 @@
 //! | `LeasherID` | Long | the `UniqueID` of the holder of the lead it is on ([`super::leash`]), when leashed |
 //! | `HomePos`, `HomeDimensionId` | List of 3 Float, Int | where the mob belongs (`minecraft:home`, [`super::life::home`]), when it has a home |
 //! | `Invul`, `AirAttack` | Int, Byte | a wither's ticks left to grow, and whether it is not armoured yet ([`super::boss::wither`]) |
+//! | `UnastarFalls`, `UnastarLies`, `UnastarSkullGap` | Byte, Int, Int | of ours: a wither crashes, the ticks it still lies there, and those between its skulls ([`super::boss::wither`]) |
 //! | `Temper` | Int | how near a wild mount is to being tamed ([`super::mounts::temper`]) |
 //! | `RawtextName`, `InteractiveText`, `Actions`, `Variant`, `PlayerSceneMapping` | | what an NPC is called, says, runs and looks like ([`super::npc`]) |
 //! | `Dead`, `DeathTime` | Byte, Short | an ender dragon or a wither is dying, for so many ticks ([`crate::entity::dragon`], [`crate::entity::mob::boss::wither`]); no other mob is saved dead |

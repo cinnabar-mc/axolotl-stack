@@ -468,6 +468,54 @@ fn a_wither_is_saved_growing_and_armoured() {
     assert_eq!(now, guards, "no second guard");
 }
 
+/// One saved while it crashes, or lies there, goes on with that where it is loaded: it
+/// bursts once and its guards come once. How quick it shoots is kept too, also where its
+/// health alone would tell otherwise.
+#[test]
+fn a_wither_saved_in_its_crash_goes_on_with_it() {
+    let reload = |a: &mut Arena, wither: Entity| {
+        let world = a.world();
+        let record = persistence::encode_for_tests(world, wither);
+        let state = world.get::<Wither>(wither).unwrap().clone();
+        world.despawn(wither);
+        let wither = persistence::restore_mob(world, &record).unwrap();
+        let loaded = world.get::<Wither>(wither).unwrap();
+        assert_eq!(
+            (loaded.falling, loaded.down_for(), loaded.gap),
+            (state.falling, state.down_for(), state.gap)
+        );
+        (wither, state)
+    };
+    let mut a = quiet(22, Difficulty::Normal, GameMode::Creative);
+    let wither = grown(&mut a, GROUND);
+    let blow = || hit(5.0, ActorDamageCause::EntityAttack, None);
+    a.world().get_mut::<Health>(wither).unwrap().current = 375.0;
+    combat::hurt_mob(a.world(), wither, blow());
+    let (wither, state) = reload(&mut a, wither);
+    assert_eq!(state.gap, constants::WITHER_SKULL_GAP / 2);
+
+    a.world()
+        .entity_mut(wither)
+        .insert(Position(GROUND + DVec3::Y * 12.0));
+    a.world().get_mut::<Health>(wither).unwrap().current = 100.0;
+    combat::hurt_mob(a.world(), wither, blow());
+    let (wither, state) = reload(&mut a, wither);
+    assert!(state.falling);
+    assert_eq!(state.gap, constants::WITHER_SKULL_GAP);
+    let guards = |a: &mut Arena| all(a, "minecraft:wither_skeleton").len();
+    assert_eq!(guards(&mut a), 0);
+    a.ticks(20);
+    assert_eq!(guards(&mut a), 3);
+
+    let (wither, state) = reload(&mut a, wither);
+    assert!(!state.falling && state.lies());
+    a.ticks(5);
+    let lies = a.world().get::<Wither>(wither).unwrap().down_for();
+    // It does nothing in the tick it is loaded in.
+    assert_eq!(lies + 4, state.down_for());
+    assert_eq!(guards(&mut a), 3, "no second guards");
+}
+
 /// A killed wither fades as the ones of BDS did: its counter, its two looks, its three
 /// sounds, its last burst with the second death, and then its star and its experience,
 /// once. Saved and loaded on the way it goes on where it was.

@@ -9,7 +9,8 @@
 //!   - until half its health it flies to a block's corner on a ring round its
 //!     target ([`next_place`]);
 //!   - after that it stays, but dashes through its target after the first volley
-//!     and then after every second one.
+//!     and then after every second one. Only its skulls need a free sight of the
+//!     target.
 //!
 //!   While it may shoot, an idle side head looks around, and after enough looks
 //!   shoots a blue skull at a random point, on normal and hard only ([`Idle`]). When
@@ -429,11 +430,8 @@ impl GoalContext<'_> {
                 }
             }
             Stage::Aiming { dash, way } => {
-                let dash = if wither.lies() {
-                    dash.max(now + 1)
-                } else {
-                    dash
-                };
+                // Not before it gets up, and it aims anew until shortly before that.
+                let dash = dash.max(now + u64::from(wither.down_for()));
                 let aims = way.is_none() || now + WITHER_DASH_AIM_TICKS <= dash;
                 let way = match target {
                     Some(target) if aims => Some(across(target.feet() - feet)),

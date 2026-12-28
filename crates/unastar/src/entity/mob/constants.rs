@@ -1691,7 +1691,8 @@ pub const PARROT_DANCE: super::native::DanceClass = super::native::DanceClass {
 /// `SPAWNING_FRAMES` 200, health 1).
 pub const WITHER_GROWING_TICKS: u32 = 200;
 /// What the native wither adds to its definition's box height: the summon
-/// shows 3.5 where the definition says 3.
+/// shows 3.5 where the definition says 3. BDS's is 3 again a tick later; ours is
+/// for the blocks it breaks only.
 pub const WITHER_EXTRA_HEIGHT: f32 = 0.5;
 /// The share of its definition's health a wither has at each difficulty:
 /// 300, 450 and 600 of 600 on easy, normal and hard. What follows about the

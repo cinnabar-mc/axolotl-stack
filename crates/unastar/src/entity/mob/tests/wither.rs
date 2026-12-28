@@ -9,9 +9,9 @@ use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 use unastar_data::actor_components::body::ActorDamageCause;
 
-use super::facets::{Arena, SURFACE, arena_of};
+use super::facets::{Arena, SURFACE, arena_of, block};
 use crate::entity::components::{GameMode, Health, Position, Rotation, Velocity};
-use crate::entity::mob::boss::wither::Growing;
+use crate::entity::mob::boss::wither::{Growing, dash};
 use crate::entity::mob::combat::hit::HurtTimer;
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::*;
@@ -34,6 +34,13 @@ struct Recorded {
     /// volley", and how often.
     dash_pauses: BTreeMap<String, BTreeMap<String, u32>>,
     stays: BTreeMap<String, BTreeMap<String, u32>>,
+    dashes: Vec<Dash>,
+}
+
+#[derive(Deserialize)]
+struct Dash {
+    /// From the target's feet, which stood on a whole block.
+    path: Vec<[f64; 3]>,
 }
 
 #[derive(Deserialize)]
@@ -396,65 +403,204 @@ fn a_blue_skull_hit_back_hurts_the_wither() {
     }
 }
 
-/// A hurt wither breaks the four by four blocks round it, six high, of any block that
-/// can break, liquids too: 96 of a solid cube, 20 ticks after the hurt.
-#[test]
-fn a_hurt_wither_breaks_ninety_six_blocks() {
-    let mut a = arena(9, Difficulty::Easy);
-    let mob = wither(&mut a);
-    a.ticks(205);
-    let at = IVec3::new(8, 70, 8);
-    let feet = at.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
-    for x in -4..=4 {
-        for y in -3..=6 {
-            for z in -4..=4 {
-                let hole = x == 0 && z == 0 && (0..4).contains(&y);
-                let kind = match (hole, y) {
-                    (true, _) => "minecraft:air",
-                    (_, 0) => "minecraft:obsidian",
-                    (_, 1) => "minecraft:netherite_block",
-                    _ => "minecraft:stone",
-                };
-                a.set_block(at + IVec3::new(x, y, z), kind);
-            }
-        }
+/// The middle of the solid cube that [`walled_in`] builds.
+const CUBE: IVec3 = IVec3::new(8, 70, 8);
+
+/// The cells round [`CUBE`] that a wither there could reach.
+fn cube() -> impl Iterator<Item = IVec3> {
+    (-5..=9).flat_map(|y| (-4..=4).flat_map(move |x| (-4..=4).map(move |z| IVec3::new(x, y, z))))
+}
+
+/// A cube of the blocks `kind` names, with a hole for the wither, that it breaks.
+fn walled_in(a: &mut Arena, kind: impl Fn(IVec3) -> &'static str) {
+    for cell in cube() {
+        let hole = cell.x == 0 && cell.z == 0 && (0..4).contains(&cell.y);
+        let kind = if hole { "minecraft:air" } else { kind(cell) };
+        a.set_block(CUBE + cell, kind);
     }
-    a.world().resource_mut::<GameRules>().mob_griefing = true;
+}
+
+fn open_cells(a: &mut Arena) -> Vec<IVec3> {
     let world = a.world();
-    world
-        .entity_mut(mob)
-        .remove::<crate::entity::mob::ai::MobBrain>()
-        .insert((Position(feet), Velocity(DVec3::ZERO)));
-    hurt(&mut a, mob, 10.0);
-    let open = |a: &mut Arena| {
-        let world = a.world();
-        let mut cells = Vec::new();
-        for x in -4..=4 {
-            for y in -3..=6 {
-                for z in -4..=4 {
-                    let pos = IVec3::new(x, y, z);
-                    if world.block_at(at + pos) == Some(*crate::world::chunk::blocks::AIR) {
-                        cells.push(pos);
-                    }
-                }
-            }
-        }
-        cells
-    };
-    for tick in 1..=21 {
-        a.world()
-            .entity_mut(mob)
-            .insert((Position(feet), Velocity(DVec3::ZERO)));
-        a.ticks(1);
-        if tick < 19 {
-            assert_eq!(open(&mut a).len(), 4, "tick {tick}");
-        }
-    }
-    let cells = open(&mut a);
-    assert_eq!(cells.len(), 96);
+    cube()
+        .filter(|cell| world.block_at(CUBE + *cell) == Some(*crate::world::chunk::blocks::AIR))
+        .collect()
+}
+
+/// The lowest and the highest corner of `cells`.
+fn corners(cells: &[IVec3]) -> (IVec3, IVec3) {
     let low = cells.iter().copied().reduce(IVec3::min).unwrap();
     let high = cells.iter().copied().reduce(IVec3::max).unwrap();
-    assert_eq!((low, high), (IVec3::new(-1, -1, -1), IVec3::new(2, 4, 2)));
+    (low, high)
+}
+
+/// A grown wither without a will, its feet `up` over the floor of the hole in the cube.
+fn held(a: &mut Arena, up: f64) -> (Entity, DVec3) {
+    let mob = wither(a);
+    a.ticks(205);
+    a.world()
+        .entity_mut(mob)
+        .remove::<crate::entity::mob::ai::MobBrain>();
+    let feet = CUBE.as_dvec3() + DVec3::new(0.5, up, 0.5);
+    hold(a, mob, feet);
+    a.world().resource_mut::<GameRules>().mob_griefing = true;
+    (mob, feet)
+}
+
+fn hold(a: &mut Arena, mob: Entity, feet: DVec3) {
+    a.world()
+        .entity_mut(mob)
+        .insert((Position(feet), Velocity(DVec3::ZERO)));
+}
+
+/// A hurt wither breaks the four by four blocks round it, six high, of any block that
+/// can break, liquids too: 96 of a solid cube, 20 ticks after the hurt, on the ground
+/// and at the half blocks it flies on.
+#[test]
+fn a_hurt_wither_breaks_ninety_six_blocks() {
+    for up in [0.0, 0.5] {
+        let mut a = arena(9, Difficulty::Easy);
+        let (mob, feet) = held(&mut a, up);
+        walled_in(&mut a, |cell| match cell.y {
+            0 => "minecraft:obsidian",
+            1 => "minecraft:netherite_block",
+            _ => "minecraft:stone",
+        });
+        hurt(&mut a, mob, 10.0);
+        for tick in 1..=21 {
+            hold(&mut a, mob, feet);
+            a.ticks(1);
+            if tick < 19 {
+                assert_eq!(open_cells(&mut a).len(), 4, "tick {tick}");
+            }
+        }
+        let cells = open_cells(&mut a);
+        let wanted = (IVec3::new(-1, -1, -1), IVec3::new(2, 4, 2));
+        assert_eq!(corners(&cells), wanted, "{up} up");
+        assert_eq!(cells.len(), 96, "{up} up");
+    }
+}
+
+/// A dash breaks six by eight by six blocks, at every height BDS's withers dashed at.
+#[test]
+fn a_dash_breaks_eight_layers() {
+    let heights: BTreeMap<i64, f64> = recorded()
+        .dashes
+        .iter()
+        .flat_map(|dash| &dash.path)
+        .map(|at| at[1].rem_euclid(1.0))
+        .map(|up| ((up * 10.0) as i64, up))
+        .collect();
+    assert!(heights.len() >= 8, "{heights:?}");
+    let mut a = arena(10, Difficulty::Easy);
+    let (mob, _) = held(&mut a, 0.0);
+    for up in heights.into_values() {
+        walled_in(&mut a, |_| "minecraft:stone");
+        hold(&mut a, mob, CUBE.as_dvec3() + DVec3::new(0.5, up, 0.5));
+        dash(a.world(), mob, DVec3::X);
+        let cells = open_cells(&mut a);
+        let (low, high) = corners(&cells);
+        assert_eq!(high.y - low.y + 1, 8, "{up} up");
+        assert_eq!(cells.len(), 6 * 8 * 6, "{up} up");
+    }
+}
+
+/// The blocks BDS's hurt wither left standing, beside stone it broke. A dash leaves them
+/// too.
+#[test]
+fn a_wither_leaves_the_blocks_it_does_on_bds() {
+    const LEFT: [&str; 14] = [
+        "minecraft:reinforced_deepslate",
+        "minecraft:bedrock",
+        "minecraft:barrier",
+        "minecraft:allow",
+        "minecraft:deny",
+        "minecraft:border_block",
+        "minecraft:command_block",
+        "minecraft:chain_command_block",
+        "minecraft:repeating_command_block",
+        "minecraft:end_portal",
+        "minecraft:end_portal_frame",
+        "minecraft:structure_block",
+        "minecraft:structure_void",
+        "minecraft:light_block_15",
+    ];
+    // Two blocks from its middle, where it touches none of them.
+    let place = |index: usize| IVec3::new(2, index as i32 / 4, index as i32 % 4 - 1);
+    for dashes in [false, true] {
+        let mut a = arena(11, Difficulty::Easy);
+        let (mob, feet) = held(&mut a, 0.0);
+        walled_in(&mut a, |cell| {
+            (0..LEFT.len())
+                .find(|index| place(*index) == cell)
+                .map_or("minecraft:stone", |index| LEFT[index])
+        });
+        if dashes {
+            dash(a.world(), mob, DVec3::X);
+        } else {
+            hurt(&mut a, mob, 10.0);
+            for _ in 0..21 {
+                hold(&mut a, mob, feet);
+                a.ticks(1);
+            }
+        }
+        for (index, kind) in LEFT.into_iter().enumerate() {
+            // A border block shows what is beside it, so its state is another by now.
+            let world = a.world();
+            let id = |state| world.registry().block_id(state);
+            let stands = world.block_at(CUBE + place(index)).and_then(id);
+            assert!(stands.is_some(), "{kind}");
+            assert_eq!(stands, id(block(kind)), "{kind}, a dash: {dashes}");
+        }
+        let broken = if dashes { 6 * 8 * 6 } else { 96 };
+        assert_eq!(open_cells(&mut a).len(), broken - LEFT.len());
+    }
+}
+
+/// One that is hurt to half its health in the rest after a volley dashes as it gets up,
+/// to where its target was 20 ticks before that, not to where it was when it fell.
+#[test]
+fn a_crashed_wither_aims_shortly_before_it_gets_up() {
+    let mut a = arena(13, Difficulty::Easy);
+    let mob = wither(&mut a);
+    a.ticks(201);
+    let mut watch = Watch::default();
+    let mut waited = 0;
+    while !watch.new_ones(&mut a).contains(&true) {
+        a.move_player(GROUND);
+        a.ticks(1);
+        waited += 1;
+        assert!(waited < 400, "no volley");
+    }
+    a.ticks(5);
+    let half = a.world().get::<Health>(mob).unwrap().max / 2.0;
+    a.world().get_mut::<Health>(mob).unwrap().current = half + 10.0;
+    hurt(&mut a, mob, 40.0);
+
+    let aimed_at = GROUND + DVec3::Z * 25.0;
+    let (mut lain, mut path) = (0, vec![a.feet(mob)]);
+    let way = loop {
+        // It aims for the last time after 60 of the 80 ticks it lies.
+        a.move_player(match lain {
+            0..=30 => GROUND,
+            31..=68 => aimed_at,
+            _ => GROUND - DVec3::Z * 25.0,
+        });
+        a.ticks(1);
+        let feet = a.feet(mob);
+        let step = (feet - path[path.len() - 1]).with_y(0.0);
+        if step.length() > 1.7 {
+            break step.normalize();
+        }
+        lain += u32::from(feet.y < SURFACE + 0.01);
+        assert!(lain < 100, "it does not dash");
+        path.push(feet);
+    };
+    assert!((78..=84).contains(&lain), "{lain}");
+    // It strolls while it lies: what counts is where it was when it aimed.
+    let from = path[path.len() - 21];
+    let wanted = (aimed_at - from).with_y(0.0).normalize();
+    assert!(way.dot(wanted) > 0.999, "{way}, not {wanted}: {path:?}");
 }
 
 /// `behavior.nearest_attackable_target`: the mobs BDS's wither attacked and those it left

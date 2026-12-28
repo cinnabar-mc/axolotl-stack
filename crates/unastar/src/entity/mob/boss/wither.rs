@@ -8,7 +8,8 @@
 //! - **Breaking out.** [`WITHER_BREAK_DELAY`] after something hurt it, the
 //!   blocks within a block of its box break and drop, unless `mobGriefing` is
 //!   off: obsidian and liquids too, unbreakable ones not. All withers together
-//!   look at [`CELLS_PER_TICK`] cells a tick; the others wait.
+//!   look at [`CELLS_PER_TICK`] cells a tick for this; the others wait. Dashes do
+//!   not count.
 //! - **Quicker.** On normal and hard, hurts that take it past some sixths of its
 //!   health halve the ticks between its skulls ([`WITHER_QUICKER`]), once a hurt.
 //! - **Armoured.** The hurt that takes it to half its health makes projectiles
@@ -46,8 +47,9 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{
     WITHER_BREAK_DELAY, WITHER_BREAK_REACH, WITHER_BURST_POWER, WITHER_BURST_UP,
     WITHER_CRASH_BURST_UP, WITHER_DASH_BREAK_REACH, WITHER_DASH_DAMAGE, WITHER_DASH_SPEED,
-    WITHER_FOLLOW_RANGE, WITHER_GROWING_TICKS, WITHER_GROWTH_SOUNDS, WITHER_GUARDS,
-    WITHER_HEALTH_SHARE, WITHER_LIE_TICKS, WITHER_MOVEMENT, WITHER_QUICKER, WITHER_SKULL_GAP,
+    WITHER_EXTRA_HEIGHT, WITHER_FOLLOW_RANGE, WITHER_GROWING_TICKS, WITHER_GROWTH_SOUNDS,
+    WITHER_GUARDS, WITHER_HEALTH_SHARE, WITHER_LIE_TICKS, WITHER_MOVEMENT, WITHER_QUICKER,
+    WITHER_SKULL_GAP,
 };
 use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::net::sound::{body_centre, play_global_sound, play_level_sound};
@@ -63,8 +65,9 @@ use crate::world::rules::{Difficulty, GameRules};
 
 /// Most attackers a wither remembers; the one that did least is forgotten.
 const MAX_ATTACKERS: usize = 32;
-/// Cells all withers together look at for blocks to break in a tick. A safety
-/// cap of ours: one wither looks at 96.
+/// Cells all hurt withers together look at for blocks to break in a tick. A safety
+/// cap of ours: one looks at 96, once a hurt. A dash looks at 288 in each of its
+/// ticks and is not held back by it: one that waited would not get through.
 const CELLS_PER_TICK: usize = 256;
 
 const GUARD: &str = "minecraft:wither_skeleton";
@@ -109,6 +112,15 @@ impl Wither {
     /// Whether it lies on the ground after its crash.
     pub fn lies(&self) -> bool {
         self.lies > 0
+    }
+
+    /// Ticks until it may get up: all of them while it still falls.
+    pub fn down_for(&self) -> u32 {
+        if self.falling {
+            WITHER_LIE_TICKS
+        } else {
+            self.lies
+        }
     }
 
     /// A hurt left it `health` of `most`: it shoots quicker past the next of its
@@ -503,9 +515,12 @@ fn crash(world: &mut World, wither: Entity) {
     }
 }
 
-/// The cells within `reach` of the box of a wither at `feet`.
+/// The cells within `reach` of the box of a wither at `feet`: the box of its
+/// definition, as BDS's has it from the tick after it came. So a hurt always breaks
+/// six layers and a dash eight, whatever the height of its feet.
 fn around(feet: DVec3, body: &PhysicsBody, reach: f64) -> (IVec3, IVec3) {
-    let aabb = Aabb::from_feet(feet, body.width, body.height).inflate(DVec3::splat(reach));
+    let height = body.height - f64::from(WITHER_EXTRA_HEIGHT);
+    let aabb = Aabb::from_feet(feet, body.width, height).inflate(DVec3::splat(reach));
     (aabb.min.floor().as_ivec3(), aabb.max.floor().as_ivec3())
 }
 
@@ -602,8 +617,9 @@ fn break_out(world: &mut World, wither: Entity, cells: &mut usize) {
 }
 
 /// Blocks a wither leaves standing although their hardness does not say so.
-const SPARED: [BlockId; 4] = [
+const SPARED: [BlockId; 5] = [
     BlockId::REINFORCED_DEEPSLATE,
+    BlockId::STRUCTURE_VOID,
     BlockId::ALLOW,
     BlockId::DENY,
     BlockId::BORDER_BLOCK,
@@ -642,6 +658,11 @@ pub(in crate::entity::mob) mod record {
     //! BDS does for the dragon, and dies on where it is loaded. The other names and types are those the public description of Bedrock's
     //! level format gives; no wither record of BDS is committed to compare
     //! with. Its maximum health is in the shared `Attributes`.
+    //!
+    //! Of ours, as how BDS saves them is not known: `UnastarFalls` (Byte) while it
+    //! crashes, `UnastarLies` (Int), the ticks it still lies there, and
+    //! `UnastarSkullGap` (Int), the ticks between its skulls. Without the last, one
+    //! past half its health is as quick as its health allows.
 
     use std::collections::HashMap;
 
@@ -650,7 +671,7 @@ pub(in crate::entity::mob) mod record {
 
     use super::{
         Difficulty, EntityMetadata, FADING_TICKS, Fading, Growing, Health, WITHER_GROWING_TICKS,
-        Wither, difficulty, fade_on, grow_on, ids,
+        WITHER_LIE_TICKS, WITHER_SKULL_GAP, Wither, difficulty, fade_on, grow_on, ids,
     };
     use crate::entity::mob::persistence::ActorDecodeError;
 
@@ -658,6 +679,9 @@ pub(in crate::entity::mob) mod record {
     const FLIES: &str = "AirAttack";
     const DEAD: &str = "Dead";
     const DEATH_TIME: &str = "DeathTime";
+    const FALLS: &str = "UnastarFalls";
+    const LIES: &str = "UnastarLies";
+    const GAP: &str = "UnastarSkullGap";
 
     pub fn save(world: &World, mob: Entity) -> Vec<(&'static str, NBTTag)> {
         let Some(wither) = world.get::<Wither>(mob) else {
@@ -667,13 +691,48 @@ pub(in crate::entity::mob) mod record {
         let mut tags = vec![
             (GROWS, NBTTag::Int((left as i32).into())),
             (FLIES, NBTTag::Byte(u8::from(!wither.armoured).into())),
+            (GAP, NBTTag::Int((wither.gap as i32).into())),
         ];
+        if wither.falling {
+            tags.push((FALLS, NBTTag::Byte(tag::Byte(1))));
+        }
+        if wither.lies > 0 {
+            tags.push((LIES, NBTTag::Int((wither.lies as i32).into())));
+        }
         if let Some(fading) = world.get::<Fading>(mob) {
             let ticks = i16::try_from(fading.ticks).unwrap_or(i16::MAX);
             tags.push((DEAD, NBTTag::Byte(tag::Byte(1))));
             tags.push((DEATH_TIME, NBTTag::Short(tag::Short(ticks))));
         }
         tags
+    }
+
+    fn ticks(
+        fields: &HashMap<String, NBTTag>,
+        name: &'static str,
+    ) -> Result<Option<u32>, ActorDecodeError> {
+        match fields.get(name) {
+            None => Ok(None),
+            Some(NBTTag::Int(ticks)) => Ok(Some(u32::try_from(ticks.0).unwrap_or(0))),
+            Some(_) => Err(ActorDecodeError::WrongType {
+                name,
+                kind: "an Int",
+            }),
+        }
+    }
+
+    fn flag(
+        fields: &HashMap<String, NBTTag>,
+        name: &'static str,
+    ) -> Result<Option<bool>, ActorDecodeError> {
+        match fields.get(name) {
+            None => Ok(None),
+            Some(NBTTag::Byte(set)) => Ok(Some(set.0 != 0)),
+            Some(_) => Err(ActorDecodeError::WrongType {
+                name,
+                kind: "a Byte",
+            }),
+        }
     }
 
     pub fn restore(
@@ -684,36 +743,12 @@ pub(in crate::entity::mob) mod record {
         if world.get::<Wither>(mob).is_none() {
             return Ok(());
         }
-        let left = match fields.get(GROWS) {
-            None => 0,
-            Some(NBTTag::Int(left)) => u32::try_from(left.0).unwrap_or(0),
-            Some(_) => {
-                return Err(ActorDecodeError::WrongType {
-                    name: GROWS,
-                    kind: "an Int",
-                });
-            }
-        };
-        let flies = match fields.get(FLIES) {
-            None => true,
-            Some(NBTTag::Byte(flies)) => flies.0 != 0,
-            Some(_) => {
-                return Err(ActorDecodeError::WrongType {
-                    name: FLIES,
-                    kind: "a Byte",
-                });
-            }
-        };
-        let dead = match fields.get(DEAD) {
-            None => false,
-            Some(NBTTag::Byte(dead)) => dead.0 != 0,
-            Some(_) => {
-                return Err(ActorDecodeError::WrongType {
-                    name: DEAD,
-                    kind: "a Byte",
-                });
-            }
-        };
+        let left = ticks(fields, GROWS)?.unwrap_or(0);
+        let flies = flag(fields, FLIES)?.unwrap_or(true);
+        let dead = flag(fields, DEAD)?.unwrap_or(false);
+        let falls = flag(fields, FALLS)?.unwrap_or(false);
+        let lies = ticks(fields, LIES)?.unwrap_or(0);
+        let gap = ticks(fields, GAP)?;
         let faded = match fields.get(DEATH_TIME) {
             None => 0,
             Some(NBTTag::Short(ticks)) => u32::try_from(ticks.0).unwrap_or(0),
@@ -741,6 +776,13 @@ pub(in crate::entity::mob) mod record {
             }
             if let Some(mut metadata) = world.get_mut::<EntityMetadata>(mob) {
                 metadata.set_short(ids::AERIAL_ATTACK, 0);
+            }
+        }
+        if let Some(mut wither) = world.get_mut::<Wither>(mob) {
+            wither.falling = falls;
+            wither.lies = lies.min(WITHER_LIE_TICKS);
+            if let Some(gap) = gap {
+                wither.gap = gap.clamp(WITHER_SKULL_GAP / 4, WITHER_SKULL_GAP);
             }
         }
         Ok(())
