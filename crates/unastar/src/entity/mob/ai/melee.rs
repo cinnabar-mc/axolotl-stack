@@ -214,16 +214,13 @@ impl GoalContext<'_> {
         !self.airborne() && (self.path_to_target(&target) || self.strikes_from_here(goal, &target))
     }
 
-    /// Prepare a path to `target`. A warden goes after one farther off than a
-    /// path search goes: BDS 1.26.71's walked 24 blocks back to a player who had
-    /// respawned (`measured/mobs/warden.json`, `hunt at 12`).
+    /// Prepare a path to `target`. A warden goes a part of the way to one no
+    /// search finds a way to, as when it is farther off than a search goes:
+    /// BDS 1.26.71's walked 24 blocks back to a player who had respawned
+    /// (`measured/mobs/warden.json`, `hunt at 12`).
     fn path_to_target(&mut self, target: &Candidate) -> bool {
         let ground = Self::target_ground(target);
-        if self.hunts_blind() && self.is_far(ground) {
-            self.path_part_way(ground)
-        } else {
-            self.chase_path_toward(ground)
-        }
+        self.chase_path_toward(ground) || (self.hunts_blind() && self.path_part_way(ground))
     }
 
     /// Whether the mob, with no path to `target`, attacks it from where it

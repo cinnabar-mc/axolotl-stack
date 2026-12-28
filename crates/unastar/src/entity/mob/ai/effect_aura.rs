@@ -4,8 +4,12 @@
 //! index of players and mobs, so a mob only looks at the chunk columns its
 //! reach touches.
 //!
-//! Provisional, not measured on BDS: spectators get nothing, and an aura
-//! renews an effect only once it has lost [`AURA_RENEW_TICKS`].
+//! Measured on BDS 1.26.71's warden (`measured/mobs/warden.json`): spectators
+//! get nothing, and the effect comes again a tick after its `cooldown_time` has
+//! run out, every 121 ticks for 6 seconds. No other vanilla mob has a cooldown.
+//!
+//! Provisional, not measured on BDS: spectators get nothing from the other mobs
+//! either, and an aura renews an effect only once it has lost [`AURA_RENEW_TICKS`].
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -101,8 +105,7 @@ fn give_effect(
         gave |= crate::entity::effects::give(world, target, config.effect, active).is_some();
     }
     if gave && config.cooldown_ticks > 0 {
-        world
-            .entity_mut(mob)
-            .insert(EffectAuraCooldown(tick + u64::from(config.cooldown_ticks)));
+        let next = tick + u64::from(config.cooldown_ticks) + 1;
+        world.entity_mut(mob).insert(EffectAuraCooldown(next));
     }
 }

@@ -551,7 +551,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - it flies at the player and spits as soon as they were in range and in sight for target_in_range_and_in_view_time and are within view_angle of its heading; flight_speed is not read: `minecraft:ender_dragon/behavior.dragonstrafeplayer`
 - it flies on the way it looks and starts its rounds 10 blocks from the perch: `minecraft:ender_dragon/behavior.dragontakeoff`
 - it floats straight at the player's eyes at its full push: `minecraft:happy_ghast/behavior.float_tempt`
-- it follows a target 14 blocks off or farther in stages of 14, 9 or 5 blocks, the first it finds a way for: `minecraft:warden/behavior.melee_box_attack`
+- it follows a target 14 blocks off or farther that one path search does not reach in stages of 14, 9 or 5 blocks, the first it finds a way for: `minecraft:warden/behavior.melee_box_attack`
 - it gives Mining Fatigue III for 5 minutes to every player that can be hurt within 50 blocks, walls or not (the Minecraft Wiki); it looks once a second and spares who has it already: `minecraft:elder_guardian`
 - it gives its levitation to whom it hits, also when the hit does no damage: `minecraft:shulker_bullet/projectile`
 - it gives up a place it finds no way to: `minecraft:warden/behavior.investigate_suspicious_location`
@@ -1009,7 +1009,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - three wheat make a loaf (craft_into names no count): `minecraft:villager_v2/shareables`
 - throws by its preset alone, 0.43 up from the ground; whether BDS adds more is not measured: `minecraft:iron_golem/apply_knockback_rules`
 - tntExplosionDropDecay counts for it as for TNT: `minecraft:tnt_minecart/explode`
-- to a place 14 blocks off or farther it goes in stages of 14, 9 or 5 blocks, the first it finds a way for: `minecraft:warden/behavior.investigate_suspicious_location`
+- to a place 14 blocks off or farther that one path search does not reach it goes in stages of 14, 9 or 5 blocks, the first it finds a way for: `minecraft:warden/behavior.investigate_suspicious_location`
 - turns to its target while it shoots, else to its motion: `minecraft:ghast`
 - two carts meet once a tick when one is ahead of the other: they share their speed and keep a fifth of the difference, up to their top speed: `minecraft:chest_minecart/pushable_by_entity`, `minecraft:command_block_minecart/pushable_by_entity`, `minecraft:hopper_minecart/pushable_by_entity`, `minecraft:minecart/pushable_by_entity`, `minecraft:tnt_minecart/pushable_by_entity`
 - under a low roof an item hangs in the block below it: `minecraft:ominous_item_spawner`

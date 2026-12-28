@@ -350,6 +350,86 @@ fn darkness_surrounds_a_warden() {
     }
 }
 
+/// `mob_effect`: the darkness comes again when it did on BDS, every 121 ticks,
+/// and never to a creative player or a spectator.
+#[test]
+fn darkness_comes_as_often_as_on_bds() {
+    let darkness = EffectType::from_name("darkness").unwrap();
+    let rounds = measured("warden", "life-anger");
+    for (name, mode) in [
+        ("adventure at 12", GameMode::Adventure),
+        ("creative at 12", GameMode::Creative),
+        ("spectator at 12", GameMode::Spectator),
+    ] {
+        for bds in rounds[name].as_array().unwrap() {
+            let mut a = deep_dark(783, mode, 12.0);
+            let player = a.player;
+            a.adult(WARDEN, GROUND);
+            let (mut given, mut left) = (Vec::new(), 0);
+            for tick in 0..bds["ticks"].as_i64().unwrap() {
+                a.ticks(1);
+                let now = a
+                    .world()
+                    .get::<Effects>(player)
+                    .and_then(|effects| effects.get(darkness))
+                    .map_or(0, |effect| effect.duration_ticks);
+                if now > left {
+                    given.push(tick);
+                }
+                left = now;
+            }
+            let theirs: Vec<i64> = rows(bds, "effects").iter().map(tick_of).collect();
+            assert_eq!(given, theirs, "{name}");
+            if mode == GameMode::Adventure {
+                assert_eq!(theirs[..4], [0, 121, 242, 363], "{name}");
+            }
+        }
+    }
+}
+
+/// 15 blocks off and six up on a ledge that only stairs at its side lead to, a
+/// place is near enough for one search, and no part of the straight way there
+/// has ground at its height: it goes the whole way at once, after a noise and
+/// after a player.
+#[test]
+fn it_climbs_side_stairs_to_a_ledge_a_search_away() {
+    const LEDGE: IVec3 = IVec3::new(15, 69, 0);
+    let top = GROUND + DVec3::new(15.0, 6.0, 0.0);
+    for hunts in [false, true] {
+        let mode = if hunts {
+            GameMode::Survival
+        } else {
+            GameMode::Creative
+        };
+        let mut a = deep_dark(784, mode, 15.0);
+        for down in 0..6 {
+            for y in 64..=LEDGE.y - down {
+                a.set_block(IVec3::new(LEDGE.x, y, down), "minecraft:stone");
+            }
+        }
+        a.move_player(top);
+        let player = a.player;
+        let warden = a.adult(WARDEN, GROUND);
+        a.world()
+            .entity_mut(warden)
+            .remove::<(SniffGoal, RandomStrollGoal, SonicBoomGoal)>();
+        a.ticks(2);
+        if hunts {
+            combat::hurt_mob(a.world(), warden, hit(1.0, Some(player)));
+        } else {
+            suspicion::disturb(a.world(), warden, top);
+        }
+        // Up the last stair it is beside the ledge and strikes from there.
+        wait(&mut a, 300, "it climbs to the ledge", |a| {
+            let feet = a.feet(warden);
+            feet.y >= top.y - 1.01 && feet.distance(top) < 2.5
+        });
+        if hunts {
+            wait(&mut a, 60, "it hits", |a| player_health(a) < HEALTH);
+        }
+    }
+}
+
 /// The player a warden is angry at is in its record, also when the player is
 /// not there as it loads: when the player comes back, so does the anger.
 #[test]

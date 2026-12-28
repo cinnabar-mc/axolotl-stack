@@ -49,8 +49,9 @@ use crate::entity::mob::state::Dead;
 /// Ticks from a new target to the first boom, and from a blow to the next.
 const FIRST_BOOM_TICKS: u64 = 200;
 const MELEE_PAUSE_TICKS: u64 = 100;
-/// How far it goes at once to a noise or a target farther off than a path search looks
-/// (`PATH_MAX_RANGE`), the first of these it finds a way for.
+/// How far it goes at once to a noise or a target at least as far off as the first of
+/// these that no path search finds a way to (it looks `PATH_MAX_RANGE` far on every
+/// axis): the first it finds a way for.
 const STAGES: [f64; 3] = [14.0, 9.0, 5.0];
 /// Degrees it turns its head a tick.
 const HEAD_TURN: f32 = 30.0;
@@ -355,16 +356,17 @@ impl GoalContext<'_> {
         self.suspicion()?.place()
     }
 
-    /// Whether it goes to `point` in stages: it is farther than a path search
-    /// goes, or nearly.
-    pub(super) fn is_far(&self, point: DVec3) -> bool {
-        (point - self.body.feet).with_y(0.0).length() >= STAGES[0]
-    }
-
-    /// Prepare a path for a part of the way to `point`, which [`Self::is_far`].
+    /// Prepare a path for a part of the way to `point`, to which a search just
+    /// found none: it may be farther than a search goes. Nearer than the first
+    /// stage there is no part of the way to go, and a search nobody made says
+    /// nothing.
     pub(super) fn path_part_way(&mut self, point: DVec3) -> bool {
         let feet = self.body.feet;
-        let along = (point - feet).with_y(0.0).normalize_or_zero();
+        let way = (point - feet).with_y(0.0);
+        if self.search_refused() || way.length() < STAGES[0] {
+            return false;
+        }
+        let along = way.normalize_or_zero();
         for stage in STAGES {
             if self.path_toward((feet + along * stage).with_y(point.y)) {
                 return true;
@@ -384,14 +386,10 @@ impl GoalContext<'_> {
             return false;
         };
         self.states.warden.looks_for = Some(noise);
-        let far = self.is_far(noise);
-        self.states.warden.stage_from = far.then_some(self.body.feet);
-        let found = if far {
-            self.path_part_way(noise)
-        } else {
-            self.path_toward(noise)
-        };
-        if found {
+        let whole = self.path_toward(noise);
+        let part = !whole && self.path_part_way(noise);
+        self.states.warden.stage_from = part.then_some(self.body.feet);
+        if whole || part {
             return true;
         }
         if !self.search_refused() {
