@@ -212,6 +212,26 @@ fn a_short_look_does_not_provoke_as_on_bds() {
     assert!(stare(Some(6), |_| {}).target.is_some());
 }
 
+/// Only the nearest player is asked, which no sweep measured (they had one client): one
+/// nearer who looks away keeps a stare from provoking it, one farther off does not. The
+/// creaking asks all (`creaking::any_player_who_looks_holds_a_creaking`).
+#[test]
+fn an_enderman_asks_only_the_nearest_player() {
+    // The one who stares stands at 12.5, the enderman at 20.5.
+    for (x, provokes) in [(16.5, false), (4.5, true)] {
+        let ours = stare(None, |a| {
+            a.world().spawn((
+                crate::entity::components::Player,
+                Position(DVec3::new(x, 64.0 + EYE, 11.5)),
+                Rotation::new(90.0, 0.0),
+                GameMode::Survival,
+                crate::entity::components::Health::new(1_000.0),
+            ));
+        });
+        assert_eq!(ours.target.is_some(), provokes, "another at {x}");
+    }
+}
+
 /// BDS: no target with a carved pumpkin on the player's head, in creative,
 /// or with a stone or a glass wall between (glass has a collision box).
 #[test]

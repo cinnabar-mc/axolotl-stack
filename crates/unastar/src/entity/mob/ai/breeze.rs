@@ -1,25 +1,27 @@
 //! The breeze's goals: `behavior.fire_at_target`,
 //! `behavior.jump_around_target` and `behavior.move_around_target`.
 //!
-//! They follow the published meaning of their fields; no breeze was swept.
+//! Measured on BDS 1.26.71 (`docs/research/trial-mobs-bds-1.26.71.md`; the launches,
+//! landings and gaps are in `testdata/bds-1.26.71-breeze.json`):
 //!
 //! - **Fire.** With its target in range and before it, the mob stops, takes
 //!   aim, shoots after `pre_shoot_delay` and stands `post_shoot_delay` more.
 //!   A target that hid or left meanwhile is not shot at.
-//! - **Jump.** It gathers itself for `prepare_jump_duration` and is thrown to
-//!   a spot behind the target: at a random angle within half the spread of the
-//!   target's back, at a random distance, on the nearest ground up or down. The
-//!   launch is one of the authored angles, in random order, that lands there no
-//!   faster than `max_jump_velocity` without meeting a block. One spot is tried
-//!   a tick. A jump under way is not interrupted.
-//! - **Move.** Farther from the target than `destination_position_range`, it
-//!   walks to a spot of that range; nearer, and on about the same height, it
-//!   backs away.
+//! - **Jump.** Where it jumps, and how fast, is settled as it gathers itself: a block
+//!   behind the target ([`BreezeState`], [`landing_block`]) and the first of the authored
+//!   angles, in random order, that gets there no faster than `max_jump_velocity`
+//!   ([`launch`]). `prepare_jump_duration` later it is thrown there. The air does not
+//!   slow it, nor does the ground on the first [`GLIDE`] ticks after it lands. A jump
+//!   under way is not interrupted. Its flight is not checked for blocks.
+//! - **Move.** It walks to a random spot of `destination_position_range` around its
+//!   target when that is nearer than the range, and when it is within reach of a jump and
+//!   finds none. From farther off it jumps instead of walking.
 //!
-//! Provisional: that nothing interrupts a jump, that the air does not slow a
-//! jumping breeze (as in Java Edition; with the drag the authored 1.4 blocks a
-//! tick would not carry it past a target 20 blocks off), and that the sounds are
-//! sent. The box is not shrunk by `entity_bounding_box_scale` in flight.
+//! A goal's time runs from the tick after it starts: a shot leaves 18 ticks after a
+//! landing, a jump starts 15 ticks after a shot and two shots without a jump between
+//! them are 30 ticks apart at least, as on BDS.
+//!
+//! Not measured: how many ways a walk tries, and that a long one is walked in legs.
 
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
@@ -36,11 +38,12 @@ use crate::entity::mob::components::{
     FireAtTargetGoal, JumpAroundTargetGoal, MoveAroundTargetGoal, ShotPoint,
 };
 use crate::entity::mob::constants::{
-    BREEZE_HEAD_TURN, BREEZE_INHALE_SOUND, BREEZE_JUMP_SOUND, BREEZE_LAND_SOUND,
-    JUMP_TO_BLOCK_MAX_TICKS, LIVING_FRICTION_FACTOR, LIVING_GRAVITY, LIVING_VERTICAL_DRAG,
+    BREEZE_HEAD_TURN, BREEZE_JUMP_SOUND, BREEZE_LAND_SOUND, JUMP_TO_BLOCK_MAX_TICKS,
+    LIVING_FRICTION_FACTOR, LIVING_GRAVITY, LIVING_VERTICAL_DRAG,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::state::LastHurt;
+use crate::entity::projectile::gaussian;
 use crate::entity::systems::BlockSource;
 use crate::entity::systems::physics::{collides_with_blocks, living_block_friction, living_liquid};
 use crate::registry::collision::Aabb;
@@ -49,6 +52,13 @@ use crate::registry::collision::Aabb;
 const MOVE_TRIES: u32 = 3;
 /// The longest way it walks at once, blocks.
 const MOVE_LEG: f64 = 12.0;
+/// What the first tick of a jump lifts it besides its launch (117 jumps, to 0.0001).
+const JUMP_LIFT: f64 = 0.2655;
+/// Ticks after it landed on which it slides on as fast as it flew.
+const GLIDE: u32 = 2;
+/// It jumps at a point this far from the middle of its block along both axes, a block
+/// over the ground.
+const OFF_CENTRE: f64 = 0.35;
 
 /// Runtime state of the breeze's goals.
 #[derive(Debug, Default)]
@@ -69,6 +79,10 @@ struct FireState {
 struct JumpState {
     ready: u64,
     phase: Phase,
+    /// The launch found on this tick, for the goal that starts with it.
+    staged: Option<(u64, Option<DVec3>)>,
+    /// The launch of the jump under way.
+    launch: DVec3,
     /// What the ground it left takes off its first move.
     ground_drag: f64,
 }
@@ -82,6 +96,8 @@ enum Phase {
     Preparing(u32),
     /// In the air, for so many ticks.
     Flying(u32),
+    /// Down again, for so many ticks.
+    Sliding(u32),
 }
 
 /// A shot `behavior.fire_at_target` makes.
@@ -114,13 +130,13 @@ fn on_actor(point: &ShotPoint, feet: DVec3, height: f64, yaw: f32) -> DVec3 {
     let DVec3 { x, y, z } = point.offset;
     feet + DVec3::new(
         x * cos - z * sin,
-        height * point.ratio + y,
+        height * (point.ratio + y),
         x * sin + z * cos,
     )
 }
 
-/// The launch `degrees` steep that lands `delta` away under gravity alone, no
-/// faster than `max`.
+/// The launch `degrees` steep that comes through the point `delta` away under gravity
+/// alone, no faster than `max`.
 fn launch(delta: DVec3, degrees: f64, max: f64) -> Option<DVec3> {
     let across = delta.with_y(0.0);
     let distance = across.length();
@@ -130,9 +146,32 @@ fn launch(delta: DVec3, degrees: f64, max: f64) -> Option<DVec3> {
         return None;
     }
     let speed = distance * (LIVING_GRAVITY / clears).sqrt();
-    // Moving before gravity acts lifts each tick by half of it.
-    let rise = speed * sin - LIVING_GRAVITY / 2.0;
-    (speed <= max).then(|| across / distance * (speed * cos) + DVec3::Y * rise)
+    (speed <= max).then(|| across / distance * (speed * cos) + DVec3::Y * (speed * sin))
+}
+
+/// Where a mob at `from` jumps to land on the ground at height `ground` in the block
+/// column (`x`, `z`). BDS moves the point off the middle to the side `from` is on along
+/// x, and by as much the same way along z, whichever side that is.
+fn jump_point(from: DVec3, (x, ground, z): (i32, f64, i32)) -> DVec3 {
+    let centre = DVec3::new(f64::from(x) + 0.5, ground + 1.0, f64::from(z) + 0.5);
+    let off = OFF_CENTRE.copysign(from.x - centre.x);
+    centre + DVec3::new(off, 0.0, off)
+}
+
+/// The block column behind a target at `feet` whose head faces `yaw`: `turn` (a gaussian)
+/// times half of `spread` off its back, and as far as the square root of what lies
+/// `share` of the way between the authored distances: 2 to 2.83 blocks for 4 to 8.
+fn landing_block(
+    feet: DVec3,
+    yaw: f64,
+    turn: f64,
+    spread: f64,
+    (min, max): (f64, f64),
+    share: f64,
+) -> (i32, i32) {
+    let back = (yaw + 180.0 + turn * spread / 2.0).to_radians();
+    let at = feet + DVec3::new(-back.sin(), 0.0, back.cos()) * (min + (max - min) * share).sqrt();
+    (at.x.floor() as i32, at.z.floor() as i32)
 }
 
 impl BreezeState {
@@ -154,7 +193,7 @@ impl GoalContext<'_> {
     pub(super) fn breeze_can_continue(&mut self, goal: Goal) -> bool {
         match goal {
             Goal::FireAtTarget => self.config::<FireAtTargetGoal>().is_some_and(|goal| {
-                self.states.breeze.fire.ticks < goal.aim_ticks + goal.recover_ticks
+                self.states.breeze.fire.ticks <= goal.aim_ticks + goal.recover_ticks
                     && self.breeze_target().is_some()
             }),
             Goal::JumpAroundTarget => self.states.breeze.jump.phase != Phase::Idle,
@@ -168,11 +207,17 @@ impl GoalContext<'_> {
                 self.nav.stop(self.movement);
                 self.states.breeze.fire.ticks = 0;
                 self.effects.ranged_facing = Some(true);
-                self.effects.sounds.push(BREEZE_INHALE_SOUND.into());
             }
             Goal::JumpAroundTarget => {
                 self.nav.stop(self.movement);
-                self.states.breeze.jump.phase = Phase::Preparing(0);
+                let jump = &mut self.states.breeze.jump;
+                let staged = jump.staged.take().and_then(|(_, launch)| launch);
+                let Some(launch) = staged else {
+                    return;
+                };
+                jump.launch = launch;
+                jump.phase = Phase::Preparing(0);
+                self.effects.flags.push((actor_flags::JUMP_GOAL_JUMP, true));
             }
             _ => {
                 let speed = self
@@ -193,7 +238,7 @@ impl GoalContext<'_> {
                 self.effects.ranged_facing = Some(false);
             }
             Goal::JumpAroundTarget => {
-                if matches!(self.states.breeze.jump.phase, Phase::Flying(_)) {
+                if self.states.breeze.jumping() {
                     self.effects
                         .flags
                         .push((actor_flags::JUMP_GOAL_JUMP, false));
@@ -252,7 +297,8 @@ impl GoalContext<'_> {
         };
         self.look.look_at(target.eye, goal.max_head_turn);
         self.states.breeze.fire.ticks += 1;
-        if self.states.breeze.fire.ticks != goal.aim_ticks.max(1) {
+        // The tick it started on does not count.
+        if self.states.breeze.fire.ticks != goal.aim_ticks + 1 {
             return;
         }
         let toward = yaw_toward(target.feet() - self.body.feet);
@@ -270,26 +316,40 @@ impl GoalContext<'_> {
     // ----- behavior.jump_around_target -----
 
     fn jump_around_can_start(&mut self) -> bool {
-        let Some(goal) = self.config::<JumpAroundTargetGoal>() else {
-            return false;
-        };
-        if self.tick < self.states.breeze.jump.ready {
-            return false;
-        }
-        self.breeze_target().is_some_and(|target| {
-            self.within(&target, goal.from_distance)
-                && self.passes(&goal.filter)
-                && self.headroom(goal.headroom)
-                && self.overlooks(&target, goal.obstacle_height)
-        })
+        self.staged_jump().is_some()
     }
 
-    /// Whether `blocks` cells above the mob's head are free.
+    /// The jump it can make on this tick: one spot is drawn, however many goals ask.
+    fn staged_jump(&mut self) -> Option<DVec3> {
+        if let Some((tick, launch)) = self.states.breeze.jump.staged
+            && tick == self.tick
+        {
+            return launch;
+        }
+        let launch = self.find_jump();
+        self.states.breeze.jump.staged = Some((self.tick, launch));
+        launch
+    }
+
+    fn find_jump(&mut self) -> Option<DVec3> {
+        let goal = self.config::<JumpAroundTargetGoal>()?;
+        if self.tick < self.states.breeze.jump.ready {
+            return None;
+        }
+        let target = self.breeze_target()?;
+        let can = self.within(&target, goal.from_distance)
+            && self.passes(&goal.filter)
+            && self.headroom(goal.headroom)
+            && self.overlooks(&target, goal.obstacle_height);
+        can.then(|| self.launch_behind(goal, &target)).flatten()
+    }
+
+    /// Whether `blocks` cells above the one the mob's feet are in are free: BDS's jumps with
+    /// a roof five blocks over its floor, and not with one four over it.
     fn headroom(&self, blocks: i32) -> bool {
-        let head = self.aabb().max.y;
         let mut above = self.aabb();
-        above.min.y = head;
-        above.max.y = head + f64::from(blocks);
+        above.min.y = self.body.feet.y.floor() + 1.0;
+        above.max.y = above.min.y + f64::from(blocks);
         blocks == 0 || !collides_with_blocks(self.world, above)
     }
 
@@ -317,47 +377,55 @@ impl GoalContext<'_> {
         match self.states.breeze.jump.phase {
             Phase::Idle => {}
             Phase::Preparing(ticks) => {
-                let Some(target) = self.breeze_target() else {
-                    self.states.breeze.jump.phase = Phase::Idle;
+                if let Some(target) = self.breeze_target() {
+                    self.look.look_at(target.eye, BREEZE_HEAD_TURN);
+                }
+                if ticks < goal.prepare_ticks {
+                    self.states.breeze.jump.phase = Phase::Preparing(ticks + 1);
                     return;
+                }
+                let jump = &mut self.states.breeze.jump;
+                jump.phase = Phase::Flying(0);
+                jump.ground_drag = if self.body.on_ground {
+                    living_block_friction(self.world, self.body.feet) * LIVING_FRICTION_FACTOR
+                } else {
+                    LIVING_FRICTION_FACTOR
                 };
-                self.look.look_at(target.eye, BREEZE_HEAD_TURN);
-                self.states.breeze.jump.phase = Phase::Preparing(ticks + 1);
-                if ticks + 1 < goal.prepare_ticks {
-                    return;
-                }
-                match self.launch_behind(goal, &target) {
-                    Some(launch) => {
-                        let jump = &mut self.states.breeze.jump;
-                        jump.phase = Phase::Flying(0);
-                        jump.ground_drag = if self.body.on_ground {
-                            living_block_friction(self.world, self.body.feet)
-                                * LIVING_FRICTION_FACTOR
-                        } else {
-                            LIVING_FRICTION_FACTOR
-                        };
-                        self.effects.leap = Some(launch);
-                        self.effects.flags.push((actor_flags::JUMP_GOAL_JUMP, true));
-                        self.effects.sounds.push(BREEZE_JUMP_SOUND.into());
-                    }
-                    // No way from here for a while: let it do something else.
-                    None if ticks > 2 * goal.prepare_ticks => self.jump_over(goal),
-                    None => {}
-                }
+                self.effects.leap = Some(jump.launch + DVec3::Y * JUMP_LIFT);
+                self.effects.sounds.push(BREEZE_JUMP_SOUND.into());
             }
             Phase::Flying(ticks) => {
                 let landed = ticks > 0 && (self.body.on_ground || self.body.liquid.is_some());
                 if landed || ticks >= JUMP_TO_BLOCK_MAX_TICKS {
-                    self.effects
-                        .flags
-                        .push((actor_flags::JUMP_GOAL_JUMP, false));
                     self.effects.sounds.push(BREEZE_LAND_SOUND.into());
-                    self.jump_over(goal);
+                    self.slide(goal, 1);
                 } else {
                     self.states.breeze.jump.phase = Phase::Flying(ticks + 1);
                     self.fly_free(ticks == 0);
                 }
             }
+            Phase::Sliding(ticks) => self.slide(goal, ticks + 1),
+        }
+    }
+
+    /// The `tick`-th tick after a landing: it slides on as it flew, and with the last of
+    /// them the jump is over.
+    fn slide(&mut self, goal: &JumpAroundTargetGoal, tick: u32) {
+        let mut on = self.states.breeze.jump.launch;
+        // What stopped it stopped it for good.
+        if let Some(Velocity(velocity)) = self.config::<Velocity>() {
+            for axis in [0, 2] {
+                if velocity[axis] == 0.0 {
+                    on[axis] = 0.0;
+                }
+            }
+            on.y = velocity.y;
+        }
+        self.effects.leap = Some(on);
+        self.states.breeze.jump.launch = on;
+        self.states.breeze.jump.phase = Phase::Sliding(tick);
+        if tick >= GLIDE {
+            self.jump_over(goal);
         }
     }
 
@@ -367,14 +435,14 @@ impl GoalContext<'_> {
         let Some(velocity) = self.config::<Velocity>().map(|velocity| velocity.0) else {
             return;
         };
-        let drag = if first {
-            self.states.breeze.jump.ground_drag
+        let (drag, lift) = if first {
+            (self.states.breeze.jump.ground_drag, JUMP_LIFT)
         } else {
-            LIVING_FRICTION_FACTOR
+            (LIVING_FRICTION_FACTOR, 0.0)
         };
         self.effects.leap = Some(DVec3::new(
             velocity.x / drag,
-            velocity.y / LIVING_VERTICAL_DRAG,
+            velocity.y / LIVING_VERTICAL_DRAG - lift,
             velocity.z / drag,
         ));
     }
@@ -391,15 +459,21 @@ impl GoalContext<'_> {
         };
         self.states.breeze.jump.ready = self.tick + u64::from(cooldown);
         self.states.breeze.jump.phase = Phase::Idle;
+        self.effects
+            .flags
+            .push((actor_flags::JUMP_GOAL_JUMP, false));
+    }
+
+    fn head_yaw_of(&self, target: &Candidate) -> f64 {
+        self.world
+            .get::<Rotation>(target.entity)
+            .map_or(0.0, |rotation| f64::from(rotation.head_yaw))
     }
 
     /// A point at a random `distance` from `target`, within half of `spread`
     /// degrees of its back.
     fn behind(&mut self, target: &Candidate, (min, max): (f64, f64), spread: f64) -> DVec3 {
-        let yaw = self
-            .world
-            .get::<Rotation>(target.entity)
-            .map_or(0.0, |rotation| f64::from(rotation.head_yaw));
+        let yaw = self.head_yaw_of(target);
         let turn = (self.rng.r#gen::<f64>() - 0.5) * spread;
         let distance = min + (max - min) * self.rng.r#gen::<f64>();
         // Yaw 0 looks at +z.
@@ -430,37 +504,18 @@ impl GoalContext<'_> {
 
     /// The launch to one random spot behind the target, if it can be reached.
     fn launch_behind(&mut self, goal: &JumpAroundTargetGoal, target: &Candidate) -> Option<DVec3> {
-        let spot = self.behind(target, goal.landing_distance, goal.spread);
-        let delta = self.landing(spot, goal.ground_reach)? - self.body.feet;
-        if delta.with_y(0.0).length_squared() < 1.0 {
-            return None;
-        }
+        let yaw = self.head_yaw_of(target);
+        let (turn, share) = (gaussian(self.rng), self.rng.r#gen::<f64>());
+        let feet = target.feet();
+        let (x, z) = landing_block(feet, yaw, turn, goal.spread, goal.landing_distance, share);
+        let column = DVec3::new(f64::from(x), feet.y, f64::from(z));
+        let ground = self.landing(column, goal.ground_reach)?.y;
+        let delta = jump_point(self.body.feet, (x, ground, z)) - self.body.feet;
         let mut angles = goal.angles.to_vec();
         angles.shuffle(self.rng);
-        angles.into_iter().find_map(|degrees| {
-            launch(delta, degrees, goal.max_speed).filter(|&launch| self.flies_clear(launch, delta))
-        })
-    }
-
-    /// Whether the mob's box meets no block until it comes down on `delta`.
-    fn flies_clear(&self, launch: DVec3, delta: DVec3) -> bool {
-        let body = self.aabb();
-        let (mut at, mut velocity) = (DVec3::ZERO, launch);
-        for _ in 0..JUMP_TO_BLOCK_MAX_TICKS {
-            let next = at + velocity;
-            if velocity.y < 0.0 && next.y <= delta.y {
-                return true;
-            }
-            let blocked = [(at + next) / 2.0, next]
-                .into_iter()
-                .any(|by| collides_with_blocks(self.world, body.offset(by)));
-            if blocked {
-                return false;
-            }
-            at = next;
-            velocity.y -= LIVING_GRAVITY;
-        }
-        false
+        angles
+            .into_iter()
+            .find_map(|degrees| launch(delta, degrees, goal.max_speed))
     }
 
     // ----- behavior.move_around_target -----
@@ -473,65 +528,172 @@ impl GoalContext<'_> {
             return false;
         };
         let away = target.feet() - self.body.feet;
-        let (min, max) = goal.distance;
+        let (min, _) = goal.distance;
         if away.length() < min && away.y.abs() < goal.height_difference {
             return self.passes(&goal.filter)
                 && self
                     .prepare_random_path(goal.reach_xz, goal.reach_y, Some(target.feet()))
                     .is_some();
         }
-        if away.length() <= max || !self.passes(&goal.filter) {
+        if !self.passes(&goal.filter) {
+            return false;
+        }
+        // Where it can jump it does.
+        if away.length() >= min
+            && (self.tick < self.states.breeze.jump.ready || self.staged_jump().is_some())
+        {
             return false;
         }
         (0..MOVE_TRIES).any(|_| {
-            // A path reaches only so far: a longer way is walked in legs.
+            // It goes all the way at once. A path reaches only so far: where none is
+            // found a longer way is walked in legs.
             let feet = self.body.feet;
             let way = self.behind(&target, goal.distance, goal.spread) - feet;
-            self.path_toward(feet + way * (MOVE_LEG / way.length()).min(1.0))
+            let leg = MOVE_LEG / way.length();
+            self.path_toward(feet + way) || leg < 1.0 && self.path_toward(feet + way * leg)
         })
     }
 }
 
 #[cfg(test)]
 mod tests {
+    use rand::SeedableRng;
+    use rand::rngs::StdRng;
+    use serde::Deserialize;
+
     use super::*;
 
-    /// Every authored angle that reaches a spot lands on it, at most as fast as
-    /// allowed; a spot too far off is not reached.
+    const ANGLES: [f64; 5] = [40.0, 55.0, 60.0, 75.0, 80.0];
+    const FASTEST: f64 = 1.4;
+
+    /// What BDS 1.26.71's breezes did (`tools/bds-sweep/trials_fixture.py`).
+    #[derive(Deserialize)]
+    struct Recorded {
+        /// Where it crouched, its target's feet and head yaw then, its launch (0 is the
+        /// ground everywhere), and 1 if its shots pushed the target about.
+        launches: Vec<[f64; 11]>,
+        /// The feet of the breeze and of the player, where the shot started and its motion.
+        shots: Vec<[f64; 12]>,
+    }
+
+    fn recorded() -> Recorded {
+        let text = include_str!("../testdata/bds-1.26.71-breeze.json");
+        serde_json::from_str(text).unwrap()
+    }
+
+    fn at(row: &[f64], from: usize) -> DVec3 {
+        DVec3::new(row[from], row[from + 1], row[from + 2])
+    }
+
+    /// Where the launch of `row` leads: the block, if one of the authored angles makes
+    /// exactly that launch of it.
+    fn block_of(row: &[f64; 11]) -> Option<(i32, i32)> {
+        let (start, target, motion) = (at(row, 0), at(row, 3), at(row, 7));
+        let (x, z) = (target.x.floor() as i32, target.z.floor() as i32);
+        let around = (x - 4..=x + 4).flat_map(|x| (z - 4..=z + 4).map(move |z| (x, z)));
+        around.into_iter().find(|&(x, z)| {
+            let delta = jump_point(start, (x, 0.0, z)) - start;
+            ANGLES
+                .into_iter()
+                .filter_map(|degrees| launch(delta, degrees, FASTEST))
+                .any(|ours| ours.distance(motion) < 2.0e-3)
+        })
+    }
+
+    /// Every launch BDS made is one ours can make: from where the breeze crouched, to the
+    /// same odd point of a block, at an authored angle. A thousandth of a block a tick
+    /// decides, where the middle of the block, its ground or another gravity are off by ten
+    /// times that and more. (Five are not: a breeze beside its target's pillar slid down it.)
     #[test]
-    fn a_launch_lands_where_it_was_aimed() {
-        const ANGLES: [f64; 5] = [40.0, 55.0, 60.0, 75.0, 80.0];
-        for delta in [
-            DVec3::new(12.0, 0.0, 0.0),
-            DVec3::new(-6.0, 3.0, 8.0),
-            DVec3::new(5.0, -4.0, -5.0),
-        ] {
-            let mut landed = 0;
-            for degrees in ANGLES {
-                let Some(mut velocity) = launch(delta, degrees, 1.4) else {
-                    continue;
-                };
-                landed += 1;
-                assert!(velocity.length() <= 1.4 + 1.0e-9, "{velocity}");
-                let mut at = DVec3::ZERO;
-                while velocity.y > 0.0 || at.y > delta.y {
-                    at += velocity;
-                    velocity.y -= LIVING_GRAVITY;
-                }
-                // It comes down within the last tick's move.
-                let miss = (at - delta).with_y(0.0).length();
-                assert!(
-                    miss <= velocity.with_y(0.0).length(),
-                    "{delta} {degrees}: {miss}"
-                );
+    fn launches_are_those_of_bds() {
+        let rows = recorded().launches;
+        assert!(rows.len() > 200, "{} launches", rows.len());
+        let strange = rows.iter().filter(|row| block_of(row).is_none()).count();
+        assert!(strange * 40 <= rows.len(), "{strange} of {}", rows.len());
+    }
+
+    /// The blocks they lead to lie as far from the target and as much off its back as those
+    /// we draw, for targets that stood still. Over some 110 launches the mean distance is within 0.15 (a ring of 2 to 4
+    /// blocks would be 0.6 off) and the root mean square of the angle within 12 degrees
+    /// (half or twice the spread would be 20 and more off).
+    #[test]
+    fn landings_lie_behind_the_target_as_on_bds() {
+        let mut rng = StdRng::seed_from_u64(1);
+        let (mut bds, mut ours) = (Vec::new(), Vec::new());
+        for row in recorded().launches.iter().filter(|row| row[10] == 0.0) {
+            let (target, yaw) = (at(row, 3), row[6]);
+            let place = |(x, z): (i32, i32)| {
+                let off =
+                    DVec3::new(f64::from(x) + 0.5, 0.0, f64::from(z) + 0.5) - target.with_y(0.0);
+                let bearing = f64::from(yaw_toward(off)) - yaw - 180.0;
+                let bearing = (bearing + 180.0).rem_euclid(360.0) - 180.0;
+                (off.length(), bearing * bearing)
+            };
+            let Some(block) = block_of(row) else {
+                continue;
+            };
+            bds.push(place(block));
+            for _ in 0..50 {
+                let (turn, share) = (gaussian(&mut rng), rng.r#gen::<f64>());
+                ours.push(place(landing_block(
+                    target,
+                    yaw,
+                    turn,
+                    90.0,
+                    (4.0, 8.0),
+                    share,
+                )));
             }
-            assert!(landed > 0, "no angle reaches {delta}");
         }
+        let mean = |all: &[(f64, f64)]| {
+            let count = all.len() as f64;
+            let (far, square) = all.iter().fold((0.0, 0.0), |sum, one| {
+                (sum.0 + one.0 / count, sum.1 + one.1 / count)
+            });
+            (far, square.sqrt())
+        };
+        let (bds, ours) = (mean(&bds), mean(&ours));
+        assert!((bds.0 - ours.0).abs() < 0.15, "BDS {bds:?}, ours {ours:?}");
+        assert!((bds.1 - ours.1).abs() < 12.0, "BDS {bds:?}, ours {ours:?}");
+    }
+
+    /// Without spread (normal difficulty) a shot starts and flies exactly as BDS's: 0.8 of
+    /// the breeze's height up, at the middle of the player.
+    #[test]
+    fn shots_start_and_aim_as_on_bds() {
+        let rows = recorded().shots;
+        assert!(rows.len() >= 6);
+        let point = |ratio, up| ShotPoint {
+            ratio,
+            offset: DVec3::Y * up,
+        };
+        for row in rows {
+            let (breeze, player, from, motion) =
+                (at(&row, 0), at(&row, 3), at(&row, 6), at(&row, 9));
+            let ours = on_actor(&point(0.5, 0.3), breeze, 1.77, 0.0);
+            assert!(ours.distance(from) < 1.0e-3, "{ours} for {from}");
+            let aim = on_actor(&point(0.0, 0.5), player, 1.8, 0.0);
+            let ours = (aim - ours).normalize() * 0.7;
+            assert!(ours.distance(motion) < 1.0e-3, "{ours} for {motion}");
+        }
+    }
+
+    /// A spot too far off is not reached at any angle.
+    #[test]
+    fn a_launch_is_never_faster_than_allowed() {
         let far = DVec3::new(30.0, 0.0, 0.0);
         assert!(
             ANGLES
-                .into_iter()
-                .all(|degrees| launch(far, degrees, 1.4).is_none())
+                .iter()
+                .all(|&degrees| launch(far, degrees, FASTEST).is_none())
         );
+        let near = DVec3::new(3.0, 1.0, 0.0);
+        let fastest = |max| {
+            ANGLES
+                .iter()
+                .filter(|&&degrees| launch(near, degrees, max).is_some())
+                .count()
+        };
+        assert_eq!((fastest(FASTEST), fastest(0.1)), (5, 0));
     }
 }

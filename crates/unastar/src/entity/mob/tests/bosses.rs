@@ -34,6 +34,7 @@ use crate::entity::mob::state::{AttackTarget, Dead, LastHurt};
 use crate::entity::mob::*;
 use crate::entity::projectile::ProjectileFlight;
 use crate::entity::projectile::pearl::Pearl;
+use crate::entity::projectile::reflect::Held;
 use crate::entity::systems::BlockSource;
 use crate::entity::xp_orb::XpOrb;
 use crate::server::game::explosion::ExplosionRandom;
@@ -573,8 +574,7 @@ fn experience(a: &mut Arena) -> u32 {
 }
 
 /// `behavior.fire_at_target`: a breeze shoots its wind charges at a player in
-/// range, aimed for 15 ticks, with 4 ticks to recover and 10 to cool down
-/// between two, and they strike.
+/// range, 30 ticks and more between two, and they strike.
 #[test]
 fn a_breeze_shoots_wind_charges_at_a_player() {
     let mut a = quiet(9, Difficulty::Normal, GameMode::Survival);
@@ -596,7 +596,7 @@ fn a_breeze_shoots_wind_charges_at_a_player() {
     assert_eq!(target(&mut a, breeze), Some(player));
     assert!(shots.len() >= 3, "shots at {shots:?}");
     assert!(
-        shots.windows(2).all(|pair| pair[1] - pair[0] >= 28),
+        shots.windows(2).all(|pair| pair[1] - pair[0] >= 30),
         "{shots:?}"
     );
     assert!(health(&mut a, player).current < 10_000.0, "none struck");
@@ -638,7 +638,8 @@ fn a_breeze_leaps_around_a_player() {
 
 /// `reflect_projectiles` and `damage_sensor`: an arrow bounces off a breeze at
 /// half its speed, still its shooter's, and hurts it no more than any other
-/// projectile does; a wind charge does hurt it.
+/// projectile does; a wind charge does hurt it. As on BDS 1.26.71 the arrow stays where
+/// it met the breeze while that is there, and flies on once it is away.
 #[test]
 fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
     let mut a = quiet(12, Difficulty::Normal, GameMode::Creative);
@@ -658,11 +659,21 @@ fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
         a.ticks(1);
         let flight = *a.world().get::<ProjectileFlight>(arrow).unwrap();
         assert_eq!(flight.owner, Some(cow));
-        flight.bounced_off == Some(breeze)
+        a.world().get::<Held>(arrow).is_some()
     });
     assert!(bounced, "the arrow flew on");
     let velocity = a.world().get::<Velocity>(arrow).unwrap().0;
     assert!((0.6..0.95).contains(&velocity.x), "{velocity}");
+    let met = a.feet(arrow);
+    a.ticks(5);
+    assert_eq!(a.feet(arrow), met, "it is held");
+    let aged = a.world().get::<Velocity>(arrow).unwrap().0;
+    assert!(aged.y < velocity.y - 0.2 && aged.x < velocity.x, "{aged}");
+    let stood = a.feet(breeze);
+    a.world().get_mut::<Position>(breeze).unwrap().0 = stood - DVec3::X * 6.0;
+    a.ticks(2);
+    assert!(a.feet(arrow).x > met.x + 0.5, "{}", a.feet(arrow));
+    a.world().get_mut::<Position>(breeze).unwrap().0 = stood;
     assert_eq!(health(&mut a, breeze).current, 10_000.0);
     let blow = hit(5.0, ActorDamageCause::Projectile, Some(cow));
     assert_eq!(combat::hurt_mob(a.world(), breeze, blow), 0.0);
@@ -677,9 +688,9 @@ fn arrows_bounce_off_a_breeze_and_wind_charges_hurt_it() {
 }
 
 /// A projectile that bounced off a breeze stays its shooter's: a pearl takes its
-/// thrower to where it lands. It can hit its shooter now, as no other can.
+/// thrower to where it lands once the breeze let go of it.
 #[test]
-fn a_bounced_projectile_is_still_its_shooters_and_can_hit_them() {
+fn a_bounced_projectile_is_still_its_shooters() {
     let mut a = quiet(13, Difficulty::Normal, GameMode::Creative);
     let breeze = dummy(&mut a, BREEZE, GROUND);
     let player = a.player;
@@ -700,28 +711,49 @@ fn a_bounced_projectile_is_still_its_shooters_and_can_hit_them() {
     let mut bounced = false;
     let landed = (0..100).any(|_| {
         a.ticks(1);
-        let flight = a.world().get::<ProjectileFlight>(pearl);
-        bounced |= flight.is_some_and(|flight| flight.bounced_off == Some(breeze));
-        flight.is_none()
+        if a.world().get::<Held>(pearl).is_some() && !bounced {
+            bounced = true;
+            let away = a.feet(breeze) - DVec3::X * 6.0;
+            a.world().get_mut::<Position>(breeze).unwrap().0 = away;
+        }
+        a.world().get::<ProjectileFlight>(pearl).is_none()
     });
     assert!(bounced && landed, "bounced {bounced}, landed {landed}");
     let feet = a.feet(player) - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
     // They stood 17 blocks away.
     assert!(feet.distance(GROUND) < 12.0 && feet.x > 1.0, "{feet}");
+}
 
-    let cow = dummy(&mut a, COW, GROUND + DVec3::Z * 8.0);
-    for bounced_off in [None, Some(breeze)] {
+/// A projectile that bounced off a breeze flies through its shooter, who stands in its way
+/// back, and hurts another who stands there.
+#[test]
+fn a_bounced_arrow_spares_its_shooter() {
+    for own in [true, false] {
+        let mut a = quiet(14, Difficulty::Normal, GameMode::Creative);
+        let breeze = dummy(&mut a, BREEZE, GROUND);
+        let in_the_way = dummy(&mut a, COW, GROUND + DVec3::X * 1.95);
+        let elsewhere = dummy(&mut a, COW, GROUND + DVec3::new(9.0, 0.0, 6.0));
         let world = a.world();
-        let from = GROUND + DVec3::new(4.0, 1.0, 8.0);
+        let from = GROUND + DVec3::new(1.1, 1.0, 0.0);
         let arrow = "minecraft:arrow";
         let arrow = spawn_mob(world, arrow, from, 0.0, SpawnCause::Spawned).unwrap();
         world.entity_mut(arrow).insert(Velocity(DVec3::NEG_X * 1.6));
-        let mut flight = world.get_mut::<ProjectileFlight>(arrow).unwrap();
-        flight.owner = Some(cow);
-        flight.bounced_off = bounced_off;
-        a.ticks(10);
-        let hurt = health(&mut a, cow).current < 10_000.0;
-        assert_eq!(hurt, bounced_off.is_some());
+        let shooter = if own { in_the_way } else { elsewhere };
+        world.get_mut::<ProjectileFlight>(arrow).unwrap().owner = Some(shooter);
+        a.ticks(1);
+        assert!(a.world().get::<Held>(arrow).is_some(), "it met the breeze");
+        let away = a.feet(breeze) - DVec3::X * 6.0;
+        a.world().get_mut::<Position>(breeze).unwrap().0 = away;
+        let beyond = a.feet(in_the_way).x + 0.5;
+        let passed = (0..6).any(|_| {
+            a.ticks(1);
+            a.world()
+                .get::<Position>(arrow)
+                .is_some_and(|at| at.0.x > beyond)
+        });
+        assert_eq!(passed, own);
+        let unhurt = health(&mut a, in_the_way).current == 10_000.0;
+        assert_eq!(unhurt, own, "the shooter's own: {own}");
     }
 }
 

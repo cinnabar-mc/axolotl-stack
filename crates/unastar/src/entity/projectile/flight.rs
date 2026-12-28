@@ -211,8 +211,7 @@ fn step(
     let candidate = |entity: Entity, actor: Option<ActorType>| {
         entity != projectile
             && !spent
-            && (Some(entity) != flight.owner || flight.bounced_off.is_some() || hits_shooter)
-            && Some(entity) != flight.bounced_off
+            && (Some(entity) != flight.owner || hits_shooter)
             && !actor.is_some_and(|actor| rules.ignored.contains(&actor))
             && !pierced.contains(&entity)
     };
