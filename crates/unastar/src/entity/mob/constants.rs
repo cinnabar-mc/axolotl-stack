@@ -1506,7 +1506,8 @@ pub const FLOP_DRIFT: f64 = 0.05;
 /// A bound on search work, not a behaviour value.
 pub const FLOCK_SENSE_TICKS: u64 = 10;
 /// An effect aura (`minecraft:mob_effect`) renews an effect that has lost
-/// this many ticks; provisional: how often BDS renews it is not measured.
+/// this many ticks; provisional: how often BDS renews one without a cooldown is
+/// not measured.
 pub const AURA_RENEW_TICKS: u32 = 20;
 
 // --- Squids (`mob::ai::swim_squid`) -----------------------------------------
