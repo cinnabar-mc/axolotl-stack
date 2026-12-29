@@ -175,6 +175,19 @@ fn records_have_a_limit() {
     let pulses = |count| many(count, Wait::PulseOn).collect::<Vec<_>>();
     store(&mut full, &pulses(most + 10), None);
     assert_eq!(full.block_entities().len(), MAX_RECORDS);
+    // Which ones stay does not depend on the order they are told in.
+    let kept = |waiting: &[Waiting]| {
+        let mut chunk = chunk();
+        store(&mut chunk, waiting, None);
+        taken(&mut chunk)
+    };
+    let mut told = pulses(most + 10);
+    let first = kept(&told);
+    assert_eq!(first.len(), MAX_RECORDS);
+    told.reverse();
+    assert_eq!(first, kept(&told));
+    told.rotate_left(MAX_RECORDS / 3);
+    assert_eq!(first, kept(&told));
     // A chunk another server wrote.
     for (pos, ..) in many(most + 10, Wait::PulseOn) {
         let empty = BlockEntity::from_bedrock_compound(tag::Compound(header(ID, pos)));

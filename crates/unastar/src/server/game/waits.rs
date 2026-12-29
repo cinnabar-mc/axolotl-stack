@@ -197,6 +197,8 @@ pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unus
     }
     chunk.set_pending_ticks(pending);
     if !ours.is_empty() {
+        // The circuit tells its waits in no order: the same ones have to stay under the limit.
+        ours.sort_unstable_by_key(|(pos, wait, _)| (pos.to_array(), *wait as usize));
         store_ours(chunk, &ours);
     }
 }
