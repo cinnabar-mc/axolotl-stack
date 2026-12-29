@@ -697,7 +697,7 @@ fn a_packs_player_is_followed_in_part() {
     assert_eq!((hits(None), hits(Some(&sword))), (5.0, 12.0));
 
     // Who has more air than vanilla knows is saved with what a record can have.
-    let (outbound_tx, _packets) = tokio::sync::mpsc::channel(1024);
+    let (outbound_tx, _packets) = crate::network::outbound::channel(1024);
     let uuid = uuid::Uuid::from_u128(5);
     let player = server
         .spawn_player(crate::server::game::types::PlayerSpawnData {

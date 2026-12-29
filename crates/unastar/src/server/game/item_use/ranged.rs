@@ -554,7 +554,7 @@ mod tests {
     struct Range {
         server: GameServer,
         player: Entity,
-        _rx: tokio::sync::mpsc::Receiver<jolyne::valentine::McpePacket>,
+        _rx: crate::network::outbound::Receiver,
     }
 
     /// A stone floor at y = 63 over chunk (0, 0) and a survival player at
@@ -576,7 +576,7 @@ mod tests {
         world
             .resource_mut::<ChunkManager>()
             .insert(ChunkPosition::new(0, 0), chunk);
-        let (tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (tx, rx) = crate::network::outbound::channel(1 << 16);
         let mut main = MainInventory::default();
         for (slot, (name, count)) in hotbar.iter().enumerate() {
             main.0.set_item(slot, stack(name, *count)).unwrap();

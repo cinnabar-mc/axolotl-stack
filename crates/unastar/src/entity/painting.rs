@@ -47,6 +47,7 @@ use crate::entity::player_life::pvp::CREATIVE_REACH;
 use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::entity::systems::BlockSource;
 use crate::item::nbt::write_sorted;
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::BlockId;
 use crate::registry::collision::{Aabb, block_collision_aabbs};
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -528,18 +529,19 @@ fn add_packet(runtime_id: i64, painting: &Painting) -> AddPaintingPacket {
 pub fn sync_viewers(
     sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
     mut paintings: Query<(&RuntimeId, &Position, &Painting, &mut ActorViewers)>,
+    mut candidates: Local<Candidates>,
 ) {
     if paintings.is_empty() {
         return;
     }
-    let candidates = Candidates::new(
+    candidates.update(
         sessions
             .iter()
             .filter_map(|(entity, _, position)| Some((entity, position?.0))),
     );
     for (runtime_id, position, painting, mut viewers) in &mut paintings {
         let desired = candidates.in_range_of(position.0, None);
-        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
         for viewer in &changes.gone {
             if let Ok((_, session, _)) = sessions.get(*viewer) {
                 let _ = session.send(McpePacket::from(RemoveActorPacket {
@@ -549,9 +551,13 @@ pub fn sync_viewers(
                 }));
             }
         }
+        if changes.fresh.is_empty() {
+            continue;
+        }
+        let spawn = SharedPacket::new(add_packet(runtime_id.0, painting));
         for viewer in changes.fresh {
             if let Ok((_, session, _)) = sessions.get(viewer)
-                && session.send(McpePacket::from(add_packet(runtime_id.0, painting)))
+                && session.share(&spawn)
             {
                 viewers.viewers.push(viewer);
             }

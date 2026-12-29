@@ -309,7 +309,7 @@ fn a_map_in_another_players_hand_is_answered() {
     let at = *world.get::<Position>(viewer).unwrap();
     let mut main = MainInventory::default();
     main.0.set_item(3, filled).unwrap();
-    let (tx, _rx) = tokio::sync::mpsc::channel(1 << 12);
+    let (tx, _rx) = crate::network::outbound::channel(1 << 12);
     let holder = world
         .spawn((
             Player,

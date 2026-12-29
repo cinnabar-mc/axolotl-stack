@@ -13,6 +13,7 @@ use jolyne::valentine::{
 use crate::entity::components::{Player, PlayerSession, RuntimeEntityId, RuntimeId};
 use crate::entity::definition::flags::ActorFlags;
 use crate::entity::mob::MobKind;
+use crate::network::outbound::SharedPacket;
 use crate::world::ChunkManager;
 use crate::world::ecs::{ChunkViewers, world_to_chunk_coords};
 
@@ -34,9 +35,10 @@ pub fn send_to_viewers(world: &World, position: DVec3, packet: &McpePacket) {
     else {
         return;
     };
+    let packet = SharedPacket::new(packet.clone());
     for viewer in viewers.iter() {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

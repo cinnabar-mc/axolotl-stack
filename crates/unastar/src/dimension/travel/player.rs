@@ -350,6 +350,9 @@ fn pack(world: &mut World, player: Entity, portal: Option<Dimension>) -> Option<
     if let Some(blobs) = &mut carried.blob_cache {
         blobs.leave_places();
     }
+    if let Some(session) = &carried.session {
+        session.forget_owed_blocks(|_| true);
+    }
     let viewers = entity.take::<ActorViewers>();
     check_left(world, player);
     world.despawn(player);

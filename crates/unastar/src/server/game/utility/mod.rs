@@ -45,6 +45,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3, Vec3};
+use jolyne::valentine::McpePacket;
 use zuri_nbt::{NBTTag, tag};
 
 use super::block_actors;
@@ -664,6 +665,17 @@ fn stored(world: &World, pos: IVec3) -> Option<BlockEntity> {
         .iter()
         .find(|actor| actor.position() == pos.to_array());
     actor.cloned()
+}
+
+/// What those who see the block at `pos` are told of its actor `stored`: nothing of one of
+/// these blocks that is too large to send again. A vault that is awake shows its item again
+/// within a second.
+pub(crate) fn shown(world: &World, pos: IVec3, stored: &BlockEntity) -> Option<McpePacket> {
+    match at(world, pos).and_then(|(block, _)| Kind::of(&block)) {
+        Some(Kind::Vault) => vault::shown(world, pos, None, &[]),
+        Some(_) if stored.network_nbt().0.len() > MAX_ACTOR_BYTES => None,
+        _ => Some(block_actors::data_packet(pos, stored)),
+    }
 }
 
 /// Whether the actor stored at `pos` is too large to send again.

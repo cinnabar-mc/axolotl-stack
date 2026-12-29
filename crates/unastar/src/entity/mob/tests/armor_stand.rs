@@ -288,7 +288,7 @@ fn armour_goes_on_and_comes_off_one_piece_at_a_time() {
 fn two_players_neither_lose_nor_double_a_piece() {
     let (mut a, stand) = standing(5);
     let steve = a.player;
-    let (tx, _seen) = tokio::sync::mpsc::channel(1 << 12);
+    let (tx, _seen) = crate::network::outbound::channel(1 << 12);
     let eye = a.world().get::<Position>(steve).unwrap().0;
     let alex = a
         .world()

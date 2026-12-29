@@ -19,17 +19,17 @@
 use std::collections::BTreeMap;
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::actor_data_i_ds as ids;
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::{
     ActorRuntimeId, EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
     ItemUseOnActorInventoryTransaction,
 };
-use jolyne::valentine::{McpePacket, McpePacketData};
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -66,7 +66,7 @@ fn vec3(value: &Value) -> DVec3 {
 
 /// A grass floor at y = -61 over the chunks around the origin, seen by one
 /// survival player.
-fn server() -> (GameServer, Entity, mpsc::Receiver<McpePacket>) {
+fn server() -> (GameServer, Entity, outbound::Receiver) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         ..ServerConfig::default()
@@ -75,7 +75,7 @@ fn server() -> (GameServer, Entity, mpsc::Receiver<McpePacket>) {
     world.insert_resource(EntityRandom::seeded(17));
     *world.resource_mut::<Difficulty>() = Difficulty::Easy;
     world.resource_mut::<GameRules>().do_mob_spawning = false;
-    let (tx, rx) = mpsc::channel::<McpePacket>(1 << 14);
+    let (tx, rx) = outbound::channel(1 << 14);
     let player = world
         .spawn((
             Player,
@@ -231,7 +231,7 @@ fn expected(interaction: &Value) -> Outcome {
 /// report what the player saw and what changed.
 fn interact(
     server: &mut GameServer,
-    rx: &mut mpsc::Receiver<McpePacket>,
+    rx: &mut outbound::Receiver,
     player: Entity,
     mob: Entity,
     eyes: DVec3,

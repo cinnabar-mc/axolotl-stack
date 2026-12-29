@@ -110,7 +110,9 @@ impl RawPacket {
 
     /// Encodes a valentine packet into a standalone raw packet.
     pub fn from_packet(packet: &McpePacket) -> Result<Self, JolyneError> {
-        let mut frame = BytesMut::new();
+        use valentine::bedrock::codec::BedrockSized;
+        // Room for the length and header too, so the frame is allocated once.
+        let mut frame = BytesMut::with_capacity(10 + packet.data.encoded_size());
         packet.data.encode_inner_bytes_mut(
             &mut frame,
             packet.header.from_subclient,

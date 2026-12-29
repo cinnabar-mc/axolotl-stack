@@ -41,7 +41,7 @@ fn trial(players: i64, seed: u64) -> TestServer {
     let at = at.0;
     world.entity_mut(player).insert(PlayerUniqueId(1));
     for id in 2..=players {
-        let (tx, _) = mpsc::channel(1 << 10);
+        let (tx, _) = crate::network::outbound::channel(1 << 10);
         let session = PlayerSession::new(id as u64, format!("p{id}"), None, None, tx);
         world.spawn((
             Player,

@@ -72,12 +72,13 @@ use crate::entity::mob::combat::fall::{
 use crate::entity::mob::combat::{Hit, HurtTimer};
 use crate::entity::mob::components::KnockbackPower;
 use crate::entity::systems::BlockSource;
+use crate::network::outbound::SharedPacket;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind, StateValue};
 use crate::server::game::InputPace;
 use crate::server::game::utility::holds_lava;
+use jolyne::valentine::LevelSoundEventPacket;
 use jolyne::valentine::types::{EnumsActorEvent, Vec3};
-use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
 /// A player's fall, tracked from its movement input.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Default)]
@@ -431,7 +432,7 @@ fn play_harmless_landing(world: &World, player: Entity, from: DVec3, block: Opti
         return;
     };
     let wire = crate::server::game::types::block_network_ids(world).to_wire(block);
-    let packet = McpePacket::from(LevelSoundEventPacket {
+    let packet = SharedPacket::new(LevelSoundEventPacket {
         sound_event: "land".into(),
         position: Vec3 {
             x: from.x as f32,
@@ -447,7 +448,7 @@ fn play_harmless_landing(world: &World, player: Entity, from: DVec3, block: Opti
     });
     for viewer in super::player_viewers(world, player) {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

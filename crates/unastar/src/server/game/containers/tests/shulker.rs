@@ -264,7 +264,7 @@ fn an_empty_box_drops_plain_and_not_in_creative() {
 #[test]
 fn two_players_cannot_both_take_a_stack() {
     with_world(GameMode::Survival, |h| {
-        let (tx, _rx) = tokio::sync::mpsc::channel(8192);
+        let (tx, _rx) = crate::network::outbound::channel(8192);
         let second = h
             .server
             .spawn_player(crate::PlayerSpawnData {

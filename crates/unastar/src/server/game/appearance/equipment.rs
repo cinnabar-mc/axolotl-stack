@@ -38,6 +38,7 @@ use crate::entity::mob::constants::GEAR_OFFHAND_CONTAINER;
 use crate::entity::mob::gear::GearSlot;
 use crate::item::ItemStack;
 use crate::item::user_data::network_user_data;
+use crate::network::outbound::SharedPacket;
 use crate::registry::ItemRegistry;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::client_packets::limits;
@@ -250,10 +251,10 @@ pub fn show_hand(world: &mut World, player: Entity) {
             return;
         }
     }
-    let packet = hand_packet(runtime_id, &item, slot, 0);
+    let packet = SharedPacket::new(hand_packet(runtime_id, &item, slot, 0));
     for &viewer in crate::entity::player_life::player_viewers(world, player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }
@@ -274,10 +275,10 @@ pub fn show_reported_hands(
     for (player, runtime_id, mut shown, viewers, mut report) in &mut players {
         let hand = ToldHand::of(shown.slot, &shown.main);
         if shown.told != hand {
-            let packet = hand_packet(runtime_id.0, &shown.main, shown.slot, 0);
+            let packet = SharedPacket::new(hand_packet(runtime_id.0, &shown.main, shown.slot, 0));
             for viewer in viewers.map_or(&[][..], |viewers| viewers.viewers.as_slice()) {
                 if let Ok(session) = sessions.get(*viewer) {
-                    let _ = session.send(packet.clone());
+                    let _ = session.share(&packet);
                 }
             }
             shown.told = hand;
@@ -312,10 +313,10 @@ pub fn sync_player_equipment(
         }
         let viewers: &[Entity] = viewers.map_or(&[], |viewers| viewers.viewers.as_slice());
         if !viewers.is_empty() {
-            for packet in now.changes(&shown, runtime_id.0) {
+            for packet in now.changes(&shown, runtime_id.0).map(SharedPacket::new) {
                 for viewer in viewers {
                     if let Ok(session) = sessions.get(*viewer) {
-                        let _ = session.send(packet.clone());
+                        let _ = session.share(&packet);
                     }
                 }
             }

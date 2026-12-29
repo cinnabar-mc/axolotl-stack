@@ -29,12 +29,12 @@
 //! air breaks them. These replays run in the `vanilla` tier; the default
 //! `standard` tier differs on purpose (decision 0056).
 
+use crate::network::outbound::Receiver;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
     BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePacketData, PlayerAuthInputPacket,
 };
-use tokio::sync::mpsc::Receiver;
 
 use crate::entity::components::{EffectType, GameMode, HeldSlot, MainInventory};
 use crate::protection::{Protection, Tier};
@@ -244,9 +244,9 @@ fn split(events: Vec<Event>) -> (Vec<Event>, Vec<Event>) {
 struct Harness {
     server: GameServer,
     player: bevy_ecs::entity::Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     /// A second player's packets, once [`Harness::add_observer`] ran.
-    observer_rx: Option<Receiver<McpePacket>>,
+    observer_rx: Option<Receiver>,
 }
 
 impl Harness {
@@ -262,7 +262,7 @@ impl Harness {
             protection: Protection::of_tier(tier),
             ..ServerConfig::default()
         });
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: SESSION,
@@ -301,7 +301,7 @@ impl Harness {
     /// A second survival player at [`OBSERVER_FEET`], once its chunks are
     /// sent.
     fn add_observer(&mut self) {
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let observer = self
             .server
             .spawn_player(PlayerSpawnData {

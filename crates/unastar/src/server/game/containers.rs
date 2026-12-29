@@ -47,9 +47,9 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
-    ActorUniqueId, BlockActorDataPacket, BlockEventPacket, BlockPos, ContainerClosePacket,
-    ContainerOpenPacket, ContainerSetDataPacket, InventoryContentPacket, InventorySlotPacket,
-    LevelSoundEventPacket, McpePacket, Vec3,
+    ActorUniqueId, BlockEventPacket, BlockPos, ContainerClosePacket, ContainerOpenPacket,
+    ContainerSetDataPacket, InventoryContentPacket, InventorySlotPacket, LevelSoundEventPacket,
+    McpePacket, Vec3,
 };
 use rand::Rng;
 use tracing::warn;
@@ -61,6 +61,7 @@ use crate::entity::components::{
 };
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::registry::tables::Tables;
@@ -552,9 +553,10 @@ fn broadcast(world: &World, pos: IVec3, packet: McpePacket) {
     let Some(viewers) = world.get::<ChunkViewers>(chunk) else {
         return;
     };
+    let packet = SharedPacket::new(packet);
     for viewer in viewers.iter() {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }
@@ -583,22 +585,27 @@ fn window_content(
 }
 
 /// `BlockActorData` with the client-side state BDS sends after pair changes.
+fn client_state_packet(world: &World, pos: IVec3) -> Option<McpePacket> {
+    let state = container(world, pos)?.client_state();
+    let actor = BlockEntity::from_bedrock_compound(state).ok()?;
+    Some(super::block_actors::data_packet(pos, &actor))
+}
+
 fn send_client_state(world: &World, pos: IVec3) {
-    let Some(container) = container(world, pos) else {
-        return;
-    };
-    let actor = match BlockEntity::from_bedrock_compound(container.client_state()) {
-        Ok(actor) => actor,
-        Err(_) => return,
-    };
-    broadcast(
-        world,
-        pos,
-        McpePacket::from(BlockActorDataPacket {
-            block_position: block_pos(pos),
-            actor_data_tags: actor.network_nbt().clone(),
-        }),
-    );
+    if let Some(packet) = client_state_packet(world, pos) {
+        broadcast(world, pos, packet);
+    }
+}
+
+/// What those who see the container at `pos` are told of it, never what it holds.
+pub(super) fn shown(world: &mut World, pos: IVec3) -> Option<McpePacket> {
+    if !world.contains_resource::<BlockContainers>() {
+        return None;
+    }
+    match load(world, pos)? {
+        ContainerKind::Crafter => crafter::state_packet(world, pos),
+        _ => client_state_packet(world, pos),
+    }
 }
 
 /// The wire id of a block state, as sounds about a block carry it.

@@ -8,6 +8,7 @@
 //! Keeps players in a spatial hash (EntityGrid) by chunk.
 
 use bevy_ecs::prelude::*;
+use glam::IVec3;
 use jolyne::valentine::types::{
     ActorRuntimeId, ActorUniqueId, CerealizerNetworkItemStackDescriptorSerializedData,
     EnumsBuildPlatform, EnumsGameType, PlayerInputTick, PropertySyncData,
@@ -21,6 +22,7 @@ use crate::entity::components::{
     GameMode, Player, PlayerSession, Position, Rotation, RuntimeEntityId, SpatialChunk,
 };
 use crate::entity::player_life::actor_data::{PlayerActorData, full_actor_data};
+use crate::network::outbound::SharedPacket;
 use crate::server::game::client_packets::permissions::Access;
 use crate::world::ecs::PlayerDespawnedEvent;
 
@@ -256,12 +258,121 @@ pub fn broadcast_block_updates(
             })
             .collect();
         for (_, packet) in batch_packets(&changes, Repeats::Merged, |state| ids.to_wire(state)) {
+            let packet = SharedPacket::new(packet);
             for viewer in viewers.iter() {
                 if let Ok(session) = sessions.get(viewer) {
-                    let _ = session.send(packet.clone());
+                    let _ = session.share(&packet);
                 }
             }
         }
+    }
+}
+
+/// System, after [`broadcast_block_updates`]: tell the players whose full queue had no
+/// room for changed blocks what is there now, both layers and the block's actor. It can
+/// wait, so it stops where terrain does and goes on in the next tick. A chunk a player no
+/// longer sees comes whole when it sees it again.
+pub fn send_owed_blocks(
+    world: &mut World,
+    players: &mut QueryState<(Entity, &'static PlayerSession)>,
+) {
+    let owed: Vec<Entity> = players
+        .iter(world)
+        .filter(|(_, session)| session.owes_blocks())
+        .map(|(player, _)| player)
+        .collect();
+    for player in owed {
+        if tell_owed_blocks(world, player) {
+            tell_owed_actors(world, player);
+        }
+    }
+}
+
+/// The chunk of `column`, if `player` sees it.
+fn seen_chunk(
+    world: &World,
+    player: Entity,
+    column: (i32, i32),
+) -> Option<&crate::world::ecs::ChunkData> {
+    let chunk = world
+        .get_resource::<crate::world::ChunkManager>()?
+        .get_by_coords(column.0, column.1)?;
+    let viewers = world.get::<ChunkViewers>(chunk)?;
+    viewers.contains(player).then(|| world.get(chunk))?
+}
+
+/// Tells `player` the blocks it is owed, a packet for each sub-chunk. `false` when its
+/// queue has no more room for what can wait.
+fn tell_owed_blocks(world: &World, player: Entity) -> bool {
+    let Some(session) = world.get::<PlayerSession>(player) else {
+        return false;
+    };
+    session.forget_owed_blocks(|column| seen_chunk(world, player, column).is_none());
+    let ids = crate::server::game::types::block_network_ids(world);
+    loop {
+        // Looked at before anything is put together for nothing.
+        if !session.has_room() {
+            return false;
+        }
+        let Some((sub_chunk, places)) = session.owed_blocks() else {
+            return true;
+        };
+        let Some(chunk) = seen_chunk(world, player, (sub_chunk[0], sub_chunk[2])) else {
+            session.told_blocks(sub_chunk, []);
+            continue;
+        };
+        let layers = places.iter().flat_map(|&place| [(place, 0), (place, 1)]);
+        let changes: Vec<Change> = layers
+            .map(|(place, layer)| {
+                let [x, y, z] = place;
+                let (x, y, z) = crate::world::ecs::world_to_local_coords(x, y, z);
+                Change {
+                    pos: IVec3::from_array(place),
+                    layer: u32::from(layer),
+                    state: chunk.inner.get_block_layer(x, y, z, layer),
+                    flags: BlockBroadcastEvent::FLAGS,
+                    sync: None,
+                }
+            })
+            .collect();
+        for (_, packet) in batch_packets(&changes, Repeats::Merged, |state| ids.to_wire(state)) {
+            let Some(room) = session.reserve() else {
+                return false;
+            };
+            room.send(packet.into());
+        }
+        let actors = chunk.inner.block_entities().iter();
+        let actors = actors.map(crate::world::block_entity::BlockEntity::position);
+        session.told_blocks(
+            sub_chunk,
+            actors.filter(|at| places.binary_search(at).is_ok()),
+        );
+    }
+}
+
+/// Tells `player` the block actors it is owed, as the senders of each kind tell them.
+fn tell_owed_actors(world: &mut World, player: Entity) {
+    loop {
+        let Some(session) = world.get::<PlayerSession>(player) else {
+            return;
+        };
+        if !session.has_room() {
+            return;
+        }
+        let Some(place) = session.owed_actor() else {
+            return;
+        };
+        let shown = crate::server::game::block_actors::shown(world, IVec3::from_array(place));
+        let Some(session) = world.get::<PlayerSession>(player) else {
+            return;
+        };
+        if let Some(packet) = shown {
+            let Some(room) = session.reserve() else {
+                return;
+            };
+            room.send(packet.into());
+        }
+        session.told_actor(place);
     }
 }
 
@@ -273,6 +384,7 @@ use crate::entity::components::{
     ActorViewers, Caught, FallingBlock, ItemEntityStack, ItemOwner, OnGround, PhysicsBody,
     RuntimeId, Velocity,
 };
+use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::server::game::types::ItemRegistryResource;
 use jolyne::valentine::types::{EnumsActorEvent, MoveActorAbsoluteData};
 use jolyne::valentine::{
@@ -384,7 +496,8 @@ fn actor_spawn_packet(
 /// changed and `ActorEvent(UpdateStackSize)` (event 69) when a merge or
 /// partial pickup changed an item's count. Experience orbs move like mobs
 /// instead (`MoveActorDelta` at their bandwidth cadence:
-/// `mob::net::network::replicate_movement`).
+/// `mob::net::network::replicate_movement`). A viewer whose full queue had no
+/// room for an update is told the whole state once it has.
 #[allow(clippy::type_complexity)]
 pub fn sync_actor_viewers(
     sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
@@ -422,10 +535,10 @@ pub fn sync_actor_viewers(
         // Mobs replicate through `entity::mob::net::network::sync_mob_viewers`.
         Without<crate::entity::components::Mob>,
     >,
+    mut candidates: Local<Candidates>,
 ) {
     use crate::entity::mob::net::network::{Movement, replicate_movement};
-    use crate::entity::send_range::{Candidates, ViewerChanges};
-    let candidates = Candidates::new(
+    candidates.update(
         sessions
             .iter()
             .filter_map(|(entity, _, position)| Some((entity, position?.0))),
@@ -436,10 +549,18 @@ pub fn sync_actor_viewers(
             .ok()
             .and_then(|(_, _, position)| position.map(|position| position.0))
     };
-    let send = |viewer: Entity, packet: &McpePacket| {
-        if let Ok((_, session, _)) = sessions.get(viewer) {
-            let _ = session.send(packet.clone());
-        }
+    let session_of = |viewer: Entity| sessions.get(viewer).ok().map(|(_, session, _)| session);
+    let share = |viewer: Entity, packet: &SharedPacket| {
+        session_of(viewer).is_some_and(|session| session.share(packet))
+    };
+    let share_all = |viewer: Entity, packets: &[SharedPacket]| {
+        session_of(viewer).is_some_and(|session| session.share_all(packets))
+    };
+    // For those who missed something: only when it takes no room others need.
+    let catch_up = |viewer: Entity, packets: &[SharedPacket]| {
+        session_of(viewer).is_some_and(|session| {
+            session.has_room_for(packets.len()) && session.share_all(packets)
+        })
     };
     for (
         runtime_id,
@@ -458,23 +579,24 @@ pub fn sync_actor_viewers(
         let desired = candidates.in_range_of(position.0, None);
         let wire_position = position.0 + glam::DVec3::new(0.0, body.network_y_offset, 0.0);
 
-        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
         if !changes.gone.is_empty() {
-            let remove = McpePacket::from(build_remove_actor_packet(runtime_id.0));
+            let remove = SharedPacket::new(build_remove_actor_packet(runtime_id.0));
             for viewer in &changes.gone {
-                send(*viewer, &remove);
+                share(*viewer, &remove);
             }
         }
 
         // Experience orbs: the shown spawn state, then mob-like movement.
         if let Some((xp, rotation, mut net, bandwidth)) = orb {
             net.forget(changes.lost());
+            net.catch_up(runtime_id.0, &viewers.viewers, catch_up);
             let mut movers = viewers.viewers.clone();
             let spawn_tick = net.in_spawn_tick();
             if !changes.fresh.is_empty() {
                 let (shown_position, shown_velocity, shown_rotation) =
                     net.shown(wire_position, velocity.0, *rotation);
-                let spawn = McpePacket::from(crate::entity::xp_orb::add_actor_packet(
+                let spawn = SharedPacket::new(crate::entity::xp_orb::add_actor_packet(
                     runtime_id.0,
                     shown_position,
                     shown_velocity,
@@ -482,9 +604,7 @@ pub fn sync_actor_viewers(
                     xp,
                 ));
                 for viewer in changes.fresh {
-                    if let Ok((_, session, _)) = sessions.get(viewer)
-                        && session.send(spawn.clone())
-                    {
+                    if share(viewer, &spawn) {
                         viewers.viewers.push(viewer);
                         if spawn_tick {
                             movers.push(viewer);
@@ -493,6 +613,8 @@ pub fn sync_actor_viewers(
                 }
             }
             net.end_spawn_tick();
+            movers.retain(|viewer| !net.is_behind(*viewer));
+            let mut missed = Vec::new();
             replicate_movement(
                 &mut net,
                 &Movement::new(
@@ -506,8 +628,13 @@ pub fn sync_actor_viewers(
                 &movers,
                 tick.current,
                 eye,
-                send,
+                |viewer, packet| {
+                    if !share(viewer, packet) {
+                        missed.push(viewer);
+                    }
+                },
             );
+            net.missed_by(missed);
             continue;
         }
 
@@ -515,7 +642,8 @@ pub fn sync_actor_viewers(
         let accelerated = velocity.0 != viewers.last_velocity;
         let count = stack.map_or(0, |s| s.0.count);
         let resized = stack.is_some() && count != viewers.last_stack_size;
-        if (moved || accelerated || resized) && !viewers.viewers.is_empty() {
+        // The packets that tell what changed, or all there is to tell.
+        let told = |moved: bool, accelerated: bool, resized: bool| -> Vec<SharedPacket> {
             let rid = ActorRuntimeId {
                 actor_runtime_id: runtime_id.0 as u64,
             };
@@ -546,14 +674,29 @@ pub fn sync_actor_viewers(
                     fire_at_position: None,
                 })
             });
-            for viewer in &viewers.viewers {
-                for packet in [&move_packet, &motion_packet, &size_packet]
-                    .into_iter()
-                    .flatten()
-                {
-                    send(*viewer, packet);
+            [move_packet, motion_packet, size_packet]
+                .into_iter()
+                .flatten()
+                .map(SharedPacket::new)
+                .collect()
+        };
+        let ActorViewers {
+            viewers: seen_by,
+            behind,
+            ..
+        } = &mut *viewers;
+        behind.retain(|viewer| seen_by.contains(viewer));
+        if (moved || accelerated || resized) && !seen_by.is_empty() {
+            let changed = told(moved, accelerated, resized);
+            for viewer in seen_by {
+                if !behind.contains(viewer) && !share_all(*viewer, &changed) {
+                    behind.push(*viewer);
                 }
             }
+        }
+        if !behind.is_empty() {
+            let whole = told(true, true, stack.is_some());
+            behind.retain(|viewer| !catch_up(*viewer, &whole));
         }
 
         if !changes.fresh.is_empty()
@@ -581,10 +724,9 @@ pub fn sync_actor_viewers(
                     )
                 })
         {
+            let spawn = SharedPacket::new(spawn);
             for viewer in changes.fresh {
-                if let Ok((_, session, _)) = sessions.get(viewer)
-                    && session.send(spawn.clone())
-                {
+                if share(viewer, &spawn) {
                     viewers.viewers.push(viewer);
                 }
             }
@@ -612,12 +754,7 @@ mod actor_viewer_tests {
     use jolyne::valentine::McpePacketData;
     use std::sync::Arc;
 
-    fn setup() -> (
-        World,
-        Entity,
-        Entity,
-        tokio::sync::mpsc::Receiver<McpePacket>,
-    ) {
+    fn setup() -> (World, Entity, Entity, crate::network::outbound::Receiver) {
         let mut world = World::new();
         let mut items = crate::registry::ItemRegistry::new();
         items.load_vanilla();
@@ -635,7 +772,7 @@ mod actor_viewer_tests {
             .resource_mut::<ChunkManager>()
             .insert(ChunkPosition::new(0, 0), chunk);
         world.insert_resource(crate::ecs::resources::TickCounter::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(64);
+        let (tx, rx) = crate::network::outbound::channel(64);
         // A viewer in the send range of everything in chunk (0, 0).
         let player = world
             .spawn((
@@ -655,7 +792,7 @@ mod actor_viewer_tests {
         schedule.run(world);
     }
 
-    fn drain(rx: &mut tokio::sync::mpsc::Receiver<McpePacket>) -> Vec<McpePacketData> {
+    fn drain(rx: &mut crate::network::outbound::Receiver) -> Vec<McpePacketData> {
         std::iter::from_fn(|| rx.try_recv().ok().map(|p| p.data)).collect()
     }
 
@@ -723,6 +860,129 @@ mod actor_viewer_tests {
         assert_eq!(world.get::<ActorViewers>(actor).unwrap().viewers, [player]);
         sync(&mut world);
         assert!(drain(&mut rx).is_empty(), "accepted spawn must not repeat");
+    }
+
+    fn fill(world: &World, player: Entity) {
+        let filler =
+            McpePacket::from(jolyne::valentine::ChunkRadiusUpdatedPacket { chunk_radius: 1 });
+        while world
+            .get::<PlayerSession>(player)
+            .unwrap()
+            .send(filler.clone())
+        {}
+    }
+
+    /// An item that came to rest, or grew, while a viewer's queue was full is where and what
+    /// it is for that viewer once there is room, and is told once.
+    #[test]
+    fn an_item_that_moved_past_a_full_queue_catches_up() {
+        let (mut world, _, player, mut rx) = setup();
+        let stack = crate::item::test_support::stack("minecraft:dirt", 2);
+        let item = spawn_item_drop(&mut world, DVec3::new(4.5, 64.0, 4.5), stack, None).unwrap();
+        sync(&mut world);
+        drain(&mut rx);
+
+        fill(&world, player);
+        world.get_mut::<Position>(item).unwrap().0.y = 60.0;
+        world.get_mut::<ItemEntityStack>(item).unwrap().0.count = 5;
+        sync(&mut world);
+        drain(&mut rx);
+        sync(&mut world);
+        let packets = drain(&mut rx);
+        assert!(packets.iter().any(|p| matches!(p,
+            McpePacketData::MoveActorAbsolutePacket(m) if m.move_data.position.y == 60.125)));
+        assert!(packets.iter().any(|p| matches!(p,
+            McpePacketData::ActorEventPacket(e) if e.data == 5)));
+        sync(&mut world);
+        assert!(drain(&mut rx).is_empty(), "told once");
+    }
+
+    /// Blocks that changed while a viewer's queue was full reach it as they are later, with
+    /// the block's actor; those of a chunk it no longer sees do not.
+    #[test]
+    fn a_full_queue_leaves_no_ghost_block() {
+        let (mut world, chunk, player, mut rx) = setup();
+        let mut schedule = Schedule::default();
+        schedule.add_systems((broadcast_block_updates, send_owed_blocks).chain());
+        world.init_resource::<bevy_ecs::message::Messages<BlockBroadcastEvent>>();
+        let state = |name: &str| {
+            let blocks = crate::registry::BlockRegistry::vanilla();
+            blocks.default_state_id_by_name(name).unwrap()
+        };
+        let change = |world: &mut World, x: i32, name: &str| {
+            let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+            data.inner.set_block(x as u8, 5, 3, state(name));
+            world.write_message(BlockBroadcastEvent {
+                chunk_entity: chunk,
+                block_pos: IVec3::new(x, 5, 3),
+                layer: 0,
+                flags: BlockBroadcastEvent::FLAGS,
+            });
+        };
+        let blocks = |packets: Vec<McpePacketData>| -> Vec<(i32, u32)> {
+            let changed = packets.into_iter().filter_map(|packet| match packet {
+                McpePacketData::UpdateSubChunkBlocksPacket(update) => Some(update.blocks_changed),
+                _ => None,
+            });
+            changed
+                .flat_map(|changed| changed.blocks_changed_standards)
+                .map(|block| (block.pos.x, block.runtime_id))
+                .collect()
+        };
+        let wire =
+            |name: &str| crate::registry::block::BlockNetworkIds::Hashed.to_wire(state(name));
+
+        fill(&world, player);
+        change(&mut world, 1, "minecraft:stone");
+        change(&mut world, 2, "minecraft:stone");
+        let at = IVec3::new(1, 5, 3);
+        let actor = crate::world::block_entity::BlockEntity::generated(
+            at.to_array(),
+            "Chest",
+            &[],
+            None,
+            None,
+        );
+        let sent = crate::server::game::block_actors::data_packet(at, &actor);
+        assert!(!world.get::<PlayerSession>(player).unwrap().send(sent));
+        world
+            .get_mut::<ChunkData>(chunk)
+            .unwrap()
+            .inner
+            .set_block_entity(actor);
+        schedule.run(&mut world);
+        // One changes again before there is room.
+        change(&mut world, 2, "minecraft:dirt");
+        schedule.run(&mut world);
+        assert_eq!(blocks(drain(&mut rx)), []);
+        schedule.run(&mut world);
+        let told = [(1, wire("minecraft:stone")), (2, wire("minecraft:dirt"))];
+        let packets = drain(&mut rx);
+        assert!(matches!(packets.last(),
+            Some(McpePacketData::BlockActorDataPacket(chest)) if chest.block_position.x == 1));
+        assert_eq!(blocks(packets), told);
+        schedule.run(&mut world);
+        assert!(drain(&mut rx).is_empty(), "told once");
+        assert_eq!(
+            world
+                .get::<PlayerSession>(player)
+                .unwrap()
+                .packets_dropped(),
+            1,
+            "the filler"
+        );
+
+        // Out of its view they are forgotten, though the queue is still full: the chunk
+        // comes whole when the player sees it again.
+        fill(&world, player);
+        change(&mut world, 1, "minecraft:dirt");
+        schedule.run(&mut world);
+        world.get_mut::<ChunkViewers>(chunk).unwrap().remove(player);
+        schedule.run(&mut world);
+        world.get_mut::<ChunkViewers>(chunk).unwrap().insert(player);
+        drain(&mut rx);
+        schedule.run(&mut world);
+        assert!(drain(&mut rx).is_empty());
     }
 
     #[test]
@@ -840,7 +1100,7 @@ pub fn relay_player_swing(
     if let Some(mut events) = world.get_resource_mut::<crate::ecs::events::EventBuffer>() {
         events.push(crate::ecs::events::ServerEvent::PlayerSwing { entity: player });
     }
-    let relay = McpePacket::from(jolyne::valentine::AnimatePacket {
+    let relay = SharedPacket::new(jolyne::valentine::AnimatePacket {
         action: EnumsAnimatePacketPayloadAction::Swing,
         target_actor_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id as u64,
@@ -851,7 +1111,7 @@ pub fn relay_player_swing(
     });
     for viewer in players_seeing(world, player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(relay.clone());
+            let _ = session.share(&relay);
         }
     }
 }
@@ -868,8 +1128,8 @@ mod swing_tests {
         world: &mut World,
         runtime_id: i64,
         x: f64,
-    ) -> (Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+    ) -> (Entity, crate::network::outbound::Receiver) {
+        let (tx, rx) = crate::network::outbound::channel(8);
         let position = Position(DVec3::new(x, 64.0, 0.0));
         let entity = world
             .spawn((

@@ -1,10 +1,10 @@
 //! Network events for communication between network tasks and main thread.
 
 use glam::DVec3;
-use jolyne::valentine::McpePacket;
-use tokio::sync::{OwnedSemaphorePermit, mpsc};
+use tokio::sync::OwnedSemaphorePermit;
 
 use super::inbound::InboundReceiver;
+use super::outbound;
 
 /// Unique session identifier.
 pub type SessionId = u64;
@@ -38,7 +38,7 @@ pub enum NetworkEvent {
         chunk_radius: i32,
         /// Bounded channel to send packets to this player.
         /// Uses bounded capacity to prevent memory explosion on slow connections.
-        outbound_tx: mpsc::Sender<McpePacket>,
+        outbound_tx: outbound::Sender,
         /// This session's inbound packet queue.
         inbound_rx: InboundReceiver,
         /// Bytes the transport has queued towards this player, when it

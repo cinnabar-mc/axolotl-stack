@@ -46,7 +46,7 @@ fn run(capture: &str) -> Result<()> {
         world: unastar::world::WorldConfig::void_spawn_platform(1),
         ..Default::default()
     });
-    let (tx, mut rx) = tokio::sync::mpsc::channel(128);
+    let (tx, mut rx) = unastar::network::outbound::channel(128);
     server.spawn_player(unastar::PlayerSpawnData {
         session_id: 1,
         display_name: "recipe-parity-smoke".into(),

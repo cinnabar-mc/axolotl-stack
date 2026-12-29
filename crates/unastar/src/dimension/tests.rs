@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -13,7 +14,6 @@ use jolyne::valentine::{
     BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePacketData, RequestChunkRadiusPacket,
     TextPacket,
 };
-use tokio::sync::mpsc::Receiver;
 
 use super::*;
 use crate::command::{CommandOutput, CommandSource};
@@ -46,7 +46,7 @@ pub(super) const HOME: DVec3 = DVec3::new(4.5, 16.0, 8.5);
 
 pub(super) struct Joined {
     pub(super) actor: ActorRef,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 impl Joined {
@@ -82,7 +82,7 @@ fn join_as(
     dimension: Dimension,
     xuid: Option<&str>,
 ) -> Joined {
-    let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
     let ground = HOME.floor().as_ivec3() - IVec3::Y;
     let near: Vec<IVec3> = (-1..=1)
         .flat_map(|x| (-1..=1).map(move |z| ground + IVec3::new(x, 0, z) * 16))

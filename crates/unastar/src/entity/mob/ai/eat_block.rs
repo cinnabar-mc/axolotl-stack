@@ -13,8 +13,8 @@
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
+use jolyne::valentine::LevelEventPacket;
 use jolyne::valentine::types::Vec3;
-use jolyne::valentine::{LevelEventPacket, McpePacket};
 use rand::Rng;
 use rand::rngs::StdRng;
 use tracing::warn;
@@ -26,6 +26,7 @@ use crate::entity::mob::MobKind;
 use crate::entity::mob::components::EatBlockGoal;
 use crate::entity::mob::constants::LEVEL_EVENT_PARTICLES_DESTROY_BLOCK;
 use crate::entity::systems::BlockSource;
+use crate::network::outbound::SharedPacket;
 use crate::world::ecs::{
     BlockBroadcastEvent, BlockChanged, ChunkData, ChunkManager, ChunkViewers,
     world_to_chunk_coords, world_to_local_coords,
@@ -147,9 +148,10 @@ pub(super) fn replace_block(
         return;
     };
     if let Some(viewers) = world.get::<ChunkViewers>(chunk) {
+        let particles = SharedPacket::new(particles);
         for viewer in viewers.iter() {
             if let Some(session) = world.get::<PlayerSession>(viewer) {
-                let _ = session.send(McpePacket::from(particles.clone()));
+                let _ = session.share(&particles);
             }
         }
     }

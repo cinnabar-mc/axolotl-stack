@@ -2,6 +2,7 @@
 //! tempting, shearing, eating grass, dyeing and loot, driven through the
 //! real interaction, attack and tick paths.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
@@ -10,8 +11,7 @@ use jolyne::valentine::types::{
     EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
     ItemUseOnActorInventoryTransaction,
 };
-use jolyne::valentine::{AddActorPacket, McpePacket, McpePacketData, actor_data_i_ds as ids};
-use tokio::sync::mpsc;
+use jolyne::valentine::{AddActorPacket, McpePacketData, actor_data_i_ds as ids};
 use valentine::bedrock::codec::BedrockCodec;
 
 use crate::entity::EntityRandom;
@@ -34,7 +34,7 @@ use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A grass floor at y = 63 over chunks -1..=1 × -1..=1, viewed by one
@@ -46,7 +46,7 @@ fn harness(seed: u64) -> Harness {
     });
     let world = server.ecs.world_mut();
     world.insert_resource(EntityRandom::seeded(seed));
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

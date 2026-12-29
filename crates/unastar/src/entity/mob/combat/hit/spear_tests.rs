@@ -25,6 +25,7 @@
 
 use std::collections::HashMap;
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -33,7 +34,6 @@ use jolyne::valentine::{
     BorrowedMcpePacket, InventoryTransactionPacketTransaction, McpePacket, McpePacketArgs,
     McpePacketData,
 };
-use tokio::sync::mpsc::Receiver;
 
 use crate::entity::components::{GameMode, HeldSlot, MainInventory, Position, RuntimeId, Velocity};
 use crate::entity::mob::components::LootConfig;
@@ -207,7 +207,7 @@ fn event(
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     /// Our pigs by name tag, with where they stand.
     pigs: HashMap<String, (Entity, DVec3)>,
 }
@@ -222,7 +222,7 @@ impl Harness {
             .ecs
             .world_mut()
             .insert_resource(crate::entity::EntityRandom::seeded(11));
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: SESSION,

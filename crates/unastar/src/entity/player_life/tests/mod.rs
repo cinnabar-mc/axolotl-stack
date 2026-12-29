@@ -31,6 +31,7 @@ mod riding;
 mod rules;
 mod speed;
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -41,7 +42,6 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{
     BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePacketData, PlayerAuthInputPacket,
 };
-use tokio::sync::mpsc::Receiver;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::game_rules::GameRuleValue;
 
@@ -112,13 +112,13 @@ impl WorldProvider for OneColumn {
 
 struct Joined {
     entity: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 fn eyes(feet: DVec3) -> DVec3 {
@@ -155,7 +155,7 @@ fn join_seeing(
     saved_data: Option<PlayerData>,
     chunks: i32,
 ) -> Joined {
-    let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: session,

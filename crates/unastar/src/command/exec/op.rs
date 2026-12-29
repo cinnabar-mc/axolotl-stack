@@ -660,7 +660,7 @@ mod tests {
 
     /// Joins a player as the network does, with the XUID its login proved.
     fn join(h: &mut Harness, session_id: u64, name: &str, xuid: Option<&str>) -> Entity {
-        let (outbound_tx, _rx) = tokio::sync::mpsc::channel(256);
+        let (outbound_tx, _rx) = crate::network::outbound::channel(256);
         h.server
             .spawn_player(PlayerSpawnData {
                 session_id,

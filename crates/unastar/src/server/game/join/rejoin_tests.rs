@@ -1,6 +1,7 @@
 //! What only a player that played before is sent when it joins, against BDS
 //! 1.26.51 (`testdata/bds-rejoin.json`).
 
+use crate::network::outbound;
 use bevy_ecs::prelude::Entity;
 use jolyne::valentine::types::{
     EnumsFurnaceLayout, EnumsFurnaceLeftTabIndex, EnumsInventoryLeftTabIndex,
@@ -9,7 +10,6 @@ use jolyne::valentine::types::{
 use jolyne::valentine::{
     McpePacket, McpePacketData, SetPlayerFurnaceOptionsPacket, SetPlayerInventoryOptionsPacket,
 };
-use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
 
 use crate::command::{CommandSource, execute};
@@ -51,7 +51,7 @@ fn payload(packet: &McpePacketData) -> Option<(&'static str, String)> {
 struct Joined {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 fn server() -> GameServer {
@@ -62,7 +62,7 @@ fn server() -> GameServer {
 }
 
 fn join(mut server: GameServer, saved_data: Option<PlayerData>) -> Joined {
-    let (outbound_tx, rx) = mpsc::channel(4096);
+    let (outbound_tx, rx) = outbound::channel(4096);
     let player = server
         .spawn_player(PlayerSpawnData {
             session_id: 45,

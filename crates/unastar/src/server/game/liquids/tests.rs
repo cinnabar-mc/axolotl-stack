@@ -817,17 +817,14 @@ fn hardening_goes_on_from_the_block_that_hardened_last() {
 
 /// A running server over a stone floor (its top at y = 64) with a watcher
 /// who views the chunk, and what the watcher is sent.
-fn running_server() -> (
-    crate::GameServer,
-    tokio::sync::mpsc::Receiver<jolyne::valentine::McpePacket>,
-) {
+fn running_server() -> (crate::GameServer, crate::network::outbound::Receiver) {
     use crate::entity::components::{GameMode, Player, PlayerSession, Position};
     use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
     let mut server = crate::GameServer::with_config(crate::ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         ..crate::ServerConfig::default()
     });
-    let (tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (tx, rx) = crate::network::outbound::channel(1 << 16);
     let world = server.ecs.world_mut();
     let watcher = world
         .spawn((
@@ -854,10 +851,7 @@ fn running_server() -> (
 
 /// The states of the `UpdateBlock`s for `at` among the packets sent so far,
 /// all with the flags of a block change.
-fn updates_of(
-    rx: &mut tokio::sync::mpsc::Receiver<jolyne::valentine::McpePacket>,
-    at: IVec3,
-) -> Vec<u32> {
+fn updates_of(rx: &mut crate::network::outbound::Receiver, at: IVec3) -> Vec<u32> {
     let mut states = Vec::new();
     while let Ok(packet) = rx.try_recv() {
         if let jolyne::valentine::McpePacketData::UpdateBlockPacket(update) = packet.data {
@@ -978,7 +972,7 @@ fn lava_that_hardens_hisses_once() {
     let (mut server, mut rx) = running_server();
     let world = server.ecs.world_mut();
     let lava = IVec3::new(6, 64, 5);
-    let hisses = |rx: &mut tokio::sync::mpsc::Receiver<_>| -> Vec<(glam::Vec3, i32)> {
+    let hisses = |rx: &mut crate::network::outbound::Receiver| -> Vec<(glam::Vec3, i32)> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|packet: jolyne::valentine::McpePacket| match packet.data {
                 McpePacketData::LevelEventPacket(event) if event.event_id == 1004 => {

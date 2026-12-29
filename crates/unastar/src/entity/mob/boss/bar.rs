@@ -32,6 +32,7 @@ use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::components::insert_infallible;
 use crate::entity::mob::interaction::naming::CustomName;
+use crate::network::outbound::SharedPacket;
 
 /// Ticks between two sends of a boss's bar.
 pub const BEAT_TICKS: u64 = 20;
@@ -109,7 +110,7 @@ pub fn sync_boss_bars(
             continue;
         }
         next.0 = tick.current + BEAT_TICKS;
-        let bar = McpePacket::from(BossEventPacket {
+        let bar = SharedPacket::new(BossEventPacket {
             target_actor_id: ActorUniqueId {
                 actor_unique_id: id.0,
             },
@@ -126,7 +127,7 @@ pub fn sync_boss_bars(
             .filter_map(|viewer| players.get(*viewer).ok())
         {
             if eyes.0.distance(feet.0) <= config.hud_range {
-                let _ = session.send(bar.clone());
+                let _ = session.share(&bar);
             }
         }
     }
@@ -146,11 +147,11 @@ pub fn register_component_kinds(
 mod tests {
     use super::*;
     use crate::entity::mob::MobRegistry;
+    use crate::network::outbound;
     use crate::server::game::{GameServer, ServerConfig};
     use glam::DVec3;
     use jolyne::valentine::McpePacketData;
     use serde::Deserialize;
-    use tokio::sync::mpsc;
     use valentine::bedrock::codec::BedrockCodec;
 
     #[derive(Deserialize)]
@@ -198,7 +199,7 @@ mod tests {
         schedule: Schedule,
         boss: Entity,
         player: Entity,
-        rx: mpsc::Receiver<McpePacket>,
+        rx: outbound::Receiver,
     }
 
     impl Stage {
@@ -218,7 +219,7 @@ mod tests {
                 .expect("the wither is spawnable");
             let mut world = World::new();
             world.insert_resource(TickCounter::default());
-            let (tx, rx) = mpsc::channel(1024);
+            let (tx, rx) = outbound::channel(1024);
             let player = world
                 .spawn((
                     Player,

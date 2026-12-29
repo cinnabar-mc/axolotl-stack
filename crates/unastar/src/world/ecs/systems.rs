@@ -413,7 +413,7 @@ pub fn apply_loaded_columns(
 
 /// Sends a column's `LevelChunk` to one player (by the id of its blob when
 /// the player has a blob `cache` with room for it) and records it in the
-/// player's loader. Returns `false` when the session's queue is full.
+/// player's loader. Returns `false` when the session's queue has no room for what can wait.
 fn send_column(
     session: &PlayerSession,
     loader: &mut ChunkLoader,
@@ -423,15 +423,17 @@ fn send_column(
     dimension: i32,
     now: Instant,
 ) -> bool {
+    // First of all: the blob cache remembers what it offers as sent.
+    let Some(room) = session.reserve() else {
+        return false;
+    };
     let by_id = cache.is_some_and(|cache| cache.offer(encoded.biome_blob(), now));
     let packet = if by_id {
         encoded.cached_level_chunk(pos.0, pos.1, dimension)
     } else {
         encoded.level_chunk(pos.0, pos.1, dimension)
     };
-    if !session.send(McpePacket::from(packet)) {
-        return false;
-    }
+    room.send(McpePacket::from(packet).into());
     loader
         .window_mut()
         .sent(pos, encoded.highest_subchunk() > 0, now);
@@ -1520,7 +1522,7 @@ mod tests {
     #[tokio::test]
     async fn large_view_work_budget() {
         let (mut world, generator) = gated_world(2);
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let (tx, mut rx) = crate::network::outbound::channel(1);
         let loader = ChunkLoader::new_at(64, (0, 0));
         let first = loader.queue()[..MAX_GENERATIONS_AHEAD].to_vec();
         let far = loader.queue()[loader.queue_len() - 2..].to_vec();
@@ -1589,7 +1591,7 @@ mod tests {
                 .resource_mut::<ChunkManager>()
                 .insert(ChunkPosition::new(x, z), chunk);
         }
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let (tx, mut rx) = crate::network::outbound::channel(1);
         let player = world
             .spawn((
                 Player,

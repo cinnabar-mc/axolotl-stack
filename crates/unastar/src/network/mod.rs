@@ -2,6 +2,7 @@
 
 pub mod events;
 pub mod inbound;
+pub mod outbound;
 pub mod packet_limits;
 pub mod violation;
 
@@ -16,6 +17,7 @@ use tracing::{info, trace, warn};
 pub use events::{NetworkEvent, SessionId};
 use inbound::{Inbound, InboundGate, InboundSender, SessionBudget};
 pub use inbound::{InboundPacket, InboundQueues};
+use outbound::Outbound;
 
 /// Reason and message of a `Disconnect`, so the player and the operator can see why the
 /// connection was closed.
@@ -40,6 +42,20 @@ fn terminates_connection(packet: &McpePacket) -> bool {
         }
         _ => false,
     }
+}
+
+/// Puts `packet` into the stream's batch. One for several sessions is encoded by the first of them.
+async fn send<T: jolyne::stream::Transport>(
+    stream: &mut BedrockStream<Play, ServerRole, T>,
+    packet: &Outbound,
+) -> Result<(), JolyneError> {
+    if let Outbound::Shared(packet) = packet
+        && let Some(frame) = packet.frame()
+    {
+        return stream.send_packet_raw(frame).await;
+    }
+    // Also a shared one that does not encode: this says why.
+    stream.send_packet_ref(packet).await
 }
 
 /// Reports a session's end to the tick loop, however its connection task ends. Without
@@ -108,7 +124,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     event_tx: mpsc::Sender<NetworkEvent>,
     inbound_tx: InboundSender,
     budget: SessionBudget,
-    mut outbound_rx: mpsc::Receiver<McpePacket>,
+    mut outbound_rx: outbound::Receiver,
     mut tick_rx: broadcast::Receiver<()>,
     place: Option<OwnedSemaphorePermit>,
 ) {
@@ -130,9 +146,9 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                 match result {
                     Ok(()) => {
                         // Drain any remaining packets and queue them
-                        while let Ok(packet) = outbound_rx.try_recv() {
+                        while let Some(packet) = outbound_rx.try_next() {
                             let terminating = terminates_connection(&packet);
-                            if let Err(e) = gate.drive_io(stream.send_packet(packet)).await {
+                            if let Err(e) = gate.drive_io(send(&mut stream, &packet)).await {
                                 tracing::error!(session_id, "Send failed (tick flush): {:?}", e);
                                 break 'network;
                             }
@@ -218,9 +234,9 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             }
 
             // Priority 3: Queue outbound packets (batched flush on tick signal)
-            Some(packet) = outbound_rx.recv() => {
+            Some(packet) = outbound_rx.next() => {
                 let terminating = terminates_connection(&packet);
-                if let Err(e) = gate.drive_io(stream.send_packet(packet)).await {
+                if let Err(e) = gate.drive_io(send(&mut stream, &packet)).await {
                     tracing::error!(session_id, "Send failed (immediate): {:?}", e);
                     break;
                 }
@@ -228,9 +244,9 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                     break 'network;
                 }
                 // Drain any other pending packets into buffer
-                while let Ok(p) = outbound_rx.try_recv() {
+                while let Some(p) = outbound_rx.try_next() {
                     let terminating = terminates_connection(&p);
-                    if let Err(e) = gate.drive_io(stream.send_packet(p)).await {
+                    if let Err(e) = gate.drive_io(send(&mut stream, &p)).await {
                         warn!(session_id, "Send failed: {:?}", e);
                         break 'network;
                     }

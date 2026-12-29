@@ -15,6 +15,7 @@ use crate::entity::components::{
     PickupDelay, Player, PlayerSession, Position, RuntimeEntityId, RuntimeId,
 };
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::registry::ItemRegistry;
 use crate::registry::collision::Aabb;
 
@@ -164,14 +165,14 @@ pub fn pickup_items(
                 }
             }
             if remaining.is_empty() {
-                let packet = TakeItemActorPacket {
+                let packet = SharedPacket::new(TakeItemActorPacket {
                     item_runtime_id: ActorRuntimeId {
                         actor_runtime_id: item_rid.0 as u64,
                     },
                     actor_runtime_id: ActorRuntimeId {
                         actor_runtime_id: player_rid.0 as u64,
                     },
-                };
+                });
                 let mut receivers: Vec<Entity> =
                     viewers.map(|v| v.viewers.clone()).unwrap_or_default();
                 if !receivers.contains(&player) {
@@ -179,7 +180,7 @@ pub fn pickup_items(
                 }
                 for receiver in receivers {
                     if let Ok(session) = sessions.get(receiver) {
-                        let _ = session.send(McpePacket::from(packet.clone()));
+                        let _ = session.share(&packet);
                     }
                 }
                 stack.0 = ItemStack::empty();
@@ -225,7 +226,7 @@ mod tests {
         world: World,
         schedule: Schedule,
         player: Entity,
-        rx: tokio::sync::mpsc::Receiver<McpePacket>,
+        rx: crate::network::outbound::Receiver,
     }
 
     fn harness(mode: GameMode) -> Harness {
@@ -238,7 +239,7 @@ mod tests {
         )));
         world.insert_resource(EntityRandom::seeded(3));
         world.insert_resource(super::super::types::ServerConfigResource(Default::default()));
-        let (tx, rx) = tokio::sync::mpsc::channel(64);
+        let (tx, rx) = crate::network::outbound::channel(64);
         let player = world
             .spawn((
                 Player,

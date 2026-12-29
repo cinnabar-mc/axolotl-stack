@@ -2,11 +2,11 @@
 //!
 //! Contains resource types, spawn data, and helper functions.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::McpePacket;
+
 use std::sync::Arc;
-use tokio::sync::mpsc;
 
 use crate::config::PlayerLastPosition;
 use crate::network::SessionId;
@@ -119,7 +119,7 @@ pub struct PlayerSpawnData {
     /// Validated persistent state loaded before the StartGame handshake.
     pub saved_data: Option<crate::storage::PlayerData>,
     /// Bounded outbound channel to prevent memory explosion on slow connections.
-    pub outbound_tx: mpsc::Sender<McpePacket>,
+    pub outbound_tx: outbound::Sender,
     pub chunk_radius: i32,
 }
 

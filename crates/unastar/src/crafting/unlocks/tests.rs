@@ -5,11 +5,11 @@
 
 use std::path::Path;
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
 use serde::Deserialize;
-use tokio::sync::mpsc::Receiver;
 
 use super::*;
 use crate::command::exec::evidence::{Replay, capture, segment};
@@ -602,14 +602,12 @@ fn a_check_reads_only_what_changed() {
 }
 
 /// A joined player after its spawn status, and its packets.
-fn join(
-    saved: Option<PlayerData>,
-) -> (GameServer, Entity, Receiver<jolyne::valentine::McpePacket>) {
+fn join(saved: Option<PlayerData>) -> (GameServer, Entity, Receiver) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         ..ServerConfig::default()
     });
-    let (outbound_tx, rx) = tokio::sync::mpsc::channel(4096);
+    let (outbound_tx, rx) = crate::network::outbound::channel(4096);
     let player = server
         .spawn_player(PlayerSpawnData {
             session_id: 9,
@@ -647,7 +645,7 @@ fn put(server: &mut GameServer, player: Entity, slot: usize, item: &str) {
         .unwrap();
 }
 
-fn received(rx: &mut Receiver<jolyne::valentine::McpePacket>) -> Vec<McpePacketData> {
+fn received(rx: &mut Receiver) -> Vec<McpePacketData> {
     std::iter::from_fn(|| rx.try_recv().ok())
         .map(|packet| packet.data)
         .filter(|packet| matches!(packet, McpePacketData::UnlockedRecipesPacket(_)))

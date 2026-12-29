@@ -1509,7 +1509,7 @@ mod tests {
     }
 
     /// The components `apply_inventory` needs, inventory screen open.
-    fn player(mode: GameMode, tx: tokio::sync::mpsc::Sender<McpePacket>) -> impl Bundle {
+    fn player(mode: GameMode, tx: crate::network::outbound::Sender) -> impl Bundle {
         let mut windows = ContainerWindows::default();
         windows.open(ScreenKind::Inventory);
         (
@@ -1531,7 +1531,7 @@ mod tests {
     fn run_creative_packet(
         mode: GameMode,
         amount: u8,
-    ) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    ) -> (World, Entity, crate::network::outbound::Receiver) {
         use super::super::types::{ItemRegistryResource, ServerWorldTemplate};
         use jolyne::valentine::*;
         use std::sync::Arc;
@@ -1555,7 +1555,7 @@ mod tests {
         world.insert_resource(super::super::types::ServerConfigResource(Default::default()));
         world.insert_resource(ServerWorldTemplate(Arc::new(template)));
         world.insert_resource(InventoryEvents::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let (tx, rx) = crate::network::outbound::channel(8);
         let entity = world.spawn(player(mode, tx)).id();
         let actions = vec![
             ItemStackRequestPacketDataRequestDataActionsItem::CraftCreativeActionData(
@@ -1700,7 +1700,7 @@ mod tests {
             jolyne::WorldTemplate::default(),
         )));
         world.insert_resource(InventoryEvents::default());
-        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let (tx, mut rx) = crate::network::outbound::channel(8);
         let entity = world.spawn(player(GameMode::Creative, tx)).id();
         *world.get_mut::<ContainerWindows>(entity).unwrap() = ContainerWindows::default();
         let open = || {
@@ -1771,7 +1771,7 @@ mod tests {
         }
         let mut world = World::new();
         world.insert_resource(InventoryEvents::default());
-        let (tx, _rx) = tokio::sync::mpsc::channel(4);
+        let (tx, _rx) = crate::network::outbound::channel(4);
         let entity = world.spawn(player(GameMode::Survival, tx)).id();
         world.get_mut::<HeldSlot>(entity).unwrap().0 = 0;
         world.insert_resource(Selection {
@@ -1805,7 +1805,7 @@ mod tests {
         );
     }
 
-    fn close_world(mode: GameMode) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    fn close_world(mode: GameMode) -> (World, Entity, crate::network::outbound::Receiver) {
         use super::super::types::{ItemRegistryResource, ServerWorldTemplate};
         use std::sync::Arc;
         let mut world = World::new();
@@ -1816,7 +1816,7 @@ mod tests {
             jolyne::WorldTemplate::default(),
         )));
         world.insert_resource(InventoryEvents::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let (tx, rx) = crate::network::outbound::channel(8);
         let entity = world.spawn(player(mode, tx)).id();
         (world, entity, rx)
     }
@@ -1944,7 +1944,7 @@ mod drop_tests {
     fn run_drop_frame(
         fail_later: bool,
         thrower_ready: bool,
-    ) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    ) -> (World, Entity, crate::network::outbound::Receiver) {
         let items = Arc::new(crate::item::test_support::VANILLA.clone());
         let mut world = World::new();
         world.insert_resource(super::super::types::ItemRegistryResource(items.clone()));
@@ -1954,7 +1954,7 @@ mod drop_tests {
             jolyne::WorldTemplate::default(),
         )));
         world.insert_resource(InventoryEvents::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        let (tx, rx) = crate::network::outbound::channel(16);
         let mut windows = ContainerWindows::default();
         windows.open(ScreenKind::Inventory);
         let mut main = MainInventory::default();
@@ -2216,7 +2216,7 @@ mod real_player_drop_test {
                     world: world_config,
                     ..Default::default()
                 });
-                let (tx, mut rx) = tokio::sync::mpsc::channel(64);
+                let (tx, mut rx) = crate::network::outbound::channel(64);
                 let player = server
                     .spawn_player(crate::PlayerSpawnData {
                         session_id: 11,
@@ -2365,7 +2365,7 @@ mod real_player_drop_test {
                     world: crate::world::WorldConfig::void_spawn_platform(1),
                     ..Default::default()
                 });
-                let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+                let (tx, mut rx) = crate::network::outbound::channel(256);
                 let player = server
                     .spawn_player(crate::PlayerSpawnData {
                         session_id: 12,
@@ -2451,7 +2451,7 @@ mod grid_transaction_tests {
     }
 
     /// A player with the craft (oak log to planks) queued.
-    fn queued(late_failure: bool) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    fn queued(late_failure: bool) -> (World, Entity, crate::network::outbound::Receiver) {
         use EnumsContainerEnumName as Name;
         use ItemStackRequestPacketDataRequestDataActionsItem as Action;
         let mut world = World::new();
@@ -2464,7 +2464,7 @@ mod grid_transaction_tests {
             jolyne::WorldTemplate::default(),
         )));
         world.insert_resource(InventoryEvents::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(16);
+        let (tx, rx) = crate::network::outbound::channel(16);
         let mut windows = ContainerWindows::default();
         windows.open(ScreenKind::Inventory);
         let mut main = MainInventory::default();
@@ -2554,7 +2554,7 @@ mod grid_transaction_tests {
         schedule.run(world);
     }
 
-    fn run(late_failure: bool) -> (World, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    fn run(late_failure: bool) -> (World, Entity, crate::network::outbound::Receiver) {
         let (mut world, player, rx) = queued(late_failure);
         apply(&mut world);
         (world, player, rx)

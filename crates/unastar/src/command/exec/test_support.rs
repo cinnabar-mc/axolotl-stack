@@ -7,17 +7,17 @@ use crate::entity::components::{
     ArmourInventory, Experience, GameMode, Health, HeldSlot, MainInventory, OffhandSlot, Player,
     PlayerName, PlayerSession, PlayerUi, PlayerUuid, RuntimeEntityId,
 };
+use crate::network::outbound;
 use crate::server::game::{GameServer, ServerConfig};
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::{McpePacket, McpePacketData};
+use jolyne::valentine::McpePacketData;
 use std::collections::HashMap;
-use tokio::sync::mpsc;
 
 /// A void-platform server (chunk 0,0 loaded) and the players a test adds.
 pub struct Harness {
     pub server: GameServer,
-    receivers: HashMap<Entity, mpsc::Receiver<McpePacket>>,
+    receivers: HashMap<Entity, outbound::Receiver>,
     next_id: i64,
 }
 
@@ -57,7 +57,7 @@ impl Harness {
     pub fn player_at(&mut self, name: &str, operator: bool, feet: DVec3) -> Entity {
         let id = self.next_id;
         self.next_id += 1;
-        let (tx, rx) = mpsc::channel(4096);
+        let (tx, rx) = outbound::channel(4096);
         let world = self.world();
         let entity = world
             .spawn((

@@ -3,11 +3,11 @@
 //! real item-use path and the scheduled tick. No BDS capture has a tamed mob;
 //! the native `AddActor`s of the wolf, cat and ocelot are compared here.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{DataItemEntryPayload, EnumsActorEvent, PropertySyncData};
-use jolyne::valentine::{McpePacket, McpePacketData, actor_data_i_ds as ids, actor_flags};
-use tokio::sync::mpsc;
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use uuid::Uuid;
 use zuri_nbt::{NBTTag, encoding::LittleEndian, tag};
@@ -197,8 +197,8 @@ fn synced(world: &World, mob: Entity) -> PropertySyncData {
 }
 
 /// Another survival player standing at `feet`, and what it is sent.
-fn other_player(a: &mut Arena, uuid: Uuid, feet: DVec3) -> (Entity, mpsc::Receiver<McpePacket>) {
-    let (tx, rx) = mpsc::channel(1 << 12);
+fn other_player(a: &mut Arena, uuid: Uuid, feet: DVec3) -> (Entity, outbound::Receiver) {
+    let (tx, rx) = outbound::channel(1 << 12);
     let player = a
         .world()
         .spawn((

@@ -11,11 +11,11 @@
 
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
-use jolyne::valentine::{McpePacket, McpePacketData};
+use jolyne::valentine::McpePacketData;
 use serde_json::Value;
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::entity::components::{
@@ -42,8 +42,8 @@ fn vec3(value: &Value) -> DVec3 {
     )
 }
 
-fn player(world: &mut World, id: i64, feet: DVec3) -> (Entity, mpsc::Receiver<McpePacket>) {
-    let (tx, rx) = mpsc::channel::<McpePacket>(1 << 16);
+fn player(world: &mut World, id: i64, feet: DVec3) -> (Entity, outbound::Receiver) {
+    let (tx, rx) = outbound::channel(1 << 16);
     let entity = world
         .spawn((
             Player,
@@ -83,7 +83,7 @@ fn spawn_marker(world: &mut World, kind: &str, at: DVec3, sweep_player: i64) -> 
 }
 
 /// The add (`true`) or remove packets an observer got, by runtime id.
-fn adds_and_removes(rx: &mut mpsc::Receiver<McpePacket>) -> Vec<(i64, bool)> {
+fn adds_and_removes(rx: &mut outbound::Receiver) -> Vec<(i64, bool)> {
     std::iter::from_fn(|| rx.try_recv().ok())
         .filter_map(|packet| match packet.data {
             McpePacketData::AddActorPacket(add) => {

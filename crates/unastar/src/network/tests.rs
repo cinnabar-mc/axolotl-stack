@@ -99,7 +99,7 @@ struct Session {
     budget: SessionBudget,
     queues: InboundQueues,
     events: mpsc::Receiver<NetworkEvent>,
-    outbound: mpsc::Sender<McpePacket>,
+    outbound: outbound::Sender,
     ticks: broadcast::Sender<()>,
 }
 
@@ -156,7 +156,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
     let mut queues = InboundQueues::default();
     queues.register(SESSION, inbound_rx);
     let (event_tx, events) = mpsc::channel(4);
-    let (outbound, outbound_rx) = mpsc::channel(4);
+    let (outbound, outbound_rx) = outbound::channel(4);
     let (ticks, tick_rx) = broadcast::channel(4);
     let task = tokio::spawn(run_network_loop(
         server,
@@ -266,7 +266,7 @@ fn a_stalled_tick_stops_reads_and_keeps_the_connection() {
 
         session
             .outbound
-            .send(TextPacket::default().into())
+            .send(McpePacket::from(TextPacket::default()).into())
             .await
             .unwrap();
         // Until the loop has taken the packet, a tick finds nothing to flush.
@@ -446,7 +446,7 @@ fn a_stalled_flush_releases_shared_bytes_mid_batch() {
         session.stall.ticks.set(session.ticks.clone()).unwrap();
         session
             .outbound
-            .try_send(TextPacket::default().into())
+            .try_send(McpePacket::from(TextPacket::default()).into())
             .unwrap();
         let batch = [view_request(1, 40_000), view_request(2, 1)];
         session.client.send_batch(&batch, true).await.unwrap();

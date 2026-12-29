@@ -304,7 +304,7 @@ fn water_a_command_took_away_is_not_told_after_it() {
         }
     }
     // It watches and is no player: without one the chunks have their turns by x.
-    let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+    let (tx, mut rx) = crate::network::outbound::channel(4096);
     let viewer = world
         .spawn(PlayerSession::new(1, "viewer".into(), None, None, tx))
         .id();

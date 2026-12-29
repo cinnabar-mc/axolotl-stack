@@ -1,10 +1,10 @@
 use super::*;
+use crate::network::outbound;
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::rules::GameRule;
 use glam::DVec3;
 use jolyne::valentine::{GameRulesChangedPacket, McpePacketData};
-use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
 
 fn server() -> GameServer {
@@ -14,8 +14,8 @@ fn server() -> GameServer {
     })
 }
 
-fn join(server: &mut GameServer) -> mpsc::Receiver<McpePacket> {
-    let (outbound_tx, rx) = mpsc::channel(1 << 16);
+fn join(server: &mut GameServer) -> outbound::Receiver {
+    let (outbound_tx, rx) = outbound::channel(1 << 16);
     server
         .spawn_player(PlayerSpawnData {
             session_id: 1,
@@ -32,7 +32,7 @@ fn join(server: &mut GameServer) -> mpsc::Receiver<McpePacket> {
     rx
 }
 
-fn clocks(rx: &mut mpsc::Receiver<McpePacket>) -> Vec<SyncWorldClocksPacketData> {
+fn clocks(rx: &mut outbound::Receiver) -> Vec<SyncWorldClocksPacketData> {
     let mut found = Vec::new();
     while let Ok(packet) = rx.try_recv() {
         if let McpePacketData::SyncWorldClocksPacket(packet) = packet.data {

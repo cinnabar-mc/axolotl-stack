@@ -86,6 +86,7 @@ use crate::entity::mob::constants::{
 };
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::mob::state::Dead;
+use crate::network::outbound::SharedPacket;
 use crate::server::game::attributes::{Absorption, MAX_ABSORPTION};
 
 /// Poison acts every `25 >> level` ticks.
@@ -504,9 +505,10 @@ fn send_mob_effect(
     if player {
         crate::entity::player_life::send_to_player_and_viewers(world, entity, &packet);
     } else if let Some(viewers) = world.get::<ActorViewers>(entity) {
+        let packet = SharedPacket::new(packet);
         for viewer in &viewers.viewers {
             if let Some(session) = world.get::<PlayerSession>(*viewer) {
-                let _ = session.send(packet.clone());
+                let _ = session.share(&packet);
             }
         }
     }

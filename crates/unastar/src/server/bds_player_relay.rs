@@ -11,12 +11,12 @@
 
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{PlayerInputTick, Vec2, Vec3};
-use jolyne::valentine::{McpePacket, McpePacketData, PlayerAuthInputPacket};
+use jolyne::valentine::{McpePacketData, PlayerAuthInputPacket};
 use serde_json::Value;
-use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use crate::entity::components::{
@@ -41,8 +41,8 @@ fn f32_of(value: &Value) -> f32 {
     value.as_f64().unwrap() as f32
 }
 
-fn player(world: &mut World, id: i64, eye: DVec3) -> (Entity, mpsc::Receiver<McpePacket>) {
-    let (tx, rx) = mpsc::channel::<McpePacket>(1 << 16);
+fn player(world: &mut World, id: i64, eye: DVec3) -> (Entity, outbound::Receiver) {
+    let (tx, rx) = outbound::channel(1 << 16);
     let entity = world
         .spawn((
             (
