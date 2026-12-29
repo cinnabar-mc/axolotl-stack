@@ -1,7 +1,8 @@
 //! The snow golem and the iron golem: their native `AddActor`, the snow
 //! golem's trail, melting, shearing and snowballs, the iron golem's targets,
-//! hits and repair. No capture shows either golem acting, so what is compared
-//! is the vanilla definition; building them is in `server::game::golems`.
+//! hits and repair, by the vanilla definition. What BDS showed of them is
+//! compared in [`super::measured_golems`]; building them is in
+//! `server::game::golems`.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -370,7 +371,8 @@ fn an_iron_golem_throws_monsters_up_and_spares_creepers() {
     for _ in 0..1200 {
         a.ticks(1);
         let now = lost(&mut a, monster);
-        if now > before {
+        // Landing from that high costs it one or two, as on BDS.
+        if now - before > 2.0 {
             hits.push(now - before);
         }
         before = now;
@@ -386,9 +388,8 @@ fn an_iron_golem_throws_monsters_up_and_spares_creepers() {
         "{hits:?}"
     );
     assert!(hits.iter().any(|&damage| damage != hits[0]), "{hits:?}");
-    // From the ground the built-in knockback lifts by its cap of 0.4 and tops
-    // out 1.15 blocks up, the golem's rules lift by 0.43 and top out at 1.30.
-    assert!(highest > SURFACE + 1.2, "thrown to {highest}");
+    // 4.23 blocks up from the ground, as on BDS (`super::measured_golems`).
+    assert!(highest > SURFACE + 4.0, "thrown to {highest}");
 
     let mut a = quiet(9, GameMode::Creative);
     let golem = a.adult(IRON_GOLEM, GROUND);

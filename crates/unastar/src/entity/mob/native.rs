@@ -137,6 +137,10 @@ pub struct NativeTraits {
     /// The witch class: it takes this share of magic damage, and its summon
     /// carries the `USING_ITEM` actor data (0 until it drinks).
     pub witch: Option<WitchClass>,
+    /// The iron golem's own blow: its damage is drawn in whole steps
+    /// (`mob::combat::melee`), and it throws the target higher and farther than its
+    /// knockback rules say (`mob::combat::throw`).
+    pub golem_blow: bool,
     /// The guardian classes: see [`GuardianClass`].
     pub guardian: Option<GuardianClass>,
     /// The allay class: see `mob::life::allay`.
@@ -361,6 +365,7 @@ impl NativeTraits {
             }),
             _ => None,
         };
+        let golem_blow = matches!(actor_type, ActorType::IronGolem);
         let allay = matches!(actor_type, ActorType::Allay);
         let imitates = matches!(actor_type, ActorType::Parrot);
         let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
@@ -469,6 +474,7 @@ impl NativeTraits {
                 safe_fall_bonus,
                 fall_damage_share,
                 witch,
+                golem_blow,
                 guardian,
                 allay,
                 dance,
@@ -532,6 +538,7 @@ impl NativeTraits {
                 safe_fall_bonus,
                 fall_damage_share,
                 witch,
+                golem_blow,
                 guardian,
                 allay,
                 dance,

@@ -267,6 +267,11 @@ pub const STRENGTH_DAMAGE_ADD: f32 = 1.0;
 pub const WEAKNESS_DAMAGE_SCALE: f32 = 0.8;
 pub const WEAKNESS_DAMAGE_ADD: f32 = -0.5;
 
+/// What an iron golem's blow adds upwards to its authored knockback, scaled
+/// by the target's resistance with it (BDS 1.26.71
+/// `testdata/bds-1.26.71-golems.json`: a monster on the ground leaves at
+/// 0.8288, one in the air 0.868 over half its fall).
+pub const GOLEM_TOSS: f64 = 0.4;
 /// How far below the surface `behavior.rise_to_liquid_level` keeps the feet of
 /// the strider, whose authored `liquid_y_offset` is 0.25 (BDS 1.26.71: 0.4 over
 /// the bottom of the lava's top block, to the hundredth its last step went past).
@@ -1036,7 +1041,7 @@ pub const RANGED_SHOT_MIDDLE_RATIO: f64 = 0.5;
 /// The actor sound events of a mob whose `minecraft:shooter` names no sound:
 /// as it shoots (the blaze, the ghast and the snow golem), and as the ghast
 /// starts showing its charge (BDS 1.26.71 sent them for the blaze and the ghast,
-/// `mob/testdata/bds-1.26.71-nether.json`; the snow golem's is provisional).
+/// `mob/testdata/bds-1.26.71-nether.json`, and for the snow golem, `mob/testdata/bds-1.26.71-golems.json`).
 pub const MOB_SHOOT_SOUND: &str = "shoot";
 pub const MOB_CHARGE_SOUND: &str = "warn";
 /// The actor sound event of the iron golem as it hits; provisional as

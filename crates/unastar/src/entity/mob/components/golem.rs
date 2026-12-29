@@ -89,7 +89,9 @@ pub fn register_component_kinds(
                 priority: b.priority,
                 entries: entries(&b.entity_types)?,
                 attack_owner: false,
-                must_reach: false,
+                // As one it can't get to is never taken: see
+                // `mob::ai::golem`.
+                must_reach: true,
                 must_see: false,
                 must_see_forget_ticks: seconds_to_ticks(MUST_SEE_FORGET_SECONDS),
                 persist_ticks: 0,

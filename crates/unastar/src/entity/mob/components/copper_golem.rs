@@ -50,7 +50,10 @@ pub struct TransportItemsGoal {
     pub most: u8,
     /// It takes the nearest container, not any.
     pub nearest: bool,
-    /// How far it looks along the ground, and up and down.
+    /// How far it looks along the ground, half the authored distance, and up
+    /// and down, the whole of it: with 32 and 8 a copper golem of BDS 1.26.71
+    /// goes to a chest 16 blocks off and 8 up, not to one at 18 or 10
+    /// (`testdata/bds-1.26.71-golems.json`).
     pub reach: (f64, f64),
     /// After so many containers in vain it rests, and forgets them.
     pub most_visited: usize,
@@ -156,7 +159,7 @@ fn compile_transport(
         destinations: blocks(GOAL, &b.destination_container_types)?,
         most: u8::try_from(b.max_stack_size).unwrap_or(u8::MAX),
         nearest: b.search_strategy == SearchStrategy::Nearest,
-        reach: (reach(across), reach(up)),
+        reach: (reach(across) / 2.0, reach(up)),
         most_visited: b.max_visited_containers as usize,
         initial_cooldown: seconds(b.initial_cooldown),
         idle_cooldown: seconds(b.idle_cooldown),

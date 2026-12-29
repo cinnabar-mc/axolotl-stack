@@ -1,11 +1,13 @@
 //! `minecraft:behavior.defend_village_target`: the iron golem a village made
-//! turns on whoever hurt one of its villagers, and on players the village
-//! thinks badly of (`village::standing`).
+//! turns on players the village thinks badly of (`village::standing`), while
+//! somebody has hurt one of its villagers a moment ago.
 //!
-//! Each tick with an enemy about it does so with the goal's `attack_chance`.
-//! The goal's filters and reach rules count for those who hurt a villager; a
-//! player in bad standing is attacked whatever the filters say, as the
-//! published component describes.
+//! Each such tick with such a player about it does so with the goal's
+//! `attack_chance`, whatever its filters say, as the published component
+//! describes. Measured on BDS 1.26.71 (`testdata/bds-1.26.71-golems.json`,
+//! `standing`): it lets the worst players be while nobody was hurt for 300
+//! ticks, and whoever hurts a villager before its eyes if the village thinks
+//! better of them; whose blow it was does not matter.
 
 use super::goals::GoalContext;
 use super::targeting::{Candidate, TargetSource, untargetable_player};
@@ -26,48 +28,34 @@ impl GoalContext<'_> {
         let Some(village) = village else {
             return false;
         };
-        let shunned = village.standings.any_hostile();
-        if (village.aggressors.is_empty() && !shunned) || self.rng.r#gen::<f32>() >= goal.chance {
+        let alarmed = village
+            .aggressors
+            .iter()
+            .any(|aggressor| aggressor.until > self.tick);
+        if !alarmed || !village.standings.any_hostile() || self.rng.r#gen::<f32>() >= goal.chance {
             return false;
         }
         let feet = self.body.feet;
         let range = self.follow_range();
-        let mut enemies: Vec<(Candidate, bool)> = village
-            .aggressors
-            .iter()
-            .filter(|aggressor| aggressor.until > self.tick)
-            .filter_map(|aggressor| Candidate::of(world, aggressor.entity))
-            .map(|enemy| (enemy, false))
-            .collect();
-        if shunned {
-            let players = self.nearby.players_within(feet, range).filter(|player| {
+        let enemy = self
+            .nearby
+            .players_within(feet, range)
+            .filter(|player| {
                 Who::of(world, player.entity)
-                    .is_some_and(|player| village.standings.of(player) <= HOSTILE)
+                    .is_some_and(|who| village.standings.of(who) <= HOSTILE)
+                    && !untargetable_player(world, player.entity)
+            })
+            .filter_map(|player| Candidate::of(world, player.entity))
+            .min_by(|a, b| {
+                a.feet()
+                    .distance_squared(feet)
+                    .total_cmp(&b.feet().distance_squared(feet))
             });
-            enemies.extend(
-                players
-                    .filter_map(|player| Candidate::of(world, player.entity))
-                    .map(|enemy| (enemy, true)),
-            );
-        }
-        enemies.retain(|(enemy, _)| enemy.feet().distance(feet) <= range);
-        enemies.sort_by(|(a, _), (b, _)| {
-            a.feet()
-                .distance_squared(feet)
-                .total_cmp(&b.feet().distance_squared(feet))
-        });
-        for (enemy, shunned) in enemies {
-            let entry = if shunned {
-                (!untargetable_player(world, enemy.entity)).then_some(0)
-            } else {
-                self.can_attack(&goal.base, &enemy, false)
-            };
-            if let Some(entry) = entry {
-                self.stage_target(enemy.entity, entry);
-                return true;
-            }
-        }
-        false
+        let Some(enemy) = enemy else {
+            return false;
+        };
+        self.stage_target(enemy.entity, 0);
+        true
     }
 
     pub(super) fn defend_start(&mut self) {

@@ -10,7 +10,7 @@ use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use unastar_data::actor_components::body::BehaviorTransportItemsPlaceStrategy as PlaceStrategy;
 
-use super::{BlockContainers, kind_at, lid, refresh_viewers, set_lid, store_view, view};
+use super::{BlockContainers, halves, kind_at, lid, refresh_viewers, set_lid, store_view, view};
 use crate::entity::components::Inventory;
 use crate::item::ItemStack;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
@@ -55,6 +55,14 @@ pub(crate) fn near(
                 })
         })
         .collect()
+}
+
+/// The blocks of the container at `pos`: two of a double chest.
+pub(crate) fn blocks_of(world: &mut World, pos: IVec3) -> Vec<IVec3> {
+    halves(world, pos).map_or_else(
+        || vec![pos],
+        |(first, second)| std::iter::once(first).chain(second).collect(),
+    )
 }
 
 /// Whether a player or another mob than `mob` looks into the container at
