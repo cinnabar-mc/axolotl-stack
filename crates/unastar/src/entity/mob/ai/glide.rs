@@ -3,23 +3,25 @@
 //! and `behavior.swoop_attack`. A glider never searches a path: its goals set
 //! the point it glides at.
 //!
-//! The definition gives the numbers and they are those of Java Edition's
-//! phantom (1.8 fast, 0.1 at the start, 0.2 in a turn, circles of 5 to 15
-//! blocks in steps of 15 degrees, their radius changed one tick in 250 and
-//! their height one in 350), so the rules between them are Java Edition's as
-//! well. Provisional, all of it: no capture shows a phantom of BDS flying.
+//! Measured on BDS 1.26.71 (`docs/research/flyers-bds-1.26.71.md`):
 //!
 //! - **Control.** It turns at most [`GLIDE_TURN`] degrees a tick toward its
-//!   point. Going straight it speeds up, slower the faster it is; turning
-//!   hard it slows down. Its motion follows its heading by a fifth of the
-//!   difference a tick. A wall turns it around.
-//! - **Circling.** Around where it was without a target, else high above
-//!   the target it last dived at. The circle rises over ground right below
-//!   and sinks under a ceiling.
-//! - **Swooping.** Every `delay_range` seconds it dives at the middle of its
-//!   target, until it hits it, a wall or a hit stops it. An actor of its
-//!   `behavior.avoid_mob_type` close by (a cat) keeps it from diving; the
-//!   goal itself has no path to flee on and does nothing.
+//!   point. Going straight it speeds up, slower the faster it is; turning hard
+//!   it slows down. Its motion follows the heading and the speed it had before
+//!   the turn by a fifth of the difference a tick. The air takes 0.09 of its
+//!   motion sideways and nothing up or down. A wall turns it around.
+//! - **Circling.** High above the target it last dived at, or, without one,
+//!   above the ground where it appeared. Every 80 to 120 ticks with a target it
+//!   draws another height over it.
+//! - **Swooping.** It dives at the middle of its first target as it finds it,
+//!   and later once in a while, until it hits it, a wall beside it or a hit
+//!   stops it. An actor of its `behavior.avoid_mob_type` (a cat) within that
+//!   goal's distance on every axis ends the dive; the goal itself has no path
+//!   to flee on and does nothing.
+//!
+//! Java Edition's, not measured: how often the circle's radius, angle and
+//! height change, and that it rises over ground right below and sinks under a
+//! ceiling.
 
 use std::f64::consts::TAU;
 use std::sync::Arc;
@@ -38,10 +40,11 @@ use crate::entity::mob::components::{
     AvoidMobTypeGoal, CircleAnchorGoal, GlideMovement, SwoopGoal,
 };
 use crate::entity::mob::constants::{
-    GLIDE_FOLLOW, GLIDE_GAIN, GLIDE_REANGLE_CHANCE, GLIDE_SLOWING, GLIDE_STEADY_TURN,
-    GLIDE_STEEPNESS, GLIDE_TURN, SWOOP_CAT_TICKS, SWOOP_FIRST_TICKS,
+    GLIDE_FOLLOW, GLIDE_GAIN, GLIDE_LEAST_HEIGHT, GLIDE_REANGLE_CHANCE, GLIDE_SLOWING,
+    GLIDE_STEADY_TURN, GLIDE_STEEPNESS, GLIDE_TURN, REANCHOR_TICKS, SWOOP_CHANCE,
 };
 use crate::entity::mob::state::LastHurt;
+use crate::world::weather::sky::rain_height;
 
 /// The circle a glider flies.
 #[derive(Debug, Clone, Copy, Default)]
@@ -67,8 +70,6 @@ pub struct GlideState {
     /// Ticks until the next dive, once it has a target.
     next_swoop: Option<u32>,
     diving: bool,
-    /// The next tick a diving glider looks for what scares it.
-    look_out_at: u64,
 }
 
 /// The control's result for one tick.
@@ -122,17 +123,20 @@ impl GlideState {
                 let from = glide.yaw;
                 glide.yaw = rotate_towards(from, yaw_toward(way), GLIDE_TURN.min(config.max_turn));
                 let top = top * multiplier;
+                // The heading and the speed it had move it this tick.
+                let before = speed;
                 speed = if wrap_degrees(glide.yaw - from).abs() < GLIDE_STEADY_TURN {
                     approach(speed, top, GLIDE_GAIN * top / speed.max(GLIDE_GAIN))
                 } else {
                     approach(speed, config.speed_when_turning, GLIDE_SLOWING)
                 };
                 let climb = way.y.atan2(way.x.hypot(way.z));
-                glide.pitch = -climb.to_degrees() as f32;
+                // Up is positive, as on no other actor.
+                glide.pitch = climb.to_degrees() as f32;
                 let share = way.normalize_or_zero().abs();
-                let ahead = forward(glide.yaw);
-                let wanted = DVec3::new(ahead.x, climb.sin(), ahead.z) * share * speed;
-                glide.velocity += (wanted - velocity) * GLIDE_FOLLOW;
+                let ahead = forward(from);
+                let wanted = DVec3::new(ahead.x, climb.sin(), ahead.z) * share * before;
+                glide.velocity += (wanted - glide.velocity) * GLIDE_FOLLOW;
             }
         }
         self.speed = Some(speed);
@@ -168,13 +172,6 @@ fn draw(rng: &mut StdRng, (min, max): (f64, f64)) -> f64 {
     min + rng.r#gen::<f64>() * (max - min)
 }
 
-/// The distance from `point` to the way from `from` to `to`.
-fn distance_to_way(point: DVec3, from: DVec3, to: DVec3) -> f64 {
-    let way = to - from;
-    let along = (point - from).dot(way) / way.length_squared().max(1.0e-9);
-    (from + way * along.clamp(0.0, 1.0)).distance(point)
-}
-
 impl GoalContext<'_> {
     /// Whether the mob glides and never paths.
     pub(super) fn glides(&self) -> bool {
@@ -185,7 +182,9 @@ impl GoalContext<'_> {
         Candidate::of(self.world, self.states.targets.target?)
     }
 
-    /// Whether a mob it avoids is close, above and below as far as beside.
+    /// Whether a mob it avoids is close: within its distance on every axis, not
+    /// around it (BDS 1.26.71: a cat 15 blocks beside the target ends a dive 16
+    /// blocks up as one at its feet does, and one 17 blocks beside it does not).
     fn scared(&self) -> bool {
         let Some(goal) = self.config::<AvoidMobTypeGoal>() else {
             return false;
@@ -198,17 +197,30 @@ impl GoalContext<'_> {
                 .any(|mob| {
                     mob.entity != self.entity
                         && !mob.dead
-                        && mob.feet.distance(feet) <= reach
+                        && (mob.feet - feet).abs().max_element() <= reach
                         && self.avoids(entry, mob.entity)
                 })
         })
     }
 
+    /// The middle of the circles of a mob that never had a target: over where it
+    /// is, as high above the highest block there as above a target.
+    fn anchor_over_ground(&mut self, goal: &CircleAnchorGoal) -> DVec3 {
+        let feet = self.body.feet;
+        let cell = feet.floor().as_ivec3();
+        let ground = rain_height(self.world, cell.x, cell.z).map_or(feet.y, f64::from);
+        let height = ground + draw(self.rng, goal.height_above_target_range);
+        feet.with_y(height.max(GLIDE_LEAST_HEIGHT))
+    }
+
     /// Head for the circle's next point.
     fn next_circle_point(&mut self, goal: &CircleAnchorGoal) {
-        let feet = self.body.feet;
+        let anchor = match self.states.glide.circle.anchor {
+            Some(anchor) => anchor,
+            None => self.anchor_over_ground(goal),
+        };
         let circle = &mut self.states.glide.circle;
-        let anchor = *circle.anchor.get_or_insert(feet);
+        circle.anchor = Some(anchor);
         let step = goal.angle_change.to_radians();
         circle.angle += if circle.clockwise { step } else { -step };
         let point = anchor
@@ -264,9 +276,7 @@ impl GoalContext<'_> {
             self.next_circle_point(goal);
             return;
         };
-        // It may pass a point within one tick's move.
-        let passed = distance_to_way(point, feet - self.states.glide.asked, feet);
-        next |= passed <= goal.goal_radius + self.body.width / 2.0;
+        next |= point.distance(feet) < goal.goal_radius;
         let blocked =
             |step: IVec3| solid(self.world, feet.floor().as_ivec3() + step).unwrap_or(false);
         let (floor, ceiling) = (
@@ -291,51 +301,37 @@ impl GoalContext<'_> {
             return;
         };
         let height = draw(self.rng, goal.height_above_target_range);
-        self.states.glide.circle.anchor = Some(target.feet() + DVec3::Y * height);
+        let over = target.feet() + DVec3::Y * height;
+        self.states.glide.circle.anchor = Some(over.with_y(over.y.max(GLIDE_LEAST_HEIGHT)));
     }
 
     pub(super) fn swoop_can_start(&mut self) -> bool {
-        let Some(goal) = self.config::<SwoopGoal>() else {
+        if self.config::<SwoopGoal>().is_none() {
             return false;
-        };
+        }
         let Some(target) = self.glide_target() else {
-            self.states.glide.next_swoop = None;
             return false;
         };
-        match self.states.glide.next_swoop {
-            None => {
-                self.states.glide.next_swoop = Some(SWOOP_FIRST_TICKS);
-                self.anchor_above(&target);
-                false
-            }
-            Some(0) => {
-                let (least, most) = goal.delay_ticks;
-                self.states.glide.next_swoop = Some(self.rng.gen_range(least..=most));
-                self.anchor_above(&target);
-                !self.scared()
-            }
+        let first = match self.states.glide.next_swoop {
+            None => true,
+            Some(0) => false,
             Some(left) => {
                 self.states.glide.next_swoop = Some(left - 1);
-                false
+                return false;
             }
-        }
+        };
+        self.states.glide.next_swoop = Some(self.rng.gen_range(REANCHOR_TICKS));
+        self.anchor_above(&target);
+        (first || self.rng.r#gen::<f64>() < SWOOP_CHANCE) && !self.scared()
     }
 
     pub(super) fn swoop_start(&mut self) {
         self.states.glide.diving = true;
-        self.states.glide.look_out_at = self.tick + SWOOP_CAT_TICKS;
         self.effects.sounds.push(Arc::from("swoop"));
     }
 
     pub(super) fn swoop_can_continue(&mut self) -> bool {
-        if !self.states.glide.diving || self.glide_target().is_none() {
-            return false;
-        }
-        if self.tick >= self.states.glide.look_out_at {
-            self.states.glide.look_out_at = self.tick + SWOOP_CAT_TICKS;
-            return !self.scared();
-        }
-        true
+        self.states.glide.diving && self.glide_target().is_some() && !self.scared()
     }
 
     pub(super) fn swoop_tick(&mut self) {
@@ -383,10 +379,62 @@ mod tests {
                 let next = state.control(&PHANTOM, 1.8, feet, yaw, velocity);
                 yaw = next.yaw;
                 feet += next.velocity;
-                velocity = next.velocity * LIVING_FRICTION_FACTOR;
+                velocity =
+                    next.velocity * DVec3::new(LIVING_FRICTION_FACTOR, 1.0, LIVING_FRICTION_FACTOR);
                 (feet, yaw)
             })
             .collect()
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Table {
+        glides: Glides,
+    }
+
+    #[derive(serde::Deserialize)]
+    struct Glides {
+        flown: Vec<Glided>,
+    }
+
+    /// A stretch of a phantom's flight on BDS at one point: its feet, motion, yaw
+    /// and speed before it, then its feet and pitch on every tick.
+    #[derive(serde::Deserialize)]
+    struct Glided {
+        feet: [f64; 3],
+        velocity: [f64; 3],
+        yaw: f32,
+        speed: f64,
+        point: [f64; 3],
+        way: Vec<[f64; 3]>,
+        pitches: Vec<f32>,
+    }
+
+    /// Phantoms glide the way they did on BDS 1.26.71, and look the other way up.
+    #[test]
+    fn phantoms_glide_as_on_bds() {
+        let table: Table =
+            serde_json::from_str(include_str!("../testdata/bds-1.26.71-flyers.json"))
+                .expect("the flyers of BDS");
+        assert!(table.glides.flown.len() >= 8);
+        let air = DVec3::new(LIVING_FRICTION_FACTOR, 1.0, LIVING_FRICTION_FACTOR);
+        for glided in table.glides.flown {
+            let mut state = GlideState {
+                speed: Some(glided.speed),
+                course: Some((DVec3::from_array(glided.point), 1.0)),
+                ..GlideState::default()
+            };
+            let (mut feet, mut yaw) = (DVec3::from_array(glided.feet), glided.yaw);
+            let mut velocity = DVec3::from_array(glided.velocity) * air;
+            for (on_bds, pitch) in glided.way.iter().zip(&glided.pitches) {
+                let next = state.control(&PHANTOM, 1.8, feet, yaw, velocity);
+                let on_bds = DVec3::from_array(*on_bds);
+                feet += next.velocity;
+                yaw = next.yaw;
+                velocity = next.velocity * air;
+                assert!(feet.distance(on_bds) < 0.04, "{feet}, on BDS {on_bds}");
+                assert!((next.pitch - pitch).abs() < 2.5, "{} {pitch}", next.pitch);
+            }
+        }
     }
 
     /// Straight on it speeds up for as long as it flies, and never past its
@@ -425,13 +473,5 @@ mod tests {
         let turned = state.control(&PHANTOM, 1.8, DVec3::ZERO, -90.0, stopped);
         assert_eq!(turned.yaw, 90.0);
         assert_eq!(state.speed, Some(PHANTOM.start_speed));
-    }
-
-    #[test]
-    fn a_point_beside_the_way_is_as_far_as_the_way_passes() {
-        let (from, to) = (DVec3::ZERO, DVec3::new(4.0, 0.0, 0.0));
-        assert_eq!(distance_to_way(DVec3::new(2.0, 1.0, 0.0), from, to), 1.0);
-        assert_eq!(distance_to_way(DVec3::new(6.0, 0.0, 0.0), from, to), 2.0);
-        assert_eq!(distance_to_way(DVec3::Y, from, from), 1.0);
     }
 }

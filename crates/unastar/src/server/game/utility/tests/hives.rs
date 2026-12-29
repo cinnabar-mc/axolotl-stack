@@ -1,8 +1,9 @@
 //! Bees in their hives. What a harvest gives is in the capture
-//! (`utility_blocks_answer_like_bds`); no capture shows a bee going in or out.
+//! (`utility_blocks_answer_like_bds`), how long they stay is measured on BDS
+//! 1.26.71 (`bees_stay_as_long_as_on_bds`).
 
 use super::*;
-use crate::entity::components::{Health, PhysicsBody};
+use crate::entity::components::{Health, PhysicsBody, Position};
 use crate::entity::mob::components::{GoHomeGoal, Home, PanicGoal};
 use crate::entity::mob::persistence::MobUniqueId;
 use crate::entity::mob::state::{AttackTarget, BreedCooldown};
@@ -10,6 +11,7 @@ use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::item::enchant::with_enchantments;
 use crate::world::ecs::ChunkStateFlags;
 use crate::world::rules::{Difficulty, GameRules};
+use unastar_data::game_rules::GameRuleValue;
 use unastar_rules::ids::Enchantment;
 
 const HIVE: &str = "minecraft:beehive";
@@ -17,11 +19,16 @@ const NEST: &str = "minecraft:bee_nest";
 const MORNING: i64 = 1_000;
 
 /// A survival player beside an empty hive at [`AT`] with `honey`, in the
-/// morning. The player outlives any sting, and no monster comes by night.
+/// morning. The player outlives any sting, no monster comes by night, and no
+/// rain sets in to keep the bees indoors.
 fn hive(honey: i32) -> Arena {
     let mut arena = Arena(Replay::with_difficulty(Difficulty::Normal));
     crate::world::clock::set_time(arena.world(), MORNING);
-    arena.world().resource_mut::<GameRules>().do_mob_spawning = false;
+    let mut rules = arena.world().resource_mut::<GameRules>();
+    rules.do_mob_spawning = false;
+    rules
+        .set_value("doWeatherCycle", GameRuleValue::Bool(false))
+        .unwrap();
     let player = arena.0.player;
     *arena.world().get_mut::<Health>(player).unwrap() = Health::new(10_000.0);
     arena.put(AT, HIVE, "honey_level", StateValue::Int(honey));
@@ -131,7 +138,7 @@ fn a_bee_brings_honey_home_and_comes_out_again() {
     };
     assert!(record.0.contains_key("definitions") && record.0.contains_key("UniqueID"));
 
-    let out = until(&mut arena, 2_500, |arena| !bees(arena).is_empty());
+    let out = until(&mut arena, 2_700, |arena| !bees(arena).is_empty());
     assert!(out.is_some_and(|ticks| ticks >= 2_300), "out after {out:?}");
     // Once in a hundred times it is two levels.
     let honey = arena.state(AT, "honey_level");
@@ -200,6 +207,80 @@ fn hives_are_written_apart() {
     assert!(*most <= 20, "{most} of 1000 hives in one tick");
 }
 
+#[derive(serde::Deserialize)]
+struct Measured {
+    bees: MeasuredBees,
+}
+
+#[derive(serde::Deserialize)]
+struct MeasuredBees {
+    /// Ticks from going in to coming out, in order.
+    stays: std::collections::BTreeMap<String, Vec<usize>>,
+    #[serde(rename = "comes out at")]
+    exits: Vec<[f64; 3]>,
+    /// Whether a bee beside a hive minded who broke it.
+    #[serde(rename = "angry when broken by")]
+    angry: std::collections::BTreeMap<String, bool>,
+}
+
+/// A bee beside a hive minds that a player breaks it, not that a command does.
+#[test]
+fn only_players_anger_bees_by_breaking_a_hive() {
+    let on_bds: Measured = serde_json::from_str(include_str!(
+        "../../../../entity/mob/testdata/bds-1.26.71-flyers.json"
+    ))
+    .expect("the flyers of BDS");
+    assert!(!on_bds.bees.angry["an explosion"]);
+    for (who, angry) in [("the player", true), ("a command", false)] {
+        assert_eq!(on_bds.bees.angry[who], angry, "{who}");
+        let mut arena = hive(0);
+        let outside = bee(&mut arena);
+        if angry {
+            arena.break_block(AT);
+        } else {
+            crate::server::game::blocks::destroy_block(arena.world(), AT);
+        }
+        let minds = until(&mut arena, 200, |arena| {
+            arena.world().get::<AttackTarget>(outside).is_some()
+        });
+        assert_eq!(minds.is_some(), angry, "{who}");
+    }
+}
+
+/// A bee is in for 600 ticks and comes out by chance soon after, in the middle
+/// of the cell before the hive, as on BDS 1.26.71.
+#[test]
+fn bees_stay_as_long_as_on_bds() {
+    let on_bds: Measured = serde_json::from_str(include_str!(
+        "../../../../entity/mob/testdata/bds-1.26.71-flyers.json"
+    ))
+    .expect("the flyers of BDS");
+    let average = |stays: &[usize]| stays.iter().sum::<usize>() as f64 / stays.len() as f64;
+    let idle = &on_bds.bees.stays["none"];
+    assert!(idle.len() >= 30 && idle[0] >= 600);
+    let nectar = &on_bds.bees.stays["nectar"];
+    assert!(nectar.iter().all(|stay| *stay >= 2_400));
+    let mut arena = hive(0);
+    let mut stays = Vec::new();
+    for _ in 0..40 {
+        crate::world::clock::set_time(arena.world(), MORNING);
+        move_in(&mut arena, 1);
+        let out = until(&mut arena, 1_000, |arena| !bees(arena).is_empty());
+        stays.push(out.expect("it comes out") + 1);
+        let bee = bees(&mut arena)[0];
+        let feet = arena.world().get::<Position>(bee).unwrap().0;
+        // The hive of the recording is at (12, 1, 8) and faces west, ours south.
+        let [x, y, z] = on_bds.bees.exits[0];
+        let before = DVec3::new(x - 11.0, y - 1.0, z - 8.0);
+        let ours = feet - (AT + IVec3::Z).as_dvec3();
+        assert!(ours.distance(before) < 0.2, "{ours}, on BDS {before}");
+        arena.world().despawn(bee);
+    }
+    assert!(stays.iter().all(|stay| *stay >= 600), "{stays:?}");
+    let gap = average(&stays) - average(idle);
+    assert!(gap.abs() < 9.0, "{} and {}", average(&stays), average(idle));
+}
+
 /// Three bees fill a hive; a fourth stays out, and no bee is lost or doubled.
 #[test]
 fn a_hive_holds_three_bees() {
@@ -224,7 +305,7 @@ fn bees_stay_in_at_night() {
     arena.ticks(700);
     assert_eq!(bees(&mut arena).len(), 0);
     crate::world::clock::set_time(arena.world(), MORNING);
-    let out = until(&mut arena, 20, |arena| bees(arena).len() == 3);
+    let out = until(&mut arena, 400, |arena| bees(arena).len() == 3);
     assert!(out.is_some(), "{} came out", bees(&mut arena).len());
 }
 
@@ -319,7 +400,7 @@ fn silk_touch_takes_a_hive_with_its_bees() {
     assert_eq!(block.string_id, HIVE);
     assert_eq!(residents(&mut arena, AT).len(), 2);
     arena.world().despawn(outside);
-    let out = until(&mut arena, 700, |arena| bees(arena).len() == 2);
+    let out = until(&mut arena, 1_000, |arena| bees(arena).len() == 2);
     assert!(out.is_some(), "they moved in and stayed for good");
 }
 
@@ -386,7 +467,7 @@ fn bees_outlive_a_restart_indoors() {
     // All a new server knows is the chunk.
     arena.world().remove_resource::<beehive::Hives>();
     arena.reload_chunk();
-    let out = until(&mut arena, 700, |arena| bees(arena).len() == 2);
+    let out = until(&mut arena, 1_000, |arena| bees(arena).len() == 2);
     assert!(out.is_some());
     let [one, other] = bees(&mut arena)[..] else {
         panic!("two bees");

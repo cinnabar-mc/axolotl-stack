@@ -10,7 +10,7 @@
 use glam::DVec3;
 
 use crate::entity::mob::constants::{
-    FLY_END_REACH, JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_AIM_DROP, LOOK_ENTITY_PITCH_TURN,
+    FLY_REACH, JUMP_COOLDOWN_TICKS, LIQUID_JUMP_IMPULSE, LOOK_AIM_DROP, LOOK_ENTITY_PITCH_TURN,
     LOOK_IDLE_HEAD_TURN, LOOK_IDLE_PITCH_TURN, LOOK_PITCH_TURN, MOB_AIR_ACCELERATION,
     MOVE_ARRIVAL_FLOOR, MOVE_ARRIVE_DIST_SQ, MOVE_ARRIVE_HEIGHT, MOVE_DESCEND_CAP,
     MOVE_INPUT_DECAY, MOVE_JUMP_HEIGHT_IN_WATER, MOVE_SPEED_RAMP, NORMAL_GROUND_FRICTION,
@@ -116,6 +116,8 @@ pub struct MoveControl {
     pub speed_multiplier: f32,
     /// Whether `wanted` is the last node of the path (arrival slow-down).
     pub final_node: bool,
+    /// The path is done; a flyer is still pushed to where it ended.
+    pub ended: bool,
     /// Current speed; also the forward input of the travel step.
     pub speed: f32,
     pub jump_cooldown: u32,
@@ -133,6 +135,7 @@ impl MoveControl {
         self.wanted = Some(position);
         self.speed_multiplier = speed_multiplier;
         self.final_node = final_node;
+        self.ended = false;
         self.swim = false;
     }
 
@@ -364,10 +367,9 @@ impl PathFollower {
             let node = waypoint.feet;
             if matches!(waypoint.movement, WalkMovement::Swim | WalkMovement::Fly) {
                 // A swim or flight waypoint is passed within reach in three
-                // dimensions; a flyer comes closer to where it ends.
-                let last = k + 1 == self.path.waypoints.len();
-                let reach = if waypoint.movement == WalkMovement::Fly && last {
-                    FLY_END_REACH
+                // dimensions.
+                let reach = if waypoint.movement == WalkMovement::Fly {
+                    FLY_REACH
                 } else {
                     reach
                 };
@@ -387,6 +389,7 @@ impl PathFollower {
         }
         if self.index >= self.path.waypoints.len() {
             self.active = false;
+            control.ended = true;
             return;
         }
         let last = self.index == self.path.waypoints.len() - 1;

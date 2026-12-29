@@ -13,10 +13,10 @@ use super::constants::{
     HORSE_FALL_DAMAGE_SHARE, HORSE_SAFE_FALL_BONUS, HUSK_ARMOUR_POINTS,
     MAGMA_CUBE_FALL_DAMAGE_MULTIPLIER, MAGMA_CUBE_JUMP_PER_SIZE, MOB_ATTACK_SOUND,
     MOB_CHARGE_SOUND, MOB_EYE_HEIGHT_RATIO, MOB_SHOOT_SOUND, MOB_THROW_SOUND,
-    NO_FALL_DAMAGE_MULTIPLIER, PARROT_DANCE, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN,
-    TADPOLE_FLOP_JUMP, VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED,
-    VEX_WANDER_XZ, VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE,
-    WITHER_ARMOUR_POINTS, ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
+    NO_FALL_DAMAGE_MULTIPLIER, SPLIT_MAX_CHILDREN, SPLIT_MIN_CHILDREN, TADPOLE_FLOP_JUMP,
+    VEX_ARRIVAL_SLOWDOWN, VEX_PUSH_SCALE, VEX_WANDER_CHANCE, VEX_WANDER_SPEED, VEX_WANDER_XZ,
+    VEX_WANDER_Y, WING_FLAP_VERTICAL_DRAG, WITCH_MAGIC_DAMAGE_SHARE, WITHER_ARMOUR_POINTS,
+    ZOMBIE_KNOCKBACK_RESISTANCE_BONUS,
 };
 
 /// What a class that swims does out of the water. BDS 1.26.51 let each go 20
@@ -146,8 +146,6 @@ pub struct NativeTraits {
     pub allay: bool,
     /// The class dances to jukeboxes (`mob::life::dancing`).
     pub dance: Option<DanceClass>,
-    /// The parrot class imitates mobs near it (`mob::life::imitation`).
-    pub imitates: bool,
     /// The happy ghast class heals by itself (`mob::life::happy_ghast`).
     pub happy_ghast: bool,
     /// The class lives in a shell on the side of a block (`mob::life::shulker`).
@@ -166,9 +164,6 @@ pub struct NativeTraits {
 pub struct DanceClass {
     /// How far from the middle of the jukebox its feet may be.
     pub range: f64,
-    /// It joins a disc that is already playing, not only one put in beside
-    /// it.
-    pub joins_late: bool,
 }
 
 /// The share of its box height the class's eyes sit at.
@@ -368,11 +363,9 @@ impl NativeTraits {
         };
         let throws_target = matches!(actor_type, ActorType::Hoglin | ActorType::Zoglin);
         let allay = matches!(actor_type, ActorType::Allay);
-        let imitates = matches!(actor_type, ActorType::Parrot);
         let happy_ghast = matches!(actor_type, ActorType::HappyGhast);
         let dance = match actor_type {
             ActorType::Allay => Some(ALLAY_DANCE),
-            ActorType::Parrot => Some(PARROT_DANCE),
             _ => None,
         };
         let shell = matches!(actor_type, ActorType::Shulker);
@@ -479,7 +472,6 @@ impl NativeTraits {
                 guardian,
                 allay,
                 dance,
-                imitates,
                 happy_ghast,
                 shell,
                 floats,
@@ -543,7 +535,6 @@ impl NativeTraits {
                 guardian,
                 allay,
                 dance,
-                imitates,
                 happy_ghast,
                 shell,
                 floats,

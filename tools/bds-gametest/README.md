@@ -88,6 +88,9 @@ Everything is read once per tick. An event stamped `t` is already in the reading
 BDS keeps 300 chunks ticking for scripts. An arena up to 16 x 16 takes 9 of them, one of 32 x 32 takes 16; what does not fit plays in
 the next wave. So keep arenas small and put scenarios that need the same difficulty and rules in one run.
 
+Two options of `run` for special questions: `--change entities/player.json days_until_insomnia 1` plays with one value of a vanilla definition replaced (taken from the pinned pack), and
+`--wait N` begins when N clients that you started have joined (`docs/research/flyers-bds-1.26.71/insomnia_run.py` starts eight). Arenas stand 96 blocks apart: one longer than 90 runs into its neighbour's wall.
+
 ## What a SimulatedPlayer can do (measured, `scenarios/player.js`, `scenarios/mounts.js`)
 
 | Works | |

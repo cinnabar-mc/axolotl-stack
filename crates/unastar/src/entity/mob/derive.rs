@@ -189,10 +189,15 @@ fn derive(
         // ghast's motion kept 0.91 a tick on x, y and z, and so did a
         // bat's on x and z, its native vertical factor aside). The vex
         // class flies the same way with its walk navigation (`sweep.py
-        // vex`: 0.91 a tick on every axis). Flyers with a path and gliders
-        // do too; provisional, none of BDS's is measured moving.
+        // vex`: 0.91 a tick on every axis). Up and down it takes nothing from
+        // flyers with a path and from gliders, whose controls say what they
+        // lose (BDS 1.26.71: bees, allays, parrots and phantoms).
         body.gravity = 0.0;
-        body.vertical_drag = LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor;
+        body.vertical_drag = if flies.is_some() || glides.is_some() {
+            1.0
+        } else {
+            LIVING_FRICTION_FACTOR * kind.0.native.flight_vertical_factor
+        };
     }
     if let Some(class) = kind.0.vehicle {
         body = class.body(body_width, body_height);

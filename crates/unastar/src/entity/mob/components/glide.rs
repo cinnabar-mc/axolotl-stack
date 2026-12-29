@@ -9,7 +9,6 @@ use super::common::insert_infallible;
 use super::hostile::controls;
 use crate::entity::definition::{ComponentKindsBuilder, DefinitionError};
 use crate::entity::goal_selector::GoalControls;
-use crate::entity::mob::constants::TICKS_PER_SECOND;
 
 /// `minecraft:movement.glide`.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
@@ -41,7 +40,9 @@ pub struct CircleAnchorGoal {
     pub height_above_target_range: (f64, f64),
 }
 
-/// `minecraft:behavior.swoop_attack`: dive at the target.
+/// `minecraft:behavior.swoop_attack`: dive at the target. The published
+/// `delay_range` of 10 to 20 seconds is not how often BDS 1.26.71's phantoms
+/// dive (`mob::ai::glide`), and is not read.
 #[derive(Component, Debug, Clone, Copy, PartialEq)]
 pub struct SwoopGoal {
     pub priority: i32,
@@ -49,8 +50,6 @@ pub struct SwoopGoal {
     pub speed_multiplier: f64,
     /// It hits from this far around its box.
     pub damage_reach: f64,
-    /// Ticks between two dives.
-    pub delay_ticks: (u32, u32),
 }
 
 /// A range with its ends in order.
@@ -83,15 +82,10 @@ pub fn register_component_kinds(
             height_above_target_range: range(b.height_above_target_range),
         }
     })?;
-    insert_infallible(builder, |b: body::BehaviorSwoopAttack| {
-        let ticks = |seconds: f32| (seconds.max(0.0) * TICKS_PER_SECOND) as u32;
-        let least = ticks(b.delay_range.min);
-        SwoopGoal {
-            priority: b.priority,
-            controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
-            speed_multiplier: f64::from(b.speed_multiplier),
-            damage_reach: f64::from(b.damage_reach.max(0.0)),
-            delay_ticks: (least, ticks(b.delay_range.max).max(least)),
-        }
+    insert_infallible(builder, |b: body::BehaviorSwoopAttack| SwoopGoal {
+        priority: b.priority,
+        controls: controls(&b.control_flags, GoalControls::MOVE | GoalControls::LOOK),
+        speed_multiplier: f64::from(b.speed_multiplier),
+        damage_reach: f64::from(b.damage_reach.max(0.0)),
     })
 }

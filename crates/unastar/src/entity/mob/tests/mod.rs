@@ -39,7 +39,7 @@
 //! what mobs take and hold while it changes hands ([`items_kept`]), every mob against
 //! the census of BDS ([`measured_census`]) and its saved records
 //! ([`measured_records`]), what a hand does to them ([`measured_hands`]) and when they go
-//! ([`measured_despawns`]), and
+//! ([`measured_despawns`]), what flyers do ([`measured_flyers`]), and
 //! shared behaviour checked mob by mob for every spawnable mob that uses it
 //! ([`facets`], [`spawnable_facets`], [`wild_facets`], [`shore_facets`],
 //! [`pack_facets`], [`mob_facets`], [`shared_facets`], [`row_facets`]), and cushions
@@ -85,6 +85,7 @@ mod leads;
 mod loose;
 mod measured_census;
 mod measured_despawns;
+mod measured_flyers;
 mod measured_hands;
 mod measured_records;
 mod mob_facets;

@@ -633,9 +633,6 @@ fn spawn_unattached(
         if archetype.native.allay {
             entity.insert(life::allay::Allay::default());
         }
-        if archetype.native.imitates {
-            entity.insert(life::imitation::Imitates);
-        }
         if archetype.native.happy_ghast {
             entity.insert(life::happy_ghast::HappyGhast);
         }

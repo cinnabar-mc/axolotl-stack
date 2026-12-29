@@ -189,7 +189,7 @@ class Slot(unittest.TestCase):
         """The exit code, the written result and what was printed."""
         self.console = list(console)
         out = self.server.parent / 'result.json'
-        args = argparse.Namespace(scenarios=['fights'], slot=None, port=None, version='1.26.71', out=out, together=40, limit=9,
+        args = argparse.Namespace(change=[], wait=0, scenarios=['fights'], slot=None, port=None, version='1.26.71', out=out, together=40, limit=9,
                                   only='', keep_world=False, observer=observer, timeout=timeout)
         with contextlib.redirect_stdout(io.StringIO()) as told:
             code = harness.run(args)
@@ -336,6 +336,20 @@ export const BlockPermutation = quiet(), EnchantmentType = quiet(), EquipmentSlo
 export const spawnSimulatedPlayer = quiet();
 """
 JS = shutil.which('node') or shutil.which('bun')
+
+
+class Changes(unittest.TestCase):
+    def test_one_value_of_a_vanilla_definition_is_replaced(self):
+        files = harness.changed([['entities/player.json', 'days_until_insomnia', '0']])
+        vanilla = (harness.VANILLA / 'entities/player.json').read_text(encoding='utf-8')
+        self.assertEqual(files, {'entities/player.json': vanilla.replace('"days_until_insomnia": 3', '"days_until_insomnia": 0')})
+        head = slot.manifest('one', {}, data=True)
+        self.assertEqual([module['type'] for module in head['modules']], ['script', 'data'])
+
+    def test_a_value_that_is_not_there_once_is_refused(self):
+        for key in ('nothing', 'horizontal_power'):
+            with self.subTest(key), self.assertRaises(SystemExit):
+                harness.changed([['entities/player.json', key, '1']])
 
 
 @unittest.skipUnless(JS, 'needs node or bun')

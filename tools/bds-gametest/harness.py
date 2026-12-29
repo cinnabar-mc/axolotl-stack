@@ -21,6 +21,7 @@ from pathlib import Path
 import slot
 
 HERE = Path(__file__).resolve().parent
+VANILLA = HERE.parents[1] / 'crates/unastar-data/data/vanilla_bp/behavior_pack'
 MODULES = {'@minecraft/server': 'beta', '@minecraft/server-gametest': 'beta'}
 LINE = re.compile(r'GT (\d+) (\d+)/(\d+) (.*)$')
 # What BDS itself says about a script that does not load or throws.
@@ -92,6 +93,17 @@ def plan(paths: list[Path], options: dict) -> dict[str, str]:
     return files
 
 
+def changed(changes: list[list[str]]) -> dict[str, str]:
+    """Definitions of the vanilla pack with one value of theirs replaced: `[path in the pack, key, JSON value]`."""
+    files: dict[str, str] = {}
+    for path, key, value in changes:
+        text = files.get(path) or (VANILLA / path).read_text(encoding='utf-8')
+        files[path], found = re.subn(rf'("{re.escape(key)}"\s*:\s*)[^\s,{{}}\[\]]+', lambda match: match[1] + value, text)
+        if found != 1:
+            raise SystemExit(f'{key} is {found} times in {path}: only a value that is there once can be changed')
+    return files
+
+
 def find(name: str) -> Path:
     path = Path(name)
     path = path if path.suffix == '.js' else HERE / 'scenarios' / f'{name}.js'
@@ -155,8 +167,8 @@ def run(args) -> int:
     name = '+'.join(path.stem for path in paths)
     out = args.out or runtime.CAPTURES / 'gametest' / f'{name}-{stamp}.json'
     log = out.with_suffix('.log')
-    options = {'together': args.together, 'spacing': 96, 'settle': 20, 'limit': args.limit, 'only': args.only, 'wait': int(bool(args.observer))}
-    session = slot.Session(runtime, log, {'gametest': (MODULES, plan(paths, options))}, keep_world=args.keep_world)
+    options = {'together': args.together, 'spacing': 96, 'settle': 20, 'limit': args.limit, 'only': args.only, 'wait': args.wait or int(bool(args.observer))}
+    session = slot.Session(runtime, log, {'gametest': (MODULES, {**plan(paths, options), **changed(args.change)})}, keep_world=args.keep_world)
     watch = Watch()
     began = time.monotonic()
     booted = played = None
@@ -179,7 +191,7 @@ def run(args) -> int:
     booted = booted or ended
     played = played or ended
     clock = {'boot': booted - began, 'play': played - booted, 'stop': ended - played, 'whole': ended - began}
-    result = {'bds': args.version, 'modules': MODULES, 'played': stamp, 'seconds': {k: round(v, 1) for k, v in clock.items()},
+    result = {'bds': args.version, 'modules': MODULES, 'changed': args.change, 'played': stamp, 'seconds': {k: round(v, 1) for k, v in clock.items()},
               **watch.result()}
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(result, separators=(',', ':')), encoding='utf-8')
@@ -279,6 +291,8 @@ def main() -> int:
     p.add_argument('--out', type=Path)
     p.add_argument('--keep-world', action='store_true')
     p.add_argument('--observer', type=Path, help='a bds-sweep-client that joins first and records every packet')
+    p.add_argument('--wait', type=int, default=0, help='begin when so many clients that you started have joined')
+    p.add_argument('--change', nargs=3, action='append', default=[], metavar=('FILE', 'KEY', 'VALUE'), help='play with one value of a vanilla definition replaced')
     p.set_defaults(act=run)
     p = sub.add_parser('show')
     p.add_argument('file', type=Path)

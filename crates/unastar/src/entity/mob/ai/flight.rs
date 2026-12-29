@@ -13,14 +13,21 @@
 //! [`FLY_NODES_PER_TICK`] a tick ([`FlightBudget`]), so a swarm's searches
 //! spread over the ticks.
 //!
-//! **Move control.** The mob is pushed toward its waypoint by `flying_speed x
-//! movement x multiplier x 0.98`, the part in front being at most 1, and the
-//! air keeps 0.91 of its motion on every axis. Provisional, no capture shows
-//! one flying: that is the push BDS 1.26.51 gives a cow in mid-air (0.02 x
-//! 0.98 x its speed) with `minecraft:flying_speed`, whose published default is
-//! that 0.02, in its place; the allay's 0.1 and the happy ghast's 0.0833 are
-//! also the factors Java Edition pushes them by. That a flyer slows down where
-//! it is going, and holds its place with the same push, is ours.
+//! **Move control** (BDS 1.26.71, `docs/research/flyers-bds-1.26.71.md`). The
+//! mob's box is pushed toward the middle of the waypoint's cell. The air takes
+//! 0.09 of its motion sideways and nothing up or down.
+//!
+//! - *Hovering* mobs also keep only [`HOVER_KEPT`] on every axis. Sideways the
+//!   push is `0.98 x flying_speed x speed`, up or down `0.98 x flying_speed x`
+//!   the way left, at most the speed. That speed is `flying_speed x multiplier`:
+//!   what the mob's `minecraft:movement` says does not matter. It builds up in
+//!   ten ticks and falls to half within a block of the path's end.
+//! - Mobs with `navigation.fly` are pushed by their `flying_speed` straight at
+//!   the waypoint, whatever their movement and the multiplier, and face it at
+//!   once. With nowhere to go they come down.
+//!
+//! Past the end of its path a mob is still pushed to it, but loses most of its
+//! motion every tick. In a liquid none was measured.
 
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
@@ -34,10 +41,11 @@ use super::path::{air_cell, find_flight};
 use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::{AirNavigation, FlyingSpeed, RandomFlyGoal, RandomHoverGoal};
 use crate::entity::mob::constants::{
-    FLY_DESCENT_KEPT, FLY_GROUND_SEARCH, FLY_NODE_BUDGET, FLY_NODES_PER_TICK, FLY_RETRY_TICKS,
-    FLY_SEARCH_TICKS, FLY_SLOWDOWN, FLY_STOP_DIST, FLY_TURN_SPEED, LIQUID_JUMP_IMPULSE,
-    LIVING_FRICTION_FACTOR, LIVING_GRAVITY, MOB_AIR_ACCELERATION, MOVE_INPUT_DECAY, PATH_MAX_RANGE,
-    RANDOM_FLY_INTERVAL, RANDOM_POS_ATTEMPTS,
+    FLY_DESCENT_KEPT, FLY_GROUND_SEARCH, FLY_KEPT_AT_END, FLY_NODE_BUDGET, FLY_NODES_PER_TICK,
+    FLY_RETRY_TICKS, FLY_SEARCH_TICKS, FLY_STOP_DIST, HOVER_KEPT, HOVER_KEPT_AT_END, HOVER_PLUMB,
+    LIQUID_JUMP_IMPULSE, LIVING_GRAVITY, LIVING_VERTICAL_DRAG, MOB_AIR_ACCELERATION,
+    MOVE_ARRIVAL_FLOOR, MOVE_INPUT_DECAY, MOVE_SPEED_RAMP, PATH_MAX_RANGE, RANDOM_FLY_INTERVAL,
+    RANDOM_POS_ATTEMPTS,
 };
 use crate::entity::navigation::{WalkMovement, WalkWaypoint};
 use crate::entity::systems::BlockSource;
@@ -90,46 +98,92 @@ pub(super) fn flying_speed(mob: EntityRef<'_>) -> f64 {
         .map_or(MOB_AIR_ACCELERATION, |speed| f64::from(speed.0))
 }
 
+/// How far above the floor of its cell a flyer's feet are when it is there: a
+/// hovering mob's box is in the middle of the cell, and one with
+/// `navigation.fly` has its feet there. One higher than a block stands on the
+/// floor; ours.
+fn lift(navigation: AirNavigation, height: f64) -> f64 {
+    match navigation {
+        AirNavigation::Hover => ((1.0 - height) / 2.0).max(0.0),
+        AirNavigation::Fly => 0.5,
+    }
+}
+
 /// One tick of the move control: the body yaw and the velocity after it.
 pub(super) fn steer(body: &Body, movement: &mut MoveControl, motion: Motion) -> (f32, DVec3) {
     let mut velocity = motion.velocity;
     if motion.jump && body.liquid.is_some() {
         velocity.y += LIQUID_JUMP_IMPULSE;
     }
-    movement.speed = 0.0;
     let way = movement.wanted.map(|wanted| wanted - body.feet);
-    // The push of `multiplier` times its movement speed.
-    let push = |multiplier: f32| {
-        let input = f64::from(body.movement * multiplier * MOVE_INPUT_DECAY);
-        motion.flying_speed * input.clamp(0.0, 1.0)
-    };
-    let Some(way) = way.filter(|way| way.length() >= FLY_STOP_DIST) else {
+    let there = way.is_some_and(|way| movement.ended && way.length() < FLY_STOP_DIST);
+    if there {
         movement.wanted = None;
-        // It holds its place instead of drifting on; a liquid carries it.
-        if body.liquid.is_none() {
-            velocity -= velocity.clamp_length_max(push(1.0));
-        }
-        if motion.navigation == AirNavigation::Fly && !body.on_ground && body.liquid.is_none() {
-            velocity.y -= LIVING_GRAVITY;
+        velocity = DVec3::ZERO;
+    }
+    match motion.navigation {
+        AirNavigation::Hover => hover(body, movement, motion, velocity),
+        AirNavigation::Fly => fly(body, movement, motion, velocity),
+    }
+}
+
+fn hover(body: &Body, movement: &mut MoveControl, motion: Motion, velocity: DVec3) -> (f32, DVec3) {
+    let Some(wanted) = movement.wanted else {
+        movement.speed = 0.0;
+        return (motion.yaw, velocity * HOVER_KEPT);
+    };
+    let way = wanted - body.feet;
+    let own = motion.flying_speed as f32;
+    let target = own * movement.speed_multiplier;
+    let left = way.length_squared() as f32;
+    let goal = if movement.final_node && left < 1.0 {
+        target * left.max(MOVE_ARRIVAL_FLOOR)
+    } else {
+        target
+    };
+    movement.speed = goal.min(movement.speed + MOVE_SPEED_RAMP * target);
+    let kept = if movement.ended {
+        HOVER_KEPT_AT_END
+    } else {
+        HOVER_KEPT
+    };
+    let push = |speed: f64| motion.flying_speed * speed * f64::from(MOVE_INPUT_DECAY);
+    let mut velocity = velocity * kept;
+    let mut yaw = motion.yaw;
+    let level = way.with_y(0.0);
+    if level.length() > HOVER_PLUMB {
+        velocity += level.normalize() * push(f64::from(movement.speed));
+        yaw = rotate_towards(yaw, yaw_toward(way), motion.max_turn);
+    }
+    let most = f64::from(target);
+    velocity.y += push(way.y.clamp(-most, most));
+    (yaw, velocity)
+}
+
+fn fly(
+    body: &Body,
+    movement: &mut MoveControl,
+    motion: Motion,
+    mut velocity: DVec3,
+) -> (f32, DVec3) {
+    let Some(wanted) = movement.wanted else {
+        movement.speed = 0.0;
+        if !body.on_ground && body.liquid.is_none() {
+            velocity.y = (velocity.y - LIVING_GRAVITY) * LIVING_VERTICAL_DRAG;
             if velocity.y < 0.0 {
                 velocity.y *= FLY_DESCENT_KEPT;
             }
         }
         return (motion.yaw, velocity);
     };
+    let way = wanted - body.feet;
     movement.speed = body.movement * movement.speed_multiplier;
-    let push = push(movement.speed_multiplier);
-    // The speed at which the air takes as much as the push gives.
-    let top = push / (1.0 - LIVING_FRICTION_FACTOR);
-    let distance = way.length();
-    let mut speed = distance * FLY_SLOWDOWN;
-    if !movement.final_node {
-        speed = speed.max(top * FLY_TURN_SPEED);
+    if movement.ended {
+        velocity *= FLY_KEPT_AT_END;
     }
-    let wanted = way * (speed.min(top) / distance);
-    velocity += (wanted - velocity).clamp_length_max(push);
-    let yaw = if way.x.hypot(way.z) > 0.05 {
-        rotate_towards(motion.yaw, yaw_toward(way), motion.max_turn)
+    velocity += way.normalize_or_zero() * motion.flying_speed;
+    let yaw = if way.x.hypot(way.z) > HOVER_PLUMB {
+        yaw_toward(way)
     } else {
         motion.yaw
     };
@@ -221,8 +275,8 @@ impl GoalContext<'_> {
         let way = goal - feet;
         // Within the search's range with room to go around something.
         let reach = PATH_MAX_RANGE * 0.75;
-        let mut goal = feet + way.clamp_length_max(reach);
-        let cell = goal.floor().as_ivec3();
+        let cell = (feet + way.clamp_length_max(reach)).floor().as_ivec3();
+        let mut goal = foot(cell);
         if !self.open_air(cell) {
             let beside = SIDES
                 .iter()
@@ -270,6 +324,12 @@ impl GoalContext<'_> {
             }
             found
         };
+        if let Some(navigation) = self.config::<AirNavigation>() {
+            let lift = DVec3::Y * lift(*navigation, self.body.height);
+            for waypoint in &mut self.states.staging.waypoints {
+                waypoint.feet = waypoint.feet.with_y(waypoint.feet.y.floor()) + lift;
+            }
+        }
         self.states.air.search_at = self.tick
             + if found {
                 FLY_SEARCH_TICKS
@@ -383,7 +443,7 @@ impl GoalContext<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::entity::mob::constants::FLY_END_REACH;
+    use crate::entity::mob::constants::{FLY_REACH, LIVING_FRICTION_FACTOR};
 
     fn bee(feet: DVec3) -> Body {
         Body {
@@ -413,66 +473,204 @@ mod tests {
         }
     }
 
-    /// Fly from rest at `wanted` for `ticks`; the positions.
-    fn fly(wanted: DVec3, ticks: usize) -> Vec<DVec3> {
+    /// What the air leaves of a flyer's motion.
+    fn aired(velocity: DVec3) -> DVec3 {
+        velocity * DVec3::new(LIVING_FRICTION_FACTOR, 1.0, LIVING_FRICTION_FACTOR)
+    }
+
+    /// Fly from rest to `wanted`, the end of its path, for `ticks`; the
+    /// positions.
+    fn to(wanted: DVec3, ticks: usize, multiplier: f32, navigation: AirNavigation) -> Vec<DVec3> {
         let mut movement = MoveControl::default();
         let (mut feet, mut velocity) = (DVec3::ZERO, DVec3::ZERO);
+        movement.set_wanted(wanted, multiplier, true);
         (0..ticks)
             .map(|_| {
-                movement.set_wanted(wanted, 1.0, true);
-                let from = motion(velocity, AirNavigation::Hover);
-                velocity = steer(&bee(feet), &mut movement, from).1;
+                movement.ended |= feet.distance(wanted) < FLY_REACH;
+                velocity = steer(&bee(feet), &mut movement, motion(velocity, navigation)).1;
                 feet += velocity;
-                velocity *= LIVING_FRICTION_FACTOR;
+                velocity = aired(velocity);
                 feet
             })
             .collect()
     }
 
-    /// The first push from rest is the measured air push with the flying
-    /// speed in place of its 0.02, and a long flight never beats the speed at
-    /// which the air takes as much as that push gives.
-    #[test]
-    fn a_flyer_is_pushed_by_its_flying_speed() {
-        let path = fly(DVec3::new(0.0, 0.0, 200.0), 80);
-        let push = 0.15 * 0.3 * 0.98;
-        assert!((path[0].z - push).abs() < 1.0e-6, "{}", path[0].z);
-        let top = push / 0.09;
-        let fastest = path
-            .windows(2)
-            .map(|step| step[1].z - step[0].z)
-            .fold(0.0, f64::max);
-        assert!((fastest - top).abs() < 0.01, "{fastest}, top speed {top}");
+    fn fastest(path: &[DVec3]) -> f64 {
+        let steps = path.windows(2).map(|step| step[1].distance(step[0]));
+        steps.fold(0.0, f64::max)
     }
 
-    /// A flyer ends up where it is going, above or beside it, and stays.
+    /// The speed the air and the push agree on, whatever the movement speed.
+    #[test]
+    fn a_hovering_mob_cruises_by_the_square_of_its_flying_speed() {
+        let path = to(DVec3::new(0.0, 0.0, 200.0), 80, 1.0, AirNavigation::Hover);
+        let push = 0.15 * 0.15 * 0.98;
+        assert!((path[0].z - push * 0.1).abs() < 1.0e-6, "a tenth at first");
+        let cruise = push / (1.0 - 0.91 * 0.95);
+        assert!((fastest(&path) - cruise).abs() < 1.0e-4, "{cruise}");
+        let swift = to(DVec3::new(0.0, 0.0, 400.0), 80, 2.0, AirNavigation::Hover);
+        assert!((fastest(&swift) - 2.0 * cruise).abs() < 1.0e-3);
+    }
+
+    /// A flyer ends up beside where it is going and stands still.
     #[test]
     fn a_flyer_stops_where_it_is_going() {
-        for wanted in [
-            DVec3::new(9.0, 0.0, 0.0),
-            DVec3::new(0.0, 7.0, 0.0),
-            DVec3::new(-3.0, -4.0, 5.0),
-        ] {
-            let path = fly(wanted, 200);
-            assert!(
-                path[120..]
+        for navigation in [AirNavigation::Hover, AirNavigation::Fly] {
+            for wanted in [
+                DVec3::new(9.0, 0.0, 0.0),
+                DVec3::new(0.0, 7.0, 0.0),
+                DVec3::new(-3.0, 4.0, 5.0),
+            ] {
+                let path = to(wanted, 400, 1.0, navigation);
+                let there = path
                     .iter()
-                    .all(|feet| feet.distance(wanted) < FLY_END_REACH),
-                "{wanted}: {:?}",
-                path.last()
-            );
+                    .any(|feet| feet.distance(wanted) < FLY_STOP_DIST);
+                assert!(there, "{navigation:?} {wanted}: {:?}", path.last());
+                if navigation == AirNavigation::Hover {
+                    assert_eq!(path[398], path[399], "{wanted}");
+                }
+            }
         }
     }
 
-    /// With nowhere to go a hovering mob stays up and a flying one comes down.
+    #[derive(serde::Deserialize)]
+    struct Table {
+        hovers: Vec<Hover>,
+        #[serde(rename = "parrot flights")]
+        flies: Vec<Flown>,
+        #[serde(rename = "parrot falls")]
+        falls: Vec<Vec<[f64; 3]>>,
+    }
+
+    /// A stretch of a flight on BDS: the feet and the motion before it, the cell
+    /// it led to, and the feet on every tick.
+    #[derive(serde::Deserialize)]
+    struct Hover {
+        kind: String,
+        multiplier: f32,
+        last: bool,
+        point: [f64; 3],
+        feet: [f64; 3],
+        velocity: [f64; 3],
+        way: Vec<[f64; 3]>,
+    }
+
+    /// The same of a parrot; `ended`: its path was done.
+    #[derive(serde::Deserialize)]
+    struct Flown {
+        ended: bool,
+        point: [f64; 3],
+        feet: [f64; 3],
+        velocity: [f64; 3],
+        way: Vec<[f64; 3]>,
+    }
+
+    fn table() -> Table {
+        serde_json::from_str(include_str!("../testdata/bds-1.26.71-flyers.json"))
+            .expect("the flyers of BDS")
+    }
+
+    /// Bees on their way home, up to where they stop, and allays on their way to
+    /// their owner fly the way they flew on BDS 1.26.71.
+    #[test]
+    fn hovering_mobs_fly_as_on_bds() {
+        let hovers = table().hovers;
+        assert!(hovers.len() >= 2);
+        for hover in hovers {
+            let (flying_speed, height) = match hover.kind.as_str() {
+                "bee" => (0.15, 0.5),
+                _ => (0.1, 0.6),
+            };
+            let mut movement = MoveControl {
+                speed: flying_speed * hover.multiplier,
+                ..MoveControl::default()
+            };
+            let wanted =
+                DVec3::from_array(hover.point) + DVec3::Y * lift(AirNavigation::Hover, height);
+            movement.set_wanted(wanted, hover.multiplier, hover.last);
+            let (mut feet, mut velocity) = (
+                DVec3::from_array(hover.feet),
+                aired(DVec3::from_array(hover.velocity)),
+            );
+            for (tick, on_bds) in hover.way.iter().enumerate() {
+                movement.ended |= hover.last && feet.distance(wanted) < FLY_REACH;
+                let from = Motion {
+                    flying_speed: f64::from(flying_speed),
+                    ..motion(velocity, AirNavigation::Hover)
+                };
+                velocity = steer(&bee(feet), &mut movement, from).1;
+                feet += velocity;
+                velocity = aired(velocity);
+                let on_bds = DVec3::from_array(*on_bds);
+                let off = feet.distance(on_bds);
+                assert!(off < 0.02, "{} tick {tick}: {feet}, {on_bds}", hover.kind);
+            }
+        }
+    }
+
+    /// Parrots are pushed to the middle of a cell, and brake at the end of their
+    /// path, as on BDS 1.26.71.
+    #[test]
+    fn parrots_fly_as_on_bds() {
+        let flies = table().flies;
+        assert!(flies.iter().any(|flown| flown.ended));
+        assert!(flies.iter().any(|flown| !flown.ended));
+        for flown in flies {
+            let point = DVec3::from_array(flown.point);
+            let mut movement = MoveControl::default();
+            movement.set_wanted(point, 1.0, false);
+            movement.ended = flown.ended;
+            let mut feet = DVec3::from_array(flown.feet);
+            let mut velocity = aired(DVec3::from_array(flown.velocity));
+            for on_bds in flown.way {
+                let from = Motion {
+                    flying_speed: MOB_AIR_ACCELERATION,
+                    ..motion(velocity, AirNavigation::Fly)
+                };
+                velocity = steer(&bee(feet), &mut movement, from).1;
+                feet += velocity;
+                velocity = aired(velocity);
+                let on_bds = DVec3::from_array(on_bds);
+                assert!(feet.distance(on_bds) < 0.005, "{feet}, on BDS {on_bds}");
+            }
+        }
+    }
+
+    /// Parrots that stopped flying come down as on BDS 1.26.71.
+    #[test]
+    fn parrots_come_down_as_on_bds() {
+        let falls = table().falls;
+        assert!(!falls.is_empty());
+        for fall in falls {
+            let fall: Vec<DVec3> = fall.into_iter().map(DVec3::from_array).collect();
+            let mut movement = MoveControl::default();
+            let mut velocity = aired(fall[1] - fall[0]);
+            for pair in fall[1..].windows(2) {
+                let from = motion(velocity, AirNavigation::Fly);
+                let moved = steer(&bee(pair[0]), &mut movement, from).1;
+                let on_bds = pair[1] - pair[0];
+                assert!((moved.y - on_bds.y).abs() < 3.0e-4, "{moved}, {on_bds}");
+                velocity = aired(on_bds);
+            }
+        }
+    }
+
+    /// With nowhere to go a hovering mob stays up and a flying one comes down,
+    /// at last by 0.1142 blocks a tick.
     #[test]
     fn only_a_flying_mob_comes_down() {
         let mut movement = MoveControl::default();
-        let still = |navigation, movement: &mut MoveControl| {
-            steer(&bee(DVec3::ZERO), movement, motion(DVec3::ZERO, navigation)).1
+        let mut still = |velocity, navigation| {
+            steer(
+                &bee(DVec3::ZERO),
+                &mut movement,
+                motion(velocity, navigation),
+            )
+            .1
         };
-        assert_eq!(still(AirNavigation::Hover, &mut movement), DVec3::ZERO);
-        assert!(still(AirNavigation::Fly, &mut movement).y < 0.0);
+        assert_eq!(still(DVec3::ZERO, AirNavigation::Hover), DVec3::ZERO);
+        let fall = (0..40).fold(DVec3::ZERO, |v, _| still(v, AirNavigation::Fly));
+        assert!((fall.y + 0.1142).abs() < 1.0e-4, "{fall}");
     }
 
     /// The nodes of one tick are shared, and the next tick has its own.

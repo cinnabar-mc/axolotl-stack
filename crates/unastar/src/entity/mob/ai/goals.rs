@@ -2603,6 +2603,8 @@ impl GoalCallbacks for GoalContext<'_> {
             | Goal::FindUnderwaterTreasure) => self.dolphin_stop(goal),
             Goal::PlayDead => self.play_dead_stop(),
             goal @ (Goal::Croak | Goal::EatMob) => self.frog_stop(goal),
+            // A mob that hovered to a place drifts on to it.
+            Goal::RandomHover if self.movement.ended => {}
             Goal::HomeRestriction | Goal::RandomHover | Goal::RandomFly => {
                 self.nav.stop(self.movement)
             }

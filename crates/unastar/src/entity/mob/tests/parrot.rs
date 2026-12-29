@@ -1,26 +1,28 @@
 //! The parrot: its native `AddActor`, tagging along with other mobs, taming,
-//! its owner's shoulders, cookies, dancing and imitating. No capture shows one
-//! do any of it; the rules are in `mob::ai::follow_mob`,
-//! `entity::riding::shoulders` and `mob::life::{dancing, imitation}`.
+//! its owner's shoulders and cookies, where measured as on BDS 1.26.71
+//! (`measured_flyers`). The rules are in `mob::ai::follow_mob`,
+//! `entity::riding::shoulders` and `mob::life::dancing`.
+
+use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
-use bevy_ecs::system::RunSystemOnce;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, SURFACE, floor};
 use super::hostile::{assert_add_actor_matches, native};
+use super::measured_flyers::part;
 use super::pets::{GROUND, flag, held_count, tame, wait, yard};
 use super::raiders::hit;
-use crate::entity::components::{FallDistance, GameMode, Health, Position, Rotation};
+use crate::entity::components::{FallDistance, GameMode, Health, PlayerState, Position, Rotation};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::components::variant::appearance_id;
 use crate::entity::mob::components::{FollowOwnerGoal, LookAtPlayerGoal, RandomFlyGoal};
-use crate::entity::mob::life::{imitation, pets as owners};
+use crate::entity::mob::life::pets as owners;
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
-use crate::entity::mob::state::Dead;
+use crate::entity::mob::state::{Dead, LastHurt};
 use crate::entity::mob::*;
 use crate::entity::player_life::PlayerRules;
 use crate::entity::player_life::environment::PlayerFall;
@@ -261,19 +263,121 @@ fn parrots_sit_on_their_owners_shoulders() {
         assert!(a.world().get::<LookAtPlayerGoal>(parrot).is_none());
     }
 
-    // The next player along owns none of them.
+    // They let go where they are. The next player along owns none of them, and
+    // they do not come; but with their owner away it can walk into one and carry
+    // it off (BDS 1.26.71).
     let world = a.world();
     let id = crate::entity::components::PlayerUuid(uuid::Uuid::from_u128(0x3333));
     world.entity_mut(player).insert(id);
+    let seat = a.feet(first);
     fall(&mut a, 2.0);
-    a.ticks(2);
-    fall(&mut a, 0.0);
-    a.ticks(400);
+    a.ticks(1);
     assert!(riders_of(a.world(), player).is_empty());
+    assert!(a.feet(first).distance(seat) < 0.5, "it is put nowhere else");
+    fall(&mut a, 0.0);
+    a.move_player(GROUND + DVec3::Z * 10.0);
+    a.ticks(300);
+    assert!(riders_of(a.world(), player).is_empty());
+    let feet = a.feet(first);
+    a.move_player(feet);
+    wait(&mut a, 5, "it is carried off", |a| perched(a, first));
 }
 
-/// A parrot holds on for a second, then a fall of its owner shakes it off
-/// beside it. For three seconds it is not pulled up again by an owner who walks
+#[derive(serde::Deserialize)]
+struct Shoulders {
+    /// Whether the parrot was still up after what its owner did.
+    kept: BTreeMap<String, Vec<bool>>,
+    #[serde(rename = "kept after a fall of")]
+    falls: BTreeMap<String, Vec<bool>>,
+    #[serde(rename = "teleports to")]
+    rings: Vec<[i32; 2]>,
+}
+
+/// What shakes a parrot off and what does not, as on BDS 1.26.71.
+#[test]
+fn owners_shake_parrots_off_as_on_bds() {
+    let shoulders: Shoulders = part("shoulders");
+    let mut scenes: Vec<(String, bool)> = Vec::new();
+    for (name, kept) in shoulders.kept.into_iter().chain(shoulders.falls) {
+        assert!(kept.iter().all(|k| *k == kept[0]), "{name}");
+        scenes.push((name, kept[0]));
+    }
+    let mut played = 0;
+    for (name, kept) in scenes {
+        let mut a = perch(714);
+        let player = a.player;
+        let parrot = pet(&mut a, GROUND);
+        a.world().entity_mut(parrot).remove::<MobBrain>();
+        let feet = a.feet(parrot);
+        a.move_player(feet);
+        wait(&mut a, 5, "it is pulled up", |a| perched(a, parrot));
+        let cell = feet.floor().as_ivec3();
+        let state = |a: &mut Arena, set: fn(&mut PlayerState)| {
+            let mut state = PlayerState::default();
+            set(&mut state);
+            a.world().entity_mut(player).insert(state);
+        };
+        match name.as_str() {
+            "jump" => fall(&mut a, 1.17),
+            "sneak" => state(&mut a, |state| state.sneaking = true),
+            "fly" => state(&mut a, |state| state.flying = true),
+            "glide" => state(&mut a, |state| state.gliding = true),
+            "hit" => {
+                let now = a.world().resource::<crate::ecs::TickCounter>().current;
+                let hurt = LastHurt {
+                    tick: now,
+                    cause: ActorDamageCause::EntityAttack,
+                    attacker: None,
+                    by_player: false,
+                };
+                a.world().entity_mut(player).insert(hurt);
+            }
+            "water 1" => a.set_block(cell, "minecraft:water"),
+            "water 2" => {
+                a.set_block(cell, "minecraft:water");
+                a.set_block(cell + IVec3::Y, "minecraft:water");
+            }
+            "spectator" => {
+                a.world().entity_mut(player).insert(GameMode::Spectator);
+            }
+            "dies" => {
+                a.world().entity_mut(player).insert(Dead);
+            }
+            // The others are a walk, a teleport and the like, and a fall by its
+            // height.
+            other => match other.parse::<f64>() {
+                Ok(height) => fall(&mut a, height),
+                Err(_) => continue,
+            },
+        }
+        a.ticks(2);
+        assert_eq!(perched(&mut a, parrot), kept, "{name}");
+        played += 1;
+    }
+    assert!(played >= 16, "{played} scenes");
+}
+
+/// A parrot far from its owner is three blocks beside it at once, on x or on z.
+#[test]
+fn a_parrot_teleports_to_the_ring_of_bds() {
+    let shoulders: Shoulders = part("shoulders");
+    let across = |[x, z]: [i32; 2]| x.abs().max(z.abs());
+    assert!(shoulders.rings.iter().all(|place| across(*place) == 3));
+    for seed in 720..726 {
+        let mut a = yard(seed, GameMode::Survival);
+        let parrot = pet(&mut a, GROUND - DVec3::X * 8.0);
+        let owner = GROUND + DVec3::X * 10.0;
+        a.move_player(owner);
+        wait(&mut a, 20, "it teleports", |a| {
+            a.feet(parrot).distance(owner) < 6.0
+        });
+        let gap = a.feet(parrot) - owner;
+        let place = [gap.x.round() as i32, gap.z.round() as i32];
+        assert_eq!(across(place), 3, "{gap}");
+    }
+}
+
+/// A fall of more than a block and a half of its owner shakes a parrot off. For three seconds it is not pulled up again by an owner who walks
 /// into it (`pull_in_entities`), then it is.
 #[test]
 fn a_falling_owner_loses_its_parrot() {
@@ -284,10 +388,11 @@ fn a_falling_owner_loses_its_parrot() {
     let feet = a.feet(parrot);
     a.move_player(feet);
     wait(&mut a, 5, "it is pulled up", |a| perched(a, parrot));
-    fall(&mut a, 0.6);
-    a.ticks(15);
+    fall(&mut a, 1.5);
+    a.ticks(2);
     assert!(perched(&mut a, parrot), "it holds on");
-    a.ticks(8);
+    fall(&mut a, 1.6);
+    a.ticks(1);
     assert!(!perched(&mut a, parrot), "it let go");
     let gap = a.feet(parrot).distance(feet);
     assert!(gap < 2.0, "{gap} blocks away");
@@ -322,52 +427,48 @@ fn a_falling_owner_loses_its_parrot() {
     assert!(a.world().get::<Health>(parrot).is_some());
 }
 
-/// A parrot dances to a disc put in within three blocks of it. One that comes
-/// near later does not, and one that leaves stops.
+#[derive(serde::Deserialize)]
+struct Sounded {
+    parrots: u32,
+    ticks: u32,
+    sounds: BTreeMap<String, u32>,
+}
+
+/// BDS 1.26.71 tells nobody that a parrot dances, whoever puts the disc in, and
+/// sends no sound of a parrot that imitates a monster: neither do we.
 #[test]
-fn parrots_dance_from_the_start_or_not_at_all() {
-    let mut a = yard(706, GameMode::Survival);
+fn nobody_is_told_that_parrots_dance_or_imitate() {
+    let packets: BTreeMap<String, serde_json::Value> = part("sounds");
+    let mut listened = 0;
+    for (scene, seen) in packets {
+        if scene.starts_with("imitate") {
+            let seen: Sounded = serde_json::from_value(seen).unwrap();
+            assert!(seen.sounds.is_empty(), "{scene}");
+            listened += seen.parrots * seen.ticks;
+        } else if scene.starts_with("dance parrot") {
+            for (place, flags) in seen.as_object().unwrap() {
+                let danced = |flags: &Vec<serde_json::Value>| flags.iter().any(|f| f[1] == true);
+                assert!(!flags.as_array().is_some_and(danced), "{scene} {place}");
+            }
+        }
+    }
+    assert!(listened > 100_000, "{listened} ticks of parrots");
+
+    let mut a = yard(706, GameMode::Creative);
     let player = a.player;
+    let mut rules = a.world().resource_mut::<crate::world::rules::GameRules>();
+    rules.do_mob_spawning = false;
+    let parrot = calm(&mut a, GROUND + DVec3::X * 2.0);
+    a.adult("minecraft:creeper", GROUND + DVec3::X * 12.0);
     let block = IVec3::new(4, 64, 0);
-    let place = |x: f64| DVec3::new(4.5 + x, SURFACE, 0.5);
-    let [near, late] = [2.0, 8.0].map(|x| {
-        let parrot = calm(&mut a, place(x));
-        a.world().entity_mut(parrot).remove::<MobBrain>();
-        parrot
-    });
     a.set_block(block, "minecraft:jukebox");
     a.hold("minecraft:music_disc_11", 1);
     assert!(jukebox::use_jukebox(a.world(), player, block, 1));
-    a.ticks(3);
-    let dances = |a: &mut Arena, parrot| flag(a, parrot, actor_flags::DANCING);
-    assert!(dances(&mut a, near) && !dances(&mut a, late));
-    a.world().get_mut::<Position>(late).unwrap().0 = place(-2.0);
-    a.ticks(3);
-    assert!(!dances(&mut a, late), "it missed the start");
-    a.world().get_mut::<Position>(near).unwrap().0 = place(6.0);
-    a.ticks(3);
-    assert!(!dances(&mut a, near), "it is too far away");
-}
-
-/// A parrot near a creeper sometimes sounds like one, and never like the cow
-/// beside it.
-#[test]
-fn a_parrot_imitates_a_creeper() {
-    let mut a = floor(707, Difficulty::Normal, GameMode::Creative);
-    a.adult(PARROT, GROUND);
-    let creeper = a.adult("minecraft:creeper", GROUND + DVec3::X * 12.0);
-    a.adult("minecraft:cow", GROUND + DVec3::X * 2.0);
-    let listen = |a: &mut Arena| {
-        a.packets();
-        for _ in 0..12_000 {
-            a.world().run_system_once(imitation::imitate).unwrap();
-        }
-    };
-    listen(&mut a);
-    let heard = sounds(&mut a, "imitate.creeper");
-    assert!((4..=40).contains(&heard), "{heard} times");
-    a.world().despawn(creeper);
-    listen(&mut a);
+    a.packets();
+    for _ in 0..2_000 {
+        a.ticks(1);
+        assert!(!flag(&mut a, parrot, actor_flags::DANCING));
+    }
     assert_eq!(sounds(&mut a, "imitate."), 0);
 }
 
