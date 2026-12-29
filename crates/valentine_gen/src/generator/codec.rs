@@ -308,7 +308,7 @@ fn generate_field_decode_expr(
                     Some(quote! { crate::bedrock::codec::decode_u8_vec })
                 }
                 Type::Primitive(Primitive::I8) => {
-                    Some(quote! { crate::bedrock::codec::decode_i8_vec })
+                    Some(quote! { crate::bedrock::codec::decode_signed_bytes })
                 }
                 _ => None,
             };

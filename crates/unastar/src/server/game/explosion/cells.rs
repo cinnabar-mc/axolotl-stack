@@ -20,21 +20,28 @@ const BODY: f64 = 2.0;
 
 /// A value per cell of the cube around an explosion, worked out when first
 /// asked for.
+#[derive(Default)]
 pub(super) struct CellCache<T> {
     min: IVec3,
     side: i32,
-    cells: Vec<Option<T>>,
+    generation: u32,
+    cells: Vec<(u32, T)>,
 }
 
-impl<T: Copy> CellCache<T> {
-    /// The cells up to `radius` from `centre` (at most [`MOST_RADIUS`]).
-    pub(super) fn around(centre: DVec3, radius: f64) -> Self {
+impl<T: Copy + Default> CellCache<T> {
+    /// Old values stay in place until the first visit of the new blast.
+    pub(super) fn reset(&mut self, centre: DVec3, radius: f64) {
         let radius = (radius.ceil() as i32).clamp(0, MOST_RADIUS);
-        let side = 2 * radius + 1;
-        Self {
-            min: centre.floor().as_ivec3() - IVec3::splat(radius),
-            side,
-            cells: vec![None; (side * side * side) as usize],
+        self.side = 2 * radius + 1;
+        self.min = centre.floor().as_ivec3() - IVec3::splat(radius);
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            self.cells.clear();
+            self.generation = 1;
+        }
+        let count = self.side.pow(3) as usize;
+        if count > self.cells.len() {
+            self.cells.resize(count, (0, T::default()));
         }
     }
 
@@ -44,19 +51,23 @@ impl<T: Copy> CellCache<T> {
             .then(|| ((at.y * self.side + at.z) * self.side + at.x) as usize)
     }
 
-    /// The value of `cell`, from `read` the first time.
-    pub(super) fn get_or_read(&mut self, cell: IVec3, read: impl FnOnce() -> T) -> T {
-        match self.index(cell) {
-            Some(index) => *self.cells[index].get_or_insert_with(read),
-            None => read(),
+    /// Out-of-cube reads use the caller's temporary value and are never retained.
+    pub(super) fn entry(&mut self, cell: IVec3, read: impl FnOnce() -> T) -> Option<&mut T> {
+        let index = self.index(cell)?;
+        let (stamp, value) = &mut self.cells[index];
+        if *stamp != self.generation {
+            *stamp = self.generation;
+            *value = read();
         }
+        Some(value)
     }
 }
 
 /// The boxes of one cell: a range of [`Sight::boxes`].
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 enum CellBoxes {
     /// Not loaded: blocks every line.
+    #[default]
     Unloaded,
     Loaded {
         first: usize,
@@ -64,21 +75,34 @@ enum CellBoxes {
     },
 }
 
+#[derive(Default)]
+pub(super) struct SightScratch {
+    cells: CellCache<CellBoxes>,
+    boxes: Vec<Aabb>,
+}
+
 /// The lines of sight of one explosion.
 pub(crate) struct Sight<'a, B> {
     blocks: &'a B,
-    cells: CellCache<CellBoxes>,
-    boxes: Vec<Aabb>,
+    pub(super) scratch: SightScratch,
 }
 
 impl<'a, B: BlockSource> Sight<'a, B> {
     /// Lines between `centre` and the bodies of actors up to `reach` away.
     pub(crate) fn around(blocks: &'a B, centre: DVec3, reach: f64) -> Self {
-        Self {
-            blocks,
-            cells: CellCache::around(centre, reach + BODY),
-            boxes: Vec::new(),
-        }
+        Self::reuse(blocks, centre, reach, SightScratch::default())
+    }
+
+    /// Start fresh even when two explosions share a centre.
+    pub(super) fn reuse(
+        blocks: &'a B,
+        centre: DVec3,
+        reach: f64,
+        mut scratch: SightScratch,
+    ) -> Self {
+        scratch.cells.reset(centre, reach + BODY);
+        scratch.boxes.clear();
+        Self { blocks, scratch }
     }
 
     /// Whether the segment `from`–`to` passes no block collision box. Unlike
@@ -90,15 +114,10 @@ impl<'a, B: BlockSource> Sight<'a, B> {
     }
 
     fn blocks_line(&mut self, cell: IVec3, from: DVec3, delta: DVec3) -> bool {
-        let Self {
-            blocks,
-            cells,
-            boxes,
-        } = self;
-        let kept = cells.index(cell).is_some();
-        let found = cells.get_or_read(cell, || {
+        let SightScratch { cells, boxes } = &mut self.scratch;
+        let mut read = || {
             let first = boxes.len();
-            if cell_boxes(*blocks, cell, boxes) {
+            if cell_boxes(self.blocks, cell, boxes) {
                 CellBoxes::Loaded {
                     first,
                     end: boxes.len(),
@@ -106,16 +125,43 @@ impl<'a, B: BlockSource> Sight<'a, B> {
             } else {
                 CellBoxes::Unloaded
             }
-        });
+        };
+        let cached = cells.entry(cell, &mut read).copied();
+        let found = cached.unwrap_or_else(read);
         let CellBoxes::Loaded { first, end } = found else {
             return true;
         };
         let hit = boxes[first..end]
             .iter()
             .any(|aabb| segment_hits(from, delta, aabb));
-        if !kept {
+        if cached.is_none() {
             boxes.truncate(first);
         }
         hit
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn warm_cells_survive_resize_and_forget_old_generations() {
+        let mut cells = CellCache::<u32>::default();
+        cells.reset(DVec3::ZERO, 10.0);
+        let storage = cells.cells.as_ptr();
+        assert_eq!(cells.entry(IVec3::ZERO, || 7).copied(), Some(7));
+        assert_eq!(
+            cells.entry(IVec3::ZERO, || panic!("double read")).copied(),
+            Some(7)
+        );
+        cells.reset(DVec3::ZERO, 10.0);
+        assert_eq!(cells.entry(IVec3::ZERO, || 8).copied(), Some(8));
+        cells.reset(DVec3::ZERO, 1.0);
+        assert!(cells.entry(IVec3::splat(2), || 0).is_none());
+        cells.generation = u32::MAX;
+        cells.reset(DVec3::ZERO, 10.0);
+        assert_eq!(cells.entry(IVec3::ZERO, || 9).copied(), Some(9));
+        assert_eq!(cells.cells.as_ptr(), storage);
     }
 }

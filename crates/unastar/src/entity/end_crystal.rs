@@ -27,7 +27,7 @@ use crate::entity::mob::components::explode::Fuse;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::systems::BlockSource;
 use crate::registry::collision::Aabb;
-use crate::server::game::explosion::Igniter;
+use crate::server::game::explosion::{BlastIndex, Igniter};
 use crate::server::game::placement::obstructed;
 use crate::world::chunk::blocks;
 
@@ -87,8 +87,12 @@ pub(crate) fn burst_crystals(
     );
     due.sort_unstable_by_key(|(id, _, _)| *id);
     due.truncate(BLASTS_PER_TICK);
-    for (_, crystal, hit) in due.drain(..) {
-        burst(world, crystal, &hit);
+    if !due.is_empty() {
+        BlastIndex::begin(world);
+        for (_, crystal, hit) in due.drain(..) {
+            burst(world, crystal, &hit);
+        }
+        BlastIndex::end(world);
     }
 }
 

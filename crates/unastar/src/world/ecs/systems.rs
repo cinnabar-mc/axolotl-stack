@@ -355,6 +355,14 @@ pub fn apply_loaded_columns(
     #[cfg(test)]
     loads.wait_for_terrain(manager.provider().is_some());
     let drained = loads.drain(manager.dimension());
+    for (pos, revision) in drained.failed_encodes {
+        if let Some(entity) = manager.get_by_coords(pos.0, pos.1)
+            && let Ok(mut cache) = caches.get_mut(entity)
+        {
+            cache.retry(revision);
+            manager.changed.push(pos);
+        }
+    }
     for (pos, encoded) in drained.reencoded {
         if let Some(entity) = manager.get_by_coords(pos.0, pos.1)
             && let Ok(mut cache) = caches.get_mut(entity)

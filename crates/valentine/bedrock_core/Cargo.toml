@@ -7,5 +7,6 @@ edition.workspace = true
 bytes.workspace = true
 bytestring.workspace = true
 arrayvec.workspace = true
+smallvec = "1.15"
 uuid.workspace = true
 thiserror = "1.0"

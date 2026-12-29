@@ -1146,7 +1146,7 @@ impl BorrowedGenerator<'_, '_> {
             }
             Type::Array { inner_type, .. } => {
                 let inner = self.borrowed_type_tokens(inner_type, &format!("{hint}Item"))?;
-                quote! { Vec<#inner> }
+                super::definitions::list_tokens(inner_type, inner)
             }
             Type::Option(inner) => {
                 let inner = self.borrowed_type_tokens(inner, hint)?;
@@ -1267,7 +1267,7 @@ impl BorrowedGenerator<'_, '_> {
                         Some(quote! { crate::bedrock::codec::decode_u8_vec })
                     }
                     Type::Primitive(Primitive::I8) => {
-                        Some(quote! { crate::bedrock::codec::decode_i8_vec })
+                        Some(quote! { crate::bedrock::codec::decode_signed_bytes })
                     }
                     _ => None,
                 };
