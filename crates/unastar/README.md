@@ -1154,8 +1154,10 @@ the bees indoors in the block's actor, lets them out by day, takes the honey the
 bring and angers them at an unsmoked harvest or break; with silk touch they move
 with the block's item. The phantom glides instead of pathing (`mob::ai::glide`);
 `entity::spawning::insomnia` sends it to players who have not slept for the days
-the player definition gives `minecraft:insomnia`. No capture shows either of them
-flying: only their summons are compared with BDS.
+the player definition gives `minecraft:insomnia`. How both fly, and when a phantom
+dives, is measured on BDS 1.26.71
+([docs/research/flyers-bds-1.26.71.md](../../docs/research/flyers-bds-1.26.71.md));
+how phantoms are sent is not.
 
 The allay holds one item a player gave it (`mob::interaction::handover`), collects
 the same kind into its one-slot inventory (`mob::ai::pickup`) and throws it to that
@@ -1168,8 +1170,8 @@ The parrot flies with `navigation.fly`, which comes down where a hovering mob wo
 stay up. Every player carries the `minecraft:rideable` of its definition as a
 component, so `behavior.find_mount` and `mount` treat its shoulders like any mount;
 `entity::riding::shoulders` says whose they are, pulls a pet up when its owner walks
-into it and shakes it off. `mob::life::imitation` finds the sounds a parrot makes in
-the game's own list.
+into it and shakes it off. As BDS, the server says nothing of a parrot that dances or
+imitates a monster.
 
 The happy ghast floats like the ghast (`navigation.float`, `mob::ai::fly`) and is
 ridden like a horse (`mob::mounts::steer`): `mob::ai::soar` turns the driver's keys

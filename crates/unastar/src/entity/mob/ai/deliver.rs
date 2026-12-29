@@ -9,11 +9,12 @@
 //! `reach`, until it carries nothing. Every item leaves the inventory in the
 //! moment it becomes an actor of its own ([`throw_item`]).
 //!
-//! The reach, the force and its vertical share are the definition's.
-//! Provisional, no capture shows an allay delivering: one item a tick, the
-//! place it aims at (a block above the eyes, or two above the note block), and
-//! that nobody is brought anything from more than [`DELIVERY_RANGE`] away are
-//! Java Edition's rules, whose numbers the definition repeats.
+//! The reach, the force and its vertical share are the definition's. BDS
+//! 1.26.71 (`docs/research/flyers-bds-1.26.71.md`): how far the owner is does not
+//! matter; the reach is measured from the mob's feet to the owner's eyes or to
+//! the middle of the note block; an item starts at [`HAND`] of the mob's height
+//! and flies at a point [`AIM_LIFT`] over the eyes, or in the middle of the
+//! block above the note block.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -24,19 +25,19 @@ use crate::entity::goal_selector::{GoalKind, GoalSpec};
 use crate::entity::mob::components::deliver::{
     Delivery, GiveToNoteBlockGoal, GiveToOwnerGoal, StayNearNoteBlockGoal,
 };
-use crate::entity::mob::constants::{MOB_EYE_HEIGHT_RATIO, PET_HEAD_TURN, PET_REPATH_TICKS};
+use crate::entity::mob::constants::{PET_HEAD_TURN, PET_REPATH_TICKS};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::gear::inventory::MobInventory;
 use crate::entity::mob::life::hearing::liked_note_block;
 use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::entity::spawn_item_drop;
 
-/// How far an owner may be for the mob to set off with its items.
-const DELIVERY_RANGE: f64 = 64.0;
-/// It throws at a point this far above who gets the items...
+/// It throws at a point this far above the eyes of its owner.
 const AIM_LIFT: f64 = 1.0;
-/// ... from this far below its eyes.
-const THROW_DROP: f64 = 0.2;
+/// The share of its height it throws from.
+const HAND: f64 = 0.9;
+/// From the middle of a note block to that of the block above it.
+const ABOVE_NOTE_BLOCK: f64 = 1.0;
 
 /// Who gets the items.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -99,12 +100,18 @@ impl GoalContext<'_> {
 
     fn recipient_place(&self, to: Recipient) -> Option<DVec3> {
         match to {
-            Recipient::Owner => self
-                .owner()
-                .map(|(_, eye)| eye)
-                .filter(|eye| eye.distance(self.body.feet) <= DELIVERY_RANGE),
+            Recipient::Owner => self.owner().map(|(_, eye)| eye),
             Recipient::NoteBlock => self.note_block_place(),
         }
+    }
+
+    /// Whether the mob is close enough to throw something to `to` at `place`.
+    fn in_reach(&self, to: Recipient, place: DVec3, reach: f64) -> bool {
+        let from = match to {
+            Recipient::Owner => place,
+            Recipient::NoteBlock => place - DVec3::Y * ABOVE_NOTE_BLOCK,
+        };
+        self.body.feet.distance(from) < reach
     }
 
     /// Whether the mob has something for `to` and may go there; one that is
@@ -117,7 +124,7 @@ impl GoalContext<'_> {
             return false;
         };
         self.recipient_place(to)
-            .is_some_and(|place| !self.held_back() || self.self_eye().distance(place) < goal.reach)
+            .is_some_and(|place| !self.held_back() || self.in_reach(to, place, goal.reach))
     }
 
     /// The way to a recipient or a note block is searched at once.
@@ -142,11 +149,11 @@ impl GoalContext<'_> {
             return;
         };
         self.look.look_at(place, PET_HEAD_TURN);
-        if self.self_eye().distance(place) < goal.reach {
-            self.nav.stop(self.movement);
+        if self.in_reach(to, place, goal.reach) {
+            // It flies on meanwhile.
             self.effects.throw = Some(Throw {
                 to,
-                aim: place + DVec3::Y * AIM_LIFT,
+                aim: aim_at(to, place),
             });
         } else {
             self.approach(place, goal.speed_multiplier);
@@ -183,6 +190,21 @@ impl GoalContext<'_> {
     }
 }
 
+/// Where an item that a mob with its feet at `feet` throws at `aim` starts, and
+/// how it moves.
+fn launch(feet: DVec3, height: f64, aim: DVec3, force: DVec3) -> (DVec3, DVec3) {
+    let hand = feet + DVec3::Y * height * HAND;
+    (hand, (aim - feet).normalize_or_zero() * force)
+}
+
+/// The point a mob throws at for a recipient at `place`.
+fn aim_at(to: Recipient, place: DVec3) -> DVec3 {
+    match to {
+        Recipient::Owner => place + DVec3::Y * AIM_LIFT,
+        Recipient::NoteBlock => place,
+    }
+}
+
 /// `mob` throws one of the items it carries. One that has none left, because
 /// it died or was emptied earlier in the tick, throws nothing.
 pub(super) fn throw_item(world: &mut World, mob: Entity, throw: Throw) {
@@ -202,11 +224,11 @@ pub(super) fn throw_item(world: &mut World, mob: Entity, throw: Throw) {
     else {
         return;
     };
-    let hand = feet + DVec3::Y * (height * MOB_EYE_HEIGHT_RATIO - THROW_DROP);
+    let (hand, motion) = launch(feet, height, throw.aim, goal.force);
     if let Some(item) = spawn_item_drop(world, hand, item, None)
         && let Some(mut velocity) = world.get_mut::<Velocity>(item)
     {
-        velocity.0 = (throw.aim - feet).normalize_or_zero() * goal.force;
+        velocity.0 = motion;
     }
     if let Some(sound) = goal.sound
         && let Some(centre) = body_centre(world, mob)
@@ -215,5 +237,51 @@ pub(super) fn throw_item(world: &mut World, mob: Entity, throw: Throw) {
     }
     for event in goal.on_throw.iter() {
         fire_named(world, mob, event, None, "give_items");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde::Deserialize;
+
+    use super::*;
+    use crate::entity::item_drop::PLAYER_EYE_HEIGHT;
+
+    #[derive(Deserialize)]
+    struct Table {
+        throws: Vec<Thrown>,
+    }
+
+    /// An item in the tick it came: an allay with its feet at `feet` threw it to
+    /// the player whose feet are `at`, or to the note block there.
+    #[derive(Deserialize)]
+    struct Thrown {
+        to: String,
+        at: [f64; 3],
+        feet: [f64; 3],
+        from: [f64; 3],
+        velocity: [f64; 3],
+    }
+
+    /// Two dozen throws of allays on BDS 1.26.71, each to a ten thousandth.
+    #[test]
+    fn allays_throw_as_on_bds() {
+        let table: Table =
+            serde_json::from_str(include_str!("../testdata/bds-1.26.71-flyers.json"))
+                .expect("the flyers of BDS");
+        assert!(table.throws.len() >= 20);
+        for thrown in table.throws {
+            let [at, feet, start, motion] =
+                [thrown.at, thrown.feet, thrown.from, thrown.velocity].map(DVec3::from_array);
+            let (to, place) = match thrown.to.as_str() {
+                "owner" => (Recipient::Owner, at + DVec3::Y * PLAYER_EYE_HEIGHT),
+                _ => (Recipient::NoteBlock, at + DVec3::new(0.5, 1.5, 0.5)),
+            };
+            let force = DVec3::new(0.2, 0.3, 0.2);
+            let (from, velocity) = launch(feet, 0.6, aim_at(to, place), force);
+            assert!(from.distance(start) < 2.0e-4, "{from}");
+            let off = velocity.distance(motion);
+            assert!(off < 3.0e-4, "{velocity}, on BDS {motion}");
+        }
     }
 }

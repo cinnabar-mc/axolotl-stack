@@ -99,8 +99,6 @@ pub struct Seated {
     announced: DVec3,
     /// The rider mounted by itself ([`Boarding::Asked`]).
     asked: bool,
-    /// The tick it mounted.
-    since: u64,
     /// The feet of a player where it last stood on the ground.
     ground: Option<DVec3>,
     /// Viewers that were sent the link, and whether it named this rider the
@@ -306,9 +304,6 @@ pub fn mount(
         crate::entity::mob::persistence::unique_id(world, rider);
     }
     let mount_id = crate::entity::mob::ai::wire_actor_id(world, mount);
-    let now = world
-        .get_resource::<crate::ecs::TickCounter>()
-        .map_or(0, |tick| tick.current);
     world.entity_mut(rider).insert((
         Riding(mount),
         Seated {
@@ -317,7 +312,6 @@ pub fn mount(
             falling: Falling::default(),
             announced,
             asked: boarding == Boarding::Asked,
-            since: now,
             ground,
             told: Vec::new(),
             told_first: true,

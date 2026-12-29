@@ -9,8 +9,9 @@
 //! `doInsomnia` and `doMobSpawning` turn it off, and no more come while as many
 //! are near as the phantom's spawn rule lets the surface hold.
 //!
-//! Provisional, no capture shows a phantom of BDS appearing: everything but
-//! the days, the game rules and the limit is Java Edition's. The phantom's
+//! Provisional: no phantom came to anybody awake for up to 62,000 ticks on BDS
+//! 1.26.71 (`docs/research/flyers-bds-1.26.71.md`, which does not tell why), so
+//! everything but the days, the game rules and the limit is Java Edition's. The phantom's
 //! spawn rule itself spawns none (`NativeTraits::spawn_class`): it would fill
 //! every night with them. A creative player is sent phantoms too, which leave
 //! it alone; a spectator is not. The time awake is saved with the player

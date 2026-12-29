@@ -1374,6 +1374,9 @@ pub const VEX_CHARGE_AIM_DROP: f64 = 0.1;
 /// Java Edition's distance, and the `owner_distance` the packs write for a
 /// panicking pet's `behavior.teleport_to_owner`.
 pub const PET_TELEPORT_DISTANCE: f64 = 12.0;
+/// The same of a pet that flies (BDS 1.26.71: parrots 16.5 blocks away flew,
+/// those 17.3 away teleported).
+pub const FLYING_PET_TELEPORT_DISTANCE: f64 = 17.0;
 /// Random places beside the owner one teleport tries (Java Edition).
 pub const PET_TELEPORT_ATTEMPTS: u32 = 10;
 /// Upper bound of the authored teleport distance, so a pack cannot make a
@@ -1622,33 +1625,40 @@ pub const FLY_NODES_PER_TICK: usize = 8 * FLY_NODE_BUDGET;
 pub const FLY_SEARCH_TICKS: u64 = 4;
 /// ... and waits this long after a search that found nothing.
 pub const FLY_RETRY_TICKS: u64 = 20;
-/// How close to the end of its path a flyer comes, and where its move control
-/// stops pushing. Ours: close enough that a bee in the middle of the cell
-/// beside its hive is within the 0.633 blocks its definition asks for.
-pub const FLY_END_REACH: f64 = 0.1;
-pub const FLY_STOP_DIST: f64 = 0.08;
-/// A flyer slows down to this share of the way left per tick, so that it
-/// stops where it is going instead of circling it. Ours: BDS's hovering mobs
-/// are not measured.
-pub const FLY_SLOWDOWN: f64 = 0.15;
-/// The share of its speed it keeps past a waypoint it only turns at; ours, as
-/// above.
-pub const FLY_TURN_SPEED: f64 = 0.5;
+/// A flyer goes on to the next waypoint, or is done with its path, this close
+/// to one (BDS 1.26.71: a parrot at 0.499 and not at 0.517, a bee at 0.43 and
+/// not at 0.549 blocks).
+pub const FLY_REACH: f64 = 0.5;
+/// One that is done with its path stands still this close to where it ended
+/// (BDS 1.26.71: bees before their hive at 0.196 and not at 0.212).
+pub const FLY_STOP_DIST: f64 = 0.2;
+/// The share of its motion a hovering mob keeps a tick besides what the air
+/// takes sideways (BDS 1.26.71: bees and allays on every axis).
+pub const HOVER_KEPT: f64 = 0.95;
+/// ... and once its path is done, though it is still pushed to its end.
+pub const HOVER_KEPT_AT_END: f64 = 0.35;
+/// The share a mob with `navigation.fly` keeps then (BDS 1.26.71: parrots,
+/// which before that lose nothing but what the air takes sideways).
+pub const FLY_KEPT_AT_END: f64 = 0.25;
+/// A hovering mob this close to straight above or below is not pushed sideways
+/// (BDS 1.26.71: a bee at 0.008 and not at 0.04 blocks).
+pub const HOVER_PLUMB: f64 = 0.02;
 /// How far below a place the ground is looked for.
 pub const FLY_GROUND_SEARCH: i32 = 16;
 /// 1-in-N chance per tick that `behavior.random_fly`, which authors none,
 /// starts; provisional: Java Edition's random strolls.
 pub const RANDOM_FLY_INTERVAL: i32 = 120;
-/// The share of its fall a mob coming down on its wings keeps; provisional:
-/// Java Edition's parrot.
+/// The share of its fall a mob coming down on its wings keeps, after gravity
+/// and the drag of a fall: 0.1142 blocks a tick at the end (BDS 1.26.71, 20
+/// parrots).
 pub const FLY_DESCENT_KEPT: f64 = 0.6;
 /// A mob that seeks blocks (`mob::ai::move_to_block`) looks for one at most
 /// once in this many ticks. A bound on search work, not a behaviour value.
 pub const BLOCK_SEARCH_TICKS: u64 = 20;
 
 // --- Gliders (`mob::ai::glide`) ---------------------------------------------
-// Provisional throughout: BDS's phantom is not measured; the values are Java
-// Edition's phantom, whose other numbers its definition repeats.
+// BDS 1.26.71's phantoms (`docs/research/flyers-bds-1.26.71.md`): their speed,
+// read off every tick's motion and pitch, followed these to 0.002.
 
 /// The most a glider turns, degrees a tick.
 pub const GLIDE_TURN: f32 = 4.0;
@@ -1665,24 +1675,20 @@ pub const GLIDE_STEEPNESS: f64 = 0.7;
 pub const GLIDE_FOLLOW: f64 = 0.2;
 /// Chance per tick that a circling mob goes on at another angle.
 pub const GLIDE_REANGLE_CHANCE: f64 = 1.0 / 450.0;
-/// Ticks from finding a target to the first dive.
-pub const SWOOP_FIRST_TICKS: u32 = 10;
-/// Ticks between two looks for cats while diving; ours, often enough that no
-/// dive passes one unseen (Java Edition looks every 20).
-pub const SWOOP_CAT_TICKS: u64 = 5;
+/// Ticks after which a glider with a target draws anew how high over it it
+/// circles.
+pub const REANCHOR_TICKS: std::ops::RangeInclusive<u32> = 80..=120;
+/// The least height of the world it circles at: the sea's and one. In its flat
+/// world BDS 1.26.71 has 6 for it; that the sea is what it goes by is ours.
+pub const GLIDE_LEAST_HEIGHT: f64 = 64.0;
+/// The chance that it dives then. The first dive of its life comes in the tick
+/// it finds its first target.
+pub const SWOOP_CHANCE: f64 = 0.03;
 
 // --- Dancers (`mob::life::dancing`) -----------------------------------------
 
-/// The allay's; provisional: Java Edition's.
-pub const ALLAY_DANCE: super::native::DanceClass = super::native::DanceClass {
-    range: 10.0,
-    joins_late: true,
-};
-/// The parrot's; provisional: the Minecraft Wiki's for both editions.
-pub const PARROT_DANCE: super::native::DanceClass = super::native::DanceClass {
-    range: 3.0,
-    joins_late: false,
-};
+/// The allay's (BDS 1.26.71: at 9.9 blocks and not at 10.1).
+pub const ALLAY_DANCE: super::native::DanceClass = super::native::DanceClass { range: 10.0 };
 
 // --- The wither, the breeze and the creaking (`mob::boss`, `mob::ai::{wither, breeze}`,
 // `server::game::creaking_heart`) ------------------------------------------------------

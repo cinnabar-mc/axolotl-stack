@@ -6,7 +6,7 @@
 //! one it seeks, or any with `random`, within `search_range` blocks across
 //! and `search_height` up and down. It is there once its feet are within
 //! `goal_radius` of the block's cell; `on_reach` fires, it stays for
-//! `stay_duration` ticks, and `on_stay_completed` fires.
+//! `stay_duration` seconds (BDS 1.26.71: a bee 400 ticks at its flower), and `on_stay_completed` fires.
 //!
 //! Provisional, no capture shows one: where `goal_radius` is measured from
 //! (from the middle of a solid block a bee could not come within its hive's

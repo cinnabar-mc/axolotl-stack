@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ItemDescriptor, TargetSelectionMethod, Vec3};
 use unastar_rules::filter::Filter;
@@ -94,7 +94,7 @@ fn compile(b: body::BehaviorMoveToBlock) -> Result<MoveToBlockGoal, MoveToBlockE
         search_range: b.search_range.clamp(0, MAX_SEARCH),
         search_height: b.search_height.clamp(0, MAX_SEARCH),
         goal_radius: f64::from(b.goal_radius.max(0.0)),
-        stay_ticks: b.stay_duration.max(0.0) as u32,
+        stay_ticks: (b.stay_duration.max(0.0) * 20.0) as u32,
         offset,
         random: b.target_selection_method == TargetSelectionMethod::Random,
         blocks: blocks.into(),
@@ -115,6 +115,8 @@ pub struct GrowsCrop {
     pub chance: f32,
     /// Growth stages left to give.
     pub charges: u32,
+    /// The plant it grew last: it grows another before that one again.
+    pub last: Option<IVec3>,
 }
 
 /// Register the kinds of this file.
@@ -125,5 +127,6 @@ pub fn register_component_kinds(
     insert_infallible(builder, |b: body::GrowsCrop| GrowsCrop {
         chance: b.chance,
         charges: u32::try_from(b.charges).unwrap_or(0),
+        last: None,
     })
 }

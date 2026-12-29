@@ -19,10 +19,15 @@
 //! well. Broken with silk touch the bees stay in the item, and move in where it
 //! is placed.
 //!
-//! Provisional, no capture shows a bee of BDS going in or out: the stays, the
-//! honey a bee brings, the reach of the smoke and of the fire, and what a
-//! dispenser does to the bees are Java Edition's; three bees in a fresh nest is
-//! the number the Bedrock edition is documented with.
+//! BDS 1.26.71 (`docs/research/flyers-bds-1.26.71.md`): a bee stays 600 ticks,
+//! 2,400 with nectar, and then leaves by chance; at night, in the rain and with
+//! its way out closed it stays in; one that brought nectar leaves a level of
+//! honey; a fourth bee is turned away.
+//!
+//! Provisional: the second level of honey one time in a hundred, the reach of
+//! the smoke and of the fire, and what a dispenser does to the bees are Java
+//! Edition's; three bees in a fresh nest is the number the Bedrock edition is
+//! documented with.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -58,6 +63,9 @@ const MOST_BEES: usize = 3;
 /// Ticks a bee stays, without and with nectar.
 const STAY: i32 = 600;
 const STAY_WITH_NECTAR: i32 = 2400;
+/// Chance per tick that a bee whose stay is over leaves (BDS 1.26.71: 38 bees
+/// left 0 to 55 ticks after it, 15 on average).
+const LEAVE_CHANCE: f64 = 1.0 / 16.0;
 /// Chance that a bee brings two levels of honey.
 const DOUBLE_HONEY_CHANCE: f64 = 0.01;
 /// Chance per tick that the bees inside are heard.
@@ -318,10 +326,10 @@ fn front(block: &BlockEntry, state: u32) -> IVec3 {
     }
 }
 
-/// Where a bee leaves the hive at `pos`: in front of it, just clear of the
-/// block.
+/// Where a bee leaves the hive at `pos`: in the middle of the cell before it
+/// (BDS 1.26.71, 9 bees).
 fn doorstep(pos: IVec3, step: IVec3) -> DVec3 {
-    pos.as_dvec3() + DVec3::new(0.5, 0.25, 0.5) + step.as_dvec3() * 0.825
+    (pos + step).as_dvec3() + DVec3::splat(0.5)
 }
 
 /// Whether nothing stands in the cell at `pos`.
@@ -514,7 +522,12 @@ fn tend(world: &mut World, pos: IVec3, now: u64, asleep: bool) {
         sound(world, centre(pos), "block.beehive.work", -1);
     }
     let step = front(&block, state);
-    let may_leave = !asleep && is_open(world, pos + step);
+    let may_leave = !asleep
+        && is_open(world, pos + step)
+        && world
+            .get_resource_or_init::<EntityRandom>()
+            .0
+            .gen_bool(LEAVE_CHANCE);
     let mut hives = world.resource_mut::<Hives>();
     let Some(housed) = hives.living.get_mut(&pos.to_array()) else {
         return;

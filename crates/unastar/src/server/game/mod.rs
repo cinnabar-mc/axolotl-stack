@@ -1130,7 +1130,6 @@ impl GameServer {
             (
                 crate::entity::mob::life::dancing::tick_dances,
                 crate::entity::mob::life::allay::tick_allays,
-                crate::entity::mob::life::imitation::imitate,
                 crate::entity::mob::life::happy_ghast::heal_happy_ghasts,
             )
                 .chain()

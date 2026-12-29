@@ -168,15 +168,18 @@ pub(super) fn fact(world: &World, entity: Entity, test: &FilterTest) -> Option<F
     })
 }
 
-/// `weather`: the state `/weather query` reports, or `precipitation` for any
-/// but clear skies.
+/// `weather`: `clear` until a fifth of the rain has come and once less than that
+/// is left (BDS 1.26.71: bees sought shelter 20 ticks after rain began and came
+/// out from 82 after it ended), not what `/weather query` reports at once.
 fn is_weather(world: &World, wanted: &str) -> bool {
     use crate::world::weather::{WeatherState, levels};
     let (levels, now) = levels(world);
+    if !levels.rain_falls(now) {
+        return wanted == "clear";
+    }
     match levels.reported(now) {
-        WeatherState::Clear => wanted == "clear",
-        WeatherState::Rain => matches!(wanted, "rain" | "precipitation"),
         WeatherState::Thunder => matches!(wanted, "thunderstorm" | "precipitation"),
+        WeatherState::Rain | WeatherState::Clear => matches!(wanted, "rain" | "precipitation"),
     }
 }
 

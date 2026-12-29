@@ -59,14 +59,14 @@ def level_dat(experiments: tuple[str, ...]) -> bytes:
     return struct.pack('<ii', 10, len(body)) + body
 
 
-def manifest(name: str, modules: dict[str, str]) -> dict:
-    ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f'bds-gametest-{name}-{part}')) for part in ('pack', 'script')]
+def manifest(name: str, modules: dict[str, str], data: bool = False) -> dict:
+    ids = [str(uuid.uuid5(uuid.NAMESPACE_URL, f'bds-gametest-{name}-{part}')) for part in ('pack', 'script', 'data')]
     return {
         'format_version': 2,
         'header': {'name': name, 'description': 'measurement', 'uuid': ids[0], 'version': [1, 0, 0],
                    'min_engine_version': [1, 21, 0]},
         'modules': [{'type': 'script', 'language': 'javascript', 'uuid': ids[1], 'version': [1, 0, 0],
-                     'entry': 'scripts/main.js'}],
+                     'entry': 'scripts/main.js'}] + [{'type': 'data', 'uuid': ids[2], 'version': [1, 0, 0]}] * data,
         'dependencies': [{'module_name': module, 'version': version} for module, version in modules.items()],
     }
 
@@ -82,7 +82,7 @@ def new_world(server: Path, packs: dict[str, tuple[dict[str, str], dict[str, str
     listed = []
     for name, (modules, files) in packs.items():
         folder = world / 'behavior_packs' / name
-        head = manifest(name, modules)
+        head = manifest(name, modules, any(not path.startswith('scripts/') for path in files))
         for path, content in {**files, 'manifest.json': json.dumps(head)}.items():
             (folder / path).parent.mkdir(parents=True, exist_ok=True)
             (folder / path).write_bytes(content if isinstance(content, bytes) else content.encode())

@@ -1,13 +1,11 @@
-//! Mobs that dance beside a jukebox while it plays: the allay and the parrot
-//! ([`DanceClass`]). Clients draw the dance from the `DANCING` actor flag.
+//! Mobs that dance beside a jukebox while it plays: the allay ([`DanceClass`]).
+//! Clients draw the dance from the `DANCING` actor flag.
 //!
-//! A dancer stops when the disc ends or leaves the jukebox, or when it gets
-//! out of range. The allay joins a disc that is already playing, the parrot
-//! only dances to one put in while it is near.
-//!
-//! The parrot's range and its rule about starting are the Minecraft Wiki's for
-//! both editions; the allay's range is Java Edition's. No capture shows either
-//! dancing.
+//! BDS 1.26.71 (`docs/research/flyers-bds-1.26.71.md`): an allay dances to a disc
+//! put in while it is near, until the disc ends or leaves the jukebox or it gets
+//! out of range. It never joins a disc that is already playing. Parrots are not
+//! told to dance, nor do they sound like the monsters around them: no packet
+//! came of 200 parrots.
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -47,7 +45,7 @@ pub fn tick_dances(
         let next = playing
             .iter()
             .filter(|song| distance(song) <= range)
-            .filter(|song| now == Some(song.block) || dances.0.joins_late || song.started)
+            .filter(|song| now == Some(song.block) || song.started)
             // It keeps to the jukebox it dances to, else takes the nearest.
             .min_by(|a, b| {
                 let rank = |song: &jukebox::Playing| (now != Some(song.block), distance(song));

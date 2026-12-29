@@ -43,8 +43,8 @@ use crate::entity::mob::components::{
     StayWhileSittingGoal, TeleportToOwnerGoal,
 };
 use crate::entity::mob::constants::{
-    HURT_BY_TARGET_MEMORY_TICKS, PET_FAIR_GAME, PET_HEAD_TURN, PET_NEVER_ATTACKS, PET_REPATH_TICKS,
-    PET_TELEPORT_ATTEMPTS, PET_TELEPORT_DISTANCE,
+    FLYING_PET_TELEPORT_DISTANCE, HURT_BY_TARGET_MEMORY_TICKS, PET_FAIR_GAME, PET_HEAD_TURN,
+    PET_NEVER_ATTACKS, PET_REPATH_TICKS, PET_TELEPORT_ATTEMPTS, PET_TELEPORT_DISTANCE,
 };
 use crate::entity::mob::events::MobFacts;
 use crate::entity::mob::leash::Leashed;
@@ -210,8 +210,9 @@ impl GoalContext<'_> {
         Some((eye - DVec3::Y * PLAYER_EYE_HEIGHT, eye))
     }
 
-    /// A place to stand `ring` blocks (or one less) from the owner's feet on
-    /// x or z and at most one block above or below.
+    /// A place to stand `ring` blocks from the owner's feet on x or z, never
+    /// nearer (BDS 1.26.71: all of 15 parrots), and at most one block above or
+    /// below.
     fn place_beside(&mut self, owner: DVec3, ring: i32) -> Option<DVec3> {
         let origin = (owner + DVec3::Y * 1.0e-3).floor().as_ivec3();
         for _ in 0..PET_TELEPORT_ATTEMPTS {
@@ -220,7 +221,7 @@ impl GoalContext<'_> {
                 self.rng.gen_range(-1..=1),
                 self.rng.gen_range(-ring..=ring),
             );
-            if offset.x.abs().max(offset.z.abs()) < (ring - 1).max(1) {
+            if offset.x.abs().max(offset.z.abs()) < ring {
                 continue;
             }
             let place = standing_place(
@@ -284,7 +285,12 @@ impl GoalContext<'_> {
             return;
         }
         self.states.owner.repath = PET_REPATH_TICKS;
-        if goal.can_teleport && feet.distance(self.body.feet) >= PET_TELEPORT_DISTANCE {
+        let far = if self.flies() {
+            FLYING_PET_TELEPORT_DISTANCE
+        } else {
+            PET_TELEPORT_DISTANCE
+        };
+        if goal.can_teleport && feet.distance(self.body.feet) >= far {
             if let Some(place) = self.place_beside(feet, goal.teleport_ring) {
                 self.teleport(place);
             }
