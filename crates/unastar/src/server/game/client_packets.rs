@@ -50,7 +50,7 @@ use jolyne::valentine::{
 };
 use valentine::bedrock::codec::BedrockSized;
 
-use super::block_actors::data_packet;
+use super::block_actors;
 use super::item_use;
 use super::liquids::live::{Change, Repeats, batch_packets};
 use super::types::block_network_ids;
@@ -60,7 +60,9 @@ use crate::entity::player_life::send_to_player_and_viewers;
 use crate::network::outbound::SharedPacket;
 use crate::server::broadcast::players_seeing;
 use crate::world::ecs::blob_cache::Late;
-use crate::world::ecs::{BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache};
+use crate::world::ecs::{
+    BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache, ChunkViewers,
+};
 
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
@@ -262,7 +264,7 @@ fn send_changes(world: &mut World, player: Entity) -> bool {
         .and_then(BlobCache::late)
         .cloned()
     {
-        let mut packets = changes_since(world, &late);
+        let mut packets = changes_since(world, player, &late);
         let Some(session) = world.get::<PlayerSession>(player) else {
             return false;
         };
@@ -293,13 +295,19 @@ fn send_changes(world: &mut World, player: Entity) -> bool {
     true
 }
 
-/// The blocks of both layers and the block actors of a sub-chunk that are not
-/// as the blob has them.
-fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
+/// What `player` is told of the blocks of both layers and the block actors of a sub-chunk
+/// that are not as the blob has them, the actors as the senders of their kind tell them.
+/// Nothing of a chunk it no longer sees: that comes whole when it sees it again.
+fn changes_since(world: &mut World, player: Entity, late: &Late) -> Vec<McpePacket> {
     let [x, y, z] = late.place;
+    let seen = |chunk: &Entity| {
+        let viewers = world.get::<ChunkViewers>(*chunk);
+        viewers.is_some_and(|viewers| viewers.contains(player))
+    };
     let Some(chunk) = world
         .get_resource::<ChunkManager>()
         .and_then(|chunks| chunks.get_by_coords(x, z))
+        .filter(seen)
     else {
         return Vec::new();
     };
@@ -331,16 +339,16 @@ fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
             sync: None,
         })
         .collect();
-    batch_packets(&blocks, Repeats::Merged, |state| ids.to_wire(state))
-        .into_iter()
-        .map(|(_, packet)| packet)
-        .chain(
-            changes
-                .actors
-                .iter()
-                .map(|actor| data_packet(IVec3::from_array(actor.position()), actor)),
-        )
-        .collect()
+    let actors = changes.actors.iter();
+    let actors: Vec<IVec3> = actors
+        .map(|actor| IVec3::from_array(actor.position()))
+        .collect();
+    let blocks = batch_packets(&blocks, Repeats::Merged, |state| ids.to_wire(state));
+    let mut packets: Vec<McpePacket> = blocks.into_iter().map(|(_, packet)| packet).collect();
+    for pos in actors {
+        packets.extend(block_actors::shown(world, pos));
+    }
+    packets
 }
 
 /// The violation BDS sends for an unknown close reason (without BDS's

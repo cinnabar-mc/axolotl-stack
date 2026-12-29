@@ -29,7 +29,7 @@ A packet that goes to several players SHALL be encoded once, off the tick, and i
 Evidence: crates/unastar/src/network/outbound.rs (`SharedPacket`, test `a_shared_packet_is_encoded_once_for_all_sessions`), crates/unastar/src/entity/mob/net/network.rs (test `viewers_of_one_cadence_share_a_move`)
 
 ### Requirement: A full outbound queue leaves no ghost block
-A block or block actor whose change the outbound queue has no room for SHALL be told to the viewer once there is room, as it is then and as its own senders tell it: what a container holds and what a vault has yet to give MUST NOT be sent. One in a chunk the player no longer sees, or in a dimension it left, MUST be forgotten.
+A block or block actor whose change the outbound queue has no room for SHALL be told to the viewer once there is room, as it is then and as its own senders tell it: what a container holds and what a vault has yet to give MUST NOT be sent. The same holds for what changed under a blob since the client was told of it. One in a chunk the player no longer sees, or in a dimension it left, MUST be forgotten.
 
 #### Scenario: Blocks change while the queue is full
 - **WHEN** blocks change, some of them twice, while a viewer's queue is full
@@ -39,11 +39,15 @@ A block or block actor whose change the outbound queue has no room for SHALL be 
 - **WHEN** a full chest is placed or paired while a viewer's queue is full
 - **THEN** the viewer is told later exactly what the others were told, not what is in it
 
+#### Scenario: A chest is filled under a blob
+- **WHEN** the news of an empty chest placed under a blob has no room, and the chest is filled before there is some
+- **THEN** the client is told what others are told of a chest, and nothing if it no longer sees it
+
 #### Scenario: The player leaves the dimension
 - **WHEN** a player that is owed blocks goes to another dimension
 - **THEN** nothing is told at their places there
 
-Evidence: crates/unastar/src/server/broadcast.rs (`send_owed_blocks`, test `a_full_queue_leaves_no_ghost_block`), crates/unastar/src/server/game/block_actors.rs (`shown`), crates/unastar/src/server/game/containers/tests.rs (test `a_full_queue_tells_nobody_what_a_container_holds`), crates/unastar/src/server/game/utility/tests/vaults.rs (test `a_full_queue_tells_nobody_what_a_vault_will_give`), crates/unastar/src/dimension/travel/tests.rs (test `blocks_it_was_not_told_of_stay_behind`)
+Evidence: crates/unastar/src/server/broadcast.rs (`send_owed_blocks`, test `a_full_queue_leaves_no_ghost_block`), crates/unastar/src/server/game/block_actors.rs (`shown`), crates/unastar/src/server/game/containers/tests.rs (test `a_full_queue_tells_nobody_what_a_container_holds`), crates/unastar/src/server/game/utility/tests/vaults.rs (test `a_full_queue_tells_nobody_what_a_vault_will_give`), crates/unastar/src/server/game/client_packets.rs (tests `a_blob_tells_nobody_what_a_chest_holds`, `a_blob_brings_no_news_of_a_chunk_out_of_view`), crates/unastar/src/dimension/travel/tests.rs (test `blocks_it_was_not_told_of_stay_behind`)
 
 ### Requirement: A full outbound queue leaves no item where it was
 A viewer whose queue had no room for an update of an item, a falling block or an experience orb SHALL be told its whole state once there is room, and none of its updates before that.

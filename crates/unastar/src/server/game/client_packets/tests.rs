@@ -11,7 +11,7 @@ use crate::server::broadcast::EntityGrid;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::packet_queues::{ChunkAction, ChunkPacketQueue};
 use crate::server::game::{GameServer, PlayerSpawnData};
-use crate::world::ecs::{Blob, ChunkData, ChunkManager};
+use crate::world::ecs::{Blob, ChunkData, ChunkManager, ChunkViewers};
 use glam::DVec3;
 use jolyne::valentine::types::{DimensionType, EnumsAnimatePacketPayloadAction, SubChunkPos};
 use jolyne::valentine::{AnimatePacket, McpePacketData, SubChunkRequestPacket};
@@ -719,6 +719,104 @@ fn blobs_leave_room_for_what_cannot_wait() {
         .unwrap();
     assert!(drain().iter().any(|packet| matches!(packet,
         McpePacketData::BlockActorDataPacket(actor) if actor.block_position.x == at.x)));
+}
+
+/// What a client was told of block actors: their place along x, and their data.
+type ToldActors = Vec<(i32, zuri_nbt::NBTTag)>;
+
+/// The client asks for a blob under which an empty chest was placed since; the chest has to
+/// wait for room and is filled meanwhile, and the client stops seeing it unless it stays
+/// `in_view`. What it is told of the chest once there is room, and what others are told now.
+fn told_of_a_chest_filled_under_a_blob(in_view: bool) -> (ToldActors, ToldActors) {
+    use bevy_ecs::system::RunSystemOnce;
+    use outbound::{DEFERRABLE_PACKETS, PACKETS};
+    use zuri_nbt::{NBTTag, tag};
+
+    use crate::server::game::{block_actors, blocks, containers};
+    use crate::world::block_entity::NetworkReader;
+    let mut h = Replay::new();
+    let player = h.player;
+    let world = h.world();
+    let claim = ClientCacheStatusPacket {
+        iscachesupported: true,
+    };
+    blob_cache_claimed(world, player, &claim);
+    let (tx, mut own) = outbound::channel(PACKETS);
+    world.get_mut::<PlayerSession>(player).unwrap().outbound_tx = tx;
+    let mut told = || -> ToldActors {
+        std::iter::from_fn(|| Some(own.try_recv().ok()?.data))
+            .filter_map(|packet| match packet {
+                McpePacketData::BlockActorDataPacket(actor) => Some(actor),
+                _ => None,
+            })
+            .map(|actor| {
+                let data = NBTTag::read(&mut actor.actor_data_tags.0.as_ref(), NetworkReader);
+                (actor.block_position.x, data.unwrap())
+            })
+            .collect()
+    };
+
+    // The client is told of the terrain, then somebody places an empty chest.
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    let ids = block_network_ids(world);
+    let data = &world.get::<ChunkData>(chunk).unwrap().inner;
+    let blob = Blob::new(data.encode_subchunk(-4, ids).unwrap().into());
+    let status = ClientCacheBlobStatusPacket {
+        missing_ids: vec![blob.id],
+        found_ids: Vec::new(),
+    };
+    let mut cache = world.get_mut::<BlobCache>(player).unwrap();
+    assert!(cache.offer_sub_chunks(&[(blob, [0, -4, 0])], Instant::now()));
+    let at = IVec3::new(3, -61, 0);
+    let blocks = BlockRegistry::vanilla();
+    let chest = blocks.get_by_name("minecraft:chest").unwrap();
+    blocks::set_block(world, at, chest.default_state_id, false);
+    containers::placed(world, at, None);
+    told();
+
+    // It asks for the blob, which takes the last room: the chest waits.
+    let session = world.get::<PlayerSession>(player).unwrap();
+    for _ in 0..DEFERRABLE_PACKETS - 1 {
+        assert!(session.send(McpePacket::from(claim.clone())));
+    }
+    answer_blob_status(world, player, &status);
+    assert!(world.get::<BlobCache>(player).unwrap().is_behind());
+    assert_eq!(told(), []);
+
+    let diamonds = crate::item::test_support::stack("minecraft:diamond", 3);
+    let mut diamonds = crate::block_entity::item_to_nbt(&diamonds);
+    diamonds.0.insert("Slot".into(), block_actors::byte(0));
+    let items = tag::List(vec![NBTTag::Compound(diamonds)]);
+    let mut full = tag::Compound(block_actors::header("Chest", at));
+    full.0.insert("Items".into(), NBTTag::List(items));
+    block_actors::write(world, at, full).unwrap();
+    containers::reload(world, at);
+    if !in_view {
+        let mut viewers = world.get_mut::<ChunkViewers>(chunk).unwrap();
+        assert!(viewers.remove(player));
+    }
+    world.run_system_once(send_owed_blobs).unwrap();
+    let later = told();
+    assert!(!world.get::<BlobCache>(player).unwrap().is_behind());
+    assert!(containers::show_state(world, at));
+    (later, told())
+}
+
+/// The client is told what everybody is told of a chest, not what is in it.
+#[test]
+fn a_blob_tells_nobody_what_a_chest_holds() {
+    let (later, live) = told_of_a_chest_filled_under_a_blob(true);
+    assert_eq!(live.len(), 1);
+    assert_eq!(later, live);
+}
+
+#[test]
+fn a_blob_brings_no_news_of_a_chunk_out_of_view() {
+    let (later, _) = told_of_a_chest_filled_under_a_blob(false);
+    assert_eq!(later, []);
 }
 
 /// More changes than a queue takes go out over several ticks, each once.
