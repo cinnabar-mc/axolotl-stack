@@ -339,7 +339,10 @@ fn a_pick_with_data_carries_the_chest_like_bds() {
         ("minecraft:chest_boat", ActorType::ChestBoat),
     ] {
         let measured = &unastar_data::actor_picks::vanilla().items[&actor];
-        let bds = measured.data_user_data.as_deref().unwrap();
+        // Each server's own version stands in it.
+        let mut bds = measured.data_user_data.clone().unwrap();
+        let version = bds.windows(7).position(|text| text == b"1.26.51").unwrap();
+        bds[version..version + 7].copy_from_slice(b"1.26.71");
         for with_data in [true, false] {
             let mut pick = Pick::new(GameMode::Creative);
             let carrier = pick.mob(identifier);
@@ -351,7 +354,7 @@ fn a_pick_with_data_carries_the_chest_like_bds() {
             let stack = main.0.item(0).unwrap();
             assert_eq!(stack.item_id(), measured.item);
             if with_data {
-                assert_eq!(stack.nbt().map(|data| &data[..]), Some(bds));
+                assert_eq!(stack.nbt().map(|data| &data[..]), Some(&bds[..]));
             } else {
                 assert!(stack.nbt().is_none());
             }

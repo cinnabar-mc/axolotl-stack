@@ -1,4 +1,4 @@
-//! Consumer-visible identity checks against pinned BDS 1.26.51 measurements.
+//! Consumer-visible identity checks against pinned 1.26.70 measurements.
 
 use std::collections::BTreeMap;
 
@@ -6,20 +6,20 @@ use serde::Deserialize;
 use unastar_data::{biomes, blocks, give, items};
 
 #[test]
-fn block_lookup_uses_1_26_51_palette_ordinals() {
+fn block_lookup_uses_1_26_70_palette_ordinals() {
     let stone = blocks::get("minecraft:stone").unwrap();
-    assert_eq!(stone.default_state_id, 3317);
-    assert_eq!(blocks::by_runtime_id(3317), Some(stone));
+    assert_eq!(stone.default_state_id, 3524);
+    assert_eq!(blocks::by_runtime_id(3524), Some(stone));
     // The Bedrock identifier for the oak door is wooden_door.
     let door = blocks::get("minecraft:wooden_door").unwrap();
-    assert_eq!((door.min_state_id, door.max_state_id), (7380, 7411));
-    assert_eq!(blocks::by_runtime_id(7411), Some(door));
-    assert_ne!(blocks::by_runtime_id(7412), Some(door));
+    assert_eq!((door.min_state_id, door.max_state_id), (8109, 8140));
+    assert_eq!(blocks::by_runtime_id(8140), Some(door));
+    assert_ne!(blocks::by_runtime_id(8141), Some(door));
     assert_eq!(
         blocks::get("minecraft:air").unwrap().default_state_id,
-        17025
+        19888
     );
-    assert!(blocks::by_runtime_id(22091).is_none());
+    assert!(blocks::by_runtime_id(25047).is_none());
 }
 
 #[test]
@@ -43,7 +43,7 @@ fn block_physics_use_native_measurements_not_prismarine_scaling() {
 
 #[test]
 fn native_items_preserve_signed_network_ids_and_typed_properties() {
-    assert_eq!(items::vanilla().len(), 2076);
+    assert_eq!(items::vanilla().len(), 2109);
     let button = items::get("minecraft:acacia_button").unwrap();
     assert_eq!(button.network_id, -140);
     assert_eq!(items::by_network_id(-140), Some(button));
@@ -110,4 +110,33 @@ fn every_item_stacks_as_bds_gives_it() {
 fn new_native_biomes_keep_their_wire_ids() {
     assert_eq!(biomes::get("minecraft:sulfur_caves").unwrap().id, 194);
     assert_eq!(biomes::get("minecraft:dappled_forest").unwrap().id, 195);
+    assert_eq!(biomes::get("minecraft:ice_caves").unwrap().id, 196);
+}
+
+/// The Java-style generator's table of block numbers (Java state 0 is air, 1 stone) is of
+/// this palette: with another version's every block it places would be a wrong one.
+#[test]
+fn java_blocks_have_the_numbers_of_this_palette() {
+    let table = include_str!("../../unastar_noise/java_data/bedrock_blocks.json");
+    let table: serde_json::Value = serde_json::from_str(table).unwrap();
+    let version = table["bedrock_version"].as_str().unwrap();
+    assert!(blocks::SOURCE.ends_with(&version.replace('.', "_")));
+    let numbers = table["bedrock_ordinals"].as_array().unwrap();
+    let block = |java: usize| {
+        let state = numbers[java].as_u64().unwrap().try_into().unwrap();
+        blocks::by_runtime_id(state).unwrap().identifier
+    };
+    assert_eq!((block(0), block(1)), ("minecraft:air", "minecraft:stone"));
+    assert!((0..numbers.len()).all(|java| !block(java).is_empty()));
+    // Java's states of these blocks are Bedrock's: every one of them is another number.
+    for (name, states) in [
+        ("minecraft:chorus_plant", 64),
+        ("minecraft:fire", 512),
+        ("minecraft:redstone_wire", 1296),
+    ] {
+        let of_block = (0..numbers.len()).filter(|&java| block(java) == name);
+        let distinct: std::collections::BTreeSet<_> =
+            of_block.map(|java| numbers[java].as_u64()).collect();
+        assert_eq!(distinct.len(), states, "{name}");
+    }
 }

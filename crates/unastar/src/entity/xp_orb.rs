@@ -501,9 +501,8 @@ mod tests {
     #[test]
     fn orb_add_actor_matches_the_native_summon() {
         let bytes =
-            include_bytes!("../../../bds-extractor/captures/1.26.51/operator/summons/xp_orb.bin");
+            include_bytes!("../../../bds-extractor/captures/1.26.71/operator/summons/xp_orb.bin");
         assert_eq!(bytes[0], 0x0d);
-        let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
         let mut input = &bytes[1..];
         let native = AddActorPacket::decode(&mut input, ()).unwrap();
         let ours = add_actor_packet(

@@ -160,18 +160,18 @@ fn held(a: &mut Arena, slot: usize) -> ItemStack {
         .clone()
 }
 
-/// Each mob's `AddActor` equals its BDS 1.26.51 summon's: the captured
-/// hoglin is a baby, the piglin carries a crossbow (`VARIANT` 0) and an
+/// Each mob's `AddActor` equals its BDS 1.26.71 summon's: the
+/// piglin carries a crossbow (`VARIANT` 0) and an
 /// inventory of eight slots, and both piglins are door openers.
 #[test]
 fn summons_match_the_native_ones() {
     let captures: [(&str, bool, i32, &[u8]); 3] = [
         (
             HOGLIN,
-            true,
+            false,
             0,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/hoglin.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/hoglin.bin"
             ),
         ),
         (
@@ -179,7 +179,7 @@ fn summons_match_the_native_ones() {
             false,
             0,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/piglin.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/piglin.bin"
             ),
         ),
         (
@@ -187,7 +187,7 @@ fn summons_match_the_native_ones() {
             false,
             1,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/piglin_brute.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/piglin_brute.bin"
             ),
         ),
     ];

@@ -86,7 +86,33 @@ pub fn composting_chance(item: &str) -> Option<u32> {
 /// The instrument a note block plays on the block `identifier`; 0 (the harp) on
 /// one that was not measured.
 pub fn instrument(identifier: &str) -> u8 {
-    INSTRUMENTS.get(identifier).copied().unwrap_or(0)
+    since_1_26_70(identifier)
+        .or_else(|| INSTRUMENTS.get(identifier).copied())
+        .unwrap_or(0)
+}
+
+/// The instrument of a block whose document names one (`minecraft:instrument_sound`) since
+/// 1.26.70, which came after the measuring: new blocks, and slabs and stairs of wool and of
+/// concrete, which sounded otherwise.
+fn since_1_26_70(identifier: &str) -> Option<u8> {
+    let name = identifier.strip_prefix("minecraft:")?;
+    let cut = name.ends_with("_slab") || name.ends_with("_stairs");
+    let starts = |stem: &str| name.starts_with(stem);
+    if starts("packed_ice_brick") && !name.ends_with("_wall") || name == "chiseled_packed_ice" {
+        Some(8)
+    } else if starts("snow_brick") {
+        Some(0)
+    } else if cut && name.contains("_wool_") {
+        Some(7)
+    } else if cut && name.contains("_concrete_")
+        || starts("calcite_")
+        || starts("polished_calcite")
+        || name == "chiseled_soulshale"
+    {
+        Some(1)
+    } else {
+        None
+    }
 }
 
 /// What a note block plays under the block `identifier` instead, if that is a
@@ -134,7 +160,50 @@ mod tests {
         assert_eq!(colours.len(), 16);
     }
 
-    /// Every block of the palette is measured once, or listed as not measured.
+    /// Blocks of 1.26.70 whose documents, if they have one, name no instrument.
+    const UNKNOWN_OF_1_26_70: [&str; 4] = [
+        "minecraft:brittle_ice",
+        "minecraft:ice_crystal",
+        "minecraft:icicle",
+        "minecraft:packed_ice_brick_wall",
+    ];
+
+    /// What the documents of the pack say is what is played.
+    #[test]
+    fn note_blocks_play_what_the_documents_say() {
+        let folder = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/data/vanilla_bp/behavior_pack/blocks"
+        );
+        let Ok(files) = std::fs::read_dir(folder) else {
+            return;
+        };
+        let mut named = 0;
+        for file in files {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            let document = unastar_packs::json::parse("a block", &bytes).unwrap();
+            let block = &document["minecraft:block"];
+            let name = block["description"]["identifier"].as_str().unwrap();
+            let sound = &block["components"]["minecraft:instrument_sound"]["up"];
+            let expected = match sound.as_str() {
+                None => {
+                    assert_eq!(since_1_26_70(name), None, "{name}");
+                    continue;
+                }
+                Some("note.harp") => 0,
+                Some("note.bd") => 1,
+                Some("note.guitar") => 7,
+                Some("note.chime") => 8,
+                Some(other) => panic!("{name}: {other}"),
+            };
+            assert_eq!(since_1_26_70(name), Some(expected), "{name}");
+            named += 1;
+        }
+        assert_eq!(named, 122);
+    }
+
+    /// Every block of the palette is measured once, or listed as not measured, or has its
+    /// instrument from its document.
     #[test]
     fn note_blocks_know_every_block() {
         let table = &*NOTE_BLOCKS;
@@ -142,7 +211,11 @@ mod tests {
         assert_eq!(listed, INSTRUMENTS.len(), "a block has one instrument");
         for block in &crate::blocks::ALL_BLOCKS {
             let (name, open) = (block.identifier, &table._not_measured);
-            let measured = INSTRUMENTS.contains_key(name);
+            if UNKNOWN_OF_1_26_70.contains(&name) {
+                assert_eq!(super::instrument(name), 0, "{name}");
+                continue;
+            }
+            let measured = INSTRUMENTS.contains_key(name) || since_1_26_70(name).is_some();
             assert_ne!(measured, open.iter().any(|open| open == name), "{name}");
         }
         for block in INSTRUMENTS

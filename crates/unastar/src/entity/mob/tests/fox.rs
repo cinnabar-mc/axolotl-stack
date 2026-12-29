@@ -117,7 +117,7 @@ fn count(a: &mut Arena, fox: Entity, item: &str) -> u32 {
 #[test]
 fn spawned_fox_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/fox.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/fox.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(

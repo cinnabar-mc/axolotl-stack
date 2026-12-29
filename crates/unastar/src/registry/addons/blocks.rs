@@ -43,7 +43,7 @@ const MAX_PERMUTATIONS: usize = 1024;
 const MAX_CHECKS: usize = 1 << 21;
 
 /// Components of the server alone: no definition of BDS has them.
-const UNTOLD: [&str; 8] = [
+const UNTOLD: [&str; 9] = [
     "tags",
     "loot",
     "destructible_by_explosion",
@@ -52,16 +52,18 @@ const UNTOLD: [&str; 8] = [
     "movable",
     "instrument_sound",
     "chest_obstruction",
+    "vibration_properties",
 ];
 
 /// Components this server does nothing with, whether clients are told or not.
-const WITHOUT_EFFECT: [&str; 6] = [
+const WITHOUT_EFFECT: [&str; 7] = [
     "chest_obstruction",
     "connection_rule",
     "instrument_sound",
     "liquid_detection",
     "precipitation_interactions",
     "support",
+    "vibration_properties",
 ];
 
 /// A block a pack defines.
@@ -313,7 +315,6 @@ impl PackBlock {
             |name: &str, unset: &str| text(menu.get(name).and_then(Value::as_str).unwrap_or(unset));
         let hidden = menu.get("is_hidden_in_commands") == Some(&Value::Bool(true));
         let mut fields = BTreeMap::from([
-            ("components".into(), told(&self.components)?),
             (
                 "menu_category".into(),
                 compound([
@@ -330,6 +331,14 @@ impl PackBlock {
             fields.insert("blockTags".into(), texts(&tags));
         }
         let mut permutations = Vec::new();
+        // BDS leaves an empty compound out (`packed_ice_brick_wall`).
+        let components = told(&self.components)?;
+        if components
+            .as_compound()
+            .is_some_and(|told| !told.is_empty())
+        {
+            fields.insert("components".into(), components);
+        }
         for permutation in &self.permutations {
             let components = told(&permutation.components)?;
             // One that only the server needs is not sent.
@@ -517,11 +526,15 @@ fn hardness(components: &Map<String, Value>) -> Result<f32, String> {
     match component(components, "destructible_by_mining") {
         None | Some(Value::Bool(true)) => Ok(UNSET_HARDNESS),
         Some(Value::Bool(false)) => Ok(-1.0),
-        Some(value) => {
-            let seconds = inner(value, "seconds_to_destroy");
-            number_in("seconds_to_destroy", seconds, 0.0, 1_000_000.0)
-        }
+        Some(value) => number_in("seconds_to_destroy", mining_time(value), 0.0, 1_000_000.0),
     }
+}
+
+/// Of `destructible_by_mining`; documents of 1.26.70 call it `base_time_to_destroy`, and
+/// BDS tells both alike.
+fn mining_time(value: &Value) -> &Value {
+    let new = value.get("base_time_to_destroy");
+    new.unwrap_or_else(|| inner(value, "seconds_to_destroy"))
 }
 
 fn resistance(components: &Map<String, Value>) -> Result<f32, String> {
@@ -727,6 +740,9 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
             compound([
                 ("boxes", Tag::List(boxes.collect())),
                 ("enabled", flag(enabled)),
+                // Both since 1.26.71; no vanilla block uses them.
+                ("shape", text("")),
+                ("useVoxelShapes", flag(false)),
             ])
         }
         "selection_box" => {
@@ -742,7 +758,7 @@ fn tell(name: &str, value: &Value) -> Result<Option<Tag>, String> {
             Value::Bool(true) => return Ok(None),
             Value::Bool(false) => compound([("value", Tag::Float(-1.0))]),
             value => {
-                let seconds = number(name, inner(value, "seconds_to_destroy"))?;
+                let seconds = number(name, mining_time(value))?;
                 compound([("value", Tag::Float(seconds))])
             }
         },
@@ -949,7 +965,9 @@ mod tests {
             .as_object()
             .unwrap()
             .clone();
-        let kinds = data.remove("block_archetype").unwrap();
+        let Some(kinds) = data.remove("block_archetype") else {
+            return plain(&Value::Object(data));
+        };
         let (kind, body) = kinds.as_object().unwrap().iter().next().unwrap();
         let Tag::Compound(mut archetype) = plain(body) else {
             panic!()
@@ -962,29 +980,38 @@ mod tests {
         Tag::Compound(data)
     }
 
-    /// Every data-driven block of BDS 1.26.51, defined from its pack document,
+    /// Every data-driven block of BDS 1.26.71, defined from its pack document,
     /// is what BDS sends in `StartGame`.
     #[test]
-    fn vanilla_blocks_are_defined_as_bds_1_26_51_defines_them() {
+    fn vanilla_blocks_are_defined_as_bds_defines_them() {
         let folder = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../unastar-data/data/vanilla_bp/behavior_pack/blocks"
         );
         let mut made = 0;
+        let mut wrong = Vec::new();
         for file in std::fs::read_dir(folder).unwrap() {
             let path = file.unwrap().path();
             let origin = path.display().to_string();
             let bytes = std::fs::read(&path).unwrap();
             let document = unastar_packs::json::parse(&origin, &bytes).unwrap();
-            let block = parse(&origin, &document).unwrap();
+            let block = parse(&origin, &document).unwrap_or_else(|e| panic!("{origin}: {e}"));
             let native = unastar_data::blocks::get(&block.identifier).unwrap();
             let own = vanilla_data(&block.description);
             let ours = block.definition(&Vec::new(), own).unwrap();
-            assert_eq!(Some(ours.as_slice()), native.server_definition, "{origin}");
+            if Some(ours.as_slice()) != native.server_definition {
+                let [ours, bds] = [&ours[..], native.server_definition.unwrap_or_default()]
+                    .map(|bytes| bytes.escape_ascii().to_string());
+                wrong.push(format!(
+                    "{}:\n  ours {ours}\n  BDS  {bds}",
+                    block.identifier
+                ));
+            }
             assert_eq!(block.untold(), Vec::<String>::new(), "{origin}");
             made += 1;
         }
-        assert_eq!(made, 98);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+        assert_eq!(made, 125);
     }
 
     fn marble() -> Value {

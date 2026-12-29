@@ -60,7 +60,7 @@ fn dug(a: &mut Arena, sniffer: Entity) -> Vec<IVec3> {
 #[test]
 fn spawned_sniffer_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/sniffer.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/sniffer.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(
@@ -68,8 +68,7 @@ fn spawned_sniffer_add_actor_matches_native_summon() {
         f64::from(native.position.y),
         f64::from(native.position.z),
     );
-    // BDS drew a snifflet.
-    let sniffer = a.spawn(SNIFFER, feet, true);
+    let sniffer = a.adult(SNIFFER, feet);
     assert_add_actor_matches(a.world(), SNIFFER, sniffer, &native);
 }
 

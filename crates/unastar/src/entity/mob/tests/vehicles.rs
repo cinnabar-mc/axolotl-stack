@@ -157,49 +157,49 @@ fn vehicles_spawn_as_bds_sends_them() {
         (
             BOAT,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/boat.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/boat.bin"
             )[..],
             0.375,
         ),
         (
             CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/minecart.bin"
             )[..],
             0.35,
         ),
         (
             TNT_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/tnt_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/tnt_minecart.bin"
             )[..],
             0.35,
         ),
         (
             COMMAND_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/command_block_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/command_block_minecart.bin"
             )[..],
             0.35,
         ),
         (
             CHEST_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chest_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/chest_minecart.bin"
             )[..],
             0.35,
         ),
         (
             HOPPER_CART,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/hopper_minecart.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/hopper_minecart.bin"
             )[..],
             0.35,
         ),
         (
             CHEST_BOAT,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/chest_boat.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/chest_boat.bin"
             )[..],
             0.375,
         ),
@@ -1130,10 +1130,16 @@ fn a_carried_chest_is_saved_as_bds_writes_it_and_comes_back() {
         let mut a = world_of(36);
         let carrier = a.adult(identifier, DVec3::new(8.5, SURFACE, 8.5));
         let ours = tags(&encode_for_tests(a.world(), carrier));
-        for name in ["ChestItems", "InventoryVersion"] {
-            assert!(bds.contains_key(name), "{identifier}: {name}");
-            assert_eq!(ours.get(name), bds.get(name), "{identifier}: {name}");
-        }
+        assert!(bds.contains_key("ChestItems"), "{identifier}");
+        assert_eq!(
+            ours.get("ChestItems"),
+            bds.get("ChestItems"),
+            "{identifier}"
+        );
+        // Each server's own version.
+        assert!(bds.contains_key("InventoryVersion"), "{identifier}");
+        let version = NBTTag::String("1.26.71".into());
+        assert_eq!(ours.get("InventoryVersion"), Some(&version), "{identifier}");
         stow(&mut a, carrier, 0, "minecraft:cobblestone", 64);
         stow(&mut a, carrier, 26, "minecraft:diamond", 3);
         let before = stowed(&mut a, carrier);

@@ -119,25 +119,25 @@ fn golem_blaze_and_ghast_add_actors_match_the_native_summons() {
         (
             SNOW_GOLEM,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/snow_golem.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/snow_golem.bin"
             ),
         ),
         (
             IRON_GOLEM,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/iron_golem.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/iron_golem.bin"
             ),
         ),
         (
             BLAZE,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/blaze.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/blaze.bin"
             ),
         ),
         (
             GHAST,
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/ghast.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/ghast.bin"
             ),
         ),
     ];

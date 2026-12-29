@@ -35,19 +35,20 @@ fn wool_is_what_the_vanilla_pack_says_it_is() {
         let Ok(document) = serde_json::from_str::<Value>(&text) else {
             continue;
         };
-        let description = &document["minecraft:block"]["description"];
+        let document = &document["minecraft:block"];
+        let description = &document["description"];
         let Some(name) = description["identifier"].as_str() else {
             continue;
         };
         let Some(block) = BlockRegistry::vanilla().get_by_name(name) else {
             continue;
         };
-        let data = &description["internal_vanilla_data"];
+        let data = &document["components"]["minecraft:vibration_properties"];
         let says = |key: &str| data[key] == Value::Bool(true);
-        assert_eq!(is_wool(block), says("can_occlude_vibrations"), "{name}");
+        assert_eq!(is_wool(block), says("occlude_vibrations"), "{name}");
         assert_eq!(
             dampens(&world, block.default_state_id),
-            says("can_dampen_vibrations"),
+            says("dampen_vibrations"),
             "{name}"
         );
         marked += usize::from(is_wool(block));

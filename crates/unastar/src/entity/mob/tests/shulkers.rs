@@ -236,7 +236,7 @@ fn sounds(packets: &[McpePacketData]) -> Vec<String> {
 fn a_summoned_shulkers_add_actor_matches_bds() {
     let mut a = quiet(1, GameMode::Creative);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/shulker.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/shulker.bin"
     ));
     let at = &native.position;
     let feet = DVec3::new(f64::from(at.x), f64::from(at.y), f64::from(at.z));

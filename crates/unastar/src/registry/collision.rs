@@ -1406,8 +1406,14 @@ mod tests {
     #[test]
     fn every_connection_block_has_a_family() {
         for entry in registry().iter() {
+            // Tripwire is no obstacle; fire and chorus plants show what they cling to.
+            let others = [
+                "minecraft:trip_wire",
+                "minecraft:fire",
+                "minecraft:chorus_plant",
+            ];
             if has_property(entry, Side::North.fence_property())
-                && entry.string_id != "minecraft:trip_wire"
+                && !others.contains(&entry.string_id.as_str())
             {
                 assert!(
                     matches!(
@@ -1446,7 +1452,7 @@ mod tests {
                 );
             }
         }
-        assert_eq!(walls, 33);
+        assert_eq!(walls, 38);
     }
 
     #[test]

@@ -120,6 +120,19 @@ fn select(runtime_id: u64, slot: u8) -> MobEquipmentPacket {
 
 #[test]
 fn eat_mine_and_shoot_over_loopback() {
+    // What can be eaten is in the packs, which a server has from its data directory.
+    let packs = std::env::var_os("UNASTAR_TEST_PACK")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| {
+            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../unastar-data/data/vanilla_bp")
+        });
+    if !packs.join("behavior_pack").is_dir() && !packs.join("behavior_packs").is_dir() {
+        eprintln!(
+            "missing fixture: samples or BDS packs at {}",
+            packs.display()
+        );
+        return;
+    }
     let directory = tempfile::tempdir().unwrap();
     std::env::set_current_dir(directory.path()).unwrap();
     let uuid = uuid::Uuid::new_v4();
@@ -154,6 +167,7 @@ fn eat_mine_and_shoot_over_loopback() {
     config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = format!("127.0.0.1:{port}");
     config.server.online_mode = false;
+    config.server.data_dir = Some(packs);
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
     config.server.max_chunk_radius = 2;
     config.world = unastar::world::WorldConfig::void_spawn_platform(1);

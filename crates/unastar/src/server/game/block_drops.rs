@@ -635,6 +635,56 @@ mod tests {
         );
     }
 
+    /// The tables of the behaviour pack: ice, snow and calcite give what was placed, a
+    /// double slab both of its slabs, and what needs a tool nothing without it.
+    #[test]
+    fn the_building_blocks_of_1_26_70_drop_themselves_to_their_tool() {
+        let mut world = world();
+        let tool = |name| crate::item::test_support::stack(name, 1);
+        let (pickaxe, shovel) = (
+            tool("minecraft:wooden_pickaxe"),
+            tool("minecraft:wooden_shovel"),
+        );
+        let stones = ["calcite", "polished_calcite", "polished_calcite_brick"];
+        for (stem, tool, needs_it) in stones
+            .map(|stem| (stem, &pickaxe, true))
+            .into_iter()
+            .chain([
+                ("snow_brick", &shovel, true),
+                ("packed_ice_brick", &pickaxe, true),
+            ])
+        {
+            for (kind, drop, count) in [
+                ("stairs", "stairs", 1),
+                ("slab", "slab", 1),
+                ("double_slab", "slab", 2),
+                ("wall", "wall", 1),
+            ] {
+                let block = state(&format!("minecraft:{stem}_{kind}"));
+                let expected = format!("minecraft:{stem}_{drop}");
+                let drops = block_drops(&mut world, block, Some(tool));
+                assert_eq!(ids(&drops), [(expected.as_str(), count)], "{stem}_{kind}");
+                let by_hand = block_drops(&mut world, block, None);
+                let is_native = BlockRegistry::vanilla().get_by_runtime_id(block).unwrap();
+                let needs = is_native.data.requires_correct_tool_for_drops;
+                assert_eq!(by_hand.is_empty(), needs, "{stem}_{kind} by hand");
+                assert_eq!(needs, needs_it, "{stem}_{kind}");
+            }
+        }
+        for name in [
+            "calcite_pillar",
+            "polished_calcite",
+            "polished_calcite_bricks",
+            "packed_ice_bricks",
+            "chiseled_packed_ice",
+            "chiseled_soulshale",
+        ] {
+            let name = format!("minecraft:{name}");
+            let drops = block_drops(&mut world, state(&name), Some(&pickaxe));
+            assert_eq!(ids(&drops), [(name.as_str(), 1)]);
+        }
+    }
+
     /// The upper half of tall grass has drops of its own (BDS 1.26.51 drop
     /// sweep), and gives them when it pops off too (`halves.json`: seeds
     /// after only the lower half was removed): one in eight here, as mined.

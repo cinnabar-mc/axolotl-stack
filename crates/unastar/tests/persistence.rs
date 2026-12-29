@@ -389,7 +389,8 @@ async fn disconnect_reconnect_restores_inventory_and_player_state() {
     assert_eq!(world.get::<OffhandSlot>(entity).unwrap().0.count, 12);
     assert_eq!(world.get::<HeldSlot>(entity).unwrap().0, 8);
     assert_eq!(world.get::<Health>(entity).unwrap().current, 13.0);
-    assert_eq!(world.get::<Health>(entity).unwrap().max, 24.0);
+    // Only a Health Boost raises a player's, and this one has none.
+    assert_eq!(world.get::<Health>(entity).unwrap().max, 20.0);
     assert_eq!(world.get::<Hunger>(entity).unwrap().food_level, 9);
     assert_eq!(world.get::<Hunger>(entity).unwrap().saturation, 2.5);
     assert_eq!(world.get::<Experience>(entity).unwrap().level, 7);

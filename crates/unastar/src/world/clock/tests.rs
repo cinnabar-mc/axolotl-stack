@@ -73,9 +73,7 @@ fn clock_advances_every_tick_and_stops_without_the_daylight_cycle() {
     assert_eq!(server.ecs.world().resource::<WorldTime>().ticks, 3);
 
     // BDS keeps the clock in an i32 and restarts it past the top.
-    let mut time = WorldTime {
-        ticks: WorldTime::MAX,
-    };
+    let mut time = WorldTime::at(WorldTime::MAX);
     time.advance();
     assert_eq!(time.ticks, 1);
 }
@@ -158,19 +156,19 @@ fn sky_darkens_at_night() {
 #[test]
 fn clock_registry_matches_the_bds_join_capture() {
     let bytes = include_bytes!(
-        "../../../../bds-extractor/captures/1.26.51/member/join/00032-SyncWorldClocksPacket.bin"
+        "../../../../bds-extractor/captures/1.26.71/member/join/00033-SyncWorldClocksPacket.bin"
     );
     // Packet id 344 is a two-byte varint.
     let mut input = &bytes[2..];
     let native = SyncWorldClocksPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
-    assert_eq!(clock_registry_packet(WorldTime { ticks: 32 }), native);
+    assert_eq!(clock_registry_packet(WorldTime::at(44)), native);
 }
 
 #[test]
 fn game_rules_match_the_bds_join_capture() {
     let bytes = include_bytes!(
-        "../../../../bds-extractor/captures/1.26.51/member/join/00037-GameRulesChangedPacket.bin"
+        "../../../../bds-extractor/captures/1.26.71/member/join/00038-GameRulesChangedPacket.bin"
     );
     let mut input = &bytes[1..];
     let native = GameRulesChangedPacket::decode(&mut input, ()).unwrap();

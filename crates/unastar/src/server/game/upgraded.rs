@@ -1,8 +1,8 @@
-//! Fences, panes, stairs and walls from worlds of older games.
+//! Fences, panes, stairs, walls and dust from worlds of older games.
 //!
 //! Since 1.26.50 the world says how these blocks meet those beside them (the arms of a
 //! fence, the corner of stairs), and since 1.16 how a wall does; before, every client
-//! worked it out. A chunk saved by an older game has none of it. It is worked out when the
+//! worked it out. Redstone dust, fire and chorus plants say it since 1.26.60. A chunk saved by an older game has none of it. It is worked out when the
 //! chunk is loaded, by the rules of a block that is placed; along the border of a chunk once
 //! the chunk beside it is there, for which a note is saved with the chunk
 //! (`storage::keys::KEY_UNSHAPED`).

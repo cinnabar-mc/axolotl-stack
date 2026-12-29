@@ -249,6 +249,8 @@ fn engine_default(component: &str, field: &str) -> Option<Value> {
         ("projectile", "power") => 1.3.into(),
         ("projectile", "should_bounce") => "no".into(),
         ("projectile", "splash_range") => 4.into(),
+        ("projectile", "spread_fire") => true.into(),
+        ("scale_by_age", "end_scale" | "start_scale") => 1.into(),
         ("spawn_on_death", "additional_spawn_range") => json!({"max":0,"min":0}),
         ("spawn_on_death", "entity_to_spawn") => "self".into(),
         ("spawn_on_death", "inherit_parent_name") => true.into(),
@@ -742,6 +744,9 @@ fn behavior_default(goal: &str, field: &str) -> Option<Value> {
         ("timer_flag_1" | "timer_flag_2" | "timer_flag_3", "duration_range") => {
             json!({"max":0,"min":0})
         }
+        ("timer_flag_1" | "timer_flag_2" | "timer_flag_3", "trigger_on_end_when_interrupted") => {
+            true.into()
+        }
         ("trade_interest", "carried_item_switch_time" | "cooldown") => 2.into(),
         ("trade_interest", "interest_time") => 45.into(),
         ("trade_interest", "remove_item_time") => 1.into(),
@@ -804,10 +809,13 @@ fn property_default(path: &str, pointer: &str) -> Option<Value> {
         ("DrinkPotionGoalDefinition__PotionData", "chance") => 1.into(),
         ("DrinkPotionGoalDefinition__PotionData", "id") => (-1).into(),
         ("FreezeOnHitSubcomponentDefinition", "shape") => "cube".into(),
+        ("FreezeOnHitSubcomponentDefinition", "size") => 1.into(),
         ("ImpactDamageSubcomponentDefinition", "damage") => json!({"max":0,"min":0}),
         (
             "ImpactDamageSubcomponentDefinition",
-            "destroy_on_hit_requires_damage" | "set_last_hurt_requires_damage",
+            "destroy_on_hit_requires_damage"
+            | "scale_damage_with_difficulty"
+            | "set_last_hurt_requires_damage",
         ) => true.into(),
         ("ImpactDamageSubcomponentDefinition", "difficulty_randomization") => "none".into(),
         ("ImpactDamageSubcomponentDefinition", "max_critical_damage") => i32::MAX.into(),

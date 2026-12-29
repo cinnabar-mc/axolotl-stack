@@ -437,7 +437,7 @@ pub struct BlockFlags {
     pub solid: bool,
     /// `opaqueFullBlock` of the state.
     pub opaque_full_block: bool,
-    /// The block's material is a liquid (block_properties_table.json).
+    /// The block's material is a liquid ([`MATERIALS`]).
     pub liquid: bool,
     /// The block's material blocks motion.
     pub blocks_motion: bool,
@@ -457,7 +457,7 @@ pub struct BlockPalette {
 
 impl BlockPalette {
     /// Load `canonical_block_states.nbt` and `block_tags.json` from protocolgen's
-    /// native 1.26.51 directory.
+    /// native 1.26.70 directory, and the materials those tables lack from [`MATERIALS`].
     pub fn load(native_dir: &Path) -> Result<Self> {
         let nbt_path = native_dir.join("canonical_block_states.nbt");
         let bytes = std::fs::read(&nbt_path).map_err(|e| Error::io(&nbt_path, e))?;
@@ -701,6 +701,13 @@ impl BlockPalette {
     }
 }
 
+/// The material of every block, which the native tables have not had since 1.26.60:
+/// `unastar-data-gen --blocks-only` writes it and says there where each is from.
+pub const MATERIALS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../unastar-data/output/block_materials.json"
+);
+
 fn load_flags(native_dir: &Path, palette: &BlockPalette) -> Result<Vec<BlockFlags>> {
     #[derive(serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
@@ -714,10 +721,6 @@ fn load_flags(native_dir: &Path, palette: &BlockPalette) -> Result<Vec<BlockFlag
         liquid: bool,
         blocks_motion: bool,
     }
-    #[derive(serde::Deserialize)]
-    struct Properties {
-        material: Material,
-    }
     let read = |name: &str| -> Result<Vec<u8>> {
         let path = native_dir.join(name);
         std::fs::read(&path).map_err(|e| Error::io(&path, e))
@@ -728,9 +731,13 @@ fn load_flags(native_dir: &Path, palette: &BlockPalette) -> Result<Vec<BlockFlag
     };
     let states: HashMap<u32, StateData> = serde_json::from_slice(&read("block_state_data.json")?)
         .map_err(json_err("block_state_data.json"))?;
-    let props: HashMap<String, Properties> =
-        serde_json::from_slice(&read("block_properties_table.json")?)
-            .map_err(json_err("block_properties_table.json"))?;
+    let materials = Path::new(MATERIALS);
+    let bytes = std::fs::read(materials).map_err(|e| Error::io(materials, e))?;
+    let materials: HashMap<String, Material> =
+        serde_json::from_slice(&bytes).map_err(|source| Error::Json {
+            origin: MATERIALS.to_owned(),
+            source,
+        })?;
     let mut out = Vec::with_capacity(palette.len as usize);
     for id in 0..palette.len {
         let (name, _, _) = palette.describe(id).expect("id in palette");
@@ -740,15 +747,9 @@ fn load_flags(native_dir: &Path, palette: &BlockPalette) -> Result<Vec<BlockFlag
                 format!("no measurements for state {id}"),
             )
         })?;
-        let material = &props
+        let material = materials
             .get(name)
-            .ok_or_else(|| {
-                Error::data(
-                    "block_properties_table.json",
-                    format!("no properties for {name}"),
-                )
-            })?
-            .material;
+            .ok_or_else(|| Error::data(MATERIALS, format!("no material for {name}")))?;
         out.push(BlockFlags {
             solid: state.solid,
             opaque_full_block: state.opaque_full_block,

@@ -7,16 +7,14 @@ use jolyne::valentine::{CraftingDataPacket, McpePacketData};
 use sha2::{Digest, Sha256};
 
 #[test]
-fn real_join_crafting_advertisement_matches_bds_1_26_51() {
-    let Ok(capture) = std::env::var("UNASTAR_CRAFTING_DATA_CAPTURE") else {
-        eprintln!(
-            "skipping external capture parity: set UNASTAR_CRAFTING_DATA_CAPTURE to the pinned CraftingData .bin"
-        );
-        return;
-    };
+fn real_join_crafting_advertisement_matches_bds() {
+    let capture = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../bds-extractor/captures/1.26.71/member/definitions/00055-CraftingDataPacket.bin"
+    );
     std::thread::Builder::new()
         .stack_size(64 * 1024 * 1024)
-        .spawn(move || run(&capture))
+        .spawn(move || run(capture))
         .unwrap()
         .join()
         .expect("parity worker")
@@ -31,7 +29,7 @@ fn run(capture: &str) -> Result<()> {
     let bytes = std::fs::read(capture)?;
     ensure!(
         format!("{:x}", Sha256::digest(&bytes))
-            == "68bbcbf58c0adc94edd90fbb4fbabf1420d5a388e14b8108c1c4aa907e594923",
+            == "c931c9b3c8c0efc63dcf59e6e428e81777ec519d235f1a4675343ccf5e20a194",
         "pinned capture SHA-256"
     );
     let mut input = bytes.as_slice();

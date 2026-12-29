@@ -12,6 +12,7 @@ use crate::item::enchant::with_enchantments;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::registry::item::item_block_state;
+use crate::server::game::capture_replay::then;
 
 /// Measured blocks whose drops are not compared, and why.
 pub(super) const NOT_COMPARED: [(&str, &str); 1] = [(
@@ -127,9 +128,13 @@ fn block(dir: &Path, name: String) -> SweptBlock {
     let entry = BlockRegistry::vanilla()
         .get_by_name(&format!("minecraft:{name}"))
         .unwrap_or_else(|| panic!("{name} is no block"));
+    // The first state that has the values the sweep, of 1.26.51, could name.
     let states: BTreeMap<BTreeMap<String, Value>, u32> = (entry.min_state_id..=entry.max_state_id)
+        .rev()
         .map(|state| {
-            let values = entry.data.properties.iter().map(|property| {
+            let properties = entry.data.properties.iter();
+            let known = properties.filter(|p| !then::shows_more(&entry.string_id, p.name));
+            let values = known.map(|property| {
                 let value = entry.state_value(state, property.name).unwrap();
                 (property.name.to_owned(), value.into())
             });

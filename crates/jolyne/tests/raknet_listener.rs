@@ -122,6 +122,60 @@ async fn listener_advertises_status_and_enforces_max_players() {
     }
 }
 
+/// A connection that says nothing, or stops after its login, is no player: it does not fill
+/// a server for one, and is gone when its first packet does not come.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_silent_connection_takes_no_players_slot() {
+    let mut listener = BedrockListener::raknet()
+        .addr("127.0.0.1:0")
+        .config(BedrockListenerConfig {
+            online_mode: false,
+            max_players: 1,
+            first_packet_timeout: Duration::from_millis(1500),
+            ..Default::default()
+        })
+        .bind()
+        .await
+        .unwrap();
+    let addr: SocketAddr = listener.local_addr().unwrap();
+    let slots = listener.player_slots();
+    let key = SecretKey::random(&mut rand::thread_rng());
+    let server = tokio::spawn(async move {
+        let mut ended = Vec::new();
+        for _ in 0..2 {
+            let stream = listener.accept().await.unwrap();
+            let key = key.clone();
+            ended.push(tokio::spawn(async move {
+                let template = WorldTemplate::default();
+                let joined = stream.accept_join_sequence(&template, &key).await;
+                joined.map(|(play, _)| play)
+            }));
+        }
+        (ended, listener)
+    });
+    let started = std::time::Instant::now();
+    // Without the game's client, which asks for the settings as it connects.
+    let _silent = tokio_raknet::RaknetStream::connect(addr).await.unwrap();
+    let client = BedrockStream::connect(addr).await.unwrap();
+    assert_eq!(slots.count(), 0, "nobody has logged in");
+    let player = client.join(ClientHandshakeConfig::random(addr, "Player"));
+    let _player = player.await.unwrap();
+    let (mut ended, _listener) = server.await.unwrap();
+    let silent = tokio::time::timeout(Duration::from_secs(10), ended.remove(0));
+    let silent = silent.await.expect("closed").unwrap();
+    assert!(matches!(
+        silent.map(|_| ()),
+        Err(JolyneError::Protocol(
+            jolyne::error::ProtocolError::Timeout(jolyne::error::HandshakePhase::NetworkSettings)
+        ))
+    ));
+    assert!(started.elapsed() >= Duration::from_millis(1400));
+    let play = ended.remove(0).await.unwrap().unwrap();
+    assert_eq!(slots.count(), 1);
+    drop(play);
+    assert_eq!(slots.count(), 0);
+}
+
 /// A limit changed while the server runs shows in the server list without a
 /// join, a leave or the periodic refresh.
 #[tokio::test]

@@ -221,7 +221,7 @@ fn new_items_are_registered_told_and_crafted() {
     );
     assert_eq!(ruby.max_stack_size(), 16);
     let apple = items.get_by_name("minecraft:apple").unwrap();
-    assert_eq!((apple.network_id(), apple.max_stack_size()), (882, 5));
+    assert_eq!((apple.network_id(), apple.max_stack_size()), (887, 5));
 
     let sent = &world.resource::<ServerWorldTemplate>().0.item_registry;
     let sent = sent
@@ -529,7 +529,9 @@ fn a_saved_stack_describes_the_block_of_this_start() {
         assert_eq!(restored("ours:marble", saved), marble as i32);
     }
     assert_eq!(restored("minecraft:stick", 60_000), 0);
-    assert_eq!(restored("minecraft:stone", 7), 7);
+    // The number stone had in 1.26.51, whose records have no hash.
+    let stone = blocks.default_state_id_by_name("minecraft:stone").unwrap();
+    assert_eq!(restored("minecraft:stone", 3317), stone as i32);
 }
 
 #[test]

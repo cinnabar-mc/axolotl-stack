@@ -362,7 +362,9 @@ fn classify(entry: &BlockEntry, state: u32) -> Kind {
         "minecraft:redstone_block" => return Kind::RedstoneBlock,
         "minecraft:redstone_torch" | "minecraft:unlit_redstone_torch" => {
             let attached = match text(entry, state, "torch_facing_direction") {
-                Some("top") => Face::Down,
+                // What `/setblock` leaves is `unknown`: it stands, and powers dust beside
+                // it, on BDS 1.26.71 (`connections-setblock.json`).
+                Some("top" | "unknown") => Face::Down,
                 Some(other) => match Face::from_name(other) {
                     Some(face) => face,
                     None => return Kind::None,

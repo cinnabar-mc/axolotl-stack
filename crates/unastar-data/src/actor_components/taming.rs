@@ -111,7 +111,7 @@ pub struct HealEffect {
 
 /// `minecraft:attack_damage`: the melee damage of the cat and the ocelot
 /// (every other mob authors `minecraft:attack`, whose damage is
-/// [`super::dynamic::AttackDamage`]).
+/// [`super::dynamic::Attack`]).
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct FixedAttackDamage {

@@ -40,17 +40,17 @@ const INSTANT_TICKS: i32 = 30;
 
 overloads! {
     pub enum EffectArgs for "effect" {
-        0 => Clear { player: Target, mode: EnumValue = "Mode", effect: Option<EffectType> },
+        0 => Clear { player: Target, mode: EnumValue = "Mode", effect: Option<EffectName> },
         1 => Give {
             player: Target,
-            effect: EffectType,
+            effect: EffectName,
             seconds: Option<i32>,
             amplifier: Option<i32>,
             hide_particles: Option<bool> = "hideParticles",
         },
         2 => GiveInfinite {
             player: Target,
-            effect: EffectType,
+            effect: EffectName,
             mode: EnumValue = "Mode",
             amplifier: Option<i32>,
             hide_particles: Option<bool> = "hideParticles",
@@ -58,8 +58,33 @@ overloads! {
     }
 }
 
-/// The captured `Effect` enum is the effect table's names
-/// ([`crate::entity::components::EFFECTS`]).
+/// An effect of the command list: the table's, or the name of one it does not have.
+#[derive(Debug, Clone, PartialEq)]
+pub struct EffectName(Result<EffectType, String>);
+
+impl EffectName {
+    fn known(self) -> Result<EffectType, CommandOutput> {
+        self.0
+            .map_err(|name| CommandOutput::failure("commands.effect.notFound", vec![name]))
+    }
+}
+
+impl FromArg for EffectName {
+    fn accepts(kind: &unastar_data::commands::ParamKind) -> bool {
+        EffectType::accepts(kind)
+    }
+    fn from_arg(value: &ArgValue) -> Option<Self> {
+        match value {
+            ArgValue::Enum(name) => Some(Self(
+                EffectType::from_name(name).ok_or_else(|| name.to_string()),
+            )),
+            _ => None,
+        }
+    }
+}
+
+/// The effect table's names ([`crate::entity::components::EFFECTS`]). The captured
+/// `Effect` enum has `freezing` besides, whose number nobody measured.
 impl ArgEnum for EffectType {
     const ENUM: &'static str = "Effect";
     const SPELLINGS: &'static [&'static str] = &EFFECT_NAMES;
@@ -101,7 +126,10 @@ pub fn run(ctx: &mut CommandContext<'_>, args: EffectArgs) -> CommandResult {
 
 fn apply(ctx: &mut CommandContext<'_>, args: EffectArgs) -> CommandResult {
     match args {
-        EffectArgs::Clear { player, effect, .. } => clear(ctx, &player, effect),
+        EffectArgs::Clear { player, effect, .. } => {
+            let effect = effect.map(EffectName::known).transpose()?;
+            clear(ctx, &player, effect)
+        }
         EffectArgs::Give {
             player,
             effect,
@@ -109,6 +137,7 @@ fn apply(ctx: &mut CommandContext<'_>, args: EffectArgs) -> CommandResult {
             amplifier,
             hide_particles,
         } => {
+            let effect = effect.known()?;
             let given_seconds = seconds;
             let default = if effect.is_instant() {
                 INSTANT_TICKS
@@ -144,6 +173,7 @@ fn apply(ctx: &mut CommandContext<'_>, args: EffectArgs) -> CommandResult {
             hide_particles,
             ..
         } => {
+            let effect = effect.known()?;
             let amplifier = amplifier.unwrap_or(0);
             in_range(amplifier, MAX_AMPLIFIER)?;
             give(
@@ -332,7 +362,34 @@ mod tests {
 
     #[test]
     fn effect_enum_covers_the_captured_values() {
-        crate::command::args::assert_covers::<EffectType>();
+        let mut captured = unastar_data::commands::vanilla()
+            .enum_named("Effect")
+            .unwrap()
+            .values
+            .clone();
+        captured.retain(|name| name != "freezing");
+        captured.sort_unstable();
+        let mut names = EFFECT_NAMES.to_vec();
+        names.sort_unstable();
+        assert_eq!(names, captured);
+    }
+
+    /// The command list has it, so its name passes the parser.
+    #[test]
+    fn an_effect_without_a_number_is_refused() {
+        let mut h = Harness::new();
+        let op = h.player("Op", true);
+        for line in [
+            "/effect @s freezing",
+            "/effect @s freezing infinite",
+            "/effect @s clear freezing",
+        ] {
+            assert_eq!(
+                h.run(op, line),
+                CommandOutput::failure("commands.effect.notFound", vec!["freezing".into()]),
+                "{line}"
+            );
+        }
     }
 
     #[test]

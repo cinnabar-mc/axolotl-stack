@@ -1,4 +1,4 @@
-//! Vanilla command syntax: the `AvailableCommandsPacket` BDS 1.26.51 sends at
+//! Vanilla command syntax: the `AvailableCommandsPacket` BDS 1.26.71 sends at
 //! the end of every join, as reviewable data.
 //!
 //! `unastar-data-gen --commands-only` decodes the captured packet and writes
@@ -180,7 +180,7 @@ pub enum ParamKind {
 
 macro_rules! basic_types {
     ($($variant:ident = $symbol:literal, $name:literal;)*) => {
-        /// Built-in parameter types and their 1.26.51 parse symbols (low 16 bits).
+        /// Built-in parameter types and their 1.26.71 parse symbols (low 16 bits).
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
         pub enum BasicType { $($variant),* }
 
@@ -224,6 +224,9 @@ basic_types! {
     RawText = 70, "raw_text";
     Json = 74, "json";
     BlockStates = 84, "block_states";
+    TimeMarker = 86, "time_marker";
+    Tag = 87, "tag";
+    PoiType = 88, "poi_type";
     Command = 90, "command";
 }
 
@@ -384,15 +387,15 @@ static VANILLA: LazyLock<CommandsArtifact> = LazyLock::new(|| {
     let artifact: CommandsArtifact =
         serde_json::from_str(include_str!("../output/available_commands.json"))
             .expect("captured command syntax");
-    assert_eq!(artifact.bds_version, "1.26.51");
-    assert_eq!(artifact.protocol, 2193);
+    assert_eq!(artifact.bds_version, "1.26.71");
+    assert_eq!(artifact.protocol, 2259);
     artifact
         .validate()
         .unwrap_or_else(|error| panic!("captured command syntax: {error}"));
     artifact
 });
 
-/// The captured BDS 1.26.51 command syntax, decoded once.
+/// The captured BDS 1.26.71 command syntax, decoded once.
 pub fn vanilla() -> &'static CommandsArtifact {
     &VANILLA
 }

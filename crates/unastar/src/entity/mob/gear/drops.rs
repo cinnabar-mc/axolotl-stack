@@ -177,7 +177,7 @@ mod tests {
             .drops
             .items
             .iter()
-            .filter(|(item, _)| *item == id)
+            .filter(|(item, _)| crate::server::game::capture_replay::then::item(*item) == id)
             .map(|(_, damage)| *damage)
             .collect();
         assert!(theirs.len() > 20, "{}", theirs.len());

@@ -57,7 +57,7 @@ fn worn(a: &mut Arena, ghast: Entity) -> Option<String> {
 fn a_happy_ghasts_add_actor_matches_the_native_summon() {
     let native = native(
         &include_bytes!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/happy_ghast.bin"
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/happy_ghast.bin"
         )[..],
     );
     let mut a = floor(801, Difficulty::Easy, GameMode::Creative);

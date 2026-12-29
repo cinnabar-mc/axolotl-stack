@@ -240,12 +240,12 @@ mod tests {
     use jolyne::valentine::bedrock::codec::BedrockCodec;
 
     #[test]
-    fn available_identifiers_equal_bds_1_26_51_byte_for_byte() {
+    fn available_identifiers_equal_bds_byte_for_byte() {
         let definitions = ActorDefinitionRegistry::vanilla();
         let mut registry = EntityRegistry::new();
         registry.load_vanilla(&definitions);
         let actual = registry.to_available_entity_identifiers_packet();
-        let capture = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"),"/../bds-extractor/captures/1.26.51/member/join/00041-AvailableActorIdentifiersPacket.bin")).unwrap();
+        let capture = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"),"/../bds-extractor/captures/1.26.71/member/join/00042-AvailableActorIdentifiersPacket.bin")).unwrap();
         assert_eq!(capture[0], 0x77);
         let mut payload = &capture[1..];
         let expected = AvailableActorIdentifiersPacket::decode(&mut payload, ()).unwrap();

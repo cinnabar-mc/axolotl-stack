@@ -94,7 +94,7 @@ fn over_lake(feet: DVec3) -> bool {
 #[test]
 fn spawned_strider_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/strider.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/strider.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(
@@ -102,7 +102,8 @@ fn spawned_strider_add_actor_matches_native_summon() {
         f64::from(native.position.y),
         f64::from(native.position.z),
     );
-    let strider = a.adult(STRIDER, feet);
+    // BDS drew a young one.
+    let strider = a.spawn(STRIDER, feet, true);
     assert_add_actor_matches(a.world(), STRIDER, strider, &native);
 }
 
@@ -187,7 +188,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     });
     assert!(arrived, "stopped at {}", a.feet(strider));
     assert!(crossed > 20, "went around: {crossed} ticks on lava");
-    // `tempt_sound` every two to five ticks, as its `sound_interval` is written.
+    // It says nothing: 1.26.70 took its `tempt_sound` out of the pack.
     a.packets();
     a.ticks(100);
     let calls = a
@@ -198,7 +199,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
                 if &*sound.sound_event == "tempt")
         })
         .count();
-    assert!((20..=51).contains(&calls), "{calls} calls");
+    assert_eq!(calls, 0);
 }
 
 /// Left alone on a lake too deep to see the ground of, it strolls about on
@@ -297,9 +298,9 @@ fn water_hurts_a_strider() {
     assert!(gone, "it survived");
 }
 
-/// `behavior.panic`'s sound: at once, and never twice within a second.
+/// `behavior.panic`, without a sound: 1.26.70 took its `panic_sound` out of the pack.
 #[test]
-fn a_panicking_strider_cries_out() {
+fn a_panicking_strider_makes_no_sound_of_its_own() {
     let mut a = field(10, GameMode::Creative, 1, |_| None);
     let strider = calm(&mut a, DVec3::new(0.5, SURFACE, 0.5));
     a.ticks(5);
@@ -333,12 +334,8 @@ fn a_panicking_strider_cries_out() {
                 .map(|_| tick),
         );
     }
-    let (Some(first), Some(cry)) = (panicked.first(), cries.first()) else {
-        panic!("panicked at {panicked:?}, cried at {cries:?}");
-    };
-    assert!(cry.abs_diff(*first) <= 1, "{cry}, panicked at {first}");
-    let apart = cries.windows(2).all(|pair| pair[1] - pair[0] >= 20);
-    assert!(apart, "{cries:?}");
+    assert!(!panicked.is_empty());
+    assert_eq!(cries, [0u32; 0]);
 }
 
 /// A saddled strider at `feet` facing +z that only its rider moves, with the
