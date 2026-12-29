@@ -30,6 +30,7 @@ use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{GameMode, HeldSlot, MainInventory, Rotation};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
+use crate::registry::block::BlockNetworkIds;
 use crate::server::game::block_update::tests::{describe, state};
 use crate::{GameServer, PlayerSpawnData, ServerConfig};
 
@@ -106,6 +107,32 @@ struct Answer {
     told_at_sounds: Vec<BTreeMap<(i32, i32, i32), u32>>,
     /// Slot 0 of the last main-inventory content (item id, count), if sent.
     hand: Option<(i16, u16)>,
+}
+
+impl Answer {
+    /// With the block `from` told as `to`. A sound is of the block as it was held; whether
+    /// BDS 1.26.71 joins it first was not recorded.
+    fn tell(&mut self, from: u32, to: u32) {
+        let updates = self.updates.iter_mut().map(|(_, block, _)| block);
+        let told = self.told_at_sounds.iter_mut().chain([&mut self.last]);
+        let blocks = updates.chain(told.flat_map(BTreeMap::values_mut));
+        blocks
+            .filter(|block| **block == from)
+            .for_each(|block| *block = to);
+    }
+}
+
+/// Dust with none around it, as the recordings of 1.26.51 have it (without the states of
+/// its sides) and as BDS 1.26.71 shows it (`dust alone` of `connections-clicked.json`).
+fn dust_alone() -> [u32; 2] {
+    let sides = ["north", "south", "east", "west"].map(|side| format!("redstone_{side}"));
+    ["none", "side"].map(|shown| {
+        let states: serde_json::Map<String, Value> = sides
+            .iter()
+            .map(|side| (side.clone(), shown.into()))
+            .collect();
+        state("minecraft:redstone_wire", &Value::Object(states))
+    })
 }
 
 fn answer<'a>(packets: impl IntoIterator<Item = &'a McpePacketData>) -> Answer {
@@ -606,10 +633,20 @@ fn compare_case(case: &Value) -> Option<String> {
         return None;
     }
     let bds = &case["bds"];
-    let bds_clicker = answer(&decoded(&case["packets"], "s2c"));
-    let bds_watcher = case
+    let mut bds_clicker = answer(&decoded(&case["packets"], "s2c"));
+    let mut bds_watcher = case
         .get("watcher_packets")
         .map(|packets| answer(&decoded(packets, "s2c")));
+
+    let [bare, joined] = dust_alone();
+    let dust = key == "redstone_on_top_face";
+    if dust {
+        let [from, to] = [bare, joined].map(|dust| BlockNetworkIds::Hashed.to_wire(dust));
+        bds_clicker.tell(from, to);
+        if let Some(watcher) = &mut bds_watcher {
+            watcher.tell(from, to);
+        }
+    }
 
     let mut arena = Arena::new(case);
     // Each recorded step (tick relative to the first click, who, kind) routes
@@ -676,7 +713,10 @@ fn compare_case(case: &Value) -> Option<String> {
         |arena: &mut Arena, reads: &Value, label: &str, problems: &mut Vec<String>| {
             for read in reads.as_array().into_iter().flatten() {
                 let pos = origin + ivec(&read[0]);
-                let expected = state(read[1].as_str().unwrap(), &read[2]);
+                let mut expected = state(read[1].as_str().unwrap(), &read[2]);
+                if dust && expected == bare {
+                    expected = joined;
+                }
                 let got = arena.world().block_at(pos).unwrap();
                 if got != expected {
                     problems.push(format!(
@@ -731,8 +771,7 @@ fn compare_case(case: &Value) -> Option<String> {
             bds_clicker.corrections()
         ));
     }
-    let (mut bds_clicker, mut ours) = (bds_clicker, ours);
-    let mut bds_watcher = bds_watcher;
+    let mut ours = ours;
     let mut ours_watcher = answer(&ours_watcher);
     for answer in [&mut bds_clicker, &mut ours, &mut ours_watcher]
         .into_iter()

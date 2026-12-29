@@ -220,9 +220,17 @@ macro_rules! text_arg {
 }
 
 text_arg!(
-    /// A `string` parameter (one word or a quoted string).
+    /// A `string` parameter (one word or a quoted string), or a name of the like.
     Text,
-    |kind| basic(kind, &[BasicType::String]),
+    |kind| basic(
+        kind,
+        &[
+            BasicType::String,
+            BasicType::TimeMarker,
+            BasicType::Tag,
+            BasicType::PoiType
+        ]
+    ),
     String
 );
 text_arg!(
@@ -560,7 +568,7 @@ pub(crate) use overloads;
 
 /// A Rust enum for one captured command enum; usable as an overload field.
 pub trait ArgEnum: Sized + Copy + 'static {
-    /// Name of the captured enum the type covers (`GameMode`, `TimeSpec`, …).
+    /// Name of the captured enum the type covers (`GameMode`, `TimeQuery2`, …).
     const ENUM: &'static str;
     /// Every spelling the type accepts, in declaration order.
     const SPELLINGS: &'static [&'static str];
@@ -572,10 +580,10 @@ pub trait ArgEnum: Sized + Copy + 'static {
 ///
 /// ```ignore
 /// arg_enum! {
-///     /// `/time set` presets.
-///     pub enum TimeSpec in "TimeSpec" {
+///     /// What `/time query` asks.
+///     pub enum TimeQuery in "TimeQuery2" {
 ///         Day = "day",
-///         Noon = "noon",
+///         Time = "time",
 ///     }
 /// }
 /// ```

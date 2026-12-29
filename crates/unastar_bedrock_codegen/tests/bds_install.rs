@@ -41,7 +41,7 @@ fn resolves_the_1_26_51_stack() {
 
 fn native_dir() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native")
+        .join("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native")
 }
 
 #[test]

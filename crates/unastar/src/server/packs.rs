@@ -29,7 +29,7 @@ const PATIENCE: Duration = Duration::from_secs(300);
 const SLOWEST: u32 = 6;
 
 /// The game's version: a pack for a newer one is left out.
-const GAME: [u32; 3] = [1, 26, 51];
+const GAME: [u32; 3] = [1, 26, 70];
 
 /// The packs of a `kind` ("resource" or "behavior") that `world` lists,
 /// topmost first, all that are installed, and what is wrong.

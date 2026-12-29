@@ -30,6 +30,7 @@ use jolyne::valentine::types::EnumsMobEffectPacketPayloadEvent;
 use super::{ItemUseQueue, UseRequest};
 use crate::entity::components::{ActiveEffect, EffectType, Hunger, MainInventory};
 use crate::server::game::capture_replay::Replay;
+use crate::server::game::capture_replay::then;
 use crate::server::game::effects;
 
 /// The Saturation effect's id.
@@ -316,8 +317,8 @@ fn every_food_answers_like_bds() {
                 .map(|end| (end.hunger as i32, thousandths(end.saturation))),
             added: food.added.clone(),
             removed: food.removed.clone(),
-            completed: food.completed,
-            slot: food.slot.unwrap_or(0),
+            completed: food.completed.map(|(id, method)| (then::item(id), method)),
+            slot: then::item(food.slot.unwrap_or(0)),
             sounds: food.sounds.clone(),
         };
         // Saturation's first pulse lands in the tick the eat finished or the

@@ -105,13 +105,19 @@ fn measured_break_times_match_bds_within_a_tick() {
     for (state, cells) in measured() {
         let block = block_of(&state);
         for (variant, cell) in &cells {
+            // Those are set up with other commands than effects.
             if variant.ends_with("+underwater") {
+                continue;
+            }
+            let effects = conditions(cell);
+            // Both effects count otherwise since 1.26.71 (the test below).
+            if effects.haste + effects.mining_fatigue > 0 {
                 continue;
             }
             let measured = cell
                 .median
                 .unwrap_or_else(|| panic!("{state}|{variant} did not break: {:?}", cell.ticks));
-            let ours = break_ticks(block, held(cell).as_ref(), conditions(cell)) - 1;
+            let ours = break_ticks(block, held(cell).as_ref(), effects) - 1;
             compared += 1;
             if ours.abs_diff(measured) > 1 {
                 wrong.push(format!(
@@ -128,6 +134,31 @@ fn measured_break_times_match_bds_within_a_tick() {
         wrong.join("\n")
     );
     assert!(compared > 150, "only {compared} cells compared");
+}
+
+/// Ticks from the hit to the break by hand on BDS 1.26.71, three trials each, all alike
+/// (`docs/research/changes-bds-1.26.71.md`).
+#[test]
+fn haste_and_fatigue_count_as_on_bds_1_26_71() {
+    for (block, haste, mining_fatigue, ticks) in [
+        ("stone", 1, 0, 124),
+        ("stone", 2, 0, 107),
+        ("stone", 3, 0, 93),
+        ("dirt", 0, 1, 49),
+        ("dirt", 0, 2, 166),
+    ] {
+        let conditions = MiningConditions {
+            on_ground: true,
+            haste,
+            mining_fatigue,
+            ..MiningConditions::default()
+        };
+        let ours = break_ticks(block_of(&format!("minecraft:{block}")), None, conditions) - 1;
+        assert_eq!(
+            ours, ticks,
+            "{block}, Haste {haste}, Fatigue {mining_fatigue}"
+        );
+    }
 }
 
 #[test]
@@ -201,12 +232,14 @@ fn every_block_breaks_as_fast_and_wears_as_much_as_on_bds() {
         let mut differs = Vec::new();
         for (held, measured) in by_tool {
             let (ticks, wear) = (measured[0].unsigned_abs(), measured[1]);
-            let haste = measured.get(2).map_or(0, |&level| level as u8);
+            // Haste counts otherwise since 1.26.71; the third number is its level.
+            if measured.len() > 2 {
+                continue;
+            }
             let stack = (held != "hand")
                 .then(|| crate::item::test_support::stack(&format!("minecraft:{held}"), 1));
             let conditions = MiningConditions {
                 on_ground: true,
-                haste,
                 ..MiningConditions::default()
             };
             // A break that never ends is `u32::MAX`.

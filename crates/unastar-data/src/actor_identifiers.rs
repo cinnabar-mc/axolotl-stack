@@ -1,4 +1,4 @@
-//! AvailableActorIdentifiers facts captured from BDS 1.26.51 by TOOLING.
+//! AvailableActorIdentifiers facts captured from BDS 1.26.71 by TOOLING.
 //! All five fields and capture row order are retained; actor definitions do
 //! not invent runtime ids, built-in rows or spawn-egg flags.
 
@@ -28,8 +28,8 @@ struct Artifact {
 static VANILLA: LazyLock<Vec<ActorIdentifier>> = LazyLock::new(|| {
     let artifact: Artifact = serde_json::from_str(include_str!("../output/actor_identifiers.json"))
         .expect("captured actor identifier data");
-    assert_eq!(artifact.bds_version, "1.26.51");
-    assert_eq!(artifact.protocol, 2193);
+    assert_eq!(artifact.bds_version, "1.26.71");
+    assert_eq!(artifact.protocol, 2259);
     let mut ids = HashSet::new();
     for row in &artifact.entries {
         assert!(ids.insert(&row.id), "duplicate actor identifier {}", row.id);

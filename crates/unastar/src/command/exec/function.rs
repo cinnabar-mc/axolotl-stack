@@ -549,7 +549,7 @@ fn queue_on_area(ctx: &mut CommandContext<'_>, function: &str, area: AwaitedArea
 
 overloads! {
     pub enum ReloadArgs for "reload" {
-        0 => Reload { all: Option<EnumValue> },
+        0 => Reload {},
     }
 }
 
@@ -736,7 +736,7 @@ mod tests {
         };
         let mut h = Harness::new();
         let players = [h.player("Op", true), h.player("Watcher", false)];
-        for (line, bds) in [("reload", 1741..=1746), ("reload all", 2049..=2054)] {
+        for (line, bds) in [("reload", 1741..=1746)] {
             let bds = recorded(bds);
             assert_eq!(bds.len(), 6);
             for player in players {

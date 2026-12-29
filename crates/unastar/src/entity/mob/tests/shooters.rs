@@ -392,14 +392,14 @@ fn a_blaze_hits_a_target_beside_it() {
 }
 
 /// `on_hurt`, `on_hurt_by_player`: a blaze that was never given its spawn
-/// event gets its attacks when anything hurts it, also for no damage (BDS
-/// 1.26.51 sends such hits as hurts: `tnt_water.json`); without `on_hurt`
-/// only when a player does.
+/// event gets its attacks when a player hurts it, by either component, and from
+/// nothing else (BDS 1.26.71: an iron golem's blows and a skeleton's arrows,
+/// `mob/ai/testdata/bds-1.26.71-hurts.json`).
 #[test]
 fn a_hurt_blaze_gets_its_attacks() {
     for (any_hurt, by_player, damage, armed) in [
-        (true, false, 1.0, true),
-        (true, false, 0.0, true),
+        (true, false, 1.0, false),
+        (true, true, 1.0, true),
         (false, false, 1.0, false),
         (false, true, 1.0, true),
     ] {

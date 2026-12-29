@@ -2,15 +2,18 @@
 //!
 //! The actor has no behaviour-pack definition. Its actor data is that of
 //! the BDS 1.26.51 summon (`operator/summons/evocation_fang.bin`); a fang a
-//! spell summons also carries the ticks it lives (`DATA_LIFETIME_TICKS`),
-//! which the vanilla client animation counts down (`query.life_span`), and
-//! its caster (`OWNER`).
+//! spell summons also carries the authored life (`DATA_LIFETIME_TICKS`), which
+//! the vanilla client animation counts down (`query.life_span`), and its caster
+//! (`OWNER`).
 //!
-//! Provisional, as Java Edition's fangs, whose jaws the same animation
-//! moves: a fang bites once, [`FANG_BITE_TICK`] ticks after it rose, for
-//! [`FANG_DAMAGE`] magic damage without knockback, whatever touches its box
-//! grown by [`FANG_REACH`] sideways, except its caster, illagers and its
-//! caster's vexes. It plays `fang` as it rises.
+//! Measured on BDS 1.26.71 (`testdata/bds-1.26.71-evoker.json`,
+//! `docs/research/illagers-bds-1.26.71.md`): a fang bites once,
+//! [`FANG_BITE_TICK`] ticks after it rose, for [`FANG_DAMAGE`] magic damage that
+//! armour does not lower, whatever touches its box grown by [`FANG_REACH`]
+//! sideways and not up or down, except illagers: another's vex, a witch and a
+//! ravager are bitten. One that nobody cast bites illagers too. The sounds
+//! `throw` and `fang` come with the bite. It is gone [`FANG_LIFE`] ticks after it
+//! rose, whatever life its spell authors.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -25,7 +28,6 @@ use crate::entity::components::{
 };
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::entity::item_drop::next_actor_id;
-use crate::entity::mob::ai::spell::SummonedBy;
 use crate::entity::mob::ai::wire_actor_id;
 use crate::entity::mob::combat::{Hit, hurt_mob};
 use crate::entity::mob::components::KnockbackPower;
@@ -36,21 +38,20 @@ use crate::entity::player_life::hurt_player;
 use crate::registry::collision::Aabb;
 
 pub const IDENTIFIER: &str = "minecraft:evocation_fang";
-/// The age a summoned fang leaves at: it stands for ten ticks, the one it came in
-/// (age 0) among them.
-const SUMMONED_LIFE: u64 = 10;
+/// The age a fang leaves at: it stands for ten ticks, the one it came in (age 0)
+/// among them.
+pub const FANG_LIFE: u64 = 10;
 /// Ticks from a fang's appearance to its bite.
-pub const FANG_BITE_TICK: u64 = 8;
+pub const FANG_BITE_TICK: u64 = 2;
 pub const FANG_DAMAGE: f32 = 6.0;
 /// How far beside its box a fang bites.
 pub const FANG_REACH: f64 = 0.2;
 
-/// The fang: its caster and the ticks it rises and leaves on.
+/// The fang: its caster and the tick it rose on.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EvocationFang {
     pub owner: Option<Entity>,
     pub spawned_tick: u64,
-    pub life_ticks: u64,
 }
 
 /// The box of the native summon; fangs neither fall nor move.
@@ -73,7 +74,8 @@ pub const FANG_BODY: PhysicsBody = PhysicsBody {
     motion: crate::entity::components::MotionModifiers::NONE,
 };
 
-/// Raise a fang with its feet at `position` that lives `life_ticks`.
+/// Raise a fang with its feet at `position` whose viewers are told it lives
+/// `life_ticks`.
 pub fn spawn_fang(
     world: &mut World,
     owner: Option<Entity>,
@@ -85,21 +87,14 @@ pub fn spawn_fang(
         owner.map(|owner| wire_actor_id(world, owner)),
         Some(life_ticks),
     );
-    raise(world, owner, position, yaw, life_ticks, metadata)
+    raise(world, owner, position, yaw, metadata)
 }
 
 /// Raise a fang nobody casts (`/summon`). BDS 1.26.51 tells its viewers no
 /// lifetime and takes it away after ten ticks
 /// (`entity/testdata/bds-1.26.51-ghost-and-fang.json`).
 pub fn summon(world: &mut World, position: DVec3, yaw: f32) -> Entity {
-    raise(
-        world,
-        None,
-        position,
-        yaw,
-        SUMMONED_LIFE,
-        metadata(None, None),
-    )
+    raise(world, None, position, yaw, metadata(None, None))
 }
 
 fn raise(
@@ -107,17 +102,15 @@ fn raise(
     owner: Option<Entity>,
     position: DVec3,
     yaw: f32,
-    life_ticks: u64,
     metadata: EntityMetadata,
 ) -> Entity {
     let runtime_id = next_actor_id(world);
     let spawned_tick = world.resource::<TickCounter>().current;
-    let fang = world
+    world
         .spawn((
             EvocationFang {
                 owner,
                 spawned_tick,
-                life_ticks,
             },
             Position(position),
             Velocity(DVec3::ZERO),
@@ -128,9 +121,7 @@ fn raise(
             ActorViewers::default(),
             metadata,
         ))
-        .id();
-    play_level_sound(world, Some(fang), position, "fang", -1);
-    fang
+        .id()
 }
 
 /// The actor data of a fang (see the module docs).
@@ -206,9 +197,12 @@ pub fn tick_fangs(
     for (entity, fang, position) in due.drain(..) {
         let age = now.saturating_sub(fang.spawned_tick);
         if age == FANG_BITE_TICK {
+            let middle = position + DVec3::Y * FANG_BODY.height / 2.0;
+            play_level_sound(world, Some(entity), middle, "throw", -1);
+            play_level_sound(world, Some(entity), position, "fang", -1);
             bite(world, &fang, position);
         }
-        if age >= fang.life_ticks {
+        if age >= FANG_LIFE {
             world.despawn(entity);
         }
     }
@@ -252,9 +246,5 @@ fn bite(world: &mut World, fang: &EvocationFang, position: DVec3) {
 
 /// Whether the fang leaves `mob` alone.
 fn spared(world: &World, fang: &EvocationFang, mob: Entity) -> bool {
-    fang.owner == Some(mob)
-        || is_family(world, mob, "illager")
-        || world
-            .get::<SummonedBy>(mob)
-            .is_some_and(|summoned| fang.owner == Some(summoned.0))
+    fang.owner.is_some() && is_family(world, mob, "illager")
 }

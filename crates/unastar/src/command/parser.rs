@@ -742,7 +742,15 @@ fn parse_basic(basic: BasicType, cursor: &mut Cursor<'_>) -> Result<ArgValue, Er
             cursor.token()?.1.to_owned()
         }),
         BasicType::IntegerRange => ArgValue::IntRange(parse_range(cursor.token()?.1).ok_or(start)?),
-        BasicType::String => ArgValue::String(string_value(cursor)?),
+        BasicType::String | BasicType::TimeMarker => ArgValue::String(string_value(cursor)?),
+        // `#village` is a tag, `home` is not.
+        BasicType::Tag | BasicType::PoiType => {
+            let name = string_value(cursor)?;
+            if name.starts_with('#') != (basic == BasicType::Tag) {
+                return Err(start);
+            }
+            ArgValue::String(name)
+        }
         BasicType::BlockPosition => ArgValue::BlockPosition(parse_position(cursor)?),
         BasicType::Position => ArgValue::Position(parse_position(cursor)?),
         BasicType::Message => ArgValue::Message(rest_of_line(cursor)?),

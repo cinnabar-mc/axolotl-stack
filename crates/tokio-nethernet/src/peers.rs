@@ -32,11 +32,11 @@ const SITE_SHARE: usize = 3;
 const MAX_ADDRESSES: usize = 16_384;
 
 /// A network whose addresses are one peer: its address and the length of its prefix.
-type Network = (IpAddr, u8);
+pub type Network = (IpAddr, u8);
 
 /// Whom `address` counts for, and how many times what one peer may that one may: an IPv4
 /// address for itself, an IPv6 one for its /64 and its /48.
-fn networks(address: IpAddr) -> Vec<(Network, usize)> {
+pub fn networks(address: IpAddr) -> Vec<(Network, usize)> {
     match address.to_canonical() {
         IpAddr::V6(v6) => [(64, 1), (48, SITE_SHARE)]
             .map(|(prefix, share)| {

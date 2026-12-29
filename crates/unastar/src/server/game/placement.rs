@@ -1937,6 +1937,18 @@ mod tests {
             pairs += 1;
         }
         assert_eq!(pairs, 100);
+        // Those of 1.26.70, which that sweep did not have.
+        for stem in [
+            "calcite",
+            "polished_calcite",
+            "polished_calcite_brick",
+            "packed_ice_brick",
+            "snow_brick",
+        ] {
+            let slab = entry(&format!("minecraft:{stem}_slab"));
+            let double = double_slab(BlockRegistry::vanilla(), slab).unwrap();
+            assert_eq!(double.string_id, format!("minecraft:{stem}_double_slab"));
+        }
     }
 
     #[test]

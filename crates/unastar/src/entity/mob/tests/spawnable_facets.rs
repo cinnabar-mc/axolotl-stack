@@ -2111,13 +2111,13 @@ fn splash_potion_and_tnt_boxes_match_the_native_summons() {
         (
             SPLASH_POTION,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/splash_potion.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/splash_potion.bin"
             )[..],
         ),
         (
             TNT,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/tnt.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/tnt.bin"
             )[..],
         ),
     ] {

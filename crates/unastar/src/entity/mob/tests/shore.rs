@@ -153,13 +153,13 @@ fn held(a: &mut Arena) -> (String, u8) {
 }
 
 /// The spawned mob's `AddActor` equals the native summon's, for the spawns
-/// the captures happened to draw: a cyan axolotl, a baby dolphin.
+/// the captures happened to draw: a golden axolotl, a baby dolphin.
 #[test]
 fn shore_animal_add_actors_match_the_native_summons() {
     macro_rules! summon {
         ($name:literal) => {
             native(include_bytes!(concat!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/",
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/",
                 $name,
                 ".bin"
             )))
@@ -169,7 +169,7 @@ fn shore_animal_add_actors_match_the_native_summons() {
     let drawn: [(&str, &[&str], _); 4] = [
         (
             AXOLOTL,
-            &["axolotl_adult", "axolotl_in_water", "axolotl_cyan"],
+            &["axolotl_adult", "axolotl_in_water", "axolotl_gold"],
             summon!("axolotl"),
         ),
         (

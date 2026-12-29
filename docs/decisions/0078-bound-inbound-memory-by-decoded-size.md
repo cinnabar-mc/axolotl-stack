@@ -77,9 +77,11 @@ What one connection holds at once, in MiB:
   packet 2).
 - **Joined: 119.7** (2 + 7 + reserve 4 + pool 96 + client data 2.7 + two skins 8).
 
-**All sessions: `max_players` × 22 MiB + 438 MiB**, so 878 MiB with the default 20 players. 22 is the
+**All sessions: `max_players` × 22 MiB + newcomers × 17 MiB + 438 MiB**, so 1,422 MiB with the default 20 players. 22 is the
 most a connection holds outside the shared limits (7 + 4 + 2.7 + 8 = 21.7), 438 is 128 + 256 + 50 + 4,
-and the connection gate admits `max_players` connections, joining ones included. A connection that
+and the connection gate admits `max_players` proven logins. Newcomers are the connections that have not logged in
+(`max_players` of them, at least 32): they had players' places until a stranger could hold those by saying nothing
+([decision 0157](0157-every-listener-is-a-door-to-one-server.md)). A connection that
 ended keeps its place until the tick loop has despawned its player, so the sum also holds while ticks
 stall and clients leave and return. The tick thread adds one packet at a time while it converts it (at
 most 96 MiB).

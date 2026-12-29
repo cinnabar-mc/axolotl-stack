@@ -137,7 +137,7 @@ mod tests {
         assert_eq!(tests[0]["value"], "bad_omen");
         let effects =
             &player.component_groups["minecraft:add_raid_omen"]["minecraft:spell_effects"];
-        assert_eq!(effects["remove_effects"], "bad_omen");
+        assert_eq!(effects["remove_effects"], serde_json::json!(["bad_omen"]));
         let given = &effects["add_effects"][0];
         assert_eq!(given["effect"], "raid_omen");
         assert_eq!(

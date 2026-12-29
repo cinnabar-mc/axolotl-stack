@@ -93,6 +93,12 @@ pub fn set_time(world: &mut World, ticks: i64) {
     world.resource_mut::<ClockSync>().changed = true;
 }
 
+/// Stop the clock or let it go on, and broadcast it this tick.
+pub fn set_paused(world: &mut World, paused: bool) {
+    world.resource_mut::<WorldTime>().paused = paused;
+    world.resource_mut::<ClockSync>().changed = true;
+}
+
 /// Set the clock after this tick's advance and broadcast it at once (the
 /// night skip: BDS 1.26.51 sends the new morning itself, 24000, in the tick
 /// the sleepers wake).
@@ -117,7 +123,7 @@ pub fn tick_world_clock(
     (start_game, operators): (Res<StartGameWorldState>, Option<Res<OperatorList>>),
     everyone: Everyone,
 ) {
-    if rules.do_daylight_cycle {
+    if rules.do_daylight_cycle && !time.paused {
         time.advance();
     }
     let due = tick.current >= sync.next_sync;
@@ -142,7 +148,7 @@ pub fn clock_state_packet(time: WorldTime) -> SyncWorldClocksPacket {
             clock_data: vec![SyncWorldClockStateData {
                 clock_id: OVERWORLD_CLOCK_ID,
                 time: time.wire(),
-                is_paused: false,
+                is_paused: time.paused,
             }],
         }),
     }
@@ -159,7 +165,7 @@ pub fn clock_registry_packet(time: WorldTime) -> SyncWorldClocksPacket {
                     id: OVERWORLD_CLOCK_ID,
                     name: OVERWORLD_CLOCK_NAME.into(),
                     time: time.wire(),
-                    is_paused: false,
+                    is_paused: time.paused,
                     time_markers: OVERWORLD_TIME_MARKERS
                         .iter()
                         .map(|&(id, name, time)| TimeMarkerData {
