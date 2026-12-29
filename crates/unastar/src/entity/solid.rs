@@ -17,10 +17,11 @@ use crate::entity::mob::life::happy_ghast::HappyGhast;
 use crate::entity::mob::life::shulker::Shell;
 use crate::entity::mob::state::Dead;
 use crate::entity::player_life::authority::{MotionTable, WorldTerrain, collision_box};
-use crate::entity::systems::physics::{BlockSource, move_aabb_among};
+use crate::entity::systems::physics::{BlockSource, fly_aabb, move_aabb_among};
 use crate::registry::{BlockRegistry, collision};
 use crate::server::game::containers::BlockContainers;
 use crate::server::game::redstone::Redstone;
+use crate::world::chunk::Borders;
 use crate::world::chunk::blocks::AIR;
 
 /// How far from a player what it can meet in its next move is.
@@ -78,19 +79,25 @@ fn still(world: &World) -> Vec<Solid> {
 }
 
 /// How far something that moves an actor with box `aabb` by `by` gets it: to the blocks,
-/// and to the boxes `others`. Pistons and lids move every actor through here, so what
-/// else is to stop them all belongs here. The head of a piston stops them as it stops one
-/// that walks, but not one that is under way: its block is at its place from the first
-/// tick of the move on, and it is what pushes.
+/// and to the boxes `others`; border blocks are walls to it unless it `crosses` them
+/// ([`crate::entity::systems::physics::border`]). Pistons and lids move every actor through
+/// here, so what else is to stop them all belongs here. The head of a piston stops them as
+/// it stops one that walks, but not one that is under way: its block is at its place from
+/// the first tick of the move on, and it is what pushes.
 pub(crate) fn room(
     world: &World,
     aabb: collision::Aabb,
     by: DVec3,
     others: &[collision::Aabb],
+    crosses: bool,
 ) -> DVec3 {
     let under_way = heads_under_way(world);
     let around = WithoutHeads { world, under_way };
-    move_aabb_among(&around, aabb, by, others).moved
+    if crosses {
+        fly_aabb(&around, aabb, by, others).moved
+    } else {
+        move_aabb_among(&around, aabb, by, others).moved
+    }
 }
 
 /// The cells of the piston heads that are still coming out: they push, and are in nobody's
@@ -115,6 +122,10 @@ impl BlockSource for WithoutHeads<'_> {
 
     fn registry(&self) -> &BlockRegistry {
         self.world.registry()
+    }
+
+    fn borders(&self, chunk: (i32, i32)) -> Option<&Borders> {
+        self.world.borders(chunk)
     }
 
     fn build_range(&self) -> std::ops::Range<i32> {

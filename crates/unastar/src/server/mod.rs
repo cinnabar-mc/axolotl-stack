@@ -3,6 +3,7 @@
 pub mod autosave;
 #[cfg(test)]
 mod bds_player_relay;
+pub mod bds_players;
 pub mod broadcast;
 pub mod config;
 pub mod connect;

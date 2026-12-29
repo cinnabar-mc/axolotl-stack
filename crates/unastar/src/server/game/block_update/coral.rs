@@ -146,6 +146,12 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
             .map(|dead| dead.state_like(entry, state));
         if let Some(dead) = dead {
             set_block(world, pos, dead, false);
+            // A dead block waits once more, for nothing: that takes a place among the
+            // hundred of a tick, and moves others in the list
+            // (`technical/event_queue.json`; BDS's save has these waits).
+            if coral == Coral::Block {
+                schedule(world, pos, PLACED_TICKS);
+            }
         }
     }
     true

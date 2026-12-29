@@ -39,13 +39,17 @@ Option 1 gives the pet to whoever gets that number next. Option 2 is stable, but
 no player has, and the link could not be told from a real one later. Option 4 is decision 0038, which
 waits for a capture of a signed-in player's record.
 
+**Since 2026-12-25** players have a lasting id, the `UniqueID` their scores are saved under, and `OwnerNew` of a pet
+tamed here is its owner's. `OwnerUUID` is still written beside it. A pet is found again by the account in
+`OwnerUUID`, and without that tag, which BDS drops, by `OwnerNew`. Only the server hands these ids out.
+
 ### Consequences
 
 - Good, because a pet is bound to an identity that lasts, and a BDS pet survives a visit here.
-- Bad, because a pet tamed here has no owner when the world is opened in BDS.
-- When players get lasting actor ids, `OwnerUUID` finds the player whose id then goes in `OwnerNew`.
+- Bad, because a pet of a player whom only BDS knows obeys nobody here until that player's record is taken over
+  (openspec change `players-of-bds`).
 
 ### Confirmation
 
 `mob/tests/pets.rs`: `a_saved_pet_keeps_its_owner_collar_and_pose` and
-`a_bds_pet_keeps_its_owner_id_and_a_damaged_owner_is_refused`.
+`a_bds_pet_keeps_its_owner_id_and_a_damaged_owner_is_refused` and `a_pet_knows_its_owner_by_the_id_bds_keeps`.
