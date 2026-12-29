@@ -2,16 +2,19 @@
 //! `minecraft:on_wake_with_owner` and `minecraft:behavior.drop_item_for`.
 //!
 //! A tamed cat that was not told to sit walks to the bed its owner sleeps in
-//! and lies down (the `LAYING_DOWN` flag) on its foot, until the owner gets up.
+//! and lies down (the `RESTING` flag) on its foot, until the owner gets up.
 //! Then `on_wake_with_owner` fires on it, which gives it the goal of the
-//! morning gift. In the hours that goal names it goes up to the nearest player,
-//! drops one roll of its table with the goal's chance, and fires
-//! `on_drop_attempt`, which takes the goal away: one gift for a night.
+//! morning gift. In the hours that goal names it teleports to the nearest
+//! player, drops one roll of its table the next tick with the goal's chance, and
+//! fires `on_drop_attempt`, which takes the goal away: one gift for a night.
 //!
-//! Provisional, no cat of BDS is captured asleep: the flag, and that it lies on
-//! the foot of the bed. The goal's `minimum_teleport_distance` and
-//! `teleport_offset` have no effect here: the cat looks for a player no farther
-//! off than it offers from.
+//! Of 30 cats on BDS 1.26.71 every one lay down on the foot of its owner's bed,
+//! was told the tick its owner woke, teleported the tick after and dropped the
+//! gift the one after that, 25 of them something
+//! (`docs/research/animals-bds-1.26.71.md`). All landed on the same place, 2 and
+//! 4 blocks from the owner's cell on x and z; how it is chosen, and what a cat
+//! does that finds none, is not known: here it is one of those a pet's teleport
+//! takes, and without one the cat walks.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -41,6 +44,8 @@ const LOOK_TICKS: u64 = 20;
 const WALK_TICKS: u64 = 400;
 /// How far from the bed the pet may be: what one path reaches.
 const REACH: f64 = 16.0;
+/// How far from the player a cat with a gift lands.
+const GIFT_LANDS: i32 = 4;
 /// The part of a day the clock's zero lies after noon.
 const SUNRISE: f64 = 0.75;
 
@@ -159,7 +164,7 @@ impl GoalContext<'_> {
         if self.body.feet.distance(bed) <= goal.radius && self.body.on_ground {
             self.nav.stop(self.movement);
             self.states.pet_night.lies = true;
-            self.effects.flags.push((actor_flags::LAYING_DOWN, true));
+            self.effects.flags.push((actor_flags::RESTING, true));
             self.effects.lies_by = Some(Some(owner));
         } else if self.nav.is_done() {
             self.repath_toward(bed, goal.base.speed_multiplier);
@@ -170,7 +175,7 @@ impl GoalContext<'_> {
         self.nav.stop(self.movement);
         self.states.pet_night.bed = None;
         if std::mem::take(&mut self.states.pet_night.lies) {
-            self.effects.flags.push((actor_flags::LAYING_DOWN, false));
+            self.effects.flags.push((actor_flags::RESTING, false));
             self.effects.lies_by = Some(None);
         }
     }
@@ -220,6 +225,10 @@ impl GoalContext<'_> {
     }
 
     pub(super) fn gift_start(&mut self) {
+        let to = self.states.pet_night.to;
+        if let Some(player) = to.and_then(|to| PlayerView::of(self.world, to)) {
+            self.teleport_beside(player.feet, GIFT_LANDS);
+        }
         let state = &mut self.states.pet_night;
         state.until = self.tick + WALK_TICKS;
         state.stood = 0;

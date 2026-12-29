@@ -137,8 +137,8 @@ pub struct AvoidMobTypeGoal {
     pub avoid_target_y: i32,
     pub ignore_visibility: bool,
     /// `probability_per_strength`: how likely each point of the other's
-    /// strength makes it stay. (Java Edition's wolves mind strong llamas more.)
-    pub boldness: f32,
+    /// strength makes it run, a tick.
+    pub caution: f32,
     /// The mob drops its attack target when it flees.
     pub remove_target: bool,
     pub sound: FleeSound,
@@ -314,7 +314,7 @@ fn compile_avoid_mob_type(b: body::BehaviorAvoidMobType) -> Result<AvoidMobTypeG
         avoid_target_xz: b.avoid_target_xz,
         avoid_target_y: b.avoid_target_y,
         ignore_visibility: b.ignore_visibility,
-        boldness: b.probability_per_strength,
+        caution: b.probability_per_strength,
         remove_target: b.remove_target,
         sound: FleeSound::compile(b.avoid_mob_sound, &b.sound_interval)?,
         on_escape: self_events(std::slice::from_ref(&b.on_escape_event))?,

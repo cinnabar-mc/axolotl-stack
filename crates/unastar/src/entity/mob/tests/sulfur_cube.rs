@@ -40,7 +40,7 @@ const BESIDE: DVec3 = DVec3::new(-1.5, SURFACE, 0.5);
 const FAR: DVec3 = DVec3::new(-20.5, SURFACE, -20.5);
 
 /// A block of each archetype.
-const BLOCKS: [(&str, &str); 12] = [
+pub(super) const BLOCKS: [(&str, &str); 12] = [
     ("bouncy", "minecraft:oak_planks"),
     ("regular", "minecraft:clay"),
     ("slow_bouncy", "minecraft:andesite"),
@@ -55,7 +55,7 @@ const BLOCKS: [(&str, &str); 12] = [
     ("hot", "minecraft:magma"),
 ];
 
-fn quiet(seed: u64, mode: GameMode, build: impl Fn(IVec3) -> Option<u32>) -> Arena {
+pub(super) fn quiet(seed: u64, mode: GameMode, build: impl Fn(IVec3) -> Option<u32>) -> Arena {
     let mut a = field(seed, mode, 2, build);
     a.move_player(FAR);
     a
@@ -69,7 +69,7 @@ fn archetype(a: &mut Arena, cube: Entity) -> String {
     layout.enum_value(&slot, value).unwrap().to_owned()
 }
 
-fn holds(a: &mut Arena, cube: Entity) -> Option<String> {
+pub(super) fn holds(a: &mut Arena, cube: Entity) -> Option<String> {
     mainhand(a.world(), cube).map(|stack| stack.item_id().to_owned())
 }
 
@@ -79,7 +79,7 @@ fn hops(a: &mut Arena, cube: Entity) -> bool {
 }
 
 /// A grown cube at `feet` that has absorbed `item`.
-fn filled(a: &mut Arena, feet: DVec3, item: &str) -> Entity {
+pub(super) fn filled(a: &mut Arena, feet: DVec3, item: &str) -> Entity {
     let cube = adult_with_variant(a, CUBE, feet, GROWN);
     let stack = world_stack(a.world(), item, 1).expect(item);
     a.ticks(1);
@@ -216,29 +216,34 @@ fn walked_into(a: &mut Arena, cube: Entity, velocity: DVec3) -> DVec3 {
     a.feet(cube) - GROUND
 }
 
-/// `pushable_by_entity` in `ball` mode: a cube goes the way the player who
-/// walks into it goes, at a share of the player's speed; nobody pushes it by
-/// standing there, and no claimed speed kicks it faster than the preset's
-/// fastest.
+/// `pushable_by_entity` in `ball` mode: whoever moves beside a cube pushes it
+/// away from themselves by twice 0.3 of their speed, times the block's
+/// `push_scale_self`, whichever way they walk; nobody pushes it by standing
+/// there, and no claimed speed pushes harder than the preset's fastest. The
+/// ways of BDS's cubes are in [`super::cubes_measured`].
 #[test]
 fn a_player_kicks_a_filled_cube_along() {
     let mut a = quiet(4, GameMode::Survival, |_| None);
     let cube = filled(&mut a, GROUND, "minecraft:clay");
-    let moved = walked_into(&mut a, cube, DVec3::new(0.28, 0.0, 0.0));
-    // 0.3 of the speed, twice (`push_scale_self`).
-    assert!((moved.x - 0.168).abs() < 1.0e-6, "{moved}");
-    assert_eq!(moved.z, 0.0);
+    for speed in [0.28, -0.28] {
+        let moved = walked_into(&mut a, cube, DVec3::new(speed, 0.0, 0.0));
+        assert!((moved.x - 2.0 * 0.6 * 0.28).abs() < 1.0e-6, "{moved}");
+        assert_eq!(moved.z, 0.0);
+    }
     let far = walked_into(&mut a, cube, DVec3::new(1.0e30, 0.0, 0.0));
-    assert!((far.x - 1.0).abs() < 1.0e-6, "at most 0.5, twice: {far}");
-    // Standing, walking away, and speeds no client has.
-    for speed in [0.0, -0.28, f64::NAN, f64::INFINITY] {
+    assert!((far.x - 2.0).abs() < 1.0e-6, "at most 0.5, 4 times: {far}");
+    // Standing, and speeds no client has.
+    for speed in [0.0, f64::NAN, f64::INFINITY] {
         let moved = walked_into(&mut a, cube, DVec3::new(speed, 0.0, 0.0));
         assert!(moved.length() < 1.0e-9, "{speed} moved it {moved}");
     }
 }
 
+/// Hit with what is in the hand.
+const KEEP: &str = "keep";
+
 /// The player hits the cube at [`GROUND`] from the west, looking east.
-fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str) -> DVec3 {
+pub(super) fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str, pitch: f32) -> DVec3 {
     let player = a.player;
     a.move_player(BESIDE);
     let world = a.world();
@@ -247,9 +252,11 @@ fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str) -> DVec3 {
     *world.get_mut::<Rotation>(player).unwrap() = Rotation {
         yaw: -90.0,
         head_yaw: -90.0,
-        pitch: 30.0,
+        pitch,
     };
-    if weapon.is_empty() {
+    if weapon == KEEP {
+        // What the hand holds already.
+    } else if weapon.is_empty() {
         let mut inventory = world.get_mut::<MainInventory>(player).unwrap();
         inventory.0.set_item(0, Default::default()).unwrap();
     } else {
@@ -266,8 +273,8 @@ fn hit_from_the_west(a: &mut Arena, cube: Entity, weapon: &str) -> DVec3 {
 fn hits_launch_a_filled_cube_and_do_not_hurt_it() {
     let mut a = quiet(5, GameMode::Survival, |_| None);
     let cube = filled(&mut a, GROUND, "minecraft:clay");
-    let fist = hit_from_the_west(&mut a, cube, "");
-    let sword = hit_from_the_west(&mut a, cube, "minecraft:diamond_sword");
+    let fist = hit_from_the_west(&mut a, cube, "", 30.0);
+    let sword = hit_from_the_west(&mut a, cube, "minecraft:diamond_sword", 30.0);
     assert!(fist.x > 0.05 && fist.y > 0.0, "{fist}");
     assert!(sword.x > 1.5 * fist.x, "{sword} after {fist}");
     let health = a.world().get::<Health>(cube).unwrap();
@@ -385,6 +392,25 @@ fn a_cube_of_tnt_explodes_when_lit() {
     });
     a.ticks(30);
     assert!(others(&mut a, &[]).is_empty(), "no small cubes");
+}
+
+/// A Fire Aspect sword does it no harm and lights it (BDS 1.26.71).
+#[test]
+fn fire_aspect_lights_a_cube_of_tnt() {
+    let mut a = quiet(16, GameMode::Survival, |_| None);
+    let cube = filled(&mut a, GROUND, "minecraft:tnt");
+    a.hold("minecraft:iron_sword", 1);
+    let player = a.player;
+    let mut inventory = a.world().get_mut::<MainInventory>(player).unwrap();
+    let sword = inventory.0.item(0).unwrap().clone();
+    let fire = [(unastar_rules::ids::Enchantment::FireAspect, 1)];
+    let sword = crate::item::enchant::with_enchantments(&sword, fire);
+    inventory.0.set_item(0, sword).unwrap();
+    hit_from_the_west(&mut a, cube, KEEP, 30.0);
+    a.move_player(FAR);
+    wait(&mut a, 30, "a lit cube", |a| {
+        a.world().get::<Explode>(cube).is_some()
+    });
 }
 
 /// `environment_sensor`: redstone lights it too.

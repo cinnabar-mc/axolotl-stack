@@ -59,8 +59,8 @@ mod move_to_block;
 pub(crate) mod nearby;
 mod ocelot_attack;
 mod open_door;
-mod owner;
-mod panda;
+pub(in crate::entity::mob) mod owner;
+pub(crate) mod panda;
 mod path;
 mod patrol;
 pub(crate) mod pet_night;
@@ -194,12 +194,6 @@ impl MobBrain {
     /// `is_avoiding_mobs` filter). Not known while the mob itself thinks.
     pub fn is_avoiding(&self) -> bool {
         self.selector.is_running(Goal::AvoidMobType.id())
-    }
-
-    /// Whether the mob goes to a block to sit on, or sits on it (tests).
-    #[cfg(test)]
-    pub fn seeks_a_seat(&self) -> bool {
-        self.selector.is_running(Goal::SitOnBlock.id())
     }
 
     /// Whether the mob's `behavior.swim_idle` runs (tests).

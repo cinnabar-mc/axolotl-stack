@@ -339,6 +339,7 @@ OwnerHurtByTargetGoal
 OwnerHurtTargetGoal
 OwnerKind
 Painting
+PandaPose
 PanicGoal
 Pearl
 PeekConfig

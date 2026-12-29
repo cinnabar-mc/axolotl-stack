@@ -54,9 +54,9 @@ fn calm(a: &mut Arena, feet: DVec3) -> Entity {
 fn pet(a: &mut Arena, feet: DVec3) -> Entity {
     let parrot = calm(a, feet);
     tame(a, parrot, SEEDS);
-    assert!(flag(a, parrot, actor_flags::SITTING), "it sits down first");
+    // BDS 1.26.71: three of three.
+    assert!(!flag(a, parrot, actor_flags::SITTING), "it stays standing");
     a.ticks(2);
-    owners::set_sitting(a.world(), parrot, false);
     parrot
 }
 
@@ -138,7 +138,7 @@ fn a_wild_parrot_tags_along_with_a_cow() {
     });
 }
 
-/// `tameable`, `healable`, `sittable`: seeds tame a parrot and it sits down; a
+/// `tameable`, `healable`, `sittable`: seeds tame a parrot, which stays standing; a
 /// cookie poisons it to death.
 #[test]
 fn seeds_tame_a_parrot_and_a_cookie_kills_it() {

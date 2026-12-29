@@ -211,6 +211,10 @@ pub fn player_attack(
     if applied > 0.0 {
         enchant::show_mob_hit(world, target, &strike);
         strike.landed(world, player, target, held.as_ref());
+    } else if alive && launched.is_some() {
+        // What takes no damage of it burns all the same: Fire Aspect lights a
+        // sulfur cube of TNT (BDS 1.26.71, three of three).
+        enchant::after_hurt(world, target, held.as_ref());
     }
     if let Some(cooldown) = cooldown.filter(|_| alive) {
         crate::item::cooldown::start(world, player, &cooldown);
@@ -316,6 +320,8 @@ fn hurt_mob_with(
         return 0.0;
     }
     if world.get::<ArmorStand>(target).is_some() {
+        // A player's pets go for it like for a mob (BDS 1.26.71).
+        crate::entity::mob::life::pets::after_hit(world, target, &hit);
         return armor_stand::damage::hurt(world, target, &hit);
     }
     if constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause) && fire_immune(world, target) {

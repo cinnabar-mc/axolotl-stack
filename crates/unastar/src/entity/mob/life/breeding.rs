@@ -95,7 +95,13 @@ fn mate(world: &mut World, MateRequest { a, b }: MateRequest, now: u64) {
     let accepts = |config: &BreedableConfig, mate: &str| {
         config.breeds_with.iter().any(|kind| kind.as_ref() == mate)
     };
-    if !accepts(config_a, id_b) || !accepts(config_b, id_a) {
+    if !accepts(config_a, id_b)
+        || !accepts(config_b, id_a)
+        // Asked when they meet, not when they are fed: on BDS 1.26.71 pandas
+        // fall in love without bamboo around them, and then have no cub.
+        || !surroundings_suit(world, a, config_a)
+        || !surroundings_suit(world, b, config_b)
+    {
         return;
     }
     let offspring = world.get::<OffspringConfig>(a);

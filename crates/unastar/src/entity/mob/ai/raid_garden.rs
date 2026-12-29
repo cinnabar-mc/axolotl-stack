@@ -1,24 +1,24 @@
 //! `minecraft:behavior.raid_garden`: a mob walks to a ripe crop and eats it
 //! (the rabbit and carrots) or picks its berries (the fox).
 //!
-//! With mobGriefing on, the goal looks for the nearest ripe crop of its list
-//! within `search_range` blocks sideways and `search_height` up and down
-//! every [`RAID_SEARCH_TICKS`] to twice that many ticks, the first time within
-//! that many. Within
+//! With mobGriefing on, the goal looks at one random block of its box a tick,
+//! `search_range` blocks sideways and `search_height` up and down, and goes for
+//! a ripe crop there. So one carrot is found once in minutes and a field at
+//! once: rabbits and foxes of BDS 1.26.71 before 1, 9, 36 and 100 plants took
+//! about 3,000 ticks divided by their number, and their boxes hold 3,267 and
+//! 3,125 blocks. Within
 //! `goal_radius` of the crop the mob stops and, after `initial_eat_delay`,
 //! bites it every `eat_delay` seconds: a bite takes one growth stage off the
 //! crop, and one at the first stage the crop itself, both with the block's
 //! destroy particles. It eats on until the crop is gone or it has had
 //! `max_to_eat` bites, which keep it full for `full_delay` seconds.
 //!
-//! A plant with berries is picked as a player picks it. The first berry goes in
-//! an empty mouth, where the fox eats it later (`behavior.eat_carried_item`);
-//! the others drop (Minecraft Wiki). Walk paths go around berry bushes, so a
+//! A plant with berries is picked as a player picks it: they all drop, and a fox
+//! with an empty mouth picks one up at once (`behavior.pickup_items`), which it
+//! eats later (`behavior.eat_carried_item`). Walk paths go around berry bushes, so a
 //! mob that cannot reach the plant itself walks beside it and then straight in.
 //!
-//! What a bite does and how often the goal looks are provisional (Java
-//! Edition's rabbit); the numbers are the definition's and the published
-//! defaults.
+//! The bites are measured too: a stage every 41 ticks, six in all.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -31,22 +31,17 @@ use super::carry::griefing;
 use super::goals::GoalContext;
 use crate::entity::mob::components::RaidGardenGoal;
 use crate::entity::mob::components::raid_garden::{GROWTH_STATE, RIPE_GROWTH};
-use crate::entity::mob::constants::{
-    LEVEL_EVENT_PARTICLES_DESTROY_BLOCK, RAID_HEAD_TURN, RAID_SEARCH_TICKS,
-};
-use crate::entity::mob::gear::mainhand;
+use crate::entity::mob::constants::{LEVEL_EVENT_PARTICLES_DESTROY_BLOCK, RAID_HEAD_TURN};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::growth::harvest;
 use crate::world::chunk::blocks::AIR;
-use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords, world_to_local_coords};
 
 /// Runtime state of the raid garden goal.
 #[derive(Debug, Default)]
 pub struct RaidState {
-    /// The next tick the mob looks for a crop; drawn when first asked, so
-    /// mobs that appear together do not all look in one tick.
+    /// A mob that ate its fill looks for no crop before this tick.
     search_tick: Option<u64>,
     crop: Option<IVec3>,
     /// Bites since the mob was last full.
@@ -62,7 +57,7 @@ pub struct RaidState {
 pub struct Appetite {
     /// Bites since it was last full.
     pub bites: u32,
-    /// Ticks until it looks for a crop again; 0 when that is not decided.
+    /// Ticks until it looks for a crop again; 0 when it is hungry.
     pub wait: u64,
 }
 
@@ -102,53 +97,19 @@ fn growth(registry: &BlockRegistry, state: u32) -> Option<i32> {
 }
 
 impl GoalContext<'_> {
-    /// The nearest ripe crop in the goal's search box: for the rabbit 33 x 33
-    /// blocks in three layers. A layer of a chunk is read only when the
-    /// palette of its section lists a crop, so away from a garden a search
-    /// reads no blocks.
-    fn ripe_crop(&self, goal: &RaidGardenGoal) -> Option<IVec3> {
-        let origin = self.body.feet.floor().as_ivec3();
-        let reach = IVec3::new(goal.search_range, goal.search_height, goal.search_range);
-        let (min, max) = (origin - reach, origin + reach);
-        let (first, last) = (
-            world_to_chunk_coords(min.x, min.z),
-            world_to_chunk_coords(max.x, max.z),
+    /// The random block the goal looks at this tick, if it is a ripe crop.
+    fn ripe_crop(&mut self, goal: &RaidGardenGoal) -> Option<IVec3> {
+        let mut within = |reach: i32| self.rng.gen_range(-reach..=reach);
+        let offset = IVec3::new(
+            within(goal.search_range),
+            within(goal.search_height),
+            within(goal.search_range),
         );
-        let chunks = self.world.get_resource::<ChunkManager>()?;
-        let registry = self.world.registry();
-        let mut nearest: Option<(i32, IVec3)> = None;
-        for cx in first.0..=last.0 {
-            for cz in first.1..=last.1 {
-                let Some(chunk) = chunks
-                    .get_by_coords(cx, cz)
-                    .and_then(|chunk| self.world.get::<ChunkData>(chunk))
-                else {
-                    continue;
-                };
-                for y in min.y..=max.y {
-                    if !chunk.inner.section_may_contain(y, |state| goal.eats(state)) {
-                        continue;
-                    }
-                    for x in min.x.max(cx * 16)..=max.x.min(cx * 16 + 15) {
-                        for z in min.z.max(cz * 16)..=max.z.min(cz * 16 + 15) {
-                            let (lx, ly, lz) = world_to_local_coords(x, y, z);
-                            let state = chunk.inner.get_block(lx, ly, lz);
-                            let ripe = goal.picks(state)
-                                || goal.eats(state) && growth(registry, state) == Some(RIPE_GROWTH);
-                            if !ripe {
-                                continue;
-                            }
-                            let pos = IVec3::new(x, y, z);
-                            let distance = (pos - origin).length_squared();
-                            if nearest.is_none_or(|(best, _)| distance < best) {
-                                nearest = Some((distance, pos));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-        nearest.map(|(_, pos)| pos)
+        let crop = self.body.feet.floor().as_ivec3() + offset;
+        let state = self.world.block_at(crop)?;
+        let ripe = goal.picks(state)
+            || goal.eats(state) && growth(self.world.registry(), state) == Some(RIPE_GROWTH);
+        ripe.then_some(crop)
     }
 
     /// Whether the mob stands close enough to `crop` to eat it.
@@ -186,16 +147,16 @@ impl GoalContext<'_> {
         let Some(goal) = self.config::<RaidGardenGoal>() else {
             return false;
         };
-        let Some(next) = self.states.raid.search_tick else {
-            let wait = self.rng.gen_range(1..=RAID_SEARCH_TICKS);
-            self.states.raid.search_tick = Some(self.tick + wait);
-            return false;
-        };
-        if self.tick < next || !griefing(self.world) {
+        // Full, until then.
+        if self
+            .states
+            .raid
+            .search_tick
+            .is_some_and(|next| self.tick < next)
+            || !griefing(self.world)
+        {
             return false;
         }
-        self.states.raid.search_tick =
-            Some(self.tick + RAID_SEARCH_TICKS + self.rng.gen_range(0..RAID_SEARCH_TICKS));
         let Some(crop) = self.ripe_crop(goal) else {
             return false;
         };
@@ -322,14 +283,14 @@ pub(super) fn bite(world: &mut World, mob: Entity, pos: IVec3) {
     super::eat_block::replace_block(world, pos, eaten, particles);
 }
 
-/// `mob` picks the berries at `pos`: one for its empty mouth, the rest drop.
+/// `mob` picks the berries at `pos`: they drop one by one, and it may pick one
+/// up again like any item (BDS 1.26.71: two ticks later).
 fn pick_berries(world: &mut World, mob: Entity, pos: IVec3) {
     for mut stack in harvest::pick(world, mob, pos).unwrap_or_default() {
-        if mainhand(world, mob).is_none() && !stack.is_empty() {
+        while !stack.is_empty() {
             let (one, rest) = stack.split(1);
-            super::land::hold(world, mob, one);
+            harvest::drop_at(world, pos, one);
             stack = rest;
         }
-        harvest::drop_at(world, pos, stack);
     }
 }

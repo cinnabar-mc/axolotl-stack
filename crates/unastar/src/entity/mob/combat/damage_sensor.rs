@@ -107,7 +107,12 @@ pub fn sense(world: &mut World, target: Entity, hit: Hit) -> Sensed {
         return Sensed::Hurt { hit, after: None };
     };
     let trigger = &config.triggers[index];
-    let damage = (hit.damage + trigger.damage_modifier) * trigger.damage_multiplier;
+    let mut damage = (hit.damage + trigger.damage_modifier) * trigger.damage_multiplier;
+    // What a sensor leaves of a hit is never less than 1: BDS 1.26.71's rolled up
+    // armadillo took 1 of every hit from 1.1 to 3, and nothing of 1.
+    if damage > 0.0 && damage < hit.damage {
+        damage = damage.max(1.0);
+    }
     match trigger.deals {
         DealsDamageRule::Yes => Sensed::Hurt {
             hit: Hit { damage, ..hit },

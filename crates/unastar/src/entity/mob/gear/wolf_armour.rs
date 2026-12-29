@@ -5,10 +5,13 @@
 //! (`mob::interaction::interact`); like anything a mob wears on its body it is
 //! saved with the wolf and drops when it dies ([`super::body`]).
 //!
-//! Provisional, as the Minecraft Wiki has it for Bedrock Edition: it takes all of
-//! a hit for one point of wear each, also of one it breaks by; drowning, cold,
-//! suffocation, magic, thorns, withering, the void and what kills outright go past
-//! it; it cracks, heard, with 60, 44 and 20 points left.
+//! Measured on BDS 1.26.71 with a hit of 2.5 by each of 34 causes: it takes all
+//! of a hit for one point of wear each, rounded up; drowning, cold, magic,
+//! withering, starving, the void and what kills outright go past it. Thorns,
+//! pistons, maces, temperature and harm of no cause go past it too, but its 11
+//! points of armour weaken them (1.525 of 2.5). It cracks, heard, with 60, 44 and
+//! 20 points left; the resource pack's `hurt.reduced` is not sent. Suffocation
+//! could not be told apart: the script harm of that cause never lands.
 
 use bevy_ecs::prelude::*;
 use unastar_data::actor_components::body::ActorDamageCause as Cause;
@@ -24,7 +27,8 @@ pub const WOLF_ARMOUR: &str = "minecraft:wolf_armor";
 /// The points left at which it cracks.
 const CRACKS: [i32; 3] = [60, 44, 20];
 
-/// Whether harm by `cause` goes past the armour.
+/// Whether harm by `cause` goes past the armour. That its armour points weaken
+/// some of these is left out.
 fn passes(cause: Cause) -> bool {
     matches!(
         cause,
@@ -33,6 +37,10 @@ fn passes(cause: Cause) -> bool {
             | Cause::Suffocation
             | Cause::Magic
             | Cause::Thorns
+            | Cause::Piston
+            | Cause::MaceSmash
+            | Cause::Temperature
+            | Cause::None
             | Cause::Wither
             | Cause::Void
             | Cause::Starve
@@ -66,23 +74,22 @@ pub(in crate::entity::mob) fn takes(
     let points = damage.ceil() as i32;
     let before = points_left(&armour);
     let worn = wear(&armour, points, &mut world.resource_mut::<EntityRandom>().0);
-    let mut sounds = vec!["hurt.reduced"];
+    let mut sound = None;
     if let Some(worn) = worn {
         if worn.is_empty() {
             world.entity_mut(wolf).remove::<BodyGear>();
-            sounds.push("armor.break_wolf");
+            sound = Some("armor.break_wolf");
         } else {
             let after = points_left(&worn);
             if CRACKS.iter().any(|&crack| after <= crack && crack < before) {
-                sounds.push("armor.crack_wolf");
+                sound = Some("armor.crack_wolf");
             }
             world.entity_mut(wolf).insert(BodyGear(worn));
         }
     }
-    if let Some(centre) = body_centre(world, wolf) {
-        for sound in sounds {
-            play_level_sound(world, Some(wolf), centre, sound, -1);
-        }
+    // The sound names no actor.
+    if let (Some(sound), Some(centre)) = (sound, body_centre(world, wolf)) {
+        play_level_sound(world, None, centre, sound, -1);
     }
     true
 }

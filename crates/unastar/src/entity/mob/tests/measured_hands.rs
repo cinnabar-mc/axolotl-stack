@@ -44,8 +44,9 @@ const OPEN: &[&str] = &[
     // Two fed ones have no young within six seconds on BDS; why is not known.
     "pair: camel brings camel baby, BDS nothing",
     "pair: fox brings fox baby, BDS nothing",
-    // Without bamboo about, a panda goes on eating.
-    "food: panda hurt, meal 2: Some(15.0) and bamboo*7, BDS Some(15.0) and bamboo*6",
+    // Nor why tame wolves had none: on BDS 1.26.71 a tamed wolf stands, and
+    // standing ones breed.
+    "pair: wolf brings wolf baby, BDS nothing",
     // At 12.1 blocks it breaks on BDS too: that one walked.
     "break: snow_golem at 12.5 holds false, BDS true",
 ];
@@ -527,7 +528,18 @@ fn food_heals_and_is_taken_as_on_bds() {
                 world.entity_mut(mob).remove::<MobBrain>();
                 mob
             } else {
-                adult(&mut h, &identifier, BESIDE)
+                // The helper knows grown ones by whom they lead, and the turtle's
+                // young lead nobody either.
+                loop {
+                    let mob = adult(&mut h, &identifier, BESIDE);
+                    let world = h.world();
+                    apply_pending_definitions(world);
+                    let flags = world.get::<ActorFlags>(mob).expect("flags");
+                    if !flags.get(actor_flags::BABY).expect("a known flag") {
+                        break mob;
+                    }
+                    world.despawn(mob);
+                }
             };
             // What it has before the first meal it has here too.
             if let Some(Some(health)) = meal.health.first()

@@ -88,7 +88,7 @@ pub struct BreedableConfig {
     pub mate_events: Arc<[(Arc<str>, SelfEvent)]>,
     /// The mob carries instead of having a baby at once (the sniffer).
     pub causes_pregnancy: bool,
-    /// Blocks the mob needs around it to fall in love.
+    /// Blocks the mob needs around it to have a baby.
     pub surroundings: Arc<[NearbyBlocks]>,
     /// Cooldown after mating, seconds.
     pub breed_cooldown: f32,

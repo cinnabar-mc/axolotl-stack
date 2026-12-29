@@ -190,7 +190,7 @@ fn a_strider_walks_across_lava_to_warped_fungus() {
     assert!(crossed > 20, "went around: {crossed} ticks on lava");
     // It says nothing: 1.26.70 took its `tempt_sound` out of the pack.
     a.packets();
-    a.ticks(100);
+    a.ticks(400);
     let calls = a
         .packets()
         .iter()

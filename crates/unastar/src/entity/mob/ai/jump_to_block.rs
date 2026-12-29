@@ -7,32 +7,33 @@
 //! random spot of its search box a tick, [`JUMP_TO_BLOCK_TRIES`] in all. A
 //! spot will do when the mob fits there, stands dry, is at least
 //! `minimum_distance` away and is not reached by a walk of fewer than
-//! `minimum_path_length` steps, and when one of the launch angles
-//! ([`JUMP_TO_BLOCK_ANGLES`], in random order) lands on it below
-//! `max_velocity` without touching a block. The mob is thrown there at once
-//! with `JUMP_GOAL_JUMP` raised until it lands.
+//! `minimum_path_length` steps, and when a launch at [`JUMP_TO_BLOCK_ANGLE`]
+//! lands on it below `max_velocity` without touching a block. The mob stands
+//! [`JUMP_TO_BLOCK_WINDUP_TICKS`], then is thrown there with `JUMP_GOAL_JUMP`
+//! raised until it lands. In flight only gravity slows it: BDS 1.26.71's goats
+//! crossed 0.149 to 0.217 blocks every tick of their 19 to 32 and lost 0.08 a
+//! tick upwards.
 //!
 //! With `preferred_blocks` a try looks only at spots on one of them with
 //! `preferred_blocks_chance`, and none is ever on a `forbidden_blocks` one.
 //!
-//! The choice of the spot and the angles are provisional (Java Edition's
-//! long jump). The box is not shrunk by `scale_factor` in flight.
+//! The choice of the spot is provisional (Java Edition's long jump). On BDS the
+//! shrunken box hangs in the middle of the body, so that a goat starts 0.26
+//! blocks higher and lands as much lower; here its feet stay where they are.
 
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use rand::Rng;
-use rand::seq::SliceRandom;
 
 use super::goals::GoalContext;
 use super::path::ground_below;
 use crate::entity::mob::components::{JumpToBlockGoal, NamedBlocks};
 use crate::entity::mob::constants::{
-    JUMP_TO_BLOCK_ANGLES, JUMP_TO_BLOCK_CLEARANCE, JUMP_TO_BLOCK_MAX_TICKS, JUMP_TO_BLOCK_SAMPLES,
-    JUMP_TO_BLOCK_SOUND, JUMP_TO_BLOCK_TRIES, LIVING_FRICTION_FACTOR, LIVING_GRAVITY,
-    LIVING_VERTICAL_DRAG,
+    JUMP_TO_BLOCK_ANGLE, JUMP_TO_BLOCK_CLEARANCE, JUMP_TO_BLOCK_MAX_TICKS, JUMP_TO_BLOCK_SAMPLES,
+    JUMP_TO_BLOCK_SOUND, JUMP_TO_BLOCK_TRIES, JUMP_TO_BLOCK_WINDUP_TICKS, LIVING_GRAVITY,
 };
 use crate::entity::systems::BlockSource;
-use crate::entity::systems::physics::{collides_with_blocks, living_block_friction, living_liquid};
+use crate::entity::systems::physics::{collides_with_blocks, living_liquid};
 use crate::registry::collision::Aabb;
 
 /// A try for a preferred block looks at this many times as many spots.
@@ -52,41 +53,36 @@ pub struct JumpState {
     /// Spots left to try before the next cooldown.
     tries: u32,
     launch: DVec3,
+    /// Ticks the mob still stands before it jumps.
+    stands: u32,
     /// Ticks the mob has flown.
     flown: u32,
     boxes: Vec<Aabb>,
 }
 
 /// How far a body thrown off the ground at `velocity` has come after each
-/// tick of its flight, by the living physics step; `ground_drag` is the
-/// horizontal drag of its first move, which still counts as on the ground.
-fn flight(mut velocity: DVec3, ground_drag: f64) -> impl Iterator<Item = DVec3> {
+/// tick of its flight.
+fn flight(mut velocity: DVec3) -> impl Iterator<Item = DVec3> {
     let mut at = DVec3::ZERO;
-    let mut drag = ground_drag;
     std::iter::repeat_with(move || {
         at += velocity;
-        velocity = DVec3::new(
-            velocity.x * drag,
-            (velocity.y - LIVING_GRAVITY) * LIVING_VERTICAL_DRAG,
-            velocity.z * drag,
-        );
-        drag = LIVING_FRICTION_FACTOR;
+        velocity.y -= LIVING_GRAVITY;
         at
     })
     .take(JUMP_TO_BLOCK_MAX_TICKS as usize)
 }
 
-/// The slowest launch at most `degrees` steep and no faster than `max` that
-/// lands `delta` away.
-fn launch_velocity(delta: DVec3, degrees: f64, max: f64, ground_drag: f64) -> Option<DVec3> {
+/// The slowest launch at least [`JUMP_TO_BLOCK_ANGLE`] steep and no faster
+/// than `max` that lands `delta` away.
+fn launch_velocity(delta: DVec3, max: f64) -> Option<DVec3> {
     let across = delta.with_y(0.0);
     let distance = across.length();
-    let (rise, run) = degrees.to_radians().sin_cos();
+    let (rise, run) = JUMP_TO_BLOCK_ANGLE.to_radians().sin_cos();
     (1..=(max * SPEED_STEPS) as u32).find_map(|step| {
         let speed = f64::from(step) / SPEED_STEPS;
         let (mut last, mut peak) = (0.0, 0.0f64);
         // With a unit of horizontal speed: `at.x` is how far it carries.
-        for at in flight(DVec3::new(1.0, speed * rise, 0.0), ground_drag) {
+        for at in flight(DVec3::new(1.0, speed * rise, 0.0)) {
             if at.y < last && at.y <= delta.y {
                 let needed = distance / at.x;
                 let lands = peak >= delta.y + JUMP_TO_BLOCK_CLEARANCE && needed <= speed * run;
@@ -192,25 +188,19 @@ impl GoalContext<'_> {
     }
 
     /// The launch that lands on `spot` with nothing in the way.
-    fn jump_launch(&mut self, goal: &JumpToBlockGoal, spot: DVec3) -> Option<DVec3> {
+    fn jump_launch(&self, goal: &JumpToBlockGoal, spot: DVec3) -> Option<DVec3> {
         let delta = spot - self.body.feet;
-        let ground_drag =
-            living_block_friction(self.world, self.body.feet) * LIVING_FRICTION_FACTOR;
-        let mut angles = JUMP_TO_BLOCK_ANGLES;
-        angles.shuffle(self.rng);
-        angles.into_iter().find_map(|degrees| {
-            launch_velocity(delta, degrees, goal.max_velocity, ground_drag)
-                .filter(|&launch| self.flight_clear(launch, delta, ground_drag, goal.flying_size))
-        })
+        launch_velocity(delta, goal.max_velocity)
+            .filter(|&launch| self.flight_clear(launch, delta, goal.flying_size))
     }
 
     /// Whether the mob's box, `size` times its own, flies free until it comes
     /// down on `delta`.
-    fn flight_clear(&self, launch: DVec3, delta: DVec3, ground_drag: f64, size: f64) -> bool {
+    fn flight_clear(&self, launch: DVec3, delta: DVec3, size: f64) -> bool {
         let (width, height) = (self.body.width * size, self.body.height * size);
         let body = Aabb::from_feet(self.body.feet, width, height);
         let mut last = DVec3::ZERO;
-        for at in flight(launch, ground_drag) {
+        for at in flight(launch) {
             if at.y < last.y && at.y <= delta.y {
                 return true;
             }
@@ -228,18 +218,27 @@ impl GoalContext<'_> {
     pub(super) fn jump_start(&mut self) {
         self.nav.stop(self.movement);
         self.states.jump.flown = 0;
-        self.effects.leap = Some(self.states.jump.launch);
-        self.effects.flags.push((actor_flags::JUMP_GOAL_JUMP, true));
-        self.effects.sounds.push(JUMP_TO_BLOCK_SOUND.into());
+        self.states.jump.stands = JUMP_TO_BLOCK_WINDUP_TICKS;
     }
 
     pub(super) fn jump_can_continue(&self) -> bool {
-        !self.body.on_ground
-            && self.body.liquid.is_none()
-            && self.states.jump.flown < JUMP_TO_BLOCK_MAX_TICKS
+        self.body.liquid.is_none()
+            && (self.states.jump.flown == 0
+                || !self.body.on_ground && self.states.jump.flown < JUMP_TO_BLOCK_MAX_TICKS)
     }
 
     pub(super) fn jump_tick(&mut self) {
+        if self.states.jump.stands > 0 {
+            self.states.jump.stands -= 1;
+            return;
+        }
+        if self.states.jump.flown == 0 {
+            self.effects.flags.push((actor_flags::JUMP_GOAL_JUMP, true));
+            self.effects.sounds.push(JUMP_TO_BLOCK_SOUND.into());
+        }
+        // No drag: the speed is what it left the ground with, less the pull.
+        let fallen = LIVING_GRAVITY * f64::from(self.states.jump.flown);
+        self.effects.leap = Some(self.states.jump.launch - DVec3::Y * fallen);
         self.states.jump.flown += 1;
     }
 
@@ -255,8 +254,8 @@ impl GoalContext<'_> {
 mod tests {
     use super::*;
 
-    /// Feet to landing on level ground, up and down: within the last move
-    /// of the spot, at most `max` fast, and as steep as asked.
+    /// Feet to landing on level ground, up and down: within the last move of
+    /// the spot, at most `max` fast, and as steep as BDS's.
     #[test]
     fn a_launch_lands_where_it_was_aimed() {
         for delta in [
@@ -264,30 +263,37 @@ mod tests {
             DVec3::new(-2.0, 0.0, 1.0),
             DVec3::new(1.0, -4.0, 2.0),
         ] {
-            let mut landed = 0;
-            for degrees in JUMP_TO_BLOCK_ANGLES {
-                let Some(launch) = launch_velocity(delta, degrees, 1.5, 0.546) else {
-                    continue;
-                };
-                landed += 1;
-                assert!(launch.length() <= 1.5 + 1.0e-9, "{launch}");
-                let steep = launch.y.atan2(launch.with_y(0.0).length()).to_degrees();
-                assert!(steep >= degrees - 1.0e-6, "{steep} below {degrees}");
-                let mut last = DVec3::ZERO;
-                let end = flight(launch, 0.546)
-                    .find(|at| std::mem::replace(&mut last, *at).y > at.y && at.y <= delta.y)
-                    .expect("it lands");
-                let miss = (end - delta).with_y(0.0).length();
-                assert!(miss < 1.0e-9, "{delta} at {degrees}: misses by {miss}");
-            }
-            assert!(landed > 0, "no angle reaches {delta}");
+            let launch = launch_velocity(delta, 1.5).expect("a jump");
+            assert!(launch.length() <= 1.5 + 1.0e-9, "{launch}");
+            let steep = launch.y.atan2(launch.with_y(0.0).length()).to_degrees();
+            assert!(steep >= JUMP_TO_BLOCK_ANGLE - 1.0e-6, "{steep}");
+            let mut last = DVec3::ZERO;
+            let end = flight(launch)
+                .find(|at| std::mem::replace(&mut last, *at).y > at.y && at.y <= delta.y)
+                .expect("it lands");
+            let miss = (end - delta).with_y(0.0).length();
+            assert!(miss < 1.0e-9, "{delta}: misses by {miss}");
         }
         // Too far for the fastest launch.
-        let far = DVec3::new(9.0, 0.0, 0.0);
-        assert!(
-            JUMP_TO_BLOCK_ANGLES
-                .into_iter()
-                .all(|degrees| launch_velocity(far, degrees, 1.5, 0.546).is_none())
-        );
+        assert!(launch_velocity(DVec3::new(12.0, 0.0, 0.0), 1.5).is_none());
+    }
+
+    /// The four jumps of BDS 1.26.71's goats: how far across and up they went,
+    /// how fast across, and how long. Theirs were as fast to within a step of
+    /// the search here.
+    #[test]
+    fn goats_jump_as_on_bds() {
+        for (delta, across, ticks) in [
+            (DVec3::new(-3.46, 3.0, 5.06), 0.211, 29),
+            (DVec3::new(-4.86, 0.0, -4.96), 0.217, 32),
+            (DVec3::new(-1.46, 3.0, 5.11), 0.197, 27),
+            (DVec3::new(2.74, 3.0, -0.74), 0.149, 19),
+        ] {
+            let launch = launch_velocity(delta, 1.5).expect("a jump");
+            let speed = launch.with_y(0.0).length();
+            assert!((speed - across).abs() < 0.015, "{delta}: {speed}");
+            let flown = delta.with_y(0.0).length() / speed;
+            assert!((flown - f64::from(ticks)).abs() <= 2.0, "{delta}: {flown}");
+        }
     }
 }
