@@ -34,15 +34,22 @@ fn wire(v: DVec3) -> Vec3 {
 }
 
 /// The packets of `blast` breaking `blocks`, to the viewers of its chunk.
-pub(super) fn explosion(world: &mut World, blast: &Blast, blocks: &[IVec3]) {
-    let sampled: Vec<IVec3> = {
+pub(super) fn explosion(
+    world: &mut World,
+    blast: &Blast,
+    blocks: &[IVec3],
+    sampled: &mut Vec<IVec3>,
+) {
+    sampled.clear();
+    {
         let mut rng = world.get_resource_or_init::<ExplosionRandom>();
-        blocks
-            .iter()
-            .copied()
-            .filter(|_| rng.0.gen_range(0..PARTICLE_CHANCE) == 0)
-            .collect()
-    };
+        sampled.extend(
+            blocks
+                .iter()
+                .copied()
+                .filter(|_| rng.0.gen_range(0..PARTICLE_CHANCE) == 0),
+        );
+    }
     let at = blast.centre.floor().as_ivec3();
     let packets = [
         McpePacket::from(LevelEventPacket {
@@ -52,7 +59,7 @@ pub(super) fn explosion(world: &mut World, blast: &Blast, blocks: &[IVec3]) {
         }),
         McpePacket::from(LevelEventGenericPacket {
             event_id: PARTICLES_BLOCK_EXPLOSION,
-            __ctd__: block_particles(blast, &sampled),
+            __ctd__: block_particles(blast, sampled),
         }),
         McpePacket::from(LevelSoundEventPacket {
             sound_event: blast.sound.as_ref().into(),

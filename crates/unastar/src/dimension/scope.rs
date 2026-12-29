@@ -279,6 +279,9 @@ pub(super) const PER_DIMENSION: &[&str] = &[
     "WalkBudget",
     "Watch",
     "Ways",
+    // Explosion targets and scratch buffers.
+    "BlastIndex",
+    "ExplosionScratch",
     // Random generators and timings: one per dimension is as good as one.
     "EntityRandom",
     "ExplosionRandom",

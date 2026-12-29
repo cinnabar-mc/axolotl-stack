@@ -1,9 +1,12 @@
 //! Chunk manager resource for O(1) chunk entity lookup.
 
 use bevy_ecs::prelude::*;
+use rustc_hash::FxHashMap;
+use std::cell::Cell;
 use std::collections::{BTreeSet, HashMap};
 use std::ops::Range;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use super::components::{
     ChunkActorStore, ChunkData, ChunkPendingUnload, ChunkPosition, ChunkState, ChunkStateFlags,
@@ -141,6 +144,24 @@ fn spawn_held_column(world: &mut World, held: HeldColumn) -> Entity {
     entity
 }
 
+/// A positive hit stays valid until this manager removes or replaces a mapping.
+#[derive(Clone, Copy)]
+struct LastChunk {
+    epoch: u64,
+    coords: (i32, i32),
+    entity: Entity,
+}
+
+thread_local! {
+    static LAST_CHUNK: Cell<Option<LastChunk>> = const { Cell::new(None) };
+}
+
+/// Distinguish managers, including one created at the address of a dropped world.
+fn fresh_epoch() -> u64 {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 /// Global resource for chunk entity management.
 ///
 /// Provides O(1) lookup from chunk coordinates to ECS entity, and owns what
@@ -151,7 +172,8 @@ fn spawn_held_column(world: &mut World, held: HeldColumn) -> Entity {
 #[derive(Resource)]
 pub struct ChunkManager {
     /// Map from chunk coordinates to ECS entity.
-    chunks: HashMap<(i32, i32), Entity>,
+    chunks: FxHashMap<(i32, i32), Entity>,
+    epoch: u64,
     /// Residency and encoding changes since the last streaming pass.
     pub(super) changed: Vec<(i32, i32)>,
     /// World configuration for generation.
@@ -205,7 +227,8 @@ impl ChunkManager {
         });
 
         Self {
-            chunks: HashMap::new(),
+            chunks: FxHashMap::default(),
+            epoch: fresh_epoch(),
             changed: Vec::new(),
             world_config,
             provider: None,
@@ -232,7 +255,8 @@ impl ChunkManager {
             })
         };
         Self {
-            chunks: HashMap::new(),
+            chunks: FxHashMap::default(),
+            epoch: fresh_epoch(),
             changed: Vec::new(),
             provider: self.provider.clone(),
             added_blocks: self.added_blocks.clone(),
@@ -357,7 +381,9 @@ impl ChunkManager {
 
     /// Insert a chunk entity mapping.
     pub fn insert(&mut self, pos: ChunkPosition, entity: Entity) {
-        self.chunks.insert((pos.x, pos.z), entity);
+        if self.chunks.insert((pos.x, pos.z), entity).is_some() {
+            self.epoch = fresh_epoch();
+        }
         self.changed.push((pos.x, pos.z));
     }
 
@@ -369,23 +395,37 @@ impl ChunkManager {
     /// Remove a chunk entity mapping by raw coordinates.
     pub fn remove_by_coords(&mut self, x: i32, z: i32) -> Option<Entity> {
         let entity = self.chunks.remove(&(x, z))?;
+        self.epoch = fresh_epoch();
         self.changed.push((x, z));
         Some(entity)
     }
 
     /// Get the entity for a chunk position.
     pub fn get(&self, pos: &ChunkPosition) -> Option<Entity> {
-        self.chunks.get(&(pos.x, pos.z)).copied()
+        self.get_by_coords(pos.x, pos.z)
     }
 
     /// Get the entity for raw coordinates.
     pub fn get_by_coords(&self, x: i32, z: i32) -> Option<Entity> {
-        self.chunks.get(&(x, z)).copied()
+        let coords = (x, z);
+        if let Some(last) = LAST_CHUNK.get()
+            && last.epoch == self.epoch
+            && last.coords == coords
+        {
+            return Some(last.entity);
+        }
+        let entity = *self.chunks.get(&coords)?;
+        LAST_CHUNK.set(Some(LastChunk {
+            epoch: self.epoch,
+            coords,
+            entity,
+        }));
+        Some(entity)
     }
 
     /// Check if a chunk exists.
     pub fn contains(&self, pos: &ChunkPosition) -> bool {
-        self.chunks.contains_key(&(pos.x, pos.z))
+        self.contains_coords(pos.x, pos.z)
     }
 
     /// Check if a chunk exists by raw coordinates.
@@ -569,6 +609,27 @@ mod tests {
         assert!(manager.contains(&pos));
         assert_eq!(manager.get(&pos), Some(entity));
         assert_eq!(manager.get_by_coords(1, 2), Some(entity));
+    }
+
+    #[test]
+    fn consecutive_lookups_follow_the_world_and_mapping() {
+        let mut world = World::new();
+        let first = world.spawn_empty().id();
+        let second = world.spawn_empty().id();
+        let pos = ChunkPosition::new(-3, 0);
+        let mut a = ChunkManager::default();
+        let mut b = ChunkManager::default();
+        a.insert(pos, first);
+        b.insert(pos, second);
+        assert_eq!(a.get(&pos), Some(first));
+        assert_eq!(a.get_by_coords(-3, 0), Some(first));
+        assert_eq!(b.get(&pos), Some(second));
+        b.insert(pos, first);
+        assert_eq!(b.get(&pos), Some(first));
+        b.remove(&pos);
+        assert_eq!(b.get(&pos), None);
+        b.insert(pos, second);
+        assert_eq!(b.get(&pos), Some(second));
     }
 
     #[test]

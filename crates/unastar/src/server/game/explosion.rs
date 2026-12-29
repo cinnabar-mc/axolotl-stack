@@ -50,8 +50,8 @@ use super::blocks::together::together;
 use super::client_packets::permissions::may_hurt;
 use super::containers;
 use crate::entity::PLAYER_EYE_HEIGHT;
-use crate::entity::components::{GameMode, PhysicsBody, Player, Position, Velocity};
-use crate::entity::loose_harm::{self, Harm, Loose};
+use crate::entity::components::{PhysicsBody, Player, Position, Velocity};
+use crate::entity::loose_harm::{self, Harm};
 use crate::entity::mob::MobKind;
 use crate::entity::mob::attributes::worn_knockback_resistance;
 use crate::entity::mob::combat::enchant_armour::blast_push;
@@ -60,7 +60,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::state::Dead;
 use crate::entity::painting;
-use crate::entity::player_life::sleep::{SLEEP_EYE_HEIGHT, Sleeping};
+use crate::entity::player_life::sleep::SLEEP_EYE_HEIGHT;
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
@@ -69,10 +69,12 @@ use crate::server::game::vibration::{GameEvent, Vibration, emit};
 use crate::world::rules::{Difficulty, GameRules};
 
 mod cells;
+mod targets;
 mod viewers;
 
-use cells::CellCache;
 pub(crate) use cells::Sight;
+use cells::{CellCache, SightScratch};
+pub(crate) use targets::BlastIndex;
 pub(crate) use viewers::fire_charge_lit;
 
 #[cfg(test)]
@@ -217,6 +219,20 @@ fn cell_cost(blocks: &impl LayeredBlocks, cell: IVec3, air: u32) -> Option<(f32,
     })
 }
 
+#[derive(Clone, Copy, Default)]
+struct RayCell {
+    cost: Option<(f32, bool)>,
+    broken: bool,
+    reached: bool,
+}
+
+#[derive(Default)]
+struct Rays {
+    costs: CellCache<RayCell>,
+    outside: rustc_hash::FxHashMap<IVec3, RayCell>,
+    broken: Vec<IVec3>,
+}
+
 /// The blocks an explosion of `power` at `centre` breaks, in the order the
 /// rays reach them (each once), and every cell the rays reached (`reached`,
 /// where fire can catch).
@@ -227,39 +243,65 @@ pub(crate) fn blasted_blocks(
     power: f32,
     max_resistance: f32,
     rng: &mut impl Rng,
-    mut reached: Option<&mut Vec<IVec3>>,
+    reached: Option<&mut Vec<IVec3>>,
 ) -> Vec<IVec3> {
-    let start = centre.as_vec3();
-    // The length of the strongest ray in the open, with a step to spare.
-    let length = power * (RAY_BASE + RAY_SPREAD) / STEP_COST * STEP + STEP;
-    let mut costs = CellCache::around(centre, f64::from(length));
-    let mut seen = std::collections::HashSet::new();
-    let mut touched = std::collections::HashSet::new();
-    let mut out = Vec::new();
-    for direction in ray_directions() {
-        let mut strength = power * (RAY_BASE + RAY_SPREAD * rng.r#gen::<f32>());
-        let mut point = start;
-        while strength > 0.0 {
-            let cell = point.floor().as_ivec3();
-            let cost = costs.get_or_read(cell, || cell_cost(blocks, cell, ids.air));
-            if let Some((resistance, breaks)) = cost {
-                strength -=
-                    (resistance.min(max_resistance) + RESISTANCE_OFFSET) * RESISTANCE_FACTOR;
-                if breaks && strength > 0.0 && seen.insert(cell) {
-                    out.push(cell);
+    let mut rays = Rays::default();
+    rays.trace(blocks, ids, centre, power, max_resistance, rng, reached);
+    rays.broken
+}
+
+impl Rays {
+    /// Record cells in first-hit order even when several rays reach them.
+    #[allow(clippy::too_many_arguments)]
+    fn trace(
+        &mut self,
+        blocks: &impl LayeredBlocks,
+        ids: &ExplosionBlocks,
+        centre: DVec3,
+        power: f32,
+        max_resistance: f32,
+        rng: &mut impl Rng,
+        mut reached: Option<&mut Vec<IVec3>>,
+    ) {
+        let start = centre.as_vec3();
+        // The length of the strongest ray in the open, with a step to spare.
+        let length = power * (RAY_BASE + RAY_SPREAD) / STEP_COST * STEP + STEP;
+        self.costs.reset(centre, f64::from(length));
+        self.broken.clear();
+        self.outside.clear();
+        for direction in ray_directions() {
+            let mut strength = power * (RAY_BASE + RAY_SPREAD * rng.r#gen::<f32>());
+            let mut point = start;
+            while strength > 0.0 {
+                let cell = point.floor().as_ivec3();
+                let read = || RayCell {
+                    cost: cell_cost(blocks, cell, ids.air),
+                    ..Default::default()
+                };
+                let visited = self
+                    .costs
+                    .entry(cell, read)
+                    .unwrap_or_else(|| self.outside.entry(cell).or_insert_with(read));
+                if let Some((resistance, breaks)) = visited.cost {
+                    strength -=
+                        (resistance.min(max_resistance) + RESISTANCE_OFFSET) * RESISTANCE_FACTOR;
+                    if breaks && strength > 0.0 && !visited.broken {
+                        visited.broken = true;
+                        self.broken.push(cell);
+                    }
                 }
+                if strength > 0.0
+                    && let Some(reached) = reached.as_deref_mut()
+                    && !visited.reached
+                {
+                    visited.reached = true;
+                    reached.push(cell);
+                }
+                point += direction * STEP;
+                strength -= STEP_COST;
             }
-            if strength > 0.0
-                && let Some(reached) = reached.as_deref_mut()
-                && touched.insert(cell)
-            {
-                reached.push(cell);
-            }
-            point += direction * STEP;
-            strength -= STEP_COST;
         }
     }
-    out
 }
 
 /// The share of sample points on `aabb` with a clear line to `centre`.
@@ -503,45 +545,25 @@ impl Target {
     }
 }
 
-/// Players that take damage, living mobs, dropped items and orbs in reach of
-/// `blast`, but for the actor that explodes.
-fn targets(world: &mut World, blast: &Blast) -> Vec<Target> {
-    let mut out = Vec::new();
-    let mut players = world
-        .query_filtered::<(Entity, &Position, Option<&GameMode>, Has<Sleeping>), With<Player>>();
-    for (entity, position, mode, asleep) in players.iter(world) {
-        if mode.is_some_and(|mode| !mode.allows_damage()) {
-            continue;
-        }
-        out.push(if asleep {
-            Target::sleeper(entity, position.0)
-        } else {
-            Target::player(entity, position.0)
-        });
-    }
-    let mut mobs =
-        world.query_filtered::<(Entity, &Position, &PhysicsBody), (With<MobKind>, Without<Dead>)>();
-    for (entity, position, body) in mobs.iter(world) {
-        out.push(Target::mob(entity, position.0, body));
-    }
-    let mut loose = world.query_filtered::<(Entity, &Position, &PhysicsBody), Loose>();
-    for (entity, position, body) in loose.iter(world) {
-        out.push(Target::loose(entity, position.0, body));
-    }
-    // Actors are only looked for in a cube around the blast (one block over its
-    // reach: Java Edition's). A dragon is so wide that its feet less half its width
-    // can be in reach and its box far above that: BDS 1.26.51 does not hurt it then
-    // (`entity/dragon/testdata/bds-1.26.51-crystal-loss.json`).
-    let cube = DVec3::splat(blast.reach() + 1.0);
-    let cube = Aabb::new(blast.damage_centre - cube, blast.damage_centre + cube);
-    out.retain(|target| cube.intersects(&target.aabb));
-    let source = blast.source.map(|source| source.entity);
-    out.retain(|target| {
-        source != Some(target.entity)
-            && target.feet.is_finite()
-            && target.distance(blast.damage_centre) <= blast.reach()
-    });
-    out
+/// Buffers are borrowed for one blast, including all the block updates it fires.
+#[derive(Resource, Default)]
+struct ExplosionScratch {
+    rays: Rays,
+    reached: Vec<IVec3>,
+    near: Vec<Entity>,
+    targets: Vec<Target>,
+    exposures: Vec<f64>,
+    sight: SightScratch,
+    particles: Vec<IVec3>,
+    debris: Debris,
+}
+
+#[derive(Default)]
+struct Debris {
+    changed: Vec<IVec3>,
+    drops: GatheredDrops,
+    spilled: Vec<(IVec3, containers::BrokenContainer)>,
+    held: Vec<(IVec3, super::utility::Broken)>,
 }
 
 /// Run `blast`: hurt and push the actors around it, tell the viewers, then
@@ -558,29 +580,28 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     } else {
         None
     };
-    let mut reached = Vec::new();
-    let blocks = match &ids {
-        Some(ids) => {
-            world.init_resource::<ExplosionRandom>();
-            world.resource_scope(|world, mut rng: Mut<ExplosionRandom>| {
-                blasted_blocks(
-                    &*world,
-                    ids,
-                    blast.centre,
-                    blast.power,
-                    blast.max_resistance,
-                    &mut rng.0,
-                    blast.causes_fire.then_some(&mut reached),
-                )
-            })
-        }
-        None => Vec::new(),
-    };
-    let mut blocks = if blast.breaks_blocks {
-        blocks
-    } else {
-        Vec::new()
-    };
+    // A nested explosion can borrow its own buffers while these are in use.
+    let mut scratch = std::mem::take(&mut *world.get_resource_or_init::<ExplosionScratch>());
+    scratch.reached.clear();
+    scratch.rays.broken.clear();
+    if let Some(ids) = &ids {
+        world.init_resource::<ExplosionRandom>();
+        world.resource_scope(|world, mut rng: Mut<ExplosionRandom>| {
+            scratch.rays.trace(
+                &*world,
+                ids,
+                blast.centre,
+                blast.power,
+                blast.max_resistance,
+                &mut rng.0,
+                blast.causes_fire.then_some(&mut scratch.reached),
+            );
+        });
+    }
+    let blocks = &mut scratch.rays.broken;
+    if !blast.breaks_blocks {
+        blocks.clear();
+    }
     if let Some(ids) = &ids
         && !tnt_explodes(world)
     {
@@ -592,14 +613,22 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
         source: None,
     };
     emit(world, heard, None);
-    hurt_actors(world, blast);
-    take_paintings_down(world, blast);
-    viewers::explosion(world, blast, &blocks);
+    hurt_actors(world, blast, &mut scratch);
+    take_paintings_down(world, blast, &mut scratch);
+    viewers::explosion(world, blast, &scratch.rays.broken, &mut scratch.particles);
     if let Some(ids) = ids {
         together(world, |world| {
-            break_blocks(world, &ids, blast, &blocks, &reached);
+            break_blocks(
+                world,
+                &ids,
+                blast,
+                &scratch.rays.broken,
+                &scratch.reached,
+                &mut scratch.debris,
+            );
         });
     }
+    *world.resource_mut::<ExplosionScratch>() = scratch;
 }
 
 /// The hurt an actor `distance` from the blast, seeing `seen` of it, takes,
@@ -654,7 +683,7 @@ fn own_attacker(world: &World, blast: &Blast) -> Option<Entity> {
 /// Damage and push every actor within reach. How much of each the blast
 /// sees is worked out for all of them first, on the blocks as they stand
 /// when it goes off.
-fn hurt_actors(world: &mut World, blast: &Blast) {
+fn hurt_actors(world: &mut World, blast: &Blast, scratch: &mut ExplosionScratch) {
     use crate::entity::player_life::hurt;
     // BDS 1.26.51 `tnt_player.json`: at peaceful a TNT hurts no player,
     // while a respawn anchor's explosion does (`tnt_anchor.json`).
@@ -662,18 +691,25 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
         && world
             .get_resource::<Difficulty>()
             .is_some_and(|difficulty| *difficulty == Difficulty::Peaceful);
-    let targets = targets(world, blast);
-    if targets.is_empty() {
+    BlastIndex::targets(world, blast, &mut scratch.near, &mut scratch.targets);
+    if scratch.targets.is_empty() {
         return;
     }
-    let exposures: Vec<f64> = {
-        let mut sight = Sight::around(&*world, blast.centre, blast.reach());
-        targets
+    let mut sight = Sight::reuse(
+        &*world,
+        blast.centre,
+        blast.reach(),
+        std::mem::take(&mut scratch.sight),
+    );
+    scratch.exposures.clear();
+    scratch.exposures.extend(
+        scratch
+            .targets
             .iter()
-            .map(|target| exposure(&mut sight, blast.centre, &target.aabb))
-            .collect()
-    };
-    for (target, seen) in targets.into_iter().zip(exposures) {
+            .map(|target| exposure(&mut sight, blast.centre, &target.aabb)),
+    );
+    scratch.sight = sight.scratch;
+    for (target, &seen) in scratch.targets.iter().zip(&scratch.exposures) {
         let distance = target.distance(blast.damage_centre);
         let (hit, impact) = hit_for(world, blast, distance, seen);
         // It spares whom the player who lit it may not hurt.
@@ -722,7 +758,7 @@ fn hurt_actors(world: &mut World, blast: &Blast) {
 
 /// Paintings the blast reaches and sees come off their walls (as other actors
 /// it hurts; not measured on BDS). In water it hurts nothing.
-fn take_paintings_down(world: &mut World, blast: &Blast) {
+fn take_paintings_down(world: &mut World, blast: &Blast, scratch: &mut ExplosionScratch) {
     if blast.in_water() {
         return;
     }
@@ -730,14 +766,20 @@ fn take_paintings_down(world: &mut World, blast: &Blast) {
     if near.is_empty() {
         return;
     }
-    let seen: Vec<Entity> = {
-        let mut sight = Sight::around(&*world, blast.centre, blast.reach());
+    let mut sight = Sight::reuse(
+        &*world,
+        blast.centre,
+        blast.reach(),
+        std::mem::take(&mut scratch.sight),
+    );
+    scratch.near.clear();
+    scratch.near.extend(
         near.into_iter()
             .filter(|(_, aabb)| exposure(&mut sight, blast.centre, aabb) > 0.0)
-            .map(|(painting, _)| painting)
-            .collect()
-    };
-    for painting in seen {
+            .map(|(painting, _)| painting),
+    );
+    scratch.sight = sight.scratch;
+    for &painting in &scratch.near {
         painting::take_down(world, painting, true);
     }
 }
@@ -764,6 +806,7 @@ impl GatheredDrops {
         self.0.push((pos, stack));
     }
 
+    #[cfg(test)]
     pub(crate) fn into_stacks(self) -> Vec<(IVec3, ItemStack)> {
         self.0
     }
@@ -798,11 +841,14 @@ fn break_blocks(
     blast: &Blast,
     blocks: &[IVec3],
     reached: &[IVec3],
+    debris: &mut Debris,
 ) {
-    let mut changed = Vec::new();
-    let mut drops = GatheredDrops::default();
-    let mut spilled = Vec::new();
-    let mut held = Vec::new();
+    let Debris {
+        changed,
+        drops,
+        spilled,
+        held,
+    } = debris;
     for &pos in blocks {
         let Some(state) = world
             .block_at(pos)
@@ -852,16 +898,16 @@ fn break_blocks(
             }
         }
     }
-    for (pos, stack) in drops.into_stacks() {
+    for (pos, stack) in drops.0.drain(..) {
         pop_resource(world, pos, stack);
     }
-    for (pos, contents) in spilled {
+    for (pos, contents) in spilled.drain(..) {
         containers::drop_contents(world, pos, contents);
     }
-    for (pos, broken) in held {
+    for (pos, broken) in held.drain(..) {
         broken.spill(world, pos);
     }
-    for pos in changed {
+    for pos in changed.drain(..) {
         crate::server::game::block_update::world_changed(world, pos, false);
     }
 }
