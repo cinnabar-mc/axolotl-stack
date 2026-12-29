@@ -306,11 +306,12 @@ therefore never wait on terrain that is not coming.
 After joining, a new view distance uses the same server cap. The server publishes
 the changed view in the request tick, even if the player stands still.
 
-Chunk streaming (`world::ecs::streaming`) reads, generates and encodes columns in
-the background and never on the tick. Each column is encoded once per revision and
-the encoding is shared by every player and sub-chunk answer. An edit copies only
-the changed sections into a worker job. Later edits wait for that job, then reuse
-the clean payloads and refresh surface heights. Each player's view is
+Chunk streaming (`world::ecs::streaming`) reads, generates and encodes full
+columns in the background. All players share each revision. A worker rebuilds
+only the edited sections. If another edit makes its result stale, the tick
+patches the changed sections and refreshes affected heights so the view can
+advance. The send window counts uncompressed bytes with room for framing.
+Each player's view is
 the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
 reaches within two seconds are loaded before they enter it. The loader indexes
 unscheduled columns, storage misses and resident columns in the same view order.
@@ -794,8 +795,8 @@ and all tracked decoration counts with `cargo test -p unastar --all-features
 
 Run `unastar --capabilities` for this build's Bedrock version and protocol. Game packet handlers use the
 canonical protocolgen enum names and required transaction/input collections.
-Subchunk heightmaps retain 16 columns per row in the generated `[Vec<i8>; 16]`
-representation; item-stack responses omit the optional redacted name when unused.
+Subchunk heightmaps use `[SignedBytes; 16]` with 16 signed samples stored inline per row.
+Item-stack responses omit the optional redacted name when unused.
 
 Unastar's tactical compatibility gates live in [`ROADMAP.md`](ROADMAP.md). Current development should prioritize:
 

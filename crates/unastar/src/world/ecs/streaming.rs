@@ -281,16 +281,16 @@ impl EncodedSubChunk {
     ) -> Self {
         let raw = payload.as_ref().map_or(0, |blob| blob.data.len())
             + height_map.1.as_ref().map_or(0, |map| 2 * (map.len() + 16));
-        // Discount only the first 4 KiB. Large, irregular sections and actor NBT
-        // can be nearly incompressible. The transport reports the actual backlog.
-        let discount = match compression {
+        // Incompressible terrain can expand. Leave room for batch framing
+        // without compressing a second time to predict the size.
+        let framing = match compression {
             BatchCompression::None => 0,
-            BatchCompression::Snappy | BatchCompression::Deflate => raw.min(4096) / 2,
+            BatchCompression::Snappy | BatchCompression::Deflate => raw.div_ceil(64),
         };
         Self {
             payload,
             height_map,
-            wire_bytes: ENTRY_OVERHEAD + raw - discount,
+            wire_bytes: ENTRY_OVERHEAD + raw + framing,
         }
     }
 }
@@ -366,13 +366,15 @@ impl Reencode {
 
 /// The chunk's network encoding, kept with the chunk entity.
 ///
-/// An edited chunk is encoded again in the background from a copy taken on
-/// the tick; until that finishes the column is neither sent nor answered.
+/// A stale worker result can catch up on the tick by patching dirty
+/// sections. Full columns always go to a worker.
 #[derive(Component, Debug, Default)]
 pub struct ChunkNetCache {
     encoded: Option<Arc<EncodedColumn>>,
     /// The revision being encoded in the background.
     encoding: Option<ChunkRevision>,
+    /// The worker finished but no request has seen the result yet.
+    landed: bool,
 }
 
 impl ChunkNetCache {
@@ -393,10 +395,11 @@ impl ChunkNetCache {
         Self {
             encoded: Some(encoded),
             encoding: None,
+            landed: false,
         }
     }
 
-    /// Return only current terrain. Edits during a job accumulate for the next one.
+    /// Serve current terrain even if a block changes every tick.
     pub fn current(
         &mut self,
         pos: (i32, i32),
@@ -406,6 +409,7 @@ impl ChunkNetCache {
         ids: BlockNetworkIds,
         stats: &StreamStats,
     ) -> Option<Arc<EncodedColumn>> {
+        let landed = std::mem::take(&mut self.landed);
         let encoding = loads.encoding(ids);
         let base = self.encoded.as_ref().filter(|old| old.encoding == encoding);
         if let Some(encoded) = base
@@ -415,9 +419,19 @@ impl ChunkNetCache {
         }
         if self.encoding.is_none() {
             let revision = chunk.revision();
-            self.encoding = Some(revision);
             let base = self.encoded.take().filter(|old| old.encoding == encoding);
             let snapshot = Reencode::snapshot(chunk, base);
+            if landed
+                && let Reencode::Edited { base, sections, .. } = &snapshot
+                && sections.len() < base.subchunks.len()
+            {
+                let started = Instant::now();
+                let encoded = Arc::new(snapshot.encode(encoding, revision));
+                stats.reencoded.record(started.elapsed());
+                self.encoded = Some(encoded.clone());
+                return Some(encoded);
+            }
+            self.encoding = Some(revision);
             loads.start_reencode(pos, snapshot, revision, runtime, ids, stats);
         }
         None
@@ -428,6 +442,7 @@ impl ChunkNetCache {
         if self.encoding == Some(encoded.revision) {
             self.encoding = None;
             self.encoded = Some(encoded);
+            self.landed = true;
         }
     }
 
@@ -1880,7 +1895,7 @@ mod tests {
     }
 
     #[test]
-    fn terrain_budget_uses_the_configured_batch_compression() {
+    fn terrain_budget_never_assumes_compression_saves_bytes() {
         use crate::config::{CompressionAlgorithm, UnastarConfig};
 
         let mut chunk = Chunk::new(0, 0);
@@ -1904,12 +1919,12 @@ mod tests {
         assert_eq!(estimate(CompressionAlgorithm::Zlib, 0), raw);
         let compressed = estimate(CompressionAlgorithm::Zlib, 4);
         assert_eq!(estimate(CompressionAlgorithm::Snappy, 4), compressed);
-        assert!(compressed < raw && compressed >= raw / 2);
+        assert!(compressed >= raw);
 
         let mut window = SendWindow::default();
         let queued = SendWindow::BYTE_BUDGET - raw + 1;
         let now = Instant::now();
-        assert!(window.may_answer(compressed, queued, now));
+        assert!(!window.may_answer(compressed, queued, now));
         assert!(!window.may_answer(raw, queued, now));
     }
 
@@ -1986,7 +2001,7 @@ mod tests {
     }
 
     #[test]
-    fn rapid_edits_coalesce_and_wait_for_a_current_worker_result() {
+    fn a_chunk_edited_faster_than_encodes_land_is_encoded_on_the_caller() {
         let stats = StreamStats::default();
         let ids = BlockNetworkIds::Hashed;
         let mut loads = ColumnLoads::default();
@@ -2003,6 +2018,31 @@ mod tests {
         assert_eq!(cache.encoding, first);
         loads.wait_for_terrain(false);
         let (_, landed) = loads.drain(0).reencoded.pop().unwrap();
+        cache.install(landed.clone());
+        let served = ask(&mut cache, &mut loads, &chunk).expect("caught up on the caller");
+        assert!(cache.encoding.is_none());
+        assert_eq!(stats.reencoded.count(), 2);
+        assert_matches_full(&served, &chunk);
+        cache.install(landed);
+        let again = ask(&mut cache, &mut loads, &chunk).unwrap();
+        assert!(Arc::ptr_eq(&served, &again));
+    }
+
+    #[test]
+    fn full_column_changes_stay_on_the_worker_even_after_a_stale_result() {
+        let stats = StreamStats::default();
+        let ids = BlockNetworkIds::Hashed;
+        let mut loads = ColumnLoads::default();
+        let mut chunk = sample_chunk();
+        let mut cache = ChunkNetCache::new(Arc::new(EncodedColumn::encode(&chunk, ids)));
+        let ask = |cache: &mut ChunkNetCache, loads: &mut ColumnLoads, chunk: &Chunk| {
+            cache.current((3, -7), chunk, loads, None, ids, &stats)
+        };
+        chunk.set_block(4, 70, 9, *blocks::AIR);
+        assert!(ask(&mut cache, &mut loads, &chunk).is_none());
+        loads.wait_for_terrain(false);
+        let (_, landed) = loads.drain(0).reencoded.pop().unwrap();
+        chunk.set_biome(9);
         cache.install(landed.clone());
         assert!(ask(&mut cache, &mut loads, &chunk).is_none());
         assert_eq!(cache.encoding, Some(chunk.revision()));

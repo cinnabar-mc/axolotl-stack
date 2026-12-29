@@ -9,7 +9,8 @@ Keep blast selection, hit order, packet contents and the send window intact. Avo
 ## Decisions
 
 - Share a column index across simultaneous fuses and recheck live components before damage. Keep ray and sight generations separate so one blast cannot see another's cached blocks.
-- Carry the last encoded revision into one worker per column. Copy changed sections only. Refresh the maps crossed by changed surfaces even when reusing section bytes.
+- Carry the last encoded revision into one worker per column. Copy changed sections only. Refresh the maps crossed by changed surfaces even when reusing section bytes. If a worker result is stale, patch only the intervening dirty sections on the tick. Full replacements go back to the worker.
+- Charge the uncompressed payload and both maps. Allow for batch framing even when compression saves nothing.
 - Generate signed byte lists with inline space for one heightmap row (decision 0164). Larger lists retain the existing length checks and use heap storage. Rust callers constructing rows from vectors need a conversion.
 - Keep the last lookup per thread and invalidate it on removal or replacement. This avoids locking concurrent readers.
 

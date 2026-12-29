@@ -5,7 +5,7 @@ A batch of TNT repeatedly visits distant actors, allocates ray and exposure tabl
 ## What Changes
 
 - Look up blast candidates by column and reuse scratch storage across blasts.
-- Rebuild only changed terrain payloads on workers, with current heightmaps and bounded pacing work.
+- Reuse unchanged terrain payloads, patch overlapping edits and budget for incompressible sections.
 - Cache consecutive block lookups in the same loaded chunk.
 
 ## Capabilities
@@ -14,7 +14,7 @@ A batch of TNT repeatedly visits distant actors, allocates ray and exposure tabl
 
 ### Modified Capabilities
 
-- `server-authority` — bound blast queries and keep edited terrain encoding off the tick thread.
+- `server-authority` — bound blast queries and keep full-column encoding off the tick thread.
 
 ## Impact
 

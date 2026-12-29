@@ -14,10 +14,10 @@ use std::time::{Duration, Instant};
 
 use async_trait::async_trait;
 use glam::DVec3;
-use stream_sim::{SESSION_QUEUE_LIMIT, SimPlayer};
+use stream_sim::SimPlayer;
 use unastar::storage::{ChunkColumn, StorageResult, WorldProvider};
 use unastar::world::chunk::{BlockStateSpace, blocks};
-use unastar::world::ecs::ChunkManager;
+use unastar::world::ecs::{ChunkManager, ChunkManagerWorldExt, SendWindow};
 use unastar::world::{Chunk, ChunkPos, WorldConfig, WorldGenerator};
 use unastar::{CommandSource, GameServer, ServerConfig};
 
@@ -72,8 +72,8 @@ fn load_view(server: &mut GameServer, player: &mut SimPlayer, at: DVec3, limit: 
         server.tick();
         player.receive();
         assert!(
-            player.link.peak < SESSION_QUEUE_LIMIT,
-            "the send queue reached {} bytes, over the session limit",
+            player.link.peak <= SendWindow::BYTE_BUDGET,
+            "the send queue reached {} bytes, over the terrain budget",
             player.link.peak
         );
         if player.missing(at, RADIUS) == 0 {
@@ -131,4 +131,51 @@ fn respawn_and_teleport_into_a_stored_view_stay_under_the_session_queue_limit() 
     player.forget_terrain();
     load_view(&mut server, &mut player, A, 2000);
     assert!(player.link.peak > 0);
+}
+
+#[test]
+fn a_setblock_every_tick_does_not_stall_the_view() {
+    let radius = 6;
+    let mut server = GameServer::with_config(ServerConfig {
+        world: WorldConfig {
+            generator: WorldGenerator::SuperFlat,
+            ..WorldConfig::default()
+        },
+        max_chunk_radius: radius,
+        ..ServerConfig::default()
+    });
+    server.ecs.world_mut().get_or_create_chunk(0, 0).unwrap();
+    let mut player = SimPlayer::join(&mut server, 1, A, radius, 100 * 1024);
+    // Batch the first window so one stale column holds up its neighbours.
+    for _ in 0..200 {
+        server.tick();
+        player.receive();
+        if player.headers >= SendWindow::INITIAL {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert!(player.headers >= SendWindow::INITIAL);
+    assert_eq!(player.missing(A, radius), 157);
+    for tick in 1..=200 {
+        let command = if tick % 2 == 0 {
+            "setblock 0 -60 0 dirt"
+        } else {
+            "setblock 0 -60 0 stone"
+        };
+        let output =
+            unastar::command::execute(server.ecs.world_mut(), CommandSource::server(), command);
+        assert!(output.success_count > 0, "{:?}", output.messages);
+        player.send_requests(&mut server);
+        server.tick();
+        player.receive();
+        if player.missing(A, radius) == 0 {
+            return;
+        }
+        std::thread::yield_now();
+    }
+    panic!(
+        "{} columns still missing after 200 ticks",
+        player.missing(A, radius)
+    );
 }
