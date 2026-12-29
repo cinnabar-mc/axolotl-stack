@@ -28,7 +28,10 @@ overloads! {
             repeat: i32 = "repeatCount",
             rotation: Option<i32> = "rotationSteps",
         },
-        3 => RunSet { mode: EnumValue, tag: Option<SoftEnumValue>, rotation: Option<i32> = "rotationSteps" },
+        3 => RunSet {
+            mode: EnumValue,
+            tags: Message = "tag list (optional flags 'withoutTags' and 'rotationSteps')",
+        },
         4 => RunSetUntilFail { mode: EnumValue, tag: Option<SoftEnumValue>, rotation: Option<i32> = "rotationSteps" },
         5 => ClearAll { mode: EnumValue },
         6 => ShowPosition { mode: EnumValue },
@@ -53,7 +56,9 @@ pub fn run_gametest(_ctx: &mut CommandContext<'_>, args: GameTestArgs) -> Comman
         GameTestArgs::Run { test_name, .. } | GameTestArgs::RunRepeat { test_name, .. } => {
             failure!("gameTest.error.testMissing", &*test_name)
         }
-        GameTestArgs::RunSet { tag, .. } | GameTestArgs::RunSetUntilFail { tag, .. } => failure!(
+        // [INFERENCE] The list as typed: only one tag was recorded, on 1.26.51.
+        GameTestArgs::RunSet { tags, .. } => failure!("gameTest.error.noTestsFound", &*tags),
+        GameTestArgs::RunSetUntilFail { tag, .. } => failure!(
             "gameTest.error.noTestsFound",
             tag.as_deref().unwrap_or(DEFAULT_TAG)
         ),
@@ -79,6 +84,7 @@ mod bds_capture {
 
     #[test]
     fn gametest_matches_the_bds_capture() {
-        Replay::new().assert_segment("gametest", &[]);
+        // Since 1.26.71 `runset` has to be given its tags.
+        Replay::new().assert_segment("gametest", &["/gametest runset"]);
     }
 }

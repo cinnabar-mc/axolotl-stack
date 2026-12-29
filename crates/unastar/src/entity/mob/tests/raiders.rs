@@ -117,7 +117,7 @@ fn spawned_raiders_add_actor_matches_native_summons() {
     macro_rules! summon {
         ($name:literal) => {
             &include_bytes!(concat!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/",
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/",
                 $name,
                 ".bin"
             ))[..]

@@ -563,7 +563,7 @@ fn a_player_leaves_its_riders_and_what_happened_to_it() {
                 interact_text: "".into(),
                 on_enter: None,
                 on_exit: None,
-                off_on_top: false,
+                get_off: Default::default(),
             },
         ));
         throw_up(world, player, HOME.y);

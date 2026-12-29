@@ -6689,27 +6689,18 @@
    ]
   },
   "creative_inventory": {
-   "bds_version": "1.26.51",
+   "bds_version": "1.26.71",
    "files": [
     {
      "path": "creative_inventory.json",
-     "rows": 1980,
-     "sha256": "d0513f3e7fed8cd3a27a646a81eac500f6b39e4e1e946361b1669a244ccf65f9"
+     "rows": 2015,
+     "sha256": "7645cd2fa2cc15474e719f9b6d684d7b262ac7648994240731c2af8b654af43f"
     }
    ],
-   "harness": "tools/bds-sweep (technical.py, backlog_tables.py) at 7feb215588af8978d2450bef4e2bc2da8b9b8083",
-   "method": "the CreativeContent packet BDS sends a joining player: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any; `icon_data` is the user data of an icon, as in the join capture of crates/bds-extractor/captures/1.26.51/member/join",
-   "source": "bds_sweep",
-   "sweeps": [
-    {
-     "dir": "picks-20261225T081941Z",
-     "items": 1980
-    },
-    {
-     "dir": "picks-20261225T082046Z",
-     "items": 1980
-    }
-   ]
+   "harness": "crates/unastar-data/tools/extract_creative.py",
+   "method": "the CreativeContent packet BDS sends a joining player, recorded in crates/bds-extractor/captures/1.26.71/member/join/00048-CreativeContentPacket.bin: its groups and its items in order, with the data value, the block state and the user data (hex) where there are any; `icon_data` is the user data of an icon",
+   "source": "bds_extractor",
+   "sweeps": []
   },
   "explosions": {
    "bds_version": "1.26.51",

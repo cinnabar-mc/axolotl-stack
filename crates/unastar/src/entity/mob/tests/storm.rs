@@ -9,7 +9,7 @@ use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::facets::{Arena, arena, block, floor};
 use crate::command::context::name_tag;
-use crate::command::exec::evidence::decode_file;
+use crate::command::exec::evidence::decode_current;
 use crate::ecs::TickCounter;
 use crate::entity::components::{GameMode, Health};
 use crate::entity::definition::flags::ActorFlags;
@@ -43,8 +43,9 @@ fn block_name(a: &mut Arena, pos: IVec3) -> String {
 /// it leaves by itself.
 #[test]
 fn a_summoned_bolt_looks_like_bds_on_the_wire_and_leaves() {
-    let McpePacketData::AddActorPacket(bds) = decode_file("operator/summons/lightning_bolt.bin")
-    else {
+    let McpePacketData::AddActorPacket(bds) = decode_current(include_bytes!(
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/lightning_bolt.bin"
+    )) else {
         panic!("the captured summon");
     };
     let mut a = floor(1, Difficulty::Easy, GameMode::Creative);

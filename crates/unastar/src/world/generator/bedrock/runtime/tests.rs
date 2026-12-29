@@ -697,7 +697,8 @@ fn runtime_generation_golden() {
             add(standalone.generate_proto(origin));
         }
     }
-    let expected = "c99e17d911cd65334eef1af33c267bda30e4c08adf50246ce30933b5dff8b36e";
+    // Another one with every version that brings blocks: it is over their numbers too.
+    let expected = "cfe3d72229673fd65279dc95ea61943a148131489182113b4482d993d95a7224";
     assert_eq!(format!("{:x}", digest.finalize()), expected);
 }
 

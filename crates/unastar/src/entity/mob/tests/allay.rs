@@ -144,7 +144,7 @@ fn play_note_now(a: &mut Arena, block: IVec3) {
 #[test]
 fn an_allays_add_actor_matches_the_native_summon() {
     let native = native(
-        &include_bytes!("../../../../../bds-extractor/captures/1.26.51/operator/summons/allay.bin")
+        &include_bytes!("../../../../../bds-extractor/captures/1.26.71/operator/summons/allay.bin")
             [..],
     );
     let mut a = floor(601, Difficulty::Easy, GameMode::Creative);

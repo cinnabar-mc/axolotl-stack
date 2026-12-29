@@ -7,8 +7,11 @@
 //!   damage, which armour does not stop, and with the mob's attack damage plus
 //!   that magic, as the published description of `magic_damage` has it. The
 //!   second falls into the hurt window of the first, so only what it exceeds
-//!   it by counts. Through the difficulty that makes the Minecraft Wiki's 4, 6
-//!   and 9 health for a guardian and 5, 8 and 12 for an elder.
+//!   it by counts. With the attack damage of 1.26.51 that made the Minecraft Wiki's
+//!   4, 6 and 9 health for a guardian and 5, 8 and 12 for an elder. The
+//!   definitions of 1.26.70 have 6 and 8 for it, no longer 5: 4.5, 7 and 10.5, and
+//!   6.5, 11 and 16.5. Whether 1.26.71 still adds the magic is to be measured:
+//!   without it the wiki's numbers would stand.
 //! - A guardian that is not swimming has its spikes out: whoever hits it by
 //!   hand is hurt by [`SPIKES_DAMAGE`]. It shows `MOVING` while they lie flat.
 //! - The curse is Mining Fatigue III for five minutes. The player's client is

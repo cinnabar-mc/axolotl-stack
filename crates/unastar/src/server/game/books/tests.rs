@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::entity::components::HeldSlot;
+use crate::server::game::capture_replay::then;
 use crate::server::game::client_packets::tests::{PROTOCOL, decode, encode, files, payload, seq};
 use crate::server::game::inventory::validated_item;
 use crate::server::game::item_use::{ItemUseQueue, UseRequest, apply_item_use};
@@ -282,6 +283,9 @@ fn using_a_book_tells_the_player_itself_again_like_bds() {
             decode(&format!("book-held/held/{attributes}.bin"));
         assert_eq!(ours.attribute_list, bds.attribute_list, "{attributes}");
         let bds: SetActorDataPacket = decode(&format!("book-held/held/{data}.bin"));
+        let McpePacketData::SetActorDataPacket(bds) = then::today(bds.into()) else {
+            unreachable!()
+        };
         let keys = |packet: &SetActorDataPacket| -> Vec<u32> {
             packet.actor_data.data.iter().map(|row| row.id).collect()
         };

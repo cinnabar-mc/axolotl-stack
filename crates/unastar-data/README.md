@@ -4,7 +4,7 @@ Generated, source-attributed gameplay data for Unastar.
 
 The crate is the boundary between raw Bedrock data sources and the server runtime:
 
-1. `datagen` reads protocolgen's native BDS 1.26.51 measurements and open-data
+1. `datagen` reads protocolgen's native 1.26.70 measurements and open-data
    catalogues, then writes reviewable artefacts in `output/`. `codegen` builds
    the existing native runtime tables from those artefacts.
 2. `build.rs` uses the pinned protocolgen submodule and measured registry facts.
@@ -24,18 +24,19 @@ The crate is the boundary between raw Bedrock data sources and the server runtim
 Pack inputs are limited to 16 MiB each, 32,768 files and 128 MiB per pass,
 including archive entries. Directory walks reject symlinks, more than 32 levels
 of nesting or more than 32,768 entries. Bad documents stop startup with their origin.
-For the full pack comparison, initialize `data/vanilla_bp` at the pinned revision
+For the full pack comparison, initialize `data/vanilla_bp` (`v1.26.70.3`) at the pinned revision
 and run `cargo test -p unastar-data`. The tests compare counts and SHA-256 values
 in `output/pack-manifest.json`. Set `UNASTAR_CHECK_BINDINGS` to the absolute
 samples path during `cargo check -p unastar-data` to check both Rust bindings.
-For the shape comparison, set `UNASTAR_SHAPE_CATALOG` to the `generated/data`
-directory from protocolgen `7b2e47c`.
+
+What came with 1.26.70, what it has no table for and what is still that of 1.26.51:
+[game-data-1.26.70.md](../../docs/research/game-data-1.26.70.md).
 
 ## Source priority
 
 Gameplay facts should be merged in this order:
 
-1. Pinned protocolgen native BDS 1.26.51 inputs for canonical block state
+1. Pinned protocolgen native 1.26.70 inputs for canonical block state
    ordinals, physical measurements, native tags, item IDs/stack limits, and biome IDs/definitions.
 2. Vanilla behavior/resource packs for exposed gameplay components absent from native tables.
 3. BDS handshake extraction for packet/runtime facts sent during login.
@@ -52,17 +53,17 @@ first, then enrich with BDS packet/native facts.
 
 `output/manifest.kdl` records source paths, commits/hashes, confidence, and artifact hashes.
 Native inputs live under
-`../valentine_gen/protocolgen/data/source/inputs/1.26.51/native/`, pinned by
+`../valentine_gen/protocolgen/data/source/inputs/1.26.70/native/`, pinned by
 the protocolgen submodule. They are CC0 BDS measurements from
-`didntpot/bedrock-data` release/1.26.51, commit
-`bb896a46ba856c58383e3cfb962a38c45a0dea78`; see its README/LICENSE and protocolgen's
+`didntpot/bedrock-data` release/1.26.70, commit
+`bfd8f554a6cec60e5bdb150fd26d6da15676183f`; see its README/LICENSE and protocolgen's
 `data/NOTICE.md`. Every consumed native file has its own SHA-256/commit entry.
 Text inputs are hashed with CRLF folded to LF (binary files verbatim), so the digests
 equal protocolgen's `data/source/lock.json` on any checkout, including Windows
 `core.autocrlf` ones.
 `generated/data/registry/items.nbt` supplies packet metadata absent from native
 item properties and is separately hashed (Cloudburst provenance in protocolgen's source lock).
-Its contents match the `ItemRegistryPacket` BDS 1.26.51 sends (all 2,076 entries; checked
+Those of 1.26.51 matched the `ItemRegistryPacket` BDS sends (all 2,076 entries; checked
 against a capture by `unastar`'s `vanilla_item_registry_packet_matches_bds_capture`).
 
 Current golden artifacts:
@@ -78,10 +79,16 @@ Current golden artifacts:
   `observed_current` is sampled state, not a constructor default: the retained
   zombie is baby-consistent, while adult movement comes from its BP group.
   The pinned pack test checks the measured type codes against actor declarations. `actor_wire::{vanilla,get}` decodes once; only hashes/counts are committed.
-- `blocks.kdl`: 1,477 native blocks and 22,091 states in **unaltered canonical
+- `blocks.kdl`: 1,507 native blocks and 25,047 states in **unaltered canonical
   NBT order**; each state retains typed properties, network hash and physical measurements.
   Native property tables and tags are also preserved. Generated block physical fields
   project the first state; state-dependent measurements remain in KDL.
+- `block_materials.json`: the material of every block, for the world generator's build. The native
+  tables have had neither materials nor items' `useAnimation` since 1.26.60: `datagen/src/carried.rs`
+  takes those of 1.26.51 for what existed then, and each row says where its value is from. The few
+  blocks nothing describes are in `data/overrides/block_materials.json`, unmeasured.
+- `old_block_numbers.json`: today's number of every block state 1.26.51 numbered
+  (`block_upgrade::numbered_in_1_26_51`), for what this server saved by number.
 - `block_light.bin` (**OUT_DIR only**, `build/block_light.rs`): light emission and dampening of
   every canonical state, from the native per-state table; `light::of(state)`. Read it instead of
   `BlockData::{emit_light,filter_light}`, which are those of the first state.
@@ -93,17 +100,17 @@ Current golden artifacts:
 - `data/overrides/structure_names.json`: the Java structures behind each name `/locate structure`
   and the packs' `exploration_map` functions use, and the data value and icon of the map to each;
   `structure_names::{java,map,destination}`.
-- `biomes.json` (**OUT_DIR only**): 89 native IDs/definitions enriched at runtime with
+- `biomes.json` (**OUT_DIR only**): 90 native IDs/definitions enriched at runtime with
   complete pack components, tags and climate; `biomes::{vanilla,get,iter}`.
-- `items.kdl`: 2,076 native IDs/stack limits/properties/tags plus packet registry metadata.
+- `items.kdl`: 2,109 native IDs/stack limits/properties/tags plus packet registry metadata.
   The 78 items whose registry component data is not the empty compound carry it as
   `component_nbt` (base64 of the exact network NBT, sliced from `items.nbt`, never
   re-encoded). Codegen emits the typed `ItemData` schema in `src/items.rs` and
   compact rows in `src/items.json`, decoded once by `items::vanilla()`; no
   per-item Rust constants remain. Native offhand/head capability tags and reviewed
   effective bucket stack limits are applied by datagen, with drift checks.
-- `creative.kdl`: the creative inventory BDS sends a joining player (`data/measured/creative_inventory.json`).
-- `loot_tables` (runtime): the 309 canonical tables of the pinned vanilla
+- `creative.kdl`: the creative inventory BDS sends a joining player (`data/measured/creative_inventory.json`, from the recorded join of 1.26.71: `tools/extract_creative.py`).
+- `loot_tables` (runtime): the 338 canonical tables of the pinned vanilla
   pack plus `data/overrides/loot_tables/blocks.json`, decoded at startup by
   `loot::vanilla() -> &unastar_rules::loot::LootTables`. Tables retain the
   complete canonical JSON alongside typed pools/entries/conditions/functions;
@@ -113,17 +120,17 @@ Current golden artifacts:
   below) and use Java-format extensions (`alternatives`, `apply_bonus`, `limit_count`,
   binomial providers, `table_bonus`, `block_state_property`, `inverted`). I11 owns
   vanilla loot completion and BDS RNG parity.
-- `actor_identifiers.json`: measured BDS 1.26.51 capture facts (137 rows,
-  protocol 2193), including JSON-less built-in actors. `actor_identifiers::vanilla`
+- `actor_identifiers.json`: measured BDS 1.26.71 capture facts (139 rows,
+  protocol 2259), including JSON-less built-in actors. `actor_identifiers::vanilla`
   retains `rid`, `id`, `bid`, `hasspawnegg`, `summonable` and capture row order.
   The artefact records TOOLING's source path/commit and raw-packet SHA-256.
-- `available_commands.json`: the `AvailableCommands` packet BDS 1.26.51 sends at
-  join (82 commands, 253 enums, 14 soft enums), lossless: lists keep packet
+- `available_commands.json`: the `AvailableCommands` packet BDS 1.26.71 sends at
+  join (82 commands, 260 enums, 15 soft enums), lossless: lists keep packet
   order and every packet index is replaced by the name it points at.
   `commands::vanilla` validates and decodes it; `unastar` rebuilds the packet
   and tests it byte-identical to the member and operator captures (SHA-256 in
   the committed bds-extractor manifests; BDS sends both the same packet).
-- `game_rules.json`: the 39 game rules of the committed join
+- `game_rules.json`: the 40 game rules of the committed join
   `GameRulesChanged` fixture, in BDS order with defaults and modifiability
   (`game_rules::vanilla`).
 - `help_usage.json`: the 269 usage lines BDS's `/help` lists for an operator,
@@ -144,12 +151,12 @@ Current golden artifacts:
 - `lang::en_us()`: `en_US.lang` from the runtime resource pack, for console command feedback and the English
   item/entity names BDS writes into command messages.
 
-  Regenerate the three command artefacts (the capture cache is the untracked
-  shared one; the game rules come from the committed fixture):
+  Regenerate the three command artefacts (the commands and game rules come from the
+  committed recording of 1.26.71; the help lines, still those of 1.26.51, from the
+  untracked shared cache):
 
   ```powershell
   cargo run -p unastar-data-gen -- --commands-only `
-    --commands-capture C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z `
     --help-capture C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261029T162355Z/operator-commands/command-outputs.json
   ```
 - `shapes.json`: every state's collision, outline and liquid-clip geometry,
@@ -182,7 +189,7 @@ mob-death or native-RNG parity evidence.
 
 Legacy recipe spellings (`minecraft:coal:1`, `minecraft:fish`, etc.) normalize
 through `data/measured/recipe_legacy_identities.json`, a small projection of the
-pinned 1.26.51 CraftingData capture; no raw/cooked mob table is maintained.
+pinned 1.26.71 CraftingData capture; no raw/cooked mob table is maintained.
 The shared `item_identity` module decodes this projection once for both recipe
 loading and entity/item-field compilation. Ingredient and result aliases remain
 separate because ingredient aux can be unrestricted. Numeric aux lookups use
@@ -194,9 +201,9 @@ Name-only aliases preserve an explicit ingredient aux; only an alias with a
 measured aux replaces that constraint.
 
 `recipes::native` loads the other measured facts absent from pack JSON:
-159 native shaped recipes, 1,241 native shapeless recipes, 1,456 user-data
+161 native shaped recipes, 1,241 native shapeless recipes, 1,456 user-data
 recipes, 14 stable multi-recipe identities, native result NBT/state identities,
-and 46 potion aux identities. Native variant UUID groups are retained by stable
+and 48 potion aux identities. Native variant UUID groups are retained by stable
 group names rather than captured random UUID values. Potion aux values are
 uniquely solved from the complete captured reagent-labelled graph, not a
 hand-written numeric enum. These are D4 measurements, not committed copies of
@@ -204,7 +211,8 @@ pack-derived recipe rows. Regenerate all three measured files from this crate
 directory with:
 
 ```powershell
-python tools/extract_recipe_identities.py C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z/member/join/00054-CraftingDataPacket.json
+cargo run -p unastar-data --example recorded_json -- ../bds-extractor/captures/1.26.71/member/definitions/00055-CraftingDataPacket.bin > crafting.json
+python tools/extract_recipe_identities.py crafting.json
 ```
 
 Unastar's `crafting::CraftingCatalog` consumes these families into one frozen
@@ -227,17 +235,17 @@ hardness/resistance map directly to `destroySpeed`/`explosionResistance` without
 Runtime IDs are ordinals. `BlockData::network_hashes` carries each state's native
 hashed network ID (`block_network_ids_are_hashes=true`, BDS's default): 32-bit
 FNV-1a of the state's little-endian `{name, states}` NBT. `tests/network_hashes.rs`
-re-derives all 22,091 from the palette. Unastar translates ordinals to whichever
+re-derives all 25,047 from the palette. Unastar translates ordinals to whichever
 scheme its `StartGame` advertises only at the wire.
 
 With sequential IDs the client numbers its built-in blocks **plus the blocks
-`StartGame` defines**, not over the full canonical palette. The 98 vanilla
+`StartGame` defines**, not over the full canonical palette. The 125 vanilla
 data-driven blocks (behavior pack `blocks/`: concrete/wool slabs and stairs)
 are canonical palette entries that the client only knows from a definition, so
 each carries `server_definition_nbt` in `blocks.kdl` (`BlockData::server_definition`):
 the network NBT definition BDS sends, transcoded from protocolgen
-`generated/data/registry/data_driven_blocks.nbt` (CloudburstMC/Data). All 98
-are byte-identical to a BDS 1.26.51 `StartGame` capture. Omitting them shifts
+`generated/data/registry/data_driven_blocks.nbt` (CloudburstMC/Data). The 98 of
+1.26.51 were byte-identical to a BDS 1.26.51 `StartGame` capture. Omitting them shifts
 every later client ID (air becomes 15844 instead of 17025) and the client
 renders a wrong block almost everywhere.
 

@@ -50,10 +50,9 @@ fn summoned_xp_bottle_add_actor_matches_native_summon() {
     let mut a = floor(7, Difficulty::Normal, GameMode::Creative);
     let native = {
         let bytes = include_bytes!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/xp_bottle.bin"
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/xp_bottle.bin"
         );
         assert_eq!(bytes[0], 0x0d);
-        let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
         let mut input = &bytes[1..];
         let packet = AddActorPacket::decode(&mut input, ()).unwrap();
         assert!(input.is_empty());
@@ -179,7 +178,7 @@ fn close(a: DVec3, b: DVec3) -> bool {
 /// tick after its AddActor with `reappeared` a tick later and 0.05 lower;
 /// the potion-splash level event in the default potion colour at the floor
 /// top sixteen ticks after its AddActor, orbs worth 3 to 10 at the same
-/// point, and `glass` there one tick later attributed to no actor.
+/// point, and `land` there one tick later, the bottle's own.
 ///
 /// Measured difference kept: BDS sends the bottle's AddActor and its
 /// RemoveActor (and the orbs' AddActor) one tick after they happen, this
@@ -290,9 +289,10 @@ fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     assert!(close(*position, at + DVec3::Y * above(event)), "{position}");
     assert!(ticks[hit_tick as usize].removed, "removed on the hit tick");
 
-    let glass = sound_at("glass");
-    assert_eq!(glass.len(), 1);
-    let (tick, (_, position, identifier, id, data)) = glass[0];
+    // Until 1.26.51 this was `glass`, of no actor (`docs/research/changes-bds-1.26.71.md`).
+    let broke = sound_at("land");
+    assert_eq!(broke.len(), 1);
+    let (tick, (_, position, identifier, id, data)) = broke[0];
     assert_eq!(tick, hit_tick + 1, "one batch after the splash event");
     assert_eq!(
         tick,
@@ -301,10 +301,9 @@ fn an_xp_bottle_breaks_into_orbs_like_the_native_bottles() {
     );
     assert!(close(*position, at + DVec3::Y * above(&row["glass"])));
     assert_eq!(
-        identifier,
-        row["glass"]["actor_identifier"].as_str().unwrap()
+        (identifier.as_str(), *id),
+        ("minecraft:xp_bottle", unique_id)
     );
-    assert_eq!(*id, row["glass"]["unique_id"].as_i64().unwrap());
     assert_eq!(i64::from(*data), row["glass"]["data"].as_i64().unwrap());
 
     // The orbs go out with the removal, at the hit point moved by their

@@ -5,7 +5,7 @@
 //!   off on both axes, and then to the next (`behavior.move_to_random_block`). A
 //!   place it finds no way to is given up.
 //! - Its followers keep about the nearest captain within `within_radius`
-//!   (`behavior.follow_target_captain`): one farther than `follow_distance` walks
+//!   (`behavior.follow_target_leader`): one farther than `follow_distance` walks
 //!   [`FOLLOW_WALK`] blocks toward where the captain stands, past it, and turns to it
 //!   again as it leaves that distance or at the end of its walk.
 //! - A member with a target stands and faces it (`behavior.hold_ground`) until

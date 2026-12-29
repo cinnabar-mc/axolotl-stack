@@ -2,7 +2,7 @@
 //! component it uses and one for its spawn rules.
 //!
 //! Actors are the union of the vanilla behaviour-pack definitions
-//! (`unastar_data::actor_definitions`) and the BDS 1.26.51
+//! (`unastar_data::actor_definitions`) and the BDS 1.26.71
 //! `AvailableActorIdentifiers` capture (`unastar_data::actor_identifiers`),
 //! which also lists built-in actors that have no pack definition.
 

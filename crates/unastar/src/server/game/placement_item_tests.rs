@@ -40,7 +40,7 @@ use unastar_data::item_blocks::item_blocks;
 use unastar_data::{blocks, item_components, items};
 
 use super::block_update::tests::{describe, rows, state};
-use super::capture_replay::Replay;
+use super::capture_replay::{Replay, then};
 use super::operator_blocks::is_for_operators;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
@@ -539,6 +539,8 @@ fn held_placers() -> Vec<&'static str> {
     placers()
         .into_iter()
         .filter(|id| *id != "minecraft:air" && !NOT_GIVEN.contains(&bare(id)))
+        // The sweeps are of 1.26.51 and place none of the blocks of 1.26.70.
+        .filter(|id| then::knew(id))
         .collect()
 }
 
@@ -1301,7 +1303,7 @@ impl Arena {
         arena
             .0
             .world()
-            .insert_resource(crate::world::rules::WorldTime { ticks: 6000 });
+            .insert_resource(crate::world::rules::WorldTime::at(6000));
         arena.open_the_sky();
         arena.clear();
         arena

@@ -39,6 +39,7 @@ use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId};
 
+mod arms;
 pub(crate) mod coral;
 pub(crate) mod frosted_ice;
 #[cfg(test)]
@@ -100,6 +101,9 @@ enum Update {
     /// is checked against what holds it (BDS drops a torch set against air at
     /// once, but keeps a dandelion set on stone).
     Placed,
+    /// `/setblock` put it there: as [`Self::Placed`], but dust stays as it is set until
+    /// something beside it changes (BDS 1.26.71, `connections-setblock.json`).
+    Set,
     /// A neighbour only changed its neighbour-dependent state: re-derive,
     /// no check.
     Shape,
@@ -196,6 +200,10 @@ impl Pass {
                 Reaction::Pop => {
                     target.pop(at, state);
                     self.queue.extend(around(at));
+                    if target.registry().is(state, BlockId::REDSTONE_WIRE) {
+                        let dust = arms::dust_across(target, at);
+                        self.queue.extend(dust.map(|at| (at, Update::Shape)));
+                    }
                 }
             }
             return Some(at);
@@ -207,8 +215,19 @@ impl Pass {
 /// Run the block updates of a change at `pos`. `placed` gives the block now
 /// at `pos` its own neighbour-dependent state first.
 pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool) {
+    change(target, pos, placed.then_some(Update::Placed));
+}
+
+/// [`changed`] for a block `/setblock` put at `pos`: the test's way to
+/// [`world_set_by_command`].
+#[cfg(test)]
+pub(crate) fn set_by_command<T: UpdateTarget>(target: &mut T, pos: IVec3) {
+    change(target, pos, Some(Update::Set));
+}
+
+fn change<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: Option<Update>) {
     let mut queue = VecDeque::with_capacity(16);
-    if placed {
+    if let Some(placed) = placed {
         // A placed rail takes its shape from the rails around it and turns
         // the rails it joins (`rails`); their neighbours re-shape.
         for moved in rails::placed(target, pos) {
@@ -223,9 +242,10 @@ pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool)
         for (at, state) in crate::server::game::redstone::tripwire::update_lines(target, &[pos]) {
             target.write(at, state);
         }
-        queue.push_back((pos, Update::Placed));
+        queue.push_back((pos, placed));
     }
     queue.extend(around(pos));
+    queue.extend(arms::dust_across(target, pos).map(|at| (at, Update::Shape)));
     let mut pass = Pass {
         pos,
         queue,
@@ -242,7 +262,7 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
         // One a command sets stays until something beside it changes.
         return match update {
             Update::Neighbour { .. } => Reaction::Disturbed,
-            Update::Placed | Update::Shape => Reaction::Keep,
+            Update::Placed | Update::Set | Update::Shape => Reaction::Keep,
         };
     }
     if let Some(after) = super::fire::after_update(blocks, pos, state) {
@@ -263,7 +283,7 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
         return after.map_or(Reaction::Pop, Reaction::Become);
     }
     let check = match update {
-        Update::Placed => support::Check::Placed,
+        Update::Placed | Update::Set => support::Check::Placed,
         Update::Shape => support::Check::None,
         Update::Neighbour { from } => support::Check::Neighbour(from),
     };
@@ -271,8 +291,9 @@ fn react(blocks: &impl BlockSource, pos: IVec3, state: u32, update: Update) -> R
         return Reaction::Pop;
     }
     let shaped = match update {
-        Update::Placed if plants::kept_as_set(entry) => state,
-        Update::Placed if entry.block_id() == BlockId::SCAFFOLDING => {
+        Update::Set if entry.block_id() == BlockId::REDSTONE_WIRE => state,
+        Update::Placed | Update::Set if plants::kept_as_set(entry) => state,
+        Update::Placed | Update::Set if entry.block_id() == BlockId::SCAFFOLDING => {
             scaffold::set(blocks, pos, entry, state)
         }
         Update::Neighbour { from } => {
@@ -361,6 +382,15 @@ impl UpdateTarget for Live<'_> {
 /// Run the block updates of a change at `pos` in the live world (no-op for
 /// a world without a block registry, as in some unit tests).
 pub(crate) fn world_changed(world: &mut World, pos: IVec3, placed: bool) {
+    world_change(world, pos, placed.then_some(Update::Placed));
+}
+
+/// [`world_changed`] for a block `/setblock` put at `pos`.
+pub(crate) fn world_set_by_command(world: &mut World, pos: IVec3) {
+    world_change(world, pos, Some(Update::Set));
+}
+
+fn world_change(world: &mut World, pos: IVec3, placed: Option<Update>) {
     if world
         .get_resource::<super::types::BlockRegistryResource>()
         .is_none()
@@ -372,9 +402,9 @@ pub(crate) fn world_changed(world: &mut World, pos: IVec3, placed: bool) {
         falling_spike: None,
         popped: Vec::new(),
     };
-    changed(&mut live, pos, placed);
+    change(&mut live, pos, placed);
     let popped = live.popped;
-    settle(world, pos, placed);
+    settle(world, pos, placed.is_some());
     for pos in popped {
         settle(world, pos, false);
     }

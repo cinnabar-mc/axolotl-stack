@@ -24,7 +24,7 @@ use crate::pistons::Movement;
 use crate::shapes::ShapeBox;
 
 /// The first number after the vanilla states.
-pub const FIRST_STATE: u32 = 22_091;
+pub const FIRST_STATE: u32 = 25_047;
 /// How many states blocks of packs can have.
 pub const MAX_STATES: usize = 43_000;
 /// How many states can stand for saved ones. They are numbered after those of
@@ -375,6 +375,7 @@ impl Used {
                 friction: block.friction,
                 material: SOLID_MATERIAL,
                 blocks_motion: !states[0].collision.is_empty(),
+                blocks_precipitation: !states[0].collision.is_empty(),
                 liquid: false,
                 solid,
                 falling: false,
@@ -457,7 +458,7 @@ mod tests {
     /// Every vanilla state hashes to its native number, but `minecraft:unknown`,
     /// which BDS gives one of its own.
     #[test]
-    fn network_numbers_are_the_hashes_bds_1_26_51_has() {
+    fn network_numbers_are_the_hashes_bds_has() {
         assert_eq!(vanilla_states(), FIRST_STATE);
         let mut own = Vec::new();
         for block in ALL_BLOCKS.iter() {

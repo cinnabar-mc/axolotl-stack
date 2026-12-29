@@ -152,6 +152,7 @@ and chooses the transport: RakNet for 1.26.51, as in every recording of it, Neth
 overrides that for 1.26.51, which has both. `server/version.txt` has to agree (`26.71`; Endstone writes it, for plain BDS write it
 yourself). Over NetherNet BDS opens UDP ports on the machine's own addresses
 ([measured](../../docs/research/nethernet-bds-1.26.71.md)): run it only while recording.
+Sweeps need the Endstone of that version (0.11.18 for 1.26.71) in an environment of its own, named by `BDS_VENV`.
 
 Set both variables before running `capture.py` or `sweep.py`; the harness passes
 `127.0.0.1:<BDS_PORT>` to `bds-extractor` and `bds-sweep-client`. The IPv6 port

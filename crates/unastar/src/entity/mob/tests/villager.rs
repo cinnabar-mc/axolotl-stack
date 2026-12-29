@@ -172,7 +172,7 @@ pub(super) fn only(a: &mut Arena, identifier: &str) -> Entity {
 fn a_summoned_villagers_add_actor_matches_the_native_summon() {
     let mut a = floor(1, Difficulty::Easy, GameMode::Creative);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/villager.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/villager.bin"
     ));
     let feet = DVec3::new(
         f64::from(native.position.x),

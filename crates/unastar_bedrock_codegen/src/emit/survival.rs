@@ -80,7 +80,7 @@ mod tests {
     /// The ground a plant may be placed on, by block name, on the real palette.
     fn ground(plant: &str) -> Vec<String> {
         let native = Path::new(env!("CARGO_MANIFEST_DIR"))
-            .join("../valentine_gen/protocolgen/data/source/inputs/1.26.51/native");
+            .join("../valentine_gen/protocolgen/data/source/inputs/1.26.70/native");
         let palette = BlockPalette::load(&native).unwrap();
         let id = palette
             .resolve("test", &BlockDescriptor::named(plant))

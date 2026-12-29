@@ -102,7 +102,7 @@ pub(in crate::entity::mob) fn item_nbt(item: &GearItem) -> NBTTag {
 }
 
 /// `InventoryVersion`: the game version whose item form `ChestItems` has.
-const INVENTORY_VERSION: &str = "1.26.51";
+const INVENTORY_VERSION: &str = "1.26.71";
 const PENDING: &str = "PendingEquip";
 const OWES_TRADE: &str = "OwesTrade";
 

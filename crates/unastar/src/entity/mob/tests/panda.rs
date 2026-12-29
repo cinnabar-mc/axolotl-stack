@@ -89,7 +89,7 @@ fn sounds(a: &mut Arena) -> Vec<String> {
 #[test]
 fn spawned_panda_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/panda.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/panda.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(

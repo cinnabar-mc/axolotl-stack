@@ -31,7 +31,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn open(root: &Path) -> Self {
+    fn open(root: &Path, version: &str, protocol: u64) -> Self {
         let bytes = read(&root.join("manifest.json"));
         let manifest: Value = serde_json::from_slice(&bytes).expect("capture manifest JSON");
         assert_eq!(
@@ -41,12 +41,12 @@ impl Capture {
         );
         assert_eq!(
             manifest["server_version"].as_str(),
-            Some("1.26.51"),
+            Some(version),
             "capture server version"
         );
         assert_eq!(
             manifest["protocol_version"].as_u64(),
-            Some(2193),
+            Some(protocol),
             "capture protocol version"
         );
         let mut files = BTreeMap::new();
@@ -120,7 +120,11 @@ impl Capture {
 /// documented [Length][Header][Body] layout without copying the packet.
 fn decode(bytes: &[u8]) -> Result<McpePacketData, String> {
     // Recorded in protocol 2193, decoded in the layout the current protocol gives it.
-    let bytes = &*bedrock_recordings::upgrade(bytes).map_err(|e| e.to_string())?;
+    decode_current(&bedrock_recordings::upgrade(bytes).map_err(|e| e.to_string())?)
+}
+
+/// [`decode`] for a packet recorded in the current protocol.
+fn decode_current(bytes: &[u8]) -> Result<McpePacketData, String> {
     let length = VarUInt(u32::try_from(bytes.len()).map_err(|e| e.to_string())?);
     let mut prefix = [0; 5];
     length
@@ -183,9 +187,10 @@ fn observe_add_actor(identifier: &str, actor_type: &str, bytes: &[u8], relative:
 
 pub fn write(captures: &Path, out: &Path, checked: Option<&[Value]>) {
     let operator_root = captures.join("operator");
-    let member_root = captures.join("member");
-    let operator = Capture::open(&operator_root);
-    let member = Capture::open(&member_root);
+    // The order of the property descriptors changes with every version that has more.
+    let member_root = captures.with_file_name("1.26.71").join("member");
+    let operator = Capture::open(&operator_root, "1.26.51", 2193);
+    let member = Capture::open(&member_root, "1.26.71", 2259);
     let mut sources = BTreeMap::new();
     let mut observations = Vec::new();
     let mut consumed_summons = BTreeSet::new();
@@ -237,7 +242,7 @@ pub fn write(captures: &Path, out: &Path, checked: Option<&[Value]>) {
     // Actors no command summons (a thrown trident) are observed where the
     // game spawned them, in the `spawns` capture role.
     let spawns_root = captures.join("spawns");
-    let spawns = Capture::open(&spawns_root);
+    let spawns = Capture::open(&spawns_root, "1.26.51", 2193);
     let mut consumed_spawns = BTreeSet::new();
     for spawn in spawns.manifest["spawns"].as_array().expect("spawns") {
         let identifier = string(spawn, "identifier");
@@ -339,7 +344,7 @@ pub fn write(captures: &Path, out: &Path, checked: Option<&[Value]>) {
         );
         let bytes = member.consume(&member_root, &relative, &mut sources);
         let McpePacketData::SyncActorPropertyPacket(packet) =
-            decode(&bytes).unwrap_or_else(|e| panic!("{relative}: {e}"))
+            decode_current(&bytes).unwrap_or_else(|e| panic!("{relative}: {e}"))
         else {
             panic!("{relative}: expected SyncActorPropertyPacket");
         };

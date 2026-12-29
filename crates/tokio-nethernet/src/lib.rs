@@ -41,7 +41,9 @@ pub mod framing;
 pub mod identity;
 pub mod listener;
 #[cfg(any(feature = "discovery", feature = "endpoint"))]
-mod peers;
+pub mod newcomers;
+#[cfg(any(feature = "discovery", feature = "endpoint"))]
+pub mod peers;
 pub mod signal_monitor;
 pub mod signaling;
 pub mod stream;

@@ -13,14 +13,17 @@ use super::{Datagram, Framing, Security, Transmit, Transport};
 /// encrypts the channel, so the game does not.
 pub struct NetherNetTransport {
     stream: NetherNetStream,
-    /// WebRTC has no peer socket address; this is a logging label.
+    /// Where the peer's offer came from, without a port.
     addr: SocketAddr,
 }
 
 impl NetherNetTransport {
-    /// Wraps `stream` with an unspecified (`0.0.0.0:0`) logging address.
+    /// Wraps `stream`. Its peer address is where the offer came from, with port 0;
+    /// unspecified (`0.0.0.0:0`) if the signaling does not tell.
     pub fn new(stream: NetherNetStream) -> Self {
-        Self::with_addr(stream, SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))
+        let from = stream.offered_from();
+        let ip = from.unwrap_or(Ipv4Addr::UNSPECIFIED.into()).to_canonical();
+        Self::with_addr(stream, SocketAddr::new(ip, 0))
     }
 
     /// Wraps `stream`, reporting `addr` as its peer address for logging.

@@ -339,6 +339,7 @@ mod tests {
     use crate::command::output::translation_text;
     use crate::entity::components::{DroppedItem, ItemEntityStack};
     use crate::item::enchant::block_lists;
+    use crate::server::game::capture_replay::then;
     use jolyne::valentine::McpePacketData;
 
     fn main_slots(h: &mut Harness, player: Entity) -> Vec<(String, u8)> {
@@ -378,7 +379,7 @@ mod tests {
                 _ => None,
             })
             .collect();
-        assert_eq!(contents, [36, 5, 54, 1], "main, armour, UI, offhand");
+        assert_eq!(contents, [36, 5, 57, 1], "main, armour, UI, offhand");
         assert!(
             sent.iter()
                 .any(|p| matches!(p, McpePacketData::PlayerHotbarPacket(_)))
@@ -602,7 +603,7 @@ mod tests {
             // Legacy names give their flattened item and stacks carry BDS's
             // block state (`every_item_is_given_as_bds_gives_it`).
             if (i32::from(ours.id), ours.auxvalue, ours.block_runtime_id)
-                != (bds.id, bds.aux, bds.block)
+                != (then::item(bds.id), bds.aux, then::block(bds.block))
             {
                 wrong.push(format!(
                     "{name}: item, aux, block BDS {:?}, ours {:?}",
@@ -644,6 +645,7 @@ mod sweep {
     use sha2::Digest;
 
     use crate::command::exec::test_support::Harness;
+    use crate::server::game::capture_replay::then;
     use crate::server::game::types::ItemRegistryResource;
 
     /// One given stack: hotbar slot 0 after `/give @s <item>`.
@@ -686,7 +688,7 @@ mod sweep {
                 id.unwrap_or_default(),
                 u32::try_from(stack.runtime_id).unwrap_or_default(),
             );
-            if (id, block, stack.damage) != (Some(bds.id), bds.block, 0) {
+            if (id, block, stack.damage) != (Some(then::item(bds.id)), then::block(bds.block), 0) {
                 wrong.push(format!(
                     "{name}: ours {id:?} {block} {}, BDS {} {}",
                     stack.damage, bds.id, bds.block

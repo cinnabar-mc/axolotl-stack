@@ -8,8 +8,8 @@
 //! speed  = item destroy speed on the block (tier speed for matching tools,
 //!          + efficiency^2 + 1 when that speed is above 1, except a sword's
 //!          cobweb speed)
-//! speed *= (1 + 0.2 * haste) * 1.2 ^ haste       (Haste level)
-//! speed *= 0.21 ^ mining_fatigue                  (0.3 ^ level * 0.7 ^ level)
+//! speed *= 1 + 0.2 * haste                        (Haste level)
+//! speed *= 0.3 ^ mining_fatigue
 //! speed /= 5   when riding, or airborne and not flying
 //! speed /= 5   when the head is under water without aqua affinity
 //! progress per tick = speed / hardness / (harvestable ? 30 : 100)
@@ -196,14 +196,14 @@ pub fn destroy_progress(
         return 1.0;
     }
     let mut speed = f64::from(item_destroy_speed(tool, block));
-    // Both effects compound: BDS 1.26.51 hand and tool breaks fit only these
-    // (Haste I-III x1.44, x2.016, x2.765; Mining Fatigue I-II x0.21, x0.0441).
+    // BDS 1.26.71 (`docs/research/changes-bds-1.26.71.md`): Haste I-III x1.2, x1.4, x1.6,
+    // Mining Fatigue I-II x0.3, x0.09. Until 1.26.51 each level of Haste counted 1.2 times
+    // more on top, and each of Mining Fatigue 0.7 times.
     if conditions.haste > 0 {
-        let level = i32::from(conditions.haste);
-        speed *= (1.0 + 0.2 * f64::from(level)) * 1.2f64.powi(level);
+        speed *= 1.0 + 0.2 * f64::from(conditions.haste);
     }
     if conditions.mining_fatigue > 0 {
-        speed *= 0.21f64.powi(i32::from(conditions.mining_fatigue));
+        speed *= 0.3f64.powi(i32::from(conditions.mining_fatigue));
     }
     if conditions.riding || (!conditions.on_ground && !conditions.flying) {
         speed /= 5.0;
@@ -344,19 +344,19 @@ mod tests {
         // (6 + 25 + 1) / 1.5 / 30 = 0.711 -> 2 ticks
         assert_eq!(break_ticks(stone, Some(&pick), GROUND), 2);
         let haste = MiningConditions { haste: 2, ..GROUND };
-        // 6 * (1.4 * 1.2^2) / 45 = 0.2688 -> 4 ticks
+        // 6 * 1.4 / 45 = 0.187 -> 6 ticks
         assert_eq!(
             break_ticks(stone, Some(&tool("minecraft:iron_pickaxe")), haste),
-            4
+            6
         );
         let fatigue = MiningConditions {
             mining_fatigue: 1,
             ..GROUND
         };
-        // 6 * 0.21 / 45 = 0.028 -> 36 ticks
+        // 6 * 0.3 / 45 = 0.04 -> 25 ticks
         assert_eq!(
             break_ticks(stone, Some(&tool("minecraft:iron_pickaxe")), fatigue),
-            36
+            25
         );
         let airborne = MiningConditions {
             on_ground: false,

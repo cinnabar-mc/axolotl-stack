@@ -73,7 +73,7 @@ fn until_ramming(a: &mut Arena, goat: Entity, up: bool, limit: u32) -> u32 {
 #[test]
 fn spawned_goat_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/goat.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/goat.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(

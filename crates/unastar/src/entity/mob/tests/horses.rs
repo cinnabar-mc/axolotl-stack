@@ -167,7 +167,6 @@ fn sounds(packets: &[McpePacketData]) -> Vec<String> {
 
 fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
-    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
@@ -177,19 +176,19 @@ fn native(bytes: &[u8]) -> AddActorPacket {
 macro_rules! summon {
     ($name:literal) => {
         include_bytes!(concat!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/",
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/",
             $name,
             ".bin"
         ))
     };
 }
 
-/// A summoned adult of each is shown as BDS 1.26.51 shows it: the same actor
+/// A summoned one of each, the horse and the donkey young, is shown as BDS 1.26.71 shows it: the same actor
 /// data (box, scale, flags, sound interval, buoyancy, ...) and the same
 /// attributes with the same bounds. What a mob draws for itself (its look,
 /// and the stats its definition gives a range for) lies in the same range.
 #[test]
-fn adults_are_shown_as_the_native_summons_are() {
+fn horses_are_shown_as_the_native_summons_are() {
     type Ranges = [Option<(f32, f32)>; 3];
     let drawn: Ranges = [Some((15.0, 30.0)), None, None];
     let cases: [(&str, &[u8], Ranges); 5] = [
@@ -214,7 +213,8 @@ fn adults_are_shown_as_the_native_summons_are() {
     for (identifier, capture, ranges) in cases {
         let native = native(capture);
         let mut a = field(1, GameMode::Creative);
-        let mob = a.adult(identifier, DVec3::new(105.5, 136.0, -25.5));
+        let young = matches!(identifier, HORSE | DONKEY);
+        let mob = a.spawn(identifier, DVec3::new(105.5, 136.0, -25.5), young);
         let world = a.world();
         let ours = add_actor_packet(
             identifier,

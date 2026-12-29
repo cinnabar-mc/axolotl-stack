@@ -1,7 +1,6 @@
-//! What fire and rain do to every canonical block state, from the native
+//! What fire does to every canonical block state, from the native
 //! measurements: three bytes per state (the odds of catching fire, the odds of
-//! burning away, whether lava sets it alight), and the names of the blocks
-//! that keep rain off what is below them.
+//! burning away, whether lava sets it alight).
 
 use serde_json::Value;
 use std::collections::BTreeMap;
@@ -34,18 +33,4 @@ pub fn write(native: &Path, out: &Path) {
         table.extend([odds("flameOdds"), odds("burnOdds"), u8::from(lava)]);
     }
     std::fs::write(out.join("block_fire.bin"), table).expect("block fire table");
-
-    let blocks: BTreeMap<String, Value> =
-        serde_json::from_slice(&read(&native.join("block_properties_table.json")))
-            .expect("native block properties");
-    let covers: Vec<&str> = blocks
-        .iter()
-        .filter(|(name, block)| {
-            block["material"]["blocksPrecipitation"]
-                .as_bool()
-                .unwrap_or_else(|| panic!("{name}: blocksPrecipitation is not a flag"))
-        })
-        .map(|(name, _)| name.as_str())
-        .collect();
-    std::fs::write(out.join("rain_covers.txt"), covers.join("\n")).expect("rain cover names");
 }

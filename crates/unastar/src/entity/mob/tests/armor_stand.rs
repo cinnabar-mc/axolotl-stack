@@ -109,7 +109,7 @@ fn pose(a: &mut Arena, stand: Entity) -> u8 {
 fn an_armor_stand_spawns_as_bds_sends_it() {
     let mut a = floor(1, Difficulty::Easy, GameMode::Survival);
     let bds = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/armor_stand.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/armor_stand.bin"
     ));
     let stand = a.adult(STAND, AT + DVec3::Y * 2.0);
     assert_add_actor_matches(a.world(), STAND, stand, &bds);

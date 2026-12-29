@@ -53,7 +53,7 @@ fn read(world: &World, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
     let time = world
         .get_resource::<WorldTime>()
         .copied()
-        .unwrap_or(WorldTime { ticks: 0 });
+        .unwrap_or(WorldTime::at(0));
     let inverted = entry.block_id() == BlockId::DAYLIGHT_DETECTOR_INVERTED;
     let signal = i32::from(reading(inverted, light, time));
     entry
@@ -123,7 +123,8 @@ mod tests {
     /// 4295 to 7705, nothing at midnight.
     #[test]
     fn detectors_follow_the_sun() {
-        let reading = |inverted, light, ticks| super::reading(inverted, light, WorldTime { ticks });
+        let reading =
+            |inverted, light, ticks| super::reading(inverted, light, WorldTime::at(ticks));
         for time in [4_400, 6_000, 7_600] {
             assert_eq!(reading(false, 15, time), 15, "{time}");
         }

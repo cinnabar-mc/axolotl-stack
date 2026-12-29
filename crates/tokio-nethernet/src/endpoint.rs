@@ -358,6 +358,8 @@ pub struct HandlerConfig {
     /// Offers one address (an IPv6 /64) may make in 30 s to a handler that serves by
     /// itself; more are answered 429. Local resource policy.
     pub max_offers_per_address: usize,
+    /// Bytes an offer may have; a longer one is answered 413.
+    pub max_offer_size: usize,
 }
 
 impl Default for HandlerConfig {
@@ -368,6 +370,7 @@ impl Default for HandlerConfig {
             network_id: String::new(),
             disable_pong_data: false,
             max_offers_per_address: MAX_OFFERS_PER_ADDRESS,
+            max_offer_size: MAX_SDP_BODY_SIZE,
         }
     }
 }
@@ -653,7 +656,8 @@ impl Handler {
         let path = request.uri().path();
         if path == "/v1/join" && matches!(*request.method(), Method::GET | Method::HEAD) {
             let status = self.status.read().clone();
-            let content_type = (!status.is_empty()).then_some("application/json");
+            // Also without a status: that is what the dedicated server says.
+            let content_type = Some("application/json");
             // Hyper suppresses HEAD body bytes while retaining the GET content length.
             return response(StatusCode::OK, content_type, status);
         }
@@ -688,7 +692,8 @@ impl Handler {
             return text_response(StatusCode::BAD_REQUEST, "Network ID must be uint64");
         }
         let network_id = network_id.into_owned();
-        let body = match tokio::time::timeout(READ_TIMEOUT, read_offer(request.into_body())).await {
+        let body = read_offer(request.into_body(), self.config.max_offer_size);
+        let body = match tokio::time::timeout(READ_TIMEOUT, body).await {
             Ok(Ok(body)) if !body.is_empty() => body,
             Ok(Err(ReadOfferError::TooLarge)) => {
                 return text_response(StatusCode::PAYLOAD_TOO_LARGE, "SDP offer is too large");
@@ -830,7 +835,7 @@ enum ReadOfferError {
     Invalid,
 }
 
-async fn read_offer<B>(mut body: B) -> Result<Vec<u8>, ReadOfferError>
+async fn read_offer<B>(mut body: B, limit: usize) -> Result<Vec<u8>, ReadOfferError>
 where
     B: Body<Data = Bytes> + Unpin,
 {
@@ -838,7 +843,7 @@ where
     while let Some(frame) = body.frame().await {
         let frame = frame.map_err(|_| ReadOfferError::Invalid)?;
         if let Ok(chunk) = frame.into_data() {
-            if chunk.len() > MAX_SDP_BODY_SIZE.saturating_sub(data.len()) {
+            if chunk.len() > limit.saturating_sub(data.len()) {
                 return Err(ReadOfferError::TooLarge);
             }
             data.extend_from_slice(&chunk);

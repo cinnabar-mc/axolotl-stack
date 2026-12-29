@@ -49,6 +49,7 @@ use crate::entity::components::{GameMode, PhysicsBody, Player, PlayerState, Posi
 use crate::entity::cushion;
 use crate::entity::geometry::feet_position;
 use crate::entity::mob::MobKind;
+use crate::entity::mob::components::riding::GetOff;
 use crate::entity::mob::components::{RideableConfig, SelfEvent};
 use crate::entity::mob::constants::{PLAYER_BOX_HEIGHT, PLAYER_BOX_WIDTH};
 use crate::entity::mob::events::is_family;
@@ -188,6 +189,11 @@ fn box_of(world: &World, actor: Entity) -> Option<(f64, f64)> {
     Some((body.width, body.height))
 }
 
+/// The yaw `rider` looks to.
+fn look_of(world: &World, rider: Entity) -> f32 {
+    world.get::<Rotation>(rider).map_or(0.0, |look| look.yaw)
+}
+
 fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
     let (width, height) = box_of(world, mount)?;
     let position = world.get::<Position>(mount)?.0;
@@ -205,9 +211,9 @@ fn place_of(world: &World, mount: Entity) -> Option<MountPlace> {
         width,
         height,
         seat_rise,
-        top: world
+        get_off: world
             .get::<RideableConfig>(mount)
-            .is_some_and(|config| config.off_on_top),
+            .map_or_else(GetOff::default, |config| config.get_off),
     })
 }
 
@@ -408,7 +414,7 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
     let Some((width, height)) = box_of(world, rider) else {
         return;
     };
-    let spot = place::beside(&*world, place, width, height);
+    let spot = place::spot(&*world, place, look_of(world, rider), width, height);
     falling.distance += (place.feet.y - spot.feet.y).max(0.0);
     if world.get::<Player>(rider).is_none() {
         if let Some(mut position) = world.get_mut::<Position>(rider) {
@@ -456,8 +462,7 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
         return place::ground_below(world, feet, width, height).map(eye);
     };
     let place = place_of(world, mount)?;
-    let ground = place
-        .top
+    let ground = (place.get_off == GetOff::OnTop)
         .then(|| {
             place::ground_below(world, place.feet, width, height).or_else(|| {
                 let feet = world.get::<Position>(player)?.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
@@ -469,7 +474,7 @@ pub fn saved_eye(world: &World, player: Entity) -> Option<DVec3> {
         })
         .flatten();
     Some(eye(ground.unwrap_or_else(|| {
-        place::beside(world, &place, width, height).feet
+        place::spot(world, &place, look_of(world, player), width, height).feet
     })))
 }
 

@@ -555,6 +555,8 @@ async fn door(
     use jolyne::stream::transport::RakNetTransport;
     use jolyne::stream::{Client, Handshake};
     use jolyne::{BedrockListener, BedrockListenerConfig, BedrockStream, WorldTemplate};
+    use tokio::sync::Semaphore;
+    use tokio_nethernet::newcomers::Newcomers;
 
     let (game, _) = in_game(PlayerData {
         uuid: UUID.to_string(),
@@ -608,9 +610,13 @@ async fn door(
             let _ = stream.join(login).await;
         }));
     }
+    let newcomers = Newcomers::new(config.server.max_players);
+    let places = Arc::new(Semaphore::new(config.server.max_players as usize));
     let mut joins = Vec::new();
     for session in 1..=clients {
         let stream = listener.accept().await.expect("a client");
+        let newcomer = newcomers.admit(address.ip()).expect("it is this machine");
+        let places = places.clone();
         let (server, config, store) = (server.clone(), config.clone(), store.clone());
         let (state, roster) = (state.clone(), roster.clone());
         joins.push(tokio::spawn(async move {
@@ -619,9 +625,11 @@ async fn door(
                 template: &WorldTemplate::default(),
                 state: &state,
                 roster: &roster,
+                places: &places,
                 bds_players: Some(&server.takeover),
             };
             let players = Some(&*server as &dyn PlayerProvider);
+            let stream = (newcomer, stream);
             accept_join_sequence(world, &key, &config, &store, players, session, stream)
                 .await
                 .map(|joined| joined.saved_data)

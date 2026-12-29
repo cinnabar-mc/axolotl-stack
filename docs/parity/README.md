@@ -1,6 +1,6 @@
 # Vanilla parity catalog
 
-One list of everything vanilla Bedrock 1.26.51 has, and how far `unastar` is with each
+One list of everything vanilla Bedrock 1.26.70 has, and how far `unastar` is with each
 thing, across every domain. The summary is [PARITY.md](PARITY.md). If you are looking for
 something to work on, start at its [Where to help](PARITY.md#where-to-help) section: per
 domain, the free families with the most missing or partial rows, and the areas already
@@ -28,11 +28,11 @@ version adds rows automatically. The generators live in `crates/parity/src/sourc
 
 | Domain | Rows | Source | Family |
 |---|---|---|---|
-| entities | every actor; sub-rows `<actor>/<component>` for each component in its base and component groups, `<actor>/spawn_rules` | `unastar_data::actor_definitions` (bedrock-samples behaviour pack) and the BDS 1.26.51 `AvailableActorIdentifiers` capture (`unastar_data::actor_identifiers`); `unastar_data::spawn_rules` | boss, projectile, hostile, passive, ... from the definition's components and `type_family` |
-| blocks | every block | protocolgen 1.26.51 native palette (`unastar_data::blocks::ALL_BLOCKS`) | behaviour family (doors, slabs, redstone, liquids, crops_growing, functional, ...) by name/property rules in `sources/blocks.rs` |
-| items | every item; sub-rows `<item>/<facet>` for each server-side behaviour | BDS 1.26.51 item registry (`unastar_data::items`), facets from native properties/tags, the measured BDS fuel/armour/melee tables, vanilla item documents and the block/actor registries | the item's most specific facet |
-| commands | every advertised command, and every command the packet only names | the commands lane's decoded BDS 1.26.51 `AvailableCommands` capture, `crates/unastar-data/output/available_commands.json` | permission level; `hidden` for those without an entry of their own |
-| protocol | every packet | `crates/valentine_gen/protocolgen/generated/1.26.51/manifest.json` | manifest direction (`bidirectional` includes client-to-server packets) |
+| entities | every actor; sub-rows `<actor>/<component>` for each component in its base and component groups, `<actor>/spawn_rules` | `unastar_data::actor_definitions` (bedrock-samples behaviour pack) and the BDS 1.26.71 `AvailableActorIdentifiers` capture (`unastar_data::actor_identifiers`); `unastar_data::spawn_rules` | boss, projectile, hostile, passive, ... from the definition's components and `type_family` |
+| blocks | every block | protocolgen 1.26.70 native palette (`unastar_data::blocks::ALL_BLOCKS`) | behaviour family (doors, slabs, redstone, liquids, crops_growing, functional, ...) by name/property rules in `sources/blocks.rs` |
+| items | every item; sub-rows `<item>/<facet>` for each server-side behaviour | BDS 1.26.70 item registry (`unastar_data::items`), facets from native properties/tags, the measured BDS fuel/armour/melee tables, vanilla item documents and the block/actor registries | the item's most specific facet |
+| commands | every advertised command, and every command the packet only names | the commands lane's decoded BDS 1.26.71 `AvailableCommands` capture, `crates/unastar-data/output/available_commands.json` | permission level; `hidden` for those without an entry of their own |
+| protocol | every packet | `crates/valentine_gen/protocolgen/generated/1.26.70/manifest.json` | manifest direction (`bidirectional` includes client-to-server packets) |
 | worldgen | Java 1.21.11 and Bedrock 1.26.51 biomes, features, structures, carvers and surface rules per dimension | Java registries and biome tags from `UNASTAR_JAVA_DATA_DIR` (rows cached in `source/java-worldgen.tsv`). Bedrock: the BDS install through `unastar_bedrock_codegen::model::Model` (rows cached in `source/bedrock-worldgen.tsv`) | `<edition>/<dimension>/<kind>` |
 | systems | cross-cutting systems no data file enumerates (redstone, liquids, weather, lighting, enchanting, raids, ..., and speed against BDS) | hand-maintained list in `crates/parity/src/sources/systems.rs` | world, mobs, player, crafting, interface, platform, performance |
 

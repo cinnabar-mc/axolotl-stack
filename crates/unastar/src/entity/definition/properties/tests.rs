@@ -109,22 +109,21 @@ fn native_integer_snapshots_exclude_interleaved_server_only_properties() {
         (
             "minecraft:wolf",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/wolf.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/wolf.bin"
             )
             .as_slice(),
-            Some(("minecraft:sound_variant", "cute")),
+            Some(("minecraft:sound_variant", "mad")),
         ),
         (
             "minecraft:copper_golem",
             include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/copper_golem.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/copper_golem.bin"
             )
             .as_slice(),
             None,
         ),
     ] {
-        let bytes = bedrock_recordings::upgrade(bytes).unwrap();
-        let mut input = &bytes[..];
+        let mut input = bytes;
         let _header = VarUInt::decode(&mut input, ()).unwrap();
         let native = jolyne::valentine::AddActorPacket::decode(&mut input, ()).unwrap();
         assert!(input.is_empty());
@@ -160,7 +159,7 @@ fn native_integer_snapshots_exclude_interleaved_server_only_properties() {
 fn vanilla_descriptors_equal_all_retained_native_property_schemas() {
     let registry = ActorPropertyRegistry::compile(&ActorDefinitionRegistry::vanilla()).unwrap();
     let root = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../bds-extractor/captures/1.26.51/member");
+        .join("../bds-extractor/captures/1.26.71/member");
     let sequence: Vec<Value> =
         serde_json::from_slice(&std::fs::read(root.join("join-sequence.json")).unwrap()).unwrap();
     let expected: Vec<_> = sequence

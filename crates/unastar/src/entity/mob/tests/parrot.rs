@@ -98,7 +98,7 @@ fn sounds(a: &mut Arena, name: &str) -> usize {
 fn a_parrots_add_actor_matches_the_native_summon() {
     let native = native(
         &include_bytes!(
-            "../../../../../bds-extractor/captures/1.26.51/operator/summons/parrot.bin"
+            "../../../../../bds-extractor/captures/1.26.71/operator/summons/parrot.bin"
         )[..],
     );
     let mut a = floor(701, Difficulty::Easy, GameMode::Creative);

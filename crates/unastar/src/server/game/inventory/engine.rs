@@ -1193,7 +1193,7 @@ mod regressions {
                 main: Inventory::new(36),
                 armor: ArmourInventory::default(),
                 offhand: ItemStack::empty(),
-                ui: Inventory::new(54),
+                ui: Inventory::new(57),
                 block: None,
                 cache: RequestIdAssignments::default(),
                 now: Instant::now(),
