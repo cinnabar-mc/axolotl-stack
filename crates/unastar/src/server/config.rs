@@ -5,6 +5,7 @@ use crate::entity::components::GameMode;
 use crate::protection::Protection;
 use crate::server::house_rules::HouseRules;
 use crate::world::WorldConfig;
+use std::path::PathBuf;
 
 /// Server configuration options.
 #[derive(Debug, Clone)]
@@ -24,6 +25,8 @@ pub struct ServerConfig {
     pub difficulty: crate::world::rules::Difficulty,
     /// Block state numbering on the wire (`StartGame.block_network_ids_are_hashes`).
     pub block_network_ids: crate::registry::block::BlockNetworkIds,
+    /// Outbound batch codec, which can be off despite the negotiated algorithm.
+    pub batch_compression: jolyne::proto::batch::BatchCompression,
     /// What of the register of glitches and anticheat checks is open.
     pub protection: Protection,
     /// XUIDs of the players given operator permission on join.
@@ -49,6 +52,9 @@ pub struct ServerConfig {
     /// Number of ticks to wait before unloading a chunk with no viewers.
     /// Default is 100 (5 seconds at 20 TPS).
     pub chunk_unload_ticks: u32,
+    /// Local terrain inputs. Omit both to use the environment.
+    pub java_data_dir: Option<PathBuf>,
+    pub java_server_jar: Option<PathBuf>,
     /// World configuration (generator, bounds, dimension).
     pub world: WorldConfig,
 }
@@ -63,6 +69,7 @@ impl Default for ServerConfig {
             default_gamemode: GameMode::Survival,
             difficulty: crate::world::rules::Difficulty::Easy,
             block_network_ids: crate::registry::block::BlockNetworkIds::Hashed,
+            batch_compression: jolyne::config::CompressionConfig::default().algorithm,
             protection: Protection::default(),
             operators: Vec::new(),
             default_player_permission_level: PermissionLevel::Member,
@@ -73,6 +80,8 @@ impl Default for ServerConfig {
             house: HouseRules::default(),
             simulation_distance: 6,  // 2 more than default view
             chunk_unload_ticks: 100, // 5 second grace period
+            java_data_dir: None,
+            java_server_jar: None,
             world: WorldConfig::default(),
         }
     }

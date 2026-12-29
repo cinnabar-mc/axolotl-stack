@@ -5,22 +5,26 @@ edition.workspace = true
 
 [features]
 default = []
+# Shared noise, biome and decoration tables from UNASTAR_JAVA_DATA_DIR.
+java-data = ["unastar_noise/java-data"]
 # Bedrock-style world generator compiled from a local BDS 1.26.51 install.
 # Needs UNASTAR_BDS_DIR at build time (see README, "Bedrock-style generator").
-bedrock-worldgen = ["dep:unastar_bedrock_codegen", "dep:smallvec", "unastar_noise/bds-templates"]
+bedrock-worldgen = ["java-data", "dep:unastar_bedrock_codegen", "dep:smallvec", "unastar_noise/bds-templates"]
 # Java Edition structure templates for the Java-style generator, read at build
 # time from the server jar named by UNASTAR_JAVA_SERVER_JAR (Mojang assets,
 # never committed). Without it `world.generator.kind = "java"` is rejected.
-java-worldgen = ["unastar_noise/java-templates"]
+java-worldgen = ["java-data", "unastar_noise/java-templates"]
 # Opt-in instrumentation; ordinary builds have no timers or TLS callbacks.
 worldgen-profile = ["unastar_noise/worldgen-profile"]
 # Registry coverage of generated chunks, reported by java_canonical_compare.
 worldgen-coverage = ["unastar_noise/worldgen-coverage"]
 
 [dependencies]
+unastar_bedrock_codegen = { path = "../unastar_bedrock_codegen" }
 bytes.workspace = true
 # Estimates the compressed size of chunk answers (chunk streaming pacing).
 flate2.workspace = true
+snap.workspace = true
 jolyne = { workspace = true, features = ["server", "raknet", "endpoint", "discovery"] }
 unastar_noise.workspace = true
 unastar-packs = { path = "../unastar-packs" }
@@ -36,6 +40,8 @@ rand.workspace = true
 zuri_nbt.workspace = true
 valentine = { workspace = true, default-features = false, features = ["bedrock_1_26_70"] }
 serde.workspace = true
+bincode = "1.3"
+tempfile = "3"
 thiserror.workspace = true
 toml_edit = { workspace = true, features = ["serde"] }
 glam.workspace = true
@@ -69,13 +75,30 @@ bitflags = "2.6"
 unastar_bedrock_codegen = { path = "../unastar_bedrock_codegen", optional = true }
 
 [dev-dependencies]
+tokio = { workspace = true, features = ["test-util"] }
+unastar-data = { workspace = true, features = ["test-samples"] }
 bedrock-recordings = { path = "../valentine/recordings" }
 # With the names of the components, for `dimension::travel`'s complaint about one.
 bevy_utils = { version = "0.17", default-features = false, features = ["debug"] }
 jolyne = { workspace = true, features = ["client", "raknet", "bench"] }
 crc32c = "0.6"
-tempfile = "3"
 
 [[example]]
 name = "bedrock_decoration_smoke"
 required-features = ["bedrock-worldgen"]
+
+[[example]]
+name = "java_canonical_compare"
+required-features = ["java-data"]
+
+[[example]]
+name = "subchunk_roundtrip"
+required-features = ["java-data"]
+
+[[example]]
+name = "worldgen_parity_report"
+required-features = ["java-data"]
+
+[[example]]
+name = "stream_bench"
+required-features = ["java-data"]

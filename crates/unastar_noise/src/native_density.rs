@@ -48,6 +48,18 @@ pub fn interpolate_bulk(c: &[f64; 8], x: f64, y: f64, z: f64) -> f64 {
     lerp(z, low, high)
 }
 
+/// A bulk column shares its four X interpolations across all Y lanes.
+#[inline]
+pub(crate) fn interpolate_bulk_4(c: &[f64; 8], x: f64, y: f64x4, z: f64x4) -> f64x4 {
+    let edge = |i: usize| f64x4::splat(lerp(x, c[i], c[i + 4]));
+    let plane = |i| {
+        let low = edge(i);
+        low + y * (edge(i + 2) - low)
+    };
+    let low = plane(0);
+    low + z * (plane(1) - low)
+}
+
 /// Active NoiseInterpolator updates outside a cell fill use Y, then X, then Z.
 /// Keeping it separate is observable in raw native material/vein density bits.
 #[inline]
@@ -152,7 +164,7 @@ impl<const S: usize, const Z: usize, const Y: usize> InterpolationCache<S, Z, Y>
 
 #[cfg(test)]
 mod tests {
-    use super::{interpolate_active, interpolate_bulk, spline_segment};
+    use super::{f64x4, interpolate_active, interpolate_bulk, interpolate_bulk_4, spline_segment};
 
     #[test]
     fn native_material_cache_uses_bulk_not_active_interpolation_order() {
@@ -199,6 +211,11 @@ mod tests {
             assert_eq!(
                 material(interpolate_bulk(&corners, x, y, z)).to_bits(),
                 expected
+            );
+            let batch = interpolate_bulk_4(&corners, x, f64x4::splat(y), f64x4::splat(z));
+            assert_eq!(
+                batch.to_array().map(|v| material(v).to_bits()),
+                [expected; 4]
             );
             assert_eq!(
                 material(interpolate_active(&corners, x, y, z)).to_bits(),

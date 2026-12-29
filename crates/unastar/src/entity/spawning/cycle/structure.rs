@@ -25,7 +25,7 @@ use crate::world::known_structures::BlockBox;
 pub(super) fn spawn_in_chunk(
     world: &mut World,
     rules: &NaturalSpawnRules,
-    tick: &Tick,
+    tick: &mut Tick,
     (cx, cz): (i32, i32),
 ) {
     let Some(pieces) = pieces(world, rules, (cx, cz)) else {

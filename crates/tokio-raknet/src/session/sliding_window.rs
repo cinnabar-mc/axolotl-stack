@@ -69,7 +69,7 @@ impl SlidingWindow {
         // path, but avoid two floating-point Duration conversions per datagram.
         self.nak_delay = self.measured_rtt().mul_f64(1.5);
 
-        let is_new_block = acked_seq > self.next_congestion_block;
+        let is_new_block = acked_seq.is_newer_than(self.next_congestion_block);
         if is_new_block {
             self.backoff_this_block = false;
             self.next_congestion_block = acked_seq;

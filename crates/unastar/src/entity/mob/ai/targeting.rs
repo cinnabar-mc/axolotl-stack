@@ -269,6 +269,9 @@ impl GoalContext<'_> {
 
     /// Set (or clear) the target; mirrored to `AttackTarget` after the tick.
     pub(super) fn set_target(&mut self, target: Option<Entity>) {
+        if self.states.targets.target != target {
+            self.states.warden.target_changed();
+        }
         self.states.targets.target = target;
         self.effects.target = Some(target);
     }

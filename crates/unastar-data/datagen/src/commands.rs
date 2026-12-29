@@ -1,11 +1,9 @@
-//! `output/available_commands.json` from the BDS 1.26.51 `AvailableCommands` capture.
+//! `output/available_commands.json` from the BDS 1.26.71 `AvailableCommands` recording.
 //!
-//! Input is a capture session root (the shared, untracked cache written by
-//! `tools/bds-sweep/capture.py`), holding `member/commands/member.bin` and
-//! `operator/commands/operator.bin`. Each file must match the SHA-256 the
-//! committed bds-extractor manifest records, and both must be identical (BDS
-//! sends one command list to everyone). The packet is decoded with Valentine and
-//! every index is replaced by the name it refers to (see `unastar_data::commands`).
+//! The packet is committed (`crates/bds-extractor/captures/1.26.71/member/definitions`). BDS
+//! sends one command list to everyone: the manifests of both roles have to record the same
+//! SHA-256. The packet is decoded with Valentine and every index is replaced by the name it
+//! refers to (see `unastar_data::commands`).
 
 use sha2::{Digest, Sha256};
 use std::path::{Path, PathBuf};
@@ -21,29 +19,31 @@ use valentine::bedrock::version::v1_26_70::{
 };
 
 const ROLES: [&str; 2] = ["member", "operator"];
+/// The packet in a manifest and, below the version's folder, in the repository.
+const RECORDED: &str = "join/00056-AvailableCommandsPacket.bin";
+const COMMITTED: &str = "member/definitions/00056-AvailableCommandsPacket.bin";
 
 fn extractor_manifest(role: &str) -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(format!(
-        "../../bds-extractor/captures/1.26.51/{role}/manifest.json"
+        "../../bds-extractor/captures/1.26.71/{role}/manifest.json"
     ))
 }
 
-/// SHA-256 the committed bds-extractor manifest records for `commands/<role>.bin`.
+/// SHA-256 the committed bds-extractor manifest records for [`RECORDED`].
 fn recorded_sha256(role: &str) -> miette::Result<String> {
     let path = extractor_manifest(role);
     let text = std::fs::read_to_string(&path)
         .map_err(|e| miette::miette!("read {}: {e}", path.display()))?;
     let manifest: serde_json::Value =
         serde_json::from_str(&text).map_err(|e| miette::miette!("{}: {e}", path.display()))?;
-    let wanted = format!("commands/{role}.bin");
     manifest["files"]
         .as_array()
         .into_iter()
         .flatten()
-        .find(|entry| entry["path"] == wanted.as_str())
+        .find(|entry| entry["path"] == RECORDED)
         .and_then(|entry| entry["sha256"].as_str())
         .map(str::to_owned)
-        .ok_or_else(|| miette::miette!("{} records no {wanted}", path.display()))
+        .ok_or_else(|| miette::miette!("{} records no {RECORDED}", path.display()))
 }
 
 /// Prefixes the capture's header+payload with its varint length, the frame
@@ -60,40 +60,29 @@ fn framed(bytes: &[u8]) -> bytes::Bytes {
     out.into()
 }
 
-pub fn write_commands(capture_root: &Path, output_dir: &Path) -> miette::Result<()> {
+pub fn write_commands(output_dir: &Path) -> miette::Result<()> {
+    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("../../bds-extractor/captures/1.26.71")
+        .join(COMMITTED);
+    let bytes =
+        std::fs::read(&path).map_err(|e| miette::miette!("read {}: {e}", path.display()))?;
+    let sha256 = hex::encode(Sha256::digest(&bytes));
     let mut captures = Vec::new();
-    let mut packet_bytes: Option<Vec<u8>> = None;
     for role in ROLES {
-        let path = capture_root
-            .join(role)
-            .join("commands")
-            .join(format!("{role}.bin"));
-        let bytes =
-            std::fs::read(&path).map_err(|e| miette::miette!("read {}: {e}", path.display()))?;
-        let sha256 = hex::encode(Sha256::digest(&bytes));
         let recorded = recorded_sha256(role)?;
         if sha256 != recorded {
             return Err(miette::miette!(
-                "{} has SHA-256 {sha256}, the committed manifest records {recorded}",
+                "{} has SHA-256 {sha256}, the {role} manifest records {recorded}",
                 path.display()
             ));
         }
-        if let Some(previous) = &packet_bytes
-            && *previous != bytes
-        {
-            return Err(miette::miette!(
-                "member and operator AvailableCommands differ; the artefact assumes one list"
-            ));
-        }
-        packet_bytes = Some(bytes);
         captures.push(CaptureSource {
             permission: role.to_owned(),
-            path: format!("commands/{role}.bin"),
-            manifest: format!("crates/bds-extractor/captures/1.26.51/{role}/manifest.json"),
-            sha256,
+            path: RECORDED.to_owned(),
+            manifest: format!("crates/bds-extractor/captures/1.26.71/{role}/manifest.json"),
+            sha256: sha256.clone(),
         });
     }
-    let bytes = packet_bytes.expect("two roles");
     let (_, data) = McpePacketData::decode_inner_bytes(&mut framed(&bytes), McpePacketArgs)
         .map_err(|e| miette::miette!("decode AvailableCommands: {e:?}"))?;
     let McpePacketData::AvailableCommandsPacket(packet) = data else {
@@ -274,8 +263,8 @@ fn from_packet(
         .collect::<miette::Result<Vec<_>>>()?;
 
     Ok(CommandsArtifact {
-        bds_version: "1.26.51".into(),
-        protocol: 2193,
+        bds_version: "1.26.71".into(),
+        protocol: 2259,
         captures,
         enum_values,
         chained_subcommand_values,

@@ -10,7 +10,7 @@ use tokio::time::Duration;
 use crate::error::NetherNetError;
 use crate::framing::MAX_SEGMENT_PAYLOAD;
 use crate::signaling::{IceServer, SignalingChannel};
-use crate::transport::Connection;
+use crate::transport::{Connection, ConnectionMonitor};
 
 /// Local bounded-state policy, not a wire constant.
 const DEFAULT_MAX_REASSEMBLY_SIZE: usize = MAX_SEGMENT_PAYLOAD * 255;
@@ -125,6 +125,8 @@ pub struct NetherNetStream {
     connection: Arc<Connection>,
     driver: tokio::task::JoinHandle<()>,
     remote_identity: Option<crate::identity::VerifiedIdentity>,
+    /// Where its offer came from, if the signaling knows.
+    pub(crate) offered_from: Option<std::net::IpAddr>,
     terminal: bool,
 }
 
@@ -138,6 +140,7 @@ impl NetherNetStream {
             connection,
             driver,
             remote_identity,
+            offered_from: None,
             terminal: false,
         }
     }
@@ -166,6 +169,13 @@ impl NetherNetStream {
         dialer.dial(network_id).await
     }
 
+    /// The address the peer's offer came from: over HTTP that of its connection, on the
+    /// local network that of its datagram. `None` for other signaling, and for a stream
+    /// this side dialed.
+    pub fn offered_from(&self) -> Option<std::net::IpAddr> {
+        self.offered_from
+    }
+
     /// Remote key-possession proof bound to DTLS. Client JWT authenticity must
     /// additionally be established by a verifier or Login's GameServerToken/cpk binding.
     pub fn remote_identity(&self) -> Option<&crate::identity::VerifiedIdentity> {
@@ -175,6 +185,11 @@ impl NetherNetStream {
     /// Smoothed SCTP round-trip time (`None` until the first measurement).
     pub fn rtt(&self) -> Option<std::time::Duration> {
         self.connection.rtt()
+    }
+
+    /// A detached view of the send queue and round trip.
+    pub fn monitor(&self) -> ConnectionMonitor {
+        ConnectionMonitor::new(&self.connection)
     }
 
     pub(crate) fn connection(&self) -> &Arc<Connection> {
@@ -543,6 +558,11 @@ mod tests {
     async fn contained_panic_poisons_the_connection() {
         tokio::time::timeout(Duration::from_secs(30), async {
             let (mut a, mut b, _listener) = connected_pair(NetherNetStreamConfig::default()).await;
+            let monitor = a.monitor();
+            a.feed(Message::reliable(Bytes::from_static(b"pending")))
+                .await
+                .unwrap();
+            assert!(monitor.queued_bytes() > 0);
             let error = a
                 .connection
                 .with("test", |_, _| -> () { panic!("rtc exploded") })
@@ -554,6 +574,8 @@ mod tests {
                     ..
                 }
             ));
+            assert_eq!(monitor.queued_bytes(), 0);
+            assert_eq!(monitor.rtt(), None);
             match a.next().await {
                 Some(Err(NetherNetError::DependencyPanic { message, .. })) => {
                     assert_eq!(message, "rtc exploded")
@@ -675,6 +697,26 @@ mod tests {
         })
         .await
         .expect("trickled negotiation timed out");
+    }
+
+    #[tokio::test]
+    async fn monitor_reports_buffered_bytes_until_the_peer_acknowledges() {
+        tokio::time::timeout(Duration::from_secs(30), async {
+            let (mut sender, mut peer, _listener) = connected_pair(Default::default()).await;
+            let monitor = sender.monitor();
+            let payload = Bytes::from(vec![7; 2 * 1024 * 1024]);
+            sender
+                .send(Message::reliable(payload.clone()))
+                .await
+                .unwrap();
+            assert!(monitor.queued_bytes() >= payload.len());
+            assert_eq!(peer.next().await.unwrap().unwrap().buffer, payload);
+            sender.close().await.unwrap();
+            assert_eq!(monitor.queued_bytes(), 0);
+            assert_eq!(monitor.rtt(), None);
+        })
+        .await
+        .expect("SCTP queue did not drain");
     }
 
     #[tokio::test]

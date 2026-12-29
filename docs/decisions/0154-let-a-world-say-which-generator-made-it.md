@@ -26,10 +26,11 @@ Chosen option: a record, `unastar_generators`, beside the level data in the worl
 - It is written at the first start, before the first chunk, and counts before the config. A start whose config asks for something else
   says so in the log.
 - The version goes up when the output changes on purpose. The code keeps what older versions made for as long as it can.
-- A world without the record is new (no `level.dat`), BDS's (it has the record `AutonomousEntities`, as all 68 worlds recorded of BDS
+- A world without the record is new (neither `level.dat` nor saved chunks), BDS's (it has the record `AutonomousEntities`, as all 68 worlds recorded of BDS
   1.26.51 in the captures of `tools/bds-sweep/dimensions.py`, and unastar writes none) or from before the record. New worlds get the newest versions. Worlds of BDS get the Bedrock-style generators with the seed of
-  their `level.dat`, a flat one keeps its flat Overworld. Old worlds keep what they had: version 1 of the Bedrock-style Overworld, and
-  the Java-style Nether and End.
+  their `level.dat`. A flat one keeps its flat Overworld. An old world configured for Bedrock keeps version 1 and Java secondary dimensions.
+- The flat default cannot replace legacy terrain. Unastar restores Java terrain from the seed in `level.dat`. If the file is missing
+  and saved chunks have no recognizable flat floor, startup stops until the original generator and seed are supplied.
 - A flat world without the record is known by its chunks, before anything else is asked: the flat generator's first version had its
   bedrock at y 0, the second has it where BDS does. The first of at most 64 saved chunks with bedrock and dirt on it, at one of the two
   heights, tells. So neither a missing `level.dat`, nor a start of BDS, nor another generator in the config moves the ground by 64
@@ -48,11 +49,12 @@ Chosen option: a record, `unastar_generators`, beside the level data in the worl
 - Bad, because old versions have to be kept in the code.
 - Bad, because a world BDS saved and an older unastar went on with is taken for BDS's: its Java-style chunks get a seam. An old world of
   ours that BDS opened once is taken for BDS's as well, but for a flat one.
-- A build without `bedrock-worldgen` makes Java-style terrain in a world of BDS, as before, and writes no record, so that a later build
-  with it still gets it right.
+- A non-flat BDS world needs `bedrock-worldgen`. A legacy flat world of ours keeps the Java Nether and End with seed 0
+  and needs `java-data`. A failed start leaves the generator record untouched.
 
 ### Confirmation
 
 `crates/unastar/src/world/made_by/tests.rs`
 (`an_old_a_new_and_a_world_of_bds_get_their_generators_also_after_a_restart`, `a_generator_from_the_future_stops_the_start`,
-`an_old_flat_world_is_known_by_its_chunks`, `other_chunks_make_no_old_flat_world`).
+`an_old_flat_world_is_known_by_its_chunks`, `other_chunks_make_no_old_flat_world`,
+`legacy_java_terrain_keeps_the_saved_seed_in_every_dimension`, `incomplete_legacy_terrain_stays_unrecorded`, `terrain_without_level_data_refuses_the_flat_default`).

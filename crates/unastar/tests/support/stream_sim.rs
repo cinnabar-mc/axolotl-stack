@@ -7,8 +7,8 @@
 //! sub-chunks per request), and records which columns are complete.
 //!
 //! Its [`SimLink`] stands in for the RakNet session: everything the server
-//! sends in a tick is compressed as one batch (deflate level 4, the server
-//! default) and added to the link's queue, which drains a fixed number of
+//! sends in a tick is compressed with the server defaults and added to
+//! the link's queue, which drains a fixed number of
 //! bytes per tick. The link reports that queue to the server like a real
 //! session does, and remembers its peak, which must stay under the session's
 //! 1 MiB limit (a session over it is disconnected).
@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_ecs::entity::Entity;
 use glam::DVec3;
-use jolyne::proto::batch::{BatchCodec, BatchCompression, BatchEncoding};
+use jolyne::proto::batch::{BatchCodec, BatchEncoding};
 use jolyne::stream::transport::SendQueueProbe;
 use jolyne::valentine::types::{
     DimensionType, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
@@ -48,15 +48,16 @@ pub struct SimLink {
 
 impl SimLink {
     pub fn new(drain_per_tick: usize) -> Self {
+        let config = unastar::config::ServerConfigFile::default();
         Self {
             queued: Arc::new(AtomicUsize::new(0)),
             drain_per_tick,
             peak: 0,
             codec: BatchCodec::new(BatchEncoding {
                 enabled: true,
-                algorithm: BatchCompression::Deflate,
-                level: 4,
-                threshold: 1,
+                algorithm: config.compression_algorithm.into(),
+                level: config.compression_level,
+                threshold: config.compression_threshold,
                 prefix: true,
             })
             .expect("batch codec"),

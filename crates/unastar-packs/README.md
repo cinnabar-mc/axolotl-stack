@@ -6,7 +6,7 @@ packs over the vanilla data (`crates/unastar/src/registry/addons`). The brarchiv
 and versioned pack stack were moved from `unastar_bedrock_codegen` when actor
 definitions became a second consumer; consumers must not keep private copies.
 
-- `brarchive::{parse,read_file}` validates magic/version, entry-table bounds,
+- `brarchive::parse` validates magic/version, entry-table bounds,
   UTF-8 names and payload bounds.
 - `json::parse` accepts BOM and line/block comments outside string literals.
 - `packs::PackStack::open(server_dir)` loads the BDS stack: definitions,
@@ -18,6 +18,10 @@ definitions became a second consumer; consumers must not keep private copies.
   strangers: names, links, sizes and counts are checked (`zip::Limits`).
 - `manifest::Manifest::parse` reads `manifest.json` in formats 1 to 3.
 - `zip::{Archive,Builder}` reads archives without unpacking them and writes them.
+- `PackStack::read(families, limits)` lists and reads families once, within bounds that cover
+  what their archives expand to. `files` and `resolve` then answer from memory.
+- `cache::{Cache,Key}` keeps what a server derives from its inputs between starts. Whatever is
+  missing, damaged or made from other inputs is a miss.
 - `inputs(Family)` provides build-script dependencies; `files(Family)` gives
   raw entries with layer/origin; `resolve(Family)` is for identifier-keyed
   worldgen families. Path-keyed families must not use `resolve`.

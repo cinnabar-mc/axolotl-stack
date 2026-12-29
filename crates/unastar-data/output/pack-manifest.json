@@ -1,7 +1,7 @@
 {
   "actor_component_bodies": {
     "count": 411,
-    "sha256": "31f009ac30613956b1c6d9deaf3cce6aac9f69c12fbb2808c129ba20aadf96cd"
+    "sha256": "7950698f8e6a1f4b169ec54ce242a35adf2e331d214e152b9ef72f1d36191991"
   },
   "actor_component_registry": {
     "count": 411,
@@ -13,7 +13,7 @@
   },
   "actor_wire": {
     "count": 114,
-    "sha256": "d7a1e38c5acb58222a07c18f1421c39d8ebe50dde356a11b61019055d3fd57c9"
+    "sha256": "b5d27e33d7dcd0c88d0488cafa207ca9897ae9cb4e60b8c8bc1245f8f319ba4a"
   },
   "biomes": {
     "count": 90,

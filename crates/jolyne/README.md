@@ -131,12 +131,12 @@ the vanilla reference). Tests are in `crates/jolyne` unless noted.
 | RakNet | ✅ | `tests/raknet_listener.rs` (real loopback join) |
 | NetherNet (LAN `ServerData` from the status provider) | ✅ | `tests/nethernet_loopback.rs` (real WebRTC loopback join); `listener::NetherNetBuilder::bind` publishes `ServerStatus::lan_server_data` |
 | Custom transport | ✅ | `stream::tests` (in-memory `Transport`) |
-| Compression: Deflate / Snappy / None, server-selectable; threshold default 1 (BDS `server.properties` and captures; gophertunnel uses 256), configurable | ✅ | `proto::tests::compression_and_encryption_are_active_in_play`, `proto::batch::tests::threshold_selects_marker_and_roundtrips_all_algorithms`, `proto::compression::tests::snappy_output_matches_the_golden_fixtures` (`tests/fixtures`) |
+| Compression: Snappy (default) / Deflate / None, server-selectable; threshold default 1 (BDS `server.properties` and captures; gophertunnel uses 256), configurable | ✅ | `proto::tests::compression_and_encryption_are_active_in_play`, `proto::batch::tests::threshold_selects_marker_and_roundtrips_all_algorithms`, `proto::compression::tests::snappy_output_matches_the_golden_fixtures` (`tests/fixtures`) |
 | Encryption (AES-CTR + checksum; ECDH key derivation) | ✅ | `proto::crypto::tests::*`, `proto::conn::tests::checksum_failure_is_terminal_for_the_connection`, `proto::handshake::tests::derive_key_matches_an_independent_vector` |
 | Crypto hardening (constant-time compare, cipher invalidated, plaintext zeroized) | ✅ | `proto::crypto::tests::tampering_zeroizes_plaintext_and_invalidates_cipher_permanently` |
 | Resource packs, server send (Info → DataInfo/chunks on request → Stack after download → Completed; SHA-256, CDN URL, content keys, paced chunks) | ✅ | `proto::packs::tests::{transfers_verifies_and_orders_stack_after_downloads, chunk_pacing_holds_replies_on_a_timer, server_rejects_out_of_order_unknown_and_refused, stack_finished_before_stack_is_rejected}` |
 | Resource packs, client download (bounded window, size caps, SHA-256, stack check, cache hook, veto) | ✅ | `proto::packs::tests::{client_bounds_offers_chunk_size_and_hash, data_info_must_match_the_advertised_size, stack_entries_must_be_downloaded_builtin_or_declined, declined_packs_are_not_downloaded}`, `stream::tests::resource_packs_download_over_the_async_layer` |
-| Packet borrowing / zero-copy | ✅ | `proto::raw::tests::compact_copy_detaches_from_batch_allocation`, `RawPacket` slices |
+| Packet borrowing / zero-copy | ✅ | `proto::raw::tests::compact_copy_detaches_from_batch_allocation`, `RawPacket` slices and `batch_end()` |
 | Custom packets (registry + user codec) | ✅ | `proto::tests::unknown_and_custom_packets_follow_the_configured_policy`, `proto::custom::tests::registry_rejects_valentine_and_out_of_range_ids`, `proto::raw::tests::custom_packets_must_use_free_ten_bit_ids` |
 | Unknown packet IDs (reject / skip / passthrough; server default reject) | ✅ | `proto::raw::tests::unknown_policy_rejects_skips_or_passes_through`, `proto::tests::unknown_and_custom_packets_follow_the_configured_policy` |
 | Multi-protocol versions | ❌ out of scope | repo policy: Bedrock 1.26.70 / protocol 2259 only (exact check in `proto::server`) |
@@ -303,7 +303,8 @@ Client data must be ES384-signed by the token's `cpk` identity key, and an
 skin/cape/animation byte sizes equal to width × height × 4, base64 JSON
 geometry and resource patch, non-empty SkinId, UIProfile 0–2, lower-case hex
 PlayFabId). Unlike gophertunnel, `ServerAddress` is checked syntactically and
-never resolved through DNS.
+never resolved through DNS. NetherNet HTTP(S) URLs accept a joined port alone
+or a probe port followed by the joined port. Each must be in 1–65535.
 
 Online mode rejects Guest/SelfSigned authentication types, including
 Mojang-rooted legacy chains, which gophertunnel still accepts: BDS 1.26.51 no

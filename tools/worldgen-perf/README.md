@@ -83,6 +83,35 @@ the chosen spawn chunk, submitted center-outward. No chunks are loaded from disk
 Do not pin throughput to one core: record the multi-core affinity used, and the
 concurrent machine load. Keep the one-core A/B series separate.
 
+## Runtime tables
+
+```sh
+export UNASTAR_JAVA_JAR=server.jar UNASTAR_BDS_DIR=bds UNASTAR_DATA_DIR=bds
+export UNASTAR_CLIMATE_REPORT=reports/biome_parameters/minecraft/overworld.json
+cargo build --release -p unastar --example worldgen_bench
+target/release/examples/worldgen_bench --mode runtime-java --chunks 16384 --warmup 4096
+target/release/examples/worldgen_bench --mode runtime-bedrock --chunks 16384 --warmup 4096
+target/release/examples/worldgen_bench --mode runtime-java --chunks 1024 --threads 4 --hash
+```
+
+These modes measure what a default build generates from local files, and need no
+feature. `runtime-java` is base terrain from the Java 1.21.11 JAR;
+`runtime-bedrock` adds the surface and features of the BDS packs, over the Java
+terrain when a JAR is set. `UNASTAR_DATA_DIR` installs base data as it does for the
+server. The JAR's data generator (`--reports`) writes the climate report; without
+one every biome is plains.
+
+`--chunks` and `--warmup` are squares of an even number. The measured square lies
+around the north-west corner of chunk `--center-x`, `--center-z`. The warmup square
+lies 64 chunks east of it, so it warms the process but none of the measured chunks.
+`--threads` defaults to the server's worker count and `--seed` to that of Calcite's
+published benchmark.
+
+`--hash` prints a SHA-256 over both block layers, all biomes and the height map of
+every chunk. It must not change with an optimisation or with `--threads`. Block
+actors are not covered; `worldgen_output_hash` covers those of the baked
+generators. Hashing slows the run, so take rates without it.
+
 ## Dense-area comparisons
 
 ```powershell

@@ -116,7 +116,7 @@ fn attempt(world: &mut World, rules: &NaturalSpawnRules, index: usize, players: 
     {
         return;
     }
-    let tick = Tick::new(world, rules, players.to_vec());
+    let mut tick = Tick::new(world, players.to_vec());
     let host = players[random_int(world, players.len() as i32) as usize];
     let (mut least, mut most) = entry.distance;
     if let Some(distance) = kept_away(world, entry, host) {
@@ -144,7 +144,7 @@ fn attempt(world: &mut World, rules: &NaturalSpawnRules, index: usize, players: 
         }
         let herd = draw_herd(world, entry);
         let count = draw_size(world, &herd);
-        if spawn_herd(world, rules, &tick, entry, (&herd, count), &conditions) {
+        if spawn_herd(world, rules, &mut tick, entry, (&herd, count), &conditions) {
             return;
         }
     }

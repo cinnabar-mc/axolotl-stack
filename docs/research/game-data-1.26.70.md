@@ -65,7 +65,7 @@ Also different: ice and frosted ice take 1 of the light that passes, not 3, and 
 |---|---|
 | A block's material (liquid, stops rain, blocks motion), an item's use animation: gone from the native tables since 1.26.60 | 1.26.51's for what existed then; the pack's for its new blocks; for `brittle_ice`, `ice_crystal` and `icicle` an older block's, unmeasured (`data/overrides/block_materials.json`) |
 | Creative inventory, recipes and potions, actor list | the recorded join of 1.26.71 |
-| Commands, game rules, `/help`, `/give` | the 1.26.51 recordings, under that name |
+| `/help`, `/give` | the 1.26.51 recordings, under that name |
 
 ## Ingredients name their data value
 

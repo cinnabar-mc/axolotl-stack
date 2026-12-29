@@ -2,6 +2,7 @@
 //!
 //! These types are used by the generated AOT-compiled density functions.
 
+#[cfg(feature = "java-data")]
 use std::simd::prelude::*;
 
 /// Context for density function evaluation at a single point.
@@ -53,6 +54,7 @@ pub enum RarityType {
 ///
 /// The generated code uses this trait to sample noise values. The actual implementation
 /// (`NoiseRegistry`) lives in the `unastar` crate since it depends on noise generation code.
+#[cfg(feature = "java-data")]
 pub trait NoiseSource {
     /// Select native Java root/cache arithmetic statically, never per-block dispatch.
     const NATIVE_JAVA: bool;

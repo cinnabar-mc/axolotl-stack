@@ -2,9 +2,10 @@
 //! enlarging the calibrated Perlin records or adding a second allocation.
 
 use super::{
-    DoublePerlinNoise, OctaveNoise, PerlinNoise, seeded_octaves, wrap_coord_java,
+    DoublePerlinNoise, OctaveNoise, PerlinNoise, seeded_octaves, uniform, wrap_coord_java,
     wrap_coord_java_simd,
 };
+#[cfg(feature = "java-data")]
 use crate::features::random::LegacyRandom;
 use crate::xoroshiro::Xoroshiro128;
 use std::simd::f64x4;
@@ -45,6 +46,7 @@ impl NativeOctaveNoise {
     }
     /// Modern octave splitting over a legacy positional factory. The factory takes
     /// one signed Java long, then XORs each generated `octave_<n>` string hash.
+    #[cfg(feature = "java-data")]
     pub fn new_legacy(rng: &mut LegacyRandom, amplitudes: &[f64], omin: i32) -> Self {
         let factory_seed = rng.next_long();
         let count = amplitudes.iter().filter(|&&amp| amp != 0.0).count();
@@ -72,6 +74,7 @@ impl NativeOctaveNoise {
 
     /// The fixed -7/[1,1] legacy Nether biome stream used by RandomState's
     /// temperature and vegetation overrides. Draw order is descending octaves.
+    #[cfg(feature = "java-data")]
     fn legacy_nether_biome(rng: &mut LegacyRandom) -> Self {
         let _zero_octave = PerlinNoise::new(rng);
         rng.consume_count(5 * 262);
@@ -121,6 +124,24 @@ impl NativeOctaveNoise {
         }
         values
     }
+
+    /// [`Self::sample_java_4`] at four heights of one X and Z.
+    #[inline]
+    fn sample_java_column(&self, x: f64, y: f64x4, z: f64) -> f64x4 {
+        let mut values = f64x4::splat(0.0);
+        for octave in &self.octaves {
+            let lf = octave.perlin.lacunarity;
+            let sample = octave.perlin.sample_column::<false>(
+                wrap_coord_java(x * lf),
+                wrap_coord_java_simd(y * f64x4::splat(lf)),
+                wrap_coord_java(z * lf),
+                |d2| d2,
+            );
+            values +=
+                f64x4::splat(octave.perlin.amplitude) * sample * f64x4::splat(octave.value_factor);
+        }
+        values
+    }
 }
 
 impl NativeDoublePerlinNoise {
@@ -136,6 +157,7 @@ impl NativeDoublePerlinNoise {
     }
 
     /// NormalNoise constructed from a legacy positional random source.
+    #[cfg(feature = "java-data")]
     pub fn new_legacy(rng: &mut LegacyRandom, amplitudes: &[f64], omin: i32) -> Self {
         Self {
             oct_a: NativeOctaveNoise::new_legacy(rng, amplitudes, omin),
@@ -146,6 +168,7 @@ impl NativeDoublePerlinNoise {
     }
 
     /// Native fixed legacy Nether climate override; not ordinary hashed NormalNoise.
+    #[cfg(feature = "java-data")]
     pub fn legacy_nether_biome(rng: &mut LegacyRandom) -> Self {
         Self {
             oct_a: NativeOctaveNoise::legacy_nether_biome(rng),
@@ -177,8 +200,16 @@ impl NativeDoublePerlinNoise {
         (self.oct_a.sample_java(nx, ny, nz) + self.oct_b.sample_java(nx * F, ny * F, nz * F))
             * self.amplitude
     }
+    /// [`Self::sample_java`] in four lanes. Terrain asks for columns, or for
+    /// one point in all lanes when a field ignores Y; both skip repeated work.
     #[inline]
     pub fn sample_java_4(&self, x: f64x4, y: f64x4, z: f64x4) -> f64x4 {
+        if let (Some(x), Some(z)) = (uniform(x), uniform(z)) {
+            return match uniform(y) {
+                Some(y) => f64x4::splat(self.sample_java(x, y, z)),
+                None => self.sample_java_column(x, y, z),
+            };
+        }
         let frequency = f64x4::splat(self.frequency);
         let factor = f64x4::splat(337.0 / 331.0);
         let x = x * frequency;
@@ -186,6 +217,18 @@ impl NativeDoublePerlinNoise {
         let z = z * frequency;
         (self.oct_a.sample_java_4(x, y, z)
             + self.oct_b.sample_java_4(x * factor, y * factor, z * factor))
+            * f64x4::splat(self.amplitude)
+    }
+
+    #[inline]
+    fn sample_java_column(&self, x: f64, y: f64x4, z: f64) -> f64x4 {
+        const F: f64 = 337.0 / 331.0;
+        let (x, z) = (x * self.frequency, z * self.frequency);
+        let y = y * f64x4::splat(self.frequency);
+        (self.oct_a.sample_java_column(x, y, z)
+            + self
+                .oct_b
+                .sample_java_column(x * F, y * f64x4::splat(F), z * F))
             * f64x4::splat(self.amplitude)
     }
 }

@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
+use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
 use thiserror::Error;
 use unastar_data::actor_components::body::{self, ActorDefinitionTrigger, EventTrigger};
@@ -59,7 +60,7 @@ pub type AngerSound = (Option<Arc<Expr>>, Arc<str>);
 pub struct AngerConfig {
     /// Ticks between two points of anger it forgets.
     pub decrement_ticks: u64,
-    /// Added to the threshold when it turns on somebody.
+    /// Added when a roar turns it on somebody.
     pub angry_boost: i32,
     pub angry_threshold: i32,
     /// What one disturbance adds, and one by a projectile.
@@ -88,12 +89,32 @@ pub struct DigGoal {
     pub priority: i32,
     pub(crate) controls: GoalControls,
     pub when_named: bool,
+    pub digs_in_daylight: bool,
     pub ticks: u64,
     /// Undisturbed for this long, it digs.
     pub idle_ticks: u64,
     pub vibrations_disturb: bool,
     pub suspicions_disturb: bool,
     pub on_start: Option<SelfEvent>,
+}
+
+impl TryFrom<body::BehaviorDig> for DigGoal {
+    type Error = WardenError;
+
+    fn try_from(b: body::BehaviorDig) -> Result<Self, Self::Error> {
+        let stands = GoalControls::MOVE | GoalControls::LOOK;
+        Ok(Self {
+            priority: b.priority,
+            controls: controls(&b.control_flags, stands),
+            when_named: b.allow_dig_when_named,
+            digs_in_daylight: b.digs_in_daylight,
+            ticks: ticks(b.duration),
+            idle_ticks: ticks(b.idle_time),
+            vibrations_disturb: b.vibration_is_disturbance,
+            suspicions_disturb: b.suspicion_is_disturbance,
+            on_start: event(b.on_start)?,
+        })
+    }
 }
 
 /// `minecraft:behavior.emerge`: out of the ground.
@@ -124,6 +145,15 @@ pub struct SniffGoal {
     pub radius: f64,
     /// A player this near, across and up or down, angers it.
     pub suspicion: (f64, f64),
+}
+
+impl SniffGoal {
+    /// Whether somebody at `other` is near enough to `own` to anger it.
+    pub fn is_near(&self, own: DVec3, other: DVec3) -> bool {
+        let (across, up) = self.suspicion;
+        let apart = other - own;
+        apart.with_y(0.0).length_squared() < across * across && apart.y.abs() <= up
+    }
 }
 
 /// `minecraft:behavior.sonic_boom`.
@@ -222,18 +252,7 @@ pub fn register_component_kinds(
             entity.remove::<HeartbeatConfig>();
         },
     )?;
-    insert(builder, move |b: body::BehaviorDig| {
-        Ok::<_, WardenError>(DigGoal {
-            priority: b.priority,
-            controls: controls(&b.control_flags, stands),
-            when_named: b.allow_dig_when_named,
-            ticks: ticks(b.duration),
-            idle_ticks: ticks(b.idle_time),
-            vibrations_disturb: b.vibration_is_disturbance,
-            suspicions_disturb: b.suspicion_is_disturbance,
-            on_start: event(b.on_start)?,
-        })
-    })?;
+    insert(builder, <DigGoal as TryFrom<body::BehaviorDig>>::try_from)?;
     insert(builder, move |b: body::BehaviorEmerge| {
         Ok::<_, WardenError>(EmergeGoal {
             priority: b.priority,

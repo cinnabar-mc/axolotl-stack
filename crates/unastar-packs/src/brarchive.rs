@@ -16,9 +16,6 @@
 //! (`structures/*.brarchive`) list names with empty payloads because the real
 //! files are shipped loose next to the archive.
 
-use crate::error::{Error, Result};
-use std::path::Path;
-
 /// Magic bytes at the start of every `.brarchive`.
 pub const MAGIC: [u8; 8] = [0x7d, 0x27, 0x25, 0xb1, 0xa0, 0x52, 0x70, 0x26];
 /// The only container version BDS 1.26.51 ships.
@@ -34,15 +31,6 @@ pub struct Entry {
     pub name: String,
     /// Raw payload bytes.
     pub data: Vec<u8>,
-}
-
-/// Read and decode a `.brarchive` file.
-pub fn read_file(path: &Path) -> Result<Vec<Entry>> {
-    let bytes = std::fs::read(path).map_err(|e| Error::io(path, e))?;
-    parse(&bytes).map_err(|reason| Error::Brarchive {
-        path: path.to_path_buf(),
-        reason,
-    })
 }
 
 /// Decode an in-memory `.brarchive`.
@@ -89,6 +77,20 @@ pub fn parse(bytes: &[u8]) -> Result<Vec<Entry>, String> {
         entries.push(Entry { name, data });
     }
     Ok(entries)
+}
+
+/// The payload sizes an archive lists, to be charged before [`parse`] copies them. Payloads may
+/// share their bytes, so together they can exceed the file.
+pub fn listed_sizes(bytes: &[u8]) -> impl Iterator<Item = u32> {
+    let count = bytes
+        .get(8..12)
+        .map_or(0, |count| u32::from_le_bytes(count.try_into().unwrap()));
+    bytes
+        .get(HEADER_LEN..)
+        .unwrap_or_default()
+        .chunks_exact(ENTRY_LEN)
+        .take(count as usize)
+        .map(|entry| u32_at(entry, ENTRY_LEN - 4))
 }
 
 fn u32_at(bytes: &[u8], at: usize) -> u32 {

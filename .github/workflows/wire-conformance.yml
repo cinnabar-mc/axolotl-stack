@@ -47,10 +47,19 @@ jobs:
       - name: Initialise protocolgen
         run: git submodule update --init crates/valentine_gen/protocolgen
 
+      - name: Install mold linker
+        run: |
+          sudo apt-get update && sudo apt-get install -y mold
+          echo "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS=${CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS:+$CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS }-C link-arg=-fuse-ld=mold" >> "$GITHUB_ENV"
+
       - name: Install Rust from rust-toolchain.toml
         run: rustup show active-toolchain
 
       - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: wire-conformance
+          # Pull requests read main's cache; saving a multi-GB cache per PR evicts other CI caches.
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       # KNOWN GAP: this stands in for protocolgen's comparison of the whole manifest with
       # gophertunnel (`verify-gophertunnel`). Its pin is of 1.26.60 (protocol 2225) and it

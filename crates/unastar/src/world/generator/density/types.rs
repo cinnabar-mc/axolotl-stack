@@ -3,27 +3,25 @@
 //! The NoiseRegistry is the only type kept here - all other types
 //! are now provided by the unastar_noise crate.
 
-use crate::world::generator::noise::{BlendedNoise, DoublePerlinNoise};
+use crate::world::generator::noise::BlendedNoise;
 use crate::world::generator::xoroshiro::PositionalRandomFactory;
 use std::simd::prelude::*;
 use unastar_noise::features::random::LegacyRandom;
 
-use unastar_noise::{
-    NOISE_PARAMS, NativeDoublePerlinNoise, NoiseRef, NoiseSource, overworld_settings, random_hashes,
-};
+use unastar_noise::{NOISE_PARAMS, NativeDoublePerlinNoise, NoiseRef, NoiseSource, random_hashes};
 
 enum RouterRandomFactory {
     Xoroshiro(PositionalRandomFactory),
     Legacy(i64),
 }
 
-/// Registry of instantiated noise functions (created from seed).
+/// Registry of instantiated native Java-exact noise functions (created from seed).
 ///
 /// Uses a fixed-size Vec indexed by NoiseRef discriminant for O(1) lookup
 /// instead of HashMap, which is critical for performance since noise lookups
 /// are on the hot path of density function evaluation.
-pub struct NoiseRegistry<N = DoublePerlinNoise> {
-    noises: Vec<N>,
+pub struct NoiseRegistry {
+    noises: Vec<NativeDoublePerlinNoise>,
     /// BlendedNoise for base_3d_noise (OldBlendedNoise)
     blended_noise: BlendedNoise,
     seed: i64,
@@ -31,41 +29,15 @@ pub struct NoiseRegistry<N = DoublePerlinNoise> {
     end_islands: std::sync::OnceLock<unastar_noise::end_islands::EndIslands>,
 }
 
-/// Native noise storage retains separate amplitude/value-factor records.
-pub type NativeNoiseRegistry = NoiseRegistry<NativeDoublePerlinNoise>;
+/// Alias retained for explicit native-registry call sites.
+pub type NativeNoiseRegistry = NoiseRegistry;
 
 /// Borrowed native Java arithmetic, statically selected outside the material loop.
-/// The registry's ordinary NoiseSource implementation retains calibrated math.
 pub struct JavaNoiseSource<'a> {
     registry: &'a NativeNoiseRegistry,
 }
 
 impl NoiseRegistry {
-    /// Instantiate every noise for a seed the way Java's `RandomState` does: each noise is
-    /// seeded from the world's positional factory by `fromHashOf("minecraft:<noise>")`,
-    /// the blended terrain noise by `fromHashOf("minecraft:terrain")`.
-    pub fn new(seed: i64) -> Self {
-        let params = overworld_settings::BLENDED_NOISE;
-        Self::build(
-            seed,
-            false,
-            [
-                params.xz_scale,
-                params.y_scale,
-                params.xz_factor,
-                params.y_factor,
-                params.smear_scale_multiplier,
-            ],
-            |base, _, params| {
-                let RouterRandomFactory::Xoroshiro(base) = base else {
-                    unreachable!("calibrated noise registry requires Xoroshiro");
-                };
-                let mut rng = base.from_hash(params.hash);
-                DoublePerlinNoise::new(&mut rng, params.amplitudes, params.first_octave)
-            },
-        )
-    }
-
     /// Seed a dimension router using its native RNG family and blended-noise scales.
     /// `blended` is xz_scale, y_scale, xz_factor, y_factor, smear_scale_multiplier.
     /// Sampling remains statically dispatched through the same numeric noise tables.
@@ -74,11 +46,19 @@ impl NoiseRegistry {
         legacy_random_source: bool,
         blended: [f64; 5],
     ) -> NativeNoiseRegistry {
-        NativeNoiseRegistry::build(
-            seed,
-            legacy_random_source,
-            blended,
-            |base, noise_ref, params| match base {
+        let base = if legacy_random_source {
+            RouterRandomFactory::Legacy(LegacyRandom::new(seed).next_long())
+        } else {
+            RouterRandomFactory::Xoroshiro(PositionalRandomFactory::new(seed))
+        };
+        let mut noises = Vec::with_capacity(NoiseRef::COUNT);
+        for (noise_ref, params) in NOISE_PARAMS.iter() {
+            debug_assert_eq!(
+                noises.len(),
+                *noise_ref as usize,
+                "NOISE_PARAMS out of order"
+            );
+            let noise = match &base {
                 RouterRandomFactory::Xoroshiro(base) => {
                     let mut rng = base.from_hash(params.hash);
                     NativeDoublePerlinNoise::new_java(
@@ -98,7 +78,7 @@ impl NoiseRegistry {
                         let mut rng = LegacyRandom::new(
                             factory_seed ^ i64::from(noise_ref.legacy_name_hash()),
                         );
-                        if noise_ref == NoiseRef::Offset {
+                        if *noise_ref == NoiseRef::Offset {
                             NativeDoublePerlinNoise::new_legacy(&mut rng, &[0.0], 0)
                         } else {
                             NativeDoublePerlinNoise::new_legacy(
@@ -109,31 +89,7 @@ impl NoiseRegistry {
                         }
                     }
                 },
-            },
-        )
-    }
-}
-
-impl<N> NoiseRegistry<N> {
-    fn build(
-        seed: i64,
-        legacy_random_source: bool,
-        blended: [f64; 5],
-        mut make: impl FnMut(&RouterRandomFactory, NoiseRef, &unastar_noise::NoiseParamsData) -> N,
-    ) -> Self {
-        let base = if legacy_random_source {
-            RouterRandomFactory::Legacy(LegacyRandom::new(seed).next_long())
-        } else {
-            RouterRandomFactory::Xoroshiro(PositionalRandomFactory::new(seed))
-        };
-        let mut noises = Vec::with_capacity(NoiseRef::COUNT);
-        for (noise_ref, params) in NOISE_PARAMS.iter() {
-            debug_assert_eq!(
-                noises.len(),
-                *noise_ref as usize,
-                "NOISE_PARAMS out of order"
-            );
-            let noise = make(&base, *noise_ref, params);
+            };
             noises.push(noise);
         }
 
@@ -159,7 +115,7 @@ impl<N> NoiseRegistry<N> {
 
     /// Get a noise by reference - O(1) array index.
     #[inline]
-    pub fn get(&self, noise_ref: NoiseRef) -> &N {
+    pub fn get(&self, noise_ref: NoiseRef) -> &NativeDoublePerlinNoise {
         // SAFETY: NoiseRef is repr(usize) and we initialized all variants
         unsafe { self.noises.get_unchecked(noise_ref as usize) }
     }
@@ -174,71 +130,11 @@ impl<N> NoiseRegistry<N> {
             .get_or_init(|| unastar_noise::end_islands::EndIslands::new(self.seed))
             .sample(block_x, block_z)
     }
-}
 
-impl NativeNoiseRegistry {
     /// Select native Java scalar/SIMD arithmetic once, without hot-path dyn dispatch.
     #[inline]
     pub fn java_source(&self) -> JavaNoiseSource<'_> {
         JavaNoiseSource { registry: self }
-    }
-}
-
-/// Implement the NoiseSource trait for NoiseRegistry so it can be used
-/// with the AOT-compiled density functions from unastar_noise.
-impl NoiseSource for NoiseRegistry {
-    const NATIVE_JAVA: bool = false;
-
-    #[inline]
-    fn sample_beardifier(&self, _: i32, _: i32, _: i32) -> f64 {
-        0.0
-    }
-
-    #[inline]
-    fn sample(&self, noise_ref: NoiseRef, x: f64, y: f64, z: f64) -> f64 {
-        self.get(noise_ref).sample(x, y, z)
-    }
-
-    #[inline]
-    fn sample_4(&self, noise_ref: NoiseRef, x: f64x4, y: f64x4, z: f64x4) -> f64x4 {
-        self.get(noise_ref).sample_4(x, y, z)
-    }
-
-    #[inline]
-    fn sample_end_islands(&self, block_x: i32, block_z: i32) -> f64 {
-        self.sample_seeded_end_islands(block_x, block_z)
-    }
-
-    #[inline]
-    fn sample_blended_noise(
-        &self,
-        x: f64,
-        y: f64,
-        z: f64,
-        _xz_scale: f64,
-        _y_scale: f64,
-        _xz_factor: f64,
-        _y_factor: f64,
-        _smear_scale_multiplier: f64,
-    ) -> f64 {
-        // Note: The parameters are already baked into the BlendedNoise instance
-        // This is a simplification - we could support dynamic parameters if needed
-        self.blended_noise.sample(x, y, z)
-    }
-
-    #[inline]
-    fn sample_blended_noise_4(
-        &self,
-        x: f64,
-        y: f64x4,
-        z: f64,
-        _xz_scale: f64,
-        _y_scale: f64,
-        _xz_factor: f64,
-        _y_factor: f64,
-        _smear_scale_multiplier: f64,
-    ) -> f64x4 {
-        self.blended_noise.sample_4(x, y, z)
     }
 }
 
@@ -304,6 +200,14 @@ mod tests {
     fn end_density_registry_uses_legacy_world_seed() {
         // Pinned Java 1.21.11 API bits from end_islands::tests; seed-sensitive
         // island edges distinguish the world seed from terrain/noise stream salts.
+        let p = unastar_noise::overworld_settings::BLENDED_NOISE;
+        let blended = [
+            p.xz_scale,
+            p.y_scale,
+            p.xz_factor,
+            p.y_factor,
+            p.smear_scale_multiplier,
+        ];
         for (seed, x, z, expected) in [
             (0, 0, 0, 0x3fe2_0000_0000_0000_u64),
             (0, 1024, 0, 0xbfea_9026_8000_0000),
@@ -311,7 +215,8 @@ mod tests {
             (0, -1032, 0, 0x3fc5_b52f_0000_0000),
             (0, 370728, 0, 0xfff8_0000_0000_0000),
         ] {
-            let noises = NoiseRegistry::new(seed);
+            let registry = NoiseRegistry::with_router_settings(seed, false, blended);
+            let noises = registry.java_source();
             assert_eq!(
                 noises.sample_end_islands(x, z).to_bits(),
                 expected,

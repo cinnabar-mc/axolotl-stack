@@ -52,6 +52,10 @@ a server that falls behind blames nobody.
 These are not in the register. They are closed in every tier, and no exception names them:
 
 - operator rights and every other permission, and running commands as somebody else;
+- the commands BDS hides, which tell what a player carries, where it is and which account it has: they are
+  the console's, and operators are refused too. BDS 1.26.71 has a way around that, which this server closes:
+  a client that calls its request a program's (`automationplayer`) reads the inventory of any player, as a
+  visitor and with cheats off, and an operator's commands then run with cheats off and unseen by the others;
 - the limits on memory, on packets and on their sizes, which keep one client from stalling or stopping the
   server;
 - malformed data: an unreadable packet, a position that is not a number, an unknown item;
@@ -65,7 +69,14 @@ const HEADER: &str = "
 |---|---|---|---|---|---|---|
 ";
 
-const PARTS: [(&str, &str, Kind, bool); 3] = [
+const PARTS: [(&str, &str, Kind, bool); 4] = [
+    (
+        "Glitches of BDS",
+        "Each was recorded on BDS. A server that wants one opens it by its name: `exceptions = \
+         [\"allow:bundle_dropper_duplication\"]`. Where it is closed, no item is made and none is lost.",
+        Kind::Glitch,
+        true,
+    ),
     (
         "Checks on modified clients",
         "Only a modified client does these. What is always closed has no switch: its entry is there for \
@@ -113,7 +124,8 @@ fn uncounted() -> String {
     let names: Vec<String> = Exploit::ALL
         .map(Exploit::entry)
         .iter()
-        .filter(|entry| entry.state != State::NotBuilt && entry.tolerance.is_none())
+        .filter(|entry| entry.kind == Kind::Check && entry.state != State::NotBuilt)
+        .filter(|entry| entry.tolerance.is_none())
         .map(|entry| format!("`{}`", entry.name))
         .collect();
     format!(
@@ -128,7 +140,7 @@ pub(super) fn page() -> String {
     let mut page = INTRODUCTION.to_owned();
     for (title, note, kind, built) in PARTS {
         write!(page, "\n## {title}\n\n{note}\n").unwrap();
-        if built {
+        if built && kind == Kind::Check {
             writeln!(page, "\n{}", uncounted()).unwrap();
         }
         page.push_str(HEADER);

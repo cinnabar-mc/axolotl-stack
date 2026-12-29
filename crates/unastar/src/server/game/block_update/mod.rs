@@ -43,6 +43,7 @@ mod arms;
 pub(crate) mod coral;
 pub(crate) mod frosted_ice;
 #[cfg(test)]
+#[cfg(feature = "java-data")]
 mod generated_tests;
 #[cfg(test)]
 mod live_tests;
@@ -217,7 +218,8 @@ pub(crate) fn changed<T: UpdateTarget>(target: &mut T, pos: IVec3, placed: bool)
     change(target, pos, placed.then_some(Update::Placed));
 }
 
-/// [`changed`] for a block `/setblock` put at `pos`.
+/// [`changed`] for a block `/setblock` put at `pos`: the test's way to
+/// [`world_set_by_command`].
 #[cfg(test)]
 pub(crate) fn set_by_command<T: UpdateTarget>(target: &mut T, pos: IVec3) {
     change(target, pos, Some(Update::Set));

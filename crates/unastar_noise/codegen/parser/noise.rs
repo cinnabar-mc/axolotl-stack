@@ -1,13 +1,6 @@
-use serde::Deserialize;
+pub use super::density_function::NoiseParams;
 use std::collections::HashMap;
 use std::path::Path;
-
-#[derive(Debug, Clone, Deserialize)]
-pub struct NoiseParams {
-    #[serde(rename = "firstOctave")]
-    pub first_octave: i32,
-    pub amplitudes: Vec<f64>,
-}
 
 pub fn parse_all(dir: &Path) -> Result<HashMap<String, NoiseParams>, Box<dyn std::error::Error>> {
     let mut noises = HashMap::new();

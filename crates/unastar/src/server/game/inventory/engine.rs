@@ -65,6 +65,8 @@ pub struct Stores<'a> {
     pub ui: &'a mut Inventory,
     /// The open container block's or mount's window slots, when one is open.
     pub block: Option<&'a mut Inventory>,
+    /// Bundles that went on without the player (`Store::Left`); [`process`] fills it.
+    pub left: Vec<ItemStack>,
 }
 
 static EMPTY: ItemStack = ItemStack::EMPTY;
@@ -77,6 +79,7 @@ impl Stores<'_> {
             Store::Offhand => Some(&*self.offhand),
             Store::Ui => self.ui.item(index),
             Store::Block => self.block.as_deref().and_then(|block| block.item(index)),
+            Store::Left => self.left.get(index),
             // Known to the request alone ([`bundle`]).
             Store::Bundle(_) => None,
         }
@@ -91,6 +94,7 @@ impl Stores<'_> {
             (Store::Offhand, 1),
             (Store::Ui, self.ui.size()),
             (Store::Block, block),
+            (Store::Left, self.left.len()),
         ]
         .into_iter()
         .flat_map(|(store, size)| (0..size).map(move |index| (store, index)))
@@ -119,6 +123,11 @@ impl Stores<'_> {
                     .expect("block rules exist only while a block window is open")
                     .set_item(index, stack)
                     .expect("validated block slot");
+            }
+            Store::Left => {
+                if let Some(left) = self.left.get_mut(index) {
+                    *left = stack;
+                }
             }
             Store::Bundle(_) => unreachable!("a bundle's slots are stored in its item"),
         }
@@ -953,6 +962,18 @@ pub fn process(
     cache: &mut RequestIdAssignments,
     ctx: &Context<'_>,
 ) -> Outcome {
+    stores.left = cache.bundles.take_left();
+    let outcome = process_with_left(request, stores, cache, ctx);
+    cache.bundles.put_left(std::mem::take(&mut stores.left));
+    outcome
+}
+
+fn process_with_left(
+    request: &ItemStackRequestPacketDataRequestData,
+    stores: &mut Stores<'_>,
+    cache: &mut RequestIdAssignments,
+    ctx: &Context<'_>,
+) -> Outcome {
     let id = request.client_request_id.id;
     if id >= 0 || id % 2 == 0 {
         return Outcome::refused(None);
@@ -1011,7 +1032,7 @@ pub fn process(
         match store {
             Store::Armor => equipment.armor.push(index),
             Store::Offhand => equipment.offhand = true,
-            Store::Main | Store::Ui | Store::Block | Store::Bundle(_) => {}
+            Store::Main | Store::Ui | Store::Block | Store::Left | Store::Bundle(_) => {}
         }
         stores.set(store, index, stack);
     }
@@ -1054,6 +1075,7 @@ mod tests {
             offhand: &mut offhand,
             ui: &mut ui,
             block: None,
+            left: Vec::new(),
         };
         let mut cache = RequestIdAssignments::default();
         let mut ids = IdMap::default();
@@ -1188,6 +1210,7 @@ mod regressions {
                 offhand: &mut self.offhand,
                 ui: &mut self.ui,
                 block: self.block.as_mut(),
+                left: Vec::new(),
             };
             process(
                 &ItemStackRequestPacketDataRequestData {
@@ -2153,6 +2176,7 @@ mod regressions {
                 offhand: &mut h.offhand,
                 ui: &mut h.ui,
                 block: None,
+                left: Vec::new(),
             };
             let context = Context {
                 screen: h.screen,

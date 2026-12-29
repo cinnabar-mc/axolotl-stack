@@ -23,7 +23,6 @@ exclude_globs = [
     "crates/unastar-data/src/blocks.rs",
     "crates/unastar-data/src/creative.rs",
     "crates/unastar-data/src/items.rs",
-    "crates/unastar-data/src/bds_packets.rs",
     "crates/unastar-data/codegen/**",         # Generators (not runtime)
     "crates/unastar-data/datagen/**",
 

@@ -15,7 +15,7 @@ Recordings: `crates/bds-extractor/captures/1.26.71/`.
 - New: **132**, worn armour is hidden (below). 131 was never set in these recordings.
 - Seven actors lost flag 127 (legacy friction) between the versions; two runs of 1.26.51 have it, one of 1.26.71 does not: evoker, ocelot,
   phantom, pillager, shulker, vindicator, wither skeleton. How they move now is not measured.
-- Every `AddActor` has one actor data more, 142 (0 in all of them).
+- Every `AddActor` and `AddPlayer` has one actor data more, 142 (0 in all of them); a player's has 141 (2) too. We send both.
 
 ## Hidden armour
 
@@ -77,8 +77,8 @@ In the database there is one record more, `poi_types`.
 
 Redstone dust (`redstone_north` ... `none`, `side`, `up`):
 
-- It works out its arms when it is placed and whenever one of its six neighbours changes. A change at a dust one step up or down is no
-  such change: that dust stays as it was.
+- It works out its arms when it is placed and whenever one of its six neighbours changes, and when dust one step up or down beside
+  it is set or goes: the lower one then turns to `up`, or back. Another block there was not tried.
 - One connection shows as a line through it: dust with dust in the east has `side` in the east and west. A connection to dust on the
   block beside it is `up` on that side.
 - Without any connection it depends on the way: placed by a player, and after any neighbour's change, all four are `side`; right after

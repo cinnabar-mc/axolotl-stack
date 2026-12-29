@@ -17,6 +17,7 @@ several camps the start may hold another of them. Needs numpy.
 import argparse
 import hashlib
 import json
+import os
 import re
 import struct
 from pathlib import Path
@@ -24,7 +25,8 @@ from pathlib import Path
 import numpy as np
 
 NOISE = Path(__file__).resolve().parents[2] / 'crates/unastar_noise'
-WORLDGEN, JAVA_DATA = NOISE / 'worldgen_data', NOISE / 'java_data'
+DATA = Path(os.environ['UNASTAR_JAVA_DATA_DIR'])
+WORLDGEN, JAVA_DATA = DATA / 'worldgen_data', DATA / 'java_data'
 IDS = NOISE.parent / 'valentine_gen/protocolgen/data/source/inputs/1.26.51/native/biome_id_map.json'
 CAVES = ('minecraft:sulfur_caves', 'minecraft:dripstone_caves', 'minecraft:lush_caves', 'minecraft:deep_dark')
 MASK = (1 << 64) - 1
@@ -224,7 +226,7 @@ class Points:
         for name in ('biome_parameters_overworld.json', 'biome_parameters_overworld_bedrock.json'):
             data = json.loads((JAVA_DATA / name).read_text('utf-8'))
             rows |= {tuple(map(float, row[1:])): data['biomes'][row[0]] for row in data['points']}
-        java_ids = json.loads((JAVA_DATA / 'bedrock_biomes.json').read_text('utf-8'))
+        java_ids = json.loads((NOISE / 'java_data/bedrock_biomes.json').read_text('utf-8'))
         bedrock = {number: name for name, number in json.loads(IDS.read_text('utf-8')).items()}
         names = [bedrock[java_ids[name]] for name in rows.values()]
         self.names = sorted(set(names))

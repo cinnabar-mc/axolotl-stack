@@ -65,7 +65,6 @@ mod movement;
 pub(crate) mod nature;
 pub(crate) mod operator_blocks;
 pub(crate) mod packet_apply;
-mod packet_domains;
 mod packet_order;
 pub(crate) mod packet_queues;
 mod packets;
@@ -153,7 +152,7 @@ use crate::entity::mob::persistence::{
 use crate::entity::spawning::insomnia::TimeSinceRest;
 use crate::entity::systems::{
     despawn_dead, despawn_out_of_world, merge_item_entities, tick_age, tick_damage_immunity,
-    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics, tick_projectile_lifetime,
+    tick_fire, tick_item_despawn, tick_item_pickup_delay, tick_physics,
 };
 use crate::network::SessionId;
 use crate::registry::addons::Addons;
@@ -291,6 +290,11 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
         world.get::<Hunger>(entity).cloned().unwrap_or_default()
     };
     if dead {
+        // It comes back without its effects, and so without a Health Boost.
+        let boost = world
+            .get::<crate::entity::effects::EffectModifiers>(entity)
+            .map_or(0.0, |modifiers| modifiers.health_boost);
+        health.max = (health.max - boost).max(1.0);
         health.current = health.max;
     }
     let experience = world.get::<Experience>(entity).cloned().unwrap_or_default();
@@ -370,6 +374,20 @@ pub(crate) fn player_record(world: &World, entity: Entity) -> Option<(uuid::Uuid
             .copied()
             .unwrap_or_default(),
         seen_credits: world.get::<SeenCredits>(entity).is_some(),
+        effects: if dead {
+            Vec::new()
+        } else {
+            crate::entity::effects::saved::stored(world, entity)
+        },
+        absorption: if dead {
+            0.0
+        } else {
+            crate::entity::effects::absorption(world, entity)
+        },
+        taken_from_bds: world
+            .get::<crate::server::bds_players::TakenFromBds>(entity)
+            .map(|taken| taken.0.clone())
+            .unwrap_or_default(),
         held_slot: world
             .get::<HeldSlot>(entity)
             .map(|slot| slot.0)
@@ -489,7 +507,26 @@ impl GameServer {
     }
 
     /// A server whose data are the vanilla ones with `addons` laid over them.
-    pub fn with_addons(config: ServerConfig, mut addons: Addons) -> Self {
+    pub fn with_addons(config: ServerConfig, addons: Addons) -> Self {
+        Self::try_with_addons(config, addons).expect("cannot initialize world generator")
+    }
+
+    /// Returns a startup error when the selected generator or its local inputs are unavailable.
+    pub fn try_with_config(config: ServerConfig) -> Result<Self, String> {
+        Self::try_with_addons(config, Addons::default())
+    }
+
+    pub(crate) fn try_with_addons(
+        config: ServerConfig,
+        mut addons: Addons,
+    ) -> Result<Self, String> {
+        let generator = match config.world.standalone_bedrock()? {
+            Some(generator) => generator,
+            None => config.world.generator.build_with_data(
+                config.java_data_dir.as_deref(),
+                config.java_server_jar.as_deref(),
+            )?,
+        };
         let content = Content::of(&mut addons, config.block_network_ids);
         for problem in addons.problems() {
             warn!("Behaviour pack: {problem}");
@@ -597,7 +634,7 @@ impl GameServer {
         ecs.world_mut().insert_resource(dimension::Home);
         ecs.world_mut()
             .insert_resource(ParkedWorlds::new(runs, Self::build_world));
-        let mut chunks = ChunkManager::new(config.world);
+        let mut chunks = ChunkManager::with_generator(config.world, generator);
         let blocks = &ecs.world().resource::<types::BlockRegistryResource>().0;
         if blocks.has_added() {
             chunks.set_added_blocks(Arc::clone(blocks));
@@ -605,7 +642,7 @@ impl GameServer {
         Self::install_dimension(&mut ecs, home, rules, chunks, &config);
 
         info!("Registries loaded");
-        Self { ecs }
+        Ok(Self { ecs })
     }
 
     /// The world of `dimension`, for a server whose current world is `current`.
@@ -653,7 +690,8 @@ impl GameServer {
             dimension: dimension.wire(),
             ..ChunkLoadConfig::from_server_config(config)
         });
-        ecs.world_mut().init_resource::<ColumnLoads>();
+        ecs.world_mut()
+            .insert_resource(ColumnLoads::with_compression(config.batch_compression));
         ecs.world_mut()
             .init_resource::<crate::world::light::WorldLight>();
         ecs.world_mut().init_resource::<ChunkTickingState>();
@@ -1008,7 +1046,6 @@ impl GameServer {
                 merge_item_entities,
                 items::pickup_items,
                 despawn_out_of_world,
-                tick_projectile_lifetime,
                 despawn_dead,
             )
                 .chain()
@@ -1377,6 +1414,7 @@ impl GameServer {
                 crate::entity::mob::life::sensors::tick_timers,
                 crate::entity::mob::life::scheduler::tick_schedulers,
                 crate::entity::mob::life::attack_cooldown::tick_attack_cooldowns,
+                crate::entity::mob::interaction::interact::wake_sheared,
                 crate::entity::mob::life::drying::tick_drying,
                 crate::entity::mob::interaction::bribe::tick_bribes,
                 crate::entity::mob::life::celebrate::tick_celebrations,
@@ -1988,12 +2026,23 @@ impl GameServer {
             .unwrap_or_default();
         let mut air = None;
         let screens = saved_data.as_ref().map(|saved| saved.screens);
+        let (stored_effects, absorption) = saved_data
+            .as_mut()
+            .map(|saved| (std::mem::take(&mut saved.effects), saved.absorption))
+            .unwrap_or_default();
+        let taken_from_bds = saved_data
+            .as_mut()
+            .map(|saved| std::mem::take(&mut saved.taken_from_bds))
+            .unwrap_or_default();
         if let Some(saved) = saved_data {
             rotation = Rotation::new(saved.rotation[0], saved.rotation[1]);
             own_game_mode = join::own_game_mode(saved.game_mode);
             held_slot.0 = saved.held_slot;
-            health.current = saved.health;
-            health.max = saved.max_health;
+            // Until 2026-12-25 one who left with a Health Boost lost the effect and kept
+            // its maximum. Nothing else raises a player's.
+            let most = health.max + crate::entity::effects::saved::boost_of(&stored_effects);
+            health.max = saved.max_health.min(most);
+            health.current = saved.health.min(health.max);
             hunger.food_level = saved.food;
             hunger.saturation = saved.saturation;
             hunger.exhaustion = saved.exhaustion;
@@ -2124,6 +2173,9 @@ impl GameServer {
         if seen_credits {
             player.insert(SeenCredits);
         }
+        if !taken_from_bds.is_empty() {
+            player.insert(crate::server::bds_players::TakenFromBds(taken_from_bds));
+        }
         if let Some(point) = spawn_point.filter(|_| anchor != Some(None)) {
             let anchor = anchor.flatten();
             player.insert(crate::entity::player_life::respawn::PlayerSpawnPoint {
@@ -2188,6 +2240,12 @@ impl GameServer {
             runtime_id,
         });
         self.send_join_packets(entity);
+        crate::entity::effects::saved::restore(
+            self.ecs.world_mut(),
+            entity,
+            &stored_effects,
+            absorption,
+        );
         join::preload::joined(self.ecs.world_mut(), entity);
         self.announce_join(entity);
         appearance::skin::owe_large_skins(self.ecs.world_mut(), entity);
@@ -3000,14 +3058,14 @@ mod tests {
         );
     }
 
-    /// The creative inventory is the one BDS 1.26.51 sends: every group with its
+    /// The creative inventory is the one BDS 1.26.71 sends: every group with its
     /// icon and every item in order, with network id, data value, block and user
     /// data (the join capture; `creative_inventory.json` is the same list).
     #[test]
     fn the_creative_inventory_is_the_one_bds_sends() {
         use jolyne::valentine::bedrock::codec::{BedrockCodec, VarUInt};
         let path = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../bds-extractor/captures/1.26.51/member/join/00047-CreativeContentPacket.bin");
+            .join("../bds-extractor/captures/1.26.71/member/join/00048-CreativeContentPacket.bin");
         let bytes = std::fs::read(path).unwrap();
         let mut input = bytes.as_slice();
         let _header = VarUInt::decode(&mut input, ()).unwrap();
@@ -3022,7 +3080,7 @@ mod tests {
             &blocks,
             crate::registry::block::BlockNetworkIds::Hashed,
         );
-        assert_eq!((bds.groups.len(), bds.entries.len()), (124, 1980));
+        assert_eq!((bds.groups.len(), bds.entries.len()), (124, 2015));
         for (index, (ours, bds)) in ours.groups.iter().zip(&bds.groups).enumerate() {
             assert_eq!(ours, bds, "group {index}");
         }

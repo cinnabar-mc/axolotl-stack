@@ -28,6 +28,9 @@ pub struct LookedAtConfig {
     pub cone_slack: f64,
     /// The cone narrows with the distance (`scale_fov_by_distance`).
     pub narrows: bool,
+    /// Any player who looks counts, not only the nearest. Measured of the creaking, which
+    /// reports each look with an event; not of the enderman, which reports none.
+    pub any_player: bool,
     /// Where on the mob a look may land; one of them seen is enough.
     pub points: Arc<[LookPoint]>,
     /// Which players count (`other` is the player).
@@ -107,6 +110,7 @@ pub fn register_component_kinds(
         };
         Ok(LookedAtConfig {
             narrows: b.scale_fov_by_distance,
+            any_player: b.looked_at_event.is_some(),
             points: points.into(),
             on_looked_at: b.looked_at_event.as_ref().map(event).transpose()?,
             on_not_looked_at: b.not_looked_at_event.as_ref().map(event).transpose()?,

@@ -262,6 +262,10 @@ pub const ACCEPTED_WITHOUT_BEHAVIOUR: &[(ActorComponent, &str)] = &[
         ActorComponent::CanStandOnBrittleIce,
         "brittle ice does not break under anybody yet",
     ),
+    (
+        ActorComponent::BehaviorDragonchargeplayer,
+        "BDS's dragon never charges, although its definition has the goal",
+    ),
 ];
 
 /// `minecraft:dimension_bound`: portals do not take the actor.

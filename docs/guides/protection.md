@@ -43,12 +43,26 @@ a server that falls behind blames nobody.
 These are not in the register. They are closed in every tier, and no exception names them:
 
 - operator rights and every other permission, and running commands as somebody else;
+- the commands BDS hides, which tell what a player carries, where it is and which account it has: they are
+  the console's, and operators are refused too. BDS 1.26.71 has a way around that, which this server closes:
+  a client that calls its request a program's (`automationplayer`) reads the inventory of any player, as a
+  visitor and with cheats off, and an operator's commands then run with cheats off and unseen by the others;
 - the limits on memory, on packets and on their sizes, which keep one client from stalling or stopping the
   server;
 - malformed data: an unreadable packet, a position that is not a number, an unknown item;
 - duplications that need the server to crash or to save half of something, and one account playing twice.
 
 A duplication that only this server has and BDS does not is a bug: it is fixed and gets no entry.
+
+## Glitches of BDS
+
+Each was recorded on BDS. A server that wants one opens it by its name: `exceptions = ["allow:bundle_dropper_duplication"]`. Where it is closed, no item is made and none is lost.
+
+| Name | What a player does | `vanilla` | `standard` | `competitive` | BDS 1.26.51 | Record |
+|---|---|---|---|---|---|---|
+| `bundle_dropper_duplication` | Take the items out of a bundle a second time, in the window of the dropper that has just passed it into a container | open | closed | closed | gives each stack of the bundle once more to a player who had the dropper open, minutes later too; not when a hopper took the bundle or it fell to the ground | [player.inventory](../parity/systems.toml) |
+| `border_shearing` | Shear one mob again and again with a dispenser in the last chunk that ticks, the mob in the loaded chunk beside it | open | closed | closed | gives wool, mushrooms or a pumpkin at every shot and wears the shears by 1; the mob is sheared once, when its chunk ticks again | [world.chunk_ticking](../parity/systems.toml) |
+| `clone_duplication` | Move a campfire or decorated pot that holds something with `/clone ... move` (operators only) | open | closed | closed | drops what it holds and keeps it in the copy too; a pot's copy is empty with `replace` | [clone](../parity/commands.toml) |
 
 ## Checks on modified clients
 

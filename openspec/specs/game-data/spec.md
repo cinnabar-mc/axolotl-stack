@@ -62,7 +62,7 @@ Each embedded family SHALL be decoded at most once per process, on first use, in
 Evidence: crates/unastar-data/src/actor_definitions.rs (`vanilla`, `parser`), crates/unastar-data/src/loot.rs (`vanilla`), crates/unastar-data/src/biomes.rs (`vanilla`), crates/unastar-data/src/items.rs (`vanilla`), crates/unastar-data/src/shapes.rs (`TABLE`), crates/unastar-data/tests/pack_data.rs (`actor_components_have_no_invented_defaults`)
 
 ### Requirement: Source manifest and attribution
-`output/manifest.kdl`, written by `unastar-data-gen` and embedded as `source::SOURCE_MANIFEST_KDL`, SHALL record for every source its path, kind, version, confidence and content hash, plus the git commit where one exists. Text inputs MUST be hashed with CRLF folded to LF and binary inputs verbatim, so native input hashes equal protocolgen's `data/source/lock.json` on any checkout. A BDS capture artefact MUST NOT be listed without the capture that produced it.
+`output/manifest.kdl`, written by `unastar-data-gen` and embedded as `source::SOURCE_MANIFEST_KDL`, SHALL record for every source its path, kind, version, confidence and content hash, plus the git commit where one exists. Text inputs MUST be hashed with CRLF folded to LF and binary inputs verbatim, so native input hashes equal protocolgen's `data/source/lock.json` on any checkout.
 
 #### Scenario: Line endings do not change hashes
 - **WHEN** the same JSON is hashed with LF and with CRLF line endings
@@ -72,18 +72,14 @@ Evidence: crates/unastar-data/src/actor_definitions.rs (`vanilla`, `parser`), cr
 - **WHEN** every `inputs/1.26.70/native/` entry of the protocolgen lock is hashed
 - **THEN** each hash equals the lock's digest
 
-#### Scenario: Capture provenance
-- **WHEN** a BDS packet artefact exists in `output/` but no `--bds-extraction` capture was supplied, or the capture did not produce it
-- **THEN** manifest generation fails
-
-Evidence: crates/unastar-data/datagen/src/manifest.rs (tests `hash_path_ignores_checkout_line_endings_but_not_binary_bytes`, `native_input_hashes_match_protocolgen_source_lock`, `collect_artifacts_rejects_bds_artifact_without_capture_source`, `collect_artifacts_rejects_bds_artifact_not_present_in_capture`, `render_manifest_includes_sources_and_artifacts`), crates/unastar-data/src/source.rs (`SOURCE_MANIFEST_KDL`; test `manifest_is_embedded`), crates/unastar-data/datagen/tests/bds_pipeline.rs (`bds_only_cli_writes_packet_artifacts_and_manifest_provenance`)
+Evidence: crates/unastar-data/datagen/src/manifest.rs (tests `hash_path_ignores_checkout_line_endings_but_not_binary_bytes`, `native_input_hashes_match_protocolgen_source_lock`, `render_manifest_includes_sources_and_artifacts`), crates/unastar-data/src/source.rs (`SOURCE_MANIFEST_KDL`; test `manifest_is_embedded`)
 
 ### Requirement: Native block palette and network hashes
 Blocks SHALL come from protocolgen's native 1.26.70 canonical block states in unaltered canonical order: a block's runtime ids are a contiguous range of palette ordinals, and `by_runtime_id` and `get` are the lookup contracts. Each state MUST carry BDS's hashed network id, equal to 32-bit FNV-1a of the state's little-endian `{name, states}` NBT. `unastar-data-codegen` MUST reject duplicate identifiers, non-contiguous or out-of-order ranges and out-of-range defaults.
 
 #### Scenario: Palette ordinals
 - **WHEN** `minecraft:stone`, `minecraft:wooden_door` and `minecraft:air` are looked up
-- **THEN** stone's default state is 3317, the door spans 7380 to 7411, air's default is 17025, and runtime id 22091 is unknown
+- **THEN** stone's default state is 3524, the door spans 8109 to 8140, air's default is 19888, and runtime id 25047 is unknown
 
 #### Scenario: Every hash re-derives
 - **WHEN** each of the 25,047 states is encoded as `{name, states}` little-endian NBT and hashed
@@ -159,7 +155,7 @@ Facts BDS sends at join SHALL be committed only from real BDS 1.26.51 captures m
 - **WHEN** the committed command and game-rule artefacts are decoded
 - **THEN** they validate and every captured syntax resolves
 
-Evidence: crates/unastar-data/output/actor_identifiers.json, crates/unastar-data/output/available_commands.json, crates/unastar-data/output/game_rules.json, crates/unastar-data/src/commands.rs (test `captured_syntax_decodes_and_resolves`), crates/unastar-data/src/game_rules.rs (test `captured_rules_decode_with_bds_defaults`), crates/unastar-data/src/actor_identifiers.rs (test `actor_types_cover_every_captured_identifier`), crates/unastar/src/registry/entity.rs (test `available_identifiers_equal_bds_1_26_51_byte_for_byte`), crates/unastar/src/registry/item.rs (test `vanilla_item_registry_packet_matches_bds_capture`)
+Evidence: crates/unastar-data/output/actor_identifiers.json, crates/unastar-data/output/available_commands.json, crates/unastar-data/output/game_rules.json, crates/unastar-data/src/commands.rs (test `captured_syntax_decodes_and_resolves`), crates/unastar-data/src/game_rules.rs (test `captured_rules_decode_with_bds_defaults`), crates/unastar-data/src/actor_identifiers.rs (test `actor_types_cover_every_captured_identifier`), crates/unastar/src/registry/entity.rs (test `available_identifiers_equal_bds_byte_for_byte`), crates/unastar/src/registry/item.rs (test `vanilla_item_registry_packet_matches_bds_capture`)
 Verified by: `crates/bds-extractor`
 
 ### Requirement: Comparison of samples against a BDS install

@@ -30,14 +30,12 @@ use jolyne::valentine::types::{
     InventoryTransactionPacketTransaction as Transaction,
 };
 
-use crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK;
-
 /// Actions one player may have waiting for its next input; the newest over it are dropped.
 ///
 /// A client that sends attacks and no inputs would otherwise add a tick's packet budget to
 /// the queue every tick and have all of it resolved in one tick. BDS kept 60 attacks, the
 /// most that were tried; the limit is ours.
-pub const MAX_HELD_ACTIONS: usize = MAX_PACKETS_PER_SESSION_PER_TICK;
+pub const MAX_HELD_ACTIONS: usize = 64;
 
 /// When a client packet takes effect.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

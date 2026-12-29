@@ -10,11 +10,14 @@ use super::{StateValue, feed, kind};
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::server::game::block_update::{UpdateTarget, changed};
+#[cfg(feature = "java-data")]
+use crate::server::game::random_ticks::CROP_MIN_LIGHT;
 use crate::server::game::random_ticks::tests::{Field, Mix};
-use crate::server::game::random_ticks::{CROP_MIN_LIGHT, LitTarget, random_tick, tick_subchunk};
+use crate::server::game::random_ticks::{LitTarget, random_tick, tick_subchunk};
 
 mod eggs;
 mod live;
+mod measured;
 mod shade;
 
 /// Where the plant under test stands, on the field's grass.
@@ -106,6 +109,7 @@ fn feed_until<T: LitTarget>(world: &mut T, pos: IVec3, done: impl Fn(&T) -> bool
     None
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn a_sapling_grows_into_the_tree_of_its_wood() {
     for wood in ["oak", "spruce", "birch", "jungle", "acacia", "cherry"] {
@@ -210,10 +214,36 @@ fn a_sapling_gets_ready_before_it_grows() {
         grown(field) || value(field, SPOT, "age_bit") == StateValue::Byte(1)
     }));
     assert!(!grown(&field), "it skipped its second stage");
-    assert!(tick_until(&mut field, SPOT, grown));
+    assert_eq!(
+        tick_until(&mut field, SPOT, grown),
+        cfg!(feature = "java-data")
+    );
+}
+
+#[cfg(not(feature = "java-data"))]
+#[test]
+fn unavailable_features_leave_ready_plants_and_bone_meal_alone() {
+    let mut field = Field::new();
+    let ready = state("birch_sapling", &[("age_bit", StateValue::Byte(1))]);
+    for plant in [
+        ready,
+        state("azalea", &[]),
+        state("brown_mushroom", &[]),
+        state("mangrove_propagule", &[]),
+        state("moss_block", &[]),
+    ] {
+        field.write(SPOT, plant);
+        let kind = kind(registry().get_by_runtime_id(plant).unwrap()).unwrap();
+        assert_eq!(
+            feed(&mut field, SPOT, plant, kind, &mut Mix(29)),
+            Some(false)
+        );
+        assert_eq!(field.block_at(SPOT), Some(plant));
+    }
 }
 
 /// Four saplings in a square grow together, whichever of them is ticked.
+#[cfg(feature = "java-data")]
 #[test]
 fn four_saplings_grow_one_giant_tree() {
     let square = [IVec3::ZERO, IVec3::X, IVec3::Z, IVec3::new(1, 0, 1)].map(|o| SPOT + o);
@@ -247,6 +277,7 @@ fn a_lone_dark_or_pale_oak_sapling_never_grows() {
 
 /// A blocked sapling stays, and grows once there is room; one in the dark
 /// stays too.
+#[cfg(feature = "java-data")]
 #[test]
 fn a_sapling_needs_room_and_light() {
     let grown = |field: &Field| name(field, SPOT) == "birch_log";
@@ -302,6 +333,7 @@ impl UpdateTarget for Edge {
 }
 
 impl LitTarget for Edge {
+    #[cfg(feature = "java-data")]
     fn light_at(&self, pos: IVec3) -> u8 {
         self.field.light_at(pos)
     }
@@ -313,6 +345,7 @@ impl LitTarget for Edge {
 
 /// A tree whose leaves would reach a chunk that is not loaded does not grow,
 /// not even the part that fits.
+#[cfg(feature = "java-data")]
 #[test]
 fn a_tree_does_not_grow_into_an_unloaded_chunk() {
     let planted = |edge| {
@@ -418,6 +451,10 @@ fn a_propagule_ripens_under_leaves_and_grows_a_mangrove_when_planted() {
 
     let mut field = Field::new();
     put(&mut field, SPOT, "mangrove_propagule");
+    if !cfg!(feature = "java-data") {
+        assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
+        return;
+    }
     assert!(tick_until(&mut field, SPOT, |field| {
         name(field, SPOT) != "mangrove_propagule"
     }));
@@ -425,6 +462,7 @@ fn a_propagule_ripens_under_leaves_and_grows_a_mangrove_when_planted() {
     assert!(!find(&field, "mangrove_roots").is_empty());
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn bone_meal_grows_azaleas_mushrooms_and_fungi() {
     for (plant, soil, trunk) in [
@@ -448,6 +486,7 @@ fn bone_meal_grows_azaleas_mushrooms_and_fungi() {
     assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
 }
 
+#[cfg(feature = "java-data")]
 #[test]
 fn bone_meal_covers_nylium_and_moss() {
     let floor = SPOT - IVec3::Y;
@@ -497,14 +536,48 @@ fn bone_meal_grows_bamboo_to_its_full_height() {
         feed_until(&mut field, SPOT, |field| height(field) == 2),
         Some(1)
     );
-    // One or two blocks a use.
+    // One block a use.
     let used = feed_until(&mut field, SPOT, |field| height(field) >= 12);
-    assert!(
-        used.is_some_and(|used| (5..=10).contains(&used)),
-        "{used:?}"
-    );
+    assert_eq!(used, Some(10));
     assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
     assert!((12..=16).contains(&height(&field)), "{}", height(&field));
+}
+
+/// Netherrack takes the nylium beside it, where nothing is on it.
+#[test]
+fn bone_meal_turns_netherrack_into_the_nylium_beside_it() {
+    let floor = SPOT - IVec3::Y;
+    for nylium in ["crimson_nylium", "warped_nylium"] {
+        let mut field = Field::new();
+        put(&mut field, floor, "netherrack");
+        assert_eq!(feed_until(&mut field, floor, |_| false), None, "alone");
+        put(&mut field, floor + IVec3::X, nylium);
+        put(&mut field, SPOT, "stone");
+        assert_eq!(feed_until(&mut field, floor, |_| false), None, "covered");
+        put(&mut field, SPOT, "air");
+        let turned = |field: &Field| name(field, floor) == nylium;
+        assert_eq!(feed_until(&mut field, floor, turned), Some(1));
+    }
+}
+
+/// Of the plants that only take bone meal none has a random tick, or all of the Nether's
+/// floor would be asked.
+#[test]
+fn what_only_takes_bone_meal_has_no_random_tick() {
+    let ticks = |block: &str| {
+        let entry = registry().get_by_runtime_id(state(block, &[])).unwrap();
+        kind(entry).unwrap().has_random_ticks()
+    };
+    for block in [
+        "netherrack",
+        "dandelion",
+        "bush",
+        "short_grass",
+        "rose_bush",
+    ] {
+        assert!(!ticks(block), "{block}");
+    }
+    assert!(ticks("kelp") && ticks("sweet_berry_bush"));
 }
 
 #[test]
@@ -565,6 +638,10 @@ fn bone_meal_ripens_and_grows_propagules() {
 
     let mut field = Field::new();
     put(&mut field, SPOT, "mangrove_propagule");
+    if !cfg!(feature = "java-data") {
+        assert_eq!(feed_until(&mut field, SPOT, |_| false), None);
+        return;
+    }
     let grown = |field: &Field| !find(field, "mangrove_log").is_empty();
     assert!(feed_until(&mut field, SPOT, grown).is_some_and(|used| used > 0));
 }

@@ -28,7 +28,7 @@ async fn async_stored_chunks_survive_save_cycle_for_both_providers() {
             .unwrap();
         let mut server = GameServer::with_config(ServerConfig {
             world: WorldConfig {
-                generator: WorldGenerator::Java { seed: 12345 },
+                generator: WorldGenerator::SuperFlat,
                 ..WorldConfig::default()
             },
             ..ServerConfig::default()
@@ -389,7 +389,8 @@ async fn disconnect_reconnect_restores_inventory_and_player_state() {
     assert_eq!(world.get::<OffhandSlot>(entity).unwrap().0.count, 12);
     assert_eq!(world.get::<HeldSlot>(entity).unwrap().0, 8);
     assert_eq!(world.get::<Health>(entity).unwrap().current, 13.0);
-    assert_eq!(world.get::<Health>(entity).unwrap().max, 24.0);
+    // Only a Health Boost raises a player's, and this one has none.
+    assert_eq!(world.get::<Health>(entity).unwrap().max, 20.0);
     assert_eq!(world.get::<Hunger>(entity).unwrap().food_level, 9);
     assert_eq!(world.get::<Hunger>(entity).unwrap().saturation, 2.5);
     assert_eq!(world.get::<Experience>(entity).unwrap().level, 7);
@@ -508,7 +509,7 @@ impl WorldProvider for UnreadableWorld {
 #[tokio::test]
 async fn storage_read_errors_never_generate_replacement_terrain() {
     let mut manager = ChunkManager::new(WorldConfig {
-        generator: WorldGenerator::Java { seed: 12345 },
+        generator: WorldGenerator::SuperFlat,
         ..WorldConfig::default()
     });
     manager.set_provider(Arc::new(UnreadableWorld));

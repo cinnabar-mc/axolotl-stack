@@ -78,8 +78,7 @@ pub(super) fn fingerprint(files: &BTreeMap<String, Vec<u8>>) -> String {
 }
 
 pub(super) fn vanilla_biomes() -> Result<BTreeMap<String, Vec<u8>>, String> {
-    files(Path::new(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../unastar_noise/worldgen_data/biome"
-    )))
+    let dir = std::env::var_os("UNASTAR_JAVA_DATA_DIR")
+        .ok_or("set UNASTAR_JAVA_DATA_DIR to the local Java worldgen data")?;
+    files(&Path::new(&dir).join("worldgen_data/biome"))
 }

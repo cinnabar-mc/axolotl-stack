@@ -84,9 +84,10 @@ const GRASS_SPREAD_MIN_LIGHT: u8 = 9;
 pub(crate) trait LitTarget: UpdateTarget {
     /// The brighter of the block light at `pos` and its sky light by day,
     /// whatever the hour.
+    #[cfg(feature = "java-data")]
     fn light_at(&self, pos: IVec3) -> u8;
 
-    /// [`Self::light_at`] with the sky as dark as the time of day makes it.
+    /// The brighter light at the current time of day.
     fn light_now(&self, pos: IVec3) -> u8;
 
     /// Whether a random tick may try to grow a tree: `true` uses up one of the
@@ -205,7 +206,9 @@ impl Rules {
                                     age,
                                     next: older.state_like(entry, state),
                                 }),
-                            None => super::growth::kind(entry).map_or(Rule::None, Rule::Growth),
+                            None => super::growth::kind(entry)
+                                .filter(|kind| kind.has_random_ticks())
+                                .map_or(Rule::None, Rule::Growth),
                         },
                     }
                 };
@@ -661,6 +664,7 @@ impl UpdateTarget for Live<'_> {
 }
 
 impl LitTarget for Live<'_> {
+    #[cfg(feature = "java-data")]
     fn light_at(&self, pos: IVec3) -> u8 {
         crate::world::light::brightness_with_darken(self.0, pos, 0)
     }

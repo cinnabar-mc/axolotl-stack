@@ -173,12 +173,12 @@ impl Rules {
     fn read(dimension: JavaDimension) -> Self {
         let text = match dimension {
             JavaDimension::Overworld => include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../unastar_noise/worldgen_data/noise_settings/overworld.json"
+                env!("UNASTAR_JAVA_DATA_DIR"),
+                "/worldgen_data/noise_settings/overworld.json"
             )),
             JavaDimension::Nether => include_str!(concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../unastar_noise/worldgen_data/noise_settings/nether.json"
+                env!("UNASTAR_JAVA_DATA_DIR"),
+                "/worldgen_data/noise_settings/nether.json"
             )),
             JavaDimension::End => panic!("the End's only leaf is tested on generated chunks"),
         };

@@ -77,15 +77,19 @@ impl LevelRecordStore for LevelDBWorldProvider {
                 let mut iter = db.iter(&read);
                 iter.seek(prefix);
                 while iter.valid() {
-                    let (Some(key), Some(value)) = (iter.key(), iter.value()) else {
+                    let Some(key) = iter.key_bytes() else {
                         break;
                     };
                     if !key.starts_with(prefix) {
                         break;
                     }
-                    out.push((key, value));
+                    let Some(value) = iter.value() else {
+                        break;
+                    };
+                    out.push((key.to_vec(), value));
                     iter.next_native();
                 }
+                iter.status().map_err(StorageError::Database)?;
             }
             out.sort();
             Ok(out)

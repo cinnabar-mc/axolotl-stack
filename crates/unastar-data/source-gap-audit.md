@@ -20,7 +20,7 @@ Every consumed native file and packet registry projection is hashed separately i
 | Biomes | 89 native IDs and full native definitions | Behavior-pack components/tags retain separate attribution; native-only biomes have no fabricated gameplay components |
 | Creative inventory | The whole `CreativeContent` packet of BDS 1.26.51: groups, icons, order, data values, blocks and user data | None; a test compares our packet with the capture byte for byte |
 | Entities | Vanilla behavior-pack components plus local overrides | Native actor internals not imported |
-| Actor identifier / biome packets | Validated BDS-capture ingestion lane available | Real capture artifacts are optional and must never be replaced by synthetic fixtures |
+| Actor identifiers / commands / game rules | Committed JSON artifacts from validated BDS 1.26.51 captures | Real capture artifacts must never be replaced by synthetic fixtures |
 | Recipes / loot | Not normalized | Source recipes/loot from packs and packet formats from verified traces |
 
 `jolyne` advertises `block_network_ids_are_hashes=false`: runtime chunks use
@@ -38,10 +38,9 @@ coverage to prevent accidentally substituting hash order or an old palette.
 
 ## Live BDS packet capture
 
-Capture with `bds-extractor`, normalize with
-`unastar-data-gen --bds-only --bds-extraction <capture.json>`, then generate with
-`unastar-data-codegen --bds-packets-only`. Commit only real validated captures.
-Synthetic fixtures test ingestion, never become runtime facts.
+Capture with `bds-extractor` and commit only real validated captures (such as
+`actor_identifiers.json`, `available_commands.json`, `game_rules.json`, and
+`help_usage.json`). Synthetic fixtures are for tests only, never runtime facts.
 
 ## References
 

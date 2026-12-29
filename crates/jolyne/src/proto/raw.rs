@@ -64,6 +64,9 @@ pub struct RawPacket {
     body_start: u32,
     /// The frame owns its own allocation (see [`RawPacket::into_compact`]).
     compact: bool,
+    // Survives handshake deferral even when the handshake consumes the last frame.
+    pub(super) batch: u64,
+    pub(super) batch_end: bool,
 }
 
 impl fmt::Debug for RawPacket {
@@ -100,6 +103,8 @@ impl RawPacket {
             frame: frame.freeze(),
             body_start,
             compact: true,
+            batch: 0,
+            batch_end: true,
         })
     }
 
@@ -124,6 +129,11 @@ impl RawPacket {
         let mut body = BytesMut::new();
         packet.encode(&mut body)?;
         Self::new(PacketHeader::new(P::ID), &body)
+    }
+
+    /// Whether this is the last packet delivered from its inbound wire batch.
+    pub fn batch_end(&self) -> bool {
+        self.batch_end
     }
 
     /// The numeric packet ID (always present, including for unknown packets).
@@ -321,6 +331,8 @@ pub fn decode_packet_raw(cursor: &mut Bytes) -> Result<RawPacket, JolyneError> {
         frame: cursor.split_to(frame_size),
         body_start: body_start as u32,
         compact: false,
+        batch: 0,
+        batch_end: cursor.is_empty(),
     })
 }
 
@@ -374,9 +386,16 @@ pub(crate) fn decode_packets_into(
             frame: payload.slice(offset..offset + frame_size),
             body_start: body_start as u32,
             compact: false,
+            batch: 0,
+            batch_end: false,
         });
         stats.packets += 1;
         offset += frame_size;
+    }
+    if stats.packets > 0
+        && let Some(last) = out.back_mut()
+    {
+        last.batch_end = true;
     }
     Ok(stats)
 }
@@ -489,6 +508,9 @@ mod tests {
         let stats = decode_packets_into(batch.clone(), &skip, 16, &mut out).unwrap();
         assert_eq!((stats.packets, stats.skipped_unknown), (2, 1));
         assert!(out.iter().all(|packet| packet.id() == 2));
+        let trailing = concat(&[frame(2, 0, 0, &[0; 4]), frame(1000, 0, 0, &[1])]);
+        decode_packets_into(trailing, &skip, 16, &mut out).unwrap();
+        assert!(out.iter().map(RawPacket::batch_end).eq([false, true, true]));
 
         out.clear();
         let stats =

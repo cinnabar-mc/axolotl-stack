@@ -45,8 +45,6 @@ impl AotEmitter<'_> {
         let cell_blocks = (cell_width * cell_width * cell_height) as usize;
         let cell_width_f64 = f64::from(cell_width);
         let cell_height_f64 = f64::from(cell_height);
-        let previous_native = self.native_math;
-        self.native_math = true;
         self.read_interpolated_values = false;
         let mut scalar_sources = Vec::with_capacity(source_count);
         let mut vector_sources = Vec::with_capacity(source_count);
@@ -131,7 +129,6 @@ impl AotEmitter<'_> {
             });
         }
         self.read_interpolated_values = false;
-        self.native_math = previous_native;
         let cell_tokens = quote! {
             pub const NATIVE_GEOMETRY: crate::native_density::NoiseGeometry = crate::native_density::NoiseGeometry {
                 min_y: #min_y, height: #height, cell_width: #cell_width, cell_height: #cell_height,
@@ -315,9 +312,6 @@ impl AotEmitter<'_> {
         let mut emitter = AotEmitter::new(&graph).with_geometry(-32, 64, cell_width, cell_height);
         let flat = emitter.emit_flat_cache_grid();
         let column = emitter.emit_column_context();
-        emitter.native_math = true;
-        let native_flat = extract_native_constructors(emitter.emit_flat_cache_grid());
-        let native_column = extract_native_constructors(emitter.emit_column_context());
         let kernel = emitter.emit_native_cell_sampler();
         quote! {
             #[cfg(test)]
@@ -325,8 +319,6 @@ impl AotEmitter<'_> {
                 use super::*;
                 #flat
                 #column
-                #native_flat
-                #native_column
                 #kernel
 
                 struct AffineNoise;

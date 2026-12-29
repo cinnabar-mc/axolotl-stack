@@ -119,7 +119,7 @@ fn class_at(chunk: &Chunk, classes: &[u8], x: u8, y: i32, z: u8) -> u8 {
     flags
 }
 
-#[cfg(test)]
+#[cfg(all(test, feature = "java-data"))]
 mod tests {
     use super::*;
     use crate::world::chunk::blocks;

@@ -153,7 +153,7 @@ fn bds_feet(item: &Item) -> Vec<DVec3> {
 #[test]
 fn spawned_drowned_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/drowned.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/drowned.bin"
     ));
     let mut a = pool(1, GameMode::Creative, false);
     let feet = DVec3::new(

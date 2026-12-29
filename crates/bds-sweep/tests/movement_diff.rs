@@ -24,28 +24,11 @@ use unastar_rules::movement::{Aabb, NETWORK_OFFSET, Solid, rest, step};
 
 /// Scenarios unastar does not simulate like BDS yet: the first tick that
 /// differs, and why.
-const KNOWN_GAPS: &[(&str, u32, &str)] = &[
-    (
-        "powder_snow_walk_into",
-        19,
-        "the cold of powder snow grows by the server's clock, not by the player's inputs: here two inputs had the same",
-    ),
-    (
-        "random_344",
-        45,
-        "a sprint jump at the edge of a trapdoor: x off after two air ticks",
-    ),
-    (
-        "random_388",
-        20,
-        "1 ULP on z in a jump from a sneak let go against a block",
-    ),
-    (
-        "surface_swim_d2_p70_l20",
-        48,
-        "a swimmer falling back into the water after it broke the surface: BDS starts its swim again later than with its eyes under",
-    ),
-];
+const KNOWN_GAPS: &[(&str, u32, &str)] = &[(
+    "powder_snow_walk_into",
+    19,
+    "the cold of powder snow grows by the server's clock, not by the player's inputs: here two inputs had the same",
+)];
 
 /// The first tick and field where `ours` differs from BDS's `theirs`.
 fn first_difference(ours: &[TickState], theirs: &[TickState]) -> Option<(u32, &'static str)> {
@@ -134,112 +117,21 @@ fn unastar_moves_like_bds_in_every_scenario() {
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The measured scenarios (`corpus-measure.json`) unastar does not move like
-/// BDS in yet, by the rule it is missing: a scenario's name, or with a `_` at
-/// the end what several names begin with.
-const MEASURED_GAPS: &[(&str, &[&str])] = &[
-    (
-        "BDS moves a player by the analog move vector or the direction keys, and the scenario gives the simulation the move vector",
-        &[
-            "share_start_claimed_move_",
-            "share_start_key_only_analog_",
-            "share_start_key_only_move_",
-            "share_keep_move_",
-            "share_start_claimed_analog_",
-            "share_keep_analog_",
-            "vector_only_analog",
-            "vector_only_analog_claimed",
-            "vector_analog_",
-            "key_up_",
-            "key_left_no_",
-            "move_",
-        ],
-    ),
-    (
-        "the jump key lifts a swimmer instead of steering it",
-        &["swim_jump_"],
-    ),
-    (
-        "the look two inputs earlier decides whether a swimmer holds at the surface, stops or swims again, and a dive from there starts at once",
-        &[
-            "surface_breach_d3_",
-            "surface_breach_d4_then_pm70",
-            "surface_edge_p20x20_p60x2",
-            "surface_edge_p20x21_",
-            "surface_edge_p25x16_",
-            "surface_edge_p25x18_",
-            "surface_edge_p34_5",
-            "surface_edge_p34_75",
-            "surface_edge_p35",
-            "surface_edge_p60x9_",
-            "surface_edge_p75x7_",
-            "surface_hold_knocked",
-            "surface_hold_then_p30",
-            "surface_hold_then_p45",
-            "surface_hold_then_p75",
-            "surface_hold_then_pm80",
-            "surface_hold_then_pm90",
-            "surface_look_b20_p60_at0",
-            "surface_look_b20_p60_at1",
-            "surface_look_b20_p60_at12",
-            "surface_look_b20_p60_at2",
-            "surface_look_b20_p60_at23",
-            "surface_look_b40_",
-            "surface_look_s3277",
-            "surface_look_s3278",
-            "surface_look_s3279",
-            "surface_look_s328",
-            "surface_look_s329",
-            "surface_look_s330",
-            "surface_look_s331",
-            "surface_look_s332",
-        ],
-    ),
-    (
-        "slime under water still bounces",
-        &["column_launch_", "fall_slime_under_water_2"],
-    ),
-    (
-        "a sign or an open fence gate stops a current's pull towards the water under it",
-        &[
-            "current_drop_gate",
-            "current_drop_gate_",
-            "current_drop_sign",
-            "current_drop_sign_last",
-        ],
-    ),
-    (
-        "a crawling player moves 0.0648 a tick and stands up by a rule of its own",
-        &[
-            "crawl_exit_",
-            "crawl_jump",
-            "crawl_sprint_",
-            "crawl_under_",
-            "crawl_walk_out",
-            "tunnel_",
-        ],
-    ),
-    (
-        "falling water beside a wall and flowing lava push",
-        &["falling_", "lava_"],
-    ),
-];
-
-/// Every measured scenario moves as on BDS, bit for bit, and a player moving
-/// so is not corrected, but for those in [`MEASURED_GAPS`], which must still
-/// differ.
+/// Every measured scenario (`corpus-measure.json`) moves as on BDS, bit for bit, and a
+/// player moving so is not corrected.
 #[test]
 fn unastar_moves_like_bds_in_the_measured_scenarios() {
     assert_moves_like_bds(
         include_str!("../../../tools/movement-diff/corpus-measure.json"),
         include_str!("../testdata/bds-1.26.51-movement-measure.json"),
-        MEASURED_GAPS,
+        &[],
         &[],
     );
 }
 
 /// The gear scenarios (`corpus-gear.json`) unastar does not move like BDS in
-/// yet, as [`MEASURED_GAPS`].
+/// yet, by the rule it is missing: a scenario's name, or with a `_` at the end what
+/// several names begin with.
 const GEAR_GAPS: &[(&str, &[&str])] = &[(
     "the cold of powder snow grows by the server's clock (as in `powder_snow_walk_into`)",
     &["wv_powder_snow_1"],
@@ -258,7 +150,7 @@ fn unastar_moves_like_bds_in_enchanted_gear() {
 }
 
 /// The glides and falls (`corpus-glide.json`) unastar does not move like BDS in,
-/// as [`MEASURED_GAPS`].
+/// as [`GEAR_GAPS`].
 const GLIDE_GAPS: &[(&str, &[&str])] = &[(
     "the fall kills the player, and BDS has it respawn",
     &["stop_0_55", "stop_0_6", "stop_0_7"],
@@ -288,7 +180,7 @@ fn unastar_glides_like_bds() {
 }
 
 /// The scenarios of `corpus-elytra.json` that do not move as on BDS bit for bit, as
-/// [`MEASURED_GAPS`]. Their glides open and close with the same inputs
+/// [`GEAR_GAPS`]. Their glides open and close with the same inputs
 /// ([`an_elytra_opens_and_closes_like_bds`]).
 const ELYTRA_GAPS: &[(&str, &[&str])] = &[
     ("a creative flight is the client's", &["fly_"]),
@@ -882,101 +774,6 @@ fn assert_moves_like_bds(corpus: &str, traces: &str, gaps: &[(&str, &[&str])], c
     assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
-/// The measured scenarios whose player, moving as BDS moved it, the server
-/// still corrects, by the rule that is missing.
-const MEASURED_CORRECTIONS: &[(&str, &[&str])] = &[
-    (
-        "BDS moves a player by the analog move vector or the direction keys, the server by the move vector",
-        &[
-            "key_left_no_analog",
-            "key_up_down_no_analog",
-            "key_up_left_no_vector",
-            "key_up_no_vector",
-            "move_diagonal_no_analog_slant",
-            "share_keep_analog_0",
-            "share_keep_analog_1",
-            "share_keep_move_1",
-            "share_keep_move_no_analog_0",
-            "share_keep_move_no_analog_1",
-            "share_start_key_only_analog_0",
-            "share_start_key_only_analog_1",
-            "share_start_key_only_move_1",
-            "share_start_key_only_move_no_analog_0",
-            "share_start_key_only_move_no_analog_1",
-            "share_start_claimed_analog_0",
-            "share_start_claimed_analog_1",
-            "share_start_claimed_move_1",
-            "share_start_claimed_move_no_analog_0",
-            "share_start_claimed_move_no_analog_1",
-            "vector_analog_sideways",
-            "vector_only_analog",
-            "vector_only_analog_claimed",
-        ],
-    ),
-    (
-        "slime under water still bounces",
-        &[
-            "column_launch_deep",
-            "column_launch_top",
-            "fall_slime_under_water_2",
-        ],
-    ),
-    (
-        "a sign or an open fence gate stops a current's pull towards the water under it",
-        &[
-            "current_drop_gate",
-            "current_drop_gate_last",
-            "current_drop_sign",
-            "current_drop_sign_last",
-        ],
-    ),
-    (
-        "a crawling player moves 0.0648 a tick and stands up by a rule of its own (the server follows it in a crawl space, not out of one)",
-        &[
-            "crawl_jump",
-            "crawl_sprint_out",
-            "crawl_walk_out",
-            "tunnel_swim_keys_let_go",
-        ],
-    ),
-];
-
-/// No player who moves as BDS moved it is corrected in the measured scenarios
-/// either, those in [`MEASURED_GAPS`] included, but for the ones listed.
-#[test]
-fn a_player_moving_as_bds_measured_is_corrected_only_where_listed() {
-    let corpus = Corpus::parse(include_str!(
-        "../../../tools/movement-diff/corpus-measure.json"
-    ))
-    .unwrap();
-    let bds: Traces = serde_json::from_str(include_str!(
-        "../testdata/bds-1.26.51-movement-measure.json"
-    ))
-    .unwrap();
-    let listed: Vec<&str> = MEASURED_CORRECTIONS
-        .iter()
-        .flat_map(|(_, names)| *names)
-        .copied()
-        .collect();
-    let mut failures = Vec::new();
-    for scenario in &corpus.scenarios {
-        let name = scenario.name.as_str();
-        let corrected = [false, true]
-            .iter()
-            .find_map(|teleported| first_correction(scenario, &bds.scenarios[name], *teleported));
-        match (corrected, listed.contains(&name)) {
-            (Some((tick, apart)), false) => {
-                failures.push(format!(
-                    "{name}: corrected at tick {tick}, {apart} blocks apart"
-                ));
-            }
-            (None, true) => failures.push(format!("{name}: not corrected now; remove it")),
-            _ => {}
-        }
-    }
-    assert!(failures.is_empty(), "{}", failures.join("\n"));
-}
-
 /// A client that moves exactly as BDS's trace of `scenario`, taken as the
 /// server takes its inputs (`movement::server`): the first input the server
 /// would correct, with how far apart the two are. `teleported` starts the copy
@@ -1079,40 +876,24 @@ fn first_correction(
     None
 }
 
-/// The simulation leaves a height unconfirmed (so not judged by it alone) only
-/// for a swimmer that has come up to the surface: every other movement a trace
-/// of the corpus shows is judged.
+/// Every movement a trace of the corpus shows is judged: for none of them the simulation
+/// goes by the height the client says it has.
 #[test]
-fn only_swimmers_at_the_surface_are_unconfirmed() {
+fn no_movement_of_the_corpus_is_unconfirmed() {
     let corpus = Corpus::parse(include_str!("../../../tools/movement-diff/corpus.json")).unwrap();
-    let mut found = Vec::new();
     for scenario in &corpus.scenarios {
         let world = scenario.world().unwrap();
         let mut body = scenario.start_body();
         rest(&mut body, &world);
-        let mut unconfirmed = false;
         for (tick, input) in (1u32..).zip(scenario.read_inputs()) {
             if let Some(velocity) = scenario.velocity_after(tick - 1) {
                 body.velocity = velocity;
             }
             body.elytra = scenario.elytra(tick);
             let changes = step(&mut body, &input.controls, &world);
-            if changes.unconfirmed.is_some() {
-                assert!(body.surfaced, "{} input {tick}", scenario.name);
-                unconfirmed = true;
-            }
-        }
-        if unconfirmed {
-            found.push(scenario.name.as_str());
+            assert_eq!(changes.unconfirmed, None, "{} input {tick}", scenario.name);
         }
     }
-    assert!(found.contains(&"surface_swim_d2_p70_l20"), "{found:?}");
-    assert!(
-        found
-            .iter()
-            .all(|name| name.starts_with("surface_swim_") || *name == "water_sprint_swim"),
-        "{found:?}"
-    );
 }
 
 /// The server never corrects a player who moves as BDS moved it, in any

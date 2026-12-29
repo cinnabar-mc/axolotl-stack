@@ -326,3 +326,109 @@ fn test_db_error_messages() {
     // Error message should be descriptive
     println!("Error message: {}", error);
 }
+
+#[test]
+fn test_bloom_filter_and_block_cache_outlive_options_and_drop_cleanly() {
+    use std::sync::Arc;
+    use crate::options::{Cache, FilterPolicy};
+
+    let temp_dir = TempDir::new().unwrap();
+    let db_path = temp_dir.path().join("bloom_cache_db");
+
+    // Open a DB with Bloom filter and explicit block cache, then drop Options
+    // immediately before performing reads, writes, flushes, and close.
+    let db = {
+        let options = Options::new();
+        options.create_if_missing(true);
+        options.bloom_filter(10);
+        options.block_cache(4 * 1024 * 1024);
+        DB::open(&db_path, &options).expect("open with bloom + cache")
+    };
+
+    let write_opts = WriteOptions::new();
+    let read_opts = ReadOptions::new();
+    for i in 0..256u32 {
+        let key = format!("key_{i:04}");
+        let val = format!("val_{i:04}");
+        db.put(key.as_bytes(), val.as_bytes(), &write_opts)
+            .expect("put");
+    }
+    db.flush();
+
+    for i in 0..256u32 {
+        let key = format!("key_{i:04}");
+        let expected = format!("val_{i:04}");
+        assert_eq!(
+            db.get(key.as_bytes(), &read_opts).expect("get"),
+            Some(expected.into_bytes())
+        );
+    }
+    assert_eq!(db.get(b"missing_key", &read_opts).expect("get missing"), None);
+
+    // Verify the SSTable actually contains the built-in Bloom filter block.
+    let mut saw_bloom_metaindex = false;
+    for entry in std::fs::read_dir(&db_path).expect("read_dir") {
+        let path = entry.expect("entry").path();
+        if path.extension().and_then(|e| e.to_str()) == Some("ldb") {
+            let bytes = std::fs::read(&path).expect("read ldb");
+            if bytes
+                .windows(b"filter.leveldb.BuiltinBloomFilter2".len())
+                .any(|w| w == b"filter.leveldb.BuiltinBloomFilter2")
+            {
+                saw_bloom_metaindex = true;
+            }
+        }
+    }
+    assert!(
+        saw_bloom_metaindex,
+        "flushed SSTable must contain BuiltinBloomFilter2 metadata"
+    );
+
+    drop(db);
+
+    // Shared Cache + FilterPolicy across two DBs and a failed open: dropping
+    // Options and one DB must leave the remaining DB working until it drops.
+    let cache = Arc::new(Cache::new(2 * 1024 * 1024));
+    let policy = Arc::new(FilterPolicy::bloom(10));
+    let weak_cache = Arc::downgrade(&cache);
+    let weak_policy = Arc::downgrade(&policy);
+
+    let db2_path = temp_dir.path().join("bloom_cache_db2");
+    let missing_path = temp_dir.path().join("does_not_exist");
+    let (db1, db2) = {
+        let options = Options::new();
+        options.cache(Arc::clone(&cache));
+        options.filter_policy(Arc::clone(&policy));
+        // Failed open must not leak or corrupt handles.
+        assert!(DB::open(&missing_path, &options).is_err());
+
+        options.create_if_missing(true);
+        let db1 = DB::open(&db_path, &options).expect("reopen db1");
+        let db2 = DB::open(&db2_path, &options).expect("open db2");
+        (db1, db2)
+    };
+    drop(cache);
+    drop(policy);
+
+    // Both DBs still hold strong references after local Options/Arcs dropped.
+    assert!(weak_cache.upgrade().is_some());
+    assert!(weak_policy.upgrade().is_some());
+
+    db2.put(b"k", b"v", &write_opts).expect("put db2");
+    drop(db1);
+    assert!(weak_cache.upgrade().is_some());
+    assert!(weak_policy.upgrade().is_some());
+    assert_eq!(db2.get(b"k", &read_opts).expect("get db2"), Some(b"v".to_vec()));
+
+    drop(db2);
+    // Once the final DB closes and drops, both C++ resources are freed.
+    assert!(weak_cache.upgrade().is_none());
+    assert!(weak_policy.upgrade().is_none());
+}
+
+#[test]
+#[should_panic(expected = "bits_per_key must be positive")]
+fn test_bloom_filter_rejects_non_positive_bits() {
+    let options = Options::new();
+    options.bloom_filter(0);
+}

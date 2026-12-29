@@ -10,6 +10,7 @@
 //!   palette (`world::chunk`), so BDS worlds can be served in place
 //! - BlazeDB - high-performance with spatial indexing
 
+pub mod bds_players;
 mod bds_structures;
 pub(crate) mod defined;
 pub(crate) mod keys;
@@ -32,6 +33,8 @@ pub mod maps;
 
 pub use blazedb::BlazeDBProvider;
 pub use keys::*;
+#[cfg(test)]
+pub(crate) use leveldb::logged_writes;
 pub use leveldb_player::LevelDBPlayerProvider;
 pub use leveldb_world::LevelDBWorldProvider;
 pub use provider::*;

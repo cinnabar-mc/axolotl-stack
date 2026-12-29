@@ -93,18 +93,12 @@ fn main() -> ExitCode {
 
 fn generate(root: &Path) -> anyhow::Result<()> {
     let generated = sources::generate(root)?;
-    if generated.bedrock_from_install {
-        write(
-            root,
-            sources::worldgen::BEDROCK_SNAPSHOT,
-            &sources::worldgen::render_snapshot(&generated.bedrock_worldgen),
-        )?;
-    } else {
-        eprintln!(
-            "parity: {} not set; Bedrock worldgen rows come from {}",
-            sources::worldgen::BDS_DIR_VAR,
-            sources::worldgen::BEDROCK_SNAPSHOT
-        );
+    for (source, snapshot) in generated.snapshots {
+        if let Some(fresh) = snapshot {
+            write(root, source.path, &fresh)?;
+        } else {
+            eprintln!("parity: using {}", source.path);
+        }
     }
 
     let mut domains = Vec::new();
@@ -136,12 +130,13 @@ fn generate(root: &Path) -> anyhow::Result<()> {
 fn check(root: &Path) -> anyhow::Result<()> {
     let generated = sources::generate(root)?;
     let mut problems = Vec::new();
-    if generated.bedrock_from_install {
-        let fresh = sources::worldgen::render_snapshot(&generated.bedrock_worldgen);
-        if !same_text(&read(root, sources::worldgen::BEDROCK_SNAPSHOT)?, &fresh) {
+    for (source, snapshot) in generated.snapshots {
+        if let Some(fresh) = snapshot
+            && !same_text(&read(root, source.path)?, &fresh)
+        {
             problems.push(format!(
-                "{} is stale against the BDS install; run `parity generate`",
-                sources::worldgen::BEDROCK_SNAPSHOT
+                "{} is stale against local data; run `parity generate`",
+                source.path
             ));
         }
     }

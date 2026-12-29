@@ -15,6 +15,7 @@ use jolyne::valentine::{
     AvailableActorIdentifiersPacket, BiomeDefinitionListPacket, CreativeContentPacket,
     ItemRegistryPacket, ServerBlockProperty, VoxelShapesPacket,
 };
+use tracing::info;
 use unastar_data::recipes::RecipeRegistry;
 
 use super::hunger::ExhaustionValues;
@@ -34,9 +35,61 @@ use crate::entity::spawning::{self, NaturalSpawnRules};
 use crate::registry::addons::Addons;
 use crate::registry::block::BlockNetworkIds;
 use crate::registry::cameras::Cameras;
-use crate::registry::entity::{ActorDefinitionRegistry, EntityRegistryResource};
+use crate::registry::entity::{
+    ActorDefinitionRegistry, ActorDefinitionRegistryBuilder, EntityRegistryResource,
+};
 use crate::registry::tables::Tables;
 use crate::registry::{BiomeRegistry, BlockRegistry, EntityRegistry, ItemRegistry};
+
+/// What [`validate_base`] compiled. A server without behaviour packs has exactly the same, so
+/// the first one takes it over.
+pub(super) struct Checked {
+    items: Arc<ItemRegistry>,
+    recipes: RecipeRegistry,
+    catalog: CraftingCatalog,
+    executor: CraftingExecutor,
+    unlocks: RecipeUnlocks,
+}
+
+/// Report bad cross-references before the shared registries are frozen.
+pub(super) fn validate_base(
+    base: &unastar_data::runtime::Data,
+    recipes: Vec<unastar_data::recipes::PackRecipe>,
+    trims: &jolyne::valentine::TrimDataPacket,
+) -> Result<Checked, String> {
+    let mut items = ItemRegistry::new();
+    items
+        .load_base(base.items()?)
+        .map_err(|e| format!("items: {e}"))?;
+    StationRules::with_trims(&items, trims).map_err(|e| e.to_string())?;
+    let items = Arc::new(items);
+    let rows: Vec<_> = items.iter().map(|item| item.data().clone()).collect();
+    let recipes =
+        RecipeRegistry::with_items(recipes, &rows).map_err(|e| format!("recipes: {e}"))?;
+    let catalog = CraftingCatalog::new(&recipes, &items, BlockRegistry::vanilla())
+        .map_err(|e| format!("recipes: {e:#}"))?;
+    let executor =
+        CraftingExecutor::new(&catalog, &items).map_err(|e| format!("recipes: {e:#}"))?;
+    let unlocks = unlocks::compile(&catalog, &items).map_err(|e| format!("recipes: {e}"))?;
+    let mut builder = ActorDefinitionRegistryBuilder::default();
+    for definition in base.actors() {
+        builder.register(definition.clone());
+    }
+    let definitions = builder.freeze();
+    ActorPropertyRegistry::compile(&definitions).map_err(|e| format!("entities: {e}"))?;
+    MobRegistry::compile_kinds(&definitions, &items).map_err(|e| format!("entities: {e}"))?;
+    if let Some(player) = definitions.get("minecraft:player") {
+        PlayerRules::compile(player).map_err(|e| format!("player.json: {e}"))?;
+        ExhaustionValues::of(player).map_err(|e| format!("player.json: {e}"))?;
+    }
+    Ok(Checked {
+        items,
+        recipes,
+        catalog,
+        executor,
+        unlocks,
+    })
+}
 
 #[derive(Clone)]
 pub(super) struct Content {
@@ -98,16 +151,27 @@ impl Content {
     }
 
     fn compile(addons: &mut Addons, ids: BlockNetworkIds) -> Self {
+        // Taken in any case: with packs they are of no further use.
+        let checked = join_data::take_checked().filter(|_| addons.is_vanilla());
         let tables = addons.tables();
         let blocks = addons.blocks(ids, tables);
-        let mut items = addons.items(check_station_rules);
         let new_blocks: Vec<String> = blocks
             .iter()
             .filter(|block| unastar_data::blocks::get(&block.string_id).is_none())
             .map(|block| block.string_id.clone())
             .collect();
-        items.set_added_blocks(blocks.added_network_numbers().collect());
-        let items = Arc::new(items);
+        let items = match &checked {
+            Some(checked) => {
+                let items = Arc::clone(&checked.items);
+                info!(item_registry_rows = items.len(), "Loaded item definitions");
+                items
+            }
+            None => {
+                let mut items = addons.items(check_station_rules);
+                items.set_added_blocks(blocks.added_network_numbers().collect());
+                Arc::new(items)
+            }
+        };
         let (definitions, actor_properties, mobs) = addons.mobs(&items, tables);
         let player = addons.player();
         let mut entities = EntityRegistry::new();
@@ -127,22 +191,42 @@ impl Content {
         );
         let mut biomes = BiomeRegistry::new();
         biomes.load_vanilla();
-        let (recipes, catalog, executor) = addons.recipes(&items, &blocks, |catalog| {
-            unlocks::compile(catalog, &items)
-                .map(|_| ())
-                .map_err(|error| error.to_string())
-        });
+        let (recipes, catalog, executor, unlocks) = match checked {
+            Some(checked) => (
+                checked.recipes,
+                checked.catalog,
+                checked.executor,
+                checked.unlocks,
+            ),
+            None => {
+                let (recipes, catalog, executor) = addons.recipes(&items, &blocks, |catalog| {
+                    unlocks::compile(catalog, &items)
+                        .map(|_| ())
+                        .map_err(|error| error.to_string())
+                });
+                let unlocks = unlocks::compile(&catalog, &items)
+                    .expect("vanilla unlock conditions compile, and checked ones of packs");
+                (recipes, catalog, executor, unlocks)
+            }
+        };
         let mut creative = GameServer::build_creative_content(&items, &blocks, ids);
         addons.show(&mut creative, &items, &blocks, ids);
         let spawn_rules = spawning::compile(&addons.spawn_rules(), &mobs, &blocks);
         addons.check_spawn_rules(&spawn_rules);
         Self {
-            unlocks: unlocks::compile(&catalog, &items)
-                .expect("vanilla unlock conditions compile, and checked ones of packs"),
-            player: PlayerRules::compile(&player)
-                .expect("vanilla player definition, or a checked one"),
-            exhaustion: ExhaustionValues::of(&player)
-                .expect("vanilla player definition, or a checked one"),
+            unlocks,
+            player: player
+                .as_deref()
+                .map(PlayerRules::compile)
+                .transpose()
+                .expect("validated player rules")
+                .unwrap_or_else(PlayerRules::minimal),
+            exhaustion: player
+                .as_deref()
+                .map(ExhaustionValues::of)
+                .transpose()
+                .expect("validated player exhaustion")
+                .unwrap_or_default(),
             books: books::BookItems::resolve(&items)
                 .expect("vanilla book and quill and written book"),
             stations: StationRules::compile(&items)

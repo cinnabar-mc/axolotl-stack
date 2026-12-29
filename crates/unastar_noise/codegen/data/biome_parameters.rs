@@ -51,17 +51,27 @@ fn parse_f32(value: &serde_json::Value) -> Result<f32, String> {
     let text = value
         .as_str()
         .ok_or_else(|| format!("biome parameter {value} is not a decimal string"))?;
-    text.parse::<f32>()
-        .map_err(|e| format!("bad biome parameter {text}: {e}"))
+    let value = text
+        .parse::<f32>()
+        .map_err(|e| format!("bad biome parameter {text}: {e}"))?;
+    if !(-2.0..=2.0).contains(&value) {
+        return Err(format!("biome parameter out of range: {text}"));
+    }
+    Ok(value)
 }
 
 impl BiomeParameters {
     /// The list in `path`, a file with the columns of
     /// `java_data/biome_parameters_overworld.json`.
+    #[allow(dead_code)]
     pub fn load(path: &Path) -> Result<Self, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
-        let file: PointsFile =
-            serde_json::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))?;
+        Self::parse(text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+    }
+
+    /// Parse the compact report without reopening a checked file.
+    pub fn parse(bytes: &[u8]) -> Result<Self, String> {
+        let file: PointsFile = serde_json::from_slice(bytes).map_err(|e| e.to_string())?;
         let mut points = Vec::with_capacity(file.points.len());
         for row in &file.points {
             if row.len() != 1 + 2 * 6 + 1 {

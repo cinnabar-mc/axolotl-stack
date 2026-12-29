@@ -395,7 +395,7 @@ impl Addons {
             return vanilla;
         }
         let documents: HashSet<String> = unastar_data::item_components::decode_vanilla()
-            .expect("embedded vanilla item documents decode")
+            .expect("validated vanilla item documents decode")
             .into_iter()
             .map(|item| item.identifier)
             .collect();
@@ -550,7 +550,7 @@ impl Addons {
         usable: impl Fn(&CraftingCatalog) -> Result<(), String>,
     ) -> (RecipeRegistry, CraftingCatalog, CraftingExecutor) {
         let vanilla =
-            unastar_data::recipes::decode_vanilla().expect("embedded vanilla recipes decode");
+            unastar_data::recipes::decode_vanilla().expect("validated vanilla recipes decode");
         let rows: Vec<ItemData> = items.iter().map(|item| item.data().clone()).collect();
         let compile = |packs: &[PackRecipe]| -> Result<_, String> {
             // The first of an identifier counts.
@@ -626,11 +626,10 @@ impl Addons {
     }
 
     /// The player's definition.
-    pub fn player(&mut self) -> Arc<ActorDefinition> {
-        self.player.take().unwrap_or_else(|| {
-            let vanilla = actor_definitions::get(PLAYER).expect("a vanilla entity");
-            Arc::new(ActorDefinition::clone(vanilla))
-        })
+    pub fn player(&mut self) -> Option<Arc<ActorDefinition>> {
+        self.player
+            .take()
+            .or_else(|| actor_definitions::get(PLAYER).cloned())
     }
 
     /// Lists the new actors for clients, and returns their names.

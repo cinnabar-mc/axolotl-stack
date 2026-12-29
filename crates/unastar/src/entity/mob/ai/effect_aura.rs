@@ -4,8 +4,18 @@
 //! index of players and mobs, so a mob only looks at the chunk columns its
 //! reach touches.
 //!
-//! Provisional, not measured on BDS: spectators get nothing, and an aura
-//! renews an effect only once it has lost [`AURA_RENEW_TICKS`].
+//! Measured on BDS 1.26.71's warden (`measured/mobs/warden.json`): spectators
+//! get nothing, and an aura with a `cooldown_time` runs by a clock of its own.
+//! It is due in the mob's first tick and again a tick after each cooldown, every
+//! 121 ticks for 6 seconds, whether or not anybody is there to get the effect:
+//! a player who comes back at tick 400 waits until 484 (`flee at 12`), and one
+//! whom the warden first gets near to in between waits as well (`still at 26`).
+//! No other vanilla mob has a cooldown.
+//!
+//! Provisional, not measured on BDS: spectators get nothing from the other mobs
+//! either; an aura without a cooldown renews an effect only once it has lost
+//! [`AURA_RENEW_TICKS`]; one with a cooldown gives it whenever it is due, also
+//! to somebody who has just got the same effect from elsewhere (a shrieker).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -73,6 +83,11 @@ fn give_effect(
     let Some(own) = Candidate::of(world, mob) else {
         return;
     };
+    if config.cooldown_ticks > 0 {
+        // Also when nobody is near: the clock does not wait for anybody.
+        let next = tick + u64::from(config.cooldown_ticks) + 1;
+        world.entity_mut(mob).insert(EffectAuraCooldown(next));
+    }
     let area = own.aabb.inflate(DVec3::splat(config.range));
     let renew_below = config.duration_ticks.saturating_sub(AURA_RENEW_TICKS);
     let targets: Vec<Entity> = actors_in(world, mob, area, nearby)
@@ -85,6 +100,9 @@ fn give_effect(
             config.filter.evaluate(&facts)
         })
         .filter(|other| {
+            if config.cooldown_ticks > 0 {
+                return true;
+            }
             world
                 .get::<Effects>(other.entity)
                 .and_then(|effects| effects.get(config.effect))
@@ -92,17 +110,11 @@ fn give_effect(
         })
         .map(|other| other.entity)
         .collect();
-    let mut gave = false;
     for target in targets {
         let active = ActiveEffect {
             ambient: config.ambient,
             ..ActiveEffect::new(0, config.duration_ticks)
         };
-        gave |= crate::entity::effects::give(world, target, config.effect, active).is_some();
-    }
-    if gave && config.cooldown_ticks > 0 {
-        world
-            .entity_mut(mob)
-            .insert(EffectAuraCooldown(tick + u64::from(config.cooldown_ticks)));
+        crate::entity::effects::give(world, target, config.effect, active);
     }
 }

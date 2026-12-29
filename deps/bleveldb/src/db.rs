@@ -1,8 +1,9 @@
 use bleveldb_sys as sys;
 use std::path::Path;
 use std::ptr;
+use std::sync::Arc;
 
-use crate::options::{Options, ReadOptions, WriteOptions};
+use crate::options::{Cache, FilterPolicy, Options, ReadOptions, WriteOptions};
 use crate::util::{error_message, to_cstring};
 
 /// A handle to a LevelDB database.
@@ -37,6 +38,11 @@ use crate::util::{error_message, to_cstring};
 /// through external synchronization requirements.
 pub struct DB {
     raw: *mut sys::leveldb_t,
+    // Rust runs `Drop::drop` (which calls `leveldb_close`) before dropping
+    // struct fields, so these C++ handles always outlive the open LevelDB
+    // instance and are destroyed only after it finishes closing.
+    _cache: Option<Arc<Cache>>,
+    _filter_policy: Option<Arc<FilterPolicy>>,
 }
 
 unsafe impl Send for DB {}
@@ -82,6 +88,8 @@ impl DB {
 
         let mut err = ptr::null_mut();
 
+        let cache = options.cache_handle();
+        let filter_policy = options.filter_policy_handle();
         let db = unsafe { sys::leveldb_open(options.raw(), cpath.as_ptr(), &mut err) };
 
         if !err.is_null() {
@@ -89,7 +97,11 @@ impl DB {
         } else if db.is_null() {
             Err("failed to open database".to_string())
         } else {
-            Ok(Self { raw: db })
+            Ok(Self {
+                raw: db,
+                _cache: cache,
+                _filter_policy: filter_policy,
+            })
         }
     }
 

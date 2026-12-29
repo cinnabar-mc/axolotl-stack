@@ -2,12 +2,10 @@
 //! (Java `ChunkGenerator.createStructures`, `createReferences` and the
 //! structure half of `applyBiomeDecoration`).
 //!
-//! Start geometry is generated on demand. Starts and their mutable piece
-//! placement flags remain shared for this dimension's generator/world lifetime,
-//! just like the native session's retained proto chunks and completed origins.
-//! This is in-memory world ownership, not a bounded disposable geometry cache
-//! or a persistent structure store. Decoration visits intersecting starts
-//! within eight chunks for each generation step.
+//! Geometry is rebuilt from the original biome choices. Live references pin
+//! their shared placement state until all the workers using it have finished.
+
+mod cache;
 
 use super::context::StructureContext;
 use super::placement::is_structure_chunk;
@@ -17,7 +15,6 @@ use super::transform::BoundingBox;
 use crate::features::decorate::StepHook;
 use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::{BlockPos, FeatureWorld};
-use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 /// Starts that originate in one chunk, in set order.
@@ -32,7 +29,7 @@ pub struct StructureManager {
     /// Bit per structure set: sets that can generate in this dimension.
     pub(super) possible_sets: Vec<usize>,
     pub(super) rings: RingPositions,
-    cache: Mutex<HashMap<(i32, i32), ChunkStarts>>,
+    cache: Mutex<cache::Cache>,
     /// Most queried chunks have no starts; share that immutable result.
     empty_starts: ChunkStarts,
     /// Structure indices per generation step, in registry order.
@@ -61,7 +58,7 @@ impl StructureManager {
         Self {
             possible_sets,
             rings: RingPositions::new(sets.len()),
-            cache: Mutex::new(HashMap::new()),
+            cache: Mutex::new(cache::Cache::new()),
             empty_starts: Arc::new(Vec::new()),
             step_structures,
             placement: None,
@@ -91,9 +88,41 @@ impl StructureManager {
 
     /// `createStructures` for one chunk: at most one start per set.
     pub fn starts_in_chunk(&self, ctx: &dyn StructureContext, cx: i32, cz: i32) -> ChunkStarts {
-        if let Some(s) = self.cache.lock().expect("structure cache").get(&(cx, cz)) {
-            return s.clone();
+        let pos = (cx, cz);
+        let (slot, failure) = self.cache.lock().expect("structure cache").slot(pos);
+        if let Some(((x, z), error)) = failure {
+            tracing::warn!(x, z, %error, "Keeping structure starts in memory after checkpoint failure");
         }
+        slot.get_or_init(|| {
+            let history = self.cache.lock().expect("structure cache").load(pos);
+            match history {
+                Ok(history) => self.build(ctx, cx, cz, history),
+                Err(error) => {
+                    // This slot is pinned until initialization finishes. Retry on the next lookup.
+                    self.cache.lock().expect("structure cache").slots.pop(&pos);
+                    tracing::warn!(cx, cz, %error, "Skipping starts with an unreadable structure checkpoint");
+                    cache::Entry { starts: self.empty_starts.clone(), biomes: Vec::new() }
+                }
+            }
+        })
+        .starts
+        .clone()
+    }
+
+    /// Only biome queries made by the start itself are replayed. Ring positions
+    /// already keep their own answers for the life of this dimension.
+    fn build(
+        &self,
+        ctx: &dyn StructureContext,
+        cx: i32,
+        cz: i32,
+        history: Option<cache::History>,
+    ) -> cache::Entry {
+        let samples = cache::Samples {
+            source: ctx,
+            replay: history.as_ref().map(|h| h.biomes.as_slice()),
+            seen: Mutex::default(),
+        };
         let _stage = crate::profile::scope(crate::profile::Stage::StructureStarts);
         let mut out = Vec::new();
         for &set in &self.possible_sets {
@@ -103,7 +132,7 @@ impl StructureManager {
                     let index = (super::generated::STRUCTURES.iter())
                         .position(|structure| structure.name == placed.structure)
                         .unwrap_or_else(|| panic!("no structure is named {}", placed.structure));
-                    try_generate(ctx, index as u16, cx, cz, Some(placed))
+                    try_generate(&samples, index as u16, cx, cz, Some(placed))
                 });
                 out.extend(start);
                 continue;
@@ -111,23 +140,31 @@ impl StructureManager {
             if !is_structure_chunk(&self.rings, set, ctx, cx, cz) {
                 continue;
             }
-            out.extend(start_of_set(ctx, set, cx, cz));
+            out.extend(start_of_set(&samples, set, cx, cz));
+        }
+        let biomes = samples.seen.into_inner().expect("structure biome samples");
+        if let Some(history) = history {
+            assert_eq!(biomes, history.biomes, "structure biome sequence changed");
+            let mut states = history.pieces.into_iter().peekable();
+            for (i, piece) in out.iter_mut().flat_map(|s| &mut s.pieces).enumerate() {
+                if let Some((_, state)) = states.next_if(|(index, _)| *index == i) {
+                    piece.restore_placement(state);
+                }
+            }
+            assert!(states.next().is_none(), "structure lost a placed piece");
         }
         let starts = if out.is_empty() {
             self.empty_starts.clone()
         } else {
             Arc::new(out)
         };
-        let mut cache = self.cache.lock().expect("structure cache");
-        // Concurrent geometry requests may race before insertion. Keep the
-        // first shared instance rather than replacing its placement flags.
-        cache.entry((cx, cz)).or_insert(starts).clone()
+        cache::Entry { starts, biomes }
     }
 
     /// Chunks whose starts are kept.
     #[cfg(test)]
     pub(super) fn known_chunks(&self) -> usize {
-        self.cache.lock().expect("structure cache").len()
+        self.cache.lock().expect("structure cache").slots.len()
     }
 
     /// Starts whose box intersects chunk (`cx`, `cz`), from chunks within 8
@@ -531,6 +568,99 @@ mod tests {
             manager.starts_in_chunk(&ctx, x, 0);
         }
         assert!(Arc::ptr_eq(&first, &manager.starts_in_chunk(&ctx, 0, 0)));
+        assert!(
+            manager.known_chunks() <= cache::CAPACITY,
+            "{} cached starts",
+            manager.known_chunks()
+        );
+    }
+
+    /// Only the origin can start a hut, so the surrounding scans evict it reliably.
+    fn swamp_hut() -> (StructureManager, Plains) {
+        let ctx = Plains {
+            seed: 7,
+            biome: biome_index("minecraft:swamp").unwrap(),
+        };
+        let manager = StructureManager::new(OVERWORLD_BIOMES).placed_by(|_, set, x, z| {
+            (set == "minecraft:swamp_huts" && (x, z) == (0, 0)).then(|| Placed {
+                structure: "minecraft:swamp_hut",
+                random: Box::new(LegacyRandom::new(1)),
+                quarter_turns: 0,
+                first: 0,
+                biome_at_corner: false,
+            })
+        });
+        (manager, ctx)
+    }
+
+    #[test]
+    fn checkpoint_write_failure_keeps_the_live_hut_until_retry() {
+        let (manager, ctx) = swamp_hut();
+        let original = Arc::downgrade(&manager.starts_in_chunk(&ctx, 0, 0));
+        let path = manager.cache.lock().unwrap().checkpoint_path((0, 0));
+        // A directory in place of the file blocks writes even when running as root.
+        std::fs::create_dir(&path).unwrap();
+        for x in 1..=cache::CAPACITY as i32 {
+            manager.starts_in_chunk(&ctx, x, 0);
+        }
+        assert!(Arc::ptr_eq(
+            &original.upgrade().unwrap(),
+            &manager.starts_in_chunk(&ctx, 0, 0)
+        ));
+        assert!(manager.known_chunks() <= cache::CAPACITY);
+        std::fs::remove_dir(&path).unwrap();
+        for x in 1..=cache::CAPACITY as i32 {
+            manager.starts_in_chunk(&ctx, x, 1);
+        }
+        assert!(original.upgrade().is_none());
+        assert!(path.is_file());
+        assert_eq!(manager.starts_in_chunk(&plains(ctx.seed), 0, 0).len(), 1);
+    }
+
+    #[test]
+    fn checkpoint_read_failure_does_not_cache_a_missing_hut() {
+        let (manager, ctx) = swamp_hut();
+        manager.starts_in_chunk(&ctx, 0, 0);
+        for x in 1..=cache::CAPACITY as i32 {
+            manager.starts_in_chunk(&ctx, x, 0);
+        }
+        let path = manager.cache.lock().unwrap().checkpoint_path((0, 0));
+        let saved = std::fs::read(&path).unwrap();
+        std::fs::write(&path, b"{").unwrap();
+        assert!(manager.starts_in_chunk(&ctx, 0, 0).is_empty());
+        assert!(manager.starts_in_chunk(&ctx, -1, 0).is_empty());
+        std::fs::write(&path, saved).unwrap();
+        assert_eq!(manager.starts_in_chunk(&plains(ctx.seed), 0, 0).len(), 1);
+    }
+
+    #[test]
+    fn an_evicted_hut_keeps_its_level_and_biome_choice() {
+        let (manager, ctx) = swamp_hut();
+        let starts = manager.starts_in_chunk(&ctx, 0, 0);
+        let before = starts[0].pieces[0].bbox();
+        let mut world = TestWorld::flat(62);
+        place_in_chunk(
+            &starts[0],
+            &mut world,
+            &ctx,
+            &mut FeatureRandom::new(0),
+            &BoundingBox::new(0, -64, 0, 15, 319, 15),
+            (0, 0),
+        );
+        let placed = starts[0].pieces[0].bbox();
+        assert_ne!(before, placed);
+        for x in 1..=5000 {
+            manager.starts_in_chunk(&ctx, x, 0);
+        }
+        assert!(Arc::ptr_eq(&starts, &manager.starts_in_chunk(&ctx, 0, 0)));
+        let old = Arc::downgrade(&starts);
+        drop(starts);
+        for x in 1..=5000 {
+            manager.starts_in_chunk(&ctx, x, 1);
+        }
+        assert!(old.upgrade().is_none(), "idle geometry was retained");
+        let rebuilt = manager.starts_in_chunk(&plains(ctx.seed), 0, 0);
+        assert_eq!(rebuilt[0].pieces[0].bbox(), placed);
     }
 
     impl StructureContext for Plains {

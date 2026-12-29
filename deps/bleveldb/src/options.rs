@@ -1,6 +1,87 @@
+use std::cell::RefCell;
+use std::sync::Arc;
+
 use bleveldb_sys::{self as leveldb_sys};
 
 pub type Compression = leveldb_sys::Compression;
+
+/// An owned LevelDB LRU block cache.
+///
+/// The underlying C++ `ShardedLRUCache` is thread-safe and may be shared across
+/// threads and databases via [`Arc`]. It is destroyed automatically once every
+/// [`Options`] and [`crate::DB`] holding it has been dropped.
+pub struct Cache {
+    raw: *mut leveldb_sys::leveldb_cache_t,
+}
+
+// LevelDB's ShardedLRUCache synchronizes all operations internally per shard.
+unsafe impl Send for Cache {}
+unsafe impl Sync for Cache {}
+
+impl Cache {
+    /// Create a new LRU block cache with the given capacity in bytes.
+    pub fn new(capacity: usize) -> Self {
+        let raw = unsafe { leveldb_sys::leveldb_cache_create_lru(capacity) };
+        assert!(!raw.is_null(), "leveldb_cache_create_lru returned null");
+        Self { raw }
+    }
+
+    pub(crate) fn raw(&self) -> *mut leveldb_sys::leveldb_cache_t {
+        self.raw
+    }
+}
+
+impl Drop for Cache {
+    fn drop(&mut self) {
+        unsafe { leveldb_sys::leveldb_cache_destroy(self.raw) };
+    }
+}
+
+/// An owned LevelDB filter policy (such as a Bloom filter).
+///
+/// The underlying C++ filter policy is immutable after construction and may be
+/// shared across threads and databases via [`Arc`]. It is destroyed
+/// automatically once every [`Options`] and [`crate::DB`] holding it has been
+/// dropped.
+pub struct FilterPolicy {
+    raw: *mut leveldb_sys::leveldb_filterpolicy_t,
+}
+
+// Built-in BloomFilterPolicy only reads immutable fields in const methods.
+unsafe impl Send for FilterPolicy {}
+unsafe impl Sync for FilterPolicy {}
+
+impl FilterPolicy {
+    /// Create a Bloom filter policy using approximately `bits_per_key` bits per key.
+    ///
+    /// A value of `10` yields roughly a 1% false-positive rate.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `bits_per_key <= 0`.
+    pub fn bloom(bits_per_key: i32) -> Self {
+        assert!(
+            bits_per_key > 0,
+            "bloom filter bits_per_key must be positive, got {bits_per_key}"
+        );
+        let raw = unsafe { leveldb_sys::leveldb_filterpolicy_create_bloom(bits_per_key) };
+        assert!(
+            !raw.is_null(),
+            "leveldb_filterpolicy_create_bloom returned null"
+        );
+        Self { raw }
+    }
+
+    pub(crate) fn raw(&self) -> *mut leveldb_sys::leveldb_filterpolicy_t {
+        self.raw
+    }
+}
+
+impl Drop for FilterPolicy {
+    fn drop(&mut self) {
+        unsafe { leveldb_sys::leveldb_filterpolicy_destroy(self.raw) };
+    }
+}
 
 /// Configuration options for opening or creating a LevelDB database.
 ///
@@ -26,6 +107,8 @@ pub type Compression = leveldb_sys::Compression;
 /// ```
 pub struct Options {
     raw: *mut leveldb_sys::leveldb_options_t,
+    cache: RefCell<Option<Arc<Cache>>>,
+    filter_policy: RefCell<Option<Arc<FilterPolicy>>>,
 }
 
 impl Options {
@@ -44,6 +127,8 @@ impl Options {
     pub fn new() -> Self {
         Self {
             raw: unsafe { leveldb_sys::leveldb_options_create() },
+            cache: RefCell::new(None),
+            filter_policy: RefCell::new(None),
         }
     }
 
@@ -101,6 +186,52 @@ impl Options {
         unsafe {
             leveldb_sys::leveldb_options_set_compression(self.raw, compression_type);
         }
+    }
+
+    /// Attach a shared LRU block cache to these options.
+    ///
+    /// Any [`crate::DB`] opened with these options retains a reference to `cache`
+    /// so the cache outlives the database and is destroyed only after the
+    /// database closes.
+    pub fn cache(&self, cache: Arc<Cache>) {
+        unsafe {
+            leveldb_sys::leveldb_options_set_cache(self.raw, cache.raw());
+        }
+        *self.cache.borrow_mut() = Some(cache);
+    }
+
+    /// Configure an LRU block cache with `capacity` bytes.
+    pub fn block_cache(&self, capacity: usize) {
+        self.cache(Arc::new(Cache::new(capacity)));
+    }
+
+    /// Attach a filter policy to these options.
+    ///
+    /// Any [`crate::DB`] opened with these options retains a reference to
+    /// `policy` so the policy outlives the database and is destroyed only after
+    /// the database closes.
+    pub fn filter_policy(&self, policy: Arc<FilterPolicy>) {
+        unsafe {
+            leveldb_sys::leveldb_options_set_filter_policy(self.raw, policy.raw());
+        }
+        *self.filter_policy.borrow_mut() = Some(policy);
+    }
+
+    /// Configure a built-in Bloom filter policy with `bits_per_key` bits per key.
+    ///
+    /// # Panics
+    ///
+    /// Panics if `bits_per_key <= 0`.
+    pub fn bloom_filter(&self, bits_per_key: i32) {
+        self.filter_policy(Arc::new(FilterPolicy::bloom(bits_per_key)));
+    }
+
+    pub(crate) fn cache_handle(&self) -> Option<Arc<Cache>> {
+        self.cache.borrow().clone()
+    }
+
+    pub(crate) fn filter_policy_handle(&self) -> Option<Arc<FilterPolicy>> {
+        self.filter_policy.borrow().clone()
     }
 
     /// Get the raw pointer to the underlying LevelDB options.

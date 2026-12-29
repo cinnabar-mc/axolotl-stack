@@ -39,26 +39,7 @@ fn fixture() -> &'static serde_json::Value {
     })
 }
 
-/// Decode one recorded packet (header and payload, no batch length).
-fn decode(hex: &str) -> McpePacketData {
-    let bytes: Vec<u8> = (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect();
-    // Recorded in protocol 2193.
-    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
-    let mut framed = Vec::with_capacity(bytes.len() + 5);
-    let mut length = bytes.len() as u32;
-    while length >= 0x80 {
-        framed.push(length as u8 | 0x80);
-        length >>= 7;
-    }
-    framed.push(length as u8);
-    framed.extend_from_slice(&bytes);
-    McpePacketData::decode_inner_bytes(&mut bytes::Bytes::from(framed), McpePacketArgs)
-        .unwrap()
-        .1
-}
+use crate::server::game::capture_replay::decode;
 
 /// The packets BDS sent in `phase`.
 fn bds(phase: &str) -> Vec<McpePacketData> {
@@ -125,7 +106,7 @@ fn add_players(packets: &[McpePacketData]) -> Vec<AddPlayerPacket> {
         .collect()
 }
 
-/// `rows` with the name row set to `name`.
+/// The whole data `rows` of a player with the name row set to `name`.
 fn named(rows: &[DataItemEntry], name: &str) -> Vec<DataItemEntry> {
     rows.iter()
         .cloned()
@@ -244,7 +225,8 @@ fn sneak(server: &mut GameServer, session: u64, feet: DVec3, ticks: u64) {
 fn add_player_carries_the_rows_bds_sends_both_ways() {
     let breathing = add_players(&bds("add_player_breathing"));
     let joining = add_players(&bds("add_player_joining"));
-    assert_eq!(breathing[0].entity_data.data.len(), 79);
+    // 79 of 1.26.51 and two of 1.26.71.
+    assert_eq!(breathing[0].entity_data.data.len(), 81);
     let (mut server, mut steve) = server();
     let mut alex = join(&mut server, VIEWER, "Alex", HOME + DVec3::X, None);
     server.tick();

@@ -72,26 +72,7 @@ fn records() -> Vec<Record> {
         .collect()
 }
 
-/// A recorded packet (hex, without its batch length prefix).
-fn decode(hex: &str) -> McpePacketData {
-    let bytes: Vec<u8> = (0..hex.len())
-        .step_by(2)
-        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
-        .collect();
-    // Recorded in protocol 2193.
-    let bytes = bedrock_recordings::upgrade(&bytes).unwrap();
-    let mut framed = Vec::with_capacity(bytes.len() + 5);
-    let mut len = bytes.len() as u32;
-    while len >= 0x80 {
-        framed.push(len as u8 | 0x80);
-        len >>= 7;
-    }
-    framed.push(len as u8);
-    framed.extend_from_slice(&bytes);
-    McpePacketData::decode_inner_bytes(&mut bytes::Bytes::from(framed), McpePacketArgs)
-        .unwrap()
-        .1
-}
+use crate::server::game::capture_replay::decode;
 
 /// The name tag in an actor's synched data.
 fn name_tag(data: &jolyne::valentine::types::SynchedActorDataCopyableDataList) -> Option<String> {

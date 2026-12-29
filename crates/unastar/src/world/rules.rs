@@ -437,9 +437,19 @@ fn wire_rule(rule: &GameRuleDefault, value: GameRuleValue) -> WireGameRule {
 pub struct WorldTime {
     /// Signed like BDS's: `/time set -5` keeps a clock of -5.
     pub ticks: i64,
+    /// `/time pause`: the clock stands until `/time resume`.
+    pub paused: bool,
 }
 
 impl WorldTime {
+    /// A running clock at `ticks`.
+    pub const fn at(ticks: i64) -> Self {
+        Self {
+            ticks,
+            paused: false,
+        }
+    }
+
     pub const DAY_TICKS: i64 = 24_000;
     /// The largest clock value; the next tick restarts the clock at 1.
     pub const MAX: i64 = i32::MAX as i64;
@@ -501,6 +511,8 @@ struct StartGameSnapshot {
     default_game_mode: Option<GameMode>,
     /// Who may do what.
     operators: OperatorList,
+    /// Whether cheats/commands are enabled, if changed since startup.
+    commands_enabled: Option<bool>,
 }
 
 impl StartGameWorldState {
@@ -552,6 +564,16 @@ impl StartGameWorldState {
     /// The default game mode an operator chose since the start, if one did.
     pub fn default_game_mode(&self) -> Option<GameMode> {
         self.0.lock().default_game_mode
+    }
+
+    /// Publishes a live `allow-cheats` override for subsequent joins.
+    pub fn set_commands_enabled(&self, enabled: bool) {
+        self.0.lock().commands_enabled = Some(enabled);
+    }
+
+    /// The live `allow-cheats` override, if changed since startup.
+    pub fn commands_enabled(&self) -> Option<bool> {
+        self.0.lock().commands_enabled
     }
 
     pub fn set_level_tick(&self, tick: u64) {
@@ -611,6 +633,9 @@ impl StartGameWorldState {
                 y: spawn.y,
                 z: spawn.z,
             };
+        }
+        if let Some(commands_enabled) = snapshot.commands_enabled {
+            start.settings.commands_enabled = commands_enabled;
         }
     }
 }

@@ -1,7 +1,17 @@
-use std::{path::Path, process::Command};
+use std::{
+    env,
+    path::{Path, PathBuf},
+    process::Command,
+};
 
 fn main() {
     let base = Path::new("leveldb");
+    let os = env::var("CARGO_CFG_TARGET_OS").unwrap();
+    let skip_env = if os == "windows" {
+        "env_posix.cc"
+    } else {
+        "env_windows.cc"
+    };
 
     // Include paths for LevelDB headers
     let mut build = cc::Build::new();
@@ -21,26 +31,9 @@ fn main() {
             let path = entry.unwrap();
             let file_name = path.file_name().unwrap().to_string_lossy();
 
-            // Skip certain files not needed for the build
-            // Skip test files
-            if file_name.contains("test") || file_name.contains("bench") {
+            if file_name == skip_env || file_name.contains("test") || file_name.contains("bench") {
                 continue;
             }
-
-            if cfg!(target_os = "windows") {
-                // Skip files that are not compatible with Windows
-                if file_name == "env_posix.cc" {
-                    continue;
-                }
-            }
-
-            if cfg!(target_os = "linux") {
-                // Skip Windows-specific files on non-Windows platforms
-                if file_name == "env_windows.cc" {
-                    continue;
-                }
-            }
-
             build.file(&path);
         }
     }
@@ -52,39 +45,31 @@ fn main() {
         .define("HAVE_ZLIB", Some("1"))
         .define("HAVE_SNAPPY", Some("1"))
         .define("LEVELDB_SUPPORT_LEGACY_ZLIB_ENUM", Some("1"));
-    let windows_library = if cfg!(target_os = "windows") {
+    let windows_library = if os == "windows" {
+        build.define("LEVELDB_PLATFORM_WINDOWS", None);
+        build.define("NOMINMAX", None);
+        println!("cargo:rerun-if-env-changed=VCPKG_ROOT");
+        println!("cargo:rerun-if-env-changed=VCPKG_INSTALLATION_ROOT");
         let root = find_vcpkg_root().expect("Failed to find vcpkg installation.");
-        let triplet = if cfg!(target_arch = "x86_64") {
-            "x64-windows-static-md"
-        } else if cfg!(target_arch = "aarch64") {
-            "arm64-windows-static-md"
-        } else {
-            panic!("Unsupported architecture for Windows platform.");
+        let triplet = match env::var("CARGO_CFG_TARGET_ARCH").unwrap().as_str() {
+            "x86_64" => "x64-windows-static-md",
+            "aarch64" => "arm64-windows-static-md",
+            arch => panic!("Unsupported Windows architecture: {arch}"),
         };
         let installed = Path::new(&root).join("installed").join(triplet);
         build.include(installed.join("include"));
         Some(installed.join("lib"))
     } else {
-        build.include("/usr/include");
-        if cfg!(target_os = "macos") {
-            build
-                .include("/usr/local/include")
-                .include("/opt/homebrew/include");
+        build.define("LEVELDB_PLATFORM_POSIX", None);
+        if os == "macos" {
+            build.define("HAVE_FULLFSYNC", "1");
+            build.flag_if_supported("-stdlib=libc++");
+            macos_codecs(&mut build);
+        } else {
+            build.include("/usr/include");
         }
         None
     };
-    println!("cargo:rerun-if-env-changed=VCPKG_ROOT");
-    println!("cargo:rerun-if-env-changed=VCPKG_INSTALLATION_ROOT");
-
-    if cfg!(target_os = "windows") {
-        build.define("LEVELDB_PLATFORM_WINDOWS", None);
-        build.define("NOMINMAX", None);
-    } else if cfg!(target_os = "linux") {
-        build.define("LEVELDB_PLATFORM_POSIX", None);
-    } else if cfg!(target_os = "macos") {
-        build.define("LEVELDB_PLATFORM_POSIX", None);
-        build.flag_if_supported("-stdlib=libc++");
-    }
 
     // Build as a static library
     build.compile("leveldb");
@@ -96,7 +81,7 @@ fn main() {
 
         println!("cargo:rustc-link-lib=static={}", vcpkg_zlib(&library));
         println!("cargo:rustc-link-lib=static=snappy");
-    } else if cfg!(target_os = "linux") {
+    } else if os == "linux" {
         // Add multiarch lib path (e.g. /usr/lib/x86_64-linux-gnu) where
         // static libs actually live on modern Debian/Ubuntu.
         if let Ok(output) = std::process::Command::new("dpkg-architecture")
@@ -115,10 +100,42 @@ fn main() {
         println!("cargo:rustc-link-lib=pthread");
         println!("cargo:rustc-link-lib=rt");
         println!("cargo:rustc-link-lib=static=snappy");
-    } else if cfg!(target_os = "macos") {
+    } else if os == "macos" {
         println!("cargo:rustc-link-lib=static=z");
         println!("cargo:rustc-link-lib=static=snappy");
     }
+}
+
+/// Expose only static archives in cc's output directory. Apple ld prefers a sibling dylib for -l.
+fn macos_codecs(build: &mut cc::Build) {
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    for (key, formula, archive) in [
+        ("SNAPPY_ROOT", "snappy", "libsnappy.a"),
+        ("ZLIB_ROOT", "zlib", "libz.a"),
+    ] {
+        let prefix = macos_prefix(key, formula);
+        build.include(prefix.join("include"));
+        let library = prefix.join("lib").join(archive);
+        println!("cargo:rerun-if-changed={}", library.display());
+        // fs::copy would preserve Homebrew's read-only mode across rebuilds.
+        let bytes = std::fs::read(&library)
+            .unwrap_or_else(|error| panic!("{}: {error}", library.display()));
+        std::fs::write(out.join(archive), bytes).unwrap();
+    }
+}
+
+/// Homebrew keeps keg-only libraries like zlib outside its shared prefix.
+fn macos_prefix(key: &str, formula: &str) -> PathBuf {
+    println!("cargo:rerun-if-env-changed={key}");
+    if let Some(root) = env::var_os(key).filter(|v| !v.to_string_lossy().trim().is_empty()) {
+        return PathBuf::from(root);
+    }
+    let output = Command::new("brew")
+        .args(["--prefix", formula])
+        .output()
+        .expect("Install snappy and zlib with Homebrew or set SNAPPY_ROOT and ZLIB_ROOT");
+    assert!(output.status.success(), "brew --prefix {formula} failed");
+    PathBuf::from(String::from_utf8(output.stdout).unwrap().trim())
 }
 
 /// The library name vcpkg's zlib gives itself. It changes between versions

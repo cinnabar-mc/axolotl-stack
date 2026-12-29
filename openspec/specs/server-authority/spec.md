@@ -19,11 +19,27 @@ What `unastar` re-checks on the server instead of trusting the client: how clien
 Evidence: crates/unastar/src/server/game/packets.rs (`route_packet`, `route_owned_packet`), crates/unastar/src/server/game/packet_queues.rs
 
 ### Requirement: Inbound packets are bounded per session and per tick
-Each joined session SHALL have its own inbound queue of 512 packets. The tick loop MUST route at most 64 packets per session per tick, in arrival order, and MUST defer the rest to later ticks, never drop them. The session routed first MUST rotate each tick. A session whose queue is full MUST stop reading until a tick makes room. A client that has sent over 512 packets more than 64 per 50 ms of real time MUST be sent `Disconnect` (`Kicked`, "Too many packets.").
+Each session SHALL have 2,048 slots and suspend reads when full. Ticks MUST rotate the first session, route batches in order and stop starting batches at 256 packets per session. A partial batch MAY drain only if it fills every slot, admission needs bytes or a stalled write holds shared bytes. More than 3,200 packets ahead of 1,280 per second of real time MUST cause a `Disconnect` (`Kicked`, "Too many packets.").
 
 #### Scenario: Burst over the per-tick budget
-- **WHEN** one session delivers 70 packets before a tick
-- **THEN** the first 64 are routed that tick and the remaining 6 are routed, in order, on the next tick
+- **WHEN** batches of 200, 1,600 and one packet are ready
+- **THEN** the first tick routes 1,800 packets and the next routes one
+
+#### Scenario: Tick during admission
+- **WHEN** only part of a batch has been admitted, room remains and writes can progress
+- **THEN** the tick routes none of that batch
+
+#### Scenario: A batch cannot fit its own budget
+- **WHEN** admitting the next packet requires bytes held by the current batch
+- **THEN** a tick can route the prefix and release its charge before the rest arrives
+
+#### Scenario: A custom batch exceeds queue capacity
+- **WHEN** a stream allows a batch of 2,049 packets
+- **THEN** one tick can route the first 2,048 packets and free a slot for the last
+
+#### Scenario: A write stalls during admission
+- **WHEN** a session holds shared bytes in a partial batch and its outbound flush stalls
+- **THEN** the tick can route the prefix and release those bytes while the flush remains blocked
 
 #### Scenario: Each session has its own budget and queue
 - **WHEN** one session's queue is full and another session sends a packet
@@ -34,21 +50,21 @@ Each joined session SHALL have its own inbound queue of 512 packets. The tick lo
 - **THEN** the session routed first alternates between them
 
 #### Scenario: Flooding client
-- **WHEN** a client sends 700 packets at once
+- **WHEN** a client exceeds the burst of 3,200 plus the sustained allowance
 - **THEN** the server logs `Too many inbound packets; closing noisy connection` and the client receives a `Disconnect` with reason `Kicked` and message "Too many packets."
 
 #### Scenario: Slow server
 - **WHEN** the tick loop stands still for a minute while a client sends 3 packets every 50 ms
-- **THEN** the client is not a flooder: its session stops reading once 512 packets wait, and they are routed in order when the ticks come back
+- **THEN** the client is not a flooder: its session queues 2,048 packets before suspending reads and resumes in order when ticks return
 
-Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `MAX_PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`), crates/unastar/src/network/tests.rs (`a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
+Evidence: crates/unastar/src/network/inbound.rs (`INBOUND_PACKETS_PER_SESSION`, `PACKETS_PER_SESSION_PER_TICK`, `InboundQueues::drain_tick`, `InboundGate::receive`, `FloodGauge`), crates/unastar/src/network/inbound/tests.rs (`a_burst_over_the_tick_budget_is_deferred_in_order_not_dropped`, `each_session_gets_its_own_budget`, `the_first_session_of_a_tick_rotates`, `a_full_queue_holds_back_its_own_session_only`, `a_slow_tick_holds_an_honest_client_back_without_a_flood`, `a_flood_is_judged_by_the_clock`, `a_tick_during_enqueue_sees_only_complete_batches`, `a_batch_can_release_the_bytes_its_next_frame_needs`, `unfinished_batches_can_release_a_full_shared_pool`), crates/unastar/src/network/tests.rs (`a_full_wire_batch_reaches_one_tick`, `a_combat_batch_reaches_one_tick`, `a_custom_batch_larger_than_the_queue_makes_progress`, `a_stalled_flush_releases_shared_bytes_mid_batch`, `a_flood_of_packets_is_refused_with_a_reason`), crates/unastar/tests/flood_loopback.rs (`a_flooding_client_is_disconnected_with_a_reason`)
 
 ### Requirement: A leaving session keeps its last routed packets
 When a session's network task ends, the tick SHALL route that session's packets within the tick's budget, drop whatever it still has queued (logging the count at debug), run the game tick, and only then take the player's record for its save (`world-storage`) and despawn it. A client `Disconnect` packet MUST NOT despawn the player itself; the leave path above does that.
 
 #### Scenario: Leaver with a queued backlog
-- **WHEN** a session with more than 64 queued packets disconnects
-- **THEN** its first 64 packets are applied by the game tick and are part of its save, the rest are dropped, and the player is despawned
+- **WHEN** a session disconnects with batches of 200, 100 and one packet queued
+- **THEN** its first 300 packets are applied by the game tick and are part of its save, the rest are dropped, and the player is despawned
 
 #### Scenario: Client Disconnect packet
 - **WHEN** a client sends a `Disconnect` packet and its connection ends
@@ -65,8 +81,29 @@ Each joined session SHALL have an outbound queue of 1024 packets. `PlayerSession
 
 Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send`, `packets_dropped`), crates/unastar/src/server/runtime.rs (`OUTBOUND_CHANNEL_CAPACITY`), crates/unastar/src/network/mod.rs (`run_network_loop`, `terminates_connection`), crates/unastar/src/server/game/mod.rs (test `player_spawn_sets_join_chunk_gate_without_network_io`)
 
+### Requirement: A full outbound queue leaves no stale actor
+A `RemoveActor` the outbound queue has no room for SHALL be kept, once per actor, and MUST go out before any later packet, in the first tick with room. A viewer that missed an update of a mob MUST be told the mob's whole state at once when its queue has room for all of it, none of its updates before that, and what it wears on its body after it; the viewers that got the update MUST NOT be told again.
+
+#### Scenario: An actor goes while the queue is full
+- **WHEN** an actor leaves a viewer's send range or despawns while the viewer's queue is full
+- **THEN** the viewer gets its `RemoveActor` once the queue drained, and before an `AddActor` that shows it again
+
+#### Scenario: A mob changes while the queue is full
+- **WHEN** a mob's actor data, attributes, equipment or position change while one viewer's queue is full
+- **THEN** that viewer gets them all once its queue drained, and no other viewer gets them twice
+
+#### Scenario: A full queue that drains one packet a tick
+- **WHEN** a moving mob changed while a viewer's queue was full, and one packet leaves that queue a tick
+- **THEN** the viewer gets the mob's state once, when it has room for all of it
+
+#### Scenario: Body armour while the queue is full
+- **WHEN** a harness or horse armour is put on or taken off while a viewer's queue is full, or the viewer catches up with a mob that wears one
+- **THEN** the viewer sees on the mob what it wears once its queue drained
+
+Evidence: crates/unastar/src/entity/components/player.rs (`PlayerSession::send_owed`, `PlayerSession::send_all`, tests `a_removal_waits_for_room_and_goes_first`, `packets_sent_together_need_room_for_all`, `a_closed_queue_forgets_what_it_owes`), crates/unastar/src/server/player_view.rs (test `a_full_queue_leaves_no_ghost`), crates/unastar/src/entity/mob/net/network.rs (`MobNetState::missed_by`, `CATCH_UP_ROOM`, tests `a_viewer_with_a_full_queue_catches_up`, `a_viewer_with_one_free_slot_a_tick_catches_up`, `body_armour_outlives_a_full_queue`, `a_new_pilot_that_catches_up_is_not_moved`), crates/unastar/src/entity/mob/mounts/storage.rs (`ArmourShown`)
+
 ### Requirement: Player movement is simulated and judged by the server
-The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it unless the player rides, and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, horizontal take), answering a refused report with a `CorrectPlayerMovePrediction` of the copy's state. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
+The server SHALL keep its own copy of each player's movement, simulate every `PlayerAuthInput` on it unless the player rides, and judge the reported position with the acceptance rules in `docs/quirks/bds.md` (Entities / player movement authority, pull, place taken), answering a refused report with a `CorrectPlayerMovePrediction` of the copy's state. The copy MUST be the player's position for viewers, falls, `MOVING` and exhaustion. An input with a non-finite value MUST be rejected whole.
 
 #### Scenario: Teleport-sized jump
 - **WHEN** a `PlayerAuthInput` reports a position 100 blocks from the server's copy of a standing player
@@ -88,12 +125,30 @@ The server SHALL keep its own copy of each player's movement, simulate every `Pl
 - **WHEN** a standing client reports a position 0.09 blocks from the copy (phase `offset_z_0_09`)
 - **THEN** the copy takes that position and no correction is sent
 
+#### Scenario: A place a little off again and again
+- **WHEN** a client reports a place 0.05 to 0.3 off the copy with every input, on one axis or more, standing, walking, drifting, or stopped on a step (phases `offset_*`, `drift_*`, `split_*`, `step_hack`)
+- **THEN** after every input the copy is where BDS's was, and it is corrected on the inputs BDS corrected, to BDS's position and velocity
+- **AND** what the client's word moves the copy is never more than half a block and 0.035 an input
+
+#### Scenario: An honest client a little off
+- **WHEN** a client bounces off slime or a bed a little otherwise than BDS, shows a hit an input late, or lets go of its keys in the water an input later (the phases of `bds-1.26.51-movement.json`)
+- **THEN** it is corrected on the inputs BDS corrected and on no other, to BDS's position and velocity
+
+#### Scenario: Ground claimed in the air
+- **WHEN** a client that falls says with every input that it stands a little over where the copy is
+- **THEN** the copy goes on falling and never jumps from there
+- **AND** nothing of the place of a client that does not say it stands is taken
+
+#### Scenario: The vector that moves a player
+- **WHEN** an input's analog move vector is not zero
+- **THEN** it alone moves the copy; and where it is zero the direction keys do, at full length, whatever the other two vectors say
+
 #### Scenario: A number that is none
 - **WHEN** a client sends an input with a NaN or infinite number anywhere but in the rotation of a vehicle
 - **THEN** the input is dropped before it counts as one: it moves and turns nobody, carries out no block action, advances no break, takes none of the player's time and is not answered
 - **AND** the next good input goes on with the speed the player had
 
-Evidence: crates/unastar-rules/src/movement/mod.rs (`step`), crates/unastar-rules/src/movement/authority.rs (`Authority::judge`), crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), crates/unastar/src/server/game/packets.rs (`has_no_number`), crates/unastar/src/entity/player_life/tests/no_number.rs (`an_input_with_a_number_that_is_none_advances_nothing`, `inputs_with_a_number_that_is_none_cost_no_time`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`, `close_positions_bds_keeps_are_taken`, `cheated_falls_hurt_like_bds`, `a_teleport_sized_jump_is_corrected`), crates/unastar/src/entity/player_life/testdata/bds-1.26.51-authority.json
+Evidence: crates/unastar-rules/src/movement/mod.rs (`step`), crates/unastar-rules/src/movement/authority.rs (`Authority::judge`), crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`process_auth_input`), crates/unastar/src/server/game/packets.rs (`has_no_number`), crates/unastar/src/entity/player_life/tests/no_number.rs (`an_input_with_a_number_that_is_none_advances_nothing`, `inputs_with_a_number_that_is_none_cost_no_time`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`, `cheated_falls_hurt_like_bds`, `a_teleport_sized_jump_is_corrected`), crates/bds-sweep/tests/movement_authority.rs (`the_copy_follows_and_corrects_a_client_like_bds`, `an_honest_client_is_corrected_where_bds_did`), crates/unastar-rules/src/movement/server/tests.rs (`a_word_moves_the_copy_no_farther_than_its_allowance`, `a_word_ends_no_fall`), crates/unastar/src/entity/player_life/testdata/bds-1.26.51-authority.json
 
 ### Requirement: A server teleport is enforced on the next input
 When the server moves a player (a command, a plugin, an ender pearl or chorus fruit), it SHALL NOT simulate the player's next input: the copy MUST stay at rest at the destination, and a reported position beyond the acceptance threshold MUST be corrected to it, whether or not the input says `HandledTeleport` and even when that input would otherwise be trusted. A respawn MUST NOT count as a teleport: the next input is simulated from the spawn point.
@@ -106,6 +161,11 @@ When the server moves a player (a command, a plugin, an ender pearl or chorus fr
 - **WHEN** a client ignores a teleport and every correction (phase `tp_ignore_uncorrected`)
 - **THEN** the copy stays at the destination and the client is corrected on the inputs BDS corrected
 
+#### Scenario: A teleport into the air
+- **WHEN** a client is teleported into the air and says with every input that it hangs there
+- **THEN** its copy falls from the second input on, whatever it says, and it is corrected on the first input and on the sixth after that, as on BDS
+- **AND** a client that plays on from a correction is not corrected again, but for the inputs that were on their way when it heard of it, up to half a second late
+
 #### Scenario: A respawn the client ignores
 - **WHEN** a respawned client's next input still reports where it died
 - **THEN** that input is corrected to the copy simulated from the spawn point through that input
@@ -113,7 +173,7 @@ When the server moves a player (a command, a plugin, an ender pearl or chorus fr
 Evidence: crates/unastar/src/entity/player_life/authority.rs (`PlayerMotion::teleported`, `PlayerMotion::respawned`), crates/unastar/src/command/exec/teleport.rs, crates/unastar/src/server/game/item_use/mod.rs (`teleport`), crates/unastar/src/server/game/plugins.rs, crates/unastar/src/entity/player_life/respawn.rs, crates/unastar/src/server/game/command_tests.rs (`a_teleport_cannot_be_undone_by_the_input_already_on_its_way`), crates/unastar/src/entity/player_life/tests/authority.rs (`the_copy_moves_and_corrects_like_bds`), crates/unastar/src/entity/player_life/tests/respawn.rs (`the_copy_of_the_player_respawns_with_it`)
 
 ### Requirement: Movement the simulation does not cover is trusted
-The server SHALL take a client's state without judging it where the simulation does not reproduce vanilla: flight in a game mode that can fly, nearby blocks with rules of their own, movement enchantments where they act, a crawl space, a client only slower than the copy's simulation of its keys, or the first input after a join or respawn near the spawn point. Each trust MUST be bounded by the move it allows.
+The server SHALL take a client's state without judging it where the simulation does not reproduce vanilla: flight in a game mode that can fly, powder snow, a client moved by exactly a part of its keys' push, or the first input after a join or respawn near the spawn point. Each trust MUST be bounded by the move it allows.
 
 #### Scenario: Replayed vanilla movement
 - **WHEN** the BDS movement capture's phases (walking, sprinting, sneaking, jumps, swims, glides, falls onto slime, beds, hay, water and powder snow, fire, lava, knockback) are replayed
@@ -132,7 +192,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the flag is ignored and the input is judged and corrected
 
 #### Scenario: Situations the simulation does not cover
-- **WHEN** a standing player sends an input next to falling water, on powder snow in leather boots, under a block at eye height
+- **WHEN** a standing player sends an input on powder snow in leather boots
 - **THEN** the input is trusted and no correction is sent
 
 #### Scenario: Enchanted gear and weaving
@@ -150,17 +210,18 @@ The server SHALL take a client's state without judging it where the simulation d
 - **THEN** the copy gets the push of the trident's level once, on top of its own velocity, and both inputs are judged
 
 #### Scenario: Situations the movement differential confirmed
-- **WHEN** a standing player sends an input under slowness or levitation, next to scaffolding, a lava source or a bubble column, or in flowing water
+- **WHEN** a standing player sends an input under slowness or levitation, next to scaffolding or a bubble column, in or beside any water or lava, or under a block at eye height
 - **THEN** the input is judged, not trusted
 
 #### Scenario: A swimmer's height the simulation is not sure of
-- **WHEN** a player swims with the jump key held, or at the surface, whatever its speed and however it turns its look, or goes under again after its swim stopped there
-- **THEN** the copy follows the height and vertical velocity it reports as far as the rules in question can take them, and judges the input as any other
+- **WHEN** a player swims at the surface looking between level and 30 degrees down, or goes under again after its swim stopped there and it looked between level and 20 up two inputs earlier
+- **THEN** the copy follows the height and vertical velocity it reports as far as either rule can take them, and judges the input as any other
+- **AND** a swimmer with the jump key held, or with any other look at the surface, is judged by the simulation alone
 - **AND** a knockback it refuses is corrected
 
 #### Scenario: A false height repeated
 - **WHEN** a client reports the highest position it can, the same position again or a false velocity, for 400 inputs, swimming or in a bubble column
-- **THEN** a swimmer rises no more than 1.5 blocks over the water, a rider higher than an honest one only by the tenth of a block an input that is accepted of anyone, and both fall back
+- **THEN** a swimmer rises no more than 1.5 blocks over the water, a rider higher than an honest one only by what is accepted of anyone, half a block and 0.035 an input, and both fall back
 
 #### Scenario: A position a little inside a block
 - **WHEN** a client reports a position up to 0.005 blocks inside a floor, a roof or a wall, again and again
@@ -174,15 +235,24 @@ The server SHALL take a client's state without judging it where the simulation d
 #### Scenario: Movement BDS made itself
 - **WHEN** a client reports, input by input, the positions of any committed BDS trace of the movement corpus
 - **THEN** no correction is sent
-- **AND** of the measured traces only the players of those listed by the rule still missing are corrected, none of them for turning its look while it surfaces
+- **AND** neither is one that reports those of the measured corpus (`corpus-measure.json`)
 
 #### Scenario: The movement attribute under effects
 - **WHEN** a player sprints under slowness II
 - **THEN** its movement attribute is 0.091 with the `MovementSlowdown` modifier (-0.3) listed before the sprint's
 
 #### Scenario: A slower client
-- **WHEN** a client eats while it walks, or holds the sprint key at 6 food, and so moves slower than the copy's simulation of its keys
+- **WHEN** a client eats while it walks, jumps, slides on ice or turns, and so moves by a part of its keys' push
 - **THEN** each such input is taken and no correction is sent
+- **AND** while it is elsewhere for another reason, a knockback it has not heard of, the copy goes on by the same part for up to 20 inputs
+
+#### Scenario: Effects heard of late
+- **WHEN** the speed of a player changes and its client moves by the old one for up to half a second
+- **THEN** its inputs are judged by the effects it had before, and no correction is sent
+
+#### Scenario: The end of a creative flight
+- **WHEN** a player in an elytra ends its flight with a second press of the jump key
+- **THEN** that input still moves as a flight, the elytra opens with it, and the copy glides from the next one on, as on BDS
 
 #### Scenario: A knockback refused
 - **WHEN** a client stands still after the server knocks it back
@@ -204,7 +274,7 @@ The server SHALL take a client's state without judging it where the simulation d
 - **WHEN** a client starts sprinting during trusted inputs and keeps sprinting after they end
 - **THEN** the copy follows it exactly, at sprint speed, without a correction
 
-Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_falling_water_is_trusted`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `a_player_moving_as_bds_measured_is_corrected_only_where_listed`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
+Evidence: crates/unastar/src/entity/player_life/authority.rs (`MotionTable`, `Trust`, `Situation`, `PlayerMotion::input`), crates/unastar/src/server/game/movement.rs (`MAX_AUTH_INPUT_MOVE_DELTA_PER_TICK`, `situation_of`, test `moves_within_the_delta_are_accepted_and_larger_ones_rejected`), crates/unastar/src/entity/player_life/tests/authority.rs (`flight_is_trusted_within_64_blocks`, `a_trusted_velocity_is_bounded`, `a_survival_client_cannot_fly`, `situations_the_simulation_does_not_cover_are_trusted`, `a_slower_client_is_taken`, `a_knockback_must_be_followed`, `near_trusts_do_not_reach_far`, `a_riptide_pushes_the_copy_once`, `a_riptide_started_too_soon_pushes_the_next_input`, `a_worn_out_elytra_glides_nowhere`, `no_word_about_a_glide_spares_a_fall`, `a_push_carries_no_claimed_velocity_along`, `a_sprint_goes_on_after_trusted_inputs`, `waterlogged_blocks_are_water_and_every_liquid_is_judged`), crates/unastar/src/server/game/attributes.rs (`effect_modifiers_are_listed_as_bds_sends_them`), crates/unastar-rules/src/movement/authority.rs (`follow`), crates/unastar-rules/src/movement/tests.rs (`a_dishonest_swimmer_gains_nothing_by_repeating`, `a_dishonest_rider_gains_nothing_by_repeating`, `a_swimmer_cannot_refuse_a_knockback`), crates/bds-sweep/tests/movement_diff.rs (`unastar_moves_like_bds_in_every_scenario`, `a_player_moving_as_bds_did_is_never_corrected`, `unastar_moves_like_bds_in_the_measured_scenarios`, `an_elytra_opens_and_closes_like_bds`), crates/bds-sweep/tests/movement_server.rs (`honest_players_in_random_worlds_are_corrected_no_more_than_before`), crates/unastar/src/entity/player_life/tests/movement.rs (`assert_corrections_like_bds`), [docs/parity/systems.toml](../../../docs/parity/systems.toml) (`player.movement`)
 
 ### Requirement: A trust gives a client nothing it could not do
 For every trust but flight the copy SHALL simulate the input and follow the client no farther than it could have come itself with what the trust is about: in position, along a way the player's box fits through; in velocity; and in ground contact. What is left MUST be judged like any other input. A knockback SHALL keep half of the copy's velocity, never of the reported one.
@@ -219,7 +289,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **AND** so does one beside a wall that reports a position up to 0.003 blocks inside it
 
 #### Scenario: A knockback ignored where the client is trusted
-- **WHEN** a client in powder snow in leather boots, falling water or a crawl space is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
+- **WHEN** a client in powder snow in leather boots is hit 20 times in 200 inputs and stands still, or shows only the height of each knockback
 - **THEN** it is corrected, and its copy moves most of the way an honest player's does
 
 #### Scenario: A knockback turned around by the reported velocity
@@ -255,7 +325,7 @@ For every trust but flight the copy SHALL simulate the input and follow the clie
 - **THEN** the fall hurts it as much as without, as the copy did not glide or came into each tick faster than 0.5 blocks
 
 #### Scenario: A knockback shown late in a fall
-- **WHEN** a client beside falling water is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
+- **WHEN** a client beside powder snow is hit at the edge of a cliff 15 blocks high and shows it 5 to 19 inputs later, or never
 - **THEN** the fall counts for 14 blocks or more
 
 #### Scenario: Throws that add up
@@ -568,13 +638,17 @@ A command that runs later than it was given, a queued request or a scheduled fun
 Evidence: crates/unastar/src/command/context.rs (`CommandSource::resumed`), crates/unastar/src/command/exec/function.rs (`run_due`), crates/unastar/src/server/game/commands.rs (`run_player_request`), crates/unastar/src/command/exec/kick.rs (`kick_player`), crates/unastar/src/server/game/packets.rs (`route_packet`), crates/unastar/src/server/game/privilege_tests.rs (`a_scheduled_function_keeps_no_rights_its_operator_lost`, `a_queued_command_loses_the_rights_its_sender_lost`, `a_kicked_operator_runs_nothing_more`, `an_operator_a_plugin_kicks_runs_nothing_more`)
 
 ### Requirement: Chunk radius requests are clamped
-A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius, client max)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
+A `RequestChunkRadius` after join SHALL be granted `min(requested, server.max_chunk_radius)`, with each term raised to at least 1, and answered with `ChunkRadiusUpdated` carrying the granted radius.
 
 #### Scenario: Oversized request
 - **WHEN** a client asks for radius 64 on a server whose `max_chunk_radius` is 12
 - **THEN** the player's chunk radius becomes 12 and `ChunkRadiusUpdated` says 12
 
-Evidence: crates/unastar/src/server/game/chunks.rs (`handle_chunk_radius_request`, `granted_chunk_radius`, test `chunk_radius_requests_are_clamped`)
+#### Scenario: Live view exceeds the client generation hint
+- **WHEN** a stationary player requests 120 chunks with a generation hint of 28 and a server limit of 255
+- **THEN** `ChunkRadiusUpdated` grants 120 and `NetworkChunkPublisherUpdate` announces 1920 blocks in the same tick
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`chunk_radius_requests_are_clamped`, `live_chunk_radius_exceeds_the_generation_hint`, `live_chunk_radius_respects_the_server_limit`)
 
 ### Requirement: Command lines cannot exhaust the stack
 Parsing a command line and running it SHALL NOT recurse per subcommand or per nested command: the parser MUST check a line of any length, nested `run` lines included, with a stack of its own, and `/execute` MUST run its chain and the `/execute` lines it runs on a stack of its own. A chain whose contexts would run through more than 640 subcommands, counting those of the `/execute` lines it runs, MUST answer one failure and nothing else. See decision 0058.
@@ -640,6 +714,19 @@ A sub-chunk in the player's view SHALL wait at most once however often it is nam
 - **THEN** the tick answers at most 16,384 of the copies, none of them waits, and the player's next request is still answered
 
 Evidence: crates/unastar/src/server/game/chunks.rs (`take_wanted`, `handle_subchunk_request`, tests `one_request_cannot_ask_for_more_than_a_tick_answers`, `a_flooding_client_is_answered_and_its_queue_stays_within_its_view`)
+
+### Requirement: A full outbound queue leaves no missing sub-chunk
+A sub-chunk in the player's view whose answer the outbound queue has no room for SHALL wait for a later tick. A column MUST NOT count as acknowledged while anything asked of it waits, in whichever request. The player MUST NOT become a viewer of a column nothing was sent of.
+
+#### Scenario: Sub-chunks asked for while the outbound queue is full
+- **WHEN** a player asks for the sub-chunks of its view while its outbound queue has no room, or room for one packet
+- **THEN** each is answered once, as room comes, and a column is acknowledged when all of it was answered
+
+#### Scenario: Two requests for one column
+- **WHEN** two requests name different heights of a column in one tick and there is room for the answer to the first only
+- **THEN** the column is acknowledged once the second is answered as well
+
+Evidence: crates/unastar/src/server/game/chunks.rs (`apply_chunk_requests`, `send_answer`, tests `answers_a_full_queue_refused_are_given_later`, `a_column_is_not_acknowledged_while_a_part_of_it_waits`, `a_column_nothing_was_sent_of_has_no_viewer`)
 
 ### Requirement: Chunk sends are clocked by acknowledgements
 Chunk streaming SHALL apply no per-tick count. Each player MUST have a send window of `LevelChunk`s not yet acknowledged by an answered `SubChunkRequest`: it starts at 128, grows by one per acknowledgement within 400 ms up to 256, halves (at most once per 400 ms, never below 8) when acknowledgements come later, and stops counting a column after 3 s. A single `SubChunk` packet MUST carry about 128 KiB of answers at most.

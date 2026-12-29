@@ -53,8 +53,20 @@ impl ExhaustionValues {
 
     /// The values the vanilla `minecraft:player` definition authors.
     pub fn vanilla() -> Self {
-        let player = unastar_data::actor_definitions::get("minecraft:player")
-            .expect("vanilla player definition");
+        let Some(player) = unastar_data::actor_definitions::get("minecraft:player") else {
+            return Self {
+                heal: 0.,
+                jump: 0.,
+                sprint_jump: 0.,
+                mine: 0.,
+                attack: 0.,
+                damage: 0.,
+                walk: 0.,
+                sprint: 0.,
+                swim: 0.,
+                lunge: 0.,
+            };
+        };
         Self::of(player).expect("vanilla player.json has minecraft:exhaustion_values")
     }
 

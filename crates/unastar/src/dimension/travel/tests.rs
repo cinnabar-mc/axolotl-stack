@@ -471,6 +471,9 @@ fn own(room: &mut Room, session: u64) -> (serde_json::Value, BTreeSet<String>) {
         record.dimension = 0;
         // Counts on.
         record.time_since_rest = 0;
+        for effect in &mut record.effects {
+            effect.ticks = 0;
+        }
         let components = world.inspect_entity(player).expect("it is here");
         let components = components.map(|component| component.name().to_string());
         (serde_json::to_value(record).unwrap(), components.collect())
@@ -560,7 +563,7 @@ fn a_player_leaves_its_riders_and_what_happened_to_it() {
                 interact_text: "".into(),
                 on_enter: None,
                 on_exit: None,
-                off_on_top: false,
+                get_off: Default::default(),
             },
         ));
         throw_up(world, player, HOME.y);
@@ -1458,6 +1461,7 @@ fn a_player_joins_again_in_the_nether_of_the_saved_world() {
             &jolyne::WorldTemplate::default(),
             &PlayerDataStore::new(dir.0.join("players")),
             saved.as_ref(),
+            None,
             None,
         ));
         assert_eq!(place.dimension, Nether);

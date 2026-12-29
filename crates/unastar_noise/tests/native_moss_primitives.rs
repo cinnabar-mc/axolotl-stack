@@ -1,3 +1,5 @@
+#![cfg(feature = "java-data")]
+
 //! Actual native configured-feature consumer fixtures, deliberately isolated
 //! from natural terrain. Every write (including overwritten states) and the
 //! continuing decoration RNG are compared; this is not full-world parity.

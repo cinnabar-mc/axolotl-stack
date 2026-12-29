@@ -139,9 +139,6 @@ pub fn end_strays(mut commands: Commands, strays: Query<Entity, Stray>) {
 #[component(storage = "SparseSet")]
 pub struct ProjectileFlight {
     pub owner: Option<Entity>,
-    /// The mob it last bounced off ([`reflect`]), which it does not hit again.
-    /// From then on it can hit its owner.
-    pub bounced_off: Option<Entity>,
     /// The server tick of its first flight tick.
     pub launched_tick: u64,
     /// A fully drawn bow or a crossbow shot: speed damage gets the

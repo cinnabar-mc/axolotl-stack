@@ -1,8 +1,7 @@
 //! `fromHashOf` seeds: Java derives named random streams from the MD5 of a name.
 //!
 //! `PositionalRandomFactory::from_hash(hash)` XORs the two big-endian halves of
-//! `md5(name)` into the factory's seed. Computing the digests here keeps MD5 out of the
-//! runtime and turns every named stream into a constant.
+//! `md5(name)` into the factory's seed. Both the AOT compiler and runtime loader resolve names before sampling.
 
 use md5::{Digest, Md5};
 

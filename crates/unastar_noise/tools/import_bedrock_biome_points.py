@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """What a newer Java version's overworld climate points have beyond the pinned list.
 
-    import_bedrock_biome_points.py REPORT --java-version 26.3 [--java-data DIR]
+    import_bedrock_biome_points.py REPORT --java-version 26.3 --java-data DIR
 
 REPORT is `reports/biome_parameters/minecraft/overworld.json` of that version's data
 generator (see `java_data/README.md`). BDS 1.26.51 has the biomes of Java 26.3, the pinned
@@ -21,7 +21,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("report", type=Path)
     parser.add_argument("--java-version", required=True)
-    parser.add_argument("--java-data", type=Path, default=Path(__file__).resolve().parents[1] / "java_data")
+    parser.add_argument("--java-data", type=Path, required=True)
     args = parser.parse_args()
 
     pinned = json.loads((args.java_data / "biome_parameters_overworld.json").read_text("utf-8"))

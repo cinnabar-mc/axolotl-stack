@@ -1,15 +1,18 @@
 //! AOT worldgen toolchain: parse data into IR, analyze, emit Rust into `OUT_DIR`.
 //!
-//! Inputs: `worldgen_data/` (the pinned Java version's `data/minecraft/worldgen`, unchanged)
-//! and `java_data/` (Java reports and Java->Bedrock maps, see `java_data/README.md`).
+//! Local registries and reports come from UNASTAR_JAVA_DATA_DIR.
+//! Mappings and measurements stay in java_data/ (see its README).
 //! Layout: `codegen/parser/<family>.rs` (JSON -> IR), `codegen/data/` (non-worldgen
 //! tables), `codegen/analyzer/` (density graph), `codegen/emitter/<family>.rs`
 //! (IR -> `OUT_DIR/<module>.rs`, registered in `emitter::emit_all`).
 
+#[cfg(feature = "java-data")]
 mod codegen;
 
+#[cfg(feature = "java-data")]
 use std::path::PathBuf;
 
+#[cfg(feature = "java-data")]
 fn load_nether_biome_parameters(
     java_data: &std::path::Path,
 ) -> Result<codegen::data::biome_parameters::BiomeParameters, String> {
@@ -49,21 +52,32 @@ fn load_nether_biome_parameters(
     })
 }
 
+#[cfg(not(feature = "java-data"))]
 fn main() {
-    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let output_dir = PathBuf::from(std::env::var("OUT_DIR").unwrap());
-    let json_root = manifest_dir.join("worldgen_data");
-    let java_data = manifest_dir.join("java_data");
+    println!("cargo:rerun-if-changed=build.rs");
+}
 
-    for dir in ["worldgen_data", "java_data", "codegen"] {
-        println!("cargo:rerun-if-changed={dir}");
-        for e in walkdir::WalkDir::new(manifest_dir.join(dir))
-            .into_iter()
-            .flatten()
-        {
-            println!("cargo:rerun-if-changed={}", e.path().display());
-        }
+#[cfg(feature = "java-data")]
+fn main() {
+    println!("cargo:rerun-if-env-changed=UNASTAR_JAVA_DATA_DIR");
+    let root = std::env::var_os("UNASTAR_JAVA_DATA_DIR")
+        .filter(|path| !path.is_empty())
+        .map(PathBuf::from)
+        .expect("java-data needs UNASTAR_JAVA_DATA_DIR pointing to local worldgen_data/ and java_data/ (see unastar_noise/java_data/README.md)");
+    let output_dir = PathBuf::from(std::env::var_os("OUT_DIR").unwrap());
+    let json_root = root.join("worldgen_data");
+    let java_data = root.join("java_data");
+    for dir in [&json_root, &java_data] {
+        assert!(
+            dir.is_dir(),
+            "UNASTAR_JAVA_DATA_DIR is missing {}",
+            dir.display()
+        );
+        println!("cargo:rerun-if-changed={}", dir.display());
     }
+    let tables = std::path::Path::new("java_data");
+    println!("cargo:rerun-if-changed=java_data");
+    println!("cargo:rerun-if-changed=codegen");
 
     let noises = codegen::parser::noise::parse_all(&json_root.join("noise"))
         .expect("Failed to parse noise definitions");
@@ -96,9 +110,9 @@ fn main() {
         structures.pools.len(),
         structures.processor_lists.len()
     );
-    let java_blocks = codegen::data::java_blocks::JavaBlocks::load(&java_data)
+    let java_blocks = codegen::data::java_blocks::JavaBlocks::load(&java_data, tables)
         .unwrap_or_else(|e| panic!("Failed to load java_data block tables: {e}"));
-    let bedrock_biome_ids = codegen::emitter::java_biomes::load_bedrock_ids(&java_data)
+    let bedrock_biome_ids = codegen::emitter::java_biomes::load_bedrock_ids(tables)
         .unwrap_or_else(|e| panic!("Failed to load java_data biome ids: {e}"));
     let [biome_parameters, bedrock_biome_points] = [
         "biome_parameters_overworld.json",

@@ -24,7 +24,6 @@ use toml_edit::{Array, DocumentMut};
 use tracing::{error, info, warn};
 use tracing_subscriber::{EnvFilter, fmt};
 
-mod data_generator;
 mod generator;
 mod ir;
 mod overrides;
@@ -60,20 +59,14 @@ struct CliArgs {
     list_versions: bool,
     log_filter: String,
     minecraft_data: Option<PathBuf>,
-    bedrock_data: Option<PathBuf>,
     mojang_docs: Option<PathBuf>,
     endstone_docs: Option<PathBuf>,
     protocolgen_manifest: Option<PathBuf>,
     overrides: Option<PathBuf>,
     output_dir: Option<PathBuf>,
     emit_wire_manifest: Option<PathBuf>,
-    /// Generation targets (composable)
+    /// Generate protocol code (default)
     gen_proto: bool,
-    gen_items: bool,
-    gen_blocks: bool,
-    gen_block_states: bool,
-    gen_entities: bool,
-    gen_biomes: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -97,18 +90,12 @@ VERSION SELECTION:
   --versions <LIST>       Generate a comma-separated list, e.g. "1.21.130,1.20.80"
   --list-versions         Print available Bedrock versions and exit
 
-GENERATION TARGETS (composable, default: all):
-  --proto                 Generate protocol code only
-  --items                 Generate item data only
-  --blocks                Generate block data only
-  --block-states          Generate block state data only
-  --entities              Generate entity data only
-  --biomes                Generate biome data only
+GENERATION TARGETS:
+  --proto                 Generate protocol code (default)
 
 OTHER OPTIONS:
   --source <NAME>         Protocol source: protocolgen (default), endstone, mojang, or prismarine
   --minecraft-data <DIR>  Path to a minecraft-data checkout (defaults to ./minecraft-data)
-  --bedrock-data <DIR>    Path to a pmmp/BedrockData checkout (defaults to ./bedrock-data)
   --mojang-docs <DIR>     Path to a bedrock-protocol-docs checkout (defaults to ./bedrock-protocol-docs)
   --endstone-docs <DIR>   Path to an endstone protocol-docs checkout (defaults to ./endstone-docs)
   --protocolgen-manifest <FILE>
@@ -132,7 +119,6 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut log_filter = "info".to_string();
     let mut source = ProtocolSource::Protocolgen;
     let mut minecraft_data: Option<PathBuf> = None;
-    let mut bedrock_data: Option<PathBuf> = None;
     let mut mojang_docs: Option<PathBuf> = None;
     let mut endstone_docs: Option<PathBuf> = None;
     let mut protocolgen_manifest: Option<PathBuf> = None;
@@ -140,13 +126,7 @@ fn parse_args() -> Result<CliArgs, String> {
     let mut output_dir: Option<PathBuf> = None;
     let mut emit_wire_manifest: Option<PathBuf> = None;
 
-    // Generation targets - all false means "generate all"
-    let mut gen_proto = false;
-    let mut gen_items = false;
-    let mut gen_blocks = false;
-    let mut gen_block_states = false;
-    let mut gen_entities = false;
-    let mut gen_biomes = false;
+    let mut gen_proto = true;
 
     let mut it = std::env::args().skip(1).peekable();
     while let Some(arg) = it.next() {
@@ -165,11 +145,6 @@ fn parse_args() -> Result<CliArgs, String> {
                 source = parse_source(&raw)?;
             }
             "--proto" | "--protocol" => gen_proto = true,
-            "--items" => gen_items = true,
-            "--blocks" => gen_blocks = true,
-            "--block-states" | "--blockstates" => gen_block_states = true,
-            "--entities" => gen_entities = true,
-            "--biomes" => gen_biomes = true,
             "--versions" | "--version" | "-v" => {
                 let raw = it
                     .next()
@@ -188,12 +163,6 @@ fn parse_args() -> Result<CliArgs, String> {
                     .next()
                     .ok_or_else(|| "--minecraft-data expects a path".to_string())?;
                 minecraft_data = Some(PathBuf::from(raw));
-            }
-            "--bedrock-data" => {
-                let raw = it
-                    .next()
-                    .ok_or_else(|| "--bedrock-data expects a path".to_string())?;
-                bedrock_data = Some(PathBuf::from(raw));
             }
             "--endstone-docs" => {
                 let raw = it
@@ -243,9 +212,6 @@ fn parse_args() -> Result<CliArgs, String> {
             _ if arg.starts_with("--minecraft-data=") => {
                 minecraft_data = Some(PathBuf::from(arg.trim_start_matches("--minecraft-data=")));
             }
-            _ if arg.starts_with("--bedrock-data=") => {
-                bedrock_data = Some(PathBuf::from(arg.trim_start_matches("--bedrock-data=")));
-            }
             _ if arg.starts_with("--source=") => {
                 source = parse_source(arg.trim_start_matches("--source="))?;
             }
@@ -282,29 +248,6 @@ fn parse_args() -> Result<CliArgs, String> {
         return Err("Use either --latest or --versions (not both)".to_string());
     }
 
-    // If no generation targets specified, generate all
-    let none_specified = !gen_proto
-        && !gen_items
-        && !gen_blocks
-        && !gen_block_states
-        && !gen_entities
-        && !gen_biomes;
-    if none_specified {
-        if source != ProtocolSource::Prismarine {
-            // Mojang's repository is a protocol schema source; selecting it
-            // without an explicit target should therefore do the useful thing
-            // instead of attempting Prismarine data generation.
-            gen_proto = true;
-        } else {
-            gen_proto = true;
-            gen_items = true;
-            gen_blocks = true;
-            gen_block_states = true;
-            gen_entities = true;
-            gen_biomes = true;
-        }
-    }
-
     Ok(CliArgs {
         source,
         versions,
@@ -313,7 +256,6 @@ fn parse_args() -> Result<CliArgs, String> {
         list_versions,
         log_filter,
         minecraft_data,
-        bedrock_data,
         mojang_docs,
         endstone_docs,
         protocolgen_manifest,
@@ -321,11 +263,6 @@ fn parse_args() -> Result<CliArgs, String> {
         output_dir,
         emit_wire_manifest,
         gen_proto,
-        gen_items,
-        gen_blocks,
-        gen_block_states,
-        gen_entities,
-        gen_biomes,
     })
 }
 
@@ -396,17 +333,6 @@ fn generate_protocolgen_source(
     root: &Path,
     valentine_root: &Path,
 ) -> Result<(), Box<dyn std::error::Error>> {
-    if args.gen_items
-        || args.gen_blocks
-        || args.gen_block_states
-        || args.gen_entities
-        || args.gen_biomes
-    {
-        return Err(
-            "protocolgen provides protocol schemas only; use --source prismarine for block, item, entity and biome data"
-                .into(),
-        );
-    }
     if args.emit_wire_manifest.is_some() {
         return Err(
             "--emit-wire-manifest is redundant for --source protocolgen because its input is already the canonical wire manifest"
@@ -509,17 +435,6 @@ fn generate_schema_source(
 ) -> Result<(), Box<dyn std::error::Error>> {
     if args.source == ProtocolSource::Protocolgen {
         return generate_protocolgen_source(args, root, valentine_root);
-    }
-    if args.gen_items
-        || args.gen_blocks
-        || args.gen_block_states
-        || args.gen_entities
-        || args.gen_biomes
-    {
-        return Err(
-            "this protocol source provides protocol schemas only; use --source prismarine for block, item, entity and biome data"
-                .into(),
-        );
     }
 
     let (docs_arg, default_dir) = if args.source == ProtocolSource::Endstone {
@@ -794,12 +709,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         .map(|p| if p.is_relative() { root.join(p) } else { p })
         .unwrap_or_else(|| root.join("minecraft-data"));
 
-    let bedrock_data_root = args
-        .bedrock_data
-        .clone()
-        .map(|p| if p.is_relative() { root.join(p) } else { p })
-        .unwrap_or_else(|| root.join("bedrock-data"));
-
     let valentine_root = if let Some(path) = args.output_dir.clone() {
         if path.is_relative() {
             root.join(path)
@@ -952,30 +861,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 "Generating Bedrock sources"
             );
 
-            // Resolve data paths from minecraft-data
-            let resolve_data_path = |key: &str, default_file: &str| -> Option<PathBuf> {
-                data.get(key)
-                    .and_then(|v| v.as_str())
-                    .map(|p| {
-                        let mut path = minecraft_data_root.join("data").join(p);
-                        if !p.ends_with(".json") {
-                            path = path.join(default_file);
-                        }
-                        path
-                    })
-                    .filter(|p| p.exists())
-            };
-
-            let items_path = resolve_data_path("items", "items.json");
-            let blocks_path = resolve_data_path("blocks", "blocks.json");
-            let block_states_path = resolve_data_path("blockStates", "blockStates.json");
-            let entities_path = resolve_data_path("entities", "entities.json");
-            let biomes_path = resolve_data_path("biomes", "biomes.json");
-            let legacy_path = resolve_data_path("legacy", "legacy.json").or_else(|| {
-                let p = minecraft_data_root.join("data/bedrock/common/legacy.json");
-                if p.exists() { Some(p) } else { None }
-            });
-
             // Generate protocol code if requested
             let mut crate_dependencies = HashSet::new();
             if args.gen_proto {
@@ -1021,40 +906,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                         error!(minecraft_version = %version, error = %e, "Error generating protocol");
                         continue;
                     }
-                }
-            }
-
-            // Generate data modules if requested
-            let data_config = data_generator::GenerateConfig {
-                items: args.gen_items,
-                blocks: args.gen_blocks,
-                block_states: args.gen_block_states,
-                entities: args.gen_entities,
-                biomes: args.gen_biomes,
-            };
-
-            if data_config.any() {
-                // Check for canonical_block_states.nbt from pmmp/BedrockData
-                let canonical_block_states = {
-                    let p = bedrock_data_root.join("canonical_block_states.nbt");
-                    if p.exists() { Some(p) } else { None }
-                };
-
-                let data_paths = data_generator::DataPaths {
-                    items: items_path,
-                    blocks: blocks_path,
-                    block_states: block_states_path,
-                    entities: entities_path,
-                    biomes: biomes_path,
-                    legacy: legacy_path,
-                    canonical_block_states,
-                };
-
-                if let Err(e) =
-                    data_generator::generate_version_data(&data_config, &data_paths, &crate_src_dir)
-                {
-                    error!(minecraft_version = %version, error = %e, "Error generating data");
-                    continue;
                 }
             }
 
@@ -1770,7 +1621,6 @@ name = \"valentine\"
             list_versions: false,
             log_filter: "error".to_string(),
             minecraft_data: None,
-            bedrock_data: None,
             mojang_docs: None,
             endstone_docs: None,
             protocolgen_manifest: None,
@@ -1778,11 +1628,6 @@ name = \"valentine\"
             output_dir: Some(output.clone()),
             emit_wire_manifest: None,
             gen_proto: true,
-            gen_items: false,
-            gen_blocks: false,
-            gen_block_states: false,
-            gen_entities: false,
-            gen_biomes: false,
         };
         generate_schema_source(&args, manifest_dir, &output).expect("generate Mojang temp crate");
 
@@ -1924,7 +1769,6 @@ name = \"valentine\"
             list_versions: false,
             log_filter: "error".to_string(),
             minecraft_data: None,
-            bedrock_data: None,
             mojang_docs: None,
             endstone_docs: None,
             protocolgen_manifest: Some(manifest),
@@ -1932,11 +1776,6 @@ name = \"valentine\"
             output_dir: Some(output.clone()),
             emit_wire_manifest: None,
             gen_proto: true,
-            gen_items: false,
-            gen_blocks: false,
-            gen_block_states: false,
-            gen_entities: false,
-            gen_biomes: false,
         };
         generate_schema_source(&args, manifest_dir, &output)
             .expect("generate protocolgen temp crate");

@@ -97,6 +97,9 @@ mod tests {
     /// Each map has the texture and the name the pack gives its data value.
     #[test]
     fn map_data_values_are_the_packs_texture_positions() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let path = format!("{PACK}/resource_pack/textures/item_texture.json");
         let text = std::fs::read_to_string(path).unwrap();
         let start = text.find("\"textures/items/map_filled\"").unwrap();
@@ -128,6 +131,9 @@ mod tests {
     /// The destinations of every `exploration_map` the pack ships are known.
     #[test]
     fn every_destination_of_the_pack_has_a_map() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         fn destinations(value: &Value, found: &mut Vec<String>) {
             match value {
                 Value::Object(fields) => {

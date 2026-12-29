@@ -228,7 +228,7 @@ fn a_fang_bites_once_and_leaves() {
 #[test]
 fn a_fangs_add_actor_matches_the_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/evocation_fang.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/evocation_fang.bin"
     ));
     let mut a = floor(364, Difficulty::Normal, GameMode::Creative);
     let fang = spawn_fang(a.world(), None, GROUND, 0.0, FANG_LIFE);
@@ -281,7 +281,7 @@ fn heights(actor: &str) -> Vec<Option<f64>> {
 #[test]
 fn a_summoned_ghost_looks_and_rises_as_on_bds() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/elder_guardian_ghost.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/elder_guardian_ghost.bin"
     ));
     let mut a = floor(366, Difficulty::Normal, GameMode::Creative);
     let ghost = guardian_ghost::spawn(a.world(), GROUND, 0.0);

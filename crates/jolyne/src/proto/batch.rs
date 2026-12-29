@@ -596,12 +596,16 @@ pub(crate) mod tests {
             status(PlayStatusPacketStatus::PlayerSpawn),
         ];
         for algorithm in [BatchCompression::Deflate, BatchCompression::Snappy] {
-            for (threshold, marker) in [(0, algorithm), (512, BatchCompression::None)] {
+            for (level, threshold, marker) in [
+                (7, 0, algorithm),
+                (7, 512, BatchCompression::None),
+                (0, 0, BatchCompression::None),
+            ] {
                 let batch = encode_batch_multi(
                     &packets,
                     BatchEncoding {
                         algorithm,
-                        ..settings(true, 7, threshold, true)
+                        ..settings(true, level, threshold, true)
                     },
                 )
                 .unwrap();

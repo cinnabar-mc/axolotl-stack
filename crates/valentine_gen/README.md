@@ -25,8 +25,8 @@ Protocolgen manifests retain the `1.26.70` schema label used for generated
 module/feature names.
 
 An alternate canonical manifest may be selected with
-`--protocolgen-manifest <FILE>`. Protocolgen provides protocol schemas only.
-Prismarine remains the source for block, item, entity, and biome data.
+`--protocolgen-manifest <FILE>`. `valentine_gen` generates protocol code only;
+game data (blocks, items, entities, biomes) comes from `unastar-data`.
 
 `reference/actor-symbols.json` holds the non-wire actor reference symbols:
 `ActorDataIDs` and `ActorFlags` from Mojang's
@@ -178,10 +178,10 @@ format or write preserves the previous generated module. The same staged write
 `bedrock` surface modules, each version crate's `Cargo.toml` and the updated
 `valentine` manifest.
 
-Prismarine data-only generation merges existing live version declarations into
+Prismarine surface generation merges existing live version declarations into
 its manifest and surface updates. A version absent from minecraft-data is kept
-when its version crate still exists, so refreshing legacy data cannot remove the
-default protocolgen-backed crate or its feature.
+when its version crate still exists, so refreshing legacy protocol surfaces
+cannot remove the default protocolgen-backed crate or its feature.
 
 Surface refreshes also regenerate `valentine/src/bedrock/borrowed.rs` with
 version-independent core borrowing primitives only. Packet views are exported by
@@ -236,7 +236,6 @@ The test suite generates Mojang output in a temporary directory and runs
 cargo run -p valentine_gen -- --latest
 cargo run -p valentine_gen -- --protocolgen-manifest /path/to/manifest.json
 cargo run -p valentine_gen -- --source endstone --latest --proto
-cargo run -p valentine_gen -- --source prismarine --latest --items --blocks
 cargo run -p valentine_gen -- --list-versions
 cargo run -p valentine_gen -- --latest --log debug
 ```

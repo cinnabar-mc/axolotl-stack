@@ -92,16 +92,15 @@ RUSTFLAGS="-C target-cpu=native" cargo build --release -p unastar
 it is missing (see [`crates/unastar/README.md`](crates/unastar/README.md)). It listens on
 `127.0.0.1:19132` and requires Xbox Live sign-in unless you set `server.online_mode = false`.
 
-The default world generator is Java-style, which needs the `java-worldgen` feature and a local
-Java Edition 1.21.11 `server.jar` (its structure templates are read at build time and never committed):
+Run `cargo run --release -p unastar` for a flat world. Both `super_flat` and
+`void_spawn_platform` work without a game install. The terrain generators share
+[local worldgen tables](crates/unastar_noise/java_data/README.md). Prepare those
+first and set `UNASTAR_JAVA_DATA_DIR` to their absolute path.
 
-```bash
-UNASTAR_JAVA_SERVER_JAR=/path/to/server.jar cargo run --release -p unastar --features java-worldgen
-```
-
-Without that jar, set `[world.generator] kind = "super_flat"` in `unastar.toml` and run
-`cargo run --release -p unastar`. The Bedrock-style generator (`kind = "bedrock"`) instead needs
-`--features bedrock-worldgen` and `UNASTAR_BDS_DIR` pointing at a local BDS 1.26.51 server directory.
+| `world.generator.kind` | Build feature | Additional build input |
+|---|---|---|
+| `java` | `java-worldgen` | `UNASTAR_JAVA_SERVER_JAR` pointing at Java 1.21.11 server.jar |
+| `bedrock` | `bedrock-worldgen` | `UNASTAR_BDS_DIR` pointing at a BDS 1.26.51 installation |
 
 ### Tests
 CI (`.github/workflows/test.yml`) runs `cargo fmt --all -- --check`,

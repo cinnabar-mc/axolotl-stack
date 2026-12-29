@@ -28,7 +28,7 @@ mod partially_exposed_blob;
 #[path = "sculk_patch.rs"]
 mod sculk_patch;
 #[path = "structure_template.rs"]
-mod structure_template;
+pub(crate) mod structure_template;
 #[path = "tree.rs"]
 mod tree;
 #[path = "vegetation_patch.rs"]

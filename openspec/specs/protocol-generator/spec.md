@@ -1,20 +1,16 @@
 # protocol-generator Specification
 
 ## Purpose
-`crates/valentine_gen` turns Bedrock protocol schemas into the checked-in Valentine version crate (`crates/valentine/bedrock_versions/v1_26_70`) and the version wiring in `crates/valentine/src/bedrock` and `crates/valentine/Cargo.toml`. Its default input is the pinned protocolgen canonical manifest; PrismarineJS, Mojang and Endstone frontends remain selectable explicitly. Runtime codec behaviour of the emitted code is specified in `protocol-codec`; block/item/entity/biome data generation is out of scope here except where it rewrites the shared version wiring.
+`crates/valentine_gen` turns Bedrock protocol schemas into the checked-in Valentine version crate (`crates/valentine/bedrock_versions/v1_26_70`) and the version wiring in `crates/valentine/src/bedrock` and `crates/valentine/Cargo.toml`. Its default input is the pinned protocolgen canonical manifest; PrismarineJS, Mojang and Endstone protocol frontends remain selectable explicitly. Runtime codec behaviour of the emitted code is specified in `protocol-codec`; gameplay data comes from `unastar-data` (decision 0006), not `valentine_gen`.
 
 ## Requirements
 
 ### Requirement: Pinned protocolgen manifest is the default input
-The generator SHALL, when no `--source` is given, read the protocolgen canonical manifest at `crates/valentine_gen/protocolgen/generated/1.26.70/manifest.json` (or the file named by `--protocolgen-manifest`) and MUST reject a manifest whose `schema_version` is not 2. With the protocolgen source it MUST refuse item/block/block-state/entity/biome generation, `--all`, `--emit-wire-manifest`, and any `--versions` list that does not include the manifest's target version.
+The generator SHALL, when no `--source` is given, read the protocolgen canonical manifest at `crates/valentine_gen/protocolgen/generated/1.26.70/manifest.json` (or the file named by `--protocolgen-manifest`) and MUST reject a manifest whose `schema_version` is not 2. With the protocolgen source it MUST refuse `--all`, `--emit-wire-manifest`, and any `--versions` list that does not include the manifest's target version.
 
 #### Scenario: Unsupported manifest schema
 - **WHEN** a manifest with `schema_version` other than 2 is parsed
 - **THEN** generation fails with an "unsupported protocolgen manifest schema" error
-
-#### Scenario: Data targets with protocolgen
-- **WHEN** the generator runs with the default source and `--items`
-- **THEN** it fails, directing the user to `--source prismarine`
 
 #### Scenario: Version mismatch
 - **WHEN** `--versions` names only a version other than the manifest's target version
@@ -143,7 +139,7 @@ Evidence: crates/valentine_gen/src/generator/emitter.rs (`write_file_atomic`, te
 ### Requirement: Updates merge existing version crates
 When generation rewrites the Valentine surface (`src/bedrock/{mod,protocol/mod,version}.rs`) and `Cargo.toml`, the generator SHALL retain every version declared in the existing `version.rs` whose `bedrock_versions/<module>` crate directory still exists, and SHALL drop declarations whose crate directory is gone. It MUST NOT replace an existing `default` feature; it SHALL seed `default` only when the manifest has none. Non-generated features SHALL be preserved.
 
-#### Scenario: Prismarine data refresh keeps the protocolgen crate
+#### Scenario: Prismarine surface refresh keeps the protocolgen crate
 - **WHEN** a Prismarine surface update for 1.21.120 runs against a surface that declares 1.26.51 (crate present, default) and 1.20.0 (crate missing)
 - **THEN** the manifest keeps `default = ["bedrock_1_26_70"]`, declares features and dependencies for 1.26.51 and 1.21.120, keeps the `custom` feature, and removes every 1.20.0 reference
 

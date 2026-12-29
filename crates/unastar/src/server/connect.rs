@@ -8,10 +8,17 @@ use jolyne::stream::{Failed, Handshake, Play, Server, Transport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
 use jolyne::{BedrockStream, JolyneError, WorldTemplate};
 use p384::SecretKey;
+use std::sync::Arc;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
+use tokio_nethernet::newcomers::Newcomer;
+use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
 use crate::dimension::Dimension;
+use crate::server::bds_players::{self, Takeover};
+use crate::storage::level::dat::LevelDat;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
+use crate::world::generator::ahead::Helper;
 
 /// Why a join sequence stopped. The client has been sent a disconnect.
 #[derive(Debug, thiserror::Error)]
@@ -36,6 +43,12 @@ pub enum JoinError {
     /// key of its login.
     #[error("the login's account was not proven")]
     UnprovenAccount,
+    /// All players' places are taken.
+    #[error("the server is full")]
+    Full,
+    /// It took too long to log in while others wait ([`Newcomer`]).
+    #[error("its place went to another newcomer")]
+    Displaced,
 }
 
 /// Disconnect message for a login nobody proved, in online mode (the client's
@@ -62,6 +75,10 @@ pub struct JoinWorld<'a> {
     pub state: &'a crate::world::rules::StartGameWorldState,
     /// Who is online; the join reserves its place before StartGame.
     pub roster: &'a crate::server::game::roster::OnlineRoster,
+    /// The players' places; a proven login gets one.
+    pub places: &'a Arc<Semaphore>,
+    /// The players' records of BDS in the world, if it can have some.
+    pub bds_players: Option<&'a Takeover>,
 }
 
 /// A join that reached the client's chunk radius request.
@@ -82,6 +99,8 @@ pub struct AcceptedJoin<T: Transport> {
     pub reservation: crate::server::game::roster::Reservation,
     /// The player's account; it goes the way of `reservation`.
     pub lease: crate::server::game::roster::AccountLease,
+    /// Its place among `max_players`; dropped when its connection is gone.
+    pub place: OwnedSemaphorePermit,
 }
 
 /// Performs the complete join sequence for a connecting player.
@@ -90,9 +109,10 @@ pub struct AcceptedJoin<T: Transport> {
 /// 1. Network settings negotiation
 /// 2. Authentication
 /// 3. Encryption handshake
-/// 4. Resource pack negotiation
-/// 5. The account's lease (one session at a time), the player's record and
-///    the spawn location
+/// 4. A player's place instead of the `newcomer`'s, and the account's lease (one
+///    session at a time)
+/// 5. Resource pack negotiation, the player's record, which may be taken over from
+///    BDS's ([`bds_players`]), and the spawn location
 /// 6. A place in the online roster, then the packets BDS sends before
 ///    `StartGame` (sleeping-player count, the player's own list entry, the
 ///    clock state) and `StartGame`, returning at the client's chunk radius
@@ -108,7 +128,7 @@ pub async fn accept_join_sequence<T: Transport>(
     player_data_store: &PlayerDataStore,
     player_provider: Option<&dyn PlayerProvider>,
     session_id: u64,
-    handshake_stream: BedrockStream<Handshake, Server, T>,
+    (newcomer, handshake_stream): (Newcomer, BedrockStream<Handshake, Server, T>),
 ) -> Result<AcceptedJoin<T>, JoinError> {
     /// Tells the client why a join step failed, then surfaces the error.
     async fn reasoned<N, T: Transport>(
@@ -120,15 +140,19 @@ pub async fn accept_join_sequence<T: Transport>(
         }
     }
 
-    // 1. Network Settings
-    let login = reasoned(handshake_stream.accept_network_settings()).await?;
-
-    // 2. Auth
-    let secure = reasoned(login.authenticate()).await?;
-
-    // 3. Encryption/handshake: the identity is authenticated once the client
-    // proved it holds the login's key.
-    let packs = reasoned(secure.finish_handshake(server_key)).await?;
+    let login = async {
+        // 1. Network Settings
+        let login = reasoned(handshake_stream.accept_network_settings()).await?;
+        // 2. Auth
+        let secure = reasoned(login.authenticate()).await?;
+        // 3. Encryption/handshake: the identity is authenticated once the client
+        // proved it holds the login's key.
+        reasoned(secure.finish_handshake(server_key)).await
+    };
+    let packs = tokio::select! {
+        packs = login => packs?,
+        () = newcomer.displaced() => return Err(JoinError::Displaced),
+    };
     let identity = packs.login().identity.clone();
     // Whatever it came over: a login whose key nobody proved may be a copy of
     // somebody's, and would play with what that player has.
@@ -142,13 +166,21 @@ pub async fn accept_join_sequence<T: Transport>(
         return Err(JoinError::UnprovenAccount);
     }
 
-    // 4. Resource packs (from the listener config)
-    let start_game_state = reasoned(packs.negotiate_packs()).await?;
-
-    // 5. The account first: while another session has it, no record is what
+    // 4. Only now does it take a player's place, and the account before anything that lasts:
+    // one account holds one place, and while another session has it, no record is what
     // the player carries.
+    let Ok(seat) = world.places.clone().try_acquire_owned() else {
+        let _ = packs
+            .disconnect(
+                jolyne::valentine::EnumsConnectionDisconnectFailReason::ServerFull,
+                jolyne::stream::server::SERVER_FULL_MESSAGE,
+            )
+            .await;
+        return Err(JoinError::Full);
+    };
+    drop(newcomer);
     let Some(lease) = world.roster.lease(session_id, identity.uuid()) else {
-        let _ = start_game_state
+        let _ = packs
             .disconnect(
                 jolyne::valentine::EnumsConnectionDisconnectFailReason::LoggedInOtherLocation,
                 ACCOUNT_IN_USE_MESSAGE,
@@ -156,11 +188,25 @@ pub async fn accept_join_sequence<T: Transport>(
             .await;
         return Err(JoinError::AccountInUse);
     };
+
+    // 5. Resource packs (from the listener config)
+    let start_game_state = reasoned(packs.negotiate_packs()).await?;
     // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
     let left = lease.left_behind();
-    let mut saved_data = match player_data(left.as_deref(), player_provider, identity.uuid()).await
+    let mut saved = player_data(left.as_deref(), player_provider, identity.uuid()).await;
+    // Who played here a moment ago has its record in memory and nothing to take over.
+    if let (Some(bds), Some(provider), None) = (world.bds_players, player_provider, &left)
+        && let Some(claim) = bds_players::claim(
+            config.server.online_mode,
+            identity.uuid(),
+            &start_game_state.login().client_data,
+        )
+        && let Ok(ours) = saved
     {
+        saved = bds.at_join(ours, provider, identity.uuid(), claim).await;
+    }
+    let mut saved_data = match saved {
         Ok(saved) => saved,
         Err(error) => {
             tracing::warn!(
@@ -196,6 +242,7 @@ pub async fn accept_join_sequence<T: Transport>(
         // Without a player database it still comes back where it left.
         saved_data.as_ref().or(left.as_deref()),
         world_spawn,
+        None,
     )
     .await;
     if let Some(saved) = &mut saved_data {
@@ -220,6 +267,7 @@ pub async fn accept_join_sequence<T: Transport>(
             player_data_store,
             None,
             world_spawn,
+            None,
         );
         at_spawn.await
             == JoinPlace {
@@ -260,10 +308,10 @@ pub async fn accept_join_sequence<T: Transport>(
         .and_then(|saved| saved.enchanting_seed)
         .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
     join_params.start_game.enchantment_seed = enchanting_seed as i32;
-    // The clock, difficulty and game rules as they are now, not as the
-    // template was built at startup.
-    world.state.apply(&mut join_params.start_game);
-    house.announce(&mut join_params.start_game);
+    // Apply static house rules first, then live world state overrides so
+    // runtime changes (such as `/changesetting allow-cheats`) win over startup
+    // config.
+    apply_world_settings(&house, world.state, &mut join_params.start_game);
     // The player's game mode travels in StartGame only: BDS sends no
     // SetPlayerGameType during the join.
     crate::server::game::join::announce_player(
@@ -356,7 +404,20 @@ pub async fn accept_join_sequence<T: Transport>(
         roster_entry,
         reservation,
         lease,
+        place: seat,
     })
+}
+
+/// Applies static house rules first, then live world state overrides (clock,
+/// difficulty, game rules, world spawn, and live `commands_enabled`) so runtime
+/// changes such as `/changesetting allow-cheats` win over startup config.
+pub(crate) fn apply_world_settings(
+    house: &crate::server::house_rules::HouseRules,
+    state: &crate::world::rules::StartGameWorldState,
+    start: &mut jolyne::valentine::StartGamePacket,
+) {
+    house.announce(start);
+    state.apply(start);
 }
 
 /// What a joining player carries: what its account `left` with while no save has
@@ -440,9 +501,44 @@ pub async fn resolve_spawn_location(
     player_data_store: &PlayerDataStore,
     saved_data: Option<&PlayerData>,
 ) -> SpawnLocation {
-    resolve_join_place(config, uuid, template, player_data_store, saved_data, None)
-        .await
-        .location
+    let place = resolve_join_place(
+        config,
+        uuid,
+        template,
+        player_data_store,
+        saved_data,
+        None,
+        None,
+    );
+    place.await.location
+}
+
+/// Starts the search [`resolve_join_place`] ends with, if it will need one, so that the terrain
+/// is made while the registries compile. The point is found once and shared, whoever comes first.
+pub(crate) fn search_spawn_ahead(
+    config: &UnastarConfig,
+    saved: Option<&LevelDat>,
+    cache: Option<Arc<Cache>>,
+) -> Helper {
+    let set = saved.and_then(|dat| crate::world::level_data::saved_spawn(dat).ok()?);
+    let world = config.world;
+    if set.is_some()
+        || world.dimension != 0
+        || !world.generator.uses_generation_pool()
+        || config
+            .spawn_rules
+            .iter()
+            .any(|rule| rule.location.is_some())
+    {
+        return Helper::default();
+    }
+    let (dir, jar) = (config.java_data_dir.clone(), config.java_server_jar.clone());
+    // Without a thread, whoever asks for the place searches.
+    Helper::start("spawn-search", move || {
+        let (dir, jar) = (dir.as_deref(), jar.as_deref());
+        let generator = world.generator;
+        generator.spawn_with_data(world.bounds, dir, jar, cache.as_deref());
+    })
 }
 
 /// [`resolve_spawn_location`] in a world whose spawn a command set or the
@@ -453,6 +549,8 @@ pub async fn resolve_spawn_location(
 /// Only the previous position can be outside of the home dimension. The rule
 /// does not answer when the server does not run the dimension it names (any
 /// more), so the player spawns at home.
+///
+/// A generator's spawn comes from `cache` or goes there, if this is who finds it.
 pub async fn resolve_join_place(
     config: &UnastarConfig,
     uuid: Option<&str>,
@@ -460,6 +558,7 @@ pub async fn resolve_join_place(
     player_data_store: &PlayerDataStore,
     saved_data: Option<&PlayerData>,
     world_spawn: Option<glam::IVec3>,
+    cache: Option<Arc<Cache>>,
 ) -> JoinPlace {
     let runs = config.world.runs();
     let run = |wire: i32| runs.iter().copied().find(|runs| runs.wire() == wire);
@@ -539,10 +638,22 @@ pub async fn resolve_join_place(
     // Final fallback: template spawn (flat/void) or the generator's spawn search
     // (terrain), computed once on a blocking thread.
     if config.world.generator.uses_generation_pool() {
-        let (generator, bounds) = (config.world.generator, config.world.bounds);
-        let spawn = tokio::task::spawn_blocking(move || generator.spawn(bounds))
-            .await
-            .expect("spawn search panicked");
+        let world = config.world;
+        let (dir, jar) = (config.java_data_dir.clone(), config.java_server_jar.clone());
+        let spawn = tokio::task::spawn_blocking(move || {
+            if let Some(generator) = world.standalone_bedrock().expect("validated at startup") {
+                return crate::world::generator::ChunkPipeline::new(generator)
+                    .find_spawn_within(world.bounds);
+            }
+            world.generator.spawn_with_data(
+                world.bounds,
+                dir.as_deref(),
+                jar.as_deref(),
+                cache.as_deref(),
+            )
+        })
+        .await
+        .expect("spawn search panicked");
         return at_home(SpawnLocation {
             x: spawn.x as f32 + 0.5,
             y: spawn.y as f32,
@@ -658,7 +769,16 @@ mod tests {
             ..UnastarConfig::default()
         };
         let template = WorldTemplate::default();
-        resolve_join_place(&config, Some(UUID), &template, store, saved_data, None).await
+        resolve_join_place(
+            &config,
+            Some(UUID),
+            &template,
+            store,
+            saved_data,
+            None,
+            None,
+        )
+        .await
     }
 
     /// The previous position counts in every dimension the server runs, from
@@ -846,5 +966,48 @@ mod tests {
             UNREADABLE_PLAYER_DATA_MESSAGE,
             "Unable to load saved player data. Contact the server operator."
         );
+    }
+
+    /// The search ahead has no head start it could count on: whoever asks for the place first
+    /// has to use the cache as well.
+    #[tokio::test]
+    async fn the_spawn_is_kept_and_used_without_a_search_ahead() {
+        use crate::world::{WorldBounds, WorldGenerator};
+        use std::fs;
+
+        let dir = tempfile::tempdir().unwrap();
+        let settings = dir.path().join("noise_settings");
+        fs::create_dir(&settings).unwrap();
+        let slope = serde_json::json!({
+            "noise":{"min_y":-64,"height":384,"size_horizontal":1,"size_vertical":2},"sea_level":63,
+            "noise_router":{"final_density":{"type":"minecraft:y_clamped_gradient",
+                "from_y":0,"to_y":160,"from_value":1,"to_value":-1}}
+        });
+        fs::write(settings.join("overworld.json"), slope.to_string()).unwrap();
+        let mut config = UnastarConfig {
+            java_data_dir: Some(dir.path().to_owned()),
+            ..Default::default()
+        };
+        config.world.generator = WorldGenerator::RuntimeOverworld { seed: 387 };
+        config.world.bounds = WorldBounds::Infinite;
+        config.spawn_rules.clear();
+        let store = PlayerDataStore::new(dir.path().join("players"));
+        let folder = dir.path().join("cache");
+        let ask = async || {
+            let cache = Arc::new(Cache::new(&folder));
+            let template = WorldTemplate::default();
+            let ours = Some(cache.clone());
+            let place = resolve_join_place(&config, None, &template, &store, None, None, ours);
+            let place = place.await.location;
+            cache.write().unwrap();
+            place
+        };
+        let first = ask().await;
+        assert_eq!(first.y, 80.0);
+        let file = folder.join("spawn");
+        let written = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(ask().await, first);
+        let after = fs::metadata(&file).unwrap().modified().unwrap();
+        assert_eq!(after, written, "it was searched and written again");
     }
 }

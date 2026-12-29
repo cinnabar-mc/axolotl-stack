@@ -19,6 +19,7 @@ pub const fn solid(kind: BlockKind, friction: f32) -> Block {
         friction,
         kind,
         liquid: None,
+        dams: matches!(kind, BlockKind::Plain),
     }
 }
 
@@ -29,6 +30,7 @@ pub const fn liquid(kind: LiquidKind, depth: u8, block: BlockKind) -> Block {
         friction: 0.6,
         kind: block,
         liquid: Some(LiquidState { kind, depth }),
+        dams: false,
     }
 }
 

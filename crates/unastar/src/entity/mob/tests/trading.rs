@@ -37,8 +37,11 @@ use crate::entity::mob::combat::hurt_mob;
 use crate::entity::mob::components::{SelfEvent, SpawnEntityConfig, SpawnEntityTimers};
 use crate::entity::mob::events::fire_named;
 use crate::entity::mob::interaction::actions::MobActionQueue;
+#[cfg(feature = "java-data")]
 use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::Dead;
+#[cfg(feature = "java-data")]
+use crate::entity::mob::trade::make_maps;
 use crate::entity::mob::trade::{Customer, LEVEL_UP_TICKS, Trades, stock};
 use crate::entity::mob::village::love::Willing;
 use crate::entity::mob::{SpawnCause, spawn_mob};
@@ -46,6 +49,7 @@ use crate::entity::xp_orb::XpOrb;
 use crate::item::ItemStack;
 use crate::protection::{Protection, Tier};
 use crate::server::game::capture_replay::{FEET, Replay, SESSION};
+#[cfg(feature = "java-data")]
 use crate::server::game::maps::{Maps, items::shown};
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};
 use crate::server::game::types::ServerConfigResource;
@@ -874,6 +878,7 @@ fn serves_its_customer(shop: &mut Shop) {
 /// A cartographer sells explorer maps where the generator makes what they lead
 /// to: each offer has a map of its own that stays the same over a reload. In a
 /// world without structures it has other trades instead, and no map.
+#[cfg(feature = "java-data")]
 #[test]
 fn a_cartographer_sells_maps_to_what_the_world_has() {
     const CARTOGRAPHER: &str = "minecraft:become_cartographer";
@@ -899,7 +904,15 @@ fn a_cartographer_sells_maps_to_what_the_world_has() {
         h.world().insert_resource(chunks);
         let mob = villager(&mut h, CARTOGRAPHER);
         assert!(stock(h.world(), mob));
+        assert_eq!(
+            h.world().resource::<Maps>().count_with_promised(),
+            0,
+            "nobody looked yet"
+        );
+        make_maps(h.world(), mob);
         let sold = maps_of(&mut h, mob);
+        make_maps(h.world(), mob);
+        assert_eq!(maps_of(&mut h, mob), sold, "made once");
         assert!(!sold.is_empty(), "the fifth tier has the mansion's");
         // The maps are there from the next tick on, and blank until seen.
         h.world().resource_mut::<Maps>().arrive(1);

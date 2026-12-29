@@ -78,9 +78,9 @@ use crate::dimension::{self, ActorRef, Dimension};
 use crate::entity::components::{PlayerUuid, Position};
 use crate::entity::mob::persistence::loose::kept::Ages;
 use crate::entity::mob::persistence::{
-    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, actors_to_encode, chunks_awaiting_mob_writes,
-    chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges, note_waits,
-    snapshot_in_passing, unsaved_chunks,
+    ChunkSnapshot, Exchanged, ListsWritten, MobUniqueId, Unsaved, actors_to_encode,
+    chunks_awaiting_mob_writes, chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges,
+    note_waits, snapshot_in_passing, unsaved_chunks,
 };
 use crate::server::game::roster::OnlineRoster;
 use crate::server::game::types::PlayerStores;
@@ -88,10 +88,11 @@ use crate::server::game::waits::Waits;
 use crate::server::game::{maps, player_record};
 use crate::storage::{ChunkColumn, PlayerData, WorldProvider};
 use crate::world::ChunkPos;
+use crate::world::chunk::ChunkRevision;
 use crate::world::ecs::streaming::spawn_job;
 use crate::world::ecs::{
-    ChunkActorStore, ChunkManager, ChunkPosition, ChunkStateFlags, ColumnLoads, SaveInFlight,
-    UnloadWritesPaused,
+    ChunkActorStore, ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags, ColumnLoads,
+    SaveInFlight, UnloadWritesPaused,
 };
 use crate::world::inhabitants::FirstHome;
 use crate::world::level_data;
@@ -166,10 +167,9 @@ pub struct Autosave {
     /// Copies whose write starts when one of the running ones ends. The lock
     /// is only there because futures are not `Sync`; nothing waits for it.
     queued: Mutex<VecDeque<Write>>,
-    /// What storage holds of the actors of the chunks written here (see
-    /// [`actors_fingerprint`]): a chunk whose mobs stood still is not written
-    /// again.
-    actors: HashMap<ActorRef, u64>,
+    /// What storage holds of the chunks written here: a chunk whose mobs stood
+    /// still is not written again, and one whose mobs moved without its ground.
+    stored: HashMap<ActorRef, Copied>,
     /// Causes of failed writes logged since the last pass without one.
     reported: HashSet<String>,
     /// While [`Self::run`] runs: what waits in the dimensions it asked.
@@ -215,6 +215,15 @@ struct Write {
     job: Pin<Box<dyn Future<Output = Result<(), String>> + Send>>,
 }
 
+/// What tells whether a chunk changed since it was copied.
+#[derive(Debug, Clone, Copy)]
+struct Copied {
+    /// See [`actors_fingerprint`].
+    actors: u64,
+    /// Of its blocks, biomes and block entities.
+    terrain: Option<ChunkRevision>,
+}
+
 /// What a background write wrote.
 #[derive(Debug)]
 enum Written {
@@ -223,7 +232,9 @@ enum Written {
         pos: ChunkPos,
         /// Unique ids of the actors in the column, for [`ChunkActorStore`].
         actors: Vec<i64>,
-        fingerprint: u64,
+        /// Those whose records the write deletes.
+        removed: Vec<i64>,
+        copied: Copied,
         /// The mobs in the column that are in the world.
         mobs: Vec<ActorRef>,
         /// Nothing had changed the chunk since it was generated.
@@ -384,7 +395,7 @@ impl Autosave {
             rx,
             writes: 0,
             queued: Mutex::default(),
-            actors: HashMap::new(),
+            stored: HashMap::new(),
             reported: HashSet::new(),
             waits: HashMap::new(),
         }
@@ -522,7 +533,7 @@ impl Autosave {
 
     fn begin(&mut self, world: &mut World) {
         self.asked = false;
-        self.actors.retain(|chunk, _| chunk.get(world).is_some());
+        self.stored.retain(|chunk, _| chunk.get(world).is_some());
         self.untouched.clear();
         let (mut queue, mut with_actors) = (VecDeque::new(), Vec::new());
         for (chunk, why) in self.unsaved(world) {
@@ -832,10 +843,9 @@ impl Autosave {
             stores_waits,
         } in snapshots
         {
-            let Some(column) = column else {
+            let Some(mut column) = column else {
                 continue;
             };
-            let fingerprint = actors_fingerprint(&column);
             for &mob in &mobs {
                 world.entity_mut(mob).remove::<Exchanged>();
             }
@@ -848,9 +858,18 @@ impl Autosave {
             let saved = ActorRef::new(here, chunk);
             // The files a hold leaves have what waits as it is now.
             let old = dirty || hold && aged;
-            if !old && self.actors.get(&saved) == Some(&fingerprint) {
+            let terrain = entity.get::<ChunkData>().map(|data| data.inner.revision());
+            let copied = Copied {
+                actors: actors_fingerprint(&column),
+                terrain,
+            };
+            let stored = self.stored.get(&saved);
+            let same = stored.is_some_and(|stored| stored.actors == copied.actors);
+            if !old && same && column.removed_actors.is_empty() {
                 continue;
             }
+            column.terrain_stored =
+                terrain.is_some() && stored.is_some_and(|stored| stored.terrain == terrain);
             note_waits(&mut entity, stores_waits);
             entity.insert(SaveInFlight);
             let actors: Vec<i64> = column.actors.iter().map(|actor| actor.unique_id).collect();
@@ -865,7 +884,8 @@ impl Autosave {
                 chunk: saved,
                 pos,
                 actors,
-                fingerprint,
+                removed: column.removed_actors.clone(),
+                copied,
                 mobs: mobs.collect(),
                 untouched,
             };
@@ -970,7 +990,8 @@ impl Autosave {
             Written::Chunk {
                 chunk,
                 actors,
-                fingerprint,
+                removed,
+                copied,
                 mobs,
                 untouched,
                 ..
@@ -983,6 +1004,7 @@ impl Autosave {
                         }
                     }
                 }
+                let mut lists = None;
                 if let Some(mut entity) = chunk.get_mut(world) {
                     entity.remove::<SaveInFlight>();
                     if !saved && let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
@@ -995,14 +1017,19 @@ impl Autosave {
                     if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
                         store.writing = Vec::new();
                         if saved {
+                            let listed = actors.clone();
+                            lists = Some(ListsWritten::from_lists(&store.stored, listed, removed));
                             store.stored = actors;
                         }
                     }
                 }
+                if let Some(lists) = lists {
+                    lists.settle(world);
+                }
                 if saved {
-                    self.actors.insert(chunk, fingerprint);
+                    self.stored.insert(chunk, copied);
                 } else {
-                    self.actors.remove(&chunk);
+                    self.stored.remove(&chunk);
                 }
             }
             Written::Player { uuid, left } => {

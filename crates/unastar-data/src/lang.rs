@@ -1,5 +1,4 @@
-//! English (`en_US`) resource-pack strings, read from the pinned bedrock-samples
-//! submodule at build time (nothing derived from it is committed, D13).
+//! English resource-pack strings loaded at startup.
 //!
 //! The server needs them where BDS resolves text itself: command feedback on
 //! the server console, and the item/entity names BDS puts into command
@@ -14,11 +13,7 @@ pub struct Lang {
     entries: HashMap<&'static str, &'static str>,
 }
 
-static EN_US: LazyLock<Lang> = LazyLock::new(|| {
-    Lang::parse(include_str!(
-        "../data/vanilla_bp/resource_pack/texts/en_US.lang"
-    ))
-});
+static EN_US: LazyLock<Lang> = LazyLock::new(|| Lang::parse(&crate::runtime::data().lang));
 
 /// The vanilla `en_US.lang`, parsed once.
 pub fn en_us() -> &'static Lang {
@@ -178,6 +173,9 @@ mod tests {
 
     #[test]
     fn literal_messages_translate_their_key_references() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let lang = en_us();
         assert_eq!(
             lang.format_message(
@@ -202,6 +200,9 @@ mod tests {
 
     #[test]
     fn formats_positional_sequential_and_nested_parameters() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let lang = en_us();
         assert_eq!(
             lang.format("commands.give.success", &params(&["Wheat", "64", "Steve"])),

@@ -34,6 +34,7 @@
 
 pub(crate) mod swim;
 
+use std::cell::Cell;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 
@@ -45,6 +46,82 @@ use super::systems::physics::contact::standing_top;
 use crate::registry::collision::{Aabb, block_collision_boxes, collision_state};
 
 const EPSILON: f64 = 1.0e-7;
+
+/// Blocks along each side of a [`Grid`]: room for the longest searches
+/// ([`PATH_MAX_RANGE`](crate::entity::mob::constants::PATH_MAX_RANGE) each way)
+/// and what a body reads around their nodes.
+const GRID_SIDE: usize = 48;
+
+/// Values by block position, filled anew by each search. Near the centre of the
+/// search they lie in an array whose entries carry the generation that wrote
+/// them, so a new search clears nothing; the few farther away are hashed.
+#[derive(Debug)]
+struct Grid<T> {
+    corner: IVec3,
+    /// Never 0 once a search began: that marks an entry nobody wrote.
+    generation: u32,
+    /// Columns along y, empty until the first search.
+    near: Vec<(u32, T)>,
+    far: HashMap<IVec3, T>,
+}
+
+impl<T> Default for Grid<T> {
+    fn default() -> Self {
+        Self {
+            corner: IVec3::ZERO,
+            generation: 0,
+            near: Vec::new(),
+            far: HashMap::new(),
+        }
+    }
+}
+
+impl<T: Copy + Default> Grid<T> {
+    /// Forget everything, for a search around `centre`.
+    fn begin(&mut self, centre: IVec3) {
+        self.corner = centre.wrapping_sub(IVec3::splat(GRID_SIDE as i32 / 2));
+        self.near
+            .resize(GRID_SIDE * GRID_SIDE * GRID_SIDE, (0, T::default()));
+        self.far.clear();
+        self.generation = self.generation.wrapping_add(1);
+        if self.generation == 0 {
+            // Entries of the first generations would pass for new ones.
+            for entry in &mut self.near {
+                entry.0 = 0;
+            }
+            self.generation = 1;
+        }
+    }
+
+    #[inline]
+    fn index(&self, pos: IVec3) -> Option<usize> {
+        // Left of the corner wraps round to far beyond the side.
+        let at = pos.wrapping_sub(self.corner).as_uvec3();
+        let [x, y, z] = at.to_array().map(|along| along as usize);
+        (x < GRID_SIDE && y < GRID_SIDE && z < GRID_SIDE)
+            .then(|| (x * GRID_SIDE + z) * GRID_SIDE + y)
+    }
+
+    #[inline]
+    fn get(&self, pos: IVec3) -> Option<T> {
+        match self.index(pos) {
+            Some(index) => {
+                let (generation, value) = self.near[index];
+                (generation == self.generation).then_some(value)
+            }
+            None => self.far.get(&pos).copied(),
+        }
+    }
+
+    fn insert(&mut self, pos: IVec3, value: T) {
+        match self.index(pos) {
+            Some(index) => self.near[index] = (self.generation, value),
+            None => {
+                self.far.insert(pos, value);
+            }
+        }
+    }
+}
 
 /// How far from the block edges, on both axes, the nodes of a body `width`
 /// blocks wide lie: in the middle of the `⌊width + 1⌋` columns it covers.
@@ -58,7 +135,7 @@ pub(crate) fn lattice(width: f64) -> f64 {
 /// The columns along one axis that touch the coordinate `at`: two on a block
 /// edge.
 fn touching(at: f64) -> std::ops::RangeInclusive<i32> {
-    at.ceil() as i32 - 1..=at.floor() as i32
+    last(at)..=floor(at)
 }
 
 /// Why a runtime state is being checked. A support state can be dangerous even
@@ -157,19 +234,6 @@ impl WalkNavigation {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-struct NodeKey([u64; 3]);
-
-impl NodeKey {
-    fn new(feet: DVec3) -> Self {
-        // Canonicalise signed zero so an exact start cannot create a duplicate.
-        Self(
-            feet.to_array()
-                .map(|v| if v == 0.0 { 0 } else { v.to_bits() }),
-        )
-    }
-}
-
 #[derive(Debug, Clone, Copy)]
 struct Node {
     point: WalkWaypoint,
@@ -178,6 +242,8 @@ struct Node {
     cost: f64,
     /// Expanded; its cost is final.
     closed: bool,
+    /// The node kept before it in the same block.
+    below: Option<usize>,
 }
 
 /// An open node in the search frontier: the lowest `estimate` pops first,
@@ -231,15 +297,62 @@ const NEIGHBOURS: [(i32, i32); 9] = [
 /// which each diagonal lies.
 const DIAGONAL_SIDES: [(usize, usize); 4] = [(0, 1), (2, 1), (2, 3), (0, 3)];
 
-#[derive(Debug, Clone, Copy)]
+/// A state that is the same for the body wherever it lies: nothing, or a full
+/// cube.
+#[derive(Debug, Clone, Copy, Default)]
+struct PlainState {
+    /// The generation of [`NavigationScratch::blocks`] it was read in.
+    generation: u32,
+    state: u32,
+    cached: CachedBlock,
+}
+
+/// Plain states remembered; two that share a place take turns.
+const PLAIN_STATES: usize = 64;
+
+/// What a body meets in a column of blocks near the start of a search: a bit
+/// for each block, from the corner of the grids up.
+#[derive(Debug, Clone, Copy, Default)]
+struct Column {
+    /// The generation of [`NavigationScratch::blocks`] the bits are of.
+    generation: u32,
+    /// Its facts are known.
+    read: u64,
+    /// Without boxes, and the body may be in it.
+    free: u64,
+    /// No box reaches above it, as those of fences do.
+    low: u64,
+    /// A full cube the body may stand on.
+    full: u64,
+}
+
+/// The boxes of a block: a range of [`NavigationScratch::boxes`].
+#[derive(Debug, Clone, Copy, Default)]
 struct CachedBlock {
-    first: usize,
-    count: usize,
-    /// Boxes after the `count` collision boxes that carry a body on their
-    /// top and block nothing ([`standing_top`]).
-    tops: usize,
+    first: u32,
+    /// Its collision boxes.
+    count: u16,
+    /// Whether one more box follows that carries a body on its top and blocks
+    /// nothing ([`standing_top`]).
+    top: bool,
+    /// Its one box is the whole block.
+    cube: bool,
     occupied_allowed: bool,
     support_allowed: bool,
+}
+
+impl CachedBlock {
+    /// What blocks a body.
+    fn collisions(self) -> std::ops::Range<usize> {
+        let first = self.first as usize;
+        first..first + usize::from(self.count)
+    }
+
+    /// What carries a body.
+    fn supports(self) -> std::ops::Range<usize> {
+        let boxes = self.collisions();
+        boxes.start..boxes.end + usize::from(self.top)
+    }
 }
 
 /// Reused across searches, but not across simultaneous searches. The geometry
@@ -250,9 +363,14 @@ struct CachedBlock {
 #[derive(Debug, Default)]
 pub(crate) struct NavigationScratch {
     nodes: Vec<Node>,
-    index: HashMap<NodeKey, usize>,
+    /// The last node kept in a block; the others follow by [`Node::below`].
+    index: Grid<usize>,
     open: BinaryHeap<Open>,
-    blocks: HashMap<IVec3, CachedBlock>,
+    blocks: Grid<CachedBlock>,
+    /// By x, then z, over the dense part of `blocks`.
+    columns: Vec<Column>,
+    /// By the last bits of the state.
+    plain: Vec<PlainState>,
     boxes: Vec<Aabb>,
     local_boxes: Vec<Aabb>,
     heights: Vec<f64>,
@@ -266,6 +384,61 @@ impl NavigationScratch {
     /// The nodes the last search kept.
     pub fn nodes_kept(&self) -> usize {
         self.nodes.len()
+    }
+
+    /// The facts this search knows of a column.
+    fn column_at(&mut self, at: usize) -> &mut Column {
+        let generation = self.blocks.generation;
+        let column = &mut self.columns[at];
+        if column.generation != generation {
+            *column = Column {
+                generation,
+                ..Column::default()
+            };
+        }
+        column
+    }
+
+    /// Remember a block; `low` if no box of it reaches above it.
+    fn note_block(&mut self, pos: IVec3, block: CachedBlock, low: bool) {
+        self.blocks.insert(pos, block);
+        if let Some(index) = self.blocks.index(pos) {
+            let free = block.count == 0 && !block.top && block.occupied_allowed;
+            let full = block.cube && block.support_allowed;
+            let column = self.column_at(index / GRID_SIDE);
+            let row = index % GRID_SIDE;
+            column.read |= 1 << row;
+            column.free |= u64::from(free) << row;
+            column.low |= u64::from(low) << row;
+            column.full |= u64::from(full) << row;
+        }
+    }
+
+    /// The node kept at exactly `feet`.
+    fn node_at(&self, feet: DVec3) -> Option<usize> {
+        let mut next = self.index.get(block_of(feet));
+        while let Some(node) = next {
+            if self.nodes[node].point.feet == feet {
+                return Some(node);
+            }
+            next = self.nodes[node].below;
+        }
+        None
+    }
+
+    /// Keep an open node at feet no other has.
+    fn keep(&mut self, point: WalkWaypoint, parent: Option<usize>, cost: f64) -> usize {
+        let block = block_of(point.feet);
+        let node = self.nodes.len();
+        self.nodes.push(Node {
+            point,
+            parent,
+            cost,
+            closed: false,
+            below: self.index.get(block),
+        });
+        self.index.insert(block, node);
+        node
     }
 }
 
@@ -323,9 +496,7 @@ pub(crate) fn find_weighed_path(
 ) -> WalkPathOutcome {
     output.clear();
     scratch.nodes.clear();
-    scratch.index.clear();
     scratch.open.clear();
-    scratch.blocks.clear();
     scratch.boxes.clear();
     scratch.local_boxes.clear();
     scratch.heights.clear();
@@ -333,6 +504,18 @@ pub(crate) fn find_weighed_path(
     if !valid_request(body, request) {
         return WalkPathOutcome::Unreachable;
     }
+    let centre = request.start.floor().as_ivec3();
+    scratch.index.begin(centre);
+    scratch.blocks.begin(centre);
+    if scratch.blocks.generation == 1 {
+        // The first search, or the first after the generations started over.
+        scratch.columns.clear();
+        scratch.plain.clear();
+    }
+    scratch.plain.resize(PLAIN_STATES, PlainState::default());
+    scratch
+        .columns
+        .resize(GRID_SIDE * GRID_SIDE, Column::default());
     let mut search = Search {
         blocks,
         body,
@@ -358,23 +541,21 @@ pub(crate) fn find_weighed_path(
         return WalkPathOutcome::BudgetExceeded;
     }
     search.scratch.nodes.reserve(request.node_budget);
-    search.scratch.index.reserve(request.node_budget);
-    search.scratch.nodes.push(Node {
-        point: WalkWaypoint {
-            feet: request.start,
-            movement: WalkMovement::Walk,
-            lift_height: 0.0,
-        },
-        parent: None,
-        cost: 0.0,
-        closed: false,
-    });
-    search.scratch.index.insert(NodeKey::new(request.start), 0);
+    let start = WalkWaypoint {
+        feet: request.start,
+        movement: WalkMovement::Walk,
+        lift_height: 0.0,
+    };
+    search.scratch.keep(start, None, 0.0);
     search.scratch.open.push(Open {
         estimate: 0.0,
         order: 0,
         node: 0,
     });
+    if !search.clear_area(search.body_box(request.start)) {
+        return WalkPathOutcome::Unreachable;
+    }
+    // From here on a body has room and ground at every node kept, and at the goal.
     let mut pushed = 1;
     let mut exhausted = false;
     while let Some(Open { node: cursor, .. }) = search.scratch.open.pop() {
@@ -389,7 +570,7 @@ pub(crate) fn find_weighed_path(
         // fallback. Restrict its horizontal reach to a neighbouring column.
         if (from.x - request.goal.x).abs() <= 1.5
             && (from.z - request.goal.z).abs() <= 1.5
-            && let Some(goal) = search.edge(from, request.goal)
+            && let Some(goal) = search.edge(from, request.goal, true)
         {
             let mut length = usize::from(from != request.goal);
             let mut parent = Some(cursor);
@@ -411,7 +592,7 @@ pub(crate) fn find_weighed_path(
             output.asked = Some(asked);
             return WalkPathOutcome::Found;
         }
-        let column = from.floor().as_ivec3();
+        let column = block_of(from);
         // Whether each side has an edge that does not climb.
         let mut level_sides = [false; 4];
         for (n, (dx, dz)) in NEIGHBOURS.into_iter().enumerate() {
@@ -429,13 +610,13 @@ pub(crate) fn find_weighed_path(
                 if !search.in_range(to) {
                     continue;
                 }
-                let known = search.scratch.index.get(&NodeKey::new(to)).copied();
+                let known = search.scratch.node_at(to);
                 let closed = known.is_some_and(|k| search.scratch.nodes[k].closed);
                 // A closed side still decides whether its diagonals are open.
                 if closed && side.is_none() {
                     continue;
                 }
-                let Some(point) = search.edge(from, to) else {
+                let Some(point) = search.edge(from, to, known.is_some()) else {
                     continue;
                 };
                 if let Some(side) = side
@@ -460,17 +641,7 @@ pub(crate) fn find_weighed_path(
                         exhausted = true;
                         continue;
                     }
-                    None => {
-                        let k = search.scratch.nodes.len();
-                        search.scratch.nodes.push(Node {
-                            point,
-                            parent: Some(cursor),
-                            cost,
-                            closed: false,
-                        });
-                        search.scratch.index.insert(NodeKey::new(to), k);
-                        k
-                    }
+                    None => search.scratch.keep(point, Some(cursor), cost),
                 };
                 search.scratch.open.push(Open {
                     estimate: cost + ahead(to, request.goal),
@@ -558,15 +729,14 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         if self.supported_segment(feet, feet) {
             return Some(feet);
         }
-        let min = body.min.floor().as_ivec3();
-        let max = (body.max.ceil() - DVec3::ONE).as_ivec3();
+        let (min, max) = blocks_in(body);
         let mut nearest = None;
         // From fences and walls, which reach above their block, upwards.
         for y in min.y - 2..=min.y {
             for x in min.x..=max.x {
                 for z in min.z..=max.z {
                     let cached = self.cached_block(IVec3::new(x, y, z));
-                    for i in cached.first..cached.first + cached.count + cached.tops {
+                    for i in cached.supports() {
                         let shape = self.scratch.boxes[i];
                         if (shape.max.y - feet.y).abs() > EPSILON
                             || shape.min.x >= body.max.x
@@ -599,19 +769,43 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         Aabb::from_feet(feet, self.body.width, self.body.height)
     }
 
+    #[inline]
     fn cached_block(&mut self, pos: IVec3) -> CachedBlock {
-        if let Some(cached) = self.scratch.blocks.get(&pos) {
-            return *cached;
+        match self.scratch.blocks.get(pos) {
+            Some(cached) => cached,
+            None => self.read_block(pos),
         }
-        let state = self
-            .blocks
-            .block_at(pos)
+    }
+
+    fn read_block(&mut self, pos: IVec3) -> CachedBlock {
+        let first = self.scratch.boxes.len() as u32;
+        let state = self.blocks.block_at(pos);
+        if let Some(state) = state {
+            let plain = self.scratch.plain[state as usize % PLAIN_STATES];
+            if plain.state == state && plain.generation == self.scratch.blocks.generation {
+                let cached = CachedBlock {
+                    first,
+                    ..plain.cached
+                };
+                if cached.count != 0 {
+                    let min = pos.as_dvec3();
+                    self.scratch.boxes.push(Aabb::new(min, min + DVec3::ONE));
+                }
+                self.scratch.note_block(pos, cached, true);
+                return cached;
+            }
+        }
+        let asks_around = Cell::new(false);
+        let shaped = state
             .filter(|id| self.blocks.registry().get_by_runtime_id(*id).is_some())
             .map(|id| {
-                collision_state(self.blocks.registry(), pos, id, |p| self.blocks.block_at(p))
+                collision_state(self.blocks.registry(), pos, id, |p| {
+                    asks_around.set(true);
+                    self.blocks.block_at(p)
+                })
             });
         self.scratch.local_boxes.clear();
-        match state {
+        match shaped {
             Some(state) if (self.permitted)(state, WalkBlockRole::Collides) => {
                 block_collision_boxes(state, &mut self.scratch.local_boxes);
             }
@@ -622,44 +816,85 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
                 .push(Aabb::new(DVec3::ZERO, DVec3::ONE)),
         }
         let count = self.scratch.local_boxes.len();
-        if let Some(top) = state.and_then(|state| standing_top(self.blocks, pos, state, self.body))
-        {
+        let top = shaped.and_then(|state| standing_top(self.blocks, pos, state, self.body));
+        if let Some(top) = top {
             self.scratch
                 .local_boxes
                 .push(Aabb::new(DVec3::Y * top, DVec3::new(1.0, top, 1.0)));
         }
+        let boxes = &self.scratch.local_boxes;
+        let cube = |shape: &Aabb| shape.min == DVec3::ZERO && shape.max == DVec3::ONE;
         let cached = CachedBlock {
-            first: self.scratch.boxes.len(),
-            count,
-            tops: self.scratch.local_boxes.len() - count,
-            occupied_allowed: state.is_some_and(|id| (self.permitted)(id, WalkBlockRole::Occupied)),
-            support_allowed: state.is_some_and(|id| (self.permitted)(id, WalkBlockRole::Support)),
+            first,
+            count: count as u16,
+            top: top.is_some(),
+            cube: count == 1 && top.is_none() && cube(&boxes[0]),
+            occupied_allowed: shaped
+                .is_some_and(|id| (self.permitted)(id, WalkBlockRole::Occupied)),
+            support_allowed: shaped.is_some_and(|id| (self.permitted)(id, WalkBlockRole::Support)),
         };
-        self.scratch.boxes.extend(
-            self.scratch
-                .local_boxes
-                .iter()
-                .map(|shape| shape.offset(pos.as_dvec3())),
-        );
-        self.scratch.blocks.insert(pos, cached);
+        let low = boxes.iter().all(|shape| shape.max.y <= 1.0);
+        let plain = cached.cube || boxes.is_empty();
+        self.scratch
+            .boxes
+            .extend(boxes.iter().map(|shape| shape.offset(pos.as_dvec3())));
+        self.scratch.note_block(pos, cached, low);
+        // Whether lava carries a body depends on what is above it.
+        if let Some(state) = state
+            && plain
+            && !asks_around.get()
+            && self.body.blocks.lava_depth.is_none()
+        {
+            self.scratch.plain[state as usize % PLAIN_STATES] = PlainState {
+                generation: self.scratch.blocks.generation,
+                state,
+                cached,
+            };
+        }
         cached
     }
 
+    /// The column at `x`, `z` with the blocks `low..=high` read, and the bit of
+    /// `low`; `None` if they do not all lie in the dense part of the grid.
+    #[inline]
+    fn column(&mut self, x: i32, z: i32, low: i32, high: i32) -> Option<(Column, u32)> {
+        let index = self.scratch.blocks.index(IVec3::new(x, low, z))?;
+        self.scratch.blocks.index(IVec3::new(x, high, z))?;
+        let (at, row) = (index / GRID_SIDE, (index % GRID_SIDE) as u32);
+        let read = self.scratch.column_at(at).read;
+        let mut missing = (rows(low, high) << row) & !read;
+        while missing != 0 {
+            let up = missing.trailing_zeros() - row;
+            self.read_block(IVec3::new(x, low + up as i32, z));
+            missing &= missing - 1;
+        }
+        Some((self.scratch.columns[at], row))
+    }
+
     fn clear_area(&mut self, area: Aabb) -> bool {
-        let min = area.min.floor().as_ivec3();
-        let max = (area.max.ceil() - DVec3::ONE).as_ivec3();
+        let (min, max) = blocks_in(area);
         // Match physics' extra lower layer for fences/walls extending above
         // their owning voxel. Permissions concern positive voxel overlap only.
-        for y in (min.y - 1)..=max.y {
-            for x in min.x..=max.x {
-                for z in min.z..=max.z {
+        let below = min.y - 1;
+        for x in min.x..=max.x {
+            for z in min.z..=max.z {
+                if let Some((column, row)) = self.column(x, z, below, max.y) {
+                    let body = rows(min.y, max.y) << (row + 1);
+                    if column.full & body != 0 {
+                        return false;
+                    }
+                    if column.free & body == body && (column.low >> row) & 1 != 0 {
+                        continue;
+                    }
+                }
+                for y in below..=max.y {
                     let pos = IVec3::new(x, y, z);
                     let cached = self.cached_block(pos);
                     let voxel = Aabb::new(pos.as_dvec3(), pos.as_dvec3() + DVec3::ONE);
                     if voxel.intersects(&area) && !cached.occupied_allowed {
                         return false;
                     }
-                    for i in cached.first..cached.first + cached.count {
+                    for i in cached.collisions() {
                         if self.scratch.boxes[i].intersects(&area) {
                             return false;
                         }
@@ -688,13 +923,18 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
                 .min(self.body.step_height)
                 .max(self.request.jump_height))
         .min(self.request.start.y + self.request.max_range);
-        for y in (lower.floor() as i32 - 2)..=upper.floor() as i32 {
-            for (bx, bz) in touching(x).flat_map(|bx| touching(z).map(move |bz| (bx, bz))) {
+        let (low, high) = (floor(lower) - 2, floor(upper));
+        for (bx, bz) in touching(x).flat_map(|bx| touching(z).map(move |bz| (bx, bz))) {
+            // What is free carries nothing, and there is no room between two cubes.
+            let carrying = self
+                .column(bx, bz, low, high)
+                .map(|(facts, row)| (!facts.free & !(facts.full & (facts.full >> 1))) >> row);
+            for y in rows_with(low, high, carrying) {
                 let cached = self.cached_block(IVec3::new(bx, y, bz));
                 if !cached.support_allowed {
                     continue;
                 }
-                for i in cached.first..cached.first + cached.count + cached.tops {
+                for i in cached.supports() {
                     let shape = self.scratch.boxes[i];
                     if shape.min.x <= x
                         && x <= shape.max.x
@@ -714,7 +954,9 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
             .dedup_by(|a, b| (*a - *b).abs() <= EPSILON);
     }
 
-    fn edge(&mut self, from: DVec3, to: DVec3) -> Option<WalkWaypoint> {
+    /// The step from a node to `to`; `stands` if a body is known to have room and
+    /// ground there.
+    fn edge(&mut self, from: DVec3, to: DVec3, stands: bool) -> Option<WalkWaypoint> {
         let dy = to.y - from.y;
         let step = self.request.step_height.min(self.body.step_height);
         let (movement, lift_height) = if dy > EPSILON {
@@ -735,12 +977,14 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         };
         let raised = from + DVec3::Y * lift_height;
         let across = DVec3::new(to.x, raised.y, to.z);
+        // Neither a lift nor a drop of nothing leaves the room of a node.
         if !self.in_range(to)
             || !self.in_range(raised)
-            || !self.standable(to)
-            || !self.clear_area(self.body_box(from).expand_towards(DVec3::Y * lift_height))
+            || !stands && !self.standable(to)
+            || lift_height != 0.0
+                && !self.clear_area(self.body_box(from).expand_towards(DVec3::Y * lift_height))
             || !self.clear_area(self.body_box(raised).expand_towards(across - raised))
-            || !self.clear_area(self.body_box(across).expand_towards(to - across))
+            || across != to && !self.clear_area(self.body_box(across).expand_towards(to - across))
             || !self.supported_segment(from, to)
         {
             return None;
@@ -752,6 +996,15 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         })
     }
 
+    /// Whether a full cube with its top at `y`, and no other box around that
+    /// height, is all there is at `x`, `z`.
+    fn level_ground(&mut self, x: i32, z: i32, y: i32) -> bool {
+        self.column(x, z, y - 2, y).is_some_and(|(column, row)| {
+            let ground = [column.low, column.full, column.free];
+            (0..3).all(|up| (ground[up] >> (row + up as u32)) & 1 != 0)
+        })
+    }
+
     fn supported_segment(&mut self, from: DVec3, to: DVec3) -> bool {
         self.scratch.intervals.clear();
         let half = self.body.width * 0.5;
@@ -759,11 +1012,28 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         let high_y = from.y.max(to.y);
         let min = from.min(to) - DVec3::new(half, 0.0, half);
         let max = from.max(to) + DVec3::new(half, 0.0, half);
-        for y in (low_y.floor() as i32 - 2)..=high_y.floor() as i32 {
-            for x in min.x.floor() as i32..max.x.ceil() as i32 {
-                for z in min.z.floor() as i32..max.z.ceil() as i32 {
+        let (low, high) = (floor(low_y) - 2, floor(high_y));
+        let (xs, zs) = (floor(min.x)..=last(max.x), floor(min.z)..=last(max.z));
+        if low_y == high_y
+            && low_y == f64::from(high)
+            && whole_step(from.x, to.x)
+            && whole_step(from.z, to.z)
+            && !xs.is_empty()
+            && !zs.is_empty()
+            && xs
+                .clone()
+                .all(|x| zs.clone().all(|z| self.level_ground(x, z, high)))
+        {
+            return true;
+        }
+        for x in xs {
+            for z in zs.clone() {
+                let shaped = self
+                    .column(x, z, low, high)
+                    .map(|(facts, row)| !facts.free >> row);
+                for y in rows_with(low, high, shaped) {
                     let cached = self.cached_block(IVec3::new(x, y, z));
-                    for i in cached.first..cached.first + cached.count + cached.tops {
+                    for i in cached.supports() {
                         let shape = self.scratch.boxes[i];
                         if shape.max.y < low_y - EPSILON
                             || shape.max.y > high_y + EPSILON
@@ -799,6 +1069,60 @@ impl<B: BlockSource, P: Fn(u32, WalkBlockRole) -> bool> Search<'_, B, P> {
         }
         false
     }
+}
+
+/// [`f64::floor`] of a coordinate as a block's, without the call that takes on
+/// targets that cannot assume an instruction for it.
+#[inline]
+fn floor(at: f64) -> i32 {
+    let block = at as i32;
+    block - i32::from(f64::from(block) > at)
+}
+
+/// The last block that `to`, the end of a box, reaches into.
+#[inline]
+fn last(to: f64) -> i32 {
+    let block = to as i32;
+    block - i32::from(f64::from(block) >= to)
+}
+
+#[inline]
+fn block_of(feet: DVec3) -> IVec3 {
+    IVec3::new(floor(feet.x), floor(feet.y), floor(feet.z))
+}
+
+/// The first and last block that `area` reaches into on each axis.
+#[inline]
+fn blocks_in(area: Aabb) -> (IVec3, IVec3) {
+    let max = IVec3::new(last(area.max.x), last(area.max.y), last(area.max.z));
+    (block_of(area.min), max)
+}
+
+/// A bit for each of the blocks `low..=high`, the first that of `low`.
+fn rows(low: i32, high: i32) -> u64 {
+    (1 << (high - low + 1)) - 1
+}
+
+/// The blocks of `low..=high` whose bit is set, the first that of `low`; all of
+/// them if none are known.
+fn rows_with(low: i32, high: i32, mut bits: Option<u64>) -> impl Iterator<Item = i32> {
+    let mut next = low;
+    std::iter::from_fn(move || {
+        if let Some(bits) = &mut bits {
+            next = low.saturating_add(bits.trailing_zeros() as i32);
+            *bits &= bits.wrapping_sub(1);
+        }
+        let row = next;
+        next = next.saturating_add(1);
+        (row <= high).then_some(row)
+    })
+}
+
+/// Whether a coordinate goes from a node to itself or the next one, exactly.
+fn whole_step(from: f64, to: f64) -> bool {
+    let within = from - f64::from(floor(from));
+    let step = (to - from).abs();
+    (within == 0.0 || within == 0.5) && (step == 0.0 || step == 1.0)
 }
 
 /// Exact parameter interval for the centre line above a shape's top rectangle.
@@ -1438,6 +1762,173 @@ mod tests {
             find(&blocks, &PhysicsBody::living(0.2, 0.7), r).0,
             WalkPathOutcome::Unreachable
         );
+    }
+
+    /// The dense part, the hashed one and the border between them, for searches
+    /// anywhere in the world and across the generation that starts over.
+    #[test]
+    fn a_grid_holds_what_a_map_does() {
+        use rand::{Rng, SeedableRng, rngs::StdRng};
+        let mut rng = StdRng::seed_from_u64(7);
+        let mut grid = Grid::default();
+        grid.begin(IVec3::ZERO);
+        grid.insert(IVec3::ZERO, 1);
+        grid.generation = u32::MAX - 2;
+        let edge = GRID_SIDE as i32 / 2 + 2;
+        for centre in [
+            IVec3::ZERO,
+            IVec3::new(-1, -64, -17),
+            IVec3::new(-30_000_000, 319, 29_999_999),
+            IVec3::splat(i32::MIN),
+            IVec3::splat(i32::MAX),
+        ] {
+            grid.begin(centre);
+            assert_ne!(grid.generation, 0);
+            let mut map = HashMap::new();
+            for value in 0..40_000 {
+                let offset = IVec3::from_array(std::array::from_fn(|_| {
+                    let border = rng.gen_range(edge - 5..=edge);
+                    match rng.gen_range(0..4) {
+                        0 => border,
+                        1 => -border,
+                        _ => rng.gen_range(-3..=3),
+                    }
+                }));
+                let pos = centre.wrapping_add(offset);
+                assert_eq!(grid.get(pos), map.get(&pos).copied(), "{centre} + {offset}");
+                if value % 2 == 0 {
+                    grid.insert(pos, value);
+                    map.insert(pos, value);
+                }
+            }
+            assert!(!grid.far.is_empty() && grid.far.len() < map.len());
+        }
+        assert_eq!(grid.generation, 3);
+    }
+
+    /// When the generations start over, the blocks of the first ones are gone.
+    #[test]
+    fn a_scratch_forgets_old_blocks_when_its_generations_start_over() {
+        let mut blocks = TestBlocks::floor("minecraft:stone", 0);
+        let body = PhysicsBody::living(0.9, 1.4);
+        let r = request(DVec3::new(-1.5, 1.0, 0.5), DVec3::new(2.5, 1.0, 0.5));
+        let mut scratch = NavigationScratch::default();
+        let mut output = WalkNavigation::default();
+        let mut search = |blocks: &TestBlocks, scratch: &mut NavigationScratch| {
+            let outcome = find_walk_path(blocks, &body, r, scratch, &mut output, |_, _| true);
+            (outcome, output.waypoints.clone())
+        };
+        let open = search(&blocks, &mut scratch);
+        assert_eq!(open.0, WalkPathOutcome::Found);
+        for z in -4..=4 {
+            blocks.set(IVec3::new(1, 1, z), "minecraft:stone");
+        }
+        scratch.index.generation = u32::MAX;
+        scratch.blocks.generation = u32::MAX;
+        let walled = search(&blocks, &mut scratch);
+        assert_eq!(scratch.blocks.generation, 1);
+        assert_eq!(walled, (WalkPathOutcome::Unreachable, Vec::new()));
+        for z in -4..=4 {
+            blocks.blocks.remove(&IVec3::new(1, 1, z));
+        }
+        assert_eq!(search(&blocks, &mut scratch), open);
+    }
+
+    /// The same ground has the same way over it on either side of the axes and
+    /// far out, up to the range of a search.
+    #[test]
+    fn a_path_does_not_depend_on_where_in_the_world_it_lies() {
+        let body = PhysicsBody::living(0.6, 1.8);
+        let mut scratch = NavigationScratch::default();
+        let mut way = |at: IVec3| {
+            let mut blocks = TestBlocks::default();
+            for x in -1..=17 {
+                for z in -6..=6 {
+                    blocks.set(at + IVec3::new(x, 0, z), "minecraft:stone");
+                    // Walls with a gap at one end each, and one to jump over.
+                    let gap = if x % 8 == 3 { 5 } else { -5 };
+                    if x % 4 == 3 && z != gap || x == 9 {
+                        blocks.set(at + IVec3::new(x, 1, z), "minecraft:stone");
+                    }
+                    if x % 4 == 3 && z != gap {
+                        blocks.set(at + IVec3::new(x, 2, z), "minecraft:stone");
+                    }
+                }
+            }
+            let feet = |x: f64| at.as_dvec3() + DVec3::new(x, 1.0, 0.5);
+            let r = WalkPathRequest {
+                max_range: 16.0,
+                jump_height: 1.25,
+                ..request(feet(0.5), feet(16.5))
+            };
+            let mut output = WalkNavigation::default();
+            let outcome = find_walk_path(&blocks, &body, r, &mut scratch, &mut output, |_, _| true);
+            assert_eq!(outcome, WalkPathOutcome::Found, "{at}");
+            assert_clear_corridors(&blocks, &body, &output);
+            let steps = output.waypoints.iter();
+            steps
+                .map(|step| (step.feet - at.as_dvec3(), step.movement))
+                .collect::<Vec<_>>()
+        };
+        let here = way(IVec3::ZERO);
+        assert!(here.len() > 40, "{}", here.len());
+        for at in [
+            IVec3::new(-8, -4, -8),
+            IVec3::new(-17, -64, 15),
+            IVec3::new(-1_000_001, 200, -16),
+            IVec3::new(29_999_000, 0, -29_999_000),
+        ] {
+            assert_eq!(way(at), here, "{at}");
+        }
+    }
+
+    /// Half a coordinate past 2^30 a block's number still fits, twice it does not.
+    #[test]
+    fn a_search_far_out_does_not_overflow() {
+        let start = DVec3::new(-1_100_000_000.5, 1.0, 0.5);
+        let mut blocks = TestBlocks::default();
+        for x in -1..=5 {
+            for z in -2..=2 {
+                let ground = IVec3::new(-1_100_000_001 + x, 0, z);
+                blocks.set(ground, "minecraft:stone");
+            }
+        }
+        let r = request(start, start + DVec3::X * 4.0);
+        let (outcome, output) = find(&blocks, &PhysicsBody::living(0.6, 1.8), r);
+        assert_eq!(outcome, WalkPathOutcome::Found);
+        assert_eq!(output.waypoints.len(), 5);
+    }
+
+    /// A body so thin that its sides round to one coordinate far out covers no
+    /// block there: nothing carries it.
+    #[test]
+    fn a_body_over_no_block_stands_on_nothing() {
+        let feet = DVec3::new(1.0e9, 5.0, 1.0e9);
+        let r = request(feet, feet);
+        let (outcome, _) = find(&TestBlocks::default(), &PhysicsBody::living(1.0e-9, 1.0), r);
+        assert_eq!(outcome, WalkPathOutcome::Unreachable);
+    }
+
+    /// A search may range beyond the dense part of its grids.
+    #[test]
+    fn a_search_leaves_the_dense_part_of_its_grids() {
+        let length = GRID_SIDE as i32;
+        let mut blocks = TestBlocks::default();
+        for x in -1..=length {
+            blocks.set(IVec3::new(x, 0, 0), "minecraft:stone");
+        }
+        let feet = |x: i32| DVec3::new(f64::from(x) + 0.5, 1.0, 0.5);
+        let body = PhysicsBody::living(0.6, 1.8);
+        for (start, goal) in [(0, length), (length, 0)] {
+            let r = WalkPathRequest {
+                max_range: 64.0,
+                ..request(feet(start), feet(goal))
+            };
+            let (outcome, output) = find(&blocks, &body, r);
+            assert_eq!(outcome, WalkPathOutcome::Found);
+            assert_eq!(output.waypoints.len(), GRID_SIDE + 1);
+            assert_clear_corridors(&blocks, &body, &output);
+        }
     }
 
     #[test]

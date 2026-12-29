@@ -127,6 +127,18 @@ fn console(h: &mut Harness, line: &str) -> Vec<ConsoleRecord> {
     console_records(&execute(h.world(), CommandSource::server(), line))
 }
 
+/// The recording is of 1.26.51; 1.26.71 names the clock, says what an added time makes,
+/// and has a rule more (`docs/research/changes-bds-1.26.71.md`).
+fn since_1_26_71(text: &str) -> String {
+    if let Some(time) = text.strip_prefix("Set the time to ") {
+        return format!("Set the time of 'minecraft:overworld' to {time}");
+    }
+    if text.starts_with("commandBlockOutput = ") {
+        return format!("{text}, invisibleArmor = false");
+    }
+    text.to_owned()
+}
+
 fn captured_records(step: &serde_json::Value) -> Vec<ConsoleRecord> {
     step["records"]
         .as_array()
@@ -135,7 +147,7 @@ fn captured_records(step: &serde_json::Value) -> Vec<ConsoleRecord> {
         .map(|r| {
             ConsoleRecord::new(
                 r["level"].as_str().expect("level"),
-                r["text"].as_str().expect("text"),
+                since_1_26_71(r["text"].as_str().expect("text")),
             )
         })
         .collect()
@@ -668,6 +680,70 @@ async fn new_worlds_get_bds_fresh_level_dat_with_the_configuration() {
     );
 }
 
+#[tokio::test]
+async fn commands_enabled_is_written_to_level_dat_and_config_wins_on_load() {
+    use crate::server::house_rules::cheats_allowed;
+
+    let mut disabled_config = crate::server::ServerConfig::default();
+    disabled_config.house.allow_cheats = false;
+    let fresh_disabled = LevelDat::fresh(&new_world(&disabled_config));
+    assert_eq!(fresh_disabled.byte("commandsEnabled").unwrap(), Some(0));
+    assert_eq!(fresh_disabled.byte("cheatsEnabled").unwrap(), Some(0));
+
+    let dir = tempfile::tempdir().unwrap();
+    {
+        let (mut h, _provider) = harness_in(dir.path()).await;
+        // Default harness config has allow_cheats = true.
+        assert!(cheats_allowed(h.world()));
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+
+        assert!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "changesetting allow-cheats false",
+            )
+            .is_success()
+        );
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(0));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+
+        assert!(
+            execute(
+                h.world(),
+                CommandSource::server(),
+                "changesetting allow-cheats true",
+            )
+            .is_success()
+        );
+        save(&mut h).await;
+        let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+        assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(1));
+        assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+    }
+
+    // Reload with explicit server.allow_cheats = false: config governs startup,
+    // and saving updates level.dat to match.
+    let provider = Arc::new(LevelDBWorldProvider::open(dir.path().join("db")).unwrap());
+    let mut h = loaded_harness();
+    h.world()
+        .resource_mut::<crate::server::game::ServerConfigResource>()
+        .0
+        .house
+        .allow_cheats = false;
+    load_into(&mut h, dir.path(), provider).await;
+    assert!(!cheats_allowed(h.world()));
+    save(&mut h).await;
+    let dat = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
+    assert_eq!(dat.byte("commandsEnabled").unwrap(), Some(0));
+    assert_eq!(dat.byte("cheatsEnabled").unwrap(), Some(0));
+}
+
 /// Writes the world `tools/bds-sweep/level_data.py import` opens on BDS:
 /// the capture's set session run on unastar, saved into
 /// `UNASTAR_LEVEL_DATA_OUT`.
@@ -983,7 +1059,22 @@ async fn bds_reads_the_level_unastar_writes() {
     // ticking areas' random uuids.
     let mut ours = LevelDat::read(&std::fs::read(dir.path().join("level.dat")).unwrap()).unwrap();
     let theirs = LevelDat::read(&hex(shown["level.dat"].as_str().unwrap())).unwrap();
-    ours.set("LastPlayed", theirs.root["LastPlayed"].clone());
+    // The recording is of 1.26.51, whose version stands in five tags, and lacks two that
+    // 1.26.71 writes.
+    for name in [
+        "LastPlayed",
+        "BiomeOverride",
+        "InventoryVersion",
+        "MinimumCompatibleClientVersion",
+        "NetworkVersion",
+        "lastOpenedWithVersion",
+    ] {
+        assert!(ours.root.contains_key(name), "{name}");
+        ours.set(name, theirs.root[name].clone());
+    }
+    for name in ["editorLevelMigrationVersion", "invisiblearmor"] {
+        assert!(ours.root.remove(name).is_some(), "{name}");
+    }
     assert_eq!(ours, theirs);
     let without_uuids = |records: Vec<(String, Vec<u8>)>| -> Vec<(String, Vec<u8>)> {
         let mut records: Vec<(String, Vec<u8>)> = records

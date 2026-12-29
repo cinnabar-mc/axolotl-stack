@@ -9,21 +9,21 @@
 
 use async_trait::async_trait;
 use parking_lot::{Mutex, RwLock};
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use tokio::sync::{mpsc, oneshot};
-use tracing::{debug, error, info, warn};
+use tracing::{error, info, warn};
 
 use super::cache::ShardedCache;
 use super::morton;
 use super::provider::{ChunkColumn, StorageError, StorageResult, StoredActor, WorldProvider};
 use crate::item::nbt::without_storage_keys;
 use crate::world::block_entity::BlockEntity;
-use crate::world::chunk::pending_ticks::{self, PendingTicks};
+use crate::world::chunk::pending_ticks::{self, PendingTicks, Rest};
 use crate::world::{Chunk, ChunkPos, WorldBounds, known_structures};
 
 /// Magic bytes at start of each chunk entry.
@@ -41,6 +41,8 @@ const INDEX_ENTRY_LEN: usize = 20;
 /// write.
 const MAX_UNFINISHED_ENTRY: u64 = 64 << 20;
 
+/// Version 7 appends what waits beyond those two records (`pending_ticks::Rest`), the
+/// same way.
 /// Version 6 appends the two records of waiting ticks (`world::chunk::pending_ticks`),
 /// each behind its length, 0 when nothing waits.
 /// Version 5 appends the length and the record of the structures that reach into
@@ -49,7 +51,7 @@ const MAX_UNFINISHED_ENTRY: u64 = 64 << 20;
 /// NBT length and fixed-LE actor NBT.
 /// Version 3 appends length-prefixed concatenated fixed-LE block-entity NBT.
 /// Version 2 stores Data3D biomes; version 1's network biomes are skipped.
-const FORMAT_VERSION: u8 = 6;
+const FORMAT_VERSION: u8 = 7;
 
 /// First format version carrying block entities.
 const BLOCK_ENTITIES_VERSION: u8 = 3;
@@ -59,6 +61,8 @@ const ACTORS_VERSION: u8 = 4;
 const STRUCTURES_VERSION: u8 = 5;
 /// First format version carrying waiting ticks.
 const PENDING_TICKS_VERSION: u8 = 6;
+/// First format version carrying the waiting ticks beyond them.
+const MORE_TICKS_VERSION: u8 = 7;
 
 /// First format version whose biome field is a Data3D value.
 const DATA3D_BIOMES_VERSION: u8 = 2;
@@ -95,10 +99,15 @@ impl Default for BlazeConfig {
         Self {
             cache_capacity: 512,
             compression: Compression::Lz4,
-            flush_interval_ms: 100,
+            flush_interval_ms: DEFAULT_FLUSH_MS,
         }
     }
 }
+
+/// One batch in the worker and at most one more queued behind it.
+const MAX_BATCH_WRITES: usize = 64;
+const MAX_BATCH_BYTES: usize = 4 << 20;
+const DEFAULT_FLUSH_MS: u64 = 100;
 
 /// Write request for the background worker.
 struct WriteRequest {
@@ -113,6 +122,21 @@ enum WriteCommand {
     Save(WriteRequest),
     Flush(oneshot::Sender<StorageResult<()>>),
     Close(oneshot::Sender<StorageResult<()>>),
+}
+
+/// Concurrent closers need their own error, including the original OS code when available.
+fn copy_close_error(error: &StorageError) -> StorageError {
+    use std::io::Error;
+    match error {
+        StorageError::Io(e) => StorageError::Io(match e.raw_os_error() {
+            Some(code) => Error::from_raw_os_error(code),
+            None => Error::new(e.kind(), e.to_string()),
+        }),
+        StorageError::Database(s) => StorageError::Database(s.clone()),
+        StorageError::Serialization(s) => StorageError::Serialization(s.clone()),
+        StorageError::Deserialization(s) => StorageError::Deserialization(s.clone()),
+        StorageError::NotFound => StorageError::NotFound,
+    }
 }
 
 /// BlazeDB world provider.
@@ -133,7 +157,8 @@ pub struct BlazeDBProvider {
     /// Configuration.
     config: BlazeConfig,
     /// Write channel sender (for async writes).
-    write_tx: mpsc::UnboundedSender<WriteCommand>,
+    write_tx: mpsc::Sender<WriteCommand>,
+    write_failed: AtomicBool, // Refuse new saves until the failed batch reaches disk.
 }
 
 impl BlazeDBProvider {
@@ -214,7 +239,7 @@ impl BlazeDBProvider {
         let cache = ShardedCache::new(config.cache_capacity);
 
         // Create write channel
-        let (write_tx, write_rx) = mpsc::unbounded_channel();
+        let (write_tx, write_rx) = mpsc::channel(MAX_BATCH_WRITES);
 
         let provider = Arc::new(Self {
             path,
@@ -229,6 +254,7 @@ impl BlazeDBProvider {
             cache,
             config,
             write_tx,
+            write_failed: AtomicBool::new(false),
         });
 
         // Start background write worker
@@ -485,44 +511,81 @@ impl BlazeDBProvider {
         result.map_err(StorageError::Io)
     }
 
-    /// Background write worker.
-    async fn write_worker(provider: Arc<Self>, mut rx: mpsc::UnboundedReceiver<WriteCommand>) {
-        let mut pending_writes = Vec::new();
+    /// The first save sets the deadline, even when the queue never empties.
+    async fn write_worker(provider: Arc<Self>, mut rx: mpsc::Receiver<WriteCommand>) {
+        use tokio::time::{Duration, Instant, timeout_at};
+
+        let interval = Duration::from_millis(provider.config.flush_interval_ms);
+        let mut pending = VecDeque::with_capacity(MAX_BATCH_WRITES);
+        let mut bytes = 0;
+        let mut deadline = Instant::now();
+        let mut closers = Vec::new();
         loop {
-            match tokio::time::timeout(
-                std::time::Duration::from_millis(provider.config.flush_interval_ms),
-                rx.recv(),
-            )
-            .await
-            {
-                Ok(Some(WriteCommand::Save(req))) => pending_writes.push(req),
-                Ok(Some(WriteCommand::Flush(reply))) => {
-                    let _ = reply.send(provider.flush_pending(&mut pending_writes));
+            let command = if pending.is_empty() {
+                Ok(rx.recv().await)
+            } else {
+                timeout_at(deadline, rx.recv()).await
+            };
+            let flush = match command {
+                Ok(Some(WriteCommand::Save(req))) => {
+                    if pending.is_empty() {
+                        deadline = Instant::now() + interval;
+                    }
+                    bytes += req.data.len();
+                    pending.push_back(req);
+                    // A ready receiver can win timeout_at even after the deadline.
+                    if pending.len() < MAX_BATCH_WRITES
+                        && bytes < MAX_BATCH_BYTES
+                        && Instant::now() < deadline
+                    {
+                        continue;
+                    }
+                    None
                 }
+                Ok(Some(WriteCommand::Flush(reply))) => Some(reply),
                 Ok(Some(WriteCommand::Close(reply))) => {
+                    // Drain saves already admitted behind Close before acknowledging it.
                     rx.close();
-                    let result = provider.flush_pending(&mut pending_writes);
-                    drop(provider);
-                    let _ = reply.send(result);
-                    return;
+                    closers.push(reply);
+                    continue;
                 }
                 Ok(None) => {
-                    if let Err(e) = provider.flush_pending(&mut pending_writes) {
-                        error!("Error flushing writes on shutdown: {}", e);
+                    let result = provider.flush_pending(&mut pending);
+                    drop(provider);
+                    if let Some(last) = closers.pop() {
+                        for reply in closers {
+                            let _ = reply.send(result.as_ref().copied().map_err(copy_close_error));
+                        }
+                        let _ = last.send(result);
+                    } else if let Err(e) = result {
+                        error!("Error flushing writes on shutdown: {e}");
                     }
-                    break;
+                    return;
                 }
-                Err(_) => {
-                    if let Err(e) = provider.flush_writes(&mut pending_writes) {
-                        error!("Error flushing writes: {}", e);
-                    }
-                }
+                Err(_) => None,
+            };
+            let result = if flush.is_some() {
+                provider.flush_pending(&mut pending)
+            } else {
+                provider.flush_writes(&mut pending)
+            };
+            provider
+                .write_failed
+                .store(!pending.is_empty(), Ordering::Release);
+            if pending.is_empty() {
+                bytes = 0;
+            } else {
+                deadline = Instant::now() + interval.max(Duration::from_millis(DEFAULT_FLUSH_MS));
+            }
+            if let Some(reply) = flush {
+                let _ = reply.send(result);
+            } else if let Err(e) = result {
+                error!("Error flushing writes: {e}");
             }
         }
-        debug!("BlazeDB write worker shut down");
     }
 
-    fn flush_pending(&self, writes: &mut Vec<WriteRequest>) -> StorageResult<()> {
+    fn flush_pending(&self, writes: &mut VecDeque<WriteRequest>) -> StorageResult<()> {
         self.flush_writes(writes)?;
         if self.index_is_saved() {
             return Ok(());
@@ -532,7 +595,7 @@ impl BlazeDBProvider {
     }
 
     /// Flush pending writes to disk.
-    fn flush_writes(&self, writes: &mut Vec<WriteRequest>) -> StorageResult<()> {
+    fn flush_writes(&self, writes: &mut VecDeque<WriteRequest>) -> StorageResult<()> {
         if writes.is_empty() {
             return Ok(());
         }
@@ -540,7 +603,7 @@ impl BlazeDBProvider {
         let mut file = self.data_file.lock();
         let mut index = self.index.write();
 
-        for req in writes.iter() {
+        while let Some(req) = writes.front() {
             let offset = self.write_offset.load(Ordering::Relaxed);
 
             // Build entry
@@ -592,12 +655,10 @@ impl BlazeDBProvider {
                     size: total_size,
                 },
             );
+            // A failed write retries from this offset without appending the prefix twice.
+            writes.pop_front();
         }
-
-        file.flush().map_err(StorageError::Io)?;
-        writes.clear();
-
-        Ok(())
+        file.flush().map_err(StorageError::Io)
     }
 
     /// Serialize a chunk column for storage.
@@ -662,6 +723,10 @@ impl BlazeDBProvider {
             out.extend_from_slice(&(record.len() as u32).to_le_bytes());
             out.extend_from_slice(&record);
         }
+        let rest = waits.rest.as_ref().map(Rest::bytes);
+        let rest = rest.as_deref().unwrap_or_default();
+        out.extend_from_slice(&(rest.len() as u32).to_le_bytes());
+        out.extend_from_slice(rest);
 
         Ok(out)
     }
@@ -798,24 +863,35 @@ impl BlazeDBProvider {
         }
         if version >= PENDING_TICKS_VERSION {
             let truncated = || StorageError::Deserialization("Truncated waiting ticks".into());
-            let mut waits = [Vec::new(), Vec::new()];
-            for waits in &mut waits {
+            let mut next = || {
                 let len = data.get(cursor..cursor + 4).ok_or_else(truncated)?;
                 let len = u32::from_le_bytes(len.try_into().unwrap()) as usize;
                 cursor += 4;
                 let end = cursor.checked_add(len).ok_or_else(truncated)?;
                 let record = data.get(cursor..end).ok_or_else(truncated)?;
                 cursor = end;
+                Ok::<_, StorageError>(record)
+            };
+            let mut waits = [Vec::new(), Vec::new()];
+            for waits in &mut waits {
+                let record = next()?;
                 if !record.is_empty() {
                     *waits = pending_ticks::decode(record, (x, z)).map_err(|error| {
                         StorageError::Deserialization(format!("waiting ticks: {error}"))
                     })?;
                 }
             }
+            let mut rest = None;
+            if version >= MORE_TICKS_VERSION {
+                let record = next()?;
+                rest = (!record.is_empty()).then(|| Rest::Stored(record.into()));
+            }
             let [queued, random] = waits;
-            column
-                .chunk
-                .set_pending_ticks(PendingTicks { queued, random });
+            column.chunk.set_pending_ticks(PendingTicks {
+                queued,
+                random,
+                rest,
+            });
         }
         if cursor != data.len() {
             return Err(StorageError::Deserialization("Trailing chunk data".into()));
@@ -984,11 +1060,22 @@ impl WorldProvider for BlazeDBProvider {
                 )));
             }
         }
+        let permit = self
+            .write_tx
+            .reserve()
+            .await
+            .map_err(|_| StorageError::Database("Write channel closed".into()))?;
+        if self.write_failed.load(Ordering::Acquire) {
+            return Err(StorageError::Database(
+                "BlazeDB is retrying a failed batch".into(),
+            ));
+        }
         let raw_data = Self::serialize_chunk(col)?;
         // Cache what a load returns: the whole column, also when it was cut to the
-        // heights of its dimension, and no removal list, which only a save has.
+        // heights of its dimension, and nothing that only a save has.
         let mut cached = col.clone();
         cached.removed_actors.clear();
+        cached.terrain_stored = false;
         cached
             .chunk
             .restore_stored()
@@ -1010,9 +1097,7 @@ impl WorldProvider for BlazeDBProvider {
             dim,
         };
 
-        self.write_tx
-            .send(WriteCommand::Save(req))
-            .map_err(|_| StorageError::Database("Write channel closed".to_string()))?;
+        permit.send(WriteCommand::Save(req));
         self.cache.put(morton, cached);
 
         Ok(())
@@ -1022,6 +1107,7 @@ impl WorldProvider for BlazeDBProvider {
         let (reply, result) = oneshot::channel();
         self.write_tx
             .send(WriteCommand::Flush(reply))
+            .await
             .map_err(|_| StorageError::Database("Write channel closed".into()))?;
         result
             .await
@@ -1032,6 +1118,7 @@ impl WorldProvider for BlazeDBProvider {
         let (reply, result) = oneshot::channel();
         self.write_tx
             .send(WriteCommand::Close(reply))
+            .await
             .map_err(|_| StorageError::Database("Write channel closed".into()))?;
         result
             .await
@@ -1079,8 +1166,8 @@ mod tests {
     }
 
     /// Bytes after the subchunk records of an entry without block entities,
-    /// actors, structures or waits: a length, a count and three lengths of zero.
-    const EMPTY_TAIL_LEN: usize = 20;
+    /// actors, structures or waits: a length, a count and four lengths of zero.
+    const EMPTY_TAIL_LEN: usize = 24;
 
     fn test_column(pos: ChunkPos) -> ChunkColumn {
         let mut chunk = Chunk::new(pos.x, pos.z);
@@ -1121,6 +1208,134 @@ mod tests {
         raw_data
     }
 
+    #[tokio::test(start_paused = true)]
+    async fn sustained_saves_reach_disk_before_the_writer_goes_idle() {
+        let dir = tempfile::tempdir().unwrap();
+        let config = BlazeConfig {
+            flush_interval_ms: DEFAULT_FLUSH_MS,
+            ..test_config()
+        };
+        let provider = BlazeDBProvider::open(dir.path(), Some(config.clone())).unwrap();
+        for x in 0..20 {
+            let pos = ChunkPos::new(x, 0);
+            provider
+                .save_column(pos, 0, &test_column(pos))
+                .await
+                .unwrap();
+            tokio::task::yield_now().await;
+            tokio::time::advance(std::time::Duration::from_millis(25)).await;
+        }
+        let on_disk = std::fs::metadata(dir.path().join("chunks.dat"))
+            .unwrap()
+            .len();
+        assert!(on_disk > 0, "no entries written during 500 ms of saves");
+        assert!(
+            provider.index.read().len() >= 16,
+            "a batch missed its deadline"
+        );
+        provider.close().await.unwrap();
+        let reopened = BlazeDBProvider::open(dir.path(), Some(config)).unwrap();
+        for x in 0..20 {
+            let col = reopened
+                .load_column(ChunkPos::new(x, 0), 0)
+                .await
+                .unwrap()
+                .unwrap();
+            assert_eq!(col.chunk.get_block(1, 0, 2), 42);
+        }
+        reopened.close().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_full_batch_flushes_without_advancing_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).unwrap();
+        for x in 0..MAX_BATCH_WRITES {
+            let pos = ChunkPos::new(x as i32, 0);
+            provider
+                .save_column(pos, 0, &test_column(pos))
+                .await
+                .unwrap();
+        }
+        tokio::task::yield_now().await;
+        assert_eq!(provider.index.read().len(), MAX_BATCH_WRITES);
+        provider.close().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn one_large_save_flushes_without_advancing_time() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).unwrap();
+        let pos = ChunkPos::new(0, 0);
+        let mut column = test_column(pos);
+        column.actors.push(StoredActor {
+            unique_id: 7,
+            nbt: vec![0; MAX_BATCH_BYTES],
+        });
+        provider.save_column(pos, 0, &column).await.unwrap();
+        tokio::task::yield_now().await;
+        assert_eq!(provider.index.read().len(), 1);
+        provider.close().await.unwrap();
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn concurrent_close_callers_share_the_final_flush_result() {
+        for fail in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).unwrap();
+            if fail {
+                *provider.data_file.lock() = File::open(dir.path().join("chunks.dat")).unwrap();
+            }
+            let pos = ChunkPos::new(0, 0);
+            provider
+                .save_column(pos, 0, &test_column(pos))
+                .await
+                .unwrap();
+            let (first, second) = tokio::join!(provider.close(), provider.close());
+            if fail {
+                let (StorageError::Io(a), StorageError::Io(b)) =
+                    (first.unwrap_err(), second.unwrap_err())
+                else {
+                    panic!("both callers must see the write error");
+                };
+                assert_eq!(a.kind(), b.kind());
+                assert_eq!(a.to_string(), b.to_string());
+            } else {
+                first.unwrap();
+                second.unwrap();
+                assert_eq!(provider.index.read().len(), 1);
+            }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn failed_batch_is_retained_and_blocks_new_saves_until_retry() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).unwrap();
+        let pos = ChunkPos::new(0, 0);
+        let read_only = File::open(dir.path().join("chunks.dat")).unwrap();
+        let writer = std::mem::replace(&mut *provider.data_file.lock(), read_only);
+        provider
+            .save_column(pos, 0, &test_column(pos))
+            .await
+            .unwrap();
+        assert!(provider.flush().await.is_err());
+        assert!(
+            provider
+                .save_column(pos, 0, &test_column(pos))
+                .await
+                .is_err()
+        );
+        *provider.data_file.lock() = writer;
+        provider.flush().await.unwrap();
+        assert_eq!(provider.index.read().len(), 1);
+        provider
+            .save_column(pos, 0, &test_column(pos))
+            .await
+            .unwrap();
+        provider.close().await.unwrap();
+    }
+
     #[tokio::test]
     async fn entry_size_includes_compression_prefix() {
         let dir = temp_db_dir("entry-size");
@@ -1130,13 +1345,13 @@ mod tests {
         let raw_data =
             BlazeDBProvider::serialize_chunk(&test_column(pos)).expect("serialize chunk");
         let morton = morton::encode(pos.x, pos.z, dim);
-        let mut writes = vec![WriteRequest {
+        let mut writes = VecDeque::from([WriteRequest {
             morton,
             data: raw_data.clone(),
             x: pos.x,
             z: pos.z,
             dim,
-        }];
+        }]);
 
         provider.flush_writes(&mut writes).expect("flush write");
 
@@ -1171,13 +1386,13 @@ mod tests {
             let provider = BlazeDBProvider::open(&dir, Some(test_config())).expect("open blazedb");
             let raw_data =
                 BlazeDBProvider::serialize_chunk(&test_column(pos)).expect("serialize chunk");
-            let mut writes = vec![WriteRequest {
+            let mut writes = VecDeque::from([WriteRequest {
                 morton: morton::encode(pos.x, pos.z, dim),
                 data: raw_data,
                 x: pos.x,
                 z: pos.z,
                 dim,
-            }];
+            }]);
             provider.flush_writes(&mut writes).expect("flush write");
             provider.save_index().expect("save index");
         }
@@ -1325,7 +1540,7 @@ mod tests {
         let mut column = test_column(pos);
         let load = |column: &ChunkColumn| {
             let data = BlazeDBProvider::serialize_chunk(column).expect("serialize");
-            BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).expect("version 6")
+            BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).expect("version 7")
         };
         assert_eq!(load(&column).chunk.known_structures(), None);
         for known in [Vec::new(), known_structures::tests::reaching(pos)] {
@@ -1333,7 +1548,7 @@ mod tests {
             assert_eq!(load(&column).chunk.known_structures(), Some(&known[..]));
         }
         let data = BlazeDBProvider::serialize_chunk(&test_column(pos)).expect("serialize");
-        let older = &data[..data.len() - 12];
+        let older = &data[..data.len() - 16];
         let loaded = BlazeDBProvider::deserialize_chunk(4, -1, ACTORS_VERSION, older).unwrap();
         assert_eq!(loaded.chunk.known_structures(), None);
     }
@@ -1350,13 +1565,14 @@ mod tests {
         let waits = PendingTicks {
             queued: vec![tick(3, 1), tick(4, 20)],
             random: vec![tick(5, 7)],
+            rest: Some(Rest::Stored([1, 2][..].into())),
         };
         column.chunk.set_pending_ticks(waits.clone());
         let data = BlazeDBProvider::serialize_chunk(&column).expect("serialize");
         let loaded = BlazeDBProvider::deserialize_chunk(4, -1, FORMAT_VERSION, &data).unwrap();
         assert_eq!(loaded.chunk.pending_ticks(), &waits);
         let data = BlazeDBProvider::serialize_chunk(&test_column(ChunkPos::new(4, -1))).unwrap();
-        let older = &data[..data.len() - 8];
+        let older = &data[..data.len() - 12];
         let loaded = BlazeDBProvider::deserialize_chunk(4, -1, STRUCTURES_VERSION, older).unwrap();
         assert!(loaded.chunk.pending_ticks().is_empty());
     }
@@ -1482,6 +1698,20 @@ mod tests {
 
         drop(provider);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The cache gives what a load gives, without what a column says for its save only.
+    #[tokio::test]
+    async fn a_cached_column_is_as_a_loaded_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let provider = BlazeDBProvider::open(dir.path(), Some(test_config())).expect("open");
+        let pos = ChunkPos { x: 0, z: 0 };
+        let mut column = test_column(pos);
+        column.removed_actors = vec![7];
+        column.terrain_stored = true;
+        provider.save_column(pos, 0, &column).await.expect("save");
+        let cached = provider.load_column(pos, 0).await.unwrap().unwrap();
+        assert!(cached.removed_actors.is_empty() && !cached.terrain_stored);
     }
 
     /// The block [`test_column`] sets, as `provider` loads it.

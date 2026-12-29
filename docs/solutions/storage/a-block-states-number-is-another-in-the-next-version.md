@@ -18,6 +18,9 @@ blocks have other states. Nothing fails when an old number is read: it is a vali
   their block, and the oldest chunks have palettes of numbers.
 - Look for every reader of the native tables by path, in build scripts and in other crates too. The world generator's
   build read `inputs/1.26.51/native` by itself: with the old path it would have compiled, and placed wrong blocks.
+- Numbers hide in committed tables too: `unastar_noise/java_data/bedrock_blocks.json` turns every Java state into a number of
+  the palette. It was missed at first, and Java terrain would have been of wrong blocks. A test of `unastar-data` holds its
+  version to the palette's now (`java_blocks_have_the_numbers_of_this_palette`).
 - A block with more states breaks code that lists its states. Fire was known by the 16 states with an age; one with an arm
   had no age and would not have ticked again.
 - A pack can name what the server does not know yet, and that stops the server when it starts: 18 mobs are immune to the

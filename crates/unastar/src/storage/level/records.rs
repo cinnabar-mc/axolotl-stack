@@ -10,7 +10,7 @@
 //! | `structuretemplate_<name>` | a structure saved in `disk` mode: `format_version` 2, `size`, `structure` (`block_indices`, `entities`, `palette.default`), `structure_world_origin` |
 //! | `portals` | `data.PortalRecords`, one per lit nether portal in the order they were lit: `DimId`, `Span` (its width), `TpX`/`TpY`/`TpZ` (its lowest cell on the west or north side), `Xa` or `Za` 1 for its axis |
 //! | `WorldClocks` | `clocks`: `Name`, `Time` (the clock as an int), `IsPaused` |
-//! | `schedulerWT` | the wandering trader: `daysSinceLastWTSpawn` (Int), `isSpawningWT` (Byte), `nextWTSpawnCheckTick` (Long) |
+//! | `schedulerWT` | the wandering trader: `daysSinceLastWTSpawn` (Int), `isSpawningWT` (Byte), `nextWTSpawnCheckTick` (Long) and, once one came, `existingWT` (Long), its unique id |
 //! | `VILLAGE_<dimension>_<id>_<part>` | a village, in four parts (`entity::mob::village::saved`) |
 //! | `TheEnd` | `data`: `DragonFight` ([`StoredEnd`]) and `LimboEntities` |
 //!
@@ -875,18 +875,24 @@ impl StoredClocks {
             .map(|clock| clock.time)
     }
 
+    /// Whether the overworld clock stands.
+    pub fn paused(&self) -> bool {
+        let clock = self.0.iter().find(|clock| clock.name == OVERWORLD_CLOCK);
+        clock.is_some_and(|clock| clock.paused)
+    }
+
     /// Sets the overworld clock, adding it if missing.
-    pub fn set_overworld(&mut self, time: i32) {
+    pub fn set_overworld(&mut self, time: i32, paused: bool) {
         match self
             .0
             .iter_mut()
             .find(|clock| clock.name == OVERWORLD_CLOCK)
         {
-            Some(clock) => clock.time = time,
+            Some(clock) => (clock.time, clock.paused) = (time, paused),
             None => self.0.push(StoredClock {
                 name: OVERWORLD_CLOCK.into(),
                 time,
-                paused: false,
+                paused,
             }),
         }
     }
@@ -938,9 +944,9 @@ mod tests {
         assert_eq!(StoredTickingArea::decode(&area.encode()).unwrap(), area);
 
         let mut clocks = StoredClocks::default();
-        clocks.set_overworld(4321);
+        clocks.set_overworld(4321, true);
         assert_eq!(StoredClocks::decode(&clocks.encode()).unwrap(), clocks);
-        assert_eq!(clocks.overworld(), Some(4321));
+        assert_eq!((clocks.overworld(), clocks.paused()), (Some(4321), true));
     }
 
     fn hex(text: &str) -> Vec<u8> {

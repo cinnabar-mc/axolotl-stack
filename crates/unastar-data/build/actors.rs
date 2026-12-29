@@ -1,6 +1,5 @@
 use std::path::Path;
 use unastar_packs::actor;
-use unastar_packs::packs::{Family, PackStack};
 use unastar_rules::filter::FilterRegistry;
 
 pub fn write(pack: &Path, out: &Path) {
@@ -53,34 +52,4 @@ pub fn write(pack: &Path, out: &Path) {
         .collect();
     let forms = legacy_form.parent().expect("legacy form directory");
     crate::actor_components::write(&schema_files, forms, &names, out);
-    std::fs::write(
-        out.join("actor_component_registry.json"),
-        serde_json::to_vec(&registry).expect("actor component registry serialization"),
-    )
-    .expect("writing actor component registry");
-    let stack = PackStack::single_pack("bedrock-samples", pack);
-    // Watch the directory as well as files: adding or removing a definition
-    // must invalidate the build, not only changing a file already present.
-    println!("cargo:rerun-if-changed={}", pack.join("entities").display());
-    for input in stack.inputs(Family::Entities) {
-        println!("cargo:rerun-if-changed={}", input.display());
-    }
-    let resolved =
-        actor::resolve_stack(&stack, &parser).unwrap_or_else(|e| panic!("actor definitions: {e}"));
-    assert!(
-        resolved.skipped.is_empty(),
-        "vanilla actor files without identifiers: {:?}",
-        resolved.skipped
-    );
-    assert!(
-        !resolved.definitions.is_empty(),
-        "vanilla actor definitions are empty"
-    );
-    let docs: Vec<_> = resolved
-        .definitions
-        .values()
-        .map(|d| d.definition.to_json())
-        .collect();
-    let data = serde_json::to_vec(&docs).expect("normalised actor definitions serialize");
-    std::fs::write(out.join("actor_definitions.json"), data).expect("writing actor definitions");
 }

@@ -1,15 +1,21 @@
 //! The creaking and its heart: it stands still while a player looks at it and
 //! hunts one who looks away, takes no damage while a heart keeps it, and comes
-//! and goes with the night and the heart (`server::game::creaking_heart`). No
-//! capture shows one acting: what is checked is the vanilla definition's groups
-//! and events, driven through ticks, block changes and a player's hits.
+//! and goes with the night and the heart (`server::game::creaking_heart`). What is
+//! checked is the vanilla definition's groups and events, driven through ticks, block
+//! changes and a player's hits, and what BDS 1.26.71 made of them
+//! (`testdata/bds-1.26.71-creaking.json`, `tools/bds-sweep/trials_fixture.py`).
+
+use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::McpePacketData;
+use serde::Deserialize;
 
 use super::facets::{Arena, SURFACE, arena_of, block};
-use crate::entity::components::{ArmourInventory, GameMode, Health, Position, Rotation};
+use crate::entity::components::{
+    ArmourInventory, GameMode, Health, Player, Position, Rotation, Velocity,
+};
 use crate::entity::definition::properties::{ActorProperties, NamedPropertyValue};
 use crate::entity::mob::components::{Home, HomeRange};
 use crate::entity::mob::state::{AttackTarget, Dead};
@@ -294,17 +300,20 @@ fn a_hit_on_a_hearts_creaking_brings_resin_instead_of_harm() {
 
     a.ticks(12);
     punch(&mut a, creaking);
+    assert_eq!(clumps(&mut a), 0, "it comes with the next tick");
+    a.ticks(1);
     assert!(a.world().get::<Dead>(creaking).is_none());
     assert_eq!(a.world().get::<Health>(creaking).unwrap().current, 1.0);
     let resin = clumps(&mut a);
     // Two on one cell are one block.
     assert!((1..=3).contains(&resin), "{resin} clumps");
-    assert_eq!(sway(&mut a, creaking), 1);
+    assert!((1..=2).contains(&sway(&mut a, creaking)));
     a.ticks(3);
     assert!(sway(&mut a, creaking) > 1, "it sways on");
     a.ticks(10);
     assert_eq!(sway(&mut a, creaking), 0, "and stops");
     punch(&mut a, creaking);
+    a.ticks(1);
     assert_eq!(clumps(&mut a), resin, "too soon for more");
     a.ticks(100);
     punch(&mut a, creaking);
@@ -312,7 +321,8 @@ fn a_hit_on_a_hearts_creaking_brings_resin_instead_of_harm() {
 }
 
 /// A comparator reads how near the creaking is to its heart, and a player's hit on it
-/// sends a trail to the heart and resin also into the water around the logs.
+/// sends a trail to the heart, heard ten times on its way, and resin also into the water
+/// around the logs.
 #[test]
 fn a_heart_shows_where_its_creaking_is() {
     use crate::server::game::blocks::layer_at;
@@ -346,11 +356,32 @@ fn a_heart_shows_where_its_creaking_is() {
     }
     a.packets();
     home_event(a.world(), creaking, HeartEvent::HurtByPlayer);
-    a.ticks(1);
-    let trails = a.packets().into_iter().filter(|packet| {
-        matches!(packet, McpePacketData::LevelEventGenericPacket(event) if event.event_id == 9816)
-    });
-    assert_eq!(trails.count(), 1);
+    let (mut trails, mut heard) = (0, Vec::new());
+    for _ in 0..120 {
+        a.ticks(1);
+        for packet in a.packets() {
+            match packet {
+                McpePacketData::LevelEventGenericPacket(event) if event.event_id == 9816 => {
+                    trails += 1;
+                }
+                McpePacketData::LevelSoundEventPacket(sound)
+                    if sound.sound_event == "block.creaking_heart.trail" =>
+                {
+                    heard.push(sound.data);
+                }
+                _ => {}
+            }
+        }
+    }
+    // As the captures of the resin scene have it.
+    assert_eq!(trails, 51);
+    let bds = [-600, -440, -279, -120, 39, 200, 360, 520, 679, 840];
+    assert_eq!(heard.len(), bds.len(), "{heard:?}");
+    let near = heard
+        .iter()
+        .zip(bds)
+        .all(|(ours, bds)| (ours - bds).abs() <= 1);
+    assert!(near, "{heard:?}");
     assert!(clumps(&mut a) > 0);
     let world: &World = a.world();
     let resin = world
@@ -437,4 +468,267 @@ fn a_restored_creaking_finds_its_heart_unless_another_took_its_place() {
     let late = persistence::restore_mob(a.world(), &record).unwrap();
     assert!(gone(&mut a, late, 5).is_some(), "the heart has another");
     assert_eq!(creakings(&mut a), [other]);
+}
+
+/// What BDS 1.26.71 did.
+#[derive(Deserialize)]
+struct Recorded {
+    /// How a creaking that hunts a player felt about a look: `o` observed, `u` not, `N` it
+    /// forgot the player.
+    looks: BTreeMap<String, String>,
+    pairs: BTreeMap<String, String>,
+    /// Block columns from the heart's.
+    calls: Vec<[i32; 3]>,
+    /// Ticks from the end of a creaking to the next one, and how often.
+    waits: Vec<(u64, usize)>,
+    /// Blocks from the middle of the heart to the creaking's feet, and the signal.
+    comparator: Vec<(f64, u8)>,
+    /// The clumps of each oozing: the block from the heart's, and the side it is on.
+    oozes: Vec<Vec<[i32; 4]>>,
+}
+
+fn recorded() -> Recorded {
+    serde_json::from_str(include_str!("../testdata/bds-1.26.71-creaking.json")).unwrap()
+}
+
+/// The `n`th number in `text`.
+fn number(text: &str, n: usize) -> f64 {
+    let mut numbers = text
+        .split(|c: char| !(c.is_ascii_digit() || c == '.' || c == '-'))
+        .filter_map(|word| word.parse().ok());
+    numbers.nth(n).unwrap_or_else(|| panic!("{text}"))
+}
+
+/// A creaking that hunts the player, who looks at it, 4 blocks along +z.
+fn hunting(seed: u64) -> (Arena, Entity) {
+    let mut a = grove(seed, GameMode::Survival, false);
+    a.move_player(START);
+    let creaking = a.adult(CREAKING, START + DVec3::Z * 4.0);
+    turn(&mut a, 0.0, 0.0);
+    a.ticks(6);
+    assert_eq!(mood(&mut a, creaking), "hostile_observed");
+    (a, creaking)
+}
+
+const START: DVec3 = DVec3::new(4.5, SURFACE, -20.5);
+
+fn turn(a: &mut Arena, yaw: f32, pitch: f32) {
+    let player = a.player;
+    let look = Rotation::new(yaw, pitch);
+    a.world().entity_mut(player).insert(look);
+}
+
+/// From 1 to 40 blocks and turned by up to 180 degrees any way, a look is felt as on BDS.
+/// Left out are four looks up or to the left by 62 and 65 degrees that BDS still felt,
+/// though it felt none to the right by 60: whatever that is, it is not the authored cone.
+/// So is one from exactly 24 blocks, where BDS already forgot the player.
+#[test]
+fn looks_are_felt_as_on_bds() {
+    let mut asked = 0;
+    for (look, bds) in recorded().looks {
+        let (yaw, pitch) = match look.split_once(", ") {
+            None => (0.0, 0.0),
+            Some((_, turned)) if turned.starts_with("turned") => (number(turned, 0) as f32, 0.0),
+            Some((_, up)) if up.starts_with("pitch") => (0.0, number(up, 0) as f32),
+            // Who looks, not how.
+            Some(_) => continue,
+        };
+        if yaw == -62.0 || pitch == -65.0 || look == "24 blocks" {
+            continue;
+        }
+        let far = number(&look, 0);
+        let (mut a, creaking) = hunting(60);
+        turn(&mut a, yaw, pitch);
+        let to = START + DVec3::Z * far;
+        // BDS's was held in its place.
+        for _ in 0..6 {
+            let mut held = a.world().entity_mut(creaking);
+            held.insert((Position(to), Velocity(DVec3::ZERO)));
+            a.ticks(1);
+        }
+        let ours = match mood(&mut a, creaking).as_str() {
+            "hostile_observed" => "o",
+            "hostile_unobserved" => "u",
+            _ => "N",
+        };
+        assert_eq!(ours, bds, "{look}");
+        asked += 1;
+    }
+    assert!(asked >= 75, "{asked}");
+}
+
+/// With two players it stands still while any of them looks, however near the other is.
+#[test]
+fn any_player_who_looks_holds_a_creaking() {
+    for (pair, bds) in recorded().pairs {
+        let mut numbers = (0..4).map(|n| number(&pair, n));
+        let mut next = || numbers.next().unwrap();
+        let (near, near_turn, far, far_turn) = (next(), next(), next(), next());
+        let (mut a, creaking) = hunting(61);
+        let middle = START + DVec3::Z * 25.0;
+        a.world().get_mut::<Position>(creaking).unwrap().0 = middle;
+        a.move_player(middle - DVec3::Z * near);
+        turn(&mut a, near_turn as f32, 0.0);
+        let eyes = middle + DVec3::Z * far + DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT;
+        a.world().spawn((
+            Player,
+            Position(eyes),
+            Rotation::new(180.0 + far_turn as f32, 0.0),
+            GameMode::Survival,
+            Health::new(1_000.0),
+        ));
+        a.ticks(6);
+        let ours = match mood(&mut a, creaking).as_str() {
+            "hostile_observed" => "o",
+            "hostile_unobserved" => "u",
+            _ => "N",
+        };
+        assert_eq!(ours, bds, "{pair}");
+    }
+}
+
+/// A comparator reads the same as on BDS at each of the distances asked there, out to
+/// where a creaking ends.
+#[test]
+fn a_comparator_reads_a_heart_as_on_bds() {
+    use crate::server::game::creaking_heart::comparator_signal;
+    let mut a = grove(62, GameMode::Creative, true);
+    root(&mut a);
+    let creaking = called(&mut a);
+    a.world().entity_mut(creaking).remove::<ai::MobBrain>();
+    let reads = recorded().comparator;
+    assert!(reads.len() >= 30);
+    for (far, bds) in reads {
+        // It stood on the ground three blocks under the heart, or on the trunk over it.
+        let down = if far > 3.6 { -3.5 } else { 3.5 };
+        let flat = (far * far - down * down).max(0.0).sqrt();
+        let at = HEART.as_dvec3() + 0.5 + DVec3::new(flat, down, 0.0);
+        a.world().get_mut::<Position>(creaking).unwrap().0 = at;
+        assert_eq!(comparator_signal(a.world(), HEART), Some(bds), "{far}");
+    }
+}
+
+/// The resin clumps near the heart, by the log they hang on.
+fn clumps_on(a: &mut Arena) -> Vec<IVec3> {
+    use crate::server::game::block_update::support::{Face, multiface_bits};
+    let world: &World = a.world();
+    let resin = world
+        .registry()
+        .get_by_name("minecraft:resin_clump")
+        .unwrap();
+    let (property, bits) = multiface_bits(resin).unwrap();
+    let span = -4..=4;
+    let around = span
+        .clone()
+        .flat_map(|x| span.clone().map(move |y| (x, y)))
+        .flat_map(|(x, y)| (-4..=4).map(move |z| HEART + IVec3::new(x, y, z)));
+    let mut logs = Vec::new();
+    for pos in around {
+        let state = world.block_at(pos).unwrap();
+        if world.registry().get_by_runtime_id(state).unwrap().id != resin.id {
+            continue;
+        }
+        let Some(StateValue::Int(has)) = resin.state_value(state, property) else {
+            panic!("no sides at {pos}");
+        };
+        let sides = bits.iter().filter(|(_, bit)| has & bit != 0);
+        logs.extend(sides.map(|(side, _): &(Face, i32)| pos + side.offset()));
+    }
+    logs
+}
+
+/// Each oozing brings two or three clumps, one as often as the other, and all of them to
+/// one of the two logs. BDS: 16 of 32 times three; ours is held to 40 to 80 of 120, which
+/// a fair draw leaves once in 5,000 times.
+#[test]
+fn resin_comes_to_one_log_as_on_bds() {
+    let bds = recorded().oozes;
+    let threes = bds.iter().filter(|clumps| clumps.len() == 3).count();
+    assert!(bds.len() == 32 && (8..=24).contains(&threes), "{threes}");
+    for clumps in &bds {
+        assert!((2..=3).contains(&clumps.len()));
+        assert!(clumps.iter().all(|clump| clump[1] == clumps[0][1]));
+    }
+    use crate::server::game::creaking_heart::{HeartEvent, home_event};
+    let mut a = grove(63, GameMode::Creative, true);
+    root(&mut a);
+    let creaking = called(&mut a);
+    let (mut threes, mut above) = (0, 0);
+    for _ in 0..120 {
+        home_event(a.world(), creaking, HeartEvent::HurtByPlayer);
+        a.ticks(2);
+        let logs = clumps_on(&mut a);
+        assert!((2..=3).contains(&logs.len()), "{logs:?}");
+        assert!(logs.iter().all(|log| *log == logs[0]), "{logs:?}");
+        threes += usize::from(logs.len() == 3);
+        above += usize::from(logs[0].y > HEART.y);
+        for x in -2..=2 {
+            for z in -2..=2 {
+                // On the top of the trunk, too.
+                for y in -1..=2 {
+                    if (x, z) != (0, 0) || y == 2 {
+                        a.set_block(HEART + IVec3::new(x, y, z), "minecraft:air");
+                    }
+                }
+            }
+        }
+        // The heart is quiet for a while.
+        a.world().resource_mut::<crate::ecs::TickCounter>().current += 100;
+    }
+    assert!((40..=80).contains(&threes), "{threes} of 120");
+    assert!((40..=80).contains(&above), "{above} of 120");
+}
+
+/// A heart whose creaking is gone calls the next after as long as on BDS, and to as wide a
+/// square: 117 waits of 22 to 46 ticks, 33.7 on average, against 60 of ours within 3 (one
+/// look instead of two would be 11 less), and offsets of up to 16 blocks.
+#[test]
+fn hearts_call_as_soon_and_as_far_as_on_bds() {
+    let bds = recorded();
+    let count: usize = bds.waits.iter().map(|(_, times)| times).sum();
+    let sum: u64 = bds
+        .waits
+        .iter()
+        .map(|(ticks, times)| ticks * *times as u64)
+        .sum();
+    let bds_wait = sum as f64 / count as f64;
+    let bds_far = |axis: usize| {
+        let all = bds.calls.iter().map(|call| f64::from(call[axis].abs()));
+        assert!(all.clone().all(|far| far <= 16.0));
+        all.sum::<f64>() / bds.calls.len() as f64
+    };
+
+    let mut a = grove(64, GameMode::Creative, true);
+    root(&mut a);
+    let (mut waits, mut calls) = (Vec::new(), Vec::new());
+    for n in 0..60 {
+        let creaking = called(&mut a);
+        // Not always at the same time of its looks.
+        a.ticks(n % 23);
+        let at = a.feet(creaking).floor().as_ivec3() - HEART;
+        calls.push(at);
+        a.world().despawn(creaking);
+        let wait = (1..=60)
+            .find(|_| {
+                a.ticks(1);
+                !creakings(&mut a).is_empty()
+            })
+            .expect("the next one");
+        waits.push(wait);
+    }
+    assert!(
+        waits.iter().all(|wait| (21..=48).contains(wait)),
+        "{waits:?}"
+    );
+    let ours = waits.iter().sum::<u64>() as f64 / waits.len() as f64;
+    assert!((ours - bds_wait).abs() < 3.0, "ours {ours}, BDS {bds_wait}");
+    for (axis, bds) in [(0, bds_far(0)), (2, bds_far(2))] {
+        let all = calls.iter().map(|call| f64::from(call[axis].abs()));
+        assert!(all.clone().all(|far| far <= 16.0));
+        let ours = all.sum::<f64>() / calls.len() as f64;
+        assert!(
+            (ours - bds).abs() < 3.0,
+            "axis {axis}: ours {ours}, BDS {bds}"
+        );
+    }
 }

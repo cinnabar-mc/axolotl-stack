@@ -55,9 +55,8 @@ impl SignalingChannel for Local {
     }
 }
 
-/// A client whose offer is signed with `offer` (`None`: no identity, as on
-/// the local network) logs in with `login`; how that ends for the server.
-async fn join(offer: Option<SecretKey>, login: SecretKey) -> Result<(), JolyneError> {
+/// A real loopback transport with in-process signaling.
+fn peers(offer: Option<SecretKey>) -> (NetherNetListener, NetherNetDialer) {
     let (to_server, server_rx) = mpsc::channel(16);
     let (to_client, client_rx) = mpsc::channel(16);
     let raw = NetherNetListener::bind_with_signaling(
@@ -69,14 +68,6 @@ async fn join(offer: Option<SecretKey>, login: SecretKey) -> Result<(), JolyneEr
         NetherNetListenerConfig {
             transport: TransportConfig::loopback_v4(),
             allow_identityless_client: true,
-            ..Default::default()
-        },
-    );
-    // DTLS encrypts NetherNet. The default setting changes nothing.
-    let mut listener = BedrockListener::from_listener(
-        raw,
-        BedrockListenerConfig {
-            online_mode: false,
             ..Default::default()
         },
     );
@@ -94,6 +85,55 @@ async fn join(offer: Option<SecretKey>, login: SecretKey) -> Result<(), JolyneEr
         },
     );
 
+    (raw, dialer)
+}
+
+#[tokio::test]
+async fn send_probe_tracks_backpressure_without_driving_the_stream() {
+    use jolyne::stream::Transport;
+    use jolyne::stream::transport::Transmit;
+    use std::pin::Pin;
+    use std::task::Context;
+
+    let (mut listener, dialer) = peers(None);
+    let (client, server) = tokio::time::timeout(Duration::from_secs(30), async {
+        tokio::join!(dialer.dial("1".into()), listener.accept())
+    })
+    .await
+    .unwrap();
+    let _client = client.unwrap();
+    let mut server = NetherNetTransport::new(server.unwrap());
+    let probe = server.send_queue_probe().expect("NetherNet queue probe");
+    let mut cx = Context::from_waker(std::task::Waker::noop());
+    let mut transport = Pin::new(&mut server);
+    assert!(transport.as_mut().poll_send_ready(&mut cx).is_ready());
+    // No yield on this single-thread runtime: the peer cannot acknowledge the batch.
+    let payload = bytes::Bytes::from(vec![1; 2 * 1024 * 1024]);
+    let size = payload.len();
+    transport
+        .as_mut()
+        .start_send(Transmit {
+            payload,
+            reliable: true,
+        })
+        .unwrap();
+    assert!(transport.as_mut().poll_send_ready(&mut cx).is_pending());
+    assert!(probe.queued_bytes() >= size);
+    assert_eq!(probe.round_trip(), transport.latency());
+}
+
+/// A client whose offer is signed with `offer` (`None`: no identity, as on
+/// the local network) logs in with `login`; how that ends for the server.
+async fn join(offer: Option<SecretKey>, login: SecretKey) -> Result<(), JolyneError> {
+    let (raw, dialer) = peers(offer);
+    // DTLS encrypts NetherNet. The default setting changes nothing.
+    let mut listener = BedrockListener::from_listener(
+        raw,
+        BedrockListenerConfig {
+            online_mode: false,
+            ..Default::default()
+        },
+    );
     let key = SecretKey::random(&mut rand::thread_rng());
     let server = tokio::spawn(async move {
         let stream = listener.accept().await.unwrap();

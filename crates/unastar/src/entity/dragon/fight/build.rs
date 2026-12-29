@@ -117,8 +117,9 @@ pub fn raise(world: &mut World, tower: Tower) {
 
 /// Set fire to `pos`, where a crystal stands.
 fn light(world: &mut World, pos: IVec3) {
-    let fire = [("age", SavedStateValue::Int(0))];
-    let fire = state(world, "minecraft:fire", &fire);
+    // New, and clinging to nothing.
+    let fire = world.registry().default_state_id_by_name("minecraft:fire");
+    let fire = fire.expect("a vanilla block");
     put(world, pos, fire);
 }
 

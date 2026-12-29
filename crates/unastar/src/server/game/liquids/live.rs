@@ -12,6 +12,7 @@
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -30,7 +31,8 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
 use crate::server::game::blocks;
-use crate::server::game::chunk_work::{ChunkOrder, Column, Due};
+use crate::server::game::chunk_work::ChunkOrder;
+use crate::server::game::chunk_work::events::{BlockEvents, Event};
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::{BlockBroadcastEvent, ChunkManager, ChunkViewers, by_itself};
 
@@ -295,26 +297,6 @@ fn start_engine(world: &mut World) -> bool {
     true
 }
 
-/// The liquids that wait for their tick, and the ticks until it
-/// (`crate::server::game::waits`).
-pub(crate) fn left(world: &World) -> Vec<(IVec3, u64)> {
-    world
-        .get_resource::<Liquids>()
-        .map_or_else(Vec::new, |liquids| liquids.waits.left(world))
-}
-
-/// Have the liquids of a chunk that loaded tick once those ticks are over.
-pub(crate) fn resume(world: &mut World, waiting: &[(IVec3, u64)]) {
-    if waiting.is_empty() || !start_engine(world) {
-        return;
-    }
-    with_engine(world, |liquids, _| {
-        for &(pos, ticks) in waiting {
-            liquids.schedule(pos, ticks);
-        }
-    });
-}
-
 /// The chunks begin their work: keep what changes until [`send`].
 pub(crate) fn hold(world: &mut World) {
     if registry_ready(world) {
@@ -329,20 +311,10 @@ pub(crate) fn send(world: &mut World) {
     flush(world);
 }
 
-/// The first liquid of `chunk` whose time has come.
-pub(crate) fn first(world: &World, chunk: Column, now: u64) -> Option<Due> {
-    if !registry_ready(world) {
-        return None;
-    }
-    world.get_resource::<Liquids>()?.waits.first(chunk, now)
-}
-
-/// The liquids of `chunk` whose time has come before `until`.
-pub(crate) fn tick_chunk(world: &mut World, chunk: Column, _now: u64, until: Due) {
+/// The liquids whose turn it is.
+pub(crate) fn tick(world: &mut World, due: &[Event]) {
     by_itself(world, |world| {
-        with_engine(world, |liquids, live| {
-            liquids.tick_chunk(live, chunk, until)
-        });
+        with_engine(world, |liquids, live| liquids.act(live, due));
     });
 }
 
@@ -396,7 +368,14 @@ fn with_engine<R>(
         .map(|order| order.clock().clone());
     Some(world.resource_scope(|world, mut liquids: Mut<Liquids>| {
         liquids.clock = clock.unwrap_or_default();
-        ask(&mut liquids, &mut Live(world))
+        let answer = ask(&mut liquids, &mut Live(world));
+        if !liquids.asked.is_empty() {
+            let mut events = world.get_resource_or_init::<BlockEvents>();
+            for (event, due) in liquids.asked.drain(..) {
+                events.add(event, due);
+            }
+        }
+        answer
     }))
 }
 
@@ -422,7 +401,7 @@ pub(crate) fn place_source(world: &mut World, pos: IVec3, kind: LiquidKind) -> O
     }
     let state = world.block_at(pos)?;
     let evaporates = kind == LiquidKind::Water && evaporate::evaporates(world);
-    let registry = world.registry().clone();
+    let registry = Arc::clone(&world.resource::<BlockRegistryResource>().0);
     let air = *crate::world::chunk::blocks::AIR;
     let source_state = match kind {
         LiquidKind::Water => *crate::world::chunk::blocks::WATER,
@@ -480,7 +459,7 @@ pub(crate) fn take_source(world: &mut World, pos: IVec3) -> Option<LiquidKind> {
         return None;
     }
     let state = world.block_at(pos)?;
-    let registry = world.registry().clone();
+    let registry = Arc::clone(&world.resource::<BlockRegistryResource>().0);
     let air = *crate::world::chunk::blocks::AIR;
     if let Some(liquid) = registry.liquid_state(state) {
         if liquid.depth != 0 {

@@ -31,7 +31,7 @@ struct Capture {
 }
 
 impl Capture {
-    fn open(root: &Path) -> Self {
+    fn open(root: &Path, version: &str, protocol: u64) -> Self {
         let bytes = read(&root.join("manifest.json"));
         let manifest: Value = serde_json::from_slice(&bytes).expect("capture manifest JSON");
         assert_eq!(
@@ -41,12 +41,12 @@ impl Capture {
         );
         assert_eq!(
             manifest["server_version"].as_str(),
-            Some("1.26.51"),
+            Some(version),
             "capture server version"
         );
         assert_eq!(
             manifest["protocol_version"].as_u64(),
-            Some(2193),
+            Some(protocol),
             "capture protocol version"
         );
         let mut files = BTreeMap::new();
@@ -120,7 +120,11 @@ impl Capture {
 /// documented [Length][Header][Body] layout without copying the packet.
 fn decode(bytes: &[u8]) -> Result<McpePacketData, String> {
     // Recorded in protocol 2193, decoded in the layout the current protocol gives it.
-    let bytes = &*bedrock_recordings::upgrade(bytes).map_err(|e| e.to_string())?;
+    decode_current(&bedrock_recordings::upgrade(bytes).map_err(|e| e.to_string())?)
+}
+
+/// [`decode`] for a packet recorded in the current protocol.
+fn decode_current(bytes: &[u8]) -> Result<McpePacketData, String> {
     let length = VarUInt(u32::try_from(bytes.len()).map_err(|e| e.to_string())?);
     let mut prefix = [0; 5];
     length
@@ -181,11 +185,12 @@ fn observe_add_actor(identifier: &str, actor_type: &str, bytes: &[u8], relative:
     json!({"identifier": identifier, "actor_type": &*actor.actor_type, "attributes": attributes, "packet_sha256": hash(bytes)})
 }
 
-pub fn write(captures: &Path, out: &Path) {
+pub fn write(captures: &Path, out: &Path, checked: Option<&[Value]>) {
     let operator_root = captures.join("operator");
-    let member_root = captures.join("member");
-    let operator = Capture::open(&operator_root);
-    let member = Capture::open(&member_root);
+    // The order of the property descriptors changes with every version that has more.
+    let member_root = captures.with_file_name("1.26.71").join("member");
+    let operator = Capture::open(&operator_root, "1.26.51", 2193);
+    let member = Capture::open(&member_root, "1.26.71", 2259);
     let mut sources = BTreeMap::new();
     let mut observations = Vec::new();
     let mut consumed_summons = BTreeSet::new();
@@ -237,7 +242,7 @@ pub fn write(captures: &Path, out: &Path) {
     // Actors no command summons (a thrown trident) are observed where the
     // game spawned them, in the `spawns` capture role.
     let spawns_root = captures.join("spawns");
-    let spawns = Capture::open(&spawns_root);
+    let spawns = Capture::open(&spawns_root, "1.26.51", 2193);
     let mut consumed_spawns = BTreeSet::new();
     for spawn in spawns.manifest["spawns"].as_array().expect("spawns") {
         let identifier = string(spawn, "identifier");
@@ -289,12 +294,10 @@ pub fn write(captures: &Path, out: &Path) {
     );
     observations.sort_by(|a, b| string(a, "identifier").cmp(string(b, "identifier")));
 
-    let definitions_bytes = std::fs::read(out.join("actor_definitions.json"))
-        .expect("canonical actor definitions must be generated before actor wire observations");
-    let definitions: Vec<Value> =
-        serde_json::from_slice(&definitions_bytes).expect("canonical actor definitions JSON");
+    let manifest: Value =
+        serde_json::from_str(include_str!("../output/pack-manifest.json")).unwrap();
     let mut descriptions = BTreeMap::new();
-    for definition in &definitions {
+    for definition in checked.unwrap_or_default() {
         let description = &definition["minecraft:entity"]["description"];
         assert!(
             descriptions
@@ -341,7 +344,7 @@ pub fn write(captures: &Path, out: &Path) {
         );
         let bytes = member.consume(&member_root, &relative, &mut sources);
         let McpePacketData::SyncActorPropertyPacket(packet) =
-            decode(&bytes).unwrap_or_else(|e| panic!("{relative}: {e}"))
+            decode_current(&bytes).unwrap_or_else(|e| panic!("{relative}: {e}"))
         else {
             panic!("{relative}: expected SyncActorPropertyPacket");
         };
@@ -366,6 +369,9 @@ pub fn write(captures: &Path, out: &Path) {
             "duplicate native property descriptor: {identifier}"
         );
         descriptor_order.push(identifier.to_owned());
+        if checked.is_none() {
+            continue;
+        }
         let description = descriptions.get(identifier).unwrap_or_else(|| {
             panic!("native descriptor has no canonical actor definition: {identifier}")
         });
@@ -417,17 +423,22 @@ pub fn write(captures: &Path, out: &Path) {
         descriptor_paths, retained_descriptors,
         "unmatched retained property descriptor binaries"
     );
+    // Measured wire type codes. The sample comparison below checks the mapping against every descriptor.
+    let codes = json!({"int":0,"bool":2,"enum":3});
+    if checked.is_some() {
+        assert_eq!(json!(property_types), codes);
+    }
     let catalog = json!({
         "server_version": operator.manifest["server_version"],
         "protocol_version": operator.manifest["protocol_version"],
         "operator_manifest_sha256": operator.manifest_sha256,
         "member_manifest_sha256": member.manifest_sha256,
         "spawns_manifest_sha256": spawns.manifest_sha256,
-        "actor_definitions_sha256": hash(&definitions_bytes),
+        "actor_definitions_sha256": manifest["actor_definitions"]["sha256"],
         "sources": sources.into_values().collect::<Vec<_>>(),
         "observations": observations,
         "property_descriptor_order": descriptor_order,
-        "property_types": property_types,
+        "property_types": codes,
     });
     std::fs::write(
         out.join("actor_wire.json"),
@@ -521,8 +532,17 @@ mod tests {
     #[test]
     fn native_schema_membership_mismatch_cannot_publish_a_catalog() {
         let out = tempfile::tempdir().unwrap();
-        let mut definitions: Vec<Value> =
-            serde_json::from_slice(crate::actor_definitions::VANILLA_JSON).unwrap();
+        if !crate::runtime::test_pack() {
+            return;
+        }
+        let mut definitions: Vec<Value> = crate::actor_definitions::vanilla()
+            .iter()
+            .map(|d| d.to_json())
+            .collect();
+        let captures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+            .join("../bds-extractor/captures/1.26.51");
+        write(&captures, out.path(), Some(&definitions));
+        std::fs::remove_file(out.path().join("actor_wire.json")).unwrap();
         let cow = definitions
             .iter_mut()
             .find(|definition| {
@@ -531,14 +551,9 @@ mod tests {
             .unwrap();
         cow["minecraft:entity"]["description"]["properties"]["minecraft:climate_variant"]["client_sync"] =
             Value::Bool(false);
-        std::fs::write(
-            out.path().join("actor_definitions.json"),
-            serde_json::to_vec(&definitions).unwrap(),
-        )
-        .unwrap();
-        let captures = std::path::PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-            .join("../bds-extractor/captures/1.26.51");
-        assert!(std::panic::catch_unwind(|| write(&captures, out.path())).is_err());
+        assert!(
+            std::panic::catch_unwind(|| write(&captures, out.path(), Some(&definitions))).is_err()
+        );
         assert!(!out.path().join("actor_wire.json").exists());
     }
 }

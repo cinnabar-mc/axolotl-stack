@@ -35,6 +35,7 @@ use super::plugins::queue_actions;
 use super::test_support::tick_until_loaded;
 use super::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::command::exec::{FunctionRegistry, PermissionLevel, StopRequested, give_level};
+use crate::command::parser::parse;
 use crate::command::parser::tests::every_overload;
 use crate::command::{CommandOutput, CommandSchema, CommandSource, Operator, execute};
 use crate::ecs::events::PluginAction;
@@ -488,7 +489,13 @@ fn players_run_no_overload_above_their_level() {
         let answers = mallory.answers();
         assert_eq!(answers.len(), lines.len());
         for ((command, line), answer) in lines.iter().zip(answers) {
-            assert_eq!(answer, [refused(command)], "{access:?} typed {line}");
+            let selects = parse(&schema, &line[1..]).is_ok_and(|args| args.selects());
+            let expected = if selects {
+                ("commands.generic.permission.selector".into(), vec![])
+            } else {
+                refused(command)
+            };
+            assert_eq!(answer, [expected], "{access:?} typed {line}");
         }
         assert_eq!(state(&mut server), before);
     }

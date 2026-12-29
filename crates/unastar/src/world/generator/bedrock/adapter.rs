@@ -3,11 +3,17 @@
 //! Unlike `WorldGenRegion`, Bedrock features treat horizontal out-of-region
 //! reads as a nonmatching sentinel. Keep that boundary check before delegating.
 
+#[cfg(feature = "bedrock-worldgen")]
 use std::collections::HashMap;
 
+#[cfg(feature = "bedrock-worldgen")]
 use super::generated::{bb, props};
+#[cfg(not(feature = "bedrock-worldgen"))]
+use super::runtime::{bb, props};
 use super::world::{BlockPos, BlockWorld, OUT_OF_BOUNDS};
+#[cfg(feature = "bedrock-worldgen")]
 use crate::world::ChunkPos;
+#[cfg(feature = "bedrock-worldgen")]
 use crate::world::block_entity::BlockEntity;
 use crate::world::generator::{ProtoChunk, WorldGenRegion};
 use crate::world::inhabitants::Inhabitant;
@@ -67,7 +73,7 @@ impl<'a, R: WorldGenRegion> RegionWorld<'a, R> {
     }
 
     fn column(&self, x: i32, z: i32) -> Option<usize> {
-        let (x, z) = (x - self.min_x, z - self.min_z);
+        let (x, z) = (x.checked_sub(self.min_x)?, z.checked_sub(self.min_z)?);
         ((0..SPAN as i32).contains(&x) && (0..SPAN as i32).contains(&z))
             .then(|| z as usize * SPAN + x as usize)
     }
@@ -197,12 +203,14 @@ impl<R: WorldGenRegion> BlockWorld for RegionWorld<'_, R> {
 
 /// A world where only the writes into one chunk last. Those around it can be read
 /// back and are then forgotten.
+#[cfg(feature = "bedrock-worldgen")]
 pub(super) struct OwnChunk<'a, W: BlockWorld> {
     world: &'a mut W,
     chunk: ChunkPos,
     around: HashMap<BlockPos, u32>,
 }
 
+#[cfg(feature = "bedrock-worldgen")]
 impl<'a, W: BlockWorld> OwnChunk<'a, W> {
     pub(super) fn new(world: &'a mut W, chunk: ChunkPos) -> Self {
         Self {
@@ -217,6 +225,7 @@ impl<'a, W: BlockWorld> OwnChunk<'a, W> {
     }
 }
 
+#[cfg(feature = "bedrock-worldgen")]
 impl<W: BlockWorld> BlockWorld for OwnChunk<'_, W> {
     fn min_y(&self) -> i32 {
         self.world.min_y()
@@ -382,7 +391,15 @@ impl BlockWorld for ProtoChunk {
 
 #[cfg(test)]
 mod tests {
+    #[cfg(not(feature = "bedrock-worldgen"))]
+    use super::super::runtime::block_classes;
+    #[cfg(feature = "bedrock-worldgen")]
+    fn block_classes() -> &'static [u8] {
+        &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES
+    }
     use super::*;
+    #[cfg(not(feature = "bedrock-worldgen"))]
+    use crate::world::ChunkPos;
     use crate::world::chunk::MIN_Y;
     use crate::world::generator::DecorationRegion;
     use crate::world::generator::proto::WORLD_HEIGHT;
@@ -408,7 +425,7 @@ mod tests {
             12345,
             origin,
             std::array::from_fn(|i| &protos[i]),
-            &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
+            block_classes(),
         );
         let mut world = RegionWorld::new(&mut region);
         assert_eq!(world.heightmap(8, 8), 251);
@@ -436,7 +453,7 @@ mod tests {
             12345,
             origin,
             std::array::from_fn(|i| &protos[i]),
-            &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
+            block_classes(),
         );
         let mut world = RegionWorld::new(&mut region);
         assert_eq!(world.heightmap(136, 16), 256);
@@ -458,7 +475,7 @@ mod tests {
             12345,
             origin,
             std::array::from_fn(|i| &protos[i]),
-            &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
+            block_classes(),
         );
         let mut world = RegionWorld::new(&mut region);
         assert_eq!(world.get(BlockPos::new(-33, 63, -16)), OUT_OF_BOUNDS);
@@ -484,7 +501,7 @@ mod tests {
             12345,
             origin,
             std::array::from_fn(|i| &protos[i]),
-            &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
+            block_classes(),
         );
         let mut world = RegionWorld::new(&mut region);
         let (x, z) = (-16, -16);

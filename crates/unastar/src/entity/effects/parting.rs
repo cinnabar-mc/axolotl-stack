@@ -9,7 +9,8 @@
 //!
 //! No capture shows any of them; the rules and numbers are the Minecraft Wiki's
 //! and Java Edition's, listed as provisional in the parity row
-//! `player.status_effects`.
+//! `player.status_effects`. So is that the wind of a Wind Charged death does all a
+//! breeze's wind charge does ([`wind::go_off`]).
 
 use std::sync::Arc;
 

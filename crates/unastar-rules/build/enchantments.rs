@@ -3,13 +3,13 @@
 //!
 //! - ids and names: the BDS 1.26.51 AvailableCommands capture, command enum
 //!   `Enchant` (id = index);
-//! - aliases: the vanilla pack's `mojang-enchantments.json` data module;
+//! - aliases: the command parser compatibility spelling;
 //! - rules (weights, slots, costs, groups, lists, lang keys, anvil levels):
 //!   `unastar-data/data/measured/enchantments.json`;
-//! - curses: the `CurseOf` prefix of Mojang's bedrock-protocol-docs enum.
+//! - curses: the measured language key prefix.
 //!
 //! Mojang's bedrock-protocol-docs enum, the data module and `en_US.lang` are
-//! cross-checks: any disagreement fails the build.
+//! optional cross-checks. Any disagreement fails the build.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -53,8 +53,12 @@ fn captured_names(crates: &Path) -> Vec<String> {
 /// The protocol docs list the same enchantments in the same order, then two
 /// sentinels; only the two curses carry a `CurseOf` prefix there. Returns
 /// whether each enchantment is a curse.
-fn check_protocol_docs(crates: &Path, names: &[String]) -> Vec<bool> {
+fn check_protocol_docs(crates: &Path, names: &[String]) -> Option<Vec<bool>> {
     let path = crates.join("valentine_gen/bedrock-protocol-docs/json/Enchant__Type.json");
+    if !path.exists() {
+        return None;
+    }
+    println!("cargo:rerun-if-changed={}", path.display());
     let docs = read_json(&path);
     let values: Vec<&str> = docs["enum"]
         .as_array()
@@ -74,21 +78,23 @@ fn check_protocol_docs(crates: &Path, names: &[String]) -> Vec<bool> {
         "{}: enchantment count differs from the BDS capture",
         path.display()
     );
-    names
-        .iter()
-        .zip(&values)
-        .enumerate()
-        .map(|(id, (name, doc))| {
-            let pascal = name.to_case(Case::Pascal);
-            let cursed = doc.strip_prefix("CurseOf");
-            assert!(
-                cursed.unwrap_or(doc) == pascal,
-                "{}: id {id} is {doc}, the BDS capture says {name}",
-                path.display()
-            );
-            cursed.is_some()
-        })
-        .collect()
+    Some(
+        names
+            .iter()
+            .zip(&values)
+            .enumerate()
+            .map(|(id, (name, doc))| {
+                let pascal = name.to_case(Case::Pascal);
+                let cursed = doc.strip_prefix("CurseOf");
+                assert!(
+                    cursed.unwrap_or(doc) == pascal,
+                    "{}: id {id} is {doc}, the BDS capture says {name}",
+                    path.display()
+                );
+                cursed.is_some()
+            })
+            .collect(),
+    )
 }
 
 /// The vanilla data module names every enchantment; an entry with a `value`
@@ -96,6 +102,11 @@ fn check_protocol_docs(crates: &Path, names: &[String]) -> Vec<bool> {
 fn check_data_module(crates: &Path, names: &[String]) -> Vec<(String, String)> {
     let path = crates
         .join("unastar-data/data/vanilla_bp/metadata/vanilladata_modules/mojang-enchantments.json");
+    let compatibility = vec![("bow_infinity".into(), "infinity".into())];
+    if !path.exists() {
+        return compatibility;
+    }
+    println!("cargo:rerun-if-changed={}", path.display());
     let module = read_json(&path);
     let mut canonical = BTreeSet::new();
     let mut aliases = Vec::new();
@@ -133,19 +144,25 @@ fn check_data_module(crates: &Path, names: &[String]) -> Vec<(String, String)> {
             path.display()
         );
     }
+    assert_eq!(aliases, compatibility, "review alias changes");
     aliases
 }
 
 /// Lang keys in the vanilla `en_US.lang`.
-fn lang_keys(crates: &Path) -> BTreeSet<String> {
+fn lang_keys(crates: &Path) -> Option<BTreeSet<String>> {
     let path = crates.join("unastar-data/data/vanilla_bp/resource_pack/texts/en_US.lang");
+    if !path.exists() {
+        return None;
+    }
     println!("cargo:rerun-if-changed={}", path.display());
     let text = std::fs::read_to_string(&path)
         .unwrap_or_else(|e| panic!("{}: {e}; initialise vanilla_bp", path.display()));
-    text.lines()
-        .filter_map(|line| line.split_once('='))
-        .map(|(key, _)| key.trim_start_matches('\u{feff}').to_owned())
-        .collect()
+    Some(
+        text.lines()
+            .filter_map(|line| line.split_once('='))
+            .map(|(key, _)| key.trim_start_matches('\u{feff}').to_owned())
+            .collect(),
+    )
 }
 
 /// One row of `enchantments.json`.
@@ -262,6 +279,15 @@ pub fn write(out_dir: &Path) {
     let alias_names: Vec<_> = aliases.iter().map(|(alias, _)| alias.as_str()).collect();
     let alias_targets: Vec<_> = aliases.iter().map(|(_, target)| variant(target)).collect();
 
+    let measured: Vec<bool> = names
+        .iter()
+        .map(|name| {
+            rules[name.as_str()]
+                .lang_key
+                .starts_with("enchantment.curse.")
+        })
+        .collect();
+    let curses = curses.unwrap_or(measured);
     let definitions = names.iter().zip(&curses).map(|(name, curse)| {
         let r = &rules[name.as_str()];
         assert_eq!(
@@ -272,7 +298,7 @@ pub fn write(out_dir: &Path) {
         );
         let anvil_levels = anvil_levels(name, r.weight);
         assert!(
-            lang.contains(&r.lang_key),
+            lang.as_ref().is_none_or(|keys| keys.contains(&r.lang_key)),
             "{}: {name} lang key {} is not in en_US.lang",
             data_path.display(),
             r.lang_key

@@ -1,12 +1,7 @@
-//! The pack-derived build outputs recorded in `output/pack-manifest.json`.
-//!
-//! EULA-derived data is generated into `OUT_DIR` from the pinned submodules
-//! and never committed (D13); the manifest commits only a SHA-256 and a count
-//! per family, so a pack or generator bump shows up as a reviewable diff.
-//! [`families`] is the one list both the datagen writer
-//! (`unastar-data-gen --manifest-only`) and the `pack_data` test use, so a
-//! family cannot be written without being checked or the other way round.
+//! Counts and canonical hashes of a loaded sample pack and its Rust bindings.
 
+use crate::runtime::{Documents, data};
+use serde_json::{Value, json};
 use std::borrow::Cow;
 
 /// File name of the committed manifest under `output/`.
@@ -37,9 +32,10 @@ pub struct Generator {
 
 /// Every pack-derived family, in manifest (name) order.
 pub fn families() -> Vec<PackFamily> {
-    let family = |name, bytes: &'static [u8], count| PackFamily {
+    let source = |value: Value| serde_json::to_vec(&value).expect("canonical JSON");
+    let family = |name, bytes: Vec<u8>, count| PackFamily {
         name,
-        bytes: Cow::Borrowed(bytes),
+        bytes: Cow::Owned(bytes),
         count,
         generated_by: None,
     };
@@ -51,55 +47,57 @@ pub fn families() -> Vec<PackFamily> {
             }),
             ..family(
                 "actor_component_bodies",
-                crate::actor_components::GENERATED_SOURCE.as_bytes(),
+                crate::actor_components::GENERATED_SOURCE.as_bytes().to_vec(),
                 crate::actor_components::ActorComponent::ALL.len(),
             )
         },
         family(
             "actor_component_registry",
-            crate::actor_definitions::COMPONENT_SCHEMA_JSON,
+            source(data().parser.to_schema()),
             crate::actor_definitions::parser().component_count(),
         ),
         family(
             "actor_definitions",
-            crate::actor_definitions::VANILLA_JSON,
+            source(Value::Array(data().actors().iter().map(|actor|actor.to_json()).collect())),
             crate::actor_definitions::vanilla().len(),
         ),
         family(
             "actor_wire",
-            crate::actor_wire::CATALOG_JSON,
+            crate::actor_wire::CATALOG_JSON.to_vec(),
             crate::actor_wire::vanilla().observations.len(),
         ),
         family(
             "biomes",
-            crate::biomes::VANILLA_JSON,
+            source(Value::Array(data().biomes.iter().map(|b|json!({"identifier":b.identifier,"id":b.id,
+            "native_definition":serde_json::from_str::<Value>(&b.native_definition_json).unwrap(),
+            "components":b.components,"source_file":b.source_file,"format_version":b.format_version})).collect())),
             crate::biomes::vanilla().len(),
         ),
         family(
             "component_schema_defaults",
-            crate::actor_definitions::COMPONENT_DEFAULTS_JSON,
+            source(json!(data().schema.defaults)),
             crate::actor_definitions::component_defaults_count(),
         ),
         PackFamily {
             name: "item_files",
-            bytes: Cow::Owned(bundle(crate::item_components::VANILLA_ITEM_FILES)),
-            count: crate::item_components::VANILLA_ITEM_FILES.len(),
+            bytes: Cow::Owned(bundle(&data().items)),
+            count: data().items.len(),
             generated_by: None,
         },
         family(
             "loot_tables",
-            crate::loot::VANILLA_JSON,
+            source(Value::Array(data().loot.iter().map(|t|json!({"name":t.name,"source":t.source,"table":t.canonical})).collect())),
             crate::loot::vanilla().len(),
         ),
         PackFamily {
             name: "recipe_files",
-            bytes: Cow::Owned(bundle(crate::recipes::VANILLA_RECIPE_FILES)),
-            count: crate::recipes::VANILLA_RECIPE_FILES.len(),
+            bytes: Cow::Owned(bundle(&data().recipes)),
+            count: data().recipes.len(),
             generated_by: None,
         },
         family(
             "spawn_rules",
-            crate::spawn_rules::VANILLA_JSON,
+            source(Value::Array(data().spawn.iter().map(|(path,v)|json!({"source":path,"document":v})).collect())),
             crate::spawn_rules::vanilla().len(),
         ),
     ];
@@ -109,13 +107,13 @@ pub fn families() -> Vec<PackFamily> {
 
 /// The hashed form of a bundled document family: each `(origin, canonical
 /// JSON)` pair as `origin\njson\n`, in bundle order.
-fn bundle(files: &[(&str, &str)]) -> Vec<u8> {
+fn bundle(files: &Documents) -> Vec<u8> {
     let mut bytes = Vec::new();
-    for (origin, json) in files {
-        for part in [origin, json] {
-            bytes.extend_from_slice(part.as_bytes());
-            bytes.push(b'\n');
-        }
+    for (origin, doc) in files {
+        bytes.extend_from_slice(origin.as_bytes());
+        bytes.push(b'\n');
+        serde_json::to_writer(&mut bytes, doc).unwrap();
+        bytes.push(b'\n');
     }
     bytes
 }

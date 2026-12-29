@@ -8,16 +8,14 @@
 //! component kinds are typed one Rust struct per kind, and the gameplay layer
 //! implements each kind once.
 //!
-//! Vanilla documents come from bedrock-samples, embedded at build time
-//! (`build.rs`, D13) and decoded at startup ([`decode_vanilla`]). The same
+//! Vanilla documents come from bedrock-samples, loaded at startup
+//! and decoded ([`decode_vanilla`]). The same
 //! [`parse_item_document`] is the entry point for addon packs later (D5).
 //! Component names this loader does not know are kept as
 //! [`ItemComponents::unknown`] (BDS logs and ignores them).
 
 use serde::Deserialize;
 use serde_json::Value;
-
-include!(concat!(env!("OUT_DIR"), "/vanilla_items.rs"));
 
 /// Pack `format_version` as `major.minor.patch` (missing parts are 0).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -532,15 +530,16 @@ fn apply_component(
     Ok(())
 }
 
-/// Decode the embedded vanilla item documents, sorted by pack path.
+/// Decode the runtime vanilla item documents, sorted by pack path.
 pub fn decode_vanilla() -> Result<Vec<PackItem>, PackItemError> {
-    VANILLA_ITEM_FILES
-        .iter()
-        .map(|(origin, json)| {
-            let document: Value = serde_json::from_str(json)
-                .map_err(|e| PackItemError::new(origin, e.to_string()))?;
-            parse_item_document(origin, &document)
-        })
+    decode_documents(&crate::runtime::data().items)
+}
+
+pub(crate) fn decode_documents(
+    docs: &crate::runtime::Documents,
+) -> Result<Vec<PackItem>, PackItemError> {
+    docs.iter()
+        .map(|(origin, doc)| parse_item_document(origin, doc))
         .collect()
 }
 
@@ -551,8 +550,11 @@ mod tests {
 
     #[test]
     fn every_vanilla_document_parses_into_known_components() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let items = decode_vanilla().expect("vanilla item documents parse");
-        assert_eq!(items.len(), VANILLA_ITEM_FILES.len());
+        assert_eq!(items.len(), crate::runtime::data().items.len());
         for item in &items {
             assert!(
                 item.components.unknown.is_empty(),

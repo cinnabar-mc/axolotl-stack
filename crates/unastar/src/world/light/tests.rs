@@ -145,7 +145,7 @@ fn opaque_blocks_stop_light_and_others_dampen_it() {
     check(*blocks::STONE, None, [0, 0], "stone");
     check(id("minecraft:glass"), None, [13, 12], "glass");
     check(id("minecraft:oak_leaves"), None, [13, 12], "leaves take 1");
-    check(id("minecraft:ice"), None, [11, 10], "ice takes 3");
+    check(id("minecraft:ice"), None, [13, 12], "ice takes 1");
     check(
         *blocks::AIR,
         Some(id("minecraft:flowing_water")),

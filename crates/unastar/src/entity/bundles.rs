@@ -89,19 +89,3 @@ pub struct ItemBundle {
     pub age: Age,
     pub viewers: ActorViewers,
 }
-
-/// Bundle for spawning a projectile entity.
-#[derive(Bundle)]
-pub struct ProjectileBundle {
-    pub projectile: Projectile,
-    pub projectile_data: ProjectileData,
-    pub position: Position,
-    pub velocity: Velocity,
-    pub rotation: Rotation,
-    pub on_ground: OnGround,
-    pub physics: PhysicsBody,
-    pub runtime_id: RuntimeId,
-    pub hit_state: ProjectileHit,
-    pub pickup_mode: PickupMode,
-    pub age: Age,
-}

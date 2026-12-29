@@ -9,8 +9,8 @@ const MODULO: u32 = 1 << 24;
 const MASK: u32 = MODULO - 1;
 const HALF: u32 = MODULO / 2;
 
-/// Sequence type for a U24.
-#[derive(Debug, Clone, Copy, Eq, PartialEq, Hash)]
+/// Numeric key order. Use [`Self::is_newer_than`] for packet age.
+#[derive(Debug, Clone, Copy, Eq, PartialEq, Ord, PartialOrd, Hash)]
 pub struct Sequence24(u32);
 
 impl Sequence24 {
@@ -22,7 +22,10 @@ impl Sequence24 {
         self.0 & MASK
     }
 
-    // clone mutations.
+    /// Strict forward progress within half the sequence space. Opposite points are ambiguous.
+    pub fn is_newer_than(self, previous: Self) -> bool {
+        (1..HALF).contains(&previous.distance_to(self))
+    }
 
     pub fn next(&self) -> Sequence24 {
         Sequence24::new(self.0 + 1)
@@ -40,31 +43,6 @@ impl Sequence24 {
         } else {
             (MODULO - current) + target
         }
-    }
-}
-
-impl Ord for Sequence24 {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        let a = self.value() as i32;
-        let b = other.value() as i32;
-        // This is the delta: a - b
-        let d = a.wrapping_sub(b);
-
-        if d == 0 {
-            std::cmp::Ordering::Equal
-        } else if (d > 0 && d < (HALF as i32)) || (d < 0 && d < -(HALF as i32)) {
-            // `a` is newer (greater)
-            std::cmp::Ordering::Greater
-        } else {
-            // `a` is older (less)
-            std::cmp::Ordering::Less
-        }
-    }
-}
-
-impl PartialOrd for Sequence24 {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
     }
 }
 
@@ -131,23 +109,41 @@ mod tests {
     use bytes::BytesMut;
 
     #[test]
+    fn sequence_keys_have_a_total_order() {
+        let keys = [0, HALF, MASK].map(Sequence24::new);
+        for a in keys {
+            for b in keys {
+                assert_eq!(a.cmp(&b), a.value().cmp(&b.value()));
+                assert_eq!(a.cmp(&b), b.cmp(&a).reverse());
+                for c in keys {
+                    if a < b && b < c {
+                        assert!(a < c);
+                    }
+                }
+            }
+        }
+        let map = std::collections::BTreeMap::from(keys.map(|key| (key, key.value())));
+        assert_eq!(map.range(keys[0]..=keys[2]).count(), 3);
+    }
+
+    #[test]
     fn wraps_on_next() {
         let max = Sequence24::new(MASK);
         assert_eq!(max.next().value(), 0);
     }
 
     #[test]
-    fn ordering_handles_wrap() {
+    fn packet_age_handles_wrap() {
         let a = Sequence24::new(MASK); // "Old" packet
         let b = a.next(); // "New" packet (0)
         let c = b.next(); // "Newer" packet (1)
 
         // 1 is greater (newer) than 0.
-        assert!(c > b);
+        assert!(c.is_newer_than(b));
         // 0 is greater (newer) than MASK.
-        assert!(b > a);
+        assert!(b.is_newer_than(a));
         // 1 is greater (newer) than MASK.
-        assert!(c > a);
+        assert!(c.is_newer_than(a));
     }
 
     #[test]
@@ -245,17 +241,12 @@ mod tests {
     }
 
     #[test]
-    fn ordering_near_half() {
-        // Test around the half point where comparison logic changes
-        let a = Sequence24::new(0);
-        let half_minus_1 = Sequence24::new(HALF - 1);
-        let _half = Sequence24::new(HALF); // boundary value
-        let half_plus_1 = Sequence24::new(HALF + 1);
-
-        // half_minus_1 is newer than 0
-        assert!(half_minus_1 > a);
-        // half_plus_1 should be considered older (wrapped around)
-        assert!(half_plus_1 < a);
+    fn packet_age_near_half() {
+        let zero = Sequence24::new(0);
+        assert!(Sequence24::new(HALF - 1).is_newer_than(zero));
+        assert!(!Sequence24::new(HALF).is_newer_than(zero));
+        assert!(!zero.is_newer_than(Sequence24::new(HALF)));
+        assert!(!Sequence24::new(HALF + 1).is_newer_than(zero));
     }
 
     #[test]

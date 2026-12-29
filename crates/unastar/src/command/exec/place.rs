@@ -24,6 +24,8 @@
 //! which corner of a structure it names, is not measured. Both look in the
 //! dimension the command runs in.
 //!
+//! `locate poi` ([`poi`]) came with 1.26.70; only its syntax is recorded.
+//!
 //! `place` answers as measured (`tools/bds-sweep/place.py`,
 //! `testdata/bds-place.json`). What it builds comes from the game's packs, so
 //! only builds with `bedrock-worldgen` have all of it
@@ -36,6 +38,8 @@ use crate::command::prelude::*;
 use crate::command::{Asker, answer_late};
 use crate::world::ecs::ChunkManager;
 use crate::world::search::{self, Reach, Survey};
+
+mod poi;
 
 overloads! {
     pub enum PlaceArgs for "place" {
@@ -174,7 +178,12 @@ fn feature_answer(world: &mut World, name: &str, at: glam::IVec3) -> CommandResu
     packs::answer(crate::server::game::placing::feature(world, name, at))
 }
 
-#[cfg(not(feature = "bedrock-worldgen"))]
+#[cfg(not(feature = "java-data"))]
+fn feature_answer(_: &mut World, _: &str, _: glam::IVec3) -> CommandResult {
+    Err(CommandOutput::not_implemented("place"))
+}
+
+#[cfg(all(feature = "java-data", not(feature = "bedrock-worldgen")))]
 fn feature_answer(world: &mut World, name: &str, at: glam::IVec3) -> CommandResult {
     use crate::server::game::growth::{NotBuilt, place_feature};
     match place_feature(world, name, at) {
@@ -258,6 +267,8 @@ overloads! {
             use_new_chunks_only: Option<bool> = "useNewChunksOnly",
         },
         1 => Biome { subcommand: EnumValue, biome: EnumValue },
+        2 => Poi { command: EnumValue, poi_type: Text },
+        3 => PoiTag { command: EnumValue, tags: Text },
     }
 }
 
@@ -284,6 +295,20 @@ pub fn run_locate(ctx: &mut CommandContext<'_>, args: LocateArgs) -> CommandResu
             answer_after(ctx, reach, move |survey| {
                 structure_answer(&name, from, survey.structure(&name, from, reach))
             })
+        }
+        LocateArgs::Poi { poi_type: name, .. } | LocateArgs::PoiTag { tags: name, .. } => {
+            let name = poi::with_namespace(&name);
+            let Some((place, away)) = poi::nearest(ctx.world, &name, source) else {
+                return failure!("commands.locate.poi.not_found", name);
+            };
+            success!(
+                "commands.locate.poi.success",
+                name,
+                place.x,
+                place.y,
+                place.z,
+                away
+            )
         }
         LocateArgs::Biome { biome, .. } => {
             let name = with_namespace(&biome);
@@ -500,6 +525,7 @@ mod tests {
     }
 
     /// A vein of coal goes into stone, all of it or nothing.
+    #[cfg(feature = "java-data")]
     #[test]
     fn place_feature_builds_in_loaded_chunks_only() {
         use crate::command::exec::test_support::Harness;
@@ -549,6 +575,7 @@ mod tests {
     }
 
     /// Empty chunks beside the harness's own, from -1 to `last` along x.
+    #[cfg(feature = "java-data")]
     fn with_chunks_around(h: &mut crate::command::exec::test_support::Harness, last: i32) {
         use crate::world::chunk::Chunk;
         use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition};
@@ -622,6 +649,7 @@ mod tests {
     }
 
     /// A geode digs through nearly anything, but goes round a barrel.
+    #[cfg(feature = "java-data")]
     #[test]
     fn place_feature_leaves_what_a_block_holds() {
         use crate::command::exec::test_support::Harness;
@@ -675,6 +703,7 @@ mod tests {
 
     /// In generated terrain the answer comes when the search is done, to the
     /// request that asked, and only one search of a player runs.
+    #[cfg(feature = "java-data")]
     #[test]
     fn locate_answers_later_in_generated_terrain() {
         use crate::command::exec::test_support::Harness;
@@ -686,11 +715,11 @@ mod tests {
             let mut h = Harness::new();
             let player = h.player("Alice", true);
             h.world().insert_resource(chunks);
-            let ask = |h: &mut Harness, id: &str, line: &str| {
+            let ask = |h: &mut Harness, id: u128, line: &str| {
                 let request = CommandRequestPacket {
                     command: line.into(),
                     origin: CommandOriginData {
-                        request_id: id.into(),
+                        uuid: uuid::Uuid::from_u128(id),
                         ..Default::default()
                     },
                     ..Default::default()
@@ -699,14 +728,14 @@ mod tests {
                 pending.0.push((player, request));
                 run_player_commands(h.world());
             };
-            // The request id, the key and the parameters of each answer.
-            let answers = |h: &mut Harness| -> Vec<(String, String, Vec<String>)> {
+            // The request's UUID, the key and the parameters of each answer.
+            let answers = |h: &mut Harness| -> Vec<(u128, String, Vec<String>)> {
                 let sent = h.sent(player).into_iter();
                 sent.filter_map(|packet| match packet {
                     McpePacketData::CommandOutputPacket(answer) => {
                         let message = &answer.output.output_messages[0];
                         let params = message.parameters.iter().map(|p| p.to_string());
-                        let id = answer.origin_data.request_id.to_string();
+                        let id = answer.origin_data.uuid.as_u128();
                         Some((id, message.message_id.to_string(), params.collect()))
                     }
                     _ => None,
@@ -716,16 +745,13 @@ mod tests {
             let not_found = "commands.locate.structure.fail.nostructurefound";
 
             // Java has no camps: known without a search.
-            ask(&mut h, "camp", "/locate structure abandoned_camp_taiga");
-            assert_eq!(
-                answers(&mut h),
-                [("camp".to_owned(), not_found.to_owned(), vec![])]
-            );
-            ask(&mut h, "first", "/locate structure mineshaft");
-            ask(&mut h, "second", "/locate biome minecraft:ocean");
+            ask(&mut h, 1, "/locate structure abandoned_camp_taiga");
+            assert_eq!(answers(&mut h), [(1, not_found.to_owned(), vec![])]);
+            ask(&mut h, 2, "/locate structure mineshaft");
+            ask(&mut h, 3, "/locate biome minecraft:ocean");
             let busy = answers(&mut h);
             assert_eq!(busy.len(), 1, "{busy:?}");
-            assert_eq!((&*busy[0].0, &*busy[0].1), ("second", super::BUSY));
+            assert_eq!((busy[0].0, &*busy[0].1), (3, super::BUSY));
 
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
             let found = loop {
@@ -737,10 +763,7 @@ mod tests {
                 std::thread::sleep(std::time::Duration::from_millis(2));
             };
             let (id, key, params) = found;
-            assert_eq!(
-                (&*id, &*key),
-                ("first", "commands.locate.structure.success")
-            );
+            assert_eq!((id, &*key), (2, "commands.locate.structure.success"));
             assert_eq!(params[0], "minecraft:mineshaft");
             let at = |index: usize| params[index].parse::<f64>().unwrap();
             // From the block the harness's player stands on.

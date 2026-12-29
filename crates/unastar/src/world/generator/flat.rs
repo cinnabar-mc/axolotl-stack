@@ -52,7 +52,7 @@ impl Generator for FlatGenerator {
     fn decorate(&self, _region: &mut DecorationRegion<'_>) {}
 
     fn block_classes(&self) -> &'static [u8] {
-        &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES
+        &[]
     }
 
     fn bedrock_biome(&self, biome: NativeBiome) -> u32 {
@@ -116,7 +116,7 @@ impl Generator for VoidGenerator {
     fn decorate(&self, _region: &mut DecorationRegion<'_>) {}
 
     fn block_classes(&self) -> &'static [u8] {
-        &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES
+        &[]
     }
 
     fn bedrock_biome(&self, biome: NativeBiome) -> u32 {

@@ -3,8 +3,7 @@
 > **Out of date for unastar.** The tables and divergences below come from the last run of all four
 > implementations. Since then unastar's water currents, its slime and bed bounces and its swims
 > to the surface were fitted, and 14 held-out drops (`bedho_*`, `slimeho_*`) were added. unastar now
-> equals BDS in 408 of the 412 scenarios: all but `powder_snow_walk_into`, `random_344`,
-> `random_388` and `surface_swim_d2_p70_l20` (the replay test,
+> equals BDS in 411 of the 412 scenarios: all but `powder_snow_walk_into` (the replay test,
 > `crates/bds-sweep/tests/movement_diff.rs`). Regenerating the report needs the bedsim and acacia
 > runners.
 

@@ -1,28 +1,8 @@
-//! Bedrock-style world generation targeting BDS 1.26.51.
+//! Bedrock-style world generation from runtime BDS packs or baked 1.26.51 data.
 //!
-//! The vanilla data (feature rules, features, biome surface parameters) is
-//! read from a local BDS install at build time and compiled to Rust by
-//! `unastar_bedrock_codegen` (see `crates/unastar/build.rs`); `generated`
-//! includes that output. This module holds the runtime the compiled code calls:
-//!
-//! - [`world`]: block access ([`world::BlockWorld`]) and the decoration
-//!   context ([`world::Ctx`]);
-//! - [`rng`]: Bedrock's MT19937 random;
-//! - [`scatter`]: coordinate distributions of rules and scatter features;
-//! - [`features`]: algorithms of the JSON feature types (ore, tree, ...);
-//! - [`builtin`]: BDS built-in features (no JSON definition), registered under
-//!   their identifiers;
-//! - [`surface`]: Bedrock surface builders parameterised by biome data;
-//! - [`structures`]: data-driven jigsaw structures (assembly, placement,
-//!   terrain adaptation, processors) and the template tables shared with the
-//!   template-based features;
-//! - [`adapter`]: Bedrock block queries over the shared 3x3 decoration region;
-//! - `java_view`: Java's features and structures on Bedrock blocks, for what
-//!   the packs leave to the engine in the Nether and the End;
-//! - [`decorate`]: per-chunk seeding and the pass driver.
-//!
-//! [`for_dimension`] picks the generator: [`BedrockGenerator`] for the
-//! Overworld, [`BedrockNether`] or [`BedrockEnd`].
+//! [`RuntimeBedrock`] shares the block adapter, random streams, scatter
+//! samplers and template and ore placement with the optional generated path.
+//! `bedrock-worldgen` includes the emitted modules for all three dimensions.
 //!
 //! # Measurement boundary
 //!
@@ -35,37 +15,67 @@
 //! the measurement categories and the reference controls needed for each.
 
 pub mod adapter;
+pub mod runtime;
+pub use runtime::{BdsSource, RuntimeBedrock};
+#[cfg(not(feature = "bedrock-worldgen"))]
+pub mod features {
+    pub mod ore;
+    pub mod structure_template;
+}
+#[cfg(feature = "bedrock-worldgen")]
 pub mod builtin;
+#[cfg(feature = "bedrock-worldgen")]
 mod cells;
+#[cfg(feature = "bedrock-worldgen")]
 pub mod decorate;
+#[cfg(feature = "bedrock-worldgen")]
 mod end;
+#[cfg(feature = "bedrock-worldgen")]
 pub mod features;
+#[cfg(feature = "bedrock-worldgen")]
 mod generator;
+#[cfg(feature = "bedrock-worldgen")]
 mod geology;
+#[cfg(feature = "bedrock-worldgen")]
 mod java_view;
+#[cfg(feature = "bedrock-worldgen")]
 mod legacy_noise;
+#[cfg(feature = "bedrock-worldgen")]
 mod locate;
 pub mod molang_noise;
+#[cfg(feature = "bedrock-worldgen")]
 mod nether;
+#[cfg(feature = "bedrock-worldgen")]
 mod nether_noise;
+#[cfg(feature = "bedrock-worldgen")]
 mod nether_ores;
+#[cfg(feature = "bedrock-worldgen")]
 mod placement;
 pub use crate::world::bedrock_random as rng;
 pub mod scatter;
 mod simplex;
+#[cfg(feature = "bedrock-worldgen")]
 pub mod structures;
+#[cfg(feature = "bedrock-worldgen")]
 pub mod surface;
 pub mod world;
 
+#[cfg(feature = "bedrock-worldgen")]
 pub use end::BedrockEnd;
+#[cfg(feature = "bedrock-worldgen")]
 pub use generator::BedrockGenerator;
+#[cfg(feature = "bedrock-worldgen")]
 pub use nether::BedrockNether;
 
+#[cfg(feature = "bedrock-worldgen")]
 use std::sync::Arc;
 
-use super::{Generator, JavaDimension};
+#[cfg(feature = "bedrock-worldgen")]
+use super::Generator;
+use super::JavaDimension;
 
 /// The Bedrock-style generator of `dimension`.
+#[cfg(feature = "bedrock-worldgen")]
 pub fn for_dimension(seed: i64, dimension: JavaDimension) -> Arc<dyn Generator> {
     match dimension {
         JavaDimension::Overworld => Arc::new(BedrockGenerator::new(seed)),
@@ -87,6 +97,7 @@ fn mixed_level_seed(seed: i64) -> u32 {
 }
 
 /// Output of `unastar_bedrock_codegen` for the local BDS install.
+#[cfg(feature = "bedrock-worldgen")]
 #[allow(
     clippy::all,
     clippy::pedantic,

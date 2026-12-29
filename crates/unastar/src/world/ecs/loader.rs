@@ -14,12 +14,15 @@
 //! that when a player entity is despawned, they are removed from all
 //! `ChunkViewers` components without needing a separate cleanup system.
 
+mod queue;
+
 use bevy_ecs::component::{Mutable, StorageType};
 use bevy_ecs::lifecycle::{ComponentHook, HookContext};
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use std::collections::HashSet;
 
+use crate::world::ecs::generation_worker::{Need, Rank};
 use crate::world::ecs::streaming::SendWindow;
 use crate::world::ecs::{ChunkManager, ChunkViewers};
 
@@ -58,7 +61,7 @@ pub struct ChunkLoader {
     /// View radius in chunks.
     radius: i32,
     /// Chunks of the view not sent yet, highest priority first.
-    load_queue: Vec<(i32, i32)>,
+    pub(super) load_queue: queue::LoadQueue,
     /// Chunks sent to this viewer.
     loaded: HashSet<(i32, i32)>,
     /// Columns sent and not yet acknowledged.
@@ -81,7 +84,7 @@ impl ChunkLoader {
         Self {
             position: (0, 0),
             radius: radius.max(1),
-            load_queue: Vec::new(),
+            load_queue: queue::LoadQueue::default(),
             loaded: HashSet::new(),
             window: SendWindow::default(),
             last_block_position: None,
@@ -134,40 +137,18 @@ impl ChunkLoader {
 
     /// Get the number of chunks in the load queue.
     pub fn queue_len(&self) -> usize {
-        self.load_queue.len()
+        self.load_queue.len
     }
 
     /// Check if there are chunks waiting to be loaded.
     pub fn has_pending(&self) -> bool {
-        !self.load_queue.is_empty()
-    }
-
-    /// Chunks of the view not sent yet, highest priority first.
-    pub fn queue(&self) -> &[(i32, i32)] {
-        &self.load_queue
-    }
-
-    /// Whether `pos` is still waiting to be sent.
-    pub fn wants(&self, pos: (i32, i32)) -> bool {
-        self.load_queue.contains(&pos)
-    }
-
-    /// Drops queued chunks for which `keep` is false (sent, or failed to load).
-    pub(super) fn retain_queue(&mut self, keep: impl FnMut(&(i32, i32)) -> bool) {
-        self.load_queue.retain(keep);
-    }
-
-    /// Queues a column that failed to load again, behind the others, if it is
-    /// still in view and missing.
-    pub(super) fn requeue(&mut self, pos: (i32, i32)) {
-        if self.in_view(pos) && !self.loaded.contains(&pos) && !self.wants(pos) {
-            self.load_queue.push(pos);
-        }
+        self.queue_len() != 0
     }
 
     /// Mark a chunk as loaded.
     pub fn mark_loaded(&mut self, x: i32, z: i32) {
         self.loaded.insert((x, z));
+        self.dequeue((x, z));
     }
 
     pub fn window(&self) -> &SendWindow {
@@ -223,22 +204,50 @@ impl ChunkLoader {
         (here.min(ahead), ahead)
     }
 
+    /// The chunk position the player reaches in [`PREFETCH_TICKS`] at its current
+    /// velocity, or `None` while standing still.
+    fn future(&self) -> Option<(f32, f32)> {
+        let ahead = (
+            self.velocity.0 * PREFETCH_TICKS / 16.0,
+            self.velocity.1 * PREFETCH_TICKS / 16.0,
+        );
+        let (x, z) = self.position;
+        (ahead.0.hypot(ahead.1) >= 0.5).then_some((x as f32 + ahead.0, z as f32 + ahead.1))
+    }
+
+    /// Whether `column` is in the view around `future`.
+    fn in_future_view(&self, (x, z): (i32, i32), future: (f32, f32)) -> bool {
+        let reach = self.radius as f32;
+        let (fx, fz) = (x as f32 - future.0, z as f32 - future.1);
+        fx.abs().max(fz.abs()) <= reach && fx.hypot(fz) <= reach + CORNERS
+    }
+
+    /// Where a column that is still to be generated comes among those this player
+    /// wants, or `None` once it is neither in view nor about to be.
+    pub(super) fn rank(&self, column: (i32, i32)) -> Option<Rank> {
+        let need = if self.in_view(column) {
+            Need::InView
+        } else if self.in_future_view(column, self.future()?) {
+            Need::Ahead
+        } else {
+            return None;
+        };
+        let (dx, dz) = (column.0 - self.position.0, column.1 - self.position.1);
+        let distance = Self::priority(dx, dz, self.lookahead());
+        Some(Rank::new(need, distance, column))
+    }
+
     /// Columns to load before they enter the view: the view around the point
     /// the player reaches in [`PREFETCH_TICKS`] at its current velocity,
     /// minus the current view, nearest to the player first (roughly the order
     /// they enter the view in). Empty while standing still. These are only
     /// loaded, never sent, until they are in the view.
     pub fn prefetch(&self) -> Vec<(i32, i32)> {
-        let ahead = (
-            self.velocity.0 * PREFETCH_TICKS / 16.0,
-            self.velocity.1 * PREFETCH_TICKS / 16.0,
-        );
-        if ahead.0.hypot(ahead.1) < 0.5 {
+        let Some(future) = self.future() else {
             return Vec::new();
-        }
+        };
         let (cx, cz) = self.position;
         let reach = self.radius;
-        let future = (cx as f32 + ahead.0, cz as f32 + ahead.1);
         let mut columns = Vec::new();
         for x in (future.0 - reach as f32).floor() as i32..=(future.0 + reach as f32).ceil() as i32
         {
@@ -249,9 +258,7 @@ impl ChunkLoader {
                 if Self::is_in_view_range(dx, dz, self.radius) {
                     continue;
                 }
-                let (fx, fz) = (x as f32 - future.0, z as f32 - future.1);
-                let near = fx.abs().max(fz.abs()) <= reach as f32;
-                if near && fx.hypot(fz) <= reach as f32 + CORNERS {
+                if self.in_future_view((x, z), future) {
                     columns.push((dx * dx + dz * dz, (x, z)));
                 }
             }
@@ -260,14 +267,29 @@ impl ChunkLoader {
         columns.into_iter().map(|(_, column)| column).collect()
     }
 
+    /// Whether a load belongs to the queue or to the moving view's prefetch.
+    pub(super) fn wants_load(&self, pos: (i32, i32)) -> bool {
+        self.wants(pos)
+            || (!self.in_view(pos)
+                && self
+                    .future()
+                    .is_some_and(|future| self.in_future_view(pos, future)))
+    }
+
     /// Update position, evicting out-of-range chunks and repopulating queue.
     /// Returns chunks that were evicted (no longer in range).
     pub fn move_to(&mut self, x: i32, z: i32) -> Vec<(i32, i32)> {
-        if self.position == (x, z) {
-            return Vec::new();
+        self.set_view((x, z), self.radius)
+    }
+
+    /// Evict against the final view so a simultaneous move and expansion keep shared columns.
+    pub(super) fn set_view(&mut self, position: (i32, i32), radius: i32) -> Vec<(i32, i32)> {
+        if self.position == position {
+            return self.set_radius(radius);
         }
 
-        self.position = (x, z);
+        self.position = position;
+        self.radius = radius.max(1);
         self.rebuild_queue_and_evict()
     }
 
@@ -292,7 +314,9 @@ impl ChunkLoader {
         // Evict chunks that left the view.
         let mut evicted = Vec::new();
         self.loaded.retain(|&(lx, lz)| {
-            let in_range = Self::is_in_view_range(lx - cx, lz - cz, r);
+            let dx = i64::from(lx) - i64::from(cx);
+            let dz = i64::from(lz) - i64::from(cz);
+            let in_range = Self::is_in_view_range(dx, dz, r);
             if !in_range {
                 evicted.push((lx, lz));
             }
@@ -306,15 +330,21 @@ impl ChunkLoader {
         let reach = r;
         let mut to_load = Vec::with_capacity(((2 * reach + 1) * (2 * reach + 1)) as usize);
         for dx in -reach..=reach {
+            let Some(x) = cx.checked_add(dx) else {
+                continue;
+            };
             for dz in -reach..=reach {
-                let chunk = (cx + dx, cz + dz);
+                let Some(z) = cz.checked_add(dz) else {
+                    continue;
+                };
+                let chunk = (x, z);
                 if Self::is_in_view_range(dx, dz, r) && !self.loaded.contains(&chunk) {
                     to_load.push((Self::priority(dx, dz, lookahead), chunk));
                 }
             }
         }
         to_load.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
-        self.load_queue = to_load.into_iter().map(|(_, chunk)| chunk).collect();
+        self.reset_queue(to_load.iter().map(|&(_, chunk)| chunk).collect());
 
         evicted
     }
@@ -403,7 +433,37 @@ mod tests {
         for (x, z) in loader.queue().to_vec() {
             loader.mark_loaded(x, z);
         }
-        loader.retain_queue(|_| false);
+    }
+
+    /// The ranking agrees with the queue and the prefetch it is to reorder, and
+    /// lets go of what is in neither.
+    #[test]
+    fn ranks_follow_the_view_then_the_way_ahead() {
+        let mut loader = ChunkLoader::new_at(6, (0, 0));
+        for step in 0..60 {
+            loader.observe_position(f64::from(step) * 1.5, 0.0);
+        }
+        // The queue is as old as the last move; one makes it look ahead.
+        loader.move_to(5, 0);
+        let ranks = |columns: &[(i32, i32)]| -> Vec<Rank> {
+            columns.iter().map(|&at| loader.rank(at).unwrap()).collect()
+        };
+        let view = ranks(loader.queue());
+        assert!(view.is_sorted_by_key(|rank| rank.distance()));
+        let ahead = ranks(&loader.prefetch());
+        assert!(!ahead.is_empty());
+        assert!(view.iter().max() < ahead.iter().min());
+        let wanted: HashSet<_> = loader
+            .queue()
+            .iter()
+            .copied()
+            .chain(loader.prefetch())
+            .collect();
+        for x in -40..40 {
+            for z in -40..40 {
+                assert_eq!(loader.rank((x, z)).is_some(), wanted.contains(&(x, z)));
+            }
+        }
     }
 
     #[test]
@@ -413,6 +473,22 @@ mod tests {
         // The corners of so small a view are near enough.
         assert_eq!(loader.queue_len(), 25);
         assert_eq!(loader.loaded_count(), 0);
+    }
+
+    /// Crossing the coordinate limits evicts the old view without wrapping new columns.
+    #[test]
+    fn view_at_coordinate_limits() {
+        let mut loader = ChunkLoader::new(1);
+        for center in [(i32::MAX, 0), (i32::MIN, 0), (0, i32::MAX), (0, i32::MIN)] {
+            let old = loader.position();
+            loader.mark_loaded(old.0, old.1);
+            assert_eq!(loader.move_to(center.0, center.1), [old]);
+            assert_eq!(loader.queue_len(), 6);
+            assert_eq!(loader.queue()[0], center);
+            for &pos in loader.queue() {
+                assert!(loader.in_view(pos) && loader.wants(pos));
+            }
+        }
     }
 
     /// Client input names columns at any distance: none far away wraps into

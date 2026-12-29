@@ -84,6 +84,7 @@ tools:
   (`BedrockStream::into_transport`), for proxies and tick loops.
 - `RawPacket` / `PacketHeader`, `recv_packet_raw`, `recv_packet_borrowed`
   (no payload allocation), `send_packet_raw`, `send_batch[_raw]`.
+  `RawPacket::batch_end()` marks the last packet delivered from each inbound batch.
 - `CustomPacket` and `UnknownPacketPolicy` for IDs valentine does not know.
 - `PacketObserver` and `ConnectionMetrics` for per-packet instrumentation.
 

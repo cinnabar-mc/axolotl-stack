@@ -221,7 +221,7 @@ fn new_items_are_registered_told_and_crafted() {
     );
     assert_eq!(ruby.max_stack_size(), 16);
     let apple = items.get_by_name("minecraft:apple").unwrap();
-    assert_eq!((apple.network_id(), apple.max_stack_size()), (882, 5));
+    assert_eq!((apple.network_id(), apple.max_stack_size()), (887, 5));
 
     let sent = &world.resource::<ServerWorldTemplate>().0.item_registry;
     let sent = sent
@@ -737,7 +737,7 @@ fn a_packs_player_is_followed_in_part() {
         let mut addons = read(&broken);
         problem(&addons, &["p/entities/player.json", component]);
         let vanilla = actor_definitions::get(PLAYER).unwrap();
-        assert_eq!(&*addons.player(), &**vanilla, "{component}");
+        assert_eq!(&*addons.player().unwrap(), &**vanilla, "{component}");
     }
 }
 

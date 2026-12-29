@@ -111,7 +111,7 @@ pub use self::climb::sync_wall_climbing;
 pub use self::flight::FlightBudget;
 pub(crate) use self::fly::solid;
 pub use self::melee::{StompClock, StompStep, tick_stomp_attacks};
-pub use self::path::{PathBlockTable, WalkBudget};
+pub use self::path::{PathBlockTable, PathfinderScratch, WalkBudget};
 pub use self::vex::tick_charge_hits;
 pub(crate) use self::wither::SkullShot;
 
@@ -214,10 +214,16 @@ impl MobBrain {
         self.states.searches
     }
 
-    /// The walk searches it got of those (tests).
+    /// The walks it got an answer for of those (tests).
     #[cfg(test)]
     pub fn served(&self) -> u32 {
         self.states.served
+    }
+
+    /// The walk searches made for those answers (tests).
+    #[cfg(test)]
+    pub fn walk_searches(&self) -> u32 {
+        self.states.walk_searches
     }
 
     /// The float control's state (tests).
@@ -257,6 +263,7 @@ pub struct AiScratch {
     deferred: Deferred,
     /// Door collision boxes for [`break_door`].
     boxes: Vec<Aabb>,
+    paths: PathfinderScratch,
 }
 
 /// What a mob does with an item it admires this tick.
@@ -440,6 +447,7 @@ pub fn tick_mob_ai(
                     &mut rng,
                     tick,
                     &scratch.nearby,
+                    &mut scratch.paths,
                 );
                 if turn == Turn::Die {
                     world.entity_mut(entity).remove::<MobBrain>();
@@ -635,6 +643,7 @@ fn think(
     rng: &mut EntityRandom,
     tick: u64,
     nearby: &Nearby,
+    paths: &mut PathfinderScratch,
 ) -> Option<Output> {
     let mob = world.entity(entity);
     let kind = mob.get::<MobKind>()?;
@@ -737,6 +746,7 @@ fn think(
             effects.standing = Some(false);
         }
         states.targets.reset();
+        states.failed.forget();
     }
     let mut ctx = GoalContext {
         world,
@@ -754,6 +764,7 @@ fn think(
         rng: &mut rng.0,
         nearby,
         states: &mut *states,
+        scratch: paths,
         nav: &mut *nav,
         movement: &mut *movement,
         look: &mut *look,
@@ -1569,6 +1580,7 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, target: Entity) -> bool {
         return false;
     };
     brain.states.targets.provoke(target);
+    brain.states.warden.target_changed();
     let id = wire_actor_id(world, target);
     let mut entity = world.entity_mut(mob);
     entity.insert(AttackTarget(target));
@@ -1594,6 +1606,7 @@ pub(crate) fn drop_target(world: &mut World, mob: Entity) {
     let previous = world.get::<AttackTarget>(mob).map(|t| t.0);
     if let Some(mut brain) = world.get_mut::<MobBrain>(mob) {
         brain.states.targets.clear();
+        brain.states.warden.target_changed();
     }
     let Some(previous) = previous else {
         return;
@@ -1777,6 +1790,7 @@ pub fn push_mobs(
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
+    mut ends: Local<Vec<f64>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
@@ -1804,15 +1818,38 @@ pub fn push_mobs(
     if pushers.len() < 2 {
         return;
     }
-    // Sweep along x so only actors within reach on that axis are compared.
     pushers.sort_by(|a, b| a.aabb.min.x.total_cmp(&b.aabb.min.x));
+    push_apart(&pushers, &mut ends, &mut impulses);
+    for (pusher, impulse) in pushers.iter().zip(impulses.iter()) {
+        if let Some(entity) = pusher.entity
+            && pusher.pushable
+            && *impulse != DVec3::ZERO
+            && let Ok((.., mut velocity)) = mobs.get_mut(entity)
+        {
+            velocity.0 += *impulse;
+        }
+    }
+}
+
+/// What each of `pushers` is pushed by. They are sorted by the start of their boxes
+/// on x, so each is compared only with those within its reach on that axis.
+/// `ends` is scratch space.
+fn push_apart(pushers: &[Pusher], ends: &mut Vec<f64>, impulses: &mut Vec<DVec3>) {
+    // How far the boxes up to each one go: unlike their own ends, these are in order.
+    let mut end = f64::NEG_INFINITY;
+    ends.clear();
+    ends.extend(pushers.iter().map(|pusher| {
+        end = end.max(pusher.aabb.max.x);
+        end
+    }));
     impulses.clear();
     impulses.resize(pushers.len(), DVec3::ZERO);
     let reach = DVec3::new(ENTITY_PUSH_REACH, 0.0, ENTITY_PUSH_REACH);
     for i in 0..pushers.len() {
         let pusher = pushers[i];
         let area = pusher.aabb.inflate(reach);
-        for (j, other) in pushers.iter().enumerate() {
+        let first = ends.partition_point(|end| *end <= area.min.x);
+        for (j, other) in pushers.iter().enumerate().skip(first) {
             if other.aabb.min.x >= area.max.x {
                 break;
             }
@@ -1831,15 +1868,6 @@ pub fn push_mobs(
             if pusher.pushable && !(pusher.steady && other.ball) {
                 impulses[i] -= push;
             }
-        }
-    }
-    for (pusher, impulse) in pushers.iter().zip(impulses.iter()) {
-        if let Some(entity) = pusher.entity
-            && pusher.pushable
-            && *impulse != DVec3::ZERO
-            && let Ok((.., mut velocity)) = mobs.get_mut(entity)
-        {
-            velocity.0 += *impulse;
         }
     }
 }

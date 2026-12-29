@@ -186,7 +186,7 @@ impl GoalContext<'_> {
             self.body.feet,
             goal,
             starts_dry,
-            &mut self.states.swim,
+            &mut self.scratch.swim,
             &mut self.states.staging,
         )
     }

@@ -357,7 +357,7 @@ fn open_seats(count: usize) -> RideableConfig {
         interact_text: "".into(),
         on_enter: None,
         on_exit: None,
-        off_on_top: false,
+        get_off: Default::default(),
     }
 }
 
@@ -543,14 +543,15 @@ fn a_rider_freezes_only_where_its_mount_takes_it() {
     );
     let cow = a.adult("minecraft:cow", DVec3::new(6.5, SURFACE, 0.5));
     a.world().entity_mut(cow).remove::<ai::MobBrain>();
-    let baby = spawn(&mut a, "minecraft:zombie<minecraft:as_baby>", snow);
-    a.world().entity_mut(baby).insert(MobEquipment::default());
-    mount(a.world(), baby, cow, Boarding::Placed).unwrap();
+    a.world().entity_mut(cow).insert(open_seats(1));
+    let rider = a.adult("minecraft:pillager", snow);
+    a.world().entity_mut(rider).insert(MobEquipment::default());
+    mount(a.world(), rider, cow, Boarding::Placed).unwrap();
     for (at, freezes) in [(snow, true), (DVec3::new(6.5, SURFACE, 0.5), false)] {
         a.world().get_mut::<Position>(cow).unwrap().0 = at;
         a.ticks(6);
-        assert_seated(&mut a, baby, cow);
-        let cold = a.world().get::<Freezing>(baby).is_some();
+        assert_eq!(mount_of(a.world(), rider), Some(cow));
+        let cold = a.world().get::<Freezing>(rider).is_some();
         assert_eq!(cold, freezes, "at {at}");
     }
 }
@@ -773,10 +774,10 @@ fn links(bytes: &[u8]) -> Vec<i64> {
         .collect()
 }
 
-/// A record that links more riders than any mob has seats is refused whole
-/// (and so kept in storage), not worked through.
+/// The links of a record that names more riders than any mob has seats are not worked
+/// through: the mob comes back alone.
 #[test]
-fn a_record_with_absurd_links_is_refused() {
+fn absurd_links_are_left_out() {
     let mut a = floor(17, Difficulty::Normal, GameMode::Creative);
     let cow = a.adult("minecraft:cow", DVec3::new(4.5, SURFACE, 4.5));
     let world = a.world();
@@ -798,7 +799,9 @@ fn a_record_with_absurd_links_is_refused() {
     NBTTag::Compound(root)
         .write(&mut bytes, LittleEndian)
         .unwrap();
-    assert!(restore_mob(world, &bytes).is_err());
+    let cow = restore_mob(world, &bytes).unwrap();
+    let saved = record(&encode_for_tests(world, cow));
+    assert!(!saved.0.contains_key("LinksTag"));
 }
 
 /// The chicken jockey's disc needs its table to know what the baby rode.

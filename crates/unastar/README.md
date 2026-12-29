@@ -29,6 +29,34 @@ Unastar aims to be more than just "another server software." It is designed to b
 
 ## Configuration
 
+`unastar --capabilities` prints one JSON line and exits before reading
+`UNASTAR_CONFIG` or opening a world. It reports `protocol`, `game_version`,
+`generators` (the available `world.generator.kind` values) and `transports`
+(the accepted `server.transport` values). Default builds advertise `bedrock` and
+`runtime_overworld` even before their local inputs are installed.
+For worlds that need no worldgen data at startup, the default choices are `super_flat`
+and `void_spawn_platform`. The `java-worldgen` feature adds `java`, while
+`bedrock-worldgen` bakes in the default packs for `bedrock`.
+The boolean `runtime_data` reports support
+for loading packs independently of generator selection.
+
+Set `server.data_dir` or `UNASTAR_DATA_DIR` to a BDS install, a bedrock-samples
+checkout, or a behavior pack. A nonempty environment value takes precedence.
+Relative paths start at the working directory. The process loads the base once,
+before worlds and listeners. Restart to change it.
+
+With no directory, a missing path or an empty pack, flat and void worlds use
+native registries and minimal join packets. Pack-dependent mechanics, including
+mob definitions, recipe documents, trades and localized text, need the pack.
+See [base data](../unastar-data/README.md) and [optional join packet bodies](data/bds-1.26.71/README.md).
+
+A start keeps what is small but slow to derive for the next one, in `worlds/.unastar-cache`:
+the terrain resources of a verified Java JAR and the world spawn found in generated terrain.
+`UNASTAR_CACHE_DIR` names another folder, and an empty value turns this off. Every file is made
+again when an input or the server binary changes. A damaged file or a folder that cannot be
+written never stops a start, and the folder can be deleted at any time. It holds data of the
+operator's own game files, so do not publish it.
+
 The server loads `unastar.toml` from its working directory and creates it when
 missing. [`unastar.toml`](unastar.toml) in this crate is the canonical commented
 template embedded in the binary; the workspace-root sample is an exact copy of it
@@ -64,7 +92,9 @@ a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
 A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
-([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The players of a world BDS made get
+what BDS had saved of them, once ([docs/guides/worlds-of-bds.md](../../docs/guides/worlds-of-bds.md),
+`src/server/bds_players.rs`). The resource packs a world lists in its
 `world_resource_packs.json` are read once at the start and offered at the join
 ([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
 before the registries freeze (`src/registry/addons`). What follows from the data alone is compiled in
@@ -92,19 +122,25 @@ No setting gives anybody rights or lifts the limits below.
 
 ## Client input limits
 
-Each joined session has its own bounded queue of decoded packets (512 packets). The
-tick loop applies at most 64 packets per session per tick, oldest first, and leaves
-the rest queued for the next tick, so a legitimate burst is delayed, never dropped
-or reordered. The session that goes first rotates each tick, so no session always
-wins a race decided within one tick (a shared chest slot, a contested block). When a session leaves, the packets routed in that
-tick are applied by the game tick before the player is saved and despawned; what it
-still had queued beyond that tick's budget is dropped (the count is logged at debug),
-since the client has gone and there is no prediction left to keep in step.
+Each session queues up to 2,048 decoded packets. The tick rotates the first session and
+routes each session's batches in order. Once it has routed 256 packets for that session,
+it finishes the batch and leaves the next one for the next tick. A batch can contain
+1,600 packets. A session waiting for decoded bytes or holding shared bytes across a stalled
+write can release a partial batch so the tick can free those bytes.
+A leaving player gets the same turn before the server saves and despawns them.
+The server drops any remaining backlog and logs its size at debug.
 
 An account plays in one session at a time. A join leases the account before it reads the player's record, and the
 tick loop gives it back once the leaving player is despawned and its record kept for the next save. Until then another login with that account
 is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
 ([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
+
+A connection takes a player's place only when its login is proven. Until then it is a newcomer (`tokio_nethernet::newcomers`),
+with 5 s for its first packet and 30 s for the whole login. One address (an IPv6 /64) has 8 of the newcomers' places,
+an IPv6 /48 has 24, and if all are taken the next one gets the oldest place of the address that holds the most. An
+account holds one player's place from then on. Without `online_mode` a login proves nothing but that it is complete:
+anybody can invent players and fill the server with them, as many as their addresses may offer in the time. Use
+`online_mode` or the allow list on a server strangers can reach.
 
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
@@ -112,14 +148,14 @@ packet is decoded, its session is charged the most memory it can decode to (48 b
 wire byte), and the charge is held until the game tick that applied it is over. A session
 has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
 and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
-session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
-server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + newcomers × 17 MiB + 438 MiB` for the
+server, where newcomers are `max_players`, at least 32. Outbound queues and what a handler allocates are not counted. The limits are constants,
 not settings.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays
 connected, so a slow tick delays players instead of disconnecting them. Two things no honest
-client does end the connection with a `Disconnect`: sending 512 packets more than 64 per 50 ms of
-real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
+client does end the connection with a `Disconnect`: sending more than 3,200 packets ahead of 1,280 per second
+of real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
 "Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
 dropped by RakNet at 2 MiB or 1,024 messages.
 
@@ -276,16 +312,24 @@ is resent after it initializes; jolyne's receive path enforces
 initialization until their announced view has loaded (BDS-style, Cinnabar)
 therefore never wait on terrain that is not coming.
 
+After joining, a new view distance uses the same server cap. The server publishes
+the changed view in the request tick, even if the player stands still.
+
 Chunk streaming (`world::ecs::streaming`) reads, generates and encodes columns in
 the background and never on the tick. Each column is encoded once per revision and
 the encoding is shared by every player and sub-chunk answer. Each player's view is
 the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
-reaches within two seconds are loaded before they enter it. Sending is not capped
+reaches within two seconds are loaded before they enter it. The loader indexes
+unscheduled columns, storage misses and resident columns in the same view order.
+A stationary view updates only changed entries. Sending is not capped
 per tick: a send window of unacknowledged columns and a 512 KiB budget on what the
 RakNet session still holds bound it. That is an intended deviation from BDS's
 bursts of 20 `LevelChunk`s (see `docs/quirks/bds.md`). Unloaded chunks are written
 in the background; a column whose write fails comes back loaded and is retried.
-The generation pool stays three requests deep per worker, and Java terrain is
+Up to 256 columns per dimension are queued, generating or generated and not spawned
+yet, so a generation worker takes the next one as soon as it finished the last. Every
+tick asks for more, first for columns the game waits for, ranks the waiting columns
+by how near a player wants them and drops those that left every view. Java terrain is
 generated in parallel (one lock per chunk; see `world::generator::pipeline`).
 Load timings, method and history are in
 [`tools/perf/README.md`](../../tools/perf/README.md).
@@ -394,15 +438,28 @@ over soul sand hold it up, so stasis chambers work.
 
 ## World Generation
 
-A world keeps the generators it began with (`src/world/made_by.rs`, decision 0154): its record `unastar_generators` names one for
-each dimension, with a version and a seed, and counts before the config, which chooses for new worlds. A world BDS made gets the
-Bedrock-style ones in a build that has them; one from before the record keeps the Java-style Nether and End.
+The `unastar_generators` record stores the generator, version and seed of each dimension.
+It takes precedence over the config (decision 0154). Non-flat worlds made by BDS require
+`bedrock-worldgen` and keep the seed from `level.dat`.
 
-`[world.generator]` selects the generator; new configs default to Java-style terrain:
+New worlds default to `super_flat`. New flat worlds have a flat Nether and End unless
+the build has `java-data`, which gives them Java terrain with seed 0.
+Flat worlds from before generator records keep their Java Nether and End.
+Both legacy and recorded Java secondary dimensions require `java-data` to reopen.
+
+Legacy Java terrain requires `java-worldgen` and keeps the seed from `level.dat`.
+If saved chunks have no recognizable flat floor and no generator record, restore
+a missing `level.dat` or configure the original generator and seed before starting.
+
+For either ahead-of-time (AOT) terrain build, prepare [the local inputs](../unastar_noise/java_data/README.md)
+and export `UNASTAR_JAVA_DATA_DIR`. A Java world also needs `--features java-worldgen`
+and `UNASTAR_JAVA_SERVER_JAR` pointing to the Java 1.21.11 server jar at build time.
 
 | `kind` | Terrain | Spawn without a configured location |
 |---|---|---|
-| `java` (default, `seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
+| `java` (`seed = 12345`) | Java Edition 1.21.11-style: noise router, aquifers, ore veins, 3D biomes, surface rules, cave and canyon carvers | Java's world-spawn search (climate target, 11x11 chunk spiral, first standable column), computed once per server process |
+| `runtime_overworld` | Java 1.21.11 density and biome tables, without decoration | Standable column near the origin |
+| `bedrock` | [Bedrock-style generator](#bedrock-style-generator) | Generator spawn |
 | `super_flat` | BDS's flat world: bedrock at y -64, two dirt, grass at -61, plains, nothing built | on the ground at 0, -60, 0 |
 | `void_spawn_platform` | stone platform of `platform_radius_chunks` | template spawn |
 
@@ -413,7 +470,7 @@ at 0, their lowest block.
 The default spawn rule keeps returning players at their saved position and otherwise
 uses the generator's spawn; set `location` (with `always_at_location = true`) to pin it.
 Java-style chunks are generated on a bounded pool of `world.generation_threads`
-workers (0 = half the cores, 1..=16), off the ECS tick thread. Chunk biomes are 3D
+workers (0 = all cores but one, 1..=32), off the ECS tick thread. Chunk biomes are 3D
 (4x4x4 quarts) on the wire and in storage (`Data3D`).
 
 Generation runs through `world::generator::ChunkPipeline`: per-chunk terrain stages
@@ -424,7 +481,7 @@ not whole neighbouring chunks or biome storage. Sparse block actors have an
 independent lazy overlay; ordered block/actor journals preserve the same
 invalidation and replay semantics. Native in-order sessions mutate their chunks
 directly.
-Legacy projection gates run through `cargo test -p unastar --test worldgen_parity`.
+Legacy projection gates run through `cargo test -p unastar --features java-worldgen --test worldgen_parity`.
 They cover terrain/surface metrics, projected proto voxels, biomes and spawn, not
 literal canonical Java-state equality. `worldgen_parity_report` prints those
 metrics; `worldgen_bench` reports performance separately (edition benchmarks
@@ -444,7 +501,7 @@ Use the canonical exporter on a stopped Java 1.21.11 reference world:
 
 ```text
 cargo run -p unastar --example java_worldgen_reference -- --canonical <world> <capture.json> minecraft:overworld minecraft:full "<actual tick and datapack controls>" -4:-4:3:3
-cargo run -p unastar --example java_canonical_compare -- <expected.json> <actual.json>
+cargo run -p unastar --features java-worldgen --example java_canonical_compare -- <expected.json> <actual.json>
 ```
 
 The exporter retains every property and every requested voxel, quart biome, saved
@@ -742,7 +799,7 @@ and all tracked decoration counts with `cargo test -p unastar --all-features
 
 ## Compatibility Evidence
 
-The server targets Bedrock 1.26.51 (protocol 2193). Game packet handlers use the
+Run `unastar --capabilities` for this build's Bedrock version and protocol. Game packet handlers use the
 canonical protocolgen enum names and required transaction/input collections.
 Subchunk heightmaps retain 16 columns per row in the generated `[Vec<i8>; 16]`
 representation; item-stack responses omit the optional redacted name when unused.
@@ -809,7 +866,7 @@ The identifier registry joins pack metadata to the measured BDS 1.26.51
 identifier capture (137 entries, including item/falling-block/painting/leash-knot
 actors without pack JSON). Its cached `AvailableActorIdentifiers` includes all
 five captured NBT fields and preserves BDS row/member order. The independent
-fixture is `src/registry/testdata/bds-1.26.51-actor-identifiers.bin`, captured by
+fixture is `../bds-extractor/captures/1.26.51/member/join/00041-AvailableActorIdentifiersPacket.bin`, captured by
 TOOLING (`bds-extractor` capture commit `cbeabd2`).
 
 Actor definitions, biomes and loot are build-generated from pinned submodules
@@ -1136,26 +1193,32 @@ redstone and comparators, shriekers warn and in the end call a warden, catalysts
 the experience of what dies near them and grow sculk with it. A death that feeds a
 catalyst pays no orbs. The warden (`mob::ai::warden`, `mob::life::suspicion`) sees
 nobody: it is angry at whom it hears, smells or is hurt by, per suspect, and hunts the
-one it is angriest at. Its anger at players is saved. No capture shows a shrieker, a
-catalyst or a warden at work, only the warden's summon; their parity rows list the
-values taken from Java Edition and the Minecraft Wiki.
+one it is angriest at. Its anger at players and mobs is saved. The warden and the
+shriekers go by recordings of BDS 1.26.71 (`measured/mobs/warden.json` and
+`shrieker.json`, `docs/research/warden-bds-1.26.71.md`), which their tests replay. No
+capture shows a catalyst at work. The parity rows list what is still taken from Java
+Edition and the Minecraft Wiki.
 
 The shulker sits in its shell on the side of a block (`mob::life::shulker`). Its
 summon matches BDS and its health, goals, colours and shot are the pack's; what the
-shell does (which side holds it, looking around, armour while shut, teleporting,
-multiplying) follows Java Edition and is provisional, as is the flight of its bullet
-(`entity::projectile::homing`), which finds its target one axis at a time. An end
+shell does (which blocks hold it, looking around, armour while shut, teleporting,
+multiplying, being pushed) is measured on BDS 1.26.71, as is the flight of its bullet
+(`entity::projectile::homing`), which finds its target one axis at a time
+([notes](../../docs/research/shulker-bds-1.26.71.md)). Nothing of the shell is saved. An end
 crystal (`entity::end_crystal`) goes off by its definition's `on_hurt`. One hit marks
 it and a system sets off the marked ones, at most eight a tick, so a field of them
-goes one after the other without recursion. The same hit tells the dragon it heals
-(`entity::dragon::crystal_destroyed`).
+goes one after the other without recursion. The same hit ends a respawn the crystal was
+part of (`entity::dragon::crystal_destroyed`); a living dragon minds neither the loss nor
+who did it. The blast is measured from the crystal's foot.
 
 The ender dragon (`entity::dragon`) has phases and a flight of its own, not goals over a
 path. The fight around it (`entity::dragon::fight`) is a resource of the End's world: the
 first arrival (towers, crystals, closed exit portal, dragon), a death (open portal,
 gateway, one egg, 12,000 experience once), and the respawn by four crystals. Towers,
 gateways, the portal, a respawn, a perch and three deaths are compared with BDS 1.26.51
-(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). It is saved as BDS's `TheEnd`
+(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). How the dragon flies, decides,
+strikes and is healed, and what ends or holds a respawn, is measured on BDS 1.26.71
+(`docs/research/dragon-bds-1.26.71.md`; scripts in `testdata/measure/`). It is saved as BDS's `TheEnd`
 record, so a fight goes on in either server. After a crash the exit portal that is built
 decides ([decision 0132](../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md)).
 
@@ -1407,7 +1470,7 @@ copied on purpose are in `docs/quirks/bds.md`. Known differences from BDS:
 | `/replaceitem` | What a mob puts on its head sounds above its feet, not at its snout | No head offset per mob |
 | `/mobevent`, `/scriptevent` | Switches and events are kept or acknowledged but nothing acts on them | No mob events or behaviour-pack scripts |
 | `/aimassist` | `set` always answers that the camera type is unsupported | The client's camera type is not tracked |
-| `/place`, `/locate` | `/place feature` builds the 63 features the Java-style generator has too; jigsaw structures, feature rules and other features answer "not implemented". `/locate` answers when its search is done, one search a player ([0136](../../docs/decisions/0136-search-for-places-on-a-thread-of-its-own.md)) | BDS's search order and its answers to `/place` are not measured |
+| `/place`, `/locate` | With `java-data` alone, `/place feature` builds the 63 features the Java-style generator has too; jigsaw structures, feature rules and other features answer "not implemented". `/locate` answers when its search is done, one search a player ([0136](../../docs/decisions/0136-search-for-places-on-a-thread-of-its-own.md)) | BDS's search order and its answers to `/place` are not measured |
 | `/script`, `/wsserver`, `/reloadconfig`, `/reloadpacketlimitconfig` | Answer as BDS without script packs; `script diagnostics stopcapture` answers "not implemented"; no websocket connection is made | No script runtime or websocket client |
 | `/gametest` | Answers as BDS does for a world without GameTests | No behaviour-pack scripts |
 | `/tellraw`, `/titleraw` | A malformed JSON message's syntax error names another token | Unastar parses JSON in one piece |
@@ -1605,7 +1668,9 @@ they appear whole through the normal block writes, or not at all when they do no
 chunk that is not loaded (decision [0087](../../docs/decisions/0087-grow-saplings-with-the-java-style-tree-features.md)).
 Random ticks try at most four trees in a game tick (`TREES_PER_TICK`); the other saplings try
 again later. Liquids and coral beside a plant react to it as to any other block.
-Not modelled: poplar saplings.
+Java feature placement, including `/place feature`, trees other than poplar, huge
+mushrooms, fungi and spreading vegetation with bone meal, requires `java-data`.
+Poplar growth uses Bedrock states directly.
 
 Weather (`world/weather/`): rain and thunder each have a countdown that flips them while
 `doWeatherCycle` is on; `/weather` sets both, `level.dat` keeps both. `weather::sky` answers
@@ -2055,29 +2120,52 @@ set `VCPKG_ROOT=C:\Users\jvigu\vcpkg` before building the LevelDB dependency.
 
 ## Bedrock-style generator
 
-The Bedrock-style world generator targeting BDS 1.26.51 lives in
-`src/world/generator/bedrock/` behind the `bedrock-worldgen` cargo feature (off by
-default). Its feature rules, features and biome surface parameters are compiled at build
-time from the vanilla packs of a local BDS install by `unastar_bedrock_codegen`; the packs
-are under the Minecraft EULA and are never committed.
+The default build loads BDS packs at startup from a local directory or server ZIP.
+For Java 1.21.11 terrain, set either or both Java paths **above** the first TOML table.
+
+```toml
+java_data_dir = "worldgen-inputs"
+# java_server_jar = "server.jar"
+
+[world.generator]
+kind = "bedrock"
+seed = 12345
+bds_dir = "bedrock-server.zip"
+```
+
+Without explicit Java paths, the server reads `UNASTAR_JAVA_DATA_DIR` and
+`UNASTAR_JAVA_SERVER_JAR`. The verified JAR takes precedence for registries.
+The optional climate report in the data directory supplies 3D biomes. Without
+it the runtime uses plains. The Overworld applies supported BDS surfaces, ores,
+features and structure templates to this terrain. Without either Java input,
+it logs that it uses standalone BDS terrain. Invalid configured inputs stop
+startup. Keep the same terrain provider when reopening a world.
+
+With no `bds_dir`, a default build reads `UNASTAR_BDS_DIR`. A build with
+`bedrock-worldgen` uses its baked data unless `bds_dir` explicitly selects
+runtime packs. Runtime packs cannot continue imported or legacy BDS terrain.
+Standalone Nether and End saves that used Overworld terrain require the
+original build.
+
+### Ahead-of-time Bedrock generation
+
+The following build compiles BDS 1.26.51 packs into the server.
 
 ```sh
-UNASTAR_BDS_DIR=/path/to/bds/server cargo build -p unastar --features bedrock-worldgen
+UNASTAR_JAVA_DATA_DIR=/path/to/worldgen-inputs UNASTAR_BDS_DIR=/path/to/bds/server cargo build -p unastar --features bedrock-worldgen
 ```
 
 `UNASTAR_BDS_DIR` names the BDS server directory (the one containing `bedrock_server`,
 `definitions/` and `behavior_packs/vanilla*`); the build fails with a message naming the
 variable when it is unset. The protocolgen submodule must be initialised for block ids.
 
-Select it explicitly:
+Select the baked generator by omitting `bds_dir`:
 
 ```toml
 [world.generator]
 kind = "bedrock"
 seed = 12345
 ```
-
-Startup rejects this configuration if `bedrock-worldgen` was not compiled in.
 
 A Bedrock-style world saved before 2026-12-25 keeps its chunks and the seed of its random, and new ones beside them differ in snow, icebergs, badlands
 pillars, camps and two biomes (`sulfur_caves`, `dappled_forest`).
@@ -2087,9 +2175,11 @@ bastions where it has them, with their mobs. How bastions join their pieces, whe
 are not BDS's. `/locate structure` answers there as BDS did all 548 times it was asked.
 
 Both editions use the same `Generator`/`ChunkPipeline` and bounded generation pool.
-Native Java retains chronological source-world decoration; Bedrock retains
-independent cached decoration replay. Bedrock's proto stage uses shared
-noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
+Native Java keeps active neighbours pinned and spills idle source chunks beyond
+the pipeline capacity to a temporary LevelDB. Both editions keep evicted structure
+placements in temporary files. Allow temporary disk space for the explored area
+until the session ends. Bedrock replays cached decoration independently.
+Bedrock's proto stage uses shared noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
 surface builders and cave subsurface ranges, then runs compiled carver rules.
 Decoration places data-driven structure sets before feature passes. Height
 oracles use two bounded 128-entry single-flight caches of column heights.

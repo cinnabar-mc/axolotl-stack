@@ -184,6 +184,74 @@ fn generate_container_decode_stmts(
     Ok((stmts, result_fields))
 }
 
+/// Returns the wire-wrapper type and cast primitive type for primitives encoded
+/// via `crate::bedrock::codec::*` newtypes (varints, zigzags, little-endian scalars).
+fn primitive_codec_wrapper(p: &Primitive) -> Option<(TokenStream, TokenStream)> {
+    match p {
+        Primitive::VarInt => Some((quote! { crate::bedrock::codec::VarInt }, quote! { i32 })),
+        Primitive::VarUInt => Some((quote! { crate::bedrock::codec::VarUInt }, quote! { u32 })),
+        Primitive::VarLong => Some((quote! { crate::bedrock::codec::VarLong }, quote! { i64 })),
+        Primitive::VarULong => Some((quote! { crate::bedrock::codec::VarULong }, quote! { u64 })),
+        Primitive::ZigZag32 => Some((quote! { crate::bedrock::codec::ZigZag32 }, quote! { i32 })),
+        Primitive::ZigZag64 => Some((quote! { crate::bedrock::codec::ZigZag64 }, quote! { i64 })),
+        Primitive::U16LE => Some((quote! { crate::bedrock::codec::U16LE }, quote! { u16 })),
+        Primitive::I16LE => Some((quote! { crate::bedrock::codec::I16LE }, quote! { i16 })),
+        Primitive::U32LE => Some((quote! { crate::bedrock::codec::U32LE }, quote! { u32 })),
+        Primitive::I32LE => Some((quote! { crate::bedrock::codec::I32LE }, quote! { i32 })),
+        Primitive::U64LE => Some((quote! { crate::bedrock::codec::U64LE }, quote! { u64 })),
+        Primitive::I64LE => Some((quote! { crate::bedrock::codec::I64LE }, quote! { i64 })),
+        Primitive::F32LE => Some((quote! { crate::bedrock::codec::F32LE }, quote! { f32 })),
+        Primitive::F64LE => Some((quote! { crate::bedrock::codec::F64LE }, quote! { f64 })),
+        _ => None,
+    }
+}
+
+/// Decodes a length/count prefix of `length_type` from `buf`.
+fn generate_length_prefix_decode_expr(length_type: &Type) -> TokenStream {
+    match length_type {
+        Type::Primitive(p) => {
+            if let Some((wrapper, _)) = primitive_codec_wrapper(p) {
+                quote! { <#wrapper as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
+            } else {
+                let t = primitive_to_rust_tokens(p);
+                quote! { <#t as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? }
+            }
+        }
+        _ => quote! { 0 },
+    }
+}
+
+/// Whether `length_type` decodes to a signed integer that must be rejected if negative.
+fn is_signed_length_type(length_type: &Type) -> bool {
+    matches!(
+        length_type,
+        Type::Primitive(
+            Primitive::VarInt
+                | Primitive::VarLong
+                | Primitive::ZigZag32
+                | Primitive::ZigZag64
+                | Primitive::I16LE
+                | Primitive::I32LE
+                | Primitive::I64LE
+        )
+    )
+}
+
+/// Encodes `len` using the wire length/count prefix `length_type` into `buf`.
+fn generate_length_prefix_encode_stmt(length_type: &Type) -> TokenStream {
+    match length_type {
+        Type::Primitive(p) => {
+            if let Some((wrapper, cast_ty)) = primitive_codec_wrapper(p) {
+                quote! { #wrapper(len as #cast_ty).encode(buf)?; }
+            } else {
+                let t = primitive_to_rust_tokens(p);
+                quote! { (len as #t).encode(buf)?; }
+            }
+        }
+        _ => quote! { (len as u32).encode(buf)?; },
+    }
+}
+
 fn generate_field_decode_expr(
     container_name: &str,
     var_name: &str,
@@ -205,51 +273,15 @@ fn generate_field_decode_expr(
                 }
                 buf.copy_to_bytes(len)
             }}),
-            Primitive::VarInt => Ok(
-                quote! { <crate::bedrock::codec::VarInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::VarUInt => Ok(
-                quote! { <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::VarLong => Ok(
-                quote! { <crate::bedrock::codec::VarLong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::VarULong => Ok(
-                quote! { <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::ZigZag32 => Ok(
-                quote! { <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::ZigZag64 => Ok(
-                quote! { <crate::bedrock::codec::ZigZag64 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0},
-            ),
-            Primitive::U16LE => Ok(
-                quote! { <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::I16LE => Ok(
-                quote! { <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::U32LE => Ok(
-                quote! { <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::I32LE => Ok(
-                quote! { <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::U64LE => Ok(
-                quote! { <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::I64LE => Ok(
-                quote! { <crate::bedrock::codec::I64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::F32LE => Ok(
-                quote! { <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
-            Primitive::F64LE => Ok(
-                quote! { <crate::bedrock::codec::F64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
-            ),
             _ => {
-                let t = primitive_to_rust_tokens(p);
-                Ok(quote! { <#t as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? })
+                if let Some((wrapper, _)) = primitive_codec_wrapper(p) {
+                    Ok(
+                        quote! { <#wrapper as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 },
+                    )
+                } else {
+                    let t = primitive_to_rust_tokens(p);
+                    Ok(quote! { <#t as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? })
+                }
             }
         },
         Type::Switch { compare_to, .. } => {
@@ -270,57 +302,7 @@ fn generate_field_decode_expr(
             count_type,
             inner_type,
         } => {
-            let count_read = match count_type.as_ref() {
-                Type::Primitive(p) => match p {
-                    Primitive::VarInt => {
-                        quote! { <crate::bedrock::codec::VarInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarUInt => {
-                        quote! { <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarLong => {
-                        quote! { <crate::bedrock::codec::VarLong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarULong => {
-                        quote! { <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::ZigZag32 => {
-                        quote! { <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::ZigZag64 => {
-                        quote! { <crate::bedrock::codec::ZigZag64 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U16LE => {
-                        quote! { <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I16LE => {
-                        quote! { <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U32LE => {
-                        quote! { <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I32LE => {
-                        quote! { <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U64LE => {
-                        quote! { <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I64LE => {
-                        quote! { <crate::bedrock::codec::I64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::F32LE => {
-                        quote! { <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::F64LE => {
-                        quote! { <crate::bedrock::codec::F64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    _ => {
-                        let t = primitive_to_rust_tokens(p);
-                        quote! { <#t as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? }
-                    }
-                },
-                _ => quote! { 0 },
-            };
+            let count_read = generate_length_prefix_decode_expr(count_type.as_ref());
             let byte_decoder = match inner_type.as_ref() {
                 Type::Primitive(Primitive::U8) => {
                     Some(quote! { crate::bedrock::codec::decode_u8_vec })
@@ -348,18 +330,7 @@ fn generate_field_decode_expr(
                 arg_idents,
             )?;
 
-            let array_len_signed = matches!(
-                count_type.as_ref(),
-                Type::Primitive(
-                    Primitive::VarInt
-                        | Primitive::VarLong
-                        | Primitive::ZigZag32
-                        | Primitive::ZigZag64
-                        | Primitive::I16LE
-                        | Primitive::I32LE
-                        | Primitive::I64LE
-                )
-            );
+            let array_len_signed = is_signed_length_type(count_type.as_ref());
             let len_logic = if array_len_signed {
                 quote! {
                     let raw = #count_read as i64;
@@ -445,74 +416,13 @@ fn generate_field_decode_expr(
             count_type,
             encoding,
         } => {
-            let len_read = match count_type.as_ref() {
-                Type::Primitive(p) => match p {
-                    Primitive::VarInt => {
-                        quote! { <crate::bedrock::codec::VarInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarUInt => {
-                        quote! { <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarLong => {
-                        quote! { <crate::bedrock::codec::VarLong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarULong => {
-                        quote! { <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::ZigZag32 => {
-                        quote! { <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::ZigZag64 => {
-                        quote! { <crate::bedrock::codec::ZigZag64 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U16LE => {
-                        quote! { <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I16LE => {
-                        quote! { <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U32LE => {
-                        quote! { <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I32LE => {
-                        quote! { <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U64LE => {
-                        quote! { <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I64LE => {
-                        quote! { <crate::bedrock::codec::I64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::F32LE => {
-                        quote! { <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::F64LE => {
-                        quote! { <crate::bedrock::codec::F64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    _ => {
-                        let t = primitive_to_rust_tokens(p);
-                        quote! { <#t as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? }
-                    }
-                },
-                _ => quote! { 0 },
-            };
+            let len_read = generate_length_prefix_decode_expr(count_type.as_ref());
 
             let is_latin1 = encoding
                 .as_deref()
                 .map(|value| value.eq_ignore_ascii_case("latin1"))
                 .unwrap_or(false);
-            let string_len_signed = matches!(
-                count_type.as_ref(),
-                Type::Primitive(
-                    Primitive::VarInt
-                        | Primitive::VarLong
-                        | Primitive::ZigZag32
-                        | Primitive::ZigZag64
-                        | Primitive::I16LE
-                        | Primitive::I32LE
-                        | Primitive::I64LE
-                )
-            );
+            let string_len_signed = is_signed_length_type(count_type.as_ref());
             let len_logic = if string_len_signed {
                 quote! {
                     let len_raw = (#len_read) as i64;
@@ -557,70 +467,9 @@ fn generate_field_decode_expr(
             }
         }
         Type::Encapsulated { length_type, inner } => {
-            let len_read = match length_type.as_ref() {
-                Type::Primitive(p) => match p {
-                    Primitive::VarInt => {
-                        quote! { <crate::bedrock::codec::VarInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarUInt => {
-                        quote! { <crate::bedrock::codec::VarUInt as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarLong => {
-                        quote! { <crate::bedrock::codec::VarLong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::VarULong => {
-                        quote! { <crate::bedrock::codec::VarULong as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::ZigZag32 => {
-                        quote! { <crate::bedrock::codec::ZigZag32 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::ZigZag64 => {
-                        quote! { <crate::bedrock::codec::ZigZag64 as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U16LE => {
-                        quote! { <crate::bedrock::codec::U16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I16LE => {
-                        quote! { <crate::bedrock::codec::I16LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U32LE => {
-                        quote! { <crate::bedrock::codec::U32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I32LE => {
-                        quote! { <crate::bedrock::codec::I32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::U64LE => {
-                        quote! { <crate::bedrock::codec::U64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::I64LE => {
-                        quote! { <crate::bedrock::codec::I64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::F32LE => {
-                        quote! { <crate::bedrock::codec::F32LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    Primitive::F64LE => {
-                        quote! { <crate::bedrock::codec::F64LE as crate::bedrock::codec::BedrockCodec>::decode(buf, ())?.0 }
-                    }
-                    _ => {
-                        let t = primitive_to_rust_tokens(p);
-                        quote! { <#t as crate::bedrock::codec::BedrockCodec>::decode(buf, ())? }
-                    }
-                },
-                _ => quote! { 0 },
-            };
+            let len_read = generate_length_prefix_decode_expr(length_type.as_ref());
 
-            let encap_len_signed = matches!(
-                length_type.as_ref(),
-                Type::Primitive(
-                    Primitive::VarInt
-                        | Primitive::VarLong
-                        | Primitive::ZigZag32
-                        | Primitive::ZigZag64
-                        | Primitive::I16LE
-                        | Primitive::I32LE
-                        | Primitive::I64LE
-                )
-            );
+            let encap_len_signed = is_signed_length_type(length_type.as_ref());
             let len_logic = if encap_len_signed {
                 quote! {
                     let len_raw = (#len_read) as i64;
@@ -1549,57 +1398,7 @@ fn generate_field_encode(
             count_type,
             inner_type,
         } => {
-            let len_encode = match count_type.as_ref() {
-                Type::Primitive(p) => match p {
-                    Primitive::VarInt => {
-                        quote! { crate::bedrock::codec::VarInt(len as i32).encode(buf)?; }
-                    }
-                    Primitive::VarUInt => {
-                        quote! { crate::bedrock::codec::VarUInt(len as u32).encode(buf)?; }
-                    }
-                    Primitive::VarLong => {
-                        quote! { crate::bedrock::codec::VarLong(len as i64).encode(buf)?; }
-                    }
-                    Primitive::VarULong => {
-                        quote! { crate::bedrock::codec::VarULong(len as u64).encode(buf)?; }
-                    }
-                    Primitive::ZigZag32 => {
-                        quote! { crate::bedrock::codec::ZigZag32(len as i32).encode(buf)?; }
-                    }
-                    Primitive::ZigZag64 => {
-                        quote! { crate::bedrock::codec::ZigZag64(len as i64).encode(buf)?; }
-                    }
-                    Primitive::U16LE => {
-                        quote! { crate::bedrock::codec::U16LE(len as u16).encode(buf)?; }
-                    }
-                    Primitive::I16LE => {
-                        quote! { crate::bedrock::codec::I16LE(len as i16).encode(buf)?; }
-                    }
-                    Primitive::U32LE => {
-                        quote! { crate::bedrock::codec::U32LE(len as u32).encode(buf)?; }
-                    }
-                    Primitive::I32LE => {
-                        quote! { crate::bedrock::codec::I32LE(len as i32).encode(buf)?; }
-                    }
-                    Primitive::U64LE => {
-                        quote! { crate::bedrock::codec::U64LE(len as u64).encode(buf)?; }
-                    }
-                    Primitive::I64LE => {
-                        quote! { crate::bedrock::codec::I64LE(len as i64).encode(buf)?; }
-                    }
-                    Primitive::F32LE => {
-                        quote! { crate::bedrock::codec::F32LE(len as f32).encode(buf)?; }
-                    }
-                    Primitive::F64LE => {
-                        quote! { crate::bedrock::codec::F64LE(len as f64).encode(buf)?; }
-                    }
-                    _ => {
-                        let t = primitive_to_rust_tokens(p);
-                        quote! { (len as #t).encode(buf)?; }
-                    }
-                },
-                _ => quote! { (len as u32).encode(buf)?; },
-            };
+            let len_encode = generate_length_prefix_encode_stmt(count_type.as_ref());
 
             let inner_name = format!("{}Item", var_name);
             let loop_body = generate_field_encode(
@@ -1681,57 +1480,7 @@ fn generate_field_encode(
             count_type,
             encoding,
         } => {
-            let len_encode = match count_type.as_ref() {
-                Type::Primitive(p) => match p {
-                    Primitive::VarInt => {
-                        quote! { crate::bedrock::codec::VarInt(len as i32).encode(buf)?; }
-                    }
-                    Primitive::VarUInt => {
-                        quote! { crate::bedrock::codec::VarUInt(len as u32).encode(buf)?; }
-                    }
-                    Primitive::VarLong => {
-                        quote! { crate::bedrock::codec::VarLong(len as i64).encode(buf)?; }
-                    }
-                    Primitive::VarULong => {
-                        quote! { crate::bedrock::codec::VarULong(len as u64).encode(buf)?; }
-                    }
-                    Primitive::ZigZag32 => {
-                        quote! { crate::bedrock::codec::ZigZag32(len as i32).encode(buf)?; }
-                    }
-                    Primitive::ZigZag64 => {
-                        quote! { crate::bedrock::codec::ZigZag64(len as i64).encode(buf)?; }
-                    }
-                    Primitive::U16LE => {
-                        quote! { crate::bedrock::codec::U16LE(len as u16).encode(buf)?; }
-                    }
-                    Primitive::I16LE => {
-                        quote! { crate::bedrock::codec::I16LE(len as i16).encode(buf)?; }
-                    }
-                    Primitive::U32LE => {
-                        quote! { crate::bedrock::codec::U32LE(len as u32).encode(buf)?; }
-                    }
-                    Primitive::I32LE => {
-                        quote! { crate::bedrock::codec::I32LE(len as i32).encode(buf)?; }
-                    }
-                    Primitive::U64LE => {
-                        quote! { crate::bedrock::codec::U64LE(len as u64).encode(buf)?; }
-                    }
-                    Primitive::I64LE => {
-                        quote! { crate::bedrock::codec::I64LE(len as i64).encode(buf)?; }
-                    }
-                    Primitive::F32LE => {
-                        quote! { crate::bedrock::codec::F32LE(len as f32).encode(buf)?; }
-                    }
-                    Primitive::F64LE => {
-                        quote! { crate::bedrock::codec::F64LE(len as f64).encode(buf)?; }
-                    }
-                    _ => {
-                        let t = primitive_to_rust_tokens(p);
-                        quote! { (len as #t).encode(buf)?; }
-                    }
-                },
-                _ => quote! { (len as u32).encode(buf)?; },
-            };
+            let len_encode = generate_length_prefix_encode_stmt(count_type.as_ref());
 
             let is_latin1 = encoding
                 .as_deref()
@@ -1766,57 +1515,7 @@ fn generate_field_encode(
             }
         }
         Type::Encapsulated { length_type, inner } => {
-            let len_encode = match length_type.as_ref() {
-                Type::Primitive(p) => match p {
-                    Primitive::VarInt => {
-                        quote! { crate::bedrock::codec::VarInt(len as i32).encode(buf)?; }
-                    }
-                    Primitive::VarUInt => {
-                        quote! { crate::bedrock::codec::VarUInt(len as u32).encode(buf)?; }
-                    }
-                    Primitive::VarLong => {
-                        quote! { crate::bedrock::codec::VarLong(len as i64).encode(buf)?; }
-                    }
-                    Primitive::VarULong => {
-                        quote! { crate::bedrock::codec::VarULong(len as u64).encode(buf)?; }
-                    }
-                    Primitive::ZigZag32 => {
-                        quote! { crate::bedrock::codec::ZigZag32(len as i32).encode(buf)?; }
-                    }
-                    Primitive::ZigZag64 => {
-                        quote! { crate::bedrock::codec::ZigZag64(len as i64).encode(buf)?; }
-                    }
-                    Primitive::U16LE => {
-                        quote! { crate::bedrock::codec::U16LE(len as u16).encode(buf)?; }
-                    }
-                    Primitive::I16LE => {
-                        quote! { crate::bedrock::codec::I16LE(len as i16).encode(buf)?; }
-                    }
-                    Primitive::U32LE => {
-                        quote! { crate::bedrock::codec::U32LE(len as u32).encode(buf)?; }
-                    }
-                    Primitive::I32LE => {
-                        quote! { crate::bedrock::codec::I32LE(len as i32).encode(buf)?; }
-                    }
-                    Primitive::U64LE => {
-                        quote! { crate::bedrock::codec::U64LE(len as u64).encode(buf)?; }
-                    }
-                    Primitive::I64LE => {
-                        quote! { crate::bedrock::codec::I64LE(len as i64).encode(buf)?; }
-                    }
-                    Primitive::F32LE => {
-                        quote! { crate::bedrock::codec::F32LE(len as f32).encode(buf)?; }
-                    }
-                    Primitive::F64LE => {
-                        quote! { crate::bedrock::codec::F64LE(len as f64).encode(buf)?; }
-                    }
-                    _ => {
-                        let t = primitive_to_rust_tokens(p);
-                        quote! { (len as #t).encode(buf)?; }
-                    }
-                },
-                _ => quote! { (len as u32).encode(buf)?; },
-            };
+            let len_encode = generate_length_prefix_encode_stmt(length_type.as_ref());
 
             if matches!(inner.as_ref(), Type::Primitive(Primitive::ByteArray)) {
                 let value_expr = if is_ref {
@@ -1898,50 +1597,10 @@ fn generate_field_encode(
                     crate::bedrock::codec::VarUInt(bytes.len() as u32).encode(buf)?;
                     buf.put_slice(bytes);
                 }),
-                Primitive::VarInt => {
-                    Ok(quote! { crate::bedrock::codec::VarInt(#access_expr).encode(buf)?; })
-                }
-                Primitive::VarUInt => {
-                    Ok(quote! { crate::bedrock::codec::VarUInt(#access_expr).encode(buf)?; })
-                }
-                Primitive::VarLong => {
-                    Ok(quote! { crate::bedrock::codec::VarLong(#access_expr).encode(buf)?; })
-                }
-                Primitive::VarULong => {
-                    Ok(quote! { crate::bedrock::codec::VarULong(#access_expr).encode(buf)?; })
-                }
-                Primitive::ZigZag32 => {
-                    Ok(quote! { crate::bedrock::codec::ZigZag32(#access_expr).encode(buf)?; })
-                }
-                Primitive::ZigZag64 => {
-                    Ok(quote! { crate::bedrock::codec::ZigZag64(#access_expr).encode(buf)?; })
-                }
-                Primitive::U16LE => {
-                    Ok(quote! { crate::bedrock::codec::U16LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::I16LE => {
-                    Ok(quote! { crate::bedrock::codec::I16LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::U32LE => {
-                    Ok(quote! { crate::bedrock::codec::U32LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::I32LE => {
-                    Ok(quote! { crate::bedrock::codec::I32LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::U64LE => {
-                    Ok(quote! { crate::bedrock::codec::U64LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::I64LE => {
-                    Ok(quote! { crate::bedrock::codec::I64LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::F32LE => {
-                    Ok(quote! { crate::bedrock::codec::F32LE(#access_expr).encode(buf)?; })
-                }
-                Primitive::F64LE => {
-                    Ok(quote! { crate::bedrock::codec::F64LE(#access_expr).encode(buf)?; })
-                }
                 _ => {
-                    if is_ref {
+                    if let Some((wrapper, _)) = primitive_codec_wrapper(p) {
+                        Ok(quote! { #wrapper(#access_expr).encode(buf)?; })
+                    } else if is_ref {
                         Ok(quote! { (#access_expr).encode(buf)?; })
                     } else {
                         Ok(quote! { #access_expr.encode(buf)?; })

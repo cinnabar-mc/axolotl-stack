@@ -233,7 +233,7 @@ impl Session {
         let expected = vanilla.expected_next;
         if seq == expected {
             vanilla.expected_next = seq.next();
-        } else if seq > expected {
+        } else if seq.is_newer_than(expected) {
             let skipped = expected.distance_to(seq);
             if skipped > VANILLA_MAX_SKIPPED_DATAGRAMS {
                 return Ok(false);
@@ -762,6 +762,22 @@ mod tests {
         assert_eq!(
             feedback(&drain(&mut receiver, now), true),
             vec![vec![(0, 1)]]
+        );
+    }
+
+    #[test]
+    fn a_gap_across_zero_naks_both_ends_once() {
+        let mut s = session(1400);
+        let now = Instant::now();
+        let last = Sequence24::new(0).prev();
+        s.vanilla_mut().expected_next = last;
+        for seq in [Sequence24::new(1), last, Sequence24::new(2)] {
+            assert!(s.vanilla_accept_sequence(seq, now).unwrap());
+        }
+        assert_eq!(s.vanilla_ref().expected_next, Sequence24::new(3));
+        assert_eq!(
+            feedback(&drain(&mut s, now), false),
+            vec![vec![(0, 0), (last.value(), last.value())]]
         );
     }
 

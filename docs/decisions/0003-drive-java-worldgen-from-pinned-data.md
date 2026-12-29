@@ -28,5 +28,5 @@ data bump, and unknown types or fields fail the build instead of being skipped.
 
 ## More Information
 
-Data: `crates/unastar_noise/worldgen_data`. Related: 0004, 0005, 0017. The Java byte-parity
+Data: `$UNASTAR_JAVA_DATA_DIR/worldgen_data`. Related: 0004, 0005, 0017. The Java byte-parity
 target of that plan was later reframed by 0018 (two generators, each with its own truth source).

@@ -41,7 +41,7 @@ use crate::features::java_blocks::{blocks as b, states};
 use crate::features::random::{FeatureRandom, LegacyRandom};
 use crate::features::{BlockPos, Direction, FeatureWorld, Heightmap, JavaState};
 use crate::structures::context::StructureContext;
-use crate::structures::piece::{PieceBase, StructurePiece, create_chest_at};
+use crate::structures::piece::{PieceBase, PlacementState, StructurePiece, create_chest_at};
 use crate::structures::processor::Processor;
 use crate::structures::start::{GenContext, GenerationStub, StructureKind};
 use crate::structures::template_data;
@@ -413,6 +413,33 @@ macro_rules! scattered_piece_impl {
         }
         fn bbox(&self) -> BoundingBox {
             self.sf.current_bbox()
+        }
+        fn placement_state(&self) -> Option<PlacementState> {
+            let Live {
+                height_position,
+                dy,
+                flags,
+            } = self.sf.lock();
+            Some(PlacementState::Scattered {
+                height_position,
+                dy,
+                flags,
+            })
+        }
+        fn restore_placement(&mut self, state: PlacementState) {
+            let PlacementState::Scattered {
+                height_position,
+                dy,
+                flags,
+            } = state
+            else {
+                unreachable!("scattered piece changed type");
+            };
+            self.sf.store(Live {
+                height_position,
+                dy,
+                flags,
+            });
         }
     };
 }
@@ -1148,7 +1175,7 @@ impl StructurePiece for JungleTemplePiece {
 
 /// The id the runtime is given for the black cat of a swamp hut, which Java has as
 /// a `minecraft:cat` that knows the structure it is in.
-pub const SWAMP_HUT_CAT: &str = "swamp_hut:cat";
+pub use crate::features::entities::SWAMP_HUT_CAT;
 
 /// Java `SwampHutPiece` (7 x 7 x 9).
 #[derive(Debug)]
@@ -1486,6 +1513,17 @@ fn igloo_data_marker(
 }
 
 impl StructurePiece for IglooPiece {
+    fn placement_state(&self) -> Option<PlacementState> {
+        Some(PlacementState::Igloo(self.moved.load(Ordering::Acquire)))
+    }
+
+    fn restore_placement(&mut self, state: PlacementState) {
+        let PlacementState::Igloo(dy) = state else {
+            unreachable!("igloo piece changed type");
+        };
+        *self.moved.get_mut() = dy;
+    }
+
     fn base(&self) -> &PieceBase {
         &self.inner.base
     }
@@ -1496,7 +1534,7 @@ impl StructurePiece for IglooPiece {
         self.inner.translate(dx, dy, dz);
     }
     fn placed_bbox(&self) -> BoundingBox {
-        let dy = self.moved.load(Ordering::Relaxed);
+        let dy = self.moved.load(Ordering::Acquire);
         self.inner.base.bbox.moved(0, dy, 0)
     }
 
@@ -1514,7 +1552,7 @@ impl StructurePiece for IglooPiece {
         let probe = self.inner.template_position.offset(rel.x, rel.y, rel.z);
         let surface = world.get_height(Heightmap::WorldSurfaceWg, probe.x, probe.z);
         let dy = surface - IGLOO_GENERATION_HEIGHT - 1;
-        self.moved.store(dy, Ordering::Relaxed);
+        self.moved.store(dy, Ordering::Release);
         let lowered = TemplatePiece {
             base: self.inner.base,
             template: self.inner.template,

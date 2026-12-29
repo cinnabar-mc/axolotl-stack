@@ -57,6 +57,9 @@ mod tests {
 
     #[test]
     fn paintings_with_their_own_texture_have_its_size() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let textures = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("data/vanilla_bp/resource_pack/textures/painting");
         let mut seen = 0;

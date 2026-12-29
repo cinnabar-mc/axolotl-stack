@@ -567,6 +567,14 @@ Every `autosave.interval_seconds`, counted in ticks from the end of the last pas
 - **WHEN** a clean chunk holds the same mobs in the same state as when a pass last wrote it
 - **THEN** it is not written again, also when the mobs of another chunk were
 
+#### Scenario: Only what changed is written on LevelDB
+- **WHEN** a mob moves in a chunk that is stored, or a block is placed in one of its sections
+- **THEN** the mob's record, or that section's (and the height map's, if the surface changed), is written, and no other section; a chunk that was never stored is written whole
+
+#### Scenario: Two saves of a chunk at once on LevelDB
+- **WHEN** a chunk is saved several times at once, each time with other changes
+- **THEN** storage has all of what one of the saves had, not a mix of theirs
+
 #### Scenario: Level records that did not change
 - **WHEN** the level data is saved again and only the clock moved
 - **THEN** `level.dat` and the `WorldClocks` record are written, and no other level record
@@ -575,7 +583,7 @@ Every `autosave.interval_seconds`, counted in ticks from the end of the last pas
 - **WHEN** a pass ends on BlazeDB and the server is dropped without a shutdown, with its index file or with an empty one
 - **THEN** a server opened on the same directory finds the columns the pass wrote
 
-Evidence: crates/unastar/src/server/autosave.rs (`Autosave`, `actors_fingerprint`), crates/unastar/src/storage/provider.rs (`WorldProvider::checkpoint`), crates/unastar/src/server/runtime.rs (`network_tick`), crates/unastar/src/server/autosave/tests.rs (`a_crash_after_an_autosave_loses_nothing_saved_by_it`, `a_crash_after_an_autosave_loses_nothing_on_blazedb`, `a_chunk_whose_mobs_stood_still_is_not_written_again`), crates/unastar/src/entity/mob/persistence/tests.rs (`a_mob_that_did_not_change_is_encoded_to_the_same_bytes`), crates/unastar/src/world/level_data/tests.rs (`records_that_did_not_change_are_not_written_again`), docs/decisions/0073-autosave-in-budgeted-passes.md
+Evidence: crates/unastar/src/server/autosave.rs (`Autosave`, `Copied`, `actors_fingerprint`), crates/unastar/src/storage/provider.rs (`WorldProvider::checkpoint`, `ChunkColumn::terrain_stored`), crates/unastar/src/storage/leveldb_world.rs (`write_changed`, `LevelDBWorldProvider::saving`, tests `a_save_writes_only_the_records_that_changed`, `saves_of_a_chunk_at_once_do_not_mix`), crates/unastar/src/server/runtime.rs (`network_tick`), crates/unastar/src/server/autosave/tests.rs (`a_crash_after_an_autosave_loses_nothing_saved_by_it`, `a_crash_after_an_autosave_loses_nothing_on_blazedb`, `a_chunk_whose_mobs_stood_still_is_not_written_again`, `a_mobs_step_does_not_write_the_ground_again`, `a_write_knows_whether_storage_has_the_ground`), crates/unastar/src/entity/mob/persistence/tests.rs (`a_mob_that_did_not_change_is_encoded_to_the_same_bytes`), crates/unastar/src/world/level_data/tests.rs (`records_that_did_not_change_are_not_written_again`), docs/decisions/0073-autosave-in-budgeted-passes.md
 
 ### Requirement: Untouched generated chunks do not delay a pass
 A generated chunk that nothing changed and that holds no mobs SHALL NOT be part of a pass, because a crash loses no work with it: the same terrain is generated again. Such chunks MUST be written between passes, with the same budget per tick.

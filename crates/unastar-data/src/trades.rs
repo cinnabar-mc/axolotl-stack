@@ -1,34 +1,26 @@
-//! The vanilla economy trade tables, embedded at build time and decoded once
-//! (schema and drawing: [`unastar_rules::trade`]).
-
+//! Economy tables indexed by the path in the actor definition.
 use std::collections::BTreeMap;
-use std::sync::LazyLock;
-
+use unastar_packs::packs::{Family, PackStack};
 use unastar_rules::trade::{TradeTable, decode_table};
 
-/// Build-generated canonical JSON: table by path.
-pub const VANILLA_JSON: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/trades.json"));
-
-static VANILLA: LazyLock<BTreeMap<String, TradeTable>> = LazyLock::new(|| {
-    let rows: BTreeMap<String, serde_json::Value> =
-        serde_json::from_slice(VANILLA_JSON).expect("embedded trade JSON");
-    rows.into_iter()
-        .map(|(name, table)| {
-            let decoded =
-                decode_table(&name, &table).unwrap_or_else(|e| panic!("embedded trade table: {e}"));
-            (name, decoded)
+pub(crate) fn load(stack: &PackStack) -> Result<BTreeMap<String, TradeTable>, String> {
+    crate::runtime::documents(stack, Family::Trading)?
+        .into_iter()
+        .filter(|(path, _)| path.starts_with("economy_trades/"))
+        .map(|(path, value)| {
+            let name = format!("trading/{path}");
+            let table = decode_table(&name, &value).map_err(|e| e.to_string())?;
+            Ok((name, table))
         })
         .collect()
-});
+}
 
-/// Every table by the path a definition names it by
-/// (`trading/economy_trades/farmer_trades.json`).
 pub fn vanilla() -> &'static BTreeMap<String, TradeTable> {
-    &VANILLA
+    &crate::runtime::data().trades
 }
 
 pub fn get(path: &str) -> Option<&'static TradeTable> {
-    VANILLA.get(path)
+    vanilla().get(path)
 }
 
 #[cfg(test)]
@@ -39,6 +31,9 @@ mod tests {
     /// has the five tiers its badge shows.
     #[test]
     fn every_economy_table_of_the_packs_is_embedded() {
+        if !crate::runtime::test_pack() {
+            return;
+        }
         let mut named = 0;
         for actor in ["minecraft:villager_v2", "minecraft:wandering_trader"] {
             let definition = crate::actor_definitions::get(actor).unwrap();

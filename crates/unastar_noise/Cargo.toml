@@ -6,6 +6,11 @@ build = "build.rs"
 
 [features]
 default = []
+# Shared terrain and decoration tables from UNASTAR_JAVA_DATA_DIR.
+java-data = [
+    "dep:lru", "dep:tempfile", "dep:serde", "dep:serde_json", "dep:sha2", "dep:walkdir", "dep:syn",
+    "dep:quote", "dep:proc-macro2", "dep:prettyplease", "dep:flate2", "dep:md5", "dep:unastar-packs",
+]
 # Enable debug logging for worldgen verification (FlatCache grid positions, lookup indices, etc.)
 debug-worldgen = []
 # Exclusive stage timing and allocation attribution for worldgen_bench.
@@ -16,34 +21,40 @@ worldgen-coverage = []
 # from the local server jar named by `UNASTAR_JAVA_SERVER_JAR` (Mojang assets:
 # read at build time, never committed). Required by the Java-style generator's
 # structures and fossils.
-java-templates = []
+java-templates = ["java-data"]
 # Embed the bastion, end city and ruined portal templates of the local BDS
 # install named by `UNASTAR_BDS_DIR` (Mojang assets: read at build time, never
 # committed), for the Bedrock-style Nether and End. `java-templates` has them all
 # already and takes their place.
-bds-templates = []
+bds-templates = ["java-data"]
 
 [dependencies]
+lru = { version = "0.12", optional = true }
+tempfile = { version = "3", optional = true }
 smallvec = "1.15"
+md5 = { package = "md-5", version = "0.10" }
+serde = { workspace = true }
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
+tracing = { workspace = true }
+unastar-packs = { path = "../unastar-packs" }
 
 [dev-dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
+tempfile = "3"
 walkdir = "2"
-unastar-packs = { path = "../unastar-packs" }
 syn = { version = "2", features = ["full", "extra-traits"] }
 quote = "1"
 proc-macro2 = "1"
 
 [build-dependencies]
-serde = { workspace = true }
-serde_json = { workspace = true }
-sha2 = { workspace = true }
-walkdir = "2"
-syn = { version = "2", features = ["full", "extra-traits"] }
-quote = "1"
-proc-macro2 = "1"
-prettyplease = { workspace = true }
-flate2 = { workspace = true }
-md5 = { package = "md-5", version = "0.10" }
-unastar-packs = { path = "../unastar-packs" }
+serde = { workspace = true, optional = true }
+serde_json = { workspace = true, optional = true }
+sha2 = { workspace = true, optional = true }
+walkdir = { version = "2", optional = true }
+syn = { version = "2", features = ["full", "extra-traits"], optional = true }
+quote = { version = "1", optional = true }
+proc-macro2 = { version = "1", optional = true }
+prettyplease = { workspace = true, optional = true }
+flate2 = { workspace = true, optional = true }
+md5 = { package = "md-5", version = "0.10", optional = true }
+unastar-packs = { path = "../unastar-packs", optional = true }

@@ -198,7 +198,7 @@ fn range(origin: &str, v: &Value) -> Result<(i32, i32)> {
     let o = Obj::new(origin, v)?;
     let bounds = if let (Some(a), Some(b)) = (o.opt("range_min"), o.opt("range_max")) {
         let (a, b) = (int(origin, "range_min", a)?, int(origin, "range_max", b)?);
-        (a, (b - 1).max(a))
+        (a, b.saturating_sub(1).max(a))
     } else if let (Some(a), Some(b)) = (o.opt("min"), o.opt("max")) {
         (int(origin, "min", a)?, int(origin, "max", b)?)
     } else {
@@ -956,4 +956,17 @@ fn parse_canopy(
     };
     o.finish()?;
     Ok((tokens, fancy_height))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn minimum_exclusive_upper_bound_gives_a_single_value() {
+        for a in [i32::MIN, 0] {
+            let bounds = serde_json::json!({"range_min": a, "range_max": i32::MIN});
+            assert_eq!(range("test", &bounds).unwrap(), (a, a));
+        }
+    }
 }

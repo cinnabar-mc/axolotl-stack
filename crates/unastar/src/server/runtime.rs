@@ -9,21 +9,28 @@ use jolyne::status::StaticStatus;
 use jolyne::{BedrockListener, BedrockListenerConfig, FlushMode, JolyneError};
 use p384::SecretKey;
 use rand::thread_rng;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
-use tracing::{error, info, trace, warn};
+use tokio_nethernet::newcomers::Newcomers;
+use tracing::{debug, error, info, trace, warn};
+use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
-use crate::server::connect::{accept_join_sequence, spawn_to_dvec3};
+use crate::server::bds_players::Takeover;
+use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
+use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
+use crate::storage::bds_players::BdsPlayers;
+use crate::world::generator::ahead::{Helper, ReadAhead};
 
 /// Tick rate (20 TPS = 50ms per tick).
 const TICK_DURATION: Duration = Duration::from_millis(50);
@@ -45,11 +52,47 @@ pub struct UnastarServer {
     plugin_manager: PluginManager,
     /// The resource packs of the world, for the listener.
     packs: Vec<Arc<ResourcePack>>,
+    /// Holds what this start derived until it has succeeded.
+    cache: Option<Arc<Cache>>,
+    /// Ends with the server, also when it never runs.
+    _spawn_search: Helper,
+    /// The players' records of BDS in the world, for the joins.
+    bds_players: Option<Arc<Takeover>>,
+}
+
+/// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
+/// beside the world. An empty variable turns it off.
+fn cache_folder(world_directory: &Path) -> Option<PathBuf> {
+    match std::env::var_os("UNASTAR_CACHE_DIR") {
+        Some(folder) => (!folder.is_empty()).then(|| folder.into()),
+        None => Some(world_directory.parent()?.join(".unastar-cache")),
+    }
 }
 
 impl UnastarServer {
     /// Create a new server instance from config.
     pub async fn new(config: Arc<UnastarConfig>) -> Result<Self, Box<dyn std::error::Error>> {
+        let root = std::env::var_os("UNASTAR_DATA_DIR")
+            .filter(|dir| !dir.is_empty())
+            .map(std::path::PathBuf::from)
+            .or_else(|| {
+                config
+                    .server
+                    .data_dir
+                    .clone()
+                    .filter(|p| !p.as_os_str().is_empty())
+            });
+        if let Some(path) = &root
+            && !path.try_exists()?
+        {
+            warn!(path = %path.display(), "Base data directory does not exist, using minimal registries");
+        }
+        // Everything the world has is in a folder of its name.
+        let worlds = std::path::PathBuf::from("worlds");
+        let world_directory = worlds.join(&config.server.level_name);
+        let cache = cache_folder(&world_directory).map(|folder| Arc::new(Cache::new(folder)));
+        let read_ahead = ReadAhead::start(&config, cache.as_ref());
+        super::game::join_data::install(root.as_deref())?;
         let player_data_store = Arc::new(PlayerDataStore::new(config.players.data_dir.clone()));
         if let Some(radius) = config.server.default_chunk_radius {
             warn!(
@@ -70,9 +113,6 @@ impl UnastarServer {
             );
         }
 
-        // Everything the world has is in a folder of its name.
-        let worlds = std::path::PathBuf::from("worlds");
-        let world_directory = worlds.join(&config.server.level_name);
         let level_files = crate::storage::level::LevelFiles::new(&world_directory);
         let mut config = Arc::unwrap_or_clone(config);
         let seed_drawn = crate::server::world_seed::settle(&mut config, &level_files)
@@ -82,18 +122,28 @@ impl UnastarServer {
         // so a database that won't open (e.g. locked by another instance)
         // stops startup instead of running with persistence off.
         let world_db_path = world_directory.join("db");
-        let (provider, level_records) = open_world_provider(&world_db_path, &config.world)
-            .map_err(|e| {
+        let (provider, level_records, bds_players) =
+            open_world_provider(&world_db_path, &config.world).map_err(|e| {
                 format!(
                     "Failed to open world storage at {}: {e}",
                     world_db_path.display()
                 )
             })?;
         // Which generators the world has is settled before anything asks for its terrain.
-        crate::world::made_by::settle(&mut config.world, &level_files, &*level_records, &*provider)
-            .await
-            .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        let runtime = crate::world::made_by::settle_server(
+            &mut config,
+            &level_files,
+            &*level_records,
+            &*provider,
+            cache.as_deref(),
+        )
+        .await
+        .map_err(|e| format!("cannot load the world's level data: {e}"))?;
+        drop(read_ahead);
         let config = Arc::new(config);
+        // An unreadable level.dat is an error once the level is opened.
+        let saved = level_files.read().ok().flatten();
+        let spawn_search = search_spawn_ahead(&config, saved.as_ref(), cache.clone());
 
         // The packs of the world: read once, before anything else knows its data.
         let world = world_directory.clone();
@@ -109,7 +159,8 @@ impl UnastarServer {
         crate::server::packs::log_left_out(&left_out);
 
         // Create ECS-based game server
-        let mut server = GameServer::with_addons(config.server_config(), addons);
+        let mut server = GameServer::try_with_addons(config.server_config(), addons)?;
+        drop(runtime);
         server.ecs.world_mut().insert_resource(offer.active);
         if config.players.save_previous_position {
             server.ecs.world_mut().insert_resource(
@@ -159,6 +210,13 @@ impl UnastarServer {
             .world_mut()
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .set_provider(provider);
+        let bds_players = bds_players.filter(|_| config.players.take_over_from_bds);
+        let bds_players = bds_players.map(|store| {
+            let world = server.ecs.world();
+            let items = &world.resource::<ItemRegistryResource>().0;
+            let blocks = &world.resource::<BlockRegistryResource>().0;
+            Arc::new(Takeover::new(store, items.clone(), blocks.clone()))
+        });
 
         crate::server::autosave::install(server.ecs.world_mut(), config.autosave);
 
@@ -230,6 +288,9 @@ impl UnastarServer {
             server_key,
             plugin_manager,
             packs: offer.packs,
+            cache,
+            _spawn_search: spawn_search,
+            bds_players,
         })
     }
 
@@ -282,6 +343,7 @@ impl UnastarServer {
                 &self.player_data_store,
                 None,
                 level_spawn,
+                self.cache.clone(),
             )
             .await
             .location
@@ -315,7 +377,7 @@ impl UnastarServer {
         // Tick signal channel - signals network tasks to flush their buffers
         let (tick_tx, _) = broadcast::channel::<()>(16);
 
-        // Gate handshaking + joined players before expensive auth/join work.
+        // A place for each player whose login is proven; the others have their own.
         let connection_gate = Arc::new(Semaphore::new(
             self.config.server.max_players.max(1) as usize
         ));
@@ -334,7 +396,7 @@ impl UnastarServer {
         let mut stop_signals = StopSignals::listen()?;
 
         // Everybody comes into the same server, whatever door they take.
-        let state = Arc::new(AcceptLoopState::new(
+        let mut state = AcceptLoopState::new(
             &self.server,
             self.config.clone(),
             self.server_key.clone(),
@@ -342,8 +404,9 @@ impl UnastarServer {
             event_tx,
             tick_tx.clone(),
             connection_gate,
-        ));
-        let mut first_door = spawn_accept_loops(doors, state);
+        );
+        state.bds_players = self.bds_players.clone();
+        let mut first_door = spawn_accept_loops(doors, Arc::new(state));
 
         // Main tick loop
         let mut interval = tokio::time::interval(TICK_DURATION);
@@ -360,6 +423,15 @@ impl UnastarServer {
         }
 
         info!("Server ready, entering tick loop");
+        if let Some(cache) = &self.cache
+            && let Err(error) = cache.write()
+        {
+            warn!(
+                %error,
+                "Cannot keep startup data for the next start. Name a writable folder in \
+                 UNASTAR_CACHE_DIR, or set it to nothing to turn this off"
+            );
+        }
 
         let mut tick_count: u64 = 0;
         let started = std::time::Instant::now();
@@ -526,10 +598,12 @@ impl UnastarServer {
 }
 
 /// Open the world provider `world.storage_provider` selects at `path`.
-/// The world database: it serves the chunks and the level records.
+/// The world database: it serves the chunks, the level records and what BDS kept of
+/// its players.
 type WorldStores = (
     Arc<dyn crate::storage::WorldProvider>,
     Arc<dyn crate::storage::level::LevelRecordStore>,
+    Option<Arc<dyn BdsPlayers>>,
 );
 
 fn open_world_provider(
@@ -540,7 +614,7 @@ fn open_world_provider(
         crate::world::StorageProvider::LevelDb => {
             let provider = Arc::new(crate::storage::LevelDBWorldProvider::open(path)?);
             info!(path = %path.display(), "Opened world LevelDB");
-            Ok((provider.clone(), provider))
+            Ok((provider.clone(), provider.clone(), Some(provider)))
         }
         crate::world::StorageProvider::BlazeDb => {
             let cache_capacity = world.blazedb_cache_chunks;
@@ -550,7 +624,8 @@ fn open_world_provider(
             };
             let provider = crate::storage::BlazeDBProvider::open(path, Some(blaze_config))?;
             info!(path = %path.display(), cache_capacity, "Opened world BlazeDB");
-            Ok((provider.clone(), provider))
+            // BDS has no such worlds.
+            Ok((provider.clone(), provider, None))
         }
     }
 }
@@ -711,10 +786,15 @@ struct AcceptLoopState {
     key: SecretKey,
     config: Arc<UnastarConfig>,
     player_data_store: Arc<PlayerDataStore>,
+    /// Set by who opened the world; `None` where nothing can be taken over.
+    bds_players: Option<Arc<Takeover>>,
     player_provider: Option<Arc<dyn crate::storage::PlayerProvider>>,
     event_tx: mpsc::Sender<NetworkEvent>,
     tick_tx: broadcast::Sender<()>,
+    /// The places of `max_players`, for proven logins.
     connection_gate: Arc<Semaphore>,
+    /// The places of those who have not logged in yet.
+    newcomers: Arc<Newcomers>,
     inbound_budget: InboundBudget,
     /// How many connections had a turn; the number of one is its session's.
     sessions: AtomicU64,
@@ -740,8 +820,10 @@ impl AcceptLoopState {
                 .clone(),
             roster: world.resource::<OnlineRoster>().clone(),
             key,
+            newcomers: Newcomers::new(config.server.max_players),
             config,
             player_data_store,
+            bds_players: None,
             player_provider: world
                 .get_resource::<PlayerProviderResource>()
                 .map(|resource| resource.0.clone()),
@@ -809,16 +891,10 @@ where
                     let addr = handshake_stream.peer_addr();
                     info!(%addr, "Connection accepted");
 
-                    let permit = match state.connection_gate.clone().try_acquire_owned() {
-                        Ok(permit) => permit,
-                        Err(_) => {
-                            warn!(
-                                %addr,
-                                max_players = state.config.server.max_players,
-                                "Rejecting connection because server is at capacity"
-                            );
-                            continue;
-                        }
+                    // Not a player's place: nobody knows yet whether this is one.
+                    let Some(newcomer) = state.newcomers.admit(addr.ip()) else {
+                        debug!(%addr, "Too many connections from there have not logged in");
+                        continue;
                     };
 
                     let state = state.clone();
@@ -832,13 +908,15 @@ where
                                 template: &state.template,
                                 state: &state.world_state,
                                 roster: &state.roster,
+                                places: &state.connection_gate,
+                                bds_players: state.bds_players.as_deref(),
                             },
                             &state.key,
                             &state.config,
                             &state.player_data_store,
                             state.player_provider.as_deref(),
                             session_id,
-                            handshake_stream,
+                            (newcomer, handshake_stream),
                         )
                         .await
                         {
@@ -852,6 +930,7 @@ where
                                 roster_entry,
                                 reservation,
                                 lease,
+                                place,
                             }) => {
                                 let display_name = identity.display_name().to_string();
 
@@ -918,7 +997,7 @@ where
                                     budget,
                                     outbound_rx,
                                     tick_rx,
-                                    Some(permit),
+                                    Some(place),
                                 )
                                 .await;
                             }
@@ -1093,7 +1172,7 @@ mod tests {
 pub(super) mod network_tick_tests {
     use super::*;
     use crate::network::InboundPacket;
-    use crate::network::inbound::{Admitted, SessionBudget, admit, session_inbound};
+    use crate::network::inbound::{InboundSender, SessionBudget, admit, session_inbound};
     use crate::server::game::roster::OnlineRoster;
     use crate::storage::{PlayerData, PlayerProvider, StorageResult};
     use bytes::BytesMut;
@@ -1154,7 +1233,7 @@ pub(super) mod network_tick_tests {
         events: mpsc::Sender<NetworkEvent>,
         event_rx: mpsc::Receiver<NetworkEvent>,
         inbound: InboundQueues,
-        packets: mpsc::Sender<Admitted<InboundPacket>>,
+        packets: InboundSender,
         budget: SessionBudget,
         /// Keeps the session's outbound queue open.
         _outbound: mpsc::Receiver<McpePacket>,
@@ -1213,7 +1292,12 @@ pub(super) mod network_tick_tests {
     impl Harness {
         /// The network task queues a packet.
         async fn send(&self, packet: InboundPacket) {
-            admit(self.packets.clone(), self.budget.clone(), 1)
+            self.frame(packet, true).await;
+        }
+
+        /// Queues a turn at a specified position in a wire batch.
+        async fn frame(&self, packet: InboundPacket, batch_end: bool) {
+            admit(self.packets.clone(), self.budget.clone(), 1, batch_end)
                 .await
                 .expect("the tick loop holds the queue")
                 .queue(packet);
@@ -1239,7 +1323,7 @@ pub(super) mod network_tick_tests {
 
         /// [`Self::leave`], handing over the connection's place.
         fn leave_place(&mut self, place: Option<tokio::sync::OwnedSemaphorePermit>) {
-            let (closed, _) = mpsc::channel(1);
+            let (closed, _) = session_inbound();
             drop(std::mem::replace(&mut self.packets, closed));
             self.events
                 .try_send(NetworkEvent::Disconnected {
@@ -1295,24 +1379,15 @@ pub(super) mod network_tick_tests {
     fn a_leaving_session_is_saved_after_its_budgeted_packets_and_the_rest_are_dropped() {
         on_big_stack(|| async {
             let mut h = harness();
-            // 100 one-degree turns, all queued before the tick that sees the leave.
-            for step in 1..=100 {
-                h.send(turn_to(step as f32)).await;
+            // The second batch crosses the budget. The third must stay out of the save.
+            for step in 1..=301 {
+                h.frame(turn_to(step as f32 / 10.0), matches!(step, 200 | 300 | 301))
+                    .await;
             }
             h.leave();
-            let taken = h.tick().await;
-
-            // Joined + Disconnected + one tick's budget of packets.
-            assert_eq!(
-                taken,
-                2 + crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK
-            );
+            assert_eq!(h.tick().await, 2 + 300);
             assert!(!h.joined(), "the leaver is despawned");
-            assert_eq!(
-                h.saved_yaw(),
-                Some(crate::network::inbound::MAX_PACKETS_PER_SESSION_PER_TICK as f32),
-                "the save sees the 64 packets applied this tick and none of the rest"
-            );
+            assert_eq!(h.saved_yaw(), Some(30.0));
             assert!(h.inbound.is_empty());
         });
     }

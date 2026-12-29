@@ -412,6 +412,7 @@ mod tests {
         set_block(world, fire - IVec3::Y, BlockId::NETHERRACK.0, false);
         set_block(world, fire, BlockId::FIRE.0, false);
         world.insert_resource(crate::server::game::fire::FireTicks::default());
+        world.insert_resource(crate::server::game::chunk_work::events::BlockEvents::default());
         let chunk = world
             .resource::<crate::world::ecs::ChunkManager>()
             .get_by_coords(0, 0)

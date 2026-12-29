@@ -25,18 +25,10 @@ pub mod write_batch;
 #[cfg(test)]
 mod tests;
 
-#[cfg(feature = "error")]
-mod error;
-
 pub use db::DB;
 pub use iterator::DBIterator;
-pub use options::Options;
-pub use options::ReadOptions;
-pub use options::WriteOptions;
+pub use options::{Cache, FilterPolicy, Options, ReadOptions, WriteOptions};
 pub use write_batch::WriteBatch;
-
-#[cfg(feature = "error")]
-pub use error::Error;
 
 /// Internal utility functions (not public API)
 pub(crate) mod util;

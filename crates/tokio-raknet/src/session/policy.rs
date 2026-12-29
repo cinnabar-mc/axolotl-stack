@@ -189,7 +189,7 @@ impl MojangCongestion {
         if !self.is_continuous_send {
             return;
         }
-        if datagram > self.next_congestion_block {
+        if datagram.is_newer_than(self.next_congestion_block) {
             self.backoff_this_block = false;
             self.next_congestion_block = next_datagram;
         }

@@ -78,15 +78,15 @@ pub struct JavaBlocks {
 
 impl JavaBlocks {
     /// Load canonical states, validated native physics, and the Bedrock mapping.
-    pub fn load(dir: &Path) -> Result<Self, String> {
-        let read = |name: &str| {
+    pub fn load(dir: &Path, tables: &Path) -> Result<Self, String> {
+        let read = |dir: &Path, name: &str| {
             std::fs::read_to_string(dir.join(name)).map_err(|e| format!("{name}: {e}"))
         };
-        let blocks: BlocksFile =
-            serde_json::from_str(&read("blocks.json")?).map_err(|e| format!("blocks.json: {e}"))?;
-        let bedrock: BedrockFile = serde_json::from_str(&read("bedrock_blocks.json")?)
+        let blocks: BlocksFile = serde_json::from_str(&read(dir, "blocks.json")?)
+            .map_err(|e| format!("blocks.json: {e}"))?;
+        let bedrock: BedrockFile = serde_json::from_str(&read(tables, "bedrock_blocks.json")?)
             .map_err(|e| format!("bedrock_blocks.json: {e}"))?;
-        let physics: PhysicsFile = serde_json::from_str(&read("block_physics.json")?)
+        let physics: PhysicsFile = serde_json::from_str(&read(tables, "block_physics.json")?)
             .map_err(|e| format!("block_physics.json: {e}"))?;
         if blocks.java_version != bedrock.java_version {
             return Err(format!(

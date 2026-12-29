@@ -50,15 +50,7 @@ pub fn structure_named(name: &str) -> Option<u16> {
     u16::try_from(at).ok()
 }
 
-/// The regions `ring` steps around (`x`, `z`), row by row.
-pub fn ring_around(x: i32, z: i32, ring: i32) -> impl Iterator<Item = (i32, i32)> {
-    (-ring..=ring).flat_map(move |dx| {
-        let step = if dx.abs() == ring { 1 } else { 2 * ring };
-        (-ring..=ring)
-            .step_by(step.max(1) as usize)
-            .map(move |dz| (x + dx, z + dz))
-    })
-}
+pub use super::ring_around;
 
 /// The nearest of what a search tried so far.
 pub struct Nearest<T> {

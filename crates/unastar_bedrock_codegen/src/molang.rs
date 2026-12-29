@@ -215,7 +215,8 @@ pub fn fold(expr: Expr) -> Expr {
     }
 }
 
-fn apply(op: BinOp, x: f32, y: f32) -> f32 {
+/// Evaluate a binary expression using the constant folder’s numeric rules.
+pub fn apply(op: BinOp, x: f32, y: f32) -> f32 {
     match op {
         BinOp::Add => x + y,
         BinOp::Sub => x - y,

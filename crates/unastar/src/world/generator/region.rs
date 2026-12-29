@@ -234,7 +234,7 @@ impl DecorationWrites {
             applied = write.after_blocks;
             match &write.entity {
                 Some(entity) => {
-                    if self.state_space == BlockStateSpace::Java {
+                    if self.state_space.is_java() {
                         chunk.set_native_block_entity(entity.clone());
                     } else {
                         chunk.set_block_entity(entity.clone());
@@ -395,6 +395,14 @@ impl<'a> DecorationRegion<'a> {
         }
     }
 
+    /// Visible quart layers in one neighbor, including the clamped edges of a shorter biome buffer.
+    pub(super) fn biome_quarts(&self, dx: i32, dz: i32) -> &[NativeBiome] {
+        self.protos
+            .get(slot_of(dx, dz))
+            .biomes
+            .layers(self.bounds.clone())
+    }
+
     /// Recorded writes.
     pub fn into_writes(self) -> DecorationWrites {
         self.writes
@@ -404,7 +412,7 @@ impl<'a> DecorationRegion<'a> {
     /// metadata can exist outside build height; do not erase it on inspection.
     pub fn block_entity(&self, x: i32, y: i32, z: i32) -> Option<&BlockEntity> {
         let (slot, _, _) = self.locate(x, z)?;
-        if !self.bounds.contains(&y) && self.state_space() != BlockStateSpace::Java {
+        if !self.bounds.contains(&y) && !self.state_space().is_java() {
             return None;
         }
         self.actors(slot)
@@ -415,7 +423,7 @@ impl<'a> DecorationRegion<'a> {
     /// Native WorldGenRegion can install pending NBT after a height-rejected block
     /// write. Ordinary region/storage insertion remains build-height checked.
     pub fn set_native_block_entity(&mut self, entity: BlockEntity) -> bool {
-        assert_eq!(self.state_space(), BlockStateSpace::Java);
+        assert!(self.state_space().is_java());
         self.insert_block_entity(entity, true)
     }
 
@@ -524,21 +532,24 @@ impl<'a> DecorationRegion<'a> {
     /// seen through this origin's section overlay.
     #[inline]
     fn block_layer(&self, slot: usize, x: u8, y: i16, z: u8, layer: u8) -> u32 {
+        assert!(layer <= 1, "only primary and secondary block layers exist");
         let chunk = &self.protos.get(slot).chunk;
-        if matches!(self.protos, RegionProtos::Shared(_))
-            && chunk.block_bounds().contains(&i32::from(y))
-            && let Some(section) = &self.overlays[slot][((i32::from(y) - MIN_Y) >> 4) as usize]
-        {
-            let local_y = (y & 15) as u8;
-            return if layer == 0 {
-                section.get_block(x, local_y, z, chunk.state_space())
-            } else {
-                section
-                    .secondary_block(x, local_y, z)
-                    .unwrap_or_else(|| chunk.state_space().air())
-            };
+        let space = chunk.state_space();
+        if !chunk.block_bounds().contains(&i32::from(y)) {
+            return space.air();
         }
-        chunk.get_block_layer(x, y, z, layer)
+        let index = ((i32::from(y) - MIN_Y) >> 4) as usize;
+        let section = match &self.overlays[slot][index] {
+            Some(section) => section,
+            None => chunk.sub_chunk(index),
+        };
+        let y = (y & 15) as u8;
+        if layer == 0 {
+            section.get_block(x, y, z, space)
+        } else {
+            let secondary = section.secondary_block(x, y, z);
+            secondary.unwrap_or_else(|| space.air())
+        }
     }
 
     fn actors(&self, slot: usize) -> &[BlockEntity] {
@@ -561,7 +572,7 @@ impl<'a> DecorationRegion<'a> {
         let protos = match &mut self.protos {
             RegionProtos::Mutable(protos) => {
                 let chunk = &mut protos[slot].0.chunk;
-                if space == BlockStateSpace::Java {
+                if space.is_java() {
                     chunk.set_block(x, y, z, block);
                 } else {
                     chunk.set_block_layers(x, y, z, block, secondary);
@@ -578,15 +589,15 @@ impl<'a> DecorationRegion<'a> {
         let old = self.overlays[slot][section_index]
             .get_or_insert_with(|| chunk.sub_chunk(section_index).clone())
             .set_block_layers(x, (y & 15) as u8, z, block, secondary, space);
-        if old != block && !space.same_block(old, block) {
+        let actors = self.actor_overlays[slot]
+            .as_deref()
+            .unwrap_or(chunk.block_entities());
+        if old != block && !actors.is_empty() && !space.same_block(old, block) {
             let position = [
                 (chunk.x << 4) | i32::from(x),
                 i32::from(y),
                 (chunk.z << 4) | i32::from(z),
             ];
-            let actors = self.actor_overlays[slot]
-                .as_deref()
-                .unwrap_or(chunk.block_entities());
             if let Some(index) = actors.iter().position(|actor| actor.position() == position) {
                 self.actor_overlays[slot]
                     .get_or_insert_with(|| chunk.block_entities().to_vec())
@@ -622,7 +633,7 @@ impl<'a> DecorationRegion<'a> {
     }
 
     fn column_top(&self, slot: usize, kind: HeightmapKind, lx: u8, lz: u8, from_y: i32) -> i16 {
-        let frozen = self.state_space() == BlockStateSpace::Java
+        let frozen = self.state_space().is_java()
             && matches!(
                 kind,
                 HeightmapKind::WorldSurfaceWg | HeightmapKind::OceanFloorWg
@@ -723,7 +734,7 @@ impl WorldGenRegion for DecorationRegion<'_> {
         }
         let space = self.state_space();
         let secondary_state = secondary.unwrap_or_else(|| space.air());
-        if space == BlockStateSpace::Java {
+        if space.is_java() {
             assert!(
                 secondary.is_none(),
                 "Java waterlogging must remain in its canonical primary state"
@@ -741,12 +752,15 @@ impl WorldGenRegion for DecorationRegion<'_> {
         }
 
         // Keep initialised heightmaps current, the way Java updates them on every set.
+        if self.heightmaps[slot].iter().all(|map| map.get().is_none()) {
+            return true;
+        }
         let flags = self.cell_flags(slot, false, lx, y as i16, lz);
         let column = (lz as usize) << 4 | lx as usize;
         for kind in HeightmapKind::ALL {
             // Persisted CARVERS selects the four final maps. The WG maps remain
             // frozen at carver completion throughout native FEATURES writes.
-            if self.state_space() == BlockStateSpace::Java
+            if self.state_space().is_java()
                 && matches!(
                     kind,
                     HeightmapKind::WorldSurfaceWg | HeightmapKind::OceanFloorWg
@@ -815,6 +829,7 @@ mod tests {
     static CLASSES: LazyLock<Vec<u8>> = LazyLock::new(|| {
         let mut classes = vec![block_class::BLOCKS_MOTION; 65536];
         classes[*blocks::AIR as usize] = block_class::AIR;
+        classes[*blocks::WATER as usize] = block_class::FLUID | block_class::WATER;
         classes
     });
 
@@ -902,6 +917,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "java-data")]
     #[test]
     fn native_dimension_consumers_observe_storage_not_noise_bounds() {
         use crate::world::generator::JavaDimension;
@@ -1043,12 +1059,7 @@ mod tests {
         let protos = SLOT_OFFSETS
             .map(|(dx, dz)| ProtoChunk::empty(ChunkPos::new(origin.x + dx, origin.z + dz), 1));
         let refs = std::array::from_fn(|slot| &protos[slot]);
-        let mut region = DecorationRegion::new(
-            7,
-            origin,
-            refs,
-            &unastar_noise::java_blocks::BEDROCK_STATE_CLASSES,
-        );
+        let mut region = DecorationRegion::new(7, origin, refs, &CLASSES);
         assert_eq!(region.heightmap(HeightmapKind::WorldSurface, -1, -1), MIN_Y);
         assert_eq!(
             region.heightmap(HeightmapKind::MotionBlocking, -1, -1),

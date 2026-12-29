@@ -110,6 +110,20 @@ struct TestWorld {
     writing: Mutex<HashSet<(i32, i32)>>,
     /// Two writes of one column ran at once.
     overlapped: AtomicBool,
+    /// Whether each write was told that storage has the ground.
+    told_stored: Mutex<Vec<bool>>,
+    /// One was told so of ground that is not as it is stored.
+    misled: AtomicBool,
+}
+
+impl Drop for TestWorld {
+    fn drop(&mut self) {
+        let misled = self.misled.load(Ordering::SeqCst);
+        assert!(
+            !misled || std::thread::panicking(),
+            "changed ground was not written"
+        );
+    }
 }
 
 impl TestWorld {
@@ -173,8 +187,23 @@ impl WorldProvider for TestWorld {
             None => false,
         };
         let refusing = refusing || killed;
+        self.told_stored.lock().push(column.terrain_stored);
         if !refusing {
             let mut stored = self.stored.lock();
+            let ground = |chunk: &Chunk| {
+                (
+                    chunk.stored_sections().collect::<Vec<_>>(),
+                    chunk.encode_biomes_disk(),
+                )
+            };
+            if column.terrain_stored
+                && stored
+                    .chunks
+                    .get(&key)
+                    .is_none_or(|(old, _)| ground(old) != ground(&column.chunk))
+            {
+                self.misled.store(true, Ordering::SeqCst);
+            }
             for id in &column.removed_actors {
                 stored.records.remove(id);
             }
@@ -1357,6 +1386,71 @@ fn a_mob_that_crossed_a_border_is_saved_where_it_went_next() {
     });
 }
 
+/// A mob that dies after the chunk it left was written without it, and before the chunk
+/// it went to was: no list names its record, and the next write takes it away. The same
+/// when the chunk it left unloaded. Mobs that cross and live leave nothing to remember.
+#[test]
+fn a_mob_that_dies_between_two_lists_leaves_no_record() {
+    use crate::entity::mob::persistence::unlisted;
+    for unload in [false, true] {
+        on_big_stack(move || async move {
+            let store = Arc::new(TestWorld::default());
+            let mut live = Live::new(store.clone());
+            let [from, to] = [(0, 0), (1, 0)].map(|(x, z)| live.load_chunk(x, z));
+            let cow = live.spawn_cow();
+            live.pass().await;
+            assert_eq!(store.stored.lock().records.len(), 1);
+            live.walk(cow, (1, 0));
+            if unload {
+                live.unload(from);
+                live.tick_until("the unload is written", |_| store.actors((0, 0)).is_empty())
+                    .await;
+                live.tick().await;
+            } else {
+                // The write of `to` waits, and the cow dies before it is copied.
+                let mut autosave = live.autosave();
+                autosave.saves_per_tick = 1;
+                autosave.pass = Some(Pass {
+                    queue: VecDeque::from([at_home(from)]),
+                    stage: Stage::Chunks,
+                    catch_ups: 0,
+                    last: true,
+                    later: Vec::new(),
+                    ahead: 0,
+                    ages: Ages::Kept,
+                    hold: false,
+                    saved: 0,
+                    failed: 0,
+                });
+                live.tick().await;
+            }
+            live.world().despawn(cow);
+            live.touch(to);
+            if live.autosave().pass.is_some() {
+                live.finish_pass().await;
+            }
+            live.touch(to);
+            live.pass().await;
+            assert_eq!(store.stored.lock().records.len(), 0, "unload: {unload}");
+            assert_eq!(unlisted(live.world()), 0, "unload: {unload}");
+
+            // To and fro, saved each time.
+            for (x, z) in [(0, 0), (1, 0)] {
+                live.load_chunk(x, z);
+            }
+            let cow = live.spawn_cow();
+            for step in 0..6 {
+                live.pass().await;
+                live.walk(cow, (step % 2, 0));
+            }
+            live.pass().await;
+            live.pass().await;
+            assert_eq!(unlisted(live.world()), 0, "nothing piles up");
+            assert_eq!(store.stored.lock().records.len(), 1);
+        });
+    }
+}
+
 /// While hundreds of other chunks are copied, a crash must not find a chest newer
 /// than its player. So what changed hands goes last, also in a chunk that was
 /// queued for its mobs.
@@ -1445,6 +1539,94 @@ fn a_chunk_whose_mobs_stood_still_is_not_written_again() {
             }
             only_autosave(live.world());
             assert_eq!(store.started(), written, "{moves:?} moved");
+        }
+    });
+}
+
+/// The ground a mob walks on is written once, and a placed block takes its section with
+/// it, not the column. A server started after a crash has all of it.
+#[test]
+fn a_mobs_step_does_not_write_the_ground_again() {
+    use crate::storage::{keys, logged_writes};
+    on_big_stack(|| async {
+        let directory = tempfile::tempdir().unwrap();
+        let db = directory.path().join("db");
+        let pos = ChunkPos::new(0, 0);
+        let sections = |written: &[(Vec<u8>, Option<usize>)]| -> Vec<i8> {
+            let has = |y: &i8| {
+                let key = keys::subchunk_key(pos, 0, *y);
+                written.iter().any(|(written, _)| *written == key)
+            };
+            (-4..20).filter(has).collect()
+        };
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        for y in [20, 70, 100] {
+            live.run(&format!("setblock 1 {y} 1 stone"));
+        }
+        let cow = live.spawn_cow();
+        only_autosave(live.world());
+        let whole = logged_writes(&db);
+        let written = sections(&whole);
+        assert!([1, 4, 6].iter().all(|y| written.contains(y)), "{written:?}");
+
+        live.world().get_mut::<Position>(cow).unwrap().0.x += 0.5;
+        only_autosave(live.world());
+        let step = logged_writes(&db).split_off(whole.len());
+        let id = live.world().get::<MobUniqueId>(cow).unwrap().0;
+        let record = keys::entity_data_key(keys::actor_key(id));
+        assert!(step.iter().any(|(key, _)| *key == record), "the cow moved");
+        assert!(sections(&step).is_empty(), "the ground is written again");
+        assert!(step.iter().all(|(key, _)| *key != keys::biome_key(pos, 0)));
+
+        live.run("setblock 2 70 1 dirt");
+        only_autosave(live.world());
+        let block = logged_writes(&db).split_off(whole.len() + step.len());
+        assert_eq!(sections(&block), [4]);
+
+        let at = live.world().get::<Position>(cow).unwrap().0;
+        let placed = [(1, 20), (1, 70), (2, 70), (1, 100)].map(|(x, y)| (x, y, 1));
+        let blocks = placed.map(|at| blocks::block_at(live.world(), at));
+        drop(live);
+        let mut live = Live::on_disk(directory.path()).await;
+        live.load_chunk(0, 0);
+        assert_eq!(placed.map(|at| blocks::block_at(live.world(), at)), blocks);
+        let [cow] = live.mobs()[..] else {
+            panic!("one cow");
+        };
+        assert_eq!(live.world().get::<Position>(cow).unwrap().0, at);
+    });
+}
+
+/// A write leaves the ground out only while storage has it: not before the first write,
+/// after an edit, or after a write that failed.
+#[test]
+fn a_write_knows_whether_storage_has_the_ground() {
+    on_big_stack(|| async {
+        let store = Arc::new(TestWorld::default());
+        let mut live = Live::new(store.clone());
+        live.load_chunk(0, 0);
+        let cow = live.spawn_cow();
+        for (step, (edited, refusing, stored)) in [
+            (false, false, false),
+            (false, false, true),
+            (true, false, false),
+            (false, false, true),
+            (false, true, true),
+            (false, false, false),
+            (false, false, true),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            live.world().get_mut::<Position>(cow).unwrap().0.x += 0.125;
+            if edited {
+                live.set_block(1, "stone");
+            }
+            store.refuse(refusing);
+            only_autosave(live.world());
+            let told = std::mem::take(&mut *store.told_stored.lock());
+            assert_eq!(told.first(), Some(&stored), "step {step}");
         }
     });
 }

@@ -120,7 +120,7 @@ impl Item {
 #[test]
 fn spawned_adult_polar_bear_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/polar_bear.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/polar_bear.bin"
     ));
     let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
     let feet = DVec3::new(
