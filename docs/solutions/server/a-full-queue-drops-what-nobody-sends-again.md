@@ -15,9 +15,10 @@ until something else touches the same thing.
 
 ## What we learned
 
-- **A healthy client can overflow a queue counted in packets.** One tick among hundreds of players and
-  mobs queues thousands of small updates before a network task runs. Size the queue for a tick, and let
-  only what can wait (terrain, catching up) stop earlier: `DEFERRABLE_PACKETS`.
+- **Count the queue in ticks, not packets.** 500 players in sight of each other are 512 packets a tick for
+  each of them, so 1,024 packets were two ticks. `crowd_bench` empties the queues every tick and dropped
+  nothing at that size: it takes a stall. Let what can wait (terrain, catching up) stop earlier, so it
+  leaves room for the rest: `DEFERRABLE_PACKETS`.
 - **Remember the place, not the packet.** A lost block update sent again later may be older than one that
   got through. The session keeps positions, and `send_owed_blocks` reads the block when there is room.
 - **Catching up belongs to whoever has the state.** Mobs keep the viewers that are `behind` and send them

@@ -8,7 +8,7 @@ Session tasks encode; the tick only queues. The queue is ordered, so a shared pa
 
 **Who encodes a shared packet.** Encoding on the tick thread is simplest but moves work into the tick. Instead the first session task that needs the bytes encodes them, and any other that asks meanwhile waits for it. A packet's bytes do not depend on the session: compression and encryption come after, for each batch.
 
-**What a full queue means.** Dropping the connection would be simplest, but the server already lets a slow client catch up. The hard limit now fits a busy tick, and senders that can try again later stop at the old limit, so they do not use the room of those that cannot. A queued shared packet costs a pointer.
+**What a full queue means.** Dropping the connection would be simplest, but the server already lets a slow client catch up. The hard limit now covers a stall of a second or more in a crowd, and senders that can try again later stop at the old limit, so they do not use the room of those that cannot. A queued shared packet costs a pointer.
 
 **How a lost block is told.** Sending the packet again could show an old state. The session remembers the places, and the tick sends what is there once there is room.
 

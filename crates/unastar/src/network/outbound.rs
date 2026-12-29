@@ -10,8 +10,8 @@ use jolyne::proto::raw::RawPacket;
 use jolyne::valentine::McpePacket;
 use tokio::sync::mpsc;
 
-/// Packets a session's queue holds. One tick among hundreds of players and
-/// actors takes thousands; a queued shared packet costs a pointer.
+/// Packets a session's queue holds: a second or more of a crowd, where 500 players in
+/// sight of each other are 512 packets a tick for each. A queued one costs a pointer.
 pub const PACKETS: usize = 16 * 1024;
 
 /// Packets that may wait before those whose sender can try again later
