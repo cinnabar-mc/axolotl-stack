@@ -308,7 +308,9 @@ the changed view in the request tick, even if the player stands still.
 
 Chunk streaming (`world::ecs::streaming`) reads, generates and encodes columns in
 the background and never on the tick. Each column is encoded once per revision and
-the encoding is shared by every player and sub-chunk answer. Each player's view is
+the encoding is shared by every player and sub-chunk answer. An edit copies only
+the changed sections into a worker job. Later edits wait for that job, then reuse
+the clean payloads and refresh surface heights. Each player's view is
 the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
 reaches within two seconds are loaded before they enter it. The loader indexes
 unscheduled columns, storage misses and resident columns in the same view order.
@@ -1627,7 +1629,9 @@ Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every
 break (and what a broken container held) and hurt and push actors by distance and exposure,
 compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
 blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
-read each cell around it once (`explosion/cells.rs`). Power primes TNT in the circuit update; the
+read each cell around it once (`explosion/cells.rs`). Simultaneous fuses share a
+column index and reuse scratch storage. A later blast sees drops from earlier ones.
+Power primes TNT in the circuit update; the
 primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
 sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and
 explosions leave TNT blocks standing.

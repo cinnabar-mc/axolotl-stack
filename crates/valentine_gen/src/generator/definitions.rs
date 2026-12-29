@@ -18,6 +18,15 @@ use proc_macro2::TokenStream;
 use quote::{format_ident, quote};
 use std::collections::HashSet;
 
+/// Select the same owned byte storage for packet fields, aliases and views.
+pub(super) fn list_tokens(item: &Type, tokens: TokenStream) -> TokenStream {
+    if matches!(item, Type::Primitive(Primitive::I8)) {
+        quote! { crate::bedrock::codec::SignedBytes }
+    } else {
+        quote! { Vec<#tokens> }
+    }
+}
+
 fn emit_inline_types_for_dedup(
     parent_name: &str,
     t: &Type,
@@ -316,7 +325,7 @@ pub fn resolve_type_to_tokens(
         Type::Array { inner_type, .. } => {
             let inner =
                 resolve_type_to_tokens(inner_type, &format!("{}Item", clean_type_name(hint)), ctx)?;
-            quote! { Vec<#inner> }
+            list_tokens(inner_type, inner)
         }
         Type::FixedArray { size, inner_type } => {
             // Fixed-size arrays become [u8; N] for byte buffers
@@ -631,7 +640,8 @@ pub fn define_type(
         } => {
             let inner_tokens =
                 resolve_type_to_tokens(inner_type, &format!("{}Item", safe_name_str), ctx)?;
-            quote! { pub type #ident = Vec<#inner_tokens>; }
+            let list = list_tokens(inner_type, inner_tokens);
+            quote! { pub type #ident = #list; }
         }
         Type::FixedArray { size, inner_type } => {
             let inner_tokens =

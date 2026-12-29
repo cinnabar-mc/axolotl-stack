@@ -75,6 +75,28 @@ pub fn decode_u8_vec<B: Buf>(buf: &mut B, len: usize) -> Result<Vec<u8>, DecodeE
     Ok(values)
 }
 
+/// Signed byte lists are normally one heightmap row. Longer wire values spill to the heap.
+pub type SignedBytes = smallvec::SmallVec<[i8; 16]>;
+
+/// Reads short lists inline and keeps the fallible allocation path for longer ones.
+#[inline]
+pub fn decode_signed_bytes<B: Buf>(buf: &mut B, len: usize) -> Result<SignedBytes, DecodeError> {
+    let mut bytes = SignedBytes::new();
+    if len > bytes.inline_size() {
+        return decode_i8_vec(buf, len).map(SignedBytes::from_vec);
+    }
+    if len > buf.remaining() {
+        return Err(DecodeError::ArrayLengthExceeded {
+            declared: len,
+            available: buf.remaining(),
+        });
+    }
+    for _ in 0..len {
+        bytes.push(buf.get_i8());
+    }
+    Ok(bytes)
+}
+
 /// Uses an owning iterator so std can reuse the equal-sized byte allocation.
 #[inline]
 pub fn decode_i8_vec<B: Buf>(buf: &mut B, len: usize) -> Result<Vec<i8>, DecodeError> {
@@ -2086,6 +2108,21 @@ mod tests {
         let mut over_limit = nested_lists(513, NbtEncoding::NetworkLittleEndian);
         let err = Nbt::decode(&mut over_limit, ()).unwrap_err();
         assert!(matches!(err, DecodeError::NbtDepthExceeded { max: 512 }));
+    }
+
+    #[test]
+    fn signed_bytes_inline_one_row_and_keep_longer_wire_lists() {
+        for len in [0, 1, 16, 17, 256] {
+            let mut input =
+                bytes::Bytes::from_static(&[255; 8]).chain(bytes::Bytes::from_static(&[255; 248]));
+            let values = decode_signed_bytes(&mut input, len).unwrap();
+            assert_eq!(values.spilled(), len > 16);
+            assert_eq!(values.as_slice(), vec![-1; len]);
+            assert_eq!(input.remaining(), 256 - len);
+        }
+        let mut input = &[1u8; 15][..];
+        assert!(decode_signed_bytes(&mut input, 16).is_err());
+        assert_eq!(input.remaining(), 15);
     }
 
     #[test]

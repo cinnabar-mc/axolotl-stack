@@ -48,7 +48,7 @@ use super::manager::ChunkManager;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::maps::UnsavedMaps;
 use crate::storage::{ChunkColumn, StorageError, WorldProvider};
-use crate::world::chunk::{ChunkRevision, HeightMapType};
+use crate::world::chunk::{ChunkRevision, HeightMap, HeightMapType, NetworkSection};
 use crate::world::{Chunk, ChunkPos};
 
 // =============================================================================
@@ -57,12 +57,14 @@ use crate::world::{Chunk, ChunkPos};
 
 /// A column's network encoding: the `LevelChunk` payload (biomes, sub-chunk
 /// request mode) and every sub-chunk answer. Immutable and shared.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct EncodedColumn {
+    encoding: ColumnEncoding,
     revision: ChunkRevision,
     /// Index of the lowest sub-chunk of the chunk's dimension.
     lowest: i32,
     highest_subchunk: u16,
+    heights: Box<HeightMap>,
     biomes: Bytes,
     /// The biomes for a client with a blob cache: without the closing count
     /// of border blocks.
@@ -71,17 +73,17 @@ pub struct EncodedColumn {
     subchunks: Vec<EncodedSubChunk>,
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct EncodedSubChunk {
     /// `None` for an all-air section without block entities.
     payload: Option<Blob>,
-    height_map: SubChunkPacketPayloadHeightmapData,
-    /// Its share of the column's estimated wire bytes.
+    height_map: (HeightMapType, Option<[u8; 256]>),
+    /// Budget charged for this answer.
     wire_bytes: usize,
 }
 
 /// Wire settings copied into each background encoding job.
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct ColumnEncoding {
     ids: BlockNetworkIds,
     compression: BatchCompression,
@@ -90,6 +92,7 @@ pub(crate) struct ColumnEncoding {
 impl ColumnEncoding {
     /// Encode the current revision with this world's wire settings.
     pub(crate) fn encode(self, chunk: &Chunk) -> EncodedColumn {
+        chunk.take_network_edits(None);
         EncodedColumn::encode_as(chunk, self, chunk.revision())
     }
 }
@@ -111,39 +114,32 @@ impl EncodedColumn {
         // the dimension, not at the lowest there is memory for.
         let bounds = chunk.block_bounds();
         let (lowest, end) = (bounds.start >> 4, bounds.end >> 4);
-        let mut subchunks: Vec<EncodedSubChunk> = (lowest..end)
+        let subchunks = (lowest..end)
             .map(|sub_y| {
                 let empty =
                     chunk.is_subchunk_empty(sub_y) && !chunk.has_block_entities_in_subchunk(sub_y);
                 let payload = (!empty).then(|| {
-                    Blob::new(
+                    section_blob(
                         chunk
                             .encode_subchunk(sub_y, encoding.ids)
-                            .unwrap_or_default()
-                            .into(),
+                            .expect("section inside the column"),
                     )
                 });
-                let height = chunk.get_subchunk_heightmap(sub_y);
-                // The same map is sent for terrain and rendering.
-                let wire_bytes = ENTRY_OVERHEAD
-                    + payload.as_ref().map_or(0, |blob| blob.data.len())
-                    + height.1.as_ref().map_or(0, |map| 2 * map.len());
-                EncodedSubChunk {
+                EncodedSubChunk::new(
                     payload,
-                    height_map: height_map_data(height),
-                    wire_bytes,
-                }
+                    chunk.get_subchunk_heightmap(sub_y),
+                    encoding.compression,
+                )
             })
             .collect();
-        let below = (lowest - (Chunk::STORAGE.start >> 4)) as u16;
-        let highest_subchunk = chunk.highest_subchunk().saturating_sub(below);
-        let requested = usize::from(highest_subchunk).min(subchunks.len());
-        estimate_wire_bytes(&mut subchunks[..requested], encoding.compression);
+        let highest_subchunk = request_limit(chunk, lowest);
         let biomes = Bytes::from(chunk.encode_own_biomes());
         Self {
+            encoding,
             revision,
             lowest,
             highest_subchunk,
+            heights: Box::new(chunk.height_map().clone()),
             biome_blob: Blob::new(biomes.slice(..biomes.len() - BORDER_BLOCKS)),
             biomes,
             subchunks,
@@ -155,7 +151,7 @@ impl EncodedColumn {
         self.revision == chunk.revision()
     }
 
-    /// Raw answer size or this sub-chunk's share of the compressed column.
+    /// Estimated wire bytes for the player's send window.
     pub fn subchunk_wire_bytes(&self, sub_y: i32) -> usize {
         usize::try_from(sub_y - self.lowest)
             .ok()
@@ -220,7 +216,7 @@ impl EncodedColumn {
                 EnumsSubChunkPacketPayloadSubChunkRequestResult::SuccessAllAir
             },
             serialized_sub_chunk: sub.payload.as_ref().map(|blob| blob.data.clone()),
-            height_map_data: sub.height_map.clone(),
+            height_map_data: height_map_data(sub.height_map),
             blob_id: sub.payload.as_ref().map(|blob| blob.id),
         })
     }
@@ -243,8 +239,12 @@ fn height_map_data(
             SubChunkPacketPayloadHeightmapDataRenderHeightMapType::HasData,
         ),
     };
-    let rows = map.map(|map| -> [Vec<i8>; 16] {
-        std::array::from_fn(|z| (0..16).map(|x| map[(z << 4) | x] as i8).collect())
+    let rows = map.map(|map| -> [valentine::bedrock::codec::SignedBytes; 16] {
+        std::array::from_fn(|z| {
+            valentine::bedrock::codec::SignedBytes::from_buf(std::array::from_fn(|x| {
+                map[(z << 4) | x] as i8
+            }))
+        })
     });
     SubChunkPacketPayloadHeightmapData {
         height_map_type,
@@ -261,51 +261,106 @@ const BORDER_BLOCKS: usize = 1;
 /// height map types) before compression.
 pub(crate) const ENTRY_OVERHEAD: usize = 8;
 
-/// Apportion a compressed column by payload size, keeping entry overhead per answer.
-fn estimate_wire_bytes(subchunks: &mut [EncodedSubChunk], compression: BatchCompression) {
-    use std::io::Write as _;
+/// Request limits count from the dimension floor, masks from the storage floor.
+fn request_limit(chunk: &Chunk, lowest: i32) -> u16 {
+    let below = (lowest - (Chunk::STORAGE.start >> 4)) as u16;
+    chunk.highest_subchunk().saturating_sub(below)
+}
 
-    if compression == BatchCompression::None {
-        return;
-    }
-    let total: usize = subchunks
-        .iter()
-        .map(|sub| sub.wire_bytes - ENTRY_OVERHEAD)
-        .sum();
-    if total == 0 {
-        return;
-    }
-    let mut bytes = Vec::with_capacity(total);
-    for sub in &*subchunks {
-        if let Some(payload) = &sub.payload {
-            bytes.extend_from_slice(&payload.data);
+/// Allocate the shared owner on the worker. An exact-fit Vec defers it to the first clone.
+fn section_blob(data: Vec<u8>) -> Blob {
+    Blob::new(Bytes::from_owner(data))
+}
+
+impl EncodedSubChunk {
+    /// Count both heightmaps and their row prefixes without building the packet.
+    fn new(
+        payload: Option<Blob>,
+        height_map: (HeightMapType, Option<[u8; 256]>),
+        compression: BatchCompression,
+    ) -> Self {
+        let raw = payload.as_ref().map_or(0, |blob| blob.data.len())
+            + height_map.1.as_ref().map_or(0, |map| 2 * (map.len() + 16));
+        // Discount only the first 4 KiB. Large, irregular sections and actor NBT
+        // can be nearly incompressible. The transport reports the actual backlog.
+        let discount = match compression {
+            BatchCompression::None => 0,
+            BatchCompression::Snappy | BatchCompression::Deflate => raw.min(4096) / 2,
+        };
+        Self {
+            payload,
+            height_map,
+            wire_bytes: ENTRY_OVERHEAD + raw - discount,
         }
-        for rows in [
-            &sub.height_map.subchunk_height_map,
-            &sub.height_map.subchunk_render_height_map,
-        ]
-        .into_iter()
-        .flatten()
-        {
-            bytes.extend(rows.iter().flatten().map(|&h| h as u8));
+    }
+}
+
+/// A single edit copies no unrelated section storage, biomes or persistence state.
+enum Reencode {
+    Full(Box<Chunk>),
+    Edited {
+        base: Arc<EncodedColumn>,
+        sections: Vec<NetworkSection>,
+        heights: Box<HeightMap>,
+        highest: u16,
+    },
+}
+
+impl Reencode {
+    /// Start a new edit interval before handing the snapshot to a worker.
+    fn snapshot(chunk: &Chunk, base: Option<Arc<EncodedColumn>>) -> Self {
+        let mask = chunk.take_network_edits(base.as_ref().map(|column| column.revision));
+        let (Some(base), Some(mut mask)) = (base, mask) else {
+            return Self::Full(Box::new(chunk.clone()));
+        };
+        let mut sections = Vec::with_capacity(mask.count_ones() as usize);
+        while mask != 0 {
+            let index = mask.trailing_zeros() as usize;
+            sections.push(chunk.network_section(index));
+            mask &= mask - 1;
+        }
+        Self::Edited {
+            highest: request_limit(chunk, base.lowest),
+            heights: Box::new(chunk.height_map().clone()),
+            base,
+            sections,
         }
     }
-    let compressed = match compression {
-        BatchCompression::None => return,
-        BatchCompression::Snappy => snap::raw::Encoder::new()
-            .compress_vec(&bytes)
-            .expect("in-memory snappy")
-            .len(),
-        BatchCompression::Deflate => {
-            let mut encoder =
-                flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-            encoder.write_all(&bytes).expect("in-memory write");
-            encoder.finish().expect("in-memory deflate").len()
+
+    /// A changed surface can cross several unchanged sections.
+    fn encode(self, encoding: ColumnEncoding, revision: ChunkRevision) -> EncodedColumn {
+        match self {
+            Self::Full(chunk) => EncodedColumn::encode_as(&chunk, encoding, revision),
+            Self::Edited {
+                base,
+                sections,
+                heights,
+                highest,
+            } => {
+                let mut column = Arc::unwrap_or_clone(base);
+                let changed = heights.changed_sections(&column.heights);
+                for section in sections {
+                    let index = (section.y - column.lowest) as usize;
+                    let sub = &mut column.subchunks[index];
+                    let payload = section.encode(encoding.ids).map(section_blob);
+                    *sub = EncodedSubChunk::new(payload, sub.height_map, encoding.compression);
+                }
+                for (index, sub) in column.subchunks.iter_mut().enumerate() {
+                    let y = column.lowest + index as i32;
+                    if changed.contains(&y) {
+                        *sub = EncodedSubChunk::new(
+                            sub.payload.take(),
+                            heights.for_subchunk(y),
+                            encoding.compression,
+                        );
+                    }
+                }
+                column.heights = heights;
+                column.highest_subchunk = highest;
+                column.revision = revision;
+                column
+            }
         }
-    };
-    for sub in subchunks {
-        let size = sub.wire_bytes - ENTRY_OVERHEAD;
-        sub.wire_bytes = ENTRY_OVERHEAD + (compressed * size).div_ceil(total);
     }
 }
 
@@ -318,10 +373,6 @@ pub struct ChunkNetCache {
     encoded: Option<Arc<EncodedColumn>>,
     /// The revision being encoded in the background.
     encoding: Option<ChunkRevision>,
-    /// A background encode finished since the encoding was last current. If
-    /// the chunk changed again meanwhile, it changes faster than encodes
-    /// land, so the next request encodes on the calling thread instead.
-    landed: bool,
 }
 
 impl ChunkNetCache {
@@ -342,14 +393,10 @@ impl ChunkNetCache {
         Self {
             encoded: Some(encoded),
             encoding: None,
-            landed: false,
         }
     }
 
-    /// The encoding of `chunk`'s current contents, or `None` while it is
-    /// being encoded; a stale encoding starts a background encode of a copy.
-    /// A chunk edited again before its background encode landed is encoded
-    /// here, so a chunk that changes every tick is still sent and answered.
+    /// Return only current terrain. Edits during a job accumulate for the next one.
     pub fn current(
         &mut self,
         pos: (i32, i32),
@@ -359,39 +406,35 @@ impl ChunkNetCache {
         ids: BlockNetworkIds,
         stats: &StreamStats,
     ) -> Option<Arc<EncodedColumn>> {
-        if let Some(encoded) = &self.encoded
+        let encoding = loads.encoding(ids);
+        let base = self.encoded.as_ref().filter(|old| old.encoding == encoding);
+        if let Some(encoded) = base
             && encoded.is_current(chunk)
         {
-            self.landed = false;
             return Some(encoded.clone());
         }
-        if self.landed {
-            let started = Instant::now();
-            let encoded = Arc::new(loads.encoding(ids).encode(chunk));
-            stats.reencoded.record(started.elapsed());
-            self.encoded = Some(encoded.clone());
-            self.encoding = None;
-            self.landed = false;
-            return Some(encoded);
-        }
-        let revision = chunk.revision();
-        if self.encoding != Some(revision) {
+        if self.encoding.is_none() {
+            let revision = chunk.revision();
             self.encoding = Some(revision);
-            loads.start_reencode(pos, chunk.clone(), revision, runtime, ids, stats);
+            let base = self.encoded.take().filter(|old| old.encoding == encoding);
+            let snapshot = Reencode::snapshot(chunk, base);
+            loads.start_reencode(pos, snapshot, revision, runtime, ids, stats);
         }
         None
     }
 
-    /// A background encode finished. Only the encode of the revision last
-    /// asked for replaces the encoding (an older one landing late never
-    /// overwrites a newer encoding).
+    /// Ignore late results for an evicted or replaced column.
     pub fn install(&mut self, encoded: Arc<EncodedColumn>) {
-        self.landed = true;
         if self.encoding == Some(encoded.revision) {
             self.encoding = None;
             self.encoded = Some(encoded);
-        } else if self.encoded.is_none() {
-            self.encoded = Some(encoded);
+        }
+    }
+
+    /// A failed worker leaves the column eligible for a fresh snapshot.
+    pub(super) fn retry(&mut self, revision: ChunkRevision) {
+        if self.encoding == Some(revision) {
+            self.encoding = None;
         }
     }
 }
@@ -637,7 +680,7 @@ enum LoadEvent {
     /// An unloaded column was written, or comes back held after a failed write.
     Saved((i32, i32), Result<(), Box<HeldColumn>>),
     /// An edited chunk's new encoding.
-    Reencoded((i32, i32), Arc<EncodedColumn>),
+    Reencoded((i32, i32), Result<Arc<EncodedColumn>, ChunkRevision>),
 }
 
 /// Why a column could not be loaded. Either way nothing replaces it: a stored
@@ -762,6 +805,7 @@ pub struct DrainedLoads {
     /// Unloaded columns whose write failed, to put back into the world.
     pub held: Vec<HeldColumn>,
     pub reencoded: Vec<((i32, i32), Arc<EncodedColumn>)>,
+    pub(super) failed_encodes: Vec<((i32, i32), ChunkRevision)>,
 }
 
 /// How often a column whose load failed for a passing reason is asked for
@@ -948,7 +992,10 @@ impl ColumnLoads {
                     drained.failed.push(pos);
                 }
                 LoadEvent::Saved(pos, result) => self.saved(pos, result),
-                LoadEvent::Reencoded(pos, encoded) => drained.reencoded.push((pos, encoded)),
+                LoadEvent::Reencoded(pos, Ok(encoded)) => drained.reencoded.push((pos, encoded)),
+                LoadEvent::Reencoded(pos, Err(revision)) => {
+                    drained.failed_encodes.push((pos, revision))
+                }
             }
         }
         for (&pos, retry) in &mut self.retries {
@@ -1000,10 +1047,10 @@ impl ColumnLoads {
 
     /// Encodes a copy of an edited chunk (taken at `revision`) in the
     /// background; the result arrives through [`Self::drain`].
-    pub fn start_reencode(
+    fn start_reencode(
         &mut self,
         pos: (i32, i32),
-        chunk: Chunk,
+        snapshot: Reencode,
         revision: ChunkRevision,
         runtime: Option<&tokio::runtime::Handle>,
         ids: BlockNetworkIds,
@@ -1017,14 +1064,16 @@ impl ColumnLoads {
         spawn_job(runtime, async move {
             let encoded = tokio::task::spawn_blocking(move || {
                 let started = Instant::now();
-                let encoded = EncodedColumn::encode_as(&chunk, encoding, revision);
+                let encoded = snapshot.encode(encoding, revision);
                 stats.reencoded.record(started.elapsed());
                 encoded
             })
             .await;
-            if let Ok(encoded) = encoded {
-                let _ = tx.send(LoadEvent::Reencoded(pos, Arc::new(encoded)));
-            }
+            let result = encoded.map(Arc::new).map_err(|error| {
+                error!(?pos, %error, "column encoding failed");
+                revision
+            });
+            let _ = tx.send(LoadEvent::Reencoded(pos, result));
         });
     }
 
@@ -1586,7 +1635,7 @@ pub struct StreamStatsInner {
     pub generated: StageStat,
     /// Background network encoding of a loaded column.
     pub encoded: StageStat,
-    /// Re-encoding an edited chunk on the tick thread.
+    /// Re-encoding an edited chunk on a worker.
     pub reencoded: StageStat,
     /// `LevelChunk`s sent, with the tick time spent sending them.
     pub sent: StageStat,
@@ -1833,7 +1882,6 @@ mod tests {
     #[test]
     fn terrain_budget_uses_the_configured_batch_compression() {
         use crate::config::{CompressionAlgorithm, UnastarConfig};
-        use std::io::Write as _;
 
         let mut chunk = Chunk::new(0, 0);
         chunk.fill_layers(-64..-60, *blocks::STONE);
@@ -1851,21 +1899,12 @@ mod tests {
             let loads = server.ecs.world().resource::<ColumnLoads>();
             loads.encoding(ids).encode(&chunk).subchunk_wire_bytes(-4)
         };
-        let snappy = snap::raw::Encoder::new().compress_vec(&bytes).unwrap();
-        let mut deflate =
-            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-        deflate.write_all(&bytes).unwrap();
-        let deflated = deflate.finish().unwrap();
         let raw = estimate(CompressionAlgorithm::Snappy, 0);
-        assert_eq!(raw, ENTRY_OVERHEAD + bytes.len());
+        assert_eq!(raw, ENTRY_OVERHEAD + bytes.len() + 32);
         assert_eq!(estimate(CompressionAlgorithm::Zlib, 0), raw);
-        assert_eq!(
-            estimate(CompressionAlgorithm::Snappy, 4),
-            ENTRY_OVERHEAD + snappy.len()
-        );
         let compressed = estimate(CompressionAlgorithm::Zlib, 4);
-        assert_eq!(compressed, ENTRY_OVERHEAD + deflated.len());
-        assert!(raw > compressed);
+        assert_eq!(estimate(CompressionAlgorithm::Snappy, 4), compressed);
+        assert!(compressed < raw && compressed >= raw / 2);
 
         let mut window = SendWindow::default();
         let queued = SendWindow::BYTE_BUDGET - raw + 1;
@@ -1875,7 +1914,7 @@ mod tests {
     }
 
     /// The byte budget is charged per sub-chunk: one with blocks costs its
-    /// share of the column's compressed bytes, an all-air one its entry.
+    /// payload estimate, an all-air one at least its entry.
     #[test]
     fn each_subchunk_costs_its_share_of_the_column() {
         let chunk = sample_chunk();
@@ -1946,37 +1985,125 @@ mod tests {
         );
     }
 
-    /// A chunk edited again before its background encode landed is encoded
-    /// on the caller, so a chunk that changes every tick is still served.
     #[test]
-    fn a_chunk_edited_faster_than_encodes_land_is_encoded_on_the_caller() {
+    fn rapid_edits_coalesce_and_wait_for_a_current_worker_result() {
         let stats = StreamStats::default();
         let ids = BlockNetworkIds::Hashed;
         let mut loads = ColumnLoads::default();
         let mut chunk = sample_chunk();
         let mut cache = ChunkNetCache::new(Arc::new(EncodedColumn::encode(&chunk, ids)));
-
-        chunk.set_block(4, 70, 9, *blocks::AIR);
-        assert!(
-            cache
-                .current((3, -7), &chunk, &mut loads, None, ids, &stats)
-                .is_none()
-        );
-        let deadline = Instant::now() + Duration::from_secs(10);
-        let (_, landed) = loop {
-            if let Some(done) = loads.drain(0).reencoded.pop() {
-                break done;
-            }
-            assert!(Instant::now() < deadline, "the re-encode never finished");
-            std::thread::sleep(ms(1));
+        let ask = |cache: &mut ChunkNetCache, loads: &mut ColumnLoads, chunk: &Chunk| {
+            cache.current((3, -7), chunk, loads, None, ids, &stats)
         };
-        // Edited again before the encode landed: it lands out of date.
-        chunk.set_block(5, 70, 9, *blocks::STONE);
+        chunk.set_block(4, 70, 9, *blocks::AIR);
+        assert!(ask(&mut cache, &mut loads, &chunk).is_none());
+        let first = cache.encoding;
+        chunk.set_block(5, 32, 9, *blocks::STONE);
+        assert!(ask(&mut cache, &mut loads, &chunk).is_none());
+        assert_eq!(cache.encoding, first);
+        loads.wait_for_terrain(false);
+        let (_, landed) = loads.drain(0).reencoded.pop().unwrap();
+        cache.install(landed.clone());
+        assert!(ask(&mut cache, &mut loads, &chunk).is_none());
+        assert_eq!(cache.encoding, Some(chunk.revision()));
+        loads.wait_for_terrain(false);
+        let (_, current) = loads.drain(0).reencoded.pop().unwrap();
+        cache.install(current);
         cache.install(landed);
-        let served = cache
-            .current((3, -7), &chunk, &mut loads, None, ids, &stats)
-            .expect("encoded on the caller instead of waiting again");
-        assert!(served.is_current(&chunk));
+        let served = ask(&mut cache, &mut loads, &chunk).unwrap();
+        assert_eq!(stats.reencoded.count(), 2);
+        assert_matches_full(&served, &chunk);
+    }
+
+    /// Compare ids, both maps, payloads, headers and pacing charges.
+    fn assert_matches_full(encoded: &EncodedColumn, chunk: &Chunk) {
+        assert!(encoded.is_current(chunk));
+        let full = EncodedColumn::encode_as(chunk, encoded.encoding, chunk.revision());
+        assert_eq!(full.level_chunk(3, -7, 0), encoded.level_chunk(3, -7, 0));
+        assert_eq!(full.biome_blob(), encoded.biome_blob());
+        for y in LOWEST_SUBCHUNK..LOWEST_SUBCHUNK + i32::from(SUBCHUNK_COUNT) {
+            assert_eq!(
+                full.subchunk_entry(y, Default::default()),
+                encoded.subchunk_entry(y, Default::default()),
+                "section {y}"
+            );
+            assert_eq!(full.subchunk_wire_bytes(y), encoded.subchunk_wire_bytes(y));
+        }
+    }
+
+    #[test]
+    fn heightmap_rows_need_no_heap_and_preserve_signed_samples() {
+        let heights = std::array::from_fn(|i| i as u8);
+        let map = height_map_data((HeightMapType::HasData, Some(heights)));
+        for rows in [
+            map.subchunk_height_map.unwrap(),
+            map.subchunk_render_height_map.unwrap(),
+        ] {
+            assert!(rows.iter().all(|row| !row.spilled()));
+            assert!(
+                rows.iter()
+                    .flatten()
+                    .copied()
+                    .eq(heights.map(|value| value as i8))
+            );
+        }
+    }
+
+    #[test]
+    fn a_single_edit_reuses_every_other_section_and_updates_crossing_heights() {
+        use crate::world::block_entity::BlockEntity;
+        let mut chunk = Chunk::new(3, -7);
+        chunk.fill_subchunk_solid(0, *blocks::STONE);
+        chunk.set_block(1, 50, 0, *blocks::STONE);
+        let ids = BlockNetworkIds::Sequential;
+        let mut base = Arc::new(EncodedColumn::encode(&chunk, ids));
+        for (step, y) in [319, 319, -32, -32, -32].into_iter().enumerate() {
+            match step {
+                0 => {
+                    chunk.set_block_layers(0, y, 0, *blocks::AIR, Some(*blocks::WATER));
+                }
+                1 => {
+                    chunk.set_block(0, y, 0, *blocks::AIR);
+                }
+                2 => {
+                    chunk.set_block(0, y, 0, *blocks::STONE);
+                }
+                3 => {
+                    assert!(chunk.set_block_entity(BlockEntity::generated(
+                        [48, i32::from(y), -112],
+                        "Chest",
+                        &[],
+                        None,
+                        None
+                    )));
+                }
+                _ => {
+                    assert!(chunk.remove_block_entity(48, i32::from(y), -112));
+                }
+            }
+            let update = Reencode::snapshot(&chunk, Some(base.clone()));
+            let Reencode::Edited { sections, .. } = &update else {
+                panic!("copied the column")
+            };
+            assert_eq!(sections.len(), 1);
+            assert_eq!(sections[0].y, i32::from(y) >> 4);
+            let next = update.encode(base.encoding, chunk.revision());
+            assert_matches_full(&next, &chunk);
+            assert_eq!(
+                base.subchunks[0].payload.as_ref().unwrap().data.as_ptr(),
+                next.subchunks[0].payload.as_ref().unwrap().data.as_ptr()
+            );
+            base = Arc::new(next);
+        }
+        chunk.set_biome(9);
+        let next =
+            Reencode::snapshot(&chunk, Some(base.clone())).encode(base.encoding, chunk.revision());
+        assert_matches_full(&next, &chunk);
+        let mut replacement = chunk.clone();
+        replacement.set_block_bounds(0..128);
+        let next = Reencode::snapshot(&replacement, Some(base.clone()))
+            .encode(base.encoding, replacement.revision());
+        assert_matches_full(&next, &replacement);
     }
 
     /// The indexed queues agree with a full scan through moves, retries and late completions.

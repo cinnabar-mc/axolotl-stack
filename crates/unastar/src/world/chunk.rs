@@ -245,6 +245,18 @@ impl HeightMap {
         self.data[((z as usize) << 4) | (x as usize)] = y;
     }
 
+    /// Sections outside these heights have the same clamped samples in both maps.
+    pub(crate) fn changed_sections(&self, previous: &Self) -> Range<i32> {
+        let (mut low, mut high) = (i16::MAX, i16::MIN);
+        for (&now, &was) in self.data.iter().zip(&previous.data) {
+            if now != was {
+                low = low.min(now).min(was);
+                high = high.max(now).max(was);
+            }
+        }
+        (i32::from(low) >> 4)..((i32::from(high) >> 4) + 1)
+    }
+
     /// Calculate heightmap data for a specific sub-chunk index.
     ///
     /// Returns (type, data) where:
@@ -419,16 +431,45 @@ impl ChunkRevision {
 
 /// The revision a chunk carries; cloning it starts a new identity.
 #[derive(Debug)]
-struct RevisionCounter(ChunkRevision);
+struct RevisionCounter {
+    current: ChunkRevision,
+    pending: parking_lot::Mutex<NetworkEdits>,
+}
+
+/// One consumer can use the mask. A different base always gets a full snapshot.
+#[derive(Debug)]
+struct NetworkEdits {
+    base: ChunkRevision,
+    dirty_subchunks: u32,
+}
 
 impl RevisionCounter {
     fn new() -> Self {
-        Self(ChunkRevision::fresh())
+        let current = ChunkRevision::fresh();
+        Self {
+            current,
+            pending: parking_lot::Mutex::new(NetworkEdits {
+                base: current,
+                dirty_subchunks: 0,
+            }),
+        }
     }
 
-    #[inline]
+    /// Bulk edits may also replace biomes, bounds or the block id space.
     fn touch(&mut self) {
-        self.0.edits = self.0.edits.wrapping_add(1);
+        self.mark(u32::MAX);
+    }
+
+    /// The mask is relative to physical storage, including in shorter dimensions.
+    fn section(&mut self, y: i32) {
+        if Chunk::STORAGE.contains(&y) {
+            self.mark(1 << ((y - MIN_Y) >> 4));
+        }
+    }
+
+    fn mark(&mut self, mask: u32) {
+        self.current.edits = self.current.edits.wrapping_add(1);
+        self.pending.get_mut().dirty_subchunks |= mask;
     }
 }
 
@@ -721,6 +762,29 @@ impl Chunk {
 
     /// The sections a chunk has memory for.
     pub const SECTIONS: usize = SUBCHUNK_COUNT as usize;
+
+    /// Start the next edit interval as the worker takes its snapshot.
+    pub(crate) fn take_network_edits(&self, base: Option<ChunkRevision>) -> Option<u32> {
+        const { assert!(Chunk::SECTIONS < u32::BITS as usize) };
+        let mut edits = self.revision.pending.lock();
+        let mask = std::mem::take(&mut edits.dirty_subchunks);
+        let previous = std::mem::replace(&mut edits.base, self.revision());
+        (base == Some(previous) && mask != u32::MAX).then_some(mask)
+    }
+
+    /// Copy only the section storage and actors a background encoding needs.
+    pub(crate) fn network_section(&self, index: usize) -> NetworkSection {
+        let y = (MIN_Y >> 4) + index as i32;
+        let actors: Vec<_> = self
+            .block_entities
+            .iter()
+            .filter(|actor| actor.position()[1] >> 4 == y)
+            .cloned()
+            .collect();
+        let blocks = (!actors.is_empty() || !self.is_subchunk_empty(y))
+            .then(|| self.sub_chunks[index].clone());
+        NetworkSection { y, blocks, actors }
+    }
 
     /// Create a new empty chunk at the given coordinates.
     pub fn new(x: i32, z: i32) -> Self {
@@ -1115,7 +1179,7 @@ impl Chunk {
 
     /// The current contents' revision (changes on every mutation).
     pub fn revision(&self) -> ChunkRevision {
-        self.revision.0
+        self.revision.current
     }
 
     /// Record which cells change what they do to light, from now on.
@@ -1363,12 +1427,14 @@ impl Chunk {
     /// Fill the layers at `heights` (world Y) with blocks, those within the
     /// chunk's bounds.
     pub fn fill_layers(&mut self, heights: Range<i32>, block_id: u32) {
-        self.revision.touch();
         self.light_log.restart();
         let heights = heights.start.max(self.bounds.start)..heights.end.min(self.bounds.end);
         if heights.is_empty() {
             return;
         }
+        let first = (heights.start - MIN_Y) >> 4;
+        let end = (heights.end - 1 - MIN_Y) / 16 + 1;
+        self.revision.mark((1 << end) - (1 << first));
         self.retain_block_entities_for_fill(heights.start, heights.end, block_id);
         for y in heights.clone() {
             let at = (y - MIN_Y) as usize;
@@ -1398,12 +1464,12 @@ impl Chunk {
     /// * `subchunk_idx` - Array index of subchunk to fill (0-23)
     /// * `block_id` - Runtime block ID to fill with
     pub fn fill_subchunk_solid(&mut self, subchunk_idx: usize, block_id: u32) {
-        self.revision.touch();
         if subchunk_idx >= self.sub_chunks.len() {
             return;
         }
         let min_y = MIN_Y + subchunk_idx as i32 * 16;
         if self.bounds.contains(&min_y) {
+            self.revision.section(min_y);
             self.retain_block_entities_for_fill(min_y, min_y + 16, block_id);
             self.sub_chunks[subchunk_idx].fill_solid(block_id, self.state_space);
             self.light_log.restart();
@@ -1739,13 +1805,12 @@ impl Chunk {
         y_index: i32,
         ids: crate::registry::block::BlockNetworkIds,
     ) -> Option<Vec<u8>> {
-        let mut out = self.encode_section(y_index, |id| ids.to_wire(id))?;
-        for entity in &self.block_entities {
-            if entity.position()[1] >> 4 == y_index {
-                out.extend_from_slice(&entity.network_nbt().0);
-            }
+        self.assert_bedrock();
+        if !((self.bounds.start >> 4)..(self.bounds.end >> 4)).contains(&y_index) {
+            return None;
         }
-        Some(out)
+        let section = &self.sub_chunks[(y_index - (MIN_Y >> 4)) as usize];
+        Some(section.network_bytes(y_index, ids, &self.block_entities))
     }
 
     /// What is different in section `y_index` now from `sent`, what
@@ -1812,6 +1877,7 @@ impl Chunk {
             if *state >= unastar_data::added::FIRST_STATE
                 && let Some(defined) = registry.defined(*state)
             {
+                self.revision.touch();
                 *state = defined;
             }
         }
@@ -1849,19 +1915,6 @@ impl Chunk {
             .sub_chunks
             .get(y_index.checked_sub(MIN_Y >> 4)? as usize)?;
         sub.encode_disk(y_index as i8)
-    }
-
-    /// Section block storage with every palette entry written as `wire(id)`.
-    fn encode_section(&self, y_index: i32, wire: impl Fn(u32) -> u32 + Copy) -> Option<Vec<u8>> {
-        self.assert_bedrock();
-        if !((self.bounds.start >> 4)..(self.bounds.end >> 4)).contains(&y_index) {
-            return None;
-        }
-        let array_idx = y_index.checked_sub(MIN_Y >> 4)? as usize;
-        let sub = self.sub_chunks.get(array_idx)?;
-        let mut buf = BytesMut::with_capacity(1024);
-        sub.encode(&mut buf, y_index as i8, wire);
-        Some(buf.to_vec())
     }
 
     pub fn has_block_entities_in_subchunk(&self, y_index: i32) -> bool {
@@ -1941,8 +1994,8 @@ impl Chunk {
     }
 
     fn insert_block_entity(&mut self, entity: BlockEntity) -> bool {
-        self.revision.touch();
         let position = entity.position();
+        self.revision.section(position[1]);
         if let Some(old) = self
             .block_entities
             .iter_mut()
@@ -1981,7 +2034,6 @@ impl Chunk {
 
     /// Remove an actor at an absolute position; returns whether one existed.
     pub fn remove_block_entity(&mut self, x: i32, y: i32, z: i32) -> bool {
-        self.revision.touch();
         if !self.bounds.contains(&y) {
             return false;
         }
@@ -1992,6 +2044,7 @@ impl Chunk {
         else {
             return false;
         };
+        self.revision.section(y);
         self.block_entities.remove(index);
         true
     }
@@ -2116,7 +2169,6 @@ impl Chunk {
         block_id: u32,
         secondary: Option<u32>,
     ) -> Option<u32> {
-        self.revision.touch();
         let adjusted_y = (y as i32) - MIN_Y;
         if x >= 16 || z >= 16 || !self.bounds.contains(&i32::from(y)) {
             return None;
@@ -2125,6 +2177,7 @@ impl Chunk {
         let subchunk_idx = (adjusted_y / 16) as usize;
         let local_y = (adjusted_y % 16) as u8;
 
+        self.revision.section(i32::from(y));
         let section = &mut self.sub_chunks[subchunk_idx];
         let light = self.light_log.is_on().then(|| section.light(x, local_y, z));
         let old = section.set_block_layers(x, local_y, z, block_id, secondary, self.state_space);
@@ -2193,7 +2246,6 @@ impl Chunk {
     ///
     /// Returns an error string if decoding failed.
     pub fn decode_subchunk(&mut self, y_index: i32, data: &[u8]) -> Result<(), String> {
-        self.revision.touch();
         self.assert_bedrock();
         // Convert absolute Y index to array index
         let array_idx = (y_index - (MIN_Y >> 4)) as usize;
@@ -2203,6 +2255,7 @@ impl Chunk {
             return Err(format!("Y index {} out of range", y_index));
         }
 
+        self.revision.section(y_index << 4);
         if data.is_empty() {
             return Err("Empty subchunk data".to_string());
         }
@@ -2305,7 +2358,42 @@ impl Default for Chunk {
     }
 }
 
+/// A section copied for the network, with no storage for an all-air answer.
+pub(crate) struct NetworkSection {
+    pub y: i32,
+    blocks: Option<SubChunk>,
+    actors: Vec<BlockEntity>,
+}
+
+impl NetworkSection {
+    /// The block layers followed by the actors, or an all-air answer.
+    pub fn encode(&self, ids: crate::registry::block::BlockNetworkIds) -> Option<Vec<u8>> {
+        Some(
+            self.blocks
+                .as_ref()?
+                .network_bytes(self.y, ids, &self.actors),
+        )
+    }
+}
+
 impl SubChunk {
+    /// Append only actors rooted in this section to the network block storage.
+    fn network_bytes(
+        &self,
+        y: i32,
+        ids: crate::registry::block::BlockNetworkIds,
+        actors: &[BlockEntity],
+    ) -> Vec<u8> {
+        let mut buf = BytesMut::with_capacity(1024);
+        self.encode(&mut buf, y as i8, |id| ids.to_wire(id));
+        for actor in actors {
+            if actor.position()[1] >> 4 == y {
+                buf.extend_from_slice(&actor.network_nbt().0);
+            }
+        }
+        buf.to_vec()
+    }
+
     /// Create an empty (all air) Bedrock sub-chunk.
     pub fn empty() -> Self {
         Self::with_storage(
@@ -3276,7 +3364,12 @@ mod tests {
                 .encode_subchunk(section, crate::registry::block::BlockNetworkIds::Sequential)
                 .unwrap();
             // The network block storage (runtime ids), then the actors.
-            let blocks = chunk.encode_section(section, |id| id).unwrap();
+            let mut blocks = BytesMut::new();
+            chunk.sub_chunks[(section - (MIN_Y >> 4)) as usize].encode(
+                &mut blocks,
+                section as i8,
+                |id| id,
+            );
             assert!(bytes.starts_with(&blocks));
             let mut input = &bytes[blocks.len()..];
             let mut positions = Vec::new();
