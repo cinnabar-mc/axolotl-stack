@@ -270,7 +270,8 @@ fn every_mob_breathes_or_drowns_under_water_by_its_definition() {
         let world = a.world();
         if breathes_water {
             assert_eq!(air(world, mob), full, "{identifier} breathes again");
-            assert_eq!(health(world, mob), before, "{identifier}");
+            // A new wither gains health while it grows.
+            assert!(health(world, mob) >= before, "{identifier}");
             continue;
         }
         assert_eq!(air(world, mob), 1, "{identifier}");

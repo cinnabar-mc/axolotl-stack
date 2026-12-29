@@ -218,11 +218,6 @@ fn zombies_hop_on_a_clutch_until_it_breaks_like_bds() {
         let mut a = night(9, GameMode::Creative);
         a.move_player(DVec3::new(-14.5, SURFACE, -14.5));
         let egg = IVec3::new(7, 64, 7);
-        for x in 5..=9 {
-            for z in 5..=9 {
-                a.set_block(IVec3::new(x, 63, z), "minecraft:sand");
-            }
-        }
         crate::command::execute(
             a.world(),
             crate::command::CommandSource::server(),
