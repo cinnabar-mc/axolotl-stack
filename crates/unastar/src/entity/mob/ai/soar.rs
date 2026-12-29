@@ -8,12 +8,10 @@
 //! `minecraft:flying_speed` times the keys, against the 0.91 of its motion the
 //! air keeps: 0.016 makes 3.56 blocks a second (Minecraft Wiki "Happy Ghast":
 //! about 3.6). There is no key to go down: the driver looks down and goes ahead.
-//! The mount turns a share of the way to the driver's view each tick.
-//!
-//! The shares are the definition's. How they come together (the view's pitch
-//! moving it up and down, the turn, the head's half pitch) is Java Edition's,
-//! whose happy ghast the definition's numbers repeat: provisional, no capture
-//! has one ridden.
+//! The mount turns a share of the way to the driver's view each tick
+//! ([`turned`]), and its head follows the view up and down ([`nod`]), as every
+//! driven mount's. BDS 1.26.71 flew one through each of these
+//! (docs/research/mounts-bds-1.26.71.md).
 //!
 //! **Tempting.** `minecraft:behavior.float_tempt` is `behavior.tempt` without a
 //! path: straight to the player's eyes until `stop_distance` is left.
@@ -36,10 +34,30 @@ use crate::entity::mob::components::{
 };
 use crate::entity::mob::mounts::steer::{holds_jump, keys};
 
-/// The share of the way to the driver's yaw the mount turns in a tick.
-const TURN_SHARE: f32 = 0.08;
-/// The share of the driver's pitch the mount's head takes.
+/// The share of the way to its driver's yaw a mount turns in a tick: the first
+/// when it is nearly there, less with every degree it is off, never less than
+/// the second (BDS 1.26.71, to four digits, on foot and in the air).
+const TURN_NEAR: f32 = 0.35;
+const TURN_FAR: f32 = 0.126;
+/// The degrees off at which the first share would be nothing.
+const TURN_RANGE: f32 = 45.0;
+/// The share of its driver's pitch a mount's own takes, and the degrees that
+/// are taken off that.
 const PITCH_SHARE: f32 = 0.5;
+const PITCH_REST: f32 = 10.0;
+
+/// Where a mount that faces `yaw` faces a tick later, with a driver that looks
+/// to `view`.
+pub(super) fn turned(yaw: f32, view: f32) -> f32 {
+    let off = wrap_degrees(view - yaw);
+    let share = (TURN_NEAR * (1.0 - off.abs() / TURN_RANGE)).max(TURN_FAR);
+    wrap_degrees(yaw + off * share)
+}
+
+/// The pitch of a mount whose driver looks up or down by `view`.
+pub(super) fn nod(view: f32) -> f32 {
+    (view.abs() * PITCH_SHARE - PITCH_REST).max(0.0) * view.signum()
+}
 
 /// One tick of driving through the air.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -67,7 +85,7 @@ fn soar(
     climb: f32,
     speed: f64,
 ) -> Soar {
-    let yaw = wrap_degrees(yaw + wrap_degrees(view.yaw - yaw) * TURN_SHARE);
+    let yaw = turned(yaw, view.yaw);
     let along = forward(yaw);
     let left = DVec3::new(along.z, 0.0, -along.x);
     let pitch = f64::from(view.pitch).to_radians();
@@ -80,9 +98,11 @@ fn soar(
     let wanted = along * (pitch.cos() * ahead)
         + left * f64::from(keys.strafe * config.strafe)
         + DVec3::Y * (climb - pitch.sin() * ahead);
+    // All keys together push no harder than one.
+    let wanted = wanted / wanted.length().max(1.0);
     Soar {
         yaw,
-        pitch: view.pitch * PITCH_SHARE,
+        pitch: nod(view.pitch),
         push: wanted * speed,
     }
 }
@@ -138,11 +158,11 @@ impl<'a> GoalContext<'a> {
         ) else {
             return false;
         };
-        let (strafe, ahead) = keys(self.world, driver, self.tick);
+        let (strafe, ahead) = keys(self.world, driver);
         let held = Keys {
             strafe,
             ahead,
-            up: holds_jump(self.world, driver, self.tick),
+            up: holds_jump(self.world, driver),
         };
         let climb = self.config::<VerticalMovement>().map_or(0.0, |up| up.0);
         self.states.mount.soar = Some(soar(self.yaw, view, held, config, climb, speed));
@@ -204,9 +224,11 @@ mod tests {
         };
         let turned =
             |from: f32, to: f32| soar(from, &Rotation::new(to, 40.0), still, GHAST, 0.5, SPEED).yaw;
-        assert!((turned(0.0, 100.0) - 8.0).abs() < 1.0e-4);
+        // Far off 0.126 of the way, 26.782 off (as recorded) 0.1417 of it.
+        assert!((turned(0.0, 100.0) - 12.6).abs() < 1.0e-4);
+        assert!((turned(0.0, 26.782) - 26.782 * 0.1417).abs() < 1.0e-2);
         // The short way around.
-        assert!((turned(170.0, -170.0) - 171.6).abs() < 1.0e-4);
+        assert!((turned(170.0, -170.0) - 173.889).abs() < 1.0e-3);
         assert_eq!(
             [-50.0, 44.0, 46.0, 179.0].map(aligned),
             [-90.0, 0.0, 90.0, 180.0]

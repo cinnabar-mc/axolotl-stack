@@ -29,7 +29,10 @@ Chosen: **once per server tick**.
   by the code of every other mob.
 - The jump charges by server ticks from the input that presses the key to the one that lets go. A press and a
   release in one tick give the weakest jump, however often they are sent.
-- A driver that sends nothing for a second lets go of the keys.
+- A mount whose driver sends nothing goes on for three ticks and then stands still, in the air too, until the next
+  input, with which it has its old speed again. (Until 2026-12-26: the keys were let go after a second. BDS 1.26.71
+  moves a mount with its driver's inputs only, so there it stops at once; the three ticks are for inputs that come
+  unevenly. [Measured](../research/mounts-bds-1.26.71.md).)
 - A client that names the mount as its predicted vehicle gets no moves of it. When it has the mount farther off than
   half a block and three ticks of its speed, it is sent `CorrectPlayerMovePrediction` for the vehicle, at most
   every ten ticks.

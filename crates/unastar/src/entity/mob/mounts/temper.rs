@@ -7,9 +7,10 @@
 //! that player, any other raises the temper and throws every rider off.
 //!
 //! Where a wild mount's temper starts, what each food adds and what a failed
-//! ride adds are the definition's (published: a random start between
-//! `min_temper` and `max_temper`). The roll, and how often it is made, are
-//! Java Edition's: provisional.
+//! ride adds are the definition's. BDS 1.26.71 showed the rest
+//! (docs/research/mounts-bds-1.26.71.md): a hurt mount is healed by its food
+//! and no calmer for it, a well one gets calmer with every bite, also beyond
+//! `max_temper`.
 
 use std::collections::HashMap;
 
@@ -20,8 +21,8 @@ use zuri_nbt::NBTTag;
 
 use super::anger;
 use crate::entity::EntityRandom;
-use crate::entity::components::Player;
-use crate::entity::mob::components::TamemountConfig;
+use crate::entity::components::{Health, Player};
+use crate::entity::mob::components::{HealableConfig, TamemountConfig};
 use crate::entity::mob::interaction::interact::broadcast_actor_event;
 use crate::entity::mob::life::pets;
 use crate::entity::riding::{let_off, riders_of};
@@ -39,16 +40,10 @@ fn wild(world: &World, mob: Entity) -> Option<&TamemountConfig> {
         .filter(|_| !pets::is_tamed(world, mob))
 }
 
-/// Raise `mount`'s temper by `by`, up to its highest.
+/// Raise `mount`'s temper by `by`. Nothing stops it at its highest.
 fn raise(world: &mut World, mount: Entity, by: i32) {
-    let Some((low, high)) = world
-        .get::<TamemountConfig>(mount)
-        .map(|config| (config.min_temper, config.max_temper))
-    else {
-        return;
-    };
     if let Some(mut temper) = world.get_mut::<Temper>(mount) {
-        temper.0 = temper.0.saturating_add(by).clamp(low, high);
+        temper.0 = temper.0.saturating_add(by);
     }
 }
 
@@ -68,13 +63,25 @@ pub fn takes_offence(world: &mut World, mount: Entity, held: &ItemStack) -> bool
     offended
 }
 
-/// A wild mount eats `held` if that raises its temper; the caller uses the
-/// item up and shows it eaten.
+/// Whether `held` would heal `mob` now.
+fn mends(world: &World, mob: Entity, held: &ItemStack) -> bool {
+    world
+        .get::<Health>(mob)
+        .is_some_and(|health| health.current < health.max)
+        && world.get::<HealableConfig>(mob).is_some_and(|config| {
+            config
+                .items
+                .iter()
+                .any(|food| food.item.matches(held.item_id(), held.damage))
+        })
+}
+
+/// A wild mount that is well eats `held` if that raises its temper; the caller
+/// uses the item up and shows it eaten.
 pub fn eat(world: &mut World, mount: Entity, held: &ItemStack) -> bool {
     let Some(config) = wild(world, mount) else {
         return false;
     };
-    let highest = config.max_temper;
     let Some(gain) = config
         .feed_items
         .iter()
@@ -84,10 +91,7 @@ pub fn eat(world: &mut World, mount: Entity, held: &ItemStack) -> bool {
     else {
         return false;
     };
-    if world
-        .get::<Temper>(mount)
-        .is_none_or(|temper| temper.0 >= highest)
-    {
+    if mends(world, mount, held) {
         return false;
     }
     raise(world, mount, gain);
@@ -132,15 +136,13 @@ pub fn save(world: &World, mob: Entity) -> Option<(&'static str, NBTTag)> {
 /// Restore the temper of a mount that is still wild. A record without one
 /// keeps the temper the mount was just given.
 pub fn restore(world: &mut World, mob: Entity, fields: &HashMap<String, NBTTag>) {
-    let Some((low, high)) = world
+    let Some(low) = world
         .get::<TamemountConfig>(mob)
-        .map(|config| (config.min_temper, config.max_temper))
+        .map(|config| config.min_temper)
     else {
         return;
     };
     if let Some(NBTTag::Int(temper)) = fields.get(TEMPER) {
-        world
-            .entity_mut(mob)
-            .insert(Temper(temper.0.clamp(low, high)));
+        world.entity_mut(mob).insert(Temper(temper.0.max(low)));
     }
 }

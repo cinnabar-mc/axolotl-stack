@@ -61,8 +61,32 @@ pub struct MountState {
     pub(super) drive: Option<super::ride_tamed::Drive>,
     /// The same of a mount that floats (`super::soar`).
     pub(super) soar: Option<super::soar::Soar>,
-    /// The last jump it made: whose, and the tick the key was let go.
-    pub(super) jumped_for: Option<(Entity, u64)>,
+    /// The last tick a wild mount ran with its rider, and for how many in a
+    /// row (`super::ride_tamed`).
+    pub(super) ran: (u64, u32),
+    /// Its driver is silent this tick: it stands still.
+    pub(super) waits: bool,
+    /// The speed it goes on with, and the last tick it stood still.
+    pub(super) held: Option<(u64, DVec3)>,
+}
+
+impl MountState {
+    /// What of `velocity` a driven mount has at `tick`: nothing while its driver
+    /// is silent, and with the next input what it had before. On the ground it
+    /// goes on pressing down, or it would lose its footing.
+    pub(super) fn heeds(&mut self, velocity: DVec3, tick: u64, on_ground: bool) -> (DVec3, bool) {
+        let held = self
+            .held
+            .take()
+            .filter(|(last, _)| last + 1 == tick)
+            .map_or(velocity, |(_, held)| held);
+        if !std::mem::take(&mut self.waits) {
+            return (held, false);
+        }
+        self.held = Some((tick, held));
+        let weight = if on_ground { velocity.y.min(0.0) } else { 0.0 };
+        (DVec3::Y * weight, true)
+    }
 }
 
 /// One tick of steering.

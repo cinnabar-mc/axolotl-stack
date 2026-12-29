@@ -5,8 +5,10 @@
 //! (`mob::ai::ride_tamed`), from the keys and the view of the driver's latest
 //! input and the mount's own speed and jump, so a client gains nothing by
 //! sending more inputs, longer key vectors or another position (decisions
-//! 0086 and 0104). A driver that sends nothing for [`STALE_TICKS`] lets go of
-//! the keys.
+//! 0086 and 0104). BDS moves a mount only when its driver's input comes, so one
+//! whose driver falls silent stands still, in the air too, and goes on at its
+//! old speed with the next input. Ours waits [`SILENT_TICKS`] first, because
+//! the inputs of a steady client come unevenly ([`is_silent`]).
 //!
 //! The jump charges while the jump key is held, by the server's ticks, and
 //! goes off when it is let go; no packet carries its strength any more
@@ -20,7 +22,8 @@
 //!
 //! A `minecraft:free_camera_controlled` mount is driven the same way, through
 //! the air (`mob::ai::soar`); its jump key charges nothing and counts while it
-//! is held ([`holds_jump`]).
+//! is held ([`holds_jump`]). It does not wait for a silent driver: it flies on
+//! by the last keys, as on BDS.
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -41,8 +44,10 @@ use crate::entity::mob::components::{FreeCameraControlled, WasdControlled};
 use crate::entity::riding::dash::DashCooldown;
 use crate::entity::riding::{Riders, Riding, mount_of, riders_of};
 
-/// Ticks without an input after which the driver's keys count as let go.
-const STALE_TICKS: u64 = 20;
+/// Ticks without an input for which a mount still goes on by the last one: as
+/// many as a client may be off by without a correction ([`SLACK_TICKS`]). BDS
+/// 1.26.71 has none.
+const SILENT_TICKS: u64 = 3;
 /// The charge of a held jump key, as BDS 1.26.51 counts it
 /// (`technical/camel.json`): 10 for each tick after the first up to
 /// [`GROWING_TICKS`] of them, then 100 at once and less with every further
@@ -58,8 +63,9 @@ const WEAKEST_JUMP: f32 = 0.4;
 /// Provisional: ours.
 const PREDICTION_TOLERANCE: f64 = 0.5;
 const SLACK_TICKS: f64 = 3.0;
-/// Ticks between two corrections: a client answers one after its round trip.
-const CORRECTION_TICKS: u64 = 10;
+/// Ticks between two corrections (BDS 1.26.71: a client that is far off gets
+/// one with every sixth input).
+const CORRECTION_TICKS: u64 = 6;
 
 /// What one input says about the mount.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -232,25 +238,24 @@ pub fn driver(world: &World, mount: Entity) -> Option<Entity> {
         .filter(|rider| world.get::<Player>(*rider).is_some())
 }
 
-/// Whether `driver` was heard of lately.
-fn is_heard(world: &World, driver: Entity, now: u64) -> bool {
+/// Whether nothing was heard of `driver` lately, so that its mount waits.
+pub fn is_silent(world: &World, driver: Entity, now: u64) -> bool {
     world
         .get::<Driving>(driver)
-        .is_some_and(|driving| now.saturating_sub(driving.heard) < STALE_TICKS)
+        .is_none_or(|driving| now.saturating_sub(driving.heard) > SILENT_TICKS)
 }
 
-/// Whether `driver` holds the jump key down.
-pub fn holds_jump(world: &World, driver: Entity, now: u64) -> bool {
-    is_heard(world, driver, now)
-        && world
-            .get::<Driving>(driver)
-            .is_some_and(|driving| driving.held_since.is_some())
+/// Whether `driver` holds the jump key down, by its last input.
+pub fn holds_jump(world: &World, driver: Entity) -> bool {
+    world
+        .get::<Driving>(driver)
+        .is_some_and(|driving| driving.held_since.is_some())
 }
 
-/// The keys `driver` holds, `(strafe to the left, forward)`: together at most
-/// one long, whatever the client sends, and none from one that fell silent.
-pub fn keys(world: &World, driver: Entity, now: u64) -> (f32, f32) {
-    let heard = is_heard(world, driver, now);
+/// The keys `driver` holds by its last input, `(strafe to the left, forward)`:
+/// together at most one long, whatever the client sends.
+pub fn keys(world: &World, driver: Entity) -> (f32, f32) {
+    let heard = world.get::<Driving>(driver).is_some();
     let Some(input) = world.get::<PlayerInput>(driver).filter(|_| heard) else {
         return (0.0, 0.0);
     };
