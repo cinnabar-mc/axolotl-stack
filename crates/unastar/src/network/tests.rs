@@ -15,8 +15,8 @@ use jolyne::valentine::types::{
     SubChunkPacketPayloadSubChunkPacketData, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
 };
 use jolyne::valentine::{
-    AnimatePacket, BorrowedMcpePacketData, McpePacketName, SubChunkPacket, SubChunkRequestPacket,
-    SubClientLoginPacket, TextPacket,
+    AnimatePacket, BorrowedMcpePacketData, LevelChunkPacket, McpePacketName, SubChunkPacket,
+    SubChunkRequestPacket, SubClientLoginPacket, TextPacket,
 };
 use jolyne::{BedrockStream, WorldTemplate};
 use p384::SecretKey;
@@ -101,6 +101,7 @@ struct Session {
     events: mpsc::Receiver<NetworkEvent>,
     outbound: mpsc::Sender<McpePacket>,
     ticks: broadcast::Sender<()>,
+    traffic: Arc<Traffic>,
 }
 
 async fn session() -> Session {
@@ -158,6 +159,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
     let (event_tx, events) = mpsc::channel(4);
     let (outbound, outbound_rx) = mpsc::channel(4);
     let (ticks, tick_rx) = broadcast::channel(4);
+    let traffic = Arc::<Traffic>::default();
     let task = tokio::spawn(run_network_loop(
         server,
         SESSION,
@@ -167,6 +169,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
         outbound_rx,
         tick_rx,
         Arc::new(Semaphore::new(1)).try_acquire_owned().ok(),
+        Some(traffic.clone()),
     ));
     Session {
         stall,
@@ -177,6 +180,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
         events,
         outbound,
         ticks,
+        traffic,
     }
 }
 
@@ -457,6 +461,44 @@ fn a_stalled_flush_releases_shared_bytes_mid_batch() {
         assert_tick(&mut session, &[McpePacketName::SubChunkRequestPacket]).await;
         assert_eq!(session.budget.held(), 0);
         assert!(!session.task.is_finished());
+    });
+}
+
+/// The tick log's bytes are those that arrive, without the join's.
+#[test]
+fn traffic_is_what_the_client_receives() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        let before = session.client.metrics().bytes_in;
+        let packets: [McpePacket; 3] = [
+            LevelChunkPacket::default().into(),
+            TextPacket::default().into(),
+            LevelChunkPacket::default().into(),
+        ];
+        for packet in packets {
+            session.outbound.try_send(packet).unwrap();
+        }
+        session.ticks.send(()).unwrap();
+        // What is left of the join comes first. The three packets are one batch.
+        let text = async {
+            while session.client.recv_packet().await.unwrap().data.packet_id()
+                != McpePacketName::TextPacket
+            {}
+        };
+        timeout(TIMEOUT, text).await.expect("sent");
+        let arrived = session.client.metrics().bytes_in - before;
+        let counted = async {
+            let (mut chunks, mut bytes) = (0, 0);
+            while bytes < arrived {
+                let since = session.traffic.take();
+                chunks += since.0;
+                bytes += since.1;
+                tokio::task::yield_now().await;
+            }
+            (chunks, bytes)
+        };
+        assert!(arrived > 0);
+        assert_eq!(timeout(TIMEOUT, counted).await.unwrap(), (2, arrived));
     });
 }
 

@@ -64,6 +64,15 @@ impl Default for Fires {
     }
 }
 
+impl Fires {
+    pub(super) fn seeded(seed: u64) -> Self {
+        Self {
+            random: StdRng::seed_from_u64(seed),
+            burning: HashMap::new(),
+        }
+    }
+}
+
 /// The fire at `pos`, if one burns there.
 fn fire_at(world: &World, pos: IVec3) -> Option<Fire> {
     fire_of(world.registry(), world.block_at(pos)?)
@@ -184,10 +193,7 @@ mod tests {
     fn a_lit_campfire_crackles_at_random_and_one_put_out_does_not() {
         for block in ["minecraft:campfire", "minecraft:soul_campfire"] {
             let mut h = Replay::new();
-            h.world().insert_resource(Fires {
-                random: StdRng::seed_from_u64(5),
-                burning: HashMap::new(),
-            });
+            h.world().insert_resource(Fires::seeded(5));
             let at = IVec3::new(4, -60, 0);
             h.set(at, block);
             let sound = "block.campfire.crackle";

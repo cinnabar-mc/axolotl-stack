@@ -57,6 +57,9 @@ pub struct ServerConfig {
     pub java_server_jar: Option<PathBuf>,
     /// World configuration (generator, bounds, dimension).
     pub world: WorldConfig,
+    /// Starts every random source of the tick from this seed, for benchmarks; from entropy
+    /// without one.
+    pub bench_seed: Option<u64>,
 }
 
 impl Default for ServerConfig {
@@ -83,6 +86,7 @@ impl Default for ServerConfig {
             java_data_dir: None,
             java_server_jar: None,
             world: WorldConfig::default(),
+            bench_seed: None,
         }
     }
 }

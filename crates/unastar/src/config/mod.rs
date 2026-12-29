@@ -61,6 +61,18 @@ pub struct UnastarConfig {
     /// (`crate::server::world_seed`).
     #[serde(skip)]
     pub level_seed: Option<LevelSeed>,
+    /// From the command line, never from this file.
+    #[serde(skip)]
+    pub bench: BenchOptions,
+}
+
+/// What a benchmark asks of the server; nothing by default.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct BenchOptions {
+    /// `--bench-out`: the file that gets a line per tick (`crate::server::tick_log`).
+    pub out: Option<PathBuf>,
+    /// `--bench-seed`: [`ServerConfig::bench_seed`].
+    pub seed: Option<u64>,
 }
 
 impl Default for UnastarConfig {
@@ -75,6 +87,7 @@ impl Default for UnastarConfig {
             autosave: AutosaveConfig::default(),
             spawn_rules: vec![SpawnRule::default()],
             level_seed: None,
+            bench: BenchOptions::default(),
         }
     }
 }
@@ -190,6 +203,7 @@ impl UnastarConfig {
             java_data_dir: self.java_data_dir.clone(),
             java_server_jar: self.java_server_jar.clone(),
             world: self.world,
+            bench_seed: self.bench.seed,
         }
     }
 

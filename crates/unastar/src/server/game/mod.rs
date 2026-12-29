@@ -86,6 +86,7 @@ pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod scheduled;
 pub(crate) mod sculk;
+mod seeding;
 pub mod shown;
 pub(crate) mod signs;
 pub(crate) mod telemetry;
@@ -599,6 +600,9 @@ impl GameServer {
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<StreamStats>();
+        if let Some(seed) = config.bench_seed {
+            seeding::seed_server(ecs.world_mut(), seed);
+        }
         // Player damage, death and respawn; players respawn where the
         // template spawns them until the runtime resolves the world spawn.
         crate::entity::player_life::install(
@@ -1570,6 +1574,9 @@ impl GameServer {
             crate::entity::mob::village::poi::forget_unloaded_columns.in_set(CleanupSet),
         );
         crate::crafting::unlocks::register(ecs);
+        if let Some(seed) = config.bench_seed {
+            seeding::seed_dimension(ecs.world_mut(), seed);
+        }
     }
 
     /// Runs `f` with `dimension` as the current one: every method of the

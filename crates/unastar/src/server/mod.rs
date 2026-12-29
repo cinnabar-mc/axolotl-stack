@@ -13,6 +13,7 @@ mod packs;
 pub mod player_view;
 pub mod runtime;
 pub mod stop_signal;
+pub mod tick_log;
 pub mod timer;
 #[cfg(test)]
 pub(crate) mod wire_audit;

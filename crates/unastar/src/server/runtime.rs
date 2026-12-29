@@ -19,17 +19,18 @@ use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
-use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
+use crate::network::{InboundQueues, NetworkEvent, Traffic, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
+use crate::server::tick_log::{TickLog, TickTimes};
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
 use crate::world::generator::ahead::{Helper, ReadAhead};
 
 /// Tick rate (20 TPS = 50ms per tick).
-const TICK_DURATION: Duration = Duration::from_millis(50);
+pub(super) const TICK_DURATION: Duration = Duration::from_millis(50);
 /// Join and disconnect events buffered before network tasks wait for the tick loop.
 /// Client packets use per-session queues instead (`network::inbound`).
 const SESSION_EVENT_CAPACITY: usize = 256;
@@ -52,6 +53,7 @@ pub struct UnastarServer {
     cache: Option<Arc<Cache>>,
     /// Ends with the server, also when it never runs.
     _spawn_search: Helper,
+    tick_log: Option<TickLog>,
 }
 
 /// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
@@ -66,6 +68,21 @@ fn cache_folder(world_directory: &Path) -> Option<PathBuf> {
 impl UnastarServer {
     /// Create a new server instance from config.
     pub async fn new(config: Arc<UnastarConfig>) -> Result<Self, Box<dyn std::error::Error>> {
+        let tick_log = match &config.bench.out {
+            Some(path) => {
+                let log = TickLog::create(path);
+                let log = log.map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                info!(path = %path.display(), "Writing a line per tick");
+                Some(log)
+            }
+            None => None,
+        };
+        if let Some(seed) = config.bench.seed {
+            info!(
+                seed,
+                "The ticks' random sources start from the benchmark's seed"
+            );
+        }
         let root = std::env::var_os("UNASTAR_DATA_DIR")
             .filter(|dir| !dir.is_empty())
             .map(std::path::PathBuf::from)
@@ -277,6 +294,7 @@ impl UnastarServer {
             packs: offer.packs,
             cache,
             _spawn_search: spawn_search,
+            tick_log,
         })
     }
 
@@ -382,15 +400,18 @@ impl UnastarServer {
         let mut stop_signals = StopSignals::listen()?;
 
         // Everybody comes into the same server, whatever door they take.
-        let state = Arc::new(AcceptLoopState::new(
-            &self.server,
-            self.config.clone(),
-            self.server_key.clone(),
-            self.player_data_store.clone(),
-            event_tx,
-            tick_tx.clone(),
-            connection_gate,
-        ));
+        let state = Arc::new(AcceptLoopState {
+            traffic: self.tick_log.as_ref().map(TickLog::traffic),
+            ..AcceptLoopState::new(
+                &self.server,
+                self.config.clone(),
+                self.server_key.clone(),
+                self.player_data_store.clone(),
+                event_tx,
+                tick_tx.clone(),
+                connection_gate,
+            )
+        });
         let mut first_door = spawn_accept_loops(doors, state);
 
         // Main tick loop
@@ -429,7 +450,7 @@ impl UnastarServer {
 
         loop {
             tokio::select! {
-                _ = interval.tick() => {
+                due = interval.tick() => {
                     tick_count += 1;
                     tps_tick_count += 1;
 
@@ -524,6 +545,20 @@ impl UnastarServer {
                             slowest_stages_ms = %stages,
                             "SLOW TICK detected"
                         );
+                    }
+                    if let Some(log) = &mut self.tick_log {
+                        let times = TickTimes {
+                            due,
+                            start: tick_start,
+                            game: ecs_start,
+                            plugins: ecs_end,
+                            saving: plugins_end,
+                            took: total_elapsed,
+                        };
+                        if let Err(error) = log.record(tick_count, &times, self.server.ecs.world()) {
+                            error!(%error, "Cannot write the tick log, it ends here");
+                            self.tick_log = None;
+                        }
                     }
                     if self.server.ecs.world().contains_resource::<crate::command::exec::StopRequested>() {
                         info!("Stop requested by command, saving data...");
@@ -775,6 +810,8 @@ struct AcceptLoopState {
     inbound_budget: InboundBudget,
     /// How many connections had a turn; the number of one is its session's.
     sessions: AtomicU64,
+    /// Where a tick log counts what the sessions are sent.
+    traffic: Option<Arc<Traffic>>,
 }
 
 impl AcceptLoopState {
@@ -807,6 +844,7 @@ impl AcceptLoopState {
             connection_gate,
             inbound_budget: InboundBudget::default(),
             sessions: AtomicU64::new(0),
+            traffic: None,
         }
     }
 }
@@ -966,6 +1004,7 @@ where
                                 lease.keep();
 
                                 let event_tx = state.event_tx.clone();
+                                let traffic = state.traffic.clone();
                                 drop(state);
                                 run_network_loop(
                                     play_stream,
@@ -976,6 +1015,7 @@ where
                                     outbound_rx,
                                     tick_rx,
                                     Some(permit),
+                                    traffic,
                                 )
                                 .await;
                             }

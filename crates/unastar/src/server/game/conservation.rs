@@ -33,19 +33,14 @@ use jolyne::valentine::{
     ItemStackRequestPacketDataRequestDataActionsItem as Action, McpePacket, McpePacketArgs,
     McpePacketData, TypedClientNetIdstructItemStackRequestIdTagint32T0,
 };
-use rand::SeedableRng;
-use rand::rngs::StdRng;
 use requests::Offer;
 use tokio::sync::mpsc::Receiver;
 
 use super::blocks::set_block;
-use super::chunk_work::ChunkOrder;
-use super::explosion::ExplosionRandom;
-use super::fire::FireRandom;
 use super::inventory::containers::Store;
-use super::random_ticks::RandomTickRandom;
 use super::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::ecs::events::{EventBuffer, ServerEvent};
+use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{
     ArmourInventory, ContainerWindows, DroppedItem, FallingBlock, GameMode, HeldSlot, Inventory,
     MainInventory, OffhandSlot, PlayerUi, RuntimeId, ScreenKind,
@@ -57,14 +52,12 @@ use crate::entity::player_life::Dead;
 use crate::entity::player_life::respawn::{PlayerSpawnPoint, WorldSpawn, standing_in};
 use crate::entity::riding::{Riders, Riding};
 use crate::entity::systems::BlockSource;
-use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::item::ItemStack;
 use crate::registry::BlockRegistry;
 use crate::storage::PlayerData;
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkStateFlags, ChunkViewers};
 use crate::world::rules::GameRules;
-use crate::world::weather::cycle::WeatherRandom;
 use jolyne::valentine::EnumsContainerEnumName as Name;
 use steps::{GROUND, INSIDE, WALL};
 
@@ -97,16 +90,10 @@ impl Seat {
 }
 
 /// Every random source the room can reach starts from `seed`, so that a failure
-/// comes back. (The unique ids of saved mobs are random on purpose; nothing
-/// depends on them.)
+/// comes back.
 fn seed_everything(world: &mut World, seed: u64) {
-    let random = || StdRng::seed_from_u64(seed);
-    world.insert_resource(EntityRandom::seeded(seed));
-    world.insert_resource(ExplosionRandom::seeded(seed));
-    world.insert_resource(RandomTickRandom(random()));
-    world.insert_resource(FireRandom(random()));
-    world.insert_resource(ChunkOrder::seeded(seed));
-    world.insert_resource(WeatherRandom(random()));
+    super::seeding::seed_server(world, seed);
+    super::seeding::seed_dimension(world, seed);
 }
 
 /// The account a session proves, by which it is an operator.

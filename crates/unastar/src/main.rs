@@ -3,11 +3,14 @@
 //! Runs a 20 TPS tick loop with async network handling.
 //! Uses ECS for entity/player state management.
 
+use std::ffi::OsString;
+use std::path::PathBuf;
 use std::sync::Arc;
 use tracing::info;
 use tracing_subscriber::EnvFilter;
-use unastar::config::{ServerTransport, UnastarConfig};
+use unastar::config::{BenchOptions, ServerTransport, UnastarConfig};
 use unastar::server::UnastarServer;
+use unastar::server::tick_log::TickSummary;
 
 /*
 #[global_allocator]
@@ -28,7 +31,43 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", capabilities());
         return Ok(());
     }
-    run_server()
+    let (bench, summary) = bench_options(std::env::args_os().skip(1))?;
+    if let Some(log) = summary {
+        let summary = TickSummary::read(&log)?;
+        println!("{}", serde_json::to_string_pretty(&summary)?);
+        return Ok(());
+    }
+    run_server(bench)
+}
+
+/// The `--bench-out` and `--bench-seed` of a server, and the tick log `--bench-summary` asks
+/// about instead of one. A benchmark option that is misspelt stops the start: the run would
+/// not measure what it was meant to. Other arguments do nothing.
+fn bench_options(
+    mut args: impl Iterator<Item = OsString>,
+) -> Result<(BenchOptions, Option<PathBuf>), String> {
+    let mut bench = BenchOptions::default();
+    let mut summary = None;
+    while let Some(arg) = args.next() {
+        let name = arg.to_string_lossy();
+        if !name.starts_with("--bench") {
+            continue;
+        }
+        let value = args.next();
+        let value = || value.ok_or_else(|| format!("{name} needs a value"));
+        match &*name {
+            "--bench-out" => bench.out = Some(value()?.into()),
+            "--bench-summary" => summary = Some(value()?.into()),
+            "--bench-seed" => {
+                let value = value()?;
+                let seed = value.to_str().and_then(|seed| seed.parse().ok());
+                let expected = || format!("{name} must be 0 to {}, not {value:?}", u64::MAX);
+                bench.seed = Some(seed.ok_or_else(expected)?);
+            }
+            _ => return Err(format!("there is no option {name}")),
+        }
+    }
+    Ok((bench, summary))
 }
 
 /// Report the configuration choices compiled into this binary.
@@ -52,7 +91,7 @@ fn capabilities() -> serde_json::Value {
 
 /// Start the async runtime only for a serving process.
 #[tokio::main]
-async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
+async fn run_server(bench: BenchOptions) -> Result<(), Box<dyn std::error::Error>> {
     // let _profiler = dhat::Profiler::new_heap();
 
     // Initialize tracing
@@ -63,10 +102,11 @@ async fn run_server() -> Result<(), Box<dyn std::error::Error>> {
 
     // Load config (creates `unastar.toml` on first run).
     let config_path = std::env::var("UNASTAR_CONFIG").unwrap_or_else(|_| "unastar.toml".into());
-    let app_config = Arc::new(UnastarConfig::load_or_create(&config_path)?);
+    let mut app_config = UnastarConfig::load_or_create(&config_path)?;
+    app_config.bench = bench;
 
     // Create and run server
-    let mut server = UnastarServer::new(app_config).await?;
+    let mut server = UnastarServer::new(Arc::new(app_config)).await?;
     server.run().await
 }
 

@@ -127,7 +127,6 @@ impl Default for ExplosionRandom {
     }
 }
 
-#[cfg(test)]
 impl ExplosionRandom {
     pub(crate) fn seeded(seed: u64) -> Self {
         Self(StdRng::seed_from_u64(seed))

@@ -235,7 +235,6 @@ impl Default for FireRandom {
     }
 }
 
-#[cfg(test)]
 impl FireRandom {
     pub(crate) fn seeded(seed: u64) -> Self {
         Self(StdRng::seed_from_u64(seed))
