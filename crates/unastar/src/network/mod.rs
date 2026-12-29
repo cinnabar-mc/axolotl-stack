@@ -5,13 +5,14 @@ pub mod inbound;
 pub mod packet_limits;
 pub mod violation;
 
-use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
-
+use jolyne::raw::{BatchEvent, PacketEvent, PacketObserver};
 use jolyne::stream::{Play, Server as ServerRole};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
-use jolyne::valentine::{EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData};
+use jolyne::valentine::{
+    EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData, McpePacketName,
+};
 use jolyne::{BedrockStream, JolyneError};
+use parking_lot::Mutex;
 use tokio::sync::{OwnedSemaphorePermit, broadcast, mpsc};
 use tracing::{info, trace, warn};
 
@@ -45,47 +46,36 @@ fn terminates_connection(packet: &McpePacket) -> bool {
     }
 }
 
-/// What the players in play were sent together, for the tick log
-/// ([`crate::server::tick_log`]).
+/// What the connections sent together, for the tick log ([`crate::server::tick_log`]).
+/// Counted a batch at a time, when the transport took it: a chunk and its bytes are always
+/// taken together.
 #[derive(Debug, Default)]
-pub struct Traffic {
-    chunks: AtomicU64,
-    wire_bytes: AtomicU64,
+pub struct Traffic(Mutex<Sent>);
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sent {
+    /// `LevelChunk`s.
+    pub chunks: u64,
+    pub wire_bytes: u64,
 }
 
 impl Traffic {
-    /// The `LevelChunk`s and the wire bytes since the last call.
-    pub(crate) fn take(&self) -> (u64, u64) {
-        let take = |count: &AtomicU64| count.swap(0, Ordering::Relaxed);
-        (take(&self.chunks), take(&self.wire_bytes))
+    /// What was sent since the last call.
+    pub(crate) fn take(&self) -> Sent {
+        std::mem::take(&mut *self.0.lock())
     }
 }
 
-/// Adds what one session is sent to the server's [`Traffic`], if anybody asked for it.
-struct Meter {
-    traffic: Option<Arc<Traffic>>,
-    /// The connection's bytes that are in `traffic` or were sent before the meter.
-    counted: u64,
-}
+impl PacketObserver for Traffic {
+    fn observe(&self, _: PacketEvent<'_>) {}
 
-impl Meter {
-    fn packet(&self, packet: &McpePacket) {
-        if let Some(traffic) = &self.traffic
-            && matches!(packet.data, McpePacketData::LevelChunkPacket(_))
-        {
-            traffic.chunks.fetch_add(1, Ordering::Relaxed);
-        }
-    }
-
-    fn batches<T: jolyne::stream::Transport>(
-        &mut self,
-        stream: &BedrockStream<Play, ServerRole, T>,
-    ) {
-        if let Some(traffic) = &self.traffic {
-            let bytes = stream.metrics().bytes_out;
-            let sent = bytes - std::mem::replace(&mut self.counted, bytes);
-            traffic.wire_bytes.fetch_add(sent, Ordering::Relaxed);
-        }
+    fn sent(&self, batch: BatchEvent<'_>) {
+        let chunk = McpePacketName::LevelChunkPacket as u32;
+        let ids = batch.packets.iter().map(|header| u32::from(header.id));
+        let chunks = ids.filter(|id| *id == chunk).count();
+        let mut sent = self.0.lock();
+        sent.chunks += chunks as u64;
+        sent.wire_bytes += batch.wire_len as u64;
     }
 }
 
@@ -147,7 +137,7 @@ impl Drop for Goodbye {
 /// Reads one packet at a time and only while `budget` and the inbound queue have room for
 /// it ([`inbound`]); outbound packets keep flowing while a packet waits. `place`, the
 /// connection's under the player limit, goes to the tick loop with `Disconnected`, also
-/// when this panics ([`Goodbye`]). What is sent is added to `traffic`.
+/// when this panics ([`Goodbye`]).
 #[allow(clippy::too_many_arguments)]
 pub async fn run_network_loop<T: jolyne::stream::Transport>(
     stream: BedrockStream<Play, ServerRole, T>,
@@ -158,16 +148,11 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     mut outbound_rx: mpsc::Receiver<McpePacket>,
     mut tick_rx: broadcast::Receiver<()>,
     place: Option<OwnedSemaphorePermit>,
-    traffic: Option<Arc<Traffic>>,
 ) {
     // The first local, so the last one a panic drops.
     let goodbye = Goodbye::new(event_tx, session_id, place);
     let mut stream = stream;
     let mut gate = InboundGate::new(inbound_tx, budget, stream.metrics().packets_in);
-    let mut meter = Meter {
-        traffic,
-        counted: stream.metrics().bytes_out,
-    };
     // An inbound failure the client should be told about (e.g. a streamed
     // spawn's `Timeout(Spawn)` or runtime ID mismatch).
     let mut failure = None;
@@ -184,7 +169,6 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                         // Drain any remaining packets and queue them
                         while let Ok(packet) = outbound_rx.try_recv() {
                             let terminating = terminates_connection(&packet);
-                            meter.packet(&packet);
                             if let Err(e) = gate.drive_io(stream.send_packet(packet)).await {
                                 tracing::error!(session_id, "Send failed (tick flush): {:?}", e);
                                 break 'network;
@@ -198,7 +182,6 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                             tracing::error!(session_id, "Flush failed: {:?}", e);
                             break 'network;
                         }
-                        meter.batches(&stream);
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
                         trace!(session_id, lagged = n, "Tick receiver lagged");
@@ -274,7 +257,6 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             // Priority 3: Queue outbound packets (batched flush on tick signal)
             Some(packet) = outbound_rx.recv() => {
                 let terminating = terminates_connection(&packet);
-                meter.packet(&packet);
                 if let Err(e) = gate.drive_io(stream.send_packet(packet)).await {
                     tracing::error!(session_id, "Send failed (immediate): {:?}", e);
                     break;
@@ -285,7 +267,6 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                 // Drain any other pending packets into buffer
                 while let Ok(p) = outbound_rx.try_recv() {
                     let terminating = terminates_connection(&p);
-                    meter.packet(&p);
                     if let Err(e) = gate.drive_io(stream.send_packet(p)).await {
                         warn!(session_id, "Send failed: {:?}", e);
                         break 'network;
@@ -300,7 +281,6 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
         }
     }
 
-    meter.batches(&stream);
     // Close drains the terminal packet and earlier buffered output, never
     // packets queued after it. Every failure path also reaches this epilogue,
     // with the failure's reasoned `Disconnect` when it has one.

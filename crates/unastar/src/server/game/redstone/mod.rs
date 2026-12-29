@@ -991,6 +991,14 @@ impl Redstone {
         readings
     }
 
+    /// The components by place. What an update does draws random numbers (lit TNT, dispensers):
+    /// they have to fall to the same blocks in every run of a seed.
+    fn in_order(&self) -> Vec<IVec3> {
+        let mut positions: Vec<IVec3> = self.components.iter().copied().collect();
+        positions.sort_unstable_by_key(IVec3::to_array);
+        positions
+    }
+
     fn update(
         &mut self,
         registry: &BlockRegistry,
@@ -999,7 +1007,7 @@ impl Redstone {
     ) {
         let now = self.now;
         self.meet(world, table);
-        let positions: Vec<IVec3> = self.components.iter().copied().collect();
+        let positions = self.in_order();
         let containers = self.containers.clone();
         let container = |pos: IVec3| containers.get(&pos).map(|(old, _)| *old);
 
@@ -1100,6 +1108,8 @@ impl Redstone {
         };
 
         // Dust shows the levels the update started from.
+        let mut levels: Vec<(IVec3, u8)> = levels.into_iter().collect();
+        levels.sort_unstable_by_key(|(pos, _)| pos.to_array());
         for (pos, level) in levels {
             if let Some(state) = world.block_at(pos)
                 && let Kind::Dust { signal } = table.get(state).kind
@@ -1175,7 +1185,7 @@ impl Redstone {
         }
 
         // The blocks power acts on, with the new outputs.
-        let positions: Vec<IVec3> = self.components.iter().copied().collect();
+        let positions = self.in_order();
         let acts = {
             let view = Seen {
                 world: &*world,
@@ -1431,7 +1441,8 @@ fn rail_power(view: &impl View, rails: &[(IVec3, bool)]) -> Vec<(IVec3, bool)> {
             }
         }
     }
-    out.into_iter().collect()
+    // In the order they came in.
+    rails.iter().map(|(pos, _)| (*pos, out[pos])).collect()
 }
 
 /// The rails a rail's track runs on to: both ends of its direction, one block

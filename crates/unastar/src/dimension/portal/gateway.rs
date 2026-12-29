@@ -436,11 +436,13 @@ pub fn search(world: &mut World) {
     if !world.resource::<Gateways>().young.is_empty() {
         grow_up(world);
     }
-    let searches: Vec<(IVec3, Search)> = {
+    let mut searches: Vec<(IVec3, Search)> = {
         let gateways = world.resource::<Gateways>();
         let searches = gateways.searches.iter();
         searches.map(|(gate, search)| (*gate, *search)).collect()
     };
+    // Only one is built: the same one in every run of a seed.
+    searches.sort_unstable_by_key(|(gate, _)| gate.to_array());
     let mut built = false;
     for (gate, search) in searches {
         let next = match search {

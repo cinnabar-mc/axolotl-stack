@@ -1993,7 +1993,9 @@ impl GameServer {
         let enchanting_seed = saved_data
             .as_ref()
             .and_then(|saved| saved.enchanting_seed)
-            .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
+            .unwrap_or_else(|| {
+                crate::item::enchanting::first_seed(config.bench_seed, data.session_id)
+            });
         let awake = saved_data.as_ref().map_or(0, |saved| saved.time_since_rest);
         let seen_credits = saved_data.as_ref().is_some_and(|saved| saved.seen_credits);
         let (spawn_point, spawn_bed, spawn_anchor, tags, unlocked_recipes, unique_id) = saved_data

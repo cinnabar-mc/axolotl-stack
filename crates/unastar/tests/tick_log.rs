@@ -44,8 +44,24 @@ impl Drop for Running {
     }
 }
 
-/// Starts a server, waits until it is ready and `done`, and stops it from its console.
-fn run(directory: &Path, args: &[&str], done: impl Fn() -> bool) {
+/// As its console does.
+fn type_stop(server: &mut Child) {
+    writeln!(server.stdin.take().unwrap(), "stop").unwrap();
+}
+
+/// As ctrl-c does, where a test can send it.
+fn interrupt(server: &mut Child) {
+    if cfg!(unix) {
+        let id = server.id().to_string();
+        let sent = Command::new("kill").args(["-INT", &id]).status();
+        assert!(sent.expect("kill runs").success());
+    } else {
+        type_stop(server);
+    }
+}
+
+/// Starts a server, waits until it is ready and `done`, and stops it by `stop`.
+fn run(directory: &Path, args: &[&str], done: impl Fn() -> bool, stop: fn(&mut Child)) {
     let mut command = unastar(directory, args);
     let child = command.stdout(Stdio::piped()).spawn();
     let mut server = Running(child.expect("the server starts"));
@@ -62,7 +78,7 @@ fn run(directory: &Path, args: &[&str], done: impl Fn() -> bool) {
         assert!(started.elapsed() < DEADLINE, "the server does not tick");
         std::thread::sleep(Duration::from_millis(20));
     }
-    writeln!(server.0.stdin.take().unwrap(), "stop").unwrap();
+    stop(&mut server.0);
     assert!(server.0.wait().unwrap().success());
     rest.join().unwrap();
 }
@@ -79,35 +95,34 @@ fn a_server_logs_its_ticks_only_when_asked() {
     let log = directory.path().join("run.jsonl");
     let logged = || std::fs::read_to_string(&log).unwrap_or_default();
 
-    run(directory.path(), &[], || true);
+    run(directory.path(), &[], || true, type_stop);
     assert!(!log.exists());
 
     let args = ["--bench-out", "run.jsonl", "--bench-seed", "7"];
-    run(directory.path(), &args, || {
-        logged().lines().count() >= TICKS
-    });
-    let text = logged();
-    assert!(text.ends_with('\n'));
-    let lines = text.lines().map(serde_json::from_str::<TickRecord>);
-    let records: Vec<TickRecord> = lines.collect::<Result<_, _>>().unwrap();
-    assert!(
-        records
-            .iter()
-            .map(|record| record.tick)
-            .eq(1..=records.len() as u64)
-    );
-    for record in &records {
-        assert!(record.mspt_ms > 0.0, "{record:?}");
-        assert!(record.stages_ms.contains_key("chunks"), "{record:?}");
-        assert_eq!(record.players_online, 0);
-        assert_eq!(record.wire_bytes_out, 0);
+    let mut ticks = 0;
+    for stop in [type_stop, interrupt] {
+        let enough = || logged().lines().count() >= TICKS;
+        std::fs::write(&log, "").unwrap();
+        run(directory.path(), &args, enough, stop);
+        let text = logged();
+        assert!(text.ends_with('\n'));
+        let lines = text.lines().map(serde_json::from_str::<TickRecord>);
+        let records: Vec<TickRecord> = lines.collect::<Result<_, _>>().unwrap();
+        ticks = records.len() as u64;
+        assert!(records.iter().map(|record| record.tick).eq(1..=ticks));
+        for record in &records {
+            assert!(record.mspt_ms > 0.0, "{record:?}");
+            assert!(record.stages_ms.contains_key("chunks"), "{record:?}");
+            assert_eq!(record.players_online, 0);
+            assert_eq!(record.wire_bytes_out, 0);
+        }
     }
 
     let output = unastar(directory.path(), &["--bench-summary", "run.jsonl"]).output();
     let output = output.unwrap();
     assert!(output.status.success(), "{}", stderr(&output));
     let summary: Value = serde_json::from_slice(&output.stdout).unwrap();
-    assert_eq!(summary["ticks"], records.len());
+    assert_eq!(summary["ticks"], ticks);
 }
 
 /// The run would not measure what it was meant to.
@@ -116,7 +131,14 @@ fn a_misspelt_benchmark_option_stops_the_start() {
     let directory = tempfile::tempdir().unwrap();
     for (args, complaint) in [
         (&["--bench-seed", "seven"][..], "--bench-seed must be"),
-        (&["--bench-out"], "--bench-out needs a value"),
+        (
+            &["--bench-out", "--bench-seed", "7"],
+            "--bench-out needs a value",
+        ),
+        (
+            &["--bench-summary", "run.jsonl", "--bench-seed", "7"],
+            "starts no server",
+        ),
         (&["--bench-sed", "7"], "no option --bench-sed"),
         (&["--bench-out", "missing/run.jsonl"], "cannot write"),
     ] {

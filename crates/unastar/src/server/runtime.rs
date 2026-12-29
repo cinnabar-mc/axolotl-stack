@@ -19,7 +19,7 @@ use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
-use crate::network::{InboundQueues, NetworkEvent, Traffic, run_network_loop};
+use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
@@ -313,8 +313,11 @@ impl UnastarServer {
 
         let (resource_packs, resource_pack_timeout) =
             crate::server::packs::listener_packs(self.packs.clone(), &self.config.server);
-        let listener_config =
+        let mut listener_config =
             listener_config(&self.config.server, resource_packs, resource_pack_timeout);
+        if let Some(log) = &self.tick_log {
+            listener_config.connection.observer = Some(log.traffic());
+        }
         let doors = listeners::bind(&self.config.server, &self.server_key, listener_config).await?;
         self.run_at(doors).await
     }
@@ -400,18 +403,15 @@ impl UnastarServer {
         let mut stop_signals = StopSignals::listen()?;
 
         // Everybody comes into the same server, whatever door they take.
-        let state = Arc::new(AcceptLoopState {
-            traffic: self.tick_log.as_ref().map(TickLog::traffic),
-            ..AcceptLoopState::new(
-                &self.server,
-                self.config.clone(),
-                self.server_key.clone(),
-                self.player_data_store.clone(),
-                event_tx,
-                tick_tx.clone(),
-                connection_gate,
-            )
-        });
+        let state = Arc::new(AcceptLoopState::new(
+            &self.server,
+            self.config.clone(),
+            self.server_key.clone(),
+            self.player_data_store.clone(),
+            event_tx,
+            tick_tx.clone(),
+            connection_gate,
+        ));
         let mut first_door = spawn_accept_loops(doors, state);
 
         // Main tick loop
@@ -555,8 +555,8 @@ impl UnastarServer {
                             saving: plugins_end,
                             took: total_elapsed,
                         };
-                        if let Err(error) = log.record(tick_count, &times, self.server.ecs.world()) {
-                            error!(%error, "Cannot write the tick log, it ends here");
+                        if let Err(why) = log.record(tick_count, &times, self.server.ecs.world()) {
+                            error!(why, "The tick log ends here");
                             self.tick_log = None;
                         }
                     }
@@ -810,8 +810,6 @@ struct AcceptLoopState {
     inbound_budget: InboundBudget,
     /// How many connections had a turn; the number of one is its session's.
     sessions: AtomicU64,
-    /// Where a tick log counts what the sessions are sent.
-    traffic: Option<Arc<Traffic>>,
 }
 
 impl AcceptLoopState {
@@ -844,7 +842,6 @@ impl AcceptLoopState {
             connection_gate,
             inbound_budget: InboundBudget::default(),
             sessions: AtomicU64::new(0),
-            traffic: None,
         }
     }
 }
@@ -1004,7 +1001,6 @@ where
                                 lease.keep();
 
                                 let event_tx = state.event_tx.clone();
-                                let traffic = state.traffic.clone();
                                 drop(state);
                                 run_network_loop(
                                     play_stream,
@@ -1015,7 +1011,6 @@ where
                                     outbound_rx,
                                     tick_rx,
                                     Some(permit),
-                                    traffic,
                                 )
                                 .await;
                             }

@@ -9,7 +9,9 @@
 //! [`crate::proto`].
 
 pub use crate::proto::custom::{CustomPacket, MAX_PACKET_ID, UnknownPacketPolicy};
-pub use crate::proto::observe::{ConnectionMetrics, Direction, PacketEvent, PacketObserver};
+pub use crate::proto::observe::{
+    BatchEvent, ConnectionMetrics, Direction, PacketEvent, PacketObserver,
+};
 pub use crate::proto::raw::{PacketHeader, RawPacket};
 pub use crate::stream::BedrockTransport;
 pub use crate::valentine::BorrowedMcpePacket;

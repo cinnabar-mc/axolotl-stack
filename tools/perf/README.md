@@ -52,14 +52,17 @@ unastar --bench-out run.jsonl --bench-seed 7
 unastar --bench-summary run.jsonl
 ```
 
-`--bench-out` replaces the file and writes one JSON object per tick, after the tick was timed:
+`--bench-out` replaces the file and writes one JSON object per tick, made after the tick was timed.
+A thread of its own writes the lines, whole ones only, and a server that stops writes the last ones
+first. If the disk fails or falls a minute behind, the log ends with an error on the console and the
+server goes on.
 
 | Field | |
 |---|---|
 | `tick` | the server loop's tick, from 1 |
 | `mspt_ms`, `stages_ms` | the whole tick, and the same time by stage, over all dimensions |
 | `entities_total`, `players_online`, `chunks_loaded` | loaded actors without the players, players, and chunks, of every dimension |
-| `chunks_sent`, `wire_bytes_out` | `LevelChunk`s given to the connections and the bytes of their batches, compressed and encrypted, since the last line; from the end of a player's join on, without what the transport adds |
+| `chunks_sent`, `wire_bytes_out` | the `LevelChunk`s and the bytes of every batch the transport took since the last line, compressed and encrypted, joins and farewells included, without what the transport adds. A chunk is always in the line that has its bytes |
 | `packets_dropped` | packets that found a player's outbound queue full, since the last line; those of the tick a player leaves in are missing |
 | `skipped_ticks` | ticks left out before this one because the loop was late: after a tick over 50 ms, or when something held the loop up between ticks, which no `mspt_ms` shows |
 
@@ -69,8 +72,9 @@ the time the ticks were due in, skipped ones included). Leave the warm-up out wi
 `tail -n +201 run.jsonl > steady.jsonl`.
 
 `--bench-seed` starts every random source of the ticks from the number: explosions, drops, spawns
-and mobs, fire, random ticks, the order of the chunks and the weather. The same things happening in
-the same ticks then turn out the same. What it does not fix is when clients' packets arrive and when
+and mobs, fire, random ticks, the order of the chunks and the weather, and the enchanting seeds of
+new players, by the order they connect in. The same things happening in the same ticks then turn out
+the same. What it does not fix is when clients' packets arrive and when
 background loads finish, and a new world's terrain has its own seed (`world.generator.seed`).
 
 ## How the server streams (what the numbers measure)

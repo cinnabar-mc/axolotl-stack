@@ -264,7 +264,7 @@ pub async fn accept_join_sequence<T: Transport>(
     let enchanting_seed = saved_data
         .as_ref()
         .and_then(|saved| saved.enchanting_seed)
-        .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
+        .unwrap_or_else(|| crate::item::enchanting::first_seed(config.bench.seed, session_id));
     join_params.start_game.enchantment_seed = enchanting_seed as i32;
     // Apply static house rules first, then live world state overrides so
     // runtime changes (such as `/changesetting allow-cheats`) win over startup

@@ -21,7 +21,7 @@ use super::batch::{BatchCodec, BatchCompression, BatchLimits};
 use super::crypto::BatchCipher;
 use super::custom::{CustomPacket, PacketFilter};
 use super::observe::{
-    ConnectionMetrics, Direction, HexPreview, PacketEvent, WIRE_TARGET, trace_packet,
+    BatchEvent, ConnectionMetrics, Direction, HexPreview, PacketEvent, WIRE_TARGET, trace_packet,
     wire_trace_enabled,
 };
 use super::phase::deadline_after;
@@ -126,6 +126,11 @@ pub struct Connection {
     pending_since: Option<Instant>,
     outbound: VecDeque<Transmit>,
     outbound_bytes: usize,
+    /// What the observer is told of the pending batch, of each of `outbound` and of the
+    /// one [`Self::poll_transmit`] gave out last. Empty without an observer.
+    pending_headers: Vec<PacketHeader>,
+    outbound_batches: VecDeque<SealedBatch>,
+    given_out: Option<SealedBatch>,
     metrics: ConnectionMetrics,
     peer_closed: bool,
     /// Whether inbound batches are held to `max_login_decompressed`.
@@ -134,6 +139,13 @@ pub struct Connection {
     batch_reliable: bool,
     /// Reads the bytes the transport has queued towards the peer.
     transport_queue: Option<TransportQueue>,
+}
+
+/// A sealed batch as [`PacketObserver::sent`](super::observe::PacketObserver::sent)
+/// reports it.
+struct SealedBatch {
+    packets: Vec<PacketHeader>,
+    wire_len: usize,
 }
 
 /// Bytes a transport has queued towards the peer now.
@@ -162,6 +174,9 @@ impl Connection {
             pending_since: None,
             outbound: VecDeque::new(),
             outbound_bytes: 0,
+            pending_headers: Vec::new(),
+            outbound_batches: VecDeque::new(),
+            given_out: None,
             metrics: ConnectionMetrics::default(),
             peer_closed: false,
             login_pending: false,
@@ -491,6 +506,7 @@ impl Connection {
                     header,
                     payload: cursor,
                 });
+                self.pending_headers.push(header);
             }
         }
         if self.options.flush == FlushMode::Immediate
@@ -603,6 +619,7 @@ impl Connection {
 
     fn seal(&mut self, reliable: bool) -> Result<(), JolyneError> {
         let packets = self.pending_packets as u64;
+        let headers = std::mem::take(&mut self.pending_headers);
         self.pending_packets = 0;
         self.pending_since = None;
         self.codec.finish(&mut self.pending, self.pending_header)?;
@@ -641,6 +658,12 @@ impl Connection {
         self.metrics.batches_out += 1;
         self.metrics.bytes_out += len as u64;
         self.outbound.push_back(Transmit { payload, reliable });
+        if self.options.observer.is_some() {
+            self.outbound_batches.push_back(SealedBatch {
+                packets: headers,
+                wire_len: len,
+            });
+        }
         Ok(())
     }
 
@@ -731,11 +754,26 @@ impl Connection {
         result
     }
 
-    /// Next sealed batch for the transport.
+    /// Next sealed batch for the transport. Say so with [`Self::transmit_accepted`] when
+    /// the transport took it.
     pub fn poll_transmit(&mut self) -> Option<Transmit> {
         let transmit = self.outbound.pop_front()?;
         self.outbound_bytes -= transmit.payload.len();
+        self.given_out = self.outbound_batches.pop_front();
         Some(transmit)
+    }
+
+    /// The transport accepted the batch [`Self::poll_transmit`] gave out last: tells the
+    /// observer.
+    pub fn transmit_accepted(&mut self) {
+        if let Some(batch) = self.given_out.take()
+            && let Some(observer) = &self.options.observer
+        {
+            observer.sent(BatchEvent {
+                packets: &batch.packets,
+                wire_len: batch.wire_len,
+            });
+        }
     }
 
     /// Whether sealed batches await [`poll_transmit`](Self::poll_transmit).
@@ -1220,6 +1258,51 @@ mod tests {
                 (Direction::Inbound, 2, vec![0, 0, 0, 0]),
             ]
         );
+    }
+
+    /// Counts what is sent; what is only queued is nothing yet.
+    #[derive(Default)]
+    struct Sent(Mutex<Vec<(Vec<u16>, usize)>>);
+
+    impl crate::proto::observe::PacketObserver for Sent {
+        fn observe(&self, _: PacketEvent<'_>) {}
+
+        fn sent(&self, batch: BatchEvent<'_>) {
+            let ids = batch.packets.iter().map(|header| header.id).collect();
+            self.0.lock().push((ids, batch.wire_len));
+        }
+    }
+
+    #[test]
+    fn observer_hears_of_a_batch_once_the_transport_took_it() {
+        let sent = Arc::new(Sent::default());
+        let options = ConnectionOptions {
+            flush: FlushMode::Manual,
+            observer: Some(sent.clone()),
+            ..Default::default()
+        };
+        let (mut conn, _) = pair(options);
+        let now = Instant::now();
+        conn.queue_packet(&status(), now).unwrap();
+        conn.queue_packet(&status(), now).unwrap();
+        conn.flush().unwrap();
+        conn.queue_packet(&status(), now).unwrap();
+        conn.flush().unwrap();
+        assert!(sent.0.lock().is_empty(), "queued is not sent");
+
+        let first = conn.poll_transmit().unwrap();
+        assert!(sent.0.lock().is_empty(), "given out is not sent");
+        conn.transmit_accepted();
+        conn.transmit_accepted();
+        assert_eq!(*sent.0.lock(), [(vec![2, 2], first.payload.len())]);
+
+        // The transport refuses the second one, and takes the third.
+        conn.poll_transmit().unwrap();
+        conn.queue_packet(&status(), now).unwrap();
+        conn.flush().unwrap();
+        let third = conn.poll_transmit().unwrap();
+        conn.transmit_accepted();
+        assert_eq!(sent.0.lock()[1..], [(vec![2], third.payload.len())]);
     }
 
     #[test]

@@ -1,7 +1,8 @@
 //! The tick log of a benchmark (`--bench-out`): a JSON line per tick, saying what the tick
 //! cost and what the players were sent, and the summary of such a file (`--bench-summary`).
 //!
-//! A line is made and written after the tick was timed, so it is in no `mspt_ms`.
+//! A line is made after the tick was timed, so it is in no `mspt_ms`, and written by a
+//! thread of its own, so no tick waits for the disk.
 
 use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap};
@@ -9,16 +10,18 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::sync::Arc;
+use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use bevy_ecs::prelude::*;
 use serde::{Deserialize, Serialize};
 
 use super::runtime::TICK_DURATION;
-use crate::dimension::{OnlinePlayers, worlds};
+use crate::dimension::{Dimension, OnlinePlayers, worlds};
 use crate::ecs::TickStages;
 use crate::entity::components::{PlayerSession, RuntimeId};
-use crate::network::{SessionId, Traffic};
+use crate::network::{Sent, SessionId, Traffic};
 use crate::world::ecs::ChunkManager;
 
 /// One line. What was sent, dropped or skipped counts from the line before.
@@ -33,10 +36,10 @@ pub struct TickRecord {
     pub entities_total: usize,
     pub players_online: usize,
     pub chunks_loaded: usize,
-    /// `LevelChunk`s given to the connections.
+    /// `LevelChunk`s in the batches of `wire_bytes_out`.
     pub chunks_sent: u64,
-    /// Bytes of the batches sent to players in play, compressed and encrypted, without what
-    /// the transport adds.
+    /// Bytes of the batches the transport took, joins included, compressed and encrypted,
+    /// without what the transport adds.
     pub wire_bytes_out: u64,
     /// Packets that found a player's outbound queue full.
     pub packets_dropped: u64,
@@ -57,10 +60,15 @@ pub(super) struct TickTimes {
     pub took: Duration,
 }
 
-/// The file a running server writes its ticks to.
+/// Lines that may wait for the disk: a minute of them. A log that falls further behind ends,
+/// because one with holes would be summed up wrong.
+const WAITING: usize = 1200;
+
+/// The log of a running server. Dropping it waits until every line is in the file.
 pub(super) struct TickLog {
-    file: File,
-    line: Vec<u8>,
+    /// `None` once it is closed.
+    lines: Option<SyncSender<TickRecord>>,
+    writer: Option<JoinHandle<()>>,
     traffic: Arc<Traffic>,
     /// When the last tick should have begun.
     due: Option<tokio::time::Instant>,
@@ -68,12 +76,30 @@ pub(super) struct TickLog {
     dropped: HashMap<SessionId, u32>,
 }
 
+impl Drop for TickLog {
+    fn drop(&mut self) {
+        self.lines = None;
+        if let Some(writer) = self.writer.take() {
+            let _ = writer.join();
+        }
+    }
+}
+
 impl TickLog {
     /// Replaces the file at `path`.
     pub fn create(path: &Path) -> io::Result<Self> {
+        let file = File::create(path)?;
+        let (lines, records) = sync_channel(WAITING);
+        let write = move || {
+            let cut = |file: &mut File, len| file.set_len(len);
+            if let Err(error) = write_lines(file, cut, records) {
+                tracing::error!(%error, "Cannot write the tick log");
+            }
+        };
+        let writer = std::thread::Builder::new().name("tick log".into());
         Ok(Self {
-            file: File::create(path)?,
-            line: Vec::new(),
+            lines: Some(lines),
+            writer: Some(writer.spawn(write)?),
             traffic: Arc::default(),
             due: None,
             dropped: HashMap::new(),
@@ -85,30 +111,50 @@ impl TickLog {
         self.traffic.clone()
     }
 
-    /// Writes the line of `tick`, whole: a server that is killed leaves no half of one.
-    pub fn record(&mut self, tick: u64, times: &TickTimes, world: &World) -> io::Result<()> {
-        let (chunks_sent, wire_bytes_out) = self.traffic.take();
+    /// Hands the line of `tick` to the writer. An error says why the log ends here.
+    pub fn record(
+        &mut self,
+        tick: u64,
+        times: &TickTimes,
+        world: &World,
+    ) -> Result<(), &'static str> {
+        let record = self.measure(tick, times, world);
+        self.send(record)
+    }
+
+    fn send(&mut self, record: TickRecord) -> Result<(), &'static str> {
+        let Some(lines) = &self.lines else {
+            return Err("it is closed");
+        };
+        lines.try_send(record).map_err(|error| match error {
+            TrySendError::Full(_) => {
+                // Waiting for a disk that hangs would hold the server up.
+                self.writer = None;
+                "the disk is too slow for it"
+            }
+            TrySendError::Disconnected(_) => "it could not be written",
+        })
+    }
+
+    fn measure(&mut self, tick: u64, times: &TickTimes, world: &World) -> TickRecord {
+        let Sent { chunks, wire_bytes } = self.traffic.take();
         let actors = |world: &World| {
             let query = world.try_query_filtered::<(), With<RuntimeId>>();
             query.map_or(0, |mut actors| actors.iter(world).count())
         };
-        let chunks = |world: &World| world.get_resource().map_or(0, ChunkManager::len);
-        let record = TickRecord {
+        let loaded = |world: &World| world.get_resource().map_or(0, ChunkManager::len);
+        TickRecord {
             tick,
             mspt_ms: ms(times.took),
             stages_ms: stages(times, world),
             entities_total: worlds(world).map(actors).sum(),
             players_online: world.get_resource().map_or(0, OnlinePlayers::len),
-            chunks_loaded: worlds(world).map(chunks).sum(),
-            chunks_sent,
-            wire_bytes_out,
+            chunks_loaded: worlds(world).map(loaded).sum(),
+            chunks_sent: chunks,
+            wire_bytes_out: wire_bytes,
             packets_dropped: self.dropped(world),
             skipped_ticks: self.skipped(times.due),
-        };
-        self.line.clear();
-        serde_json::to_writer(&mut self.line, &record)?;
-        self.line.push(b'\n');
-        self.file.write_all(&self.line)
+        }
     }
 
     fn dropped(&mut self, world: &World) -> u64 {
@@ -135,19 +181,46 @@ impl TickLog {
     }
 }
 
+/// Writes each record as a line, whole or not at all: after a failed write `cut` shortens
+/// `out` to the lines before it.
+fn write_lines<W: Write>(
+    mut out: W,
+    cut: impl Fn(&mut W, u64) -> io::Result<()>,
+    records: impl IntoIterator<Item = TickRecord>,
+) -> io::Result<()> {
+    let mut line = Vec::new();
+    let mut whole = 0;
+    for record in records {
+        line.clear();
+        serde_json::to_writer(&mut line, &record)?;
+        line.push(b'\n');
+        if let Err(error) = out.write_all(&line) {
+            // Where that fails too, the first error says more.
+            let _ = cut(&mut out, whole);
+            return Err(error);
+        }
+        whole += line.len() as u64;
+    }
+    out.flush()
+}
+
 /// Milliseconds, to the microsecond.
 fn ms(time: Duration) -> f64 {
     (time.as_secs_f64() * 1e6).round() / 1e3
 }
 
-/// Where the time of a tick went. The dimensions tick one after the other, so their marks
-/// follow each other too; a dimension that rested still has those of an earlier tick.
+/// Where the time of a tick went. The dimensions tick one after the other, in the order of
+/// [`Dimension`], so their marks follow each other too; one that rested still has those of an
+/// earlier tick.
 fn stages(times: &TickTimes, world: &World) -> BTreeMap<Cow<'static, str>, f64> {
     let mut marks = TickStages::default();
     marks.mark_at("network events", times.start);
     // Until the first stage: long when a dimension ticks for the first time.
     marks.mark_at("schedule start", times.game);
-    for world in worlds(world) {
+    // They lie in another order, which changes whenever one is entered.
+    let mut ticked: Vec<&World> = worlds(world).collect();
+    ticked.sort_unstable_by_key(|world| Dimension::of(world));
+    for world in ticked {
         marks.extend_since(world.resource::<TickStages>(), times.game);
     }
     marks.mark_at("plugins", times.plugins);
@@ -164,28 +237,34 @@ fn stages(times: &TickTimes, world: &World) -> BTreeMap<Cow<'static, str>, f64> 
 #[derive(Debug, PartialEq, Serialize)]
 pub struct TickSummary {
     pub ticks: usize,
-    pub skipped_ticks: u64,
+    pub skipped_ticks: u128,
     pub mspt_mean_ms: f64,
     pub mspt_p50_ms: f64,
     pub mspt_p99_ms: f64,
     pub mspt_max_ms: f64,
     pub chunks_per_s: f64,
     pub wire_bytes_per_s: f64,
-    pub packets_dropped: u64,
+    pub packets_dropped: u128,
 }
 
 impl TickSummary {
-    /// Sums up the tick log at `path`.
+    /// Sums up the tick log at `path`. A last line without its end does not count: the server
+    /// was killed while it wrote it.
     pub fn read(path: &Path) -> Result<Self, String> {
         let at = |error: &dyn std::fmt::Display| format!("{}: {error}", path.display());
-        let file = File::open(path).map_err(|error| at(&error))?;
+        let mut file = BufReader::new(File::open(path).map_err(|error| at(&error))?);
         let mut records = Vec::new();
-        for (index, line) in BufReader::new(file).lines().enumerate() {
-            let record = line
-                .map_err(|error| error.to_string())
-                .and_then(|line| serde_json::from_str(&line).map_err(|error| error.to_string()))
-                .map_err(|error| at(&format!("line {}: {error}", index + 1)))?;
-            records.push(record);
+        let mut line = String::new();
+        loop {
+            line.clear();
+            let wrong = |error: String| at(&format!("line {}: {error}", records.len() + 1));
+            let read = file.read_line(&mut line);
+            read.map_err(|error| wrong(error.to_string()))?;
+            if !line.ends_with('\n') {
+                break;
+            }
+            let record = serde_json::from_str(&line);
+            records.push(record.map_err(|error| wrong(error.to_string()))?);
         }
         Self::of(&records).ok_or_else(|| at(&"no ticks"))
     }
@@ -197,9 +276,12 @@ impl TickSummary {
         mspt.sort_by(f64::total_cmp);
         let max = *mspt.last()?;
         let percentile = |share: f64| mspt[((mspt.len() - 1) as f64 * share).round() as usize];
-        let sum = |count: fn(&TickRecord) -> u64| records.iter().map(count).sum::<u64>();
+        // Wide enough for whatever a log says.
+        let sum = |count: fn(&TickRecord) -> u64| -> u128 {
+            records.iter().map(|record| u128::from(count(record))).sum()
+        };
         let skipped_ticks = sum(|record| record.skipped_ticks);
-        let seconds = (mspt.len() as u64 + skipped_ticks) as f64 * TICK_DURATION.as_secs_f64();
+        let seconds = (mspt.len() as u128 + skipped_ticks) as f64 * TICK_DURATION.as_secs_f64();
         Some(Self {
             ticks: mspt.len(),
             skipped_ticks,
@@ -220,9 +302,10 @@ mod tests {
     use tokio::sync::mpsc;
 
     use super::*;
-    use crate::dimension::{Dimension, within};
-    use crate::server::{GameServer, ServerConfig};
+    use crate::dimension::within;
+    use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
     use crate::world::WorldConfig;
+    use crate::world::ecs::ChunkPosition;
 
     fn server() -> GameServer {
         GameServer::with_config(ServerConfig {
@@ -231,41 +314,48 @@ mod tests {
         })
     }
 
-    const EVENTS: Duration = Duration::from_millis(20);
-
-    struct Written {
-        log: TickLog,
-        path: tempfile::TempPath,
+    /// A log at a path of its own.
+    fn log() -> (TickLog, tempfile::TempPath) {
+        let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        (TickLog::create(&path).unwrap(), path)
     }
 
-    impl Written {
-        fn new() -> Self {
-            let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
-            Self {
-                log: TickLog::create(&path).unwrap(),
-                path,
-            }
-        }
+    const EVENTS: Duration = Duration::from_millis(20);
 
-        /// Runs a tick of `server` as the server loop does, after [`EVENTS`] of network
-        /// events, and returns its line.
-        fn tick(&mut self, server: &mut GameServer) -> TickRecord {
-            let game = Instant::now();
-            let start = game - EVENTS;
-            server.tick();
-            let plugins = Instant::now();
-            let times = TickTimes {
-                due: start.into(),
-                start,
-                game,
-                plugins,
-                saving: Instant::now(),
-                took: start.elapsed(),
-            };
-            self.log.record(7, &times, server.ecs.world()).unwrap();
-            let text = std::fs::read_to_string(&self.path).unwrap();
-            assert!(text.ends_with('\n'));
-            serde_json::from_str(text.lines().last().unwrap()).unwrap()
+    /// Runs a tick of `server` as the server loop does, after [`EVENTS`] of network events
+    /// and before `leaving`, and returns its record.
+    fn tick(
+        log: &mut TickLog,
+        server: &mut GameServer,
+        leaving: impl FnOnce(&mut GameServer),
+    ) -> TickRecord {
+        let game = Instant::now();
+        let start = game - EVENTS;
+        server.tick();
+        let plugins = Instant::now();
+        let saving = Instant::now();
+        leaving(server);
+        let times = TickTimes {
+            due: start.into(),
+            start,
+            game,
+            plugins,
+            saving,
+            took: start.elapsed(),
+        };
+        log.measure(7, &times, server.ecs.world())
+    }
+
+    fn assert_adds_up(record: &TickRecord) {
+        let sum: f64 = record.stages_ms.values().sum();
+        let rounding = 0.001 * record.stages_ms.len() as f64;
+        assert!(
+            (sum - record.mspt_ms).abs() <= rounding,
+            "{sum}: {record:?}"
+        );
+        assert_eq!(record.stages_ms["network events"], ms(EVENTS));
+        for stage in ["schedule start", "packets", "chunks", "plugins", "saving"] {
+            assert!(record.stages_ms.contains_key(stage), "{stage}: {record:?}");
         }
     }
 
@@ -278,53 +368,75 @@ mod tests {
             world.run_schedule(crate::ecs::DimensionTick);
         })
         .unwrap();
-        let mut written = Written::new();
+        let (mut log, _path) = log();
         for _ in 0..2 {
-            let record = written.tick(&mut server);
-            assert_eq!(record.tick, 7);
-            assert_eq!(record.stages_ms["network events"], ms(EVENTS));
-            for stage in ["schedule start", "packets", "chunks", "plugins", "saving"] {
-                assert!(record.stages_ms.contains_key(stage), "{stage}: {record:?}");
-            }
-            let sum: f64 = record.stages_ms.values().sum();
-            let rounding = 0.001 * record.stages_ms.len() as f64;
-            assert!((sum - record.mspt_ms).abs() <= rounding, "{record:?}");
+            assert_adds_up(&tick(&mut log, &mut server, |_| ()));
         }
-        let text = std::fs::read_to_string(&written.path).unwrap();
-        assert_eq!(text.lines().count(), 2);
+    }
+
+    /// Whoever leaves the Nether after the tick makes the worlds lie in another order than
+    /// they ticked in.
+    #[test]
+    fn the_stages_add_up_when_a_player_leaves_the_nether() {
+        let test = || {
+            let runtime = tokio::runtime::Builder::new_current_thread().build();
+            let runtime = runtime.unwrap();
+            let _guard = runtime.enter();
+            let mut server = server();
+            let mut clients = Vec::new();
+            for (session, dimension) in [(1, Dimension::Nether), (2, Dimension::TheEnd)] {
+                let (outbound_tx, client) = mpsc::channel(1 << 16);
+                clients.push(client);
+                let player = PlayerSpawnData {
+                    session_id: session,
+                    display_name: format!("player {session}"),
+                    xuid: None,
+                    uuid: None,
+                    runtime_id: session as i64,
+                    position: glam::DVec3::new(0.5, 70.0, 0.5),
+                    saved_data: None,
+                    outbound_tx,
+                    chunk_radius: 1,
+                };
+                let spawned = server.in_dimension(dimension, |server| server.spawn_player(player));
+                spawned.expect("it runs").expect("it spawns");
+            }
+            let (mut log, _path) = log();
+            assert_adds_up(&tick(&mut log, &mut server, |_| ()));
+            let record = tick(&mut log, &mut server, |server| {
+                runtime.block_on(server.player_leaves(1));
+            });
+            let lie = worlds(server.ecs.world()).map(Dimension::of);
+            assert!(!lie.is_sorted(), "the order the test is about");
+            assert_eq!(record.players_online, 1);
+            assert_adds_up(&record);
+        };
+        let thread = std::thread::Builder::new().stack_size(64 << 20);
+        thread.spawn(test).unwrap().join().unwrap();
     }
 
     #[test]
     fn actors_and_chunks_of_every_dimension_count() {
         let mut server = server();
-        let mut written = Written::new();
-        let before = written.tick(&mut server);
-        let spawn = |world: &mut World| {
-            world.spawn(RuntimeId(900));
-            let chunk = world.spawn_empty().id();
-            let far = crate::world::ecs::ChunkPosition::new(500, 500);
-            world.resource_mut::<ChunkManager>().insert(far, chunk);
-        };
-        let times = TickTimes {
-            due: Instant::now().into(),
-            start: Instant::now(),
-            game: Instant::now(),
-            plugins: Instant::now(),
-            saving: Instant::now(),
-            took: Duration::ZERO,
-        };
-        spawn(server.ecs.world_mut());
-        within(server.ecs.world_mut(), Dimension::Nether, spawn).unwrap();
-        written.log.record(8, &times, server.ecs.world()).unwrap();
-        let text = std::fs::read_to_string(&written.path).unwrap();
-        let after: TickRecord = serde_json::from_str(text.lines().last().unwrap()).unwrap();
+        let (mut log, _path) = log();
+        let before = tick(&mut log, &mut server, |_| ());
+        let after = tick(&mut log, &mut server, |server| {
+            let spawn = |world: &mut World| {
+                world.spawn(RuntimeId(900));
+                let chunk = world.spawn_empty().id();
+                let far = ChunkPosition::new(500, 500);
+                world.resource_mut::<ChunkManager>().insert(far, chunk);
+            };
+            spawn(server.ecs.world_mut());
+            within(server.ecs.world_mut(), Dimension::Nether, spawn).unwrap();
+        });
         assert_eq!(after.entities_total, before.entities_total + 2);
         assert_eq!(after.chunks_loaded, before.chunks_loaded + 2);
     }
 
     #[test]
     fn ticks_the_loop_left_out_are_counted_once() {
-        let mut log = Written::new().log;
+        let (mut log, _path) = log();
         let start = tokio::time::Instant::now();
         let skipped =
             [0, 50, 100, 300, 350].map(|at| log.skipped(start + Duration::from_millis(at)));
@@ -334,7 +446,7 @@ mod tests {
     /// Each line has the drops since the one before, whoever joins and leaves meanwhile.
     #[test]
     fn dropped_packets_are_counted_once() {
-        let mut log = Written::new().log;
+        let (mut log, _path) = log();
         let mut world = World::new();
         let join = |world: &mut World, id| {
             let (tx, rx) = mpsc::channel(1);
@@ -359,9 +471,99 @@ mod tests {
         assert_eq!(log.dropped(&world), 0);
     }
 
+    fn records(ticks: std::ops::RangeInclusive<u64>) -> Vec<TickRecord> {
+        let record = |tick| TickRecord {
+            tick,
+            ..TickRecord::default()
+        };
+        ticks.map(record).collect()
+    }
+
+    fn read(text: &[u8]) -> Vec<TickRecord> {
+        let text = std::str::from_utf8(text).unwrap();
+        assert!(text.is_empty() || text.ends_with('\n'), "{text}");
+        let lines = text.lines().map(serde_json::from_str);
+        lines.collect::<Result<_, _>>().unwrap()
+    }
+
+    #[test]
+    fn a_closed_log_has_every_line() {
+        let (mut log, path) = log();
+        for record in records(1..=1000) {
+            log.send(record).unwrap();
+        }
+        drop(log);
+        assert_eq!(read(&std::fs::read(&path).unwrap()), records(1..=1000));
+    }
+
+    /// A disk that takes a few bytes at a time and is full after `room`.
+    struct Disk {
+        bytes: Vec<u8>,
+        room: usize,
+    }
+
+    impl Write for Disk {
+        fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+            let taken = bytes.len().min(7).min(self.room - self.bytes.len());
+            self.bytes.extend_from_slice(&bytes[..taken]);
+            if taken == 0 {
+                return Err(io::ErrorKind::StorageFull.into());
+            }
+            Ok(taken)
+        }
+
+        fn flush(&mut self) -> io::Result<()> {
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn a_full_disk_leaves_whole_lines() {
+        let line = serde_json::to_vec(&records(1..=1)[0]).unwrap().len() + 1;
+        for (room, lines) in [(0, 0), (line - 1, 0), (line * 3, 3), (line * 3 + 20, 3)] {
+            let mut disk = Disk {
+                bytes: Vec::new(),
+                room,
+            };
+            let cut = |disk: &mut &mut Disk, len| {
+                disk.bytes.truncate(len as usize);
+                Ok(())
+            };
+            let error = write_lines(&mut disk, cut, records(1..=9)).unwrap_err();
+            assert_eq!(error.kind(), io::ErrorKind::StorageFull);
+            assert_eq!(read(&disk.bytes), records(1..=lines));
+        }
+    }
+
+    /// The tick goes on whatever the disk does.
+    #[test]
+    fn a_disk_that_hangs_ends_the_log_and_not_the_tick() {
+        let (mut log, _path) = log();
+        let (lines, hangs) = sync_channel(2);
+        log.lines = Some(lines);
+        let sent: Vec<bool> = records(1..=3)
+            .into_iter()
+            .map(|record| log.send(record).is_ok())
+            .collect();
+        assert_eq!(sent, [true, true, false]);
+        assert!(log.writer.is_none(), "nobody waits for the writer");
+        drop(hangs);
+        assert!(log.send(TickRecord::default()).is_err());
+    }
+
+    fn written(text: &str) -> tempfile::TempPath {
+        let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
+        std::fs::write(&path, text).unwrap();
+        path
+    }
+
+    fn lines(records: &[TickRecord]) -> String {
+        let lines = records.iter().map(|r| serde_json::to_string(r).unwrap());
+        lines.map(|line| line + "\n").collect()
+    }
+
     #[test]
     fn a_log_is_summed_up() {
-        let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
         let records: Vec<TickRecord> = (1..=99)
             .map(|tick| TickRecord {
                 tick,
@@ -373,33 +575,52 @@ mod tests {
                 ..TickRecord::default()
             })
             .collect();
-        let lines = records
-            .iter()
-            .map(|r| serde_json::to_string(r).unwrap() + "\n");
-        std::fs::write(&path, lines.collect::<String>()).unwrap();
         // 99 ticks and a skipped one are 5 seconds.
-        assert_eq!(
-            TickSummary::read(&path).unwrap(),
-            TickSummary {
-                ticks: 99,
-                skipped_ticks: 1,
-                mspt_mean_ms: 50.0,
-                mspt_p50_ms: 50.0,
-                mspt_p99_ms: 98.0,
-                mspt_max_ms: 99.0,
-                chunks_per_s: 198.0 / 5.0,
-                wire_bytes_per_s: 99_000.0 / 5.0,
-                packets_dropped: 1,
-            }
-        );
+        let summary = TickSummary {
+            ticks: 99,
+            skipped_ticks: 1,
+            mspt_mean_ms: 50.0,
+            mspt_p50_ms: 50.0,
+            mspt_p99_ms: 98.0,
+            mspt_max_ms: 99.0,
+            chunks_per_s: 198.0 / 5.0,
+            wire_bytes_per_s: 99_000.0 / 5.0,
+            packets_dropped: 1,
+        };
+        let whole = lines(&records);
+        assert_eq!(TickSummary::read(&written(&whole)).unwrap(), summary);
+        // The server was killed in the middle of the next line.
+        let cut = whole + "{\"tick\":100,\"mspt";
+        assert_eq!(TickSummary::read(&written(&cut)).unwrap(), summary);
+    }
+
+    #[test]
+    fn huge_counts_are_summed_up() {
+        let most = TickRecord {
+            mspt_ms: 1.0,
+            chunks_sent: u64::MAX,
+            wire_bytes_out: u64::MAX,
+            packets_dropped: u64::MAX,
+            skipped_ticks: u64::MAX,
+            ..TickRecord::default()
+        };
+        let path = written(&lines(&[most.clone(), most]));
+        let summary = TickSummary::read(&path).unwrap();
+        assert_eq!(summary.skipped_ticks, 2 * u128::from(u64::MAX));
+        assert_eq!(summary.packets_dropped, 2 * u128::from(u64::MAX));
+        assert!((summary.chunks_per_s - 20.0).abs() < 1e-9, "{summary:?}");
+        let json = serde_json::to_string(&summary).unwrap();
+        assert!(!json.contains("null"), "{json}");
     }
 
     #[test]
     fn a_log_that_is_none_is_refused() {
-        let path = tempfile::NamedTempFile::new().unwrap().into_temp_path();
-        assert!(TickSummary::read(&path).unwrap_err().ends_with("no ticks"));
-        std::fs::write(&path, "{\"tick\":1}\n").unwrap();
-        let error = TickSummary::read(&path).unwrap_err();
-        assert!(error.contains("line 1: missing field"), "{error}");
+        for text in ["", "{\"tick\":1}"] {
+            let error = TickSummary::read(&written(text)).unwrap_err();
+            assert!(error.ends_with("no ticks"), "{error}");
+        }
+        let good = lines(&records(1..=1));
+        let error = TickSummary::read(&written(&(good + "{\"tick\":2}\n"))).unwrap_err();
+        assert!(error.contains("line 2: missing field"), "{error}");
     }
 }

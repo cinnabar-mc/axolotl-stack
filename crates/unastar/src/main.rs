@@ -40,9 +40,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     run_server(bench)
 }
 
-/// The `--bench-out` and `--bench-seed` of a server, and the tick log `--bench-summary` asks
-/// about instead of one. A benchmark option that is misspelt stops the start: the run would
-/// not measure what it was meant to. Other arguments do nothing.
+/// The `--bench-out` and `--bench-seed` of a server, or the tick log `--bench-summary` asks
+/// about instead of one. A benchmark option that makes no sense stops the start: the run
+/// would not measure what it was meant to. Other arguments do nothing.
 fn bench_options(
     mut args: impl Iterator<Item = OsString>,
 ) -> Result<(BenchOptions, Option<PathBuf>), String> {
@@ -53,19 +53,30 @@ fn bench_options(
         if !name.starts_with("--bench") {
             continue;
         }
-        let value = args.next();
+        // The next option is no value: a file of such a name is `./--name`.
+        let value = args
+            .next()
+            .filter(|value| !value.is_empty() && !value.to_string_lossy().starts_with('-'));
         let value = || value.ok_or_else(|| format!("{name} needs a value"));
-        match &*name {
-            "--bench-out" => bench.out = Some(value()?.into()),
-            "--bench-summary" => summary = Some(value()?.into()),
+        let before = match &*name {
+            "--bench-out" => bench.out.replace(value()?.into()).is_some(),
+            "--bench-summary" => summary.replace(value()?.into()).is_some(),
             "--bench-seed" => {
                 let value = value()?;
                 let seed = value.to_str().and_then(|seed| seed.parse().ok());
                 let expected = || format!("{name} must be 0 to {}, not {value:?}", u64::MAX);
-                bench.seed = Some(seed.ok_or_else(expected)?);
+                bench.seed.replace(seed.ok_or_else(expected)?).is_some()
             }
             _ => return Err(format!("there is no option {name}")),
+        };
+        if before {
+            return Err(format!("{name} is given twice"));
         }
+    }
+    if summary.is_some() && bench != BenchOptions::default() {
+        return Err(
+            "--bench-summary starts no server: leave out --bench-out and --bench-seed".into(),
+        );
     }
     Ok((bench, summary))
 }
@@ -108,6 +119,68 @@ async fn run_server(bench: BenchOptions) -> Result<(), Box<dyn std::error::Error
     // Create and run server
     let mut server = UnastarServer::new(Arc::new(app_config)).await?;
     server.run().await
+}
+
+#[test]
+fn benchmark_options_are_read_or_refused() {
+    let read = |args: &[&str]| bench_options(args.iter().map(OsString::from));
+    let bench = |out: Option<&str>, seed| BenchOptions {
+        out: out.map(PathBuf::from),
+        seed,
+    };
+    for (args, options) in [
+        (&[][..], (bench(None, None), None)),
+        (&["--other", "x"], (bench(None, None), None)),
+        (&["--bench-seed", "0"], (bench(None, Some(0)), None)),
+        (
+            &["--bench-seed", "7", "--bench-out", "a.jsonl"],
+            (bench(Some("a.jsonl"), Some(7)), None),
+        ),
+        (
+            &["--bench-out", "./--bench-seed"],
+            (bench(Some("./--bench-seed"), None), None),
+        ),
+        (
+            &["--bench-summary", "a.jsonl"],
+            (bench(None, None), Some("a.jsonl".into())),
+        ),
+    ] {
+        assert_eq!(read(args), Ok(options), "{args:?}");
+    }
+    for (args, complaint) in [
+        (&["--bench-out"][..], "--bench-out needs a value"),
+        (&["--bench-out", ""], "--bench-out needs a value"),
+        (
+            &["--bench-out", "--bench-seed", "7"],
+            "--bench-out needs a value",
+        ),
+        (
+            &["--bench-summary", "--bench-out", "a"],
+            "--bench-summary needs a value",
+        ),
+        (&["--bench-seed", "-1"], "--bench-seed needs a value"),
+        (&["--bench-seed", "seven"], "--bench-seed must be"),
+        (
+            &["--bench-seed", "18446744073709551616"],
+            "--bench-seed must be",
+        ),
+        (
+            &["--bench-out", "a", "--bench-out", "b"],
+            "--bench-out is given twice",
+        ),
+        (&["--bench-out=a"], "no option --bench-out=a"),
+        (
+            &["--bench-summary", "a", "--bench-seed", "7"],
+            "starts no server",
+        ),
+        (
+            &["--bench-out", "b", "--bench-summary", "a"],
+            "starts no server",
+        ),
+    ] {
+        let refused = read(args).unwrap_err();
+        assert!(refused.contains(complaint), "{args:?}: {refused}");
+    }
 }
 
 #[test]

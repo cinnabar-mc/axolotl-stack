@@ -62,8 +62,8 @@ span.record("uuid", &uuid.to_string());
 - **Hot paths** (batch encode/decode, crypto, per-packet I/O) emit nothing at
   `debug` or above. Per-packet visibility is opt-in: `TRACE` events under the
   `jolyne::wire` target (`RUST_LOG=jolyne::wire=trace`, one line per batch and
-  packet) and the `PacketObserver` hook (zero cost when unset); counters are in
-  `ConnectionMetrics`. An inbound `PacketViolationWarning` is logged at `warn`.
+  packet) and the `PacketObserver` hook (zero cost when unset), which also hears of every
+  batch the transport accepted; counters are in `ConnectionMetrics`. An inbound `PacketViolationWarning` is logged at `warn`.
 - **Auth**: secrets are never logged; failures are `warn`.
 
 ## 3. Feature flags
