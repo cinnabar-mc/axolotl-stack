@@ -14,7 +14,7 @@
 
 use std::time::{Duration, Instant};
 
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::FlushMode;
 use jolyne::config::ConnectionOptions;
 use jolyne::proto::conn::{Connection, Framing, Security};
@@ -23,6 +23,7 @@ use super::*;
 use crate::entity::EntityRandom;
 use crate::entity::components::PlayerSession;
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::server::game::test_support::tick_until_loaded;
 use crate::server::player_view::{RelayedMove, RelayedMoves};
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::WorldConfig;
@@ -86,9 +87,16 @@ impl Crowd {
             let connection = Connection::new(Framing::RakNet, Security::Game, options);
             crowd.connections.push(connection);
         }
-        for index in 0..mobs {
-            let along = |index: usize| (index % 24) as f64 - 11.5;
-            let spot = DVec3::new(along(index), 16.0, along(index / 24));
+        let along = |index: usize| (index % 32) as f64 * 2.0 - 31.5;
+        let spots: Vec<DVec3> = (0..mobs)
+            .map(|index| DVec3::new(along(index), 16.0, along(index / 32)))
+            .collect();
+        let ground: Vec<IVec3> = spots
+            .iter()
+            .map(|spot| spot.floor().as_ivec3() - IVec3::Y)
+            .collect();
+        tick_until_loaded(&mut crowd.server, &ground, GameServer::tick);
+        for spot in spots {
             let world = crowd.server.ecs.world_mut();
             spawn_mob(world, "minecraft:cow", spot, 0.0, SpawnCause::Spawned).expect("a cow");
         }
