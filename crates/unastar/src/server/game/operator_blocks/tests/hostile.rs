@@ -441,7 +441,13 @@ fn members_reach_no_command_that_copies_blocks() {
     ] {
         let output = crate::command::run_as_player(bench.world(), player, line).unwrap();
         let key = &output.messages[0].key;
-        assert_eq!(key, "commands.generic.error.permissions", "{line}");
+        // Who is no operator selects nobody, and hears of that first.
+        let refusal = if line.contains('@') {
+            "commands.generic.permission.selector"
+        } else {
+            "commands.generic.error.permissions"
+        };
+        assert_eq!(key, refusal, "{line}");
     }
     bench.tick(3);
     assert!(!bench.marked());

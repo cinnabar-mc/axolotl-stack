@@ -298,7 +298,7 @@ pub fn restore(world: &mut World, mob: Entity, fields: &Fields) -> Result<(), Ac
     let recipes = match saved.get(RECIPES) {
         None => return Ok(()),
         Some(NBTTag::List(recipes)) => &recipes.0,
-        Some(_) => return Err(wrong(RECIPES, "a list")),
+        Some(_) => return Err(wrong(OFFERS, "a Compound with a list")),
     };
     let path: Arc<str> = match (fields.get(TABLE), &config) {
         (Some(NBTTag::String(path)), _) => Arc::from(path.0.as_str()),
@@ -310,7 +310,14 @@ pub fn restore(world: &mut World, mob: Entity, fields: &Fields) -> Result<(), Ac
     let offers = recipes
         .iter()
         .take(MAX_OFFERS)
-        .filter_map(|recipe| read_offer(world, recipe).transpose())
+        .filter_map(|recipe| match read_offer(world, recipe) {
+            // It costs the offer, unless that has things nobody knows here.
+            Err(error @ ActorDecodeError::WrongType { .. }) => {
+                tracing::warn!(%error, "A villager comes back without one of its offers");
+                None
+            }
+            offer => offer.transpose(),
+        })
         .collect::<Result<Vec<_>, _>>()?;
     let requirements = match &config {
         Some(config) if config.path == path => requirements(config),

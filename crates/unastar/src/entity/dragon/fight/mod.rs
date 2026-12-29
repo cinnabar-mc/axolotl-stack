@@ -27,7 +27,7 @@ mod tests;
 use std::collections::BTreeSet;
 
 use bevy_ecs::prelude::*;
-use glam::{DVec3, IVec3};
+use glam::IVec3;
 use tracing::{info, warn};
 use unastar_data::actor_identifiers::ActorType;
 
@@ -126,7 +126,7 @@ impl DragonFight {
 
     fn stage(&self) -> Option<Stage> {
         Some(Stage {
-            centre: self.origin()?.as_dvec3() + DVec3::new(0.5, 0.0, 0.5),
+            centre: self.origin()?.as_dvec3(),
             experience: if self.saved.killed_before {
                 LATER_EXPERIENCE
             } else {

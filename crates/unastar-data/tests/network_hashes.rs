@@ -65,5 +65,5 @@ fn every_state_hash_is_fnv1a_of_its_little_endian_state_nbt() {
             checked += 1;
         }
     }
-    assert_eq!(checked, 22_091);
+    assert_eq!(checked, 25_047);
 }

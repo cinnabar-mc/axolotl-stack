@@ -312,6 +312,8 @@ fn renamed(registry: &BlockRegistry, state: u32, target: u32) -> Option<u32> {
 /// What an update decided for one producer.
 enum Change {
     Torch(IVec3, bool),
+    /// A repeater is held as it is by one beside it, or let go.
+    Locked(IVec3, bool),
     Repeater(IVec3, bool),
     Comparator(IVec3, u8),
     Observer(IVec3, bool),
@@ -1049,6 +1051,16 @@ impl Redstone {
                                 Kind::Repeater { .. } | Kind::Comparator { .. }
                             ) && power::emits(&view, neighbour, side.opposite()).0 > 0
                         });
+                        // The state tells it since 1.26.60. In which tick BDS
+                        // writes it is not measured (provisional).
+                        let shows = view.state(pos).is_some_and(|state| {
+                            let entry = registry.get_by_runtime_id(state);
+                            let shown = entry.and_then(|entry| entry.state_value(state, "locked"));
+                            shown == Some(StateValue::Byte(1))
+                        });
+                        if locked != shows {
+                            changes.push(Change::Locked(pos, locked));
+                        }
                         if locked {
                             continue;
                         }
@@ -1150,6 +1162,12 @@ impl Redstone {
                     if let Some(state) = world.block_at(pos)
                         && let Some(next) = renamed(registry, state, name)
                     {
+                        self.write(world, table, pos, next);
+                    }
+                }
+                Change::Locked(pos, locked) => {
+                    if let Some(state) = world.block_at(pos) {
+                        let next = with_byte(registry, state, "locked", locked);
                         self.write(world, table, pos, next);
                     }
                 }

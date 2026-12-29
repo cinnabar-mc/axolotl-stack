@@ -2,7 +2,7 @@
 //! what is placed, broken or walked on as wool or carpet makes none.
 //!
 //! The vanilla pack says so for the wool slabs and stairs
-//! (`can_occlude_vibrations`, `can_dampen_vibrations`); for wool and carpets,
+//! (`minecraft:vibration_properties`); for wool and carpets,
 //! which it ships no document for, it is the Minecraft Wiki's rule. How the
 //! line is drawn is Java Edition's: six lines, each from a hair beside the
 //! middle of the block the vibration starts in to the middle of the

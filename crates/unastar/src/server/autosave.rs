@@ -78,9 +78,9 @@ use crate::dimension::{self, ActorRef, Dimension};
 use crate::entity::components::{PlayerUuid, Position};
 use crate::entity::mob::persistence::loose::kept::Ages;
 use crate::entity::mob::persistence::{
-    ChunkSnapshot, Exchanged, MobUniqueId, Unsaved, actors_to_encode, chunks_awaiting_mob_writes,
-    chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges, note_waits,
-    snapshot_in_passing, unsaved_chunks,
+    ChunkSnapshot, Exchanged, ListsWritten, MobUniqueId, Unsaved, actors_to_encode,
+    chunks_awaiting_mob_writes, chunks_with_exchanges, encode_ahead, home_chunk, note_exchanges,
+    note_waits, snapshot_in_passing, unsaved_chunks,
 };
 use crate::server::game::roster::OnlineRoster;
 use crate::server::game::types::PlayerStores;
@@ -232,6 +232,8 @@ enum Written {
         pos: ChunkPos,
         /// Unique ids of the actors in the column, for [`ChunkActorStore`].
         actors: Vec<i64>,
+        /// Those whose records the write deletes.
+        removed: Vec<i64>,
         copied: Copied,
         /// The mobs in the column that are in the world.
         mobs: Vec<ActorRef>,
@@ -862,7 +864,8 @@ impl Autosave {
                 terrain,
             };
             let stored = self.stored.get(&saved);
-            if !old && stored.is_some_and(|stored| stored.actors == copied.actors) {
+            let same = stored.is_some_and(|stored| stored.actors == copied.actors);
+            if !old && same && column.removed_actors.is_empty() {
                 continue;
             }
             column.terrain_stored =
@@ -881,6 +884,7 @@ impl Autosave {
                 chunk: saved,
                 pos,
                 actors,
+                removed: column.removed_actors.clone(),
                 copied,
                 mobs: mobs.collect(),
                 untouched,
@@ -986,6 +990,7 @@ impl Autosave {
             Written::Chunk {
                 chunk,
                 actors,
+                removed,
                 copied,
                 mobs,
                 untouched,
@@ -999,6 +1004,7 @@ impl Autosave {
                         }
                     }
                 }
+                let mut lists = None;
                 if let Some(mut entity) = chunk.get_mut(world) {
                     entity.remove::<SaveInFlight>();
                     if !saved && let Some(mut flags) = entity.get_mut::<ChunkStateFlags>() {
@@ -1011,9 +1017,14 @@ impl Autosave {
                     if let Some(mut store) = entity.get_mut::<ChunkActorStore>() {
                         store.writing = Vec::new();
                         if saved {
+                            let listed = actors.clone();
+                            lists = Some(ListsWritten::from_lists(&store.stored, listed, removed));
                             store.stored = actors;
                         }
                     }
+                }
+                if let Some(lists) = lists {
+                    lists.settle(world);
                 }
                 if saved {
                     self.stored.insert(chunk, copied);

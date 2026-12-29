@@ -31,8 +31,11 @@ So 1.26.71 speaks 2259 and nothing else, the number of 1.26.70.
 | self-signed ES384 token, `cpk` and `x5u` as base64 DER, that domain | accepted |
 
   Not asked: the DER form with another domain.
-- With `enable-lan-visibility=false` nobody answers discovery at UDP 7551, although the port is open. What an offer from the local
-  network gets, online or offline, is therefore not known.
+- With `enable-lan-visibility=false` nobody answers discovery at UDP 7551, although the port is open.
+- With `enable-lan-visibility=true` (on for 37 seconds, `online-mode=true`): discovery finds the server, and `GET /v1/join` answers
+  `{"name","protocol":2259,"version":"1.26.71","level","players","maxPlayers","gameType"}`. An offer over discovery without an identity got
+  neither a connection nor an error in 15 seconds, twice. Whether the server keeps silent or the offer of our client is at fault is not
+  known: there was no run with `online-mode=false` beside it.
 
 ## Whose login it is
 

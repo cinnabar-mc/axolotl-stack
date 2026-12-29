@@ -14,6 +14,7 @@
 //! - A fence gate is `in_wall_bit` when a wall stands on either side along
 //!   its panel, open or closed (`measured/block_updates/gate_in_wall.json`);
 //!   fences, panes and other blocks do not count.
+//! - Dust and chorus plants: [`super::arms`].
 //! - Moss, dripleaf and spikes: [`super::plants::shaped`].
 
 use glam::IVec3;
@@ -40,6 +41,7 @@ pub(crate) fn shaped(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, 
     if entry.string_id == TRIPWIRE {
         state = tripwire_links(blocks, pos, entry, state);
     }
+    let state = super::arms::shaped(blocks, pos, entry, state);
     super::plants::shaped(blocks, pos, entry, state)
 }
 

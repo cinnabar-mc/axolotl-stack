@@ -672,7 +672,7 @@ async fn zombie_kills_and_bot_respawns(bot: &mut Bot) {
     // The bot comes back at the world spawn itself.
     bot.run_command("/gamerule spawnradius 0", "commands.gamerule.success")
         .await;
-    bot.run_command("/time set midnight", "commands.time.set")
+    bot.run_command("/time set midnight", "commands.time.clock.set")
         .await;
     // The default spawn location puts the bot's eye at y 17, its feet inside
     // the platform; a real client lands and reports itself standing on top.

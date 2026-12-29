@@ -6,17 +6,19 @@
 //! the input all the same, and the client's state is taken only as far as the
 //! copy itself could have come with what the trust is about ([`Allowance`]):
 //!
-//! - its position no farther sideways than the copy's own move, or than the
-//!   boots or current in question can carry it; level with the copy, or
-//!   within what the block in question can do to its height;
+//! - its position no farther sideways than the copy's own move; level with the
+//!   copy, or within what the block in question can do to its height;
 //! - along a way the player's box fits through, not only to a free place;
 //! - its velocity no faster than the copy's own after the input, at that
-//!   distance; up no faster than the copy's, down no faster than a fall. Of a client
-//!   that is only slower the velocity is not read at all, as BDS 1.26.51 never reads it
-//!   (`technical/claims.json`): it follows from the way the client went;
+//!   distance; up no faster than the copy's, down no faster than a fall;
 //! - its ground contact only where the copy has it or it stands on something;
 //! - and while a knockback plays out, its position and velocity no farther from
 //!   the copy's than its keys and the thing in question bring them in one input.
+//!
+//! A client that goes by only a part of its keys' push, an item in use for example, is
+//! recognised by where exactly that part takes it ([`Trust::Slowed`]), and goes on as the
+//! simulation says. The velocity it reports is not read there, as BDS 1.26.51 never reads
+//! it (`technical/claims.json`). One that is slower in any other way is judged.
 //!
 //! What a client reports therefore never adds to what it can do: a false
 //! position, velocity or landing is worth no more than an honest one. An input
@@ -32,12 +34,12 @@ mod attack;
 #[cfg(test)]
 mod tests;
 
-use super::authority::{self, Authority, Reported, TINY, Verdict};
+use super::authority::{self, Authority, Ground, Reported, TINY, Verdict};
 use super::impulse::{self, Impulse};
 use super::{
-    Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, CURRENT, Changes, Controls,
-    Enchantments, GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT,
-    Solid, Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
+    Aabb, BASE_GROUND_FRICTION, BlockKind, Body, CLIMB_SPEED, Changes, Controls, Enchantments,
+    GRAVITY, IMPULSE_SCALE, JUMP_DELAY, JUMP_VELOCITY, LiquidKind, Pose, STEP_HEIGHT, Solid,
+    Terrain, VERTICAL_DRAG, WIDTH, clip_all, collisions, rest, slack,
 };
 
 /// One input as a client sends it.
@@ -74,11 +76,8 @@ pub enum Trust {
     Flight,
     /// A block the simulation does not reproduce is near.
     Block,
-    /// The copy is in a space only a crawling player fits.
-    Crawl,
-    /// Only slower than the copy's own simulation of the input, which does
-    /// not model every slowdown (an item in use): no farther, level with it, so
-    /// never an advantage.
+    /// Where a part of its keys' push takes it, which the copy does not know of (an item
+    /// in use): a player may always press a stick less far, so never an advantage.
     Slowed,
     /// The first input after joining or respawning, close to the spawn
     /// point: the copy starts where the client does.
@@ -116,8 +115,11 @@ const RESTING: f32 = -GRAVITY * VERTICAL_DRAG;
 /// How many times its acceleration a walk on ordinary ground reaches a tick.
 const WALK_TOP: f32 = IMPULSE_SCALE / (1.0 - BASE_GROUND_FRICTION);
 
-/// The inputs after a knockback during which a client slower than the
-/// copy is judged, not taken: the knockback must play out as BDS's.
+/// What the rounding of the wire can put a client off by that moves as the copy does.
+const ROUNDING: f32 = 1.0e-4;
+
+/// The inputs a knockback takes to play out: that long a trusted client goes no farther
+/// from it than its keys can bring it ([`Near`]).
 const PUSH_SETTLE: u8 = 20;
 
 /// The inputs after which a client has heard of a knockback or a change of its
@@ -259,7 +261,7 @@ pub struct Motion {
     pub corrections: u32,
     /// How the last input was taken.
     pub last: Option<Judgement>,
-    /// Inputs left after a knockback in which a slower client is judged.
+    /// Inputs left of the [`PUSH_SETTLE`] after a knockback.
     pushed: u8,
     /// Knockbacks the client had not seen when the copy took its state, the
     /// oldest first, each with the inputs left in which it may still show.
@@ -273,6 +275,12 @@ pub struct Motion {
     /// the inputs left in which the client may still go by them.
     effects: MovementEffects,
     late_effects: Option<(MovementEffects, u8)>,
+    /// The last input flew: the one that ends a flight still moves as one.
+    flew: bool,
+    /// The part of its keys' push the client was last seen to move by where that was not
+    /// all ([`Way::of_less`]), and the inputs left in which the copy goes on by it while
+    /// where the client is does not tell.
+    less: Option<(f32, u8)>,
     /// How much less far than allowed the client went while it was trusted, at
     /// most [`SPARE`]: it may still catch up on that.
     spare: f32,
@@ -493,16 +501,11 @@ pub fn room_at(terrain: &impl Terrain, feet: [f32; 3]) -> Option<Pose> {
 }
 
 /// How far past the copy's own simulation of an input a client's state is
-/// taken: what the thing it is trusted for can add. Nothing for a client that
-/// is only slower.
+/// taken: what the thing it is trusted for can add.
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 struct Allowance {
-    /// What it can add to the copy's sideways move in one input.
-    push: f32,
     /// How far over where it started the input a player can be.
     climb: Option<f32>,
-    /// How much faster than the copy a player can fall.
-    sink: f32,
     /// How fast upwards it carries a player, if it does.
     lift: Option<f32>,
     /// How much farther sideways it may catch up in all, which gives it no
@@ -510,32 +513,6 @@ struct Allowance {
     spare: f32,
     /// Whether powder snow is ground.
     treads_snow: bool,
-    /// How much a current pushes it in one input, any way.
-    current: f32,
-    /// Whether the velocity it reports counts, within the bounds: where the simulation
-    /// may not know what the place does to it.
-    claims_velocity: bool,
-}
-
-/// The higher of what there is.
-fn higher(a: Option<f32>, b: Option<f32>) -> Option<f32> {
-    a.zip(b).map(|(a, b)| a.max(b)).or(a).or(b)
-}
-
-impl Allowance {
-    /// Both at once.
-    fn and(self, other: Self) -> Self {
-        Self {
-            push: self.push + other.push,
-            climb: higher(self.climb, other.climb),
-            sink: self.sink + other.sink,
-            lift: higher(self.lift, other.lift),
-            spare: self.spare.max(other.spare),
-            treads_snow: self.treads_snow || other.treads_snow,
-            current: self.current + other.current,
-            claims_velocity: self.claims_velocity || other.claims_velocity,
-        }
-    }
 }
 
 impl Motion {
@@ -556,6 +533,8 @@ impl Motion {
             unheard: None,
             effects: MovementEffects::default(),
             late_effects: None,
+            flew: false,
+            less: None,
             spare: 0.0,
             settling: true,
             held_press: false,
@@ -601,6 +580,7 @@ impl Motion {
         self.late.clear();
         self.deaf = 0;
         self.unheard = None;
+        self.flew = false;
         self.spare = 0.0;
         self.held_press = false;
         self.moves.clear();
@@ -783,8 +763,10 @@ impl Motion {
         self.push.is_some() || self.pushed == PUSH_SETTLE || !self.moves.is_empty()
     }
 
-    /// What `input` is trusted for besides flight and what that allows: the
-    /// blocks around the copy or a crawl space. Both at once add up.
+    /// What `input` is trusted for besides flight and what that allows: powder snow
+    /// around the copy ([`Block::confirmed`]).
+    ///
+    /// [`Block::confirmed`]: super::Block::confirmed
     fn allowance(
         &self,
         input: &Input,
@@ -792,25 +774,8 @@ impl Motion {
         gear: &MovementGear,
     ) -> Option<(Trust, Allowance)> {
         let body = &self.body;
-        let search = body.reach();
-        let mut found: Option<(Trust, Allowance)> = None;
-        let mut add = |trust, allowance: Allowance| {
-            found = Some(match found {
-                Some((first, before)) => (first, before.and(allowance)),
-                None => (trust, allowance),
-            });
-        };
-        if !every_block(&search, 1, |pos| terrain.confirmed(pos)) {
-            add(Trust::Block, unmeasured_blocks(body, input, terrain, gear));
-        }
-        if room_at(terrain, body.feet).is_some_and(|pose| pose != Pose::Standing) {
-            let crawls = Allowance {
-                claims_velocity: true,
-                ..Allowance::default()
-            };
-            add(Trust::Crawl, crawls);
-        }
-        found
+        let judged = every_block(&body.reach(), 1, |pos| terrain.confirmed(pos));
+        (!judged).then(|| (Trust::Block, powder_snow(body, input, terrain, gear)))
     }
 
     /// Carry the player's movement effects and `gear` on the copy, and remember the
@@ -858,8 +823,8 @@ impl Motion {
                 late_push: false,
             };
         }
-        if situation.flight {
-            return self.fly(input, situation.elytra);
+        if std::mem::replace(&mut self.flew, situation.flight) || situation.flight {
+            return self.fly(input, terrain, situation);
         }
         self.simulate(input, terrain, situation)
     }
@@ -876,6 +841,7 @@ impl Motion {
         self.deaf = self.deaf.saturating_sub(1);
         self.pushed = self.pushed.saturating_sub(1);
         self.unheard = self.unheard.and_then(Unheard::later);
+        self.less = count_down(self.less);
         let mut late_push = false;
         if let Some(push) = self.overdue() {
             late_push = self.push.is_none();
@@ -900,12 +866,10 @@ impl Motion {
             self.pushed = PUSH_SETTLE;
         }
         let pull = self.authority.take_pull();
+        let own = self.body.velocity;
         for (velocity, pull) in self.body.velocity.iter_mut().zip(pull) {
             *velocity += pull;
         }
-        // Only a move the keys drive can be slowed: a pull, or momentum
-        // after the keys are let go, moves the copy as BDS's.
-        let driven = pull == [0.0; 3] && keys(&controls);
         self.wear_elytra(situation.elytra, terrain);
         if self.rocket > 0 {
             impulse::drive(&mut self.body, &controls);
@@ -926,12 +890,26 @@ impl Motion {
                     after = now;
                 }
             }
+            if after.apart(claim) > TINY
+                && let Some((effects, _)) = self.late_effects
+            {
+                // Effects that changed a moment ago, which it still moves by.
+                let mut before = after.before;
+                effects.act_on(&mut before);
+                let still = Way::of(before, controls, input, terrain);
+                if still.apart(claim) < after.apart(claim) {
+                    after = still;
+                }
+            }
+        }
+        if after.meets(claim) {
+            self.less = None;
         }
         if let Some((trust, allowance)) = trusted {
             let ways = self.ways(after, &allowance, input, terrain);
             if let Some(taken) = self.nearest(&ways, &allowance, input, terrain) {
                 let way = taken.way;
-                let far = way.far(&allowance);
+                let far = way.far();
                 let went = horizontal(taken.body.feet, way.before.feet);
                 self.spare = (self.spare + far - went).clamp(0.0, SPARE);
                 heard = way.heard;
@@ -948,27 +926,41 @@ impl Motion {
                     ..way
                 };
             }
-        } else if driven
-            && self.deaf <= DEAF - PUSH_SETTLE
-            && self.authority.trusting()
-            && after.apart(claim) > TINY
-            && after.slowed(claim)
-        {
-            let near = (self.pushed > 0).then(|| {
-                let still = Way::of(before, let_go(&controls), input, terrain);
-                Near::of(&still, &after, &Allowance::default())
-            });
-            let way = Way { near, ..after };
-            if let Some(body) = way.take(input, &Allowance::default(), terrain)
-                && distance(body.feet, claim) <= TINY
-            {
+        } else if keys(&controls) && self.deaf <= DEAF - PUSH_SETTLE && !after.meets(claim) {
+            // The pull is the copy's, not the client's.
+            let unpulled = match heard {
+                Heard::Now(_) => after.before,
+                _ => Body {
+                    velocity: own,
+                    ..after.before
+                },
+            };
+            let less = Way::of_less(unpulled, input, terrain);
+            if let Some((part, way)) = less.filter(|(_, way)| way.meets(claim)) {
+                if after.apart(claim) > TINY {
+                    self.less = Some((part, LATE));
+                }
+                self.hears(heard, input, terrain);
+                let late_push = late_push || matches!(heard, Heard::Now(_));
+                // Fewer keys, and still the sprint it says it is in.
+                let mut body = way.after;
+                carry_on(&mut body, input);
                 let outcome = self.trusted(body, Trust::Slowed, &way.changes);
                 return self.told(outcome, &way.before, late_push);
+            }
+            if let Some((part, _)) = self.less {
+                // Off for another reason: far off it does not tell what its keys do, and
+                // they most likely still do what they did.
+                let less = Way::of(after.before, only(&controls, part), input, terrain);
+                let apart = after.apart(claim);
+                if apart > authority::ACCEPT || less.apart(claim) < apart {
+                    after = less;
+                }
             }
         }
         self.hears(heard, input, terrain);
         let late_push = late_push || matches!(heard, Heard::Now(_));
-        let outcome = self.judged(after, claim, terrain);
+        let outcome = self.judged(after, input, terrain);
         self.told(outcome, &after.before, late_push)
     }
 
@@ -986,7 +978,7 @@ impl Motion {
             // Where the client is agrees; how fast it says it goes may not.
             let near = (self.pushed > 0).then(|| {
                 let still = Way::of(own.before, let_go(&input.controls), input, terrain);
-                Near::of(&still, &own, allowance)
+                Near::of(&still, &own)
             });
             return vec![Way { near, ..own }];
         }
@@ -1026,7 +1018,7 @@ impl Motion {
                     // Any client may let go of the keys, so it need not brake as
                     // hard as the copy.
                     let still = of(let_go(&input.controls));
-                    let near = |way: &Way| knocked.then(|| Near::of(&still, way, allowance));
+                    let near = |way: &Way| knocked.then(|| Near::of(&still, way));
                     let pressed = keys(&input.controls).then(|| {
                         let way = of(input.controls);
                         Way {
@@ -1152,18 +1144,26 @@ impl Motion {
         }
     }
 
-    /// Judge `claim` against the copy after `way`.
-    fn judged(&mut self, way: Way, claim: [f32; 3], terrain: &impl Terrain) -> Outcome {
+    /// Judge where `input` says the client is against the copy after `way`.
+    fn judged(&mut self, way: Way, input: &Input, terrain: &impl Terrain) -> Outcome {
         self.body = way.after;
-        let start = way.before.feet;
-        let moved = self.body.feet[0] != start[0] || self.body.feet[2] != start[2];
         let height = self.body.pose().height();
         let copy = self.body;
         let free = |feet| {
             !authority::inside_blocks(terrain, feet, height) && !enters(terrain, &copy, feet)
         };
-        let claim = self.caught_up(claim, self.body.feet);
-        let verdict = self.authority.judge(&mut self.body, claim, moved, free);
+        let claim = self.caught_up(input.feet, self.body.feet);
+        // Under where the copy is: a place a little in a wall has the wall under it.
+        let [x, _, z] = copy.feet;
+        let below = [x, claim[1] - authority::MOST, z];
+        let under =
+            Aabb::from_feet(below, WIDTH, authority::MOST).inflate([-slack(x), 0.0, -slack(z)]);
+        let ground = match input.flags.vertical_collision {
+            false => Ground::None,
+            true if super::collides(terrain, &under) => Ground::Near,
+            true => Ground::Claimed,
+        };
+        let verdict = self.authority.judge(&mut self.body, claim, ground, free);
         Outcome {
             feet: self.body.feet,
             on_ground: self.body.on_ground,
@@ -1259,8 +1259,12 @@ impl Motion {
     /// choose, and the state the simulation carries from one input to the next
     /// as the client's flags report it, so the copy picks up where the client
     /// is when it lands. Too far, the input is rejected whole.
-    fn fly(&mut self, input: &Input, elytra: Elytra) -> Outcome {
-        let (controls, flags) = (input.controls, input.flags);
+    ///
+    /// So BDS still moves the input a flight ends with, and the press of the jump key
+    /// that ends it opens an elytra, which carries the player from the next one on
+    /// (1.26.51, `fly_stop_double`).
+    fn fly(&mut self, input: &Input, terrain: &impl Terrain, situation: &Situation) -> Outcome {
+        let (controls, flags, elytra) = (input.controls, input.flags, situation.elytra);
         let d = offset(self.body.feet, input.feet);
         if d.iter().map(|v| v * v).sum::<f32>() > MAX_TRUSTED_MOVE * MAX_TRUSTED_MOVE {
             return Outcome {
@@ -1306,11 +1310,15 @@ impl Motion {
         self.push = None;
         self.late.clear();
         self.unheard = None;
-        let changes = Changes {
+        let mut changes = Changes {
             jumped: flags.start_jumping,
             ..Changes::default()
         };
         let before = self.body;
+        body.elytra = elytra == Elytra::Fit;
+        if !situation.flight && controls.jump && !before.jump_held {
+            super::toggle_glide(&mut body, terrain, &mut changes);
+        }
         let outcome = self.trusted(body, Trust::Flight, &changes);
         self.told(outcome, &before, false)
     }
@@ -1337,6 +1345,17 @@ fn let_go(controls: &Controls) -> Controls {
     }
 }
 
+/// The keys of `controls` pressed so far that they push `part` as much.
+fn only(controls: &Controls, part: f32) -> Controls {
+    // Two keys at once push no more than one.
+    let part = part / length([controls.forward, controls.strafe]).max(1.0);
+    Controls {
+        forward: controls.forward * part,
+        strafe: controls.strafe * part,
+        ..*controls
+    }
+}
+
 /// `velocity` no faster sideways than `most`, in its own direction.
 fn slower(velocity: [f32; 3], most: f32) -> [f32; 3] {
     let speed = length([velocity[0], velocity[2]]);
@@ -1347,43 +1366,26 @@ fn slower(velocity: [f32; 3], most: f32) -> [f32; 3] {
     [velocity[0] * share, velocity[1], velocity[2] * share]
 }
 
-/// What the blocks around `body` that no BDS run confirmed can do to it, that
-/// their simulation does not: falling water pulls down as much as a current
-/// pushes (measured, 0.014 an input), flowing lava pushes along its flow
-/// (measured, 0.0035), and powder snow carries a player in leather boots, who
-/// climbs in it with the jump key as on a ladder (not measured).
-fn unmeasured_blocks(
+/// What powder snow can do to `body` that no BDS run confirmed: it carries a player in
+/// leather boots, who climbs in it with the jump key as on a ladder.
+fn powder_snow(
     body: &Body,
     input: &Input,
     terrain: &impl Terrain,
     gear: &MovementGear,
 ) -> Allowance {
-    let mut allowance = Allowance {
-        claims_velocity: true,
-        ..Allowance::default()
-    };
-    let around = body.aabb();
-    let liquid = |kind| {
-        !every_block(&around, 0, |pos| {
-            terrain.confirmed(pos) || terrain.block(pos).liquid.is_none_or(|l| l.kind != kind)
-        })
-    };
-    if liquid(LiquidKind::Water) || liquid(LiquidKind::Lava) {
-        allowance.push = CURRENT;
-        allowance.current = CURRENT;
-        allowance.sink = CURRENT;
-    }
     let [x, y, z] = body.feet;
     let snow = snow_at(terrain, [x, y - 0.5, z]) || snow_at(terrain, body.feet);
-    if gear.leather_boots && snow {
-        allowance.treads_snow = true;
-        allowance.climb = Some(0.0);
-        if input.controls.jump {
-            allowance.climb = Some(CLIMB_SPEED);
-            allowance.lift = Some((CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG);
-        }
+    if !(gear.leather_boots && snow) {
+        return Allowance::default();
     }
-    allowance
+    let climbs = input.controls.jump;
+    Allowance {
+        treads_snow: true,
+        climb: Some(if climbs { CLIMB_SPEED } else { 0.0 }),
+        lift: climbs.then_some((CLIMB_SPEED - GRAVITY) * VERTICAL_DRAG),
+        ..Allowance::default()
+    }
 }
 
 /// Whether a move key is pressed.
@@ -1428,8 +1430,7 @@ struct Way {
 
 /// The places and velocities, x and z, that one input's keys can bring a body to:
 /// from what it has without them (a slowdown the simulation does not know) to what
-/// it has with them and what it is trusted for. Any of them is one an honest player
-/// gets to with other keys or none.
+/// it has with them. Any of them is one an honest player gets to with other keys or none.
 #[derive(Debug, Clone, Copy)]
 struct Near {
     feet: [[f32; 2]; 2],
@@ -1438,8 +1439,8 @@ struct Near {
 
 impl Near {
     /// Between `still`, without the keys, and `way`, with them pressed.
-    fn of(still: &Way, way: &Way, allowance: &Allowance) -> Self {
-        let range = |a: f32, b: f32| [a.min(b) - allowance.current, a.max(b) + allowance.current];
+    fn of(still: &Way, way: &Way) -> Self {
+        let range = |a: f32, b: f32| [a.min(b), a.max(b)];
         let feet = |axis: usize| range(still.after.feet[axis], way.after.feet[axis]);
         let velocity = |axis: usize| range(still.after.velocity[axis], way.after.velocity[axis]);
         Self {
@@ -1479,20 +1480,31 @@ impl Way {
         }
     }
 
+    /// The way of a client from `before` that the keys of `input` push less than they do
+    /// the copy, by an item in use for example: by the part that brings it nearest to
+    /// where it says it is. `None` if that is none or more than all. A player may always
+    /// press a stick less far, so there is nothing to gain by it.
+    fn of_less(before: Body, input: &Input, terrain: &impl Terrain) -> Option<(f32, Self)> {
+        let keys = input.controls;
+        let still = Self::of(before, let_go(&keys), input, terrain).after.feet;
+        let full = Self::of(before, keys, input, terrain).after.feet;
+        let (push, gone) = (offset(still, full), offset(still, input.feet));
+        let along = |by: [f32; 3]| by[0] * push[0] + by[2] * push[2];
+        let part = along(gone) / along(push);
+        (0.0..1.0).contains(&part).then(|| {
+            let way = Self::of(before, only(&keys, part), input, terrain);
+            (part, way)
+        })
+    }
+
+    /// Whether this ends where `claim` is, but for the wire's rounding over some inputs.
+    fn meets(&self, claim: [f32; 3]) -> bool {
+        self.apart(claim) <= ROUNDING
+    }
+
     /// How far `claim` is from where this ends.
     fn apart(&self, claim: [f32; 3]) -> f32 {
         distance(self.after.feet, claim)
-    }
-
-    /// Whether `claim` is only slower than this: apart from it, but no farther
-    /// horizontally and level with it.
-    fn slowed(&self, claim: [f32; 3]) -> bool {
-        let (start, simulated) = (self.before.feet, self.after.feet);
-        let reach = horizontal(simulated, start);
-        reach > TINY
-            && horizontal(claim, simulated) > TINY
-            && horizontal(claim, start) <= reach
-            && (claim[1] - simulated[1]).abs() <= TINY
     }
 
     /// The client's state after `input` as far as `allowance` takes it on top
@@ -1530,9 +1542,9 @@ impl Way {
             // A current pushes before the move: it is in it already.
             kept.velocity = [0.0; 3];
             if after.in_water {
-                super::push_by_current(&mut kept, terrain);
+                super::push_by_current(&mut kept, terrain, LiquidKind::Water);
             }
-            let gone = slower(offset(before.feet, to), self.far(allowance));
+            let gone = slower(offset(before.feet, to), self.far());
             kept.velocity = offset(kept.velocity, gone);
             let still = Controls {
                 sneak: input.controls.sneak,
@@ -1542,11 +1554,7 @@ impl Way {
             kept.velocity
         };
         let fast = |velocity: [f32; 3]| length([velocity[0], velocity[2]]);
-        let velocity = if allowance.claims_velocity {
-            input.velocity
-        } else {
-            [kept[0], after.velocity[1], kept[2]]
-        };
+        let velocity = input.velocity;
         body.velocity = slower(velocity, fast(after.velocity).max(fast(kept)));
         if let Some(Near { velocity, .. }) = self.near {
             for (axis, range) in [0, 2].into_iter().zip(velocity) {
@@ -1581,7 +1589,7 @@ impl Way {
             up = up.max(RESTING);
             down = down.max(RESTING);
         }
-        let down = down.min(after.velocity[1]) - allowance.sink;
+        let down = down.min(after.velocity[1]);
         body.velocity[1] = velocity[1].clamp(down.min(up), up);
         carry_on(&mut body, input);
         if input.flags.start_swimming && after.in_water {
@@ -1596,12 +1604,12 @@ impl Way {
         // Up and down: level with the copy, also where a slower client is not
         // up the step yet.
         let stepped = self.after.on_ground && after[1] > start[1];
-        let lowest = if stepped { start[1] } else { after[1] } - allowance.sink;
+        let lowest = if stepped { start[1] } else { after[1] };
         let highest = allowance
             .climb
             .map_or(after[1], |climb| after[1].max(start[1] + climb));
         let height = reach([lowest, highest], claim[1]);
-        let far = self.far(allowance) + allowance.spare;
+        let far = self.far() + allowance.spare;
         // The nearest place to `to` no farther than `most` sideways from `from`.
         let towards = |from: [f32; 3], to: [f32; 3], most: f32| {
             let by = horizontal(to, from);
@@ -1623,9 +1631,8 @@ impl Way {
         [reach(x, to[0]), to[1], reach(z, to[2])]
     }
 
-    /// How far sideways this way and `allowance` reach in one input: the copy's
-    /// own move and what is allowed on top.
-    fn far(&self, allowance: &Allowance) -> f32 {
-        horizontal(self.after.feet, self.before.feet) + allowance.push
+    /// How far sideways this way goes in one input.
+    fn far(&self) -> f32 {
+        horizontal(self.after.feet, self.before.feet)
     }
 }

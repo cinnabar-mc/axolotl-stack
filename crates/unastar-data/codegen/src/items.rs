@@ -230,6 +230,7 @@ fn parse_item_node(node: &KdlNode) -> miette::Result<ParsedItem> {
                 | "max_stack_size"
                 | "max_stack_size_source"
                 | "registry_metadata_source"
+                | "use_animation_source"
                 | "component_nbt"
         ) {
             continue;
@@ -498,8 +499,8 @@ fn generate_items_module(schema: &ItemSchema) -> miette::Result<String> {
         //! embedded and decoded at startup). IDs, stack sizes and gameplay
         //! properties come from the native item table with protocolgen's
         //! reviewed corrections; packet registry metadata and component NBT come
-        //! from protocolgen's items.nbt, which matches BDS 1.26.51's
-        //! ItemRegistryPacket.
+        //! from protocolgen's items.nbt. `useAnimation` is that of 1.26.51: later
+        //! tables have none (`use_animation_source` in `items.kdl`).
 
         use std::collections::HashMap;
         use std::sync::LazyLock;

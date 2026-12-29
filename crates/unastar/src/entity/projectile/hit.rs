@@ -117,14 +117,13 @@ pub(super) fn on_hit(
             .filter(|_| world.get::<GameMode>(actor) != Some(&GameMode::Creative)),
         Target::Block => rules.hit_ground_sound.as_ref().or(rules.hit_sound.as_ref()),
     };
-    // Not attributed to the projectile (no actor identifier, unique id -1)
-    // and sent on the next tick, as BDS 1.26.51 sends an xp bottle's
-    // `glass`. A projectile without a hit sound hitting a block sends the
+    // The projectile's own (its identifier and unique id, BDS 1.26.71; until 1.26.51
+    // nobody's) and sent on the next tick. A projectile without a hit sound hitting a block sends the
     // sound `undefined` (throwables capture: snowballs and eggs on the
     // floor).
     match (sound, target) {
-        (Some(sound), _) => queue_synced_sound(world, None, at, sound, -1),
-        (None, Target::Block) => queue_synced_sound(world, None, at, "undefined", -1),
+        (Some(sound), _) => queue_synced_sound(world, Some(projectile), at, sound, -1),
+        (None, Target::Block) => queue_synced_sound(world, Some(projectile), at, "undefined", -1),
         (None, Target::Actor(_)) => {}
     }
     super::trident::landed(world, projectile, rules, (origin, at), target);

@@ -60,7 +60,7 @@ use crate::entity::mob::net::sound::{play_level_sound, queue_synced_sound};
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::entity::player_life::hurt_player;
-use crate::entity::systems::physics::move_aabb;
+use crate::entity::systems::physics::fly_aabb;
 use crate::item::ItemStack;
 use crate::item::enchant::item_tag;
 use crate::registry::collision::Aabb;
@@ -604,13 +604,7 @@ fn fly(world: &mut World, rocket: Entity, shot: bool, targets: &mut Targets<'_, 
     let (width, height) = world
         .get::<RawCollisionBox>(rocket)
         .map_or((0.0, 0.0), |b| (f64::from(b.width), f64::from(b.height)));
-    let moved = move_aabb(
-        world,
-        Aabb::from_feet(feet, width, height),
-        velocity,
-        0.0,
-        false,
-    );
+    let moved = fly_aabb(world, Aabb::from_feet(feet, width, height), velocity, &[]);
     let struck = shot
         .then(|| {
             let middle = feet + DVec3::Y * (height / 2.0);

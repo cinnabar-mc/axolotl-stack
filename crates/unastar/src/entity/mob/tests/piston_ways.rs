@@ -167,7 +167,7 @@ fn a_head_at_rest_stops_a_push_and_a_walk() {
     a.set_block(HEAD + IVec3::X * 2, "minecraft:piston_arm_collision");
     let body = Aabb::from_feet(HEAD.as_dvec3() + DVec3::new(0.5, 0.0, 0.5), 0.9, 0.9);
     let way = DVec3::X * 3.0;
-    let pushed = room(a.world(), body, way, &[]);
+    let pushed = room(a.world(), body, way, &[], false);
     let walked = move_aabb(a.world(), body, way, 0.0, true).moved;
     assert!((pushed.x - 1.05).abs() < 1e-6, "{pushed}");
     assert_eq!(pushed, walked);

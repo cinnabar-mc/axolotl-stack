@@ -1,0 +1,24 @@
+{
+ "cases": {
+  "two bundles, fired every 4": {"rows":[[0,"made",[]],[23,"made",["red_bundle(diamond*7)"]],[39,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, fired every 6": {"rows":[[0,"made",[]],[25,"made",["red_bundle(diamond*7)"]],[43,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, fired every 8": {"rows":[[0,"made",[]],[27,"made",["red_bundle(diamond*7)"]],[43,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, fired every 10": {"rows":[[0,"made",[]],[29,"made",["red_bundle(diamond*7)"]],[39,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "a full and an empty one, fired every 4": {"rows":[[0,"made",[]],[23,"made",["red_bundle(diamond*7)"]],[39,"made",["red_bundle(diamond*7)","red_bundle()"]],[252,"left","crafter()"]]},
+  "a full and an empty one, fired every 6": {"rows":[[0,"made",[]],[25,"made",["red_bundle(diamond*7)"]],[43,"made",["red_bundle(diamond*7)","red_bundle()"]],[252,"left","crafter()"]]},
+  "a full and an empty one, fired every 8": {"rows":[[0,"made",[]],[27,"made",["red_bundle(diamond*7)"]],[43,"made",["red_bundle(diamond*7)","red_bundle()"]],[252,"left","crafter()"]]},
+  "a full and an empty one, fired every 10": {"rows":[[0,"made",[]],[29,"made",["red_bundle(diamond*7)"]],[39,"made",["red_bundle(diamond*7)","red_bundle()"]],[252,"left","crafter()"]]},
+  "an empty and a full one, fired every 4": {"rows":[[0,"made",[]],[23,"made",["red_bundle()"]],[39,"made",["red_bundle()","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "an empty and a full one, fired every 6": {"rows":[[0,"made",[]],[25,"made",["red_bundle()"]],[43,"made",["red_bundle()","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "an empty and a full one, fired every 8": {"rows":[[0,"made",[]],[27,"made",["red_bundle()"]],[43,"made",["red_bundle()","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "an empty and a full one, fired every 10": {"rows":[[0,"made",[]],[29,"made",["red_bundle()"]],[39,"made",["red_bundle()","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, two dyes at once, fired every 4": {"rows":[[0,"made",[]],[23,"made",["red_bundle(diamond*7)"]],[39,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, two dyes at once, fired every 6": {"rows":[[0,"made",[]],[25,"made",["red_bundle(diamond*7)"]],[43,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, two dyes at once, fired every 8": {"rows":[[0,"made",[]],[27,"made",["red_bundle(diamond*7)"]],[43,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "two bundles, two dyes at once, fired every 10": {"rows":[[0,"made",[]],[29,"made",["red_bundle(diamond*7)"]],[39,"made",["red_bundle(diamond*7)","red_bundle(emerald*9)"]],[252,"left","crafter()"]]},
+  "three bundles, fired every 4": {"rows":[[0,"made",[]],[23,"made",["blue_bundle(diamond*7)"]],[39,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)"]],[55,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)","green_bundle(apple*11)"]],[252,"left","crafter()"]]},
+  "three bundles, fired every 6": {"rows":[[0,"made",[]],[25,"made",["blue_bundle(diamond*7)"]],[43,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)"]],[55,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)","green_bundle(apple*11)"]],[252,"left","crafter()"]]},
+  "three bundles, fired every 8": {"rows":[[0,"made",[]],[27,"made",["blue_bundle(diamond*7)"]],[43,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)"]],[59,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)","green_bundle(apple*11)"]],[252,"left","crafter()"]]},
+  "three bundles, fired every 10": {"rows":[[0,"made",[]],[29,"made",["blue_bundle(diamond*7)"]],[39,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)"]],[59,"made",["blue_bundle(diamond*7)","red_bundle(emerald*9)","green_bundle(apple*11)"]],[252,"left","crafter()"]]}
+ }
+}

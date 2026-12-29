@@ -205,7 +205,7 @@ mod tests {
 
     #[test]
     fn every_kind_of_block_has_a_preset() {
-        assert_eq!(vanilla().map(|presets| presets.len()).ok(), Some(12));
+        assert_eq!(vanilla().map(|presets| presets.len()).ok(), Some(13));
     }
 
     #[test]

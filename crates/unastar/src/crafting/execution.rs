@@ -197,7 +197,12 @@ impl Advertised {
     fn is(&self, named: &NamedIngredient<'_>) -> bool {
         match (&*self.key, named) {
             ("name", NamedIngredient::Item { name, aux }) => {
-                *self.value == **name && self.aux == *aux
+                // With its data value behind it, as 1.26.70 is told it.
+                let plain = name
+                    .strip_suffix(&*aux.to_string())
+                    .and_then(|name| name.strip_suffix(':'))
+                    .filter(|name| name.contains(':'));
+                (*self.value == **name || plain == Some(&*self.value)) && self.aux == *aux
             }
             ("item_tag", NamedIngredient::Tag(tag)) | ("tags", NamedIngredient::Molang(tag)) => {
                 *self.value == **tag

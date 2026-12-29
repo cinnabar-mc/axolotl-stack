@@ -17,6 +17,7 @@ use super::test_support::Harness;
 use crate::command::{CommandMessage, CommandOutput, CommandSource, execute};
 use crate::ecs::resources::TickCounter;
 use crate::server::game::ServerConfigResource;
+use crate::server::game::capture_replay::then;
 use bevy_ecs::prelude::Entity;
 use glam::DVec3;
 use jolyne::valentine::{McpePacketArgs, McpePacketData};
@@ -67,6 +68,7 @@ impl Captured {
                         params: m.parameters.iter().map(|p| p.to_string()).collect(),
                         success: m.successful,
                     })
+                    .map(since_1_26_71)
                     .collect(),
             }),
             _ => None,
@@ -93,6 +95,26 @@ impl Captured {
     }
 }
 
+/// A message of the recording, which is of 1.26.51, as 1.26.71 has it: the answer to
+/// `/time set` names the clock (`docs/research/changes-bds-1.26.71.md`).
+fn since_1_26_71(mut message: CommandMessage) -> CommandMessage {
+    if message.key == "commands.time.set" {
+        message.key = "commands.time.clock.set".into();
+        message.params.insert(0, "minecraft:overworld".into());
+    }
+    message
+}
+
+/// A line of the console likewise: two texts are shorter in the en_US.lang of 1.26.70.
+fn text_since_1_26_71(text: &str) -> String {
+    text.replacen("Could not op (already op or higher):", "Could not op:", 1)
+        .replacen(
+            "Could not de-op (permission level too high):",
+            "Could not de-op:",
+            1,
+        )
+}
+
 fn named<'a>(packets: &'a [McpePacketData], name: &str) -> Vec<&'a McpePacketData> {
     packets
         .iter()
@@ -109,7 +131,7 @@ pub fn packet_name(packet: &McpePacketData) -> String {
 /// Decodes one packet (header and payload, as the capture stores it).
 pub fn decode(bytes: &[u8]) -> McpePacketData {
     // Recorded in protocol 2193.
-    decode_current(&bedrock_recordings::upgrade(bytes).unwrap())
+    then::today(decode_current(&bedrock_recordings::upgrade(bytes).unwrap()))
 }
 
 /// [`decode`] for a packet recorded in the protocol Valentine speaks.
@@ -173,7 +195,7 @@ pub fn capture() -> &'static [Captured] {
                             .map(|r| {
                                 ConsoleRecord::new(
                                     r["level"].as_str().unwrap_or_default(),
-                                    r["text"].as_str().unwrap_or_default(),
+                                    text_since_1_26_71(r["text"].as_str().unwrap_or_default()),
                                 )
                             })
                             .filter(|record| !is_session_log(record))

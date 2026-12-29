@@ -23,18 +23,23 @@ For a name nobody knows: fail the column, load it as air, or load `minecraft:unk
 
 ## Decision Outcome
 
-Chosen: option 2, up to its step for 1.26.50, and `minecraft:unknown` that keeps name, states (or data value) and version. A block of an old
+Chosen: option 2, up to its step for 1.26.70 (1.26.50 until 2026-12-26), and `minecraft:unknown` that keeps name, states (or data value) and version. A block of an old
 add-on is kept the same way.
 
-- `tools/extract_block_upgrades.py` writes both schemas into one file and takes 574,361 recorded states of 49 old palettes
-  (pmmp's BedrockBlockPaletteArchive, CC0-1.0) through it: every one ends in the palette of 1.26.50, which is that of 1.26.51.
+- `tools/extract_block_upgrades.py` writes both schemas into one file and takes 623,364 recorded states of every old palette
+  (pmmp's BedrockBlockPaletteArchive, CC0-1.0) through it: every one ends in the palette of today, but for `disc_press`, which only
+  1.26.60 had.
 - The upgrade happens while a chunk is read and writes nothing.
 - What the names do not say is done as BDS does it, measured with `tools/bds-sweep/old_chunks.py`: arms and corners are worked
   out, what a wall already says is kept and what it does not say (before 1.16) is worked out, a head is of the kind its block
   actor says, a data value a block never had is 0, a number no block had is air, and an item is that of its `Block`.
 - A block at the border of a chunk waits for the next chunk. A note of ours is saved with the chunk until then.
-  Only LevelDB worlds have it: BlazeDB is our own format and saves names since 2026-11-11, when the game was 1.26.51 already, so
-  none of its worlds holds names from before 1.26.50.
+  Only LevelDB worlds have it: a BlazeDB chunk whose neighbour is not loaded with it keeps the arms along that border unset
+  until something beside them changes.
+- Redstone dust, fire, chorus plants, scaffolding and repeaters have more states since 1.26.60. Theirs are worked out like
+  those of fences.
+- What we saved by number (the stacks of players, chunks from before 2026-11-11) has the numbers of 1.26.51:
+  `output/old_block_numbers.json` says which states they are today. A stack is saved with the hash of its block now.
 - Damage (an index past the palette, broken NBT) still fails the column, as 0039 says.
 
 The column version stays 41 and the records 0x3f, 0x40 and 0x41 are not written. The same session gave BDS chunks like ours: it

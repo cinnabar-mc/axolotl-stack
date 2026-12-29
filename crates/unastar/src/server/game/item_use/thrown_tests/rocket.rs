@@ -102,9 +102,8 @@ fn exploded(packets: &[McpePacketData]) -> bool {
 #[test]
 fn a_summoned_rocket_looks_like_bds() {
     let bytes = include_bytes!(
-        "../../../../../../bds-extractor/captures/1.26.51/operator/summons/fireworks_rocket.bin"
+        "../../../../../../bds-extractor/captures/1.26.71/operator/summons/fireworks_rocket.bin"
     );
-    let bytes = bedrock_recordings::upgrade(&bytes[..]).unwrap();
     let bds = AddActorPacket::decode(&mut &bytes[1..], ()).unwrap();
     let mut h = server();
     let rocket = spawn_mob(h.world(), ROCKET, FEET, 0.0, SpawnCause::Spawned).unwrap();

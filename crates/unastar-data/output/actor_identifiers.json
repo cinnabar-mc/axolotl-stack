@@ -1,9 +1,9 @@
 {
-  "bds_version": "1.26.51",
-  "protocol": 2193,
-  "capture": "crates/bds-extractor/captures/1.26.51/member/join/00041-AvailableActorIdentifiersPacket.bin",
-  "capture_commit": "cbeabd2",
-  "capture_sha256": "e6d73229603867112e2840bcf5d39b512520dba4e15b367cf39c641f9c0643ed",
+  "bds_version": "1.26.71",
+  "protocol": 2259,
+  "capture": "crates/bds-extractor/captures/1.26.71/member/join/00042-AvailableActorIdentifiersPacket.bin",
+  "capture_commit": "28b6b10ca",
+  "capture_sha256": "98491c87047449eb7e0b2bc1b2160fff9f8af262803b9151db204c7f917a5051",
   "entries": [
     {
       "bid": "",
@@ -680,6 +680,13 @@
     {
       "bid": "",
       "hasspawnegg": 1,
+      "id": "minecraft:frostbite",
+      "rid": 155,
+      "summonable": 1
+    },
+    {
+      "bid": "",
+      "hasspawnegg": 1,
       "id": "minecraft:spider",
       "rid": 35,
       "summonable": 1
@@ -927,6 +934,13 @@
       "hasspawnegg": 0,
       "id": "minecraft:wind_charge_projectile",
       "rid": 143,
+      "summonable": 1
+    },
+    {
+      "bid": "",
+      "hasspawnegg": 0,
+      "id": "minecraft:ice_ball",
+      "rid": 156,
       "summonable": 1
     },
     {
