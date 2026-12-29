@@ -68,11 +68,7 @@ fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<Near> 
 }
 
 /// The living actors other than `mob` whose box is in `reach`.
-pub(in crate::entity::mob) fn actors_in(
-    world: &mut World,
-    mob: Entity,
-    reach: Aabb,
-) -> Vec<Near> {
+pub(in crate::entity::mob) fn actors_in(world: &mut World, mob: Entity, reach: Aabb) -> Vec<Near> {
     let mut actors = world.query_filtered::<(
         Entity,
         &Position,
