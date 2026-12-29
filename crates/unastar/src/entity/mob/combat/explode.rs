@@ -23,8 +23,8 @@ use crate::entity::mob::net::network::MobNetState;
 use crate::entity::mob::state::Dead;
 use crate::entity::projectile::{ProjectileFlight, doer};
 use crate::server::game::explosion::{
-    Blast, BlastSource, CREEPER_DAMAGE_HEIGHT, Igniter, PRIMED_TNT, blast_centre, damage_centre,
-    explode, in_water,
+    Blast, BlastIndex, BlastSource, CREEPER_DAMAGE_HEIGHT, Igniter, PRIMED_TNT, blast_centre,
+    damage_centre, explode, in_water,
 };
 use crate::server::game::nature::zones::Doer;
 
@@ -51,6 +51,7 @@ pub fn tick_fuses(
             .filter(|(_, _, _, net)| !net.is_some_and(MobNetState::in_spawn_tick))
             .map(|(entity, fuse, dead, _)| (entity, *fuse, dead)),
     );
+    let mut indexed = false;
     for (entity, fuse, dead) in burning.drain(..) {
         let Ok(mut actor) = world.get_entity_mut(entity) else {
             continue;
@@ -58,6 +59,10 @@ pub fn tick_fuses(
         set_flag(&mut actor, actor_flags::IGNITED, true);
         let Some(remaining) = fuse.remaining.checked_sub(1) else {
             if !dead {
+                if !indexed {
+                    BlastIndex::begin(world);
+                    indexed = true;
+                }
                 explode_actor(world, entity);
             }
             continue;
@@ -66,6 +71,9 @@ pub fn tick_fuses(
         if let Some(mut metadata) = actor.get_mut::<EntityMetadata>() {
             metadata.set_int(ids::FUSE_TIME, i32::try_from(remaining).unwrap_or(i32::MAX));
         }
+    }
+    if indexed {
+        BlastIndex::end(world);
     }
 }
 

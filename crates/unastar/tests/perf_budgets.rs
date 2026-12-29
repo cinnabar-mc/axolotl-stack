@@ -143,3 +143,15 @@ fn blocked_view_work_budget() {
         queued
     );
 }
+/// Both heightmaps fit inline even when every row has data.
+#[test]
+fn subchunk_heightmap_work_budget() {
+    let mut chunk = Chunk::new(0, 0);
+    chunk.fill_layers(-64..-60, *unastar::world::chunk::blocks::STONE);
+    let encoded = EncodedColumn::encode(&chunk, Default::default());
+    ALLOCATIONS.set(0);
+    let entry = encoded.subchunk_entry(-4, Default::default()).unwrap();
+    assert!(entry.height_map_data.subchunk_height_map.is_some());
+    assert!(entry.height_map_data.subchunk_render_height_map.is_some());
+    assert_eq!(ALLOCATIONS.get(), 0);
+}

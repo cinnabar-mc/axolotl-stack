@@ -13,7 +13,7 @@
 //! Ticks run at the real 50 ms cadence. Each phase reports ticks until the
 //! view is complete, tick time p50/p99/max, the slowest stages of the worst
 //! tick, and the link's peak queue. `--assert` exits with an error when a tick
-//! exceeds 50 ms or the queue reaches the session limit.
+//! exceeds 50 ms or the queue exceeds the terrain budget.
 //!
 //! ```text
 //! cargo build --release -p unastar --features java-worldgen --example stream_bench
@@ -28,8 +28,8 @@ use std::time::{Duration, Instant};
 
 use glam::DVec3;
 use serde::Serialize;
-use stream_sim::{SESSION_QUEUE_LIMIT, SimPlayer};
-use unastar::world::ecs::ChunkManager;
+use stream_sim::SimPlayer;
+use unastar::world::ecs::{ChunkManager, SendWindow};
 use unastar::world::{WorldConfig, WorldGenerator};
 use unastar::{CommandSource, GameServer, ServerConfig};
 
@@ -75,9 +75,9 @@ fn main() {
     let failed = report
         .phases
         .iter()
-        .any(|p| p.max_ms > 50.0 || p.peak_queue_kib * 1024.0 >= SESSION_QUEUE_LIMIT as f64);
+        .any(|p| p.max_ms > 50.0 || p.peak_queue_kib * 1024.0 > SendWindow::BYTE_BUDGET as f64);
     if assert && failed {
-        eprintln!("a tick exceeded 50 ms or the send queue reached the session limit");
+        eprintln!("a tick exceeded 50 ms or the send queue exceeded the terrain budget");
         std::process::exit(1);
     }
 }

@@ -30,8 +30,6 @@ use jolyne::valentine::{McpePacket, McpePacketArgs, McpePacketData, SubChunkRequ
 use unastar::world::ecs::ChunkLoader;
 use unastar::{GameServer, PlayerSpawnData};
 
-/// The RakNet session's queue limit (`max_queued_reliable_bytes`).
-pub const SESSION_QUEUE_LIMIT: usize = 1024 * 1024;
 const SUBCHUNKS_PER_COLUMN: i32 = 24;
 const LOWEST_SUBCHUNK: i32 = -4;
 const MAX_REQUEST_ENTRIES: usize = 1024;

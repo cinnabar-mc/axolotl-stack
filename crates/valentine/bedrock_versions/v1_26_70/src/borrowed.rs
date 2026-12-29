@@ -29527,9 +29527,9 @@ impl From<StructureEditorDataView> for StructureEditorData {
 #[derive(Debug, Clone, PartialEq)]
 pub struct SubChunkPacketPayloadHeightmapDataView {
     pub height_map_type: EnumsSubChunkPacketPayloadHeightMapDataType,
-    pub subchunk_height_map: Option<[Vec<i8>; 16usize]>,
+    pub subchunk_height_map: Option<[crate::bedrock::codec::SignedBytes; 16usize]>,
     pub render_height_map_type: SubChunkPacketPayloadHeightmapDataRenderHeightMapType,
-    pub subchunk_render_height_map: Option<[Vec<i8>; 16usize]>,
+    pub subchunk_render_height_map: Option<[crate::bedrock::codec::SignedBytes; 16usize]>,
 }
 impl crate::bedrock::codec::BedrockSized for SubChunkPacketPayloadHeightmapDataView {
     fn encoded_size(&self) -> usize {
@@ -29597,7 +29597,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SubChunkPacketPayloadHeig
                             (),
                         )?
                         .0 as usize;
-                        crate::bedrock::codec::decode_i8_vec(buf, len)?
+                        crate::bedrock::codec::decode_signed_bytes(buf, len)?
                     })
                 })?
             })
@@ -29620,7 +29620,7 @@ impl crate::bedrock::borrowed::BedrockBorrowDecode for SubChunkPacketPayloadHeig
                             (),
                         )?
                         .0 as usize;
-                        crate::bedrock::codec::decode_i8_vec(buf, len)?
+                        crate::bedrock::codec::decode_signed_bytes(buf, len)?
                     })
                 })?
             })

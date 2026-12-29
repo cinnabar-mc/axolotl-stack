@@ -137,7 +137,7 @@ pub fn apply_chunk_requests(
     sessions: Query<&PlayerSession>,
     mut chunk_radii: Query<&mut ChunkRadius>,
     mut loaders: Query<&mut ChunkLoader>,
-    mut chunk_data_q: Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
+    mut chunk_data_q: Query<(&ChunkData, &mut ChunkNetCache)>,
     mut chunk_viewers_q: Query<&mut ChunkViewers>,
     mut blob_caches: Query<&mut BlobCache>,
 ) {
@@ -442,7 +442,7 @@ fn handle_subchunk_request(
     stats: &StreamStats,
     sessions: &Query<&PlayerSession>,
     loaders: &mut Query<&mut ChunkLoader>,
-    chunk_data_q: &mut Query<(&ChunkData, Option<&mut ChunkNetCache>)>,
+    chunk_data_q: &mut Query<(&ChunkData, &mut ChunkNetCache)>,
     chunk_viewers_q: &mut Query<&mut ChunkViewers>,
     blob_caches: &mut Query<&mut BlobCache>,
 ) -> Vec<SubChunkPacketPayloadSubChunkPosOffset> {
@@ -476,7 +476,7 @@ fn handle_subchunk_request(
                 let lookup = match chunk_manager.get_by_coords(target.0, target.1) {
                     None => ColumnLookup::Absent,
                     Some(chunk_entity) => match chunk_data_q.get_mut(chunk_entity) {
-                        Ok((data, Some(mut cache))) => match cache.current(
+                        Ok((data, mut cache)) => match cache.current(
                             target,
                             &data.inner,
                             loads,
@@ -487,11 +487,6 @@ fn handle_subchunk_request(
                             Some(encoded) => ColumnLookup::Ready(encoded),
                             None => return first_offsets(wanted, |_| true),
                         },
-                        // A chunk entity spawned without the streaming components
-                        // (built by hand in tools and tests) is encoded for the answer.
-                        Ok((data, None)) => ColumnLookup::Ready(std::sync::Arc::new(
-                            loads.encoding(block_ids).encode(&data.inner),
-                        )),
                         Err(_) => ColumnLookup::Loading,
                     },
                 };
@@ -1220,9 +1215,13 @@ mod tests {
             .resource::<ServerConfigResource>()
             .0
             .block_network_ids;
-        let cost = EncodedColumn::encode(&chunk, ids).subchunk_wire_bytes(-4);
+        let encoded = Arc::new(EncodedColumn::encode(&chunk, ids));
+        let cost = encoded.subchunk_wire_bytes(-4);
         assert!(cost > 512, "{cost}");
-        let chunk = client.world.spawn(ChunkData::new(chunk)).id();
+        let chunk = client
+            .world
+            .spawn((ChunkData::new(chunk), ChunkNetCache::new(encoded)))
+            .id();
         client
             .world
             .resource_mut::<ChunkManager>()
@@ -1442,7 +1441,14 @@ mod tests {
             .filter(|(x, z)| ChunkLoader::is_in_view_range(*x, *z, 4))
             .collect();
         let mut load = |(x, z): (i32, i32)| {
-            let chunk = (ChunkData::new(Chunk::new(x, z)), ChunkViewers::default());
+            let chunk = Chunk::new(x, z);
+            let ids = client
+                .world
+                .resource::<ServerConfigResource>()
+                .0
+                .block_network_ids;
+            let cache = ChunkNetCache::new(Arc::new(EncodedColumn::encode(&chunk, ids)));
+            let chunk = (ChunkData::new(chunk), ChunkViewers::default(), cache);
             let chunk = client.world.spawn(chunk).id();
             let position = crate::world::ecs::ChunkPosition::new(x, z);
             let mut chunks = client.world.resource_mut::<ChunkManager>();

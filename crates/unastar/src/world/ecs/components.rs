@@ -155,6 +155,7 @@ impl From<(i32, i32)> for ChunkPosition {
 /// Chunk block data component.
 /// Contains the actual chunk data (subchunks, biomes, etc.).
 #[derive(Component)]
+#[require(super::ChunkNetCache)]
 pub struct ChunkData {
     /// The underlying chunk from the world module.
     pub inner: Chunk,
