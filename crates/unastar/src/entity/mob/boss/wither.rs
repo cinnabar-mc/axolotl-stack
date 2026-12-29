@@ -564,7 +564,10 @@ pub(in crate::entity::mob) fn dash(world: &mut World, wither: Entity, way: DVec3
     let aabb = Aabb::from_feet(feet, body.width, body.height);
     let to = way * WITHER_DASH_SPEED;
     let swept = Aabb::new(aabb.min.min(aabb.min + to), aabb.max.max(aabb.max + to));
-    for (victim, player) in actors_in(world, wither, swept) {
+    for near in actors_in(world, wither, swept) {
+        if !near.mortal {
+            continue;
+        }
         let hit = Hit {
             damage: WITHER_DASH_DAMAGE,
             cause: ActorDamageCause::EntityAttack,
@@ -573,10 +576,10 @@ pub(in crate::entity::mob) fn dash(world: &mut World, wither: Entity, way: DVec3
             knockback_from: Some(feet),
             knockback_power: KnockbackPower::DEFAULT,
         };
-        if player {
-            hurt_player(world, victim, &hit);
+        if near.player {
+            hurt_player(world, near.actor, &hit);
         } else {
-            hurt_mob(world, victim, hit);
+            hurt_mob(world, near.actor, hit);
         }
     }
 }
