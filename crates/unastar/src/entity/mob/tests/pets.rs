@@ -500,7 +500,8 @@ fn a_sitting_pet_stays_and_a_standing_one_walks_to_its_owner() {
 
 /// `behavior.teleport_to_owner`: a wolf busy with a target teleports to an
 /// owner more than 24 blocks away (without `behavior.follow_owner`, which
-/// would bring it too once the fight pauses).
+/// would bring it too once the fight pauses), within the 20 ticks between two
+/// looks at its filter and exactly 2 blocks off (BDS 1.26.71, 44 of 44).
 #[test]
 fn a_fighting_wolf_teleports_to_a_far_owner() {
     for teleports in [true, false] {
@@ -521,12 +522,17 @@ fn a_fighting_wolf_teleports_to_a_far_owner() {
         });
         let owner = DVec3::new(20.5, SURFACE, 20.5);
         a.move_player(owner);
-        let mut arrived = false;
-        for _ in 0..100 {
+        let landed = (1..=100).find_map(|tick| {
             a.ticks(1);
-            arrived |= a.feet(wolf).distance(owner) < 8.0;
+            let off = a.feet(wolf) - owner;
+            (off.length() < 8.0).then_some((tick, off))
+        });
+        assert_eq!(landed.is_some(), teleports);
+        if let Some((tick, off)) = landed {
+            assert!(tick <= 21, "after {tick} ticks");
+            assert!((off.x.abs().max(off.z.abs()) - 2.0).abs() < 0.1, "{off}");
+            assert_eq!(off.y, 0.0);
         }
-        assert_eq!(arrived, teleports);
     }
 }
 

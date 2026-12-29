@@ -4,7 +4,10 @@
 //!
 //! A floating mob is lifted the more the deeper it lies in one of its
 //! liquids, so that it comes to rest with [`DRAUGHT`] of its height under the
-//! surface. How BDS floats them is not measured: provisional.
+//! surface. BDS 1.26.71's sulfur cubes do not rest: they bob, their feet 0.43 to
+//! 0.90 blocks under the surface, 20 ticks a turn, a known difference
+//! (`docs/research/animals-bds-1.26.71.md`). How it floats other mobs is not
+//! measured: provisional.
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

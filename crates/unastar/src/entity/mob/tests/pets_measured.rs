@@ -23,7 +23,10 @@ const GROUND: DVec3 = DVec3::new(0.5, SURFACE, 0.5);
 #[derive(Deserialize)]
 struct Table {
     lands: BTreeMap<String, BTreeMap<String, bool>>,
+    /// The ticks from the hit to the target; none for one it does not fight.
     joins: BTreeMap<String, BTreeMap<String, Option<u32>>>,
+    /// Those of the latter that were its target for a single tick.
+    one_tick: BTreeMap<String, Vec<String>>,
 }
 
 fn table() -> Table {
@@ -108,12 +111,22 @@ fn foe(a: &mut Arena, name: &str) -> Option<Entity> {
 }
 
 /// `owner_hurt_target` and `owner_hurt_by_target`: a wolf takes the side of its
-/// owner against everybody BDS's wolf did, within a few ticks, and leaves alone
-/// those it left alone.
+/// owner against everybody BDS's wolf did, in the same tick, and leaves alone
+/// those it left alone. Two differences are known (the gaps of
+/// `minecraft:wolf/behavior.owner_hurt_target`): BDS's wolf took 65 ticks
+/// against an enderman its owner hit, and had the owner's own pets for its
+/// target for one tick; ours joins against the first at once and never turns on
+/// the others.
 #[test]
 fn a_wolf_fights_for_its_owner_whom_bdss_wolf_fought() {
-    let mut wrong = Vec::new();
-    for (way, foes) in table().joins {
+    let (mut wrong, mut compared) = (Vec::new(), 0);
+    let Table {
+        joins, one_tick, ..
+    } = table();
+    let own = ["own_cat", "own_wolf", "own_horse"].map(String::from);
+    assert_eq!(one_tick["owner hits"], own);
+    assert!(own.iter().all(|pet| joins["owner hits"][pet].is_none()));
+    for (way, foes) in joins {
         for (name, joined) in foes {
             let mut a = yard(61, GameMode::Creative);
             let wolf = pet_wolf(&mut a, GROUND);
@@ -130,16 +143,24 @@ fn a_wolf_fights_for_its_owner_whom_bdss_wolf_fought() {
             } else {
                 hurt_player(a.world(), player, &hit(foe, 1.0));
             }
-            let mut took = false;
-            for _ in 0..10 {
+            let took = (1..=10).find(|_| {
                 a.ticks(1);
-                took |= target(&mut a, wolf) == Some(foe);
-            }
-            if took != joined.is_some() {
-                wrong.push(format!("{way} {name}: BDS {joined:?}"));
+                target(&mut a, wolf) == Some(foe)
+            });
+            let expected = match (way.as_str(), name.as_str()) {
+                ("owner hits", "enderman") => {
+                    assert_eq!(joined, Some(65), "BDS");
+                    Some(1)
+                }
+                _ => joined,
+            };
+            compared += 1;
+            if took != expected {
+                wrong.push(format!("{way} {name}: {took:?}, BDS {joined:?}"));
             }
         }
     }
+    assert_eq!(compared, 38, "all but the other players");
     assert!(wrong.is_empty(), "{wrong:?}");
 }
 

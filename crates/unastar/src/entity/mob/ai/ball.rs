@@ -10,7 +10,8 @@
 //! pushes nothing (BDS 1.26.71, a player walking and sprinting into each of
 //! the twelve kinds: `mob::tests::cubes_measured`). Whether the bounds of the
 //! speed are taken before or after it is doubled is not measured: nobody who
-//! walks reaches them.
+//! walks reaches them. Not copied: BDS pushes with the speed of two ticks
+//! before, which shows once the player brakes.
 //!
 //! Pushers are the players and the mobs players ride: the vanilla presets ask
 //! for nothing else.

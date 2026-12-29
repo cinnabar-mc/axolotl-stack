@@ -36,6 +36,9 @@ Tables that tests read: `crates/unastar/src/entity/mob/testdata/bds-1.26.71-{pet
 | Pets of others: cat, wolf, horse | yes, all | yes |
 | The owner's own pets | for one tick, then not | yes, until 60 ticks after the hurt |
 
+Against an enderman the owner hit it joined only after 65 ticks (one try, not explained), against every other the tick after. Ours joins
+against both the tick after.
+
 How late it may join: 60 ticks after the owner was hurt (55 yes, 65 no); after the owner's own hit without end (240).
 
 **Wolf armour** takes a hit whole for its damage rounded up, breaks by the 65th point and cracks with 60, 44, 20 left. The crack

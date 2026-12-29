@@ -636,7 +636,7 @@ impl FilterContext for MobFacts<'_> {
             BuiltinTest::Trusts => {
                 Fact::Bool(super::life::trust::trusts(self.world, self.entity, entity))
             }
-            // Unanswered (false) while the owner is offline or dead.
+            // Unanswered (false) while the owner is offline or spectates.
             BuiltinTest::OwnerDistance => {
                 let owner = super::life::pets::present_owner(self.world, entity)?;
                 Fact::Number(self.feet(entity)?.distance(self.feet(owner)?))

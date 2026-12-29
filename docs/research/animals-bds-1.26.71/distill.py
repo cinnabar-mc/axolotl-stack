@@ -48,7 +48,8 @@ def cubes(result: dict) -> dict:
 
 def pets(blocks: dict, fights: dict, rest: dict) -> dict:
     """In, on and under which blocks a teleport lands (`pets_blocks`), and whom a wolf fights for its owner
-    (`pets_fight`): the ticks from the hit to the target, or null."""
+    (`pets_fight`): the ticks from the hit to the target, or null. `one_tick` names those of the nulls that were its
+    target for a single tick."""
     lands: dict = {}
     for name, arena in blocks['arenas'].items():
         where, _, block = name.removeprefix('pets_blocks ').partition(' ')
@@ -61,6 +62,7 @@ def pets(blocks: dict, fights: dict, rest: dict) -> dict:
             came, _, there = note(arena, 'came')
             lands['in'][there.removeprefix('minecraft:')] = came
     joins: dict = {}
+    one_tick: dict = {}
     for name, arena in fights['arenas'].items():
         name = name.removeprefix('pets_fight ')
         way = next((way for way in ('owner hits ', 'owner is hit by ') if way in name), None)
@@ -71,8 +73,11 @@ def pets(blocks: dict, fights: dict, rest: dict) -> dict:
         taken = next((at - hit for at, who in targets if who == 'foe' and at > hit), None)
         # One it lets go again at once it does not fight.
         dropped = next((at - hit for at, who in targets if who is None and at > hit), None)
-        joins.setdefault(way.strip(), {})[name.split(way)[1]] = None if dropped == (taken or 0) + 1 else taken
-    return {'lands': lands, 'joins': joins}
+        briefly = dropped == (taken or 0) + 1
+        if briefly:
+            one_tick.setdefault(way.strip(), []).append(name.split(way)[1])
+        joins.setdefault(way.strip(), {})[name.split(way)[1]] = None if briefly else taken
+    return {'lands': lands, 'joins': joins, 'one_tick': one_tick}
 
 
 def main() -> int:
