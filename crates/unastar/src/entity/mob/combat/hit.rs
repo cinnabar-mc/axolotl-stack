@@ -245,8 +245,8 @@ fn attacker_eye(world: &World, player: Entity) -> Option<DVec3> {
 /// returns the health actually removed (0 when the hit was ignored). A hit
 /// that empties the mob's health starts its death. Zero damage still counts
 /// as a hit (hurt animation, hurt timer, knockback), as BDS hurts with it.
-/// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`], and a
-/// water-breathing one suffocation, before anything else looks at the hit.
+/// A fire-immune mob ignores the [`constants::FIRE_IMMUNE_CAUSES`] before anything
+/// else looks at the hit.
 pub fn hurt_mob(world: &mut World, target: Entity, hit: Hit) -> f32 {
     hurt_mob_with(world, target, hit, WeaponHit::default(), Manner::Shown)
 }
@@ -321,11 +321,6 @@ fn hurt_mob_with(
     if constants::FIRE_IMMUNE_CAUSES.contains(&hit.cause) && fire_immune(world, target) {
         return 0.0;
     }
-    if hit.cause == ActorDamageCause::Suffocation
-        && crate::entity::mob::environment::breath::ignores_suffocation(world, target)
-    {
-        return 0.0;
-    }
     let mut shows = true;
     if crate::entity::mob::boss::wither::shrugs_off(world, target, &hit)
         || crate::entity::riding::shoulders::keeps_from_harm(world, target, hit.cause)
@@ -396,6 +391,8 @@ fn hurt_mob_with(
     let before = world
         .get::<Health>(target)
         .map_or(0.0, |health| health.current);
+    // A player's egg that names no attacker leaves no claim to the kill either.
+    let named = hit.by_player && hit.attacker.is_some();
     let dead = {
         let mut entity = world.entity_mut(target);
         entity.insert((
@@ -407,10 +404,10 @@ fn hurt_mob_with(
                 tick: now,
                 cause: hit.cause,
                 attacker: hit.attacker,
-                by_player: hit.by_player,
+                by_player: named,
             },
         ));
-        if hit.by_player {
+        if named {
             entity.insert(LastPlayerHit { tick: now });
         }
         // A hurt mob is not idle, whatever the blow cost it.

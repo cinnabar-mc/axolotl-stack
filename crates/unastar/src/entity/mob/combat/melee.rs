@@ -72,7 +72,7 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
         attacker: Some(attacker),
         by_player: false,
         knockback_from: Some(feet),
-        knockback_power: super::throw::thrown(world, attacker, knockback_power),
+        knockback_power,
     };
     let is_player = world.get::<Player>(target).is_some();
     let weapon = enchant::WeaponHit::melee(held.as_ref(), false);
