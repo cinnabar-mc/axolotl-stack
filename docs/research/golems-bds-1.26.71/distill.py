@@ -38,7 +38,7 @@ def counted(values):
 
 
 def blows():
-    rises, damage, gaps, husks, walls = {}, [], [], [], collections.Counter()
+    rises, damage, gaps, husks, walls, push, between = {}, [], [], [], collections.Counter(), [], []
     for case, arena in arenas('iron-blows'):
         kind = case.split()[1]
         foe = arena['tracks']['foe']
@@ -53,16 +53,24 @@ def blows():
             if value_at(foe['is'], t) != 'onground' or value_at(foe['pos'], t)[1] != 0:
                 continue
             up = value_at(foe['vel'], t + 1)[1]
+            x, _, z = value_at(foe['pos'], t)
+            ways = [value_at(foe['pos'], t + n) for n in range(1, 9)]
+            # At rest, and clear of the arena's walls to the end.
+            if kind == 'pillager' and value_at(foe['vel'], t) == [0, 0, 0] and all(0.5 < v < 14.5 for p in ways for v in (p[0], p[2])):
+                push.append([round(((p[0] - x) ** 2 + (p[2] - z) ** 2) ** 0.5, 4) for p in ways])
             if kind == 'husk':
                 husks.append(up)
             else:
                 rises.setdefault(kind, collections.Counter()).update([tuple(value_at(foe['pos'], t + n)[1] for n in range(1, 9))])
     for case, arena in arenas('iron-wall'):
         since = notes(arena, 'wall')[0][0]
-        walls[case.split()[1]] += sum(what == 'entityHurt' and e.get('by') == 'golem' and t > since for t, what, e in arena['events'])
+        blows = [t for t, what, e in arena['events'] if what == 'entityHurt' and e.get('by') == 'golem' and t > since]
+        walls[case.split()[1]] += len(blows)
+        if case.endswith('none'):
+            between += [b - a for a, b in zip(blows, blows[1:])]
     # Some were stopped on the way, under the lid of a pile of blows: the others all rise alike.
     return {'rise': {k: [list(v.most_common(1)[0][0]), v.most_common(1)[0][1], sum(v.values())] for k, v in rises.items()}, 'husks leave at': [min(husks), max(husks)], 'damage of a pillager': counted(damage),
-            'ticks between two': {'least': min(gaps), 'at the least': gaps.count(min(gaps)), 'all': len(gaps)}, 'through a wall': dict(walls)}
+            'ticks between two': {'least': min(gaps), 'at the least': gaps.count(min(gaps)), 'all': len(gaps)}, 'push': push, 'ticks between two in reach': counted(between), 'through a wall': dict(walls)}
 
 
 def pushed():

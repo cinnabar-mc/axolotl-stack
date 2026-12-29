@@ -60,6 +60,12 @@ struct Table {
 struct Blows {
     /// The heights of the first eight ticks, how many rose so and of how many.
     rise: BTreeMap<String, (Vec<f64>, u32, u32)>,
+    /// How far from where it stood a pillager at rest was, along the ground, in the
+    /// first eight ticks, for each such blow.
+    push: Vec<Vec<f64>>,
+    /// Ticks from blow to blow at a target that is held in reach.
+    #[serde(rename = "ticks between two in reach")]
+    between: BTreeMap<String, u32>,
     #[serde(rename = "husks leave at")]
     husks: [f64; 2],
     #[serde(rename = "damage of a pillager")]
@@ -252,6 +258,28 @@ fn a_blow_throws_as_high_as_on_bds() {
     );
 }
 
+/// `apply_knockback_rules`: a blow pushes by the authored 0.52 itself, tick by tick as
+/// far as on BDS.
+#[test]
+fn a_blow_pushes_as_far_as_on_bds() {
+    let pushes = table().blows.push;
+    assert!(pushes.len() >= 3);
+    let mut a = quiet(19);
+    let golem = dummy(&mut a, IRON, GROUND);
+    let at = GROUND + DVec3::X * 1.5;
+    let foe = dummy(&mut a, "minecraft:pillager", at);
+    a.ticks(5);
+    melee_attack(a.world(), golem, foe);
+    for tick in 0..8 {
+        a.ticks(1);
+        let ours = (a.feet(foe) - at).with_y(0.0).length();
+        for push in &pushes {
+            let bds = push[tick];
+            assert!((ours - bds).abs() < 0.01, "tick {tick}: {ours}, BDS {bds}");
+        }
+    }
+}
+
 /// How far `counts` are from equal shares, in chi square.
 fn unevenness(counts: impl Iterator<Item = u32> + Clone) -> f64 {
     let share = f64::from(counts.clone().sum::<u32>()) / counts.clone().count() as f64;
@@ -286,10 +314,10 @@ fn a_blow_costs_seven_to_twenty_one_in_whole_steps() {
 }
 
 /// `behavior.melee_box_attack`: a golem hits a monster close behind a fence, which it
-/// sees over, and not behind panes or bars.
+/// sees over, and not behind panes or bars; one held in reach every 20 ticks.
 #[test]
 fn a_golem_hits_through_no_wall_as_on_bds() {
-    let walls = table().blows.walls;
+    let Blows { walls, between, .. } = table().blows;
     assert_eq!(walls.len(), 4);
     for (wall, hits) in walls {
         let mut a = quiet(3);
@@ -320,12 +348,28 @@ fn a_golem_hits_through_no_wall_as_on_bds() {
             );
         }
         a.world().entity_mut(foe).insert(Health::new(10_000.0));
-        for _ in 0..180 {
+        let (mut blows, mut before) = (Vec::new(), 0.0);
+        for tick in 0..180 {
             let z = a.feet(golem).z;
             hold(&mut a, foe, DVec3::new(x, SURFACE, z));
             a.ticks(1);
+            let now = lost(&mut a, foe);
+            if now > before {
+                blows.push(tick);
+            }
+            before = now;
         }
-        assert_eq!(lost(&mut a, foe) > 0.0, hits > 0, "{wall}");
+        assert_eq!(!blows.is_empty(), hits > 0, "{wall}");
+        if wall == "none" {
+            // 77 of 78 on BDS.
+            let (often, of) = (between["20"], between.values().sum::<u32>());
+            assert!(often * 20 > of * 19, "{between:?}");
+            assert!(blows.len() >= 7, "{blows:?}");
+            assert!(
+                blows.windows(2).all(|pair| pair[1] - pair[0] == 20),
+                "{blows:?}"
+            );
+        }
     }
 }
 
@@ -364,8 +408,7 @@ fn a_golem_does_not_take_a_pusher_it_cannot_get_to() {
     }
 }
 
-/// `preferred_path`: a golem goes out of its way for a path, as far as on BDS, and round
-/// a step it would have to jump.
+/// `preferred_path`: a golem goes out of its way for a path, as far as on BDS.
 #[test]
 fn a_golem_takes_the_path_as_on_bds() {
     let paths = table().paths;
@@ -400,6 +443,54 @@ fn a_golem_takes_the_path_as_on_bds() {
             "a path {by} aside: {aside}, BDS {bds}"
         );
     }
+}
+
+/// `preferred_path`: a golem goes round a step rather than jump it, as far aside as on
+/// BDS. Behind one with the way round four blocks aside BDS took no target; that is not
+/// asked of ours.
+#[test]
+fn a_golem_goes_round_a_step_as_on_bds() {
+    let paths = table().paths;
+    let mut asked = 0;
+    for (by, ways) in &paths["step"] {
+        let Some(bds) = ways.iter().flatten().copied().reduce(f64::max) else {
+            continue;
+        };
+        let by: i32 = by.parse().unwrap();
+        let mut a = quiet(20);
+        fill(
+            &mut a,
+            IVec3::new(0, 64, -by),
+            IVec3::new(0, 64, 10),
+            "grass_block",
+        );
+        // The far end is shut, as the arena's was.
+        fill(&mut a, IVec3::new(0, 64, 11), IVec3::new(0, 68, 31), STONE);
+        let from = DVec3::new(-5.5, SURFACE, 0.5);
+        let golem = a.adult(IRON, from);
+        let foe = DVec3::new(6.5, SURFACE, 0.5);
+        let mob = dummy(&mut a, "minecraft:zombie_pigman", foe);
+        let (mut aside, mut highest) = (0.0f64, SURFACE);
+        for _ in 0..300 {
+            hold(&mut a, mob, foe);
+            a.ticks(1);
+            let feet = a.feet(golem);
+            aside = aside.max((feet.z - from.z).abs());
+            highest = highest.max(feet.y);
+            if feet.x > 3.5 {
+                break;
+            }
+        }
+        assert!(
+            a.feet(golem).x > 3.5,
+            "a step {by}: it stands at {}",
+            a.feet(golem)
+        );
+        assert!(highest < SURFACE + 0.5, "a step {by}: it jumped");
+        assert!((aside - bds).abs() < 1.1, "a step {by}: {aside}, BDS {bds}");
+        asked += 1;
+    }
+    assert_eq!(asked, 3);
 }
 
 /// `behavior.defend_village_target`: a golem of a village attacks a player from the

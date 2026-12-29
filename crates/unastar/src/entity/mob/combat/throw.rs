@@ -10,7 +10,8 @@
 //!
 //! An iron golem's blow (`NativeTraits::tosses_target`) always adds
 //! [`GOLEM_TOSS`](constants::GOLEM_TOSS) upwards to what its rules give, over
-//! their cap, as measured on BDS 1.26.71.
+//! their cap, and pushes by their `horizontal_power` itself, not by that share of an
+//! ordinary push, as the drowned's do in water. Both measured on BDS 1.26.71.
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::actor_flags;
@@ -30,6 +31,7 @@ pub fn thrown(world: &mut World, attacker: Entity, power: KnockbackPower) -> Kno
         .is_some_and(|kind| kind.0.native.tosses_target);
     if tosses {
         return KnockbackPower {
+            horizontal: power.horizontal / constants::KNOCKBACK_HORIZONTAL,
             vertical: power.vertical + constants::GOLEM_TOSS / constants::KNOCKBACK_VERTICAL_SCALE,
             vertical_cap: power.vertical_cap + constants::GOLEM_TOSS,
             ..power

@@ -11,20 +11,20 @@ lane machine. The world is flat and on Normal unless said otherwise.
 | Question | BDS 1.26.71 | We had |
 |---|---|---|
 | How high an iron golem throws | it adds 0.4 to its authored knockback, over that one's cap: a monster on the ground leaves at 0.8288 and gets 4.23 blocks high. The target's resistance scales both | 0.43 and 1.30 blocks |
+| How far it pushes | by the authored 0.52 itself, along the ground in the first tick | 0.4 of that, 0.208 |
 | Its damage | 7 to 21 in whole steps, each as likely (165 blows at pillagers) | any number between |
 | A monster that pushes it, on a ledge it can't get to | never taken: 18 golems, 10,800 ticks of touching | taken in one tick of twenty |
 | Whom a village's golem attacks | players at -15 and below, but only within 300 ticks of a blow at a villager, whoever dealt it (7 of 28 times such a player was near then; 0 of 24 at -14 and better). While nobody is hurt: nobody, 6,400 ticks with players at -15 to -25 | players at -15 and below at any time, and whoever hurt a villager, whatever their standing |
 | To whom it offers a poppy | to nobody in particular: golems alone do it as well. For 400 ticks, also when the flower was taken before; a client is told to stop at the taking and at the end | only with a taker near, until it is taken |
 | Where a snow golem leaves snow | in each block under its box, up to four | in the block of its feet |
 | Heat and height | a biome cools by 0.00125 a block from y 80 up, for its snow and its melting alike. In a flat world from about y 20 up | the biome's temperature at any height |
-| Snowfall | hurts neither snow golem, enderman nor blaze | hurts like rain |
+| Snowfall | hurts neither snow golem, enderman nor blaze: on flat ice plains (`falling` of the table) and on natural ones at y 160, three of each for 35 ticks, where the same on plains drowned all (that run is not in the table) | hurts like rain |
 | How far a copper golem looks for a chest | 16 blocks aside, half the authored 32, and the whole authored 8 up | 32 and 8 |
 | Which chests it reaches | from half a block beside it (its feet within 1.26 of the chest's middle on both axes), and one block over its feet from 1.51. In a deeper pit it stands on the chest. None two blocks up | within 1.6 blocks, from one up to two down |
 | A double chest among the ten | one | two |
 | A chest somebody else looks into | it waits for as long as that takes (400 ticks seen) and begins within 2 ticks after | gives up after 200 ticks |
 | Its rest | 7 seconds to the tick | up to a second more |
 | A chest broken under its look | the look ends 2 ticks later | after its 60 ticks |
-
 | The copper golem's clock | runs on while its chunks are not loaded: 72 golems away for 900 ticks past the end of a stage had turned in the tick they were back | stands still (`fix/mob-records` saves the tick it ends in, as BDS does) |
 
 A stage of oxidation lasts 25,200 to 27,600 **seconds**, seven hours and more, not ticks: none of 72 golems turned in 28,400 ticks. The clock was asked with a copy of the
@@ -57,6 +57,7 @@ no target behind the step at all: why is not known.
 ## Not measured
 
 - Whether a creative player, or anybody on Peaceful, is spared by a village's golem: nobody was hit before their eyes in those scenes.
+- The lava branch of a golem's `hurt_on_condition`; how far a hoglin's and a zoglin's damage is in whole steps too; the egg's push along the ground.
 - What makes a golem not attack three times of four that it could, and offer 29 poppies where one in 8,000 ticks makes 46.
 - `target_when_pushed` with a monster it could get to; the point `move_towards_target` walks to; how long a door may stay open; a chest two blocks below with the golem on a ledge over it.
 - A look into a chest across a save.

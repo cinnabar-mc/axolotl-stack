@@ -220,6 +220,8 @@ fn golems_loaded_together_search_in_turns() {
             brain.searches() == 0
         });
         let searched = before - waiting.len();
+        // Forty in five ticks are eight a tick. The bound was 4 while a rest ended up to a second
+        // late to spread them; now it ends within the five ticks they take turns in.
         assert!(searched <= 8, "{searched} in one tick");
     }
     assert!(waiting.is_empty(), "{} never searched", waiting.len());

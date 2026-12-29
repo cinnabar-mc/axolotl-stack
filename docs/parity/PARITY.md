@@ -15,7 +15,7 @@ Each domain's first line is its headline: the rows its family table, gap list an
 | Domain | Rows | Missing | Partial | Done | Verified | N/A | Done+verified | Checked | Checked % |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
 | [Entities](#entities): actor rows (summon and replication) | 139 | 2 | 13 | 50 | 70 | 4 | 88.9% | 70 | 51.9% |
-| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 85 | 38 | 2848 | 1064 | 145 | 97.0% | 1064 | 26.4% |
+| Entities: behaviour sub-rows (components, spawn rules) | 4180 | 85 | 42 | 2846 | 1062 | 145 | 96.9% | 1062 | 26.3% |
 | [Blocks](#blocks) | 1507 | 3 | 36 | 582 | 719 | 167 | 97.1% | 719 | 53.7% |
 | [Items](#items): behaviour sub-rows (food, durability, placement, ...) | 2384 | 10 | 27 | 453 | 1718 | 176 | 98.3% | 1943 | 88.0% |
 | Items: registered (exists in the registry, no behaviour) | 2109 | 6 | 27 | 419 | 1657 | 0 | 98.4% | 2069 | 98.1% |
@@ -147,25 +147,25 @@ Sub-rows by facet, most incomplete first (30 of 372):
 | can_stand_on_brittle_ice | 2 | 2 | 0 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | conditional_bandwidth_optimization | 118 | 2 | 0 | 16 | 96 | 4 | 98.2% | 96 | 84.2% |
 | environment_sensor | 31 | 2 | 0 | 26 | 3 | 0 | 93.5% | 3 | 9.7% |
+| hurt_on_condition | 88 | 1 | 1 | 83 | 0 | 3 | 97.6% | 0 | 0.0% |
 | is_shaking | 11 | 2 | 0 | 7 | 1 | 1 | 80.0% | 1 | 10.0% |
 | physics | 127 | 2 | 0 | 58 | 64 | 3 | 98.4% | 64 | 51.6% |
 | pushable_by_entity | 111 | 2 | 0 | 107 | 0 | 2 | 98.2% | 0 | 0.0% |
 | rideable | 37 | 1 | 1 | 32 | 2 | 1 | 94.4% | 2 | 5.6% |
 | shooter | 16 | 1 | 1 | 8 | 6 | 0 | 87.5% | 6 | 37.5% |
 | spawn_rules | 60 | 1 | 1 | 58 | 0 | 0 | 96.7% | 0 | 0.0% |
+| trail | 2 | 1 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | transformation | 16 | 2 | 0 | 9 | 3 | 2 | 85.7% | 3 | 21.4% |
 | type_family | 126 | 2 | 0 | 23 | 98 | 3 | 98.4% | 98 | 79.7% |
 | annotation.break_door | 7 | 1 | 0 | 5 | 0 | 1 | 83.3% | 0 | 0.0% |
 | annotation.open_door | 5 | 0 | 1 | 3 | 0 | 1 | 75.0% | 0 | 0.0% |
 | attack | 49 | 1 | 0 | 21 | 26 | 1 | 97.9% | 26 | 54.2% |
 | behavior.defend_trusted_target | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
+| behavior.defend_village_target | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.eat_carried_item | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
 | behavior.equip_item | 18 | 1 | 0 | 16 | 0 | 1 | 94.1% | 0 | 0.0% |
 | behavior.find_mount | 9 | 1 | 0 | 7 | 0 | 1 | 87.5% | 0 | 0.0% |
 | behavior.hurt_by_target | 43 | 1 | 0 | 41 | 0 | 1 | 97.6% | 0 | 0.0% |
-| behavior.look_at_player | 70 | 1 | 0 | 67 | 0 | 2 | 98.5% | 0 | 0.0% |
-| behavior.melee_attack | 1 | 0 | 1 | 0 | 0 | 0 | 0.0% | 0 | 0.0% |
-| behavior.melee_box_attack | 33 | 1 | 0 | 30 | 1 | 1 | 96.9% | 1 | 3.1% |
 
 ### Entities gaps
 
@@ -205,6 +205,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - 12 points of food make it willing (carrot, potato, beetroot 1; three loaves are measured), a new offer or one trade in five too: `minecraft:villager_v2/behavior.make_love`
 - 13 poses: the next one for a sneaking use, the number of the redstone signal (12 at most) when the signal in its block changes: `minecraft:armor_stand`
 - 32 ticks, the length of the client's animation; 0.2 blocks a tick (0.1 for a baby) with hops of 0.27 at ticks 1, 7, 15 and 23 (Java Edition): `minecraft:panda/behavior.roll`
+- 4 damage a tick in lava, as authored: not recorded for this mob: `minecraft:snow_golem/hurt_on_condition`
 - 5 damage, 8 seconds of fire, 3 blocks around and 9 up: `minecraft:lightning_bolt`
 - 5 for its wings and 10 for its bite are of normal difficulty, scaled for the others as any attack; the wings of a perched dragon do nothing: `minecraft:ender_dragon/attack`
 - BDS's limit between its slower and its faster correction (between 0.5 and 0.9 blocks; 0.6 here), and that a boat drifts once its driver sent nothing for 10 ticks: `minecraft:boat/rideable`, `minecraft:chest_boat/rideable`
@@ -644,11 +645,11 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its broadcast_filters' is_leashed_to is read as: the llama is on the trader's lead: `minecraft:wandering_trader/angry`
 - its button reads action.interact.opencontainer: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`, `minecraft:hopper_minecart/inventory`
 - its carpet is slot 1 for the client and the first slot of its inventory (decision 0109); to ask BDS: record the InventoryContent of the screen of a tame llama with a carpet and a chest: `minecraft:llama/equippable`, `minecraft:trader_llama/equippable`
-- its chance of one in 8,000 a tick as authored: BDS 1.26.71 made 29 offers where 46 are expected: `minecraft:iron_golem/behavior.offer_flower`
 - its class asks for no light of its own when it spawns; BDS's check is not measured: `minecraft:ghast/spawn_rules`, `minecraft:magma_cube/spawn_rules`, `minecraft:piglin/spawn_rules`, `minecraft:zombie_pigman/spawn_rules`, `minecraft:hoglin/spawn_rules`
 - its class spawns by the plain mob check, in any light (Minecraft Wiki): `minecraft:sulfur_cube/spawn_rules`
 - its class's native spawn check is the animals': `minecraft:mooshroom/spawn_rules`, `minecraft:polar_bear/spawn_rules`
 - its command runs in the first tick on an activator rail that is on and then every TickDelay ticks, at least one, as a repeating command block's; BDS was not asked: `minecraft:command_block_minecart`, `minecraft:command_block_minecart/rail_sensor`
+- its damage is drawn in whole steps, as measured on the iron golem only: `minecraft:zoglin/attack`, `minecraft:hoglin/attack`
 - its distances to anything but a dragon are measured from its foot too: only dragons were recorded: `minecraft:ender_crystal/explode`
 - its event runs after the impact damage and explodes it where it hit: `minecraft:fireball/explode`, `minecraft:fireball/projectile`, `minecraft:wither_skull/explode`, `minecraft:wither_skull/projectile`
 - its eye is 0.13 blocks up (measured: 0.09 to 0.23 blocks): `minecraft:silverfish/behavior.melee_box_attack`
@@ -669,6 +670,7 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - its phase is not saved: a loaded dragon lands again if it was down, else it flies on: `minecraft:ender_dragon`
 - its power is 3 however fast it goes: `minecraft:tnt_minecart/explode`
 - its power is never used: a flyer does not jump, and water lifts it by the push every mob gets: `minecraft:allay/jump.static`, `minecraft:bee/jump.static`, `minecraft:parrot/jump.static`
+- its push along the ground is an ordinary one: the iron golem and the drowned push by horizontal_power itself on BDS, the egg names none and is not measured: `minecraft:egg/apply_knockback_rules`
 - its record has ShowBottom as BDS's and keeps the tags this server does not know, such as what BDS writes of its beam: `minecraft:ender_crystal`
 - its record has the tags of a command block (Command, TickDelay, ExecuteOnFirstTick, TrackOutput, SuccessCount, LastOutput, LastOutputParams), and its name is the cart's: `minecraft:command_block_minecart`
 - its record keeps the tags this server does not know: `minecraft:shulker`
@@ -1001,7 +1003,6 @@ Ours, not vanilla's: nobody has measured these yet. Measuring one replaces it an
 - who gets on: a tame parrot, and only its owner's; the definition names the family alone: `minecraft:player/rideable`
 - whoever rides it or reaches it with a hit may open it: `minecraft:nautilus/inventory`, `minecraft:zombie_nautilus/inventory`, `minecraft:donkey/inventory`, `minecraft:horse/inventory`, `minecraft:mule/inventory`, `minecraft:zombie_horse/inventory`
 - whoever walks into it pushes it, as its definition says; not seen on BDS: `minecraft:ender_crystal/pushable_by_entity`
-- why BDS attacks only one in four of the players it could: ours attacks each, with the authored chance per tick: `minecraft:iron_golem/behavior.defend_village_target`
 - with Quick Charge it still shoots 21 ticks after the crossbow is loaded: measured without only: `minecraft:pillager/behavior.ranged_attack`
 - with an item in both hands nothing is given, and the item does what it does on any mob: `minecraft:allay/interact`
 - with doEntityDrops off its own item does not drop, what it holds does: `minecraft:armor_stand`, `minecraft:boat`, `minecraft:chest_boat`, `minecraft:chest_minecart`, `minecraft:command_block_minecart`, `minecraft:hopper_minecart`, `minecraft:minecart`, `minecraft:tnt_minecart`
@@ -1023,6 +1024,7 @@ Limits and storage rules of our own server, on purpose. BDS is not asked about t
 - a path keeps at most 1024 search nodes, so an allay does not find its way around a wall of about 30 by 10 blocks: `minecraft:allay/navigation.hover`
 - a pick whose data would be over 64 KB gives the plain item: `minecraft:chest_boat/inventory`, `minecraft:chest_minecart/inventory`
 - a player has at most 256 pearls out; the next throw does nothing: `minecraft:ender_pearl`
+- a rest ends in the turn a golem has once in 5 ticks, 140 to 146 ticks after a look; on BDS 1.26.71 after 144 each time. Forty golems loaded together make at most 8 searches a tick (4 while rests were spread over a second): `minecraft:copper_golem/behavior.transport_items`
 - at most 8 crystals go off in a tick, the oldest first; the rest wait: `minecraft:ender_crystal/explode`
 - it ends after 1200 ticks of flight, a safety cap of ours: `minecraft:shulker_bullet/projectile`
 - it keeps at most 64 nuisances: `minecraft:warden/anger_level`

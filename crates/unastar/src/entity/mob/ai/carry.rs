@@ -19,7 +19,8 @@
 //!
 //! A goal with `randomly_placeable_blocks` places one of those out of nothing
 //! instead, where there is air, and fires `on_place`: the copper golem turns
-//! into a statue. No capture shows it.
+//! into a statue, in air only, as on BDS 1.26.71
+//! (`testdata/bds-1.26.71-golems.json`, `statue`).
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};

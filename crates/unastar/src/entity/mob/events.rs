@@ -191,9 +191,10 @@ impl MobFacts<'_> {
 
     /// `in_contact_with_water`: water overlaps the actor's box (the liquid
     /// rule of the living physics step), or rain falls on it. Snowfall does not
-    /// count: on BDS 1.26.71 it hurts no enderman, blaze or snow golem, on flat
-    /// ice plains nor on natural ones (`testdata/bds-1.26.71-golems.json`),
-    /// where 1.26.51 hurt endermen.
+    /// count: on BDS 1.26.71 it hurts no enderman, blaze or snow golem on flat ice
+    /// plains (`testdata/bds-1.26.71-golems.json`, `falling`), nor did it on
+    /// natural ones (`docs/research/golems-bds-1.26.71.md`), where 1.26.51 hurt
+    /// endermen.
     fn touches_water(&self, entity: Entity) -> Option<bool> {
         self.wet(entity)
     }
