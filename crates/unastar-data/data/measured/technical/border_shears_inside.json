@@ -1,0 +1,12 @@
+{
+ "cases": {
+  "sheep 0": {"rows":[[0,"beside","air"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"mob","sheared"]],"only":[[[67,"items",{"white_wool":1}]],[[67,"items",{"light_gray_wool":1}]]]},
+  "sheep 1": {"rows":[[0,"beside","air"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"mob","sheared"]],"only":[[[67,"items",{"white_wool":2}]],[[67,"items",{"gray_wool":3}]]]},
+  "mooshroom 0": {"rows":[[0,"beside","air"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"items",{"red_mushroom":5}],[67,"mob","none"]]},
+  "mooshroom 1": {"rows":[[0,"beside","air"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"items",{"red_mushroom":5}],[67,"mob","none"]]},
+  "snow golem 0": {"rows":[[0,"beside","snow_layer[covered_bit=false,height=0]"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"items",{"carved_pumpkin":1}],[67,"mob","sheared"]]},
+  "snow golem 1": {"rows":[[0,"beside","snow_layer[covered_bit=false,height=0]"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"items",{"carved_pumpkin":1}],[67,"mob","sheared"]]},
+  "bogged 0": {"rows":[[0,"beside","air"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"mob","sheared"]],"only":[[[67,"items",{"red_mushroom":2}]],[[67,"items",{"red_mushroom":1,"brown_mushroom":1}]]]},
+  "bogged 1": {"rows":[[0,"beside","air"],[0,"shears",1],[0,"items",{}],[0,"mob","whole"],[67,"mob","sheared"]],"only":[[[67,"items",{"red_mushroom":1,"brown_mushroom":1}]],[[67,"items",{"brown_mushroom":2}]]]}
+ }
+}

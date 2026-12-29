@@ -97,6 +97,8 @@ pub struct SavedVillages {
     /// By the start of their keys.
     villages: BTreeMap<Arc<str>, Saved>,
     dwellers: HashMap<i64, Arc<str>>,
+    /// Whose bed or job site a place is, by the claims in the records.
+    owners: HashMap<IVec3, i64>,
 }
 
 /// What the records say of a villager.
@@ -621,8 +623,24 @@ impl SavedVillages {
     fn add(&mut self, village: Arc<str>, saved: Saved) {
         for dweller in saved.all_dwellers() {
             self.dwellers.insert(dweller, village.clone());
+            self.own(dweller, Claims::default(), saved.claims(dweller));
         }
         self.villages.insert(village, saved);
+    }
+
+    /// The villager `id` claimed `before` and claims `after` now.
+    fn own(&mut self, id: i64, before: Claims, after: Claims) {
+        for place in before.owned() {
+            if self.owners.get(&place) == Some(&id) {
+                self.owners.remove(&place);
+            }
+        }
+        self.owners.extend(after.owned().map(|place| (place, id)));
+    }
+
+    /// Whose bed or job site `place` is, also when that villager is not loaded.
+    pub fn owner(&self, place: IVec3) -> Option<i64> {
+        self.owners.get(&place).copied()
     }
 
     /// What is saved of the villager `id`.
@@ -660,6 +678,8 @@ impl SavedVillages {
         let Some(village) = self.dwellers.remove(&id) else {
             return;
         };
+        let claims = self.villages.get(&village).map(|saved| saved.claims(id));
+        self.own(id, claims.unwrap_or_default(), Claims::default());
         if let Some(saved) = self.villages.get_mut(&village) {
             saved.strike_out(id);
             if saved.all_dwellers().is_empty() {
@@ -674,7 +694,13 @@ impl SavedVillages {
             self.forget(id);
         }
         let saved = self.villages.entry(village.clone());
-        saved.or_insert_with(|| Saved::new(now)).note(id, look, now);
+        let saved = saved.or_insert_with(|| Saved::new(now));
+        let before = saved.claims(id);
+        saved.note(id, look, now);
+        let after = saved.claims(id);
+        if before != after {
+            self.own(id, before, after);
+        }
         self.dwellers.insert(id, village.clone());
     }
 
@@ -833,6 +859,15 @@ fn should_be_here(world: &World, id: i64, last: IVec3) -> bool {
             })
         })
     })
+}
+
+/// Whether `place` is the bed or job site of a villager that is not loaded: it is taken
+/// although nobody here holds it.
+pub(super) fn is_kept(world: &World, place: IVec3) -> bool {
+    world
+        .get_resource::<SavedVillages>()
+        .and_then(|saved| saved.owner(place))
+        .is_some_and(|owner| !is_loaded(world, owner))
 }
 
 /// `mob` looked around and lives in `village`, or in none.

@@ -172,6 +172,32 @@ impl ShapeTable {
         self
     }
 
+    /// With border blocks a full block wide to what runs into them, not a wall's post and
+    /// arms: BDS 1.26.51 stops an operator in creative mode and an arrow, whom nothing
+    /// holds above it, at the edge of its cell (`data/measured/borders.json`). As high as
+    /// the extract has it.
+    fn with_measured_borders(mut self) -> Self {
+        let collision = ShapeKind::Collision as usize;
+        let Some(border) = crate::blocks::get("minecraft:border_block") else {
+            return self;
+        };
+        let states = border.min_state_id as usize..=border.max_state_id as usize;
+        let top = self.states[states.clone()]
+            .iter()
+            .filter_map(|row| self.shapes[usize::from(row[collision])])
+            .flat_map(|(start, len)| &self.boxes[start as usize..(start + len) as usize])
+            .fold(0.0, |top: f32, b| top.max(b[4]));
+        let Ok(full) = u16::try_from(self.shapes.len()) else {
+            return self;
+        };
+        self.shapes.push(Some((self.boxes.len() as u32, 1)));
+        self.boxes.push([0.0, 0.0, 0.0, 1.0, top, 1.0]);
+        for row in &mut self.states[states] {
+            row[collision] = full;
+        }
+        self
+    }
+
     /// Number of states in the table.
     pub fn state_count(&self) -> usize {
         self.states.len()
@@ -200,7 +226,7 @@ const DOOR: f32 = 0.1825;
 /// Dereferencing panics if the embedded artifact is malformed; that is a
 /// build defect caught by this crate's tests.
 pub static TABLE: LazyLock<ShapeTable> = LazyLock::new(|| match ShapeTable::decode(ARTIFACT) {
-    Ok(table) => table.with_measured_doors(),
+    Ok(table) => table.with_measured_doors().with_measured_borders(),
     Err(e) => panic!("{e}"),
 });
 
@@ -279,6 +305,21 @@ mod tests {
             panic!("one box");
         };
         assert!(b.contains(&0.1875) || b.contains(&0.8125), "{b:?}");
+    }
+
+    #[test]
+    fn a_border_block_fills_its_cell() {
+        let border = crate::blocks::get("minecraft:border_block").unwrap();
+        for state in border.min_state_id..=border.max_state_id {
+            let Some(ShapeRef::Available([[0.0, 0.0, 0.0, 1.0, top, 1.0]])) = collision(state)
+            else {
+                panic!("{state}: {:?}", collision(state));
+            };
+            assert!((1.0..=1.5).contains(top), "{top}");
+        }
+        let wall = crate::blocks::get("minecraft:cobblestone_wall").unwrap();
+        let wall = collision(wall.min_state_id).and_then(ShapeRef::boxes);
+        assert!(wall.unwrap().iter().all(|b| b[0] > 0.0));
     }
 
     #[test]

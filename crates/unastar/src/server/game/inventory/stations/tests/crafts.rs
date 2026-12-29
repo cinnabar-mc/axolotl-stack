@@ -138,6 +138,7 @@ impl Bench {
                 offhand: &mut self.offhand,
                 ui: &mut self.ui,
                 block: None,
+                left: Vec::new(),
             },
             &mut self.cache,
             &Context {

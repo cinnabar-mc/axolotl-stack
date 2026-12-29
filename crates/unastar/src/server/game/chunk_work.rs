@@ -20,14 +20,14 @@
 //!   that is overdue comes in the first tick the chunk is back (L2 there): a chunk
 //!   that stayed loaded and one that was unloaded behave alike.
 //!
-//! - Of the waits that end in one chunk and tick, the one that began earlier comes
-//!   first, whatever it is: coral (45 ticks) dies before the water (5) that comes
-//!   beside it in that tick, and that water still finds the sand (2) that loses its
-//!   ground (`technical/order_rest.json`).
+//! - A chunk does a hundred of the waits that are over, whatever waits, and a hundred
+//!   fires ([`events`]). The rest comes in the next ticks. Of waits that end in one tick
+//!   the order is that of BDS's heap ([`queue`]): of two the one that began earlier comes
+//!   first (`technical/order_rest.json`), of more it can be another
+//!   (`technical/event_queue.json`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
@@ -42,14 +42,16 @@ use super::{
 use crate::entity::components::Player;
 use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags};
 
+pub(crate) mod events;
+pub(crate) mod queue;
+
+use events::{BlockEvents, Kind};
+
 /// A chunk's coordinates.
 pub(crate) type Column = (i32, i32);
 
 /// Game ticks for which the chunks keep the order they tick in.
 const ORDER_KEPT: u64 = 20;
-/// Most waiting blocks kept, for each kind of wait, in chunks that are not loaded;
-/// what waits in further ones is forgotten (a safety limit, some megabytes).
-const MAX_AWAY: usize = 1 << 17;
 
 pub(crate) fn column_of(pos: IVec3) -> Column {
     (pos.x >> 4, pos.z >> 4)
@@ -166,107 +168,9 @@ impl ChunkOrder {
     }
 }
 
-/// When a wait ends, and its place among all waits that began: of two that end in one
-/// tick the one that began earlier comes first, whatever waits (BDS 1.26.51,
-/// `technical/order_rest.json`).
-pub(crate) type Due = (u64, u64);
-
-/// Later than every wait.
-const NEVER: Due = (u64::MAX, u64::MAX);
-
-/// Positions waiting for a tick, by the chunk whose turn they come in.
-#[derive(Debug, Default)]
-pub(crate) struct ChunkWaits {
-    due: HashMap<Column, BTreeMap<Due, IVec3>>,
-    /// How many wait in each chunk that is not loaded, and in all of them.
-    away: HashMap<Column, usize>,
-    away_total: usize,
-}
-
-impl ChunkWaits {
-    pub(crate) fn add(&mut self, pos: IVec3, at: u64) {
-        /// How many waits began, of every kind.
-        static BEGAN: AtomicU64 = AtomicU64::new(0);
-        let due = (at, BEGAN.fetch_add(1, Ordering::Relaxed));
-        let chunk = self.due.entry(column_of(pos)).or_default();
-        chunk.insert(due, pos);
-    }
-
-    /// The first wait in `chunk`, if it is over by `now`.
-    pub(crate) fn first(&self, chunk: Column, now: u64) -> Option<Due> {
-        let (due, _) = self.due.get(&chunk)?.first_key_value()?;
-        (due.0 <= now).then_some(*due)
-    }
-
-    /// Take the first position in `chunk` whose wait is over by `now` and ends before
-    /// `until`.
-    pub(crate) fn pop(&mut self, chunk: Column, now: u64, until: Due) -> Option<IVec3> {
-        self.first(chunk, now).filter(|due| *due < until)?;
-        let waits = self.due.get_mut(&chunk)?;
-        let (_, pos) = waits.pop_first()?;
-        if waits.is_empty() {
-            self.due.remove(&chunk);
-        }
-        Some(pos)
-    }
-
-    /// Take all of `chunk` that is over by `now` and ends before `until`.
-    pub(crate) fn take(&mut self, chunk: Column, now: u64, until: Due) -> Vec<IVec3> {
-        std::iter::from_fn(|| self.pop(chunk, now, until)).collect()
-    }
-
-    /// Every position that waits and the ticks it still does.
-    pub(crate) fn left(&self, world: &World) -> Vec<(IVec3, u64)> {
-        let clock = world
-            .get_resource::<ChunkOrder>()
-            .map(|order| order.clock.clone())
-            .unwrap_or_default();
-        let mut left = Vec::new();
-        for (chunk, waits) in &self.due {
-            let now = clock.of(*chunk);
-            left.extend(
-                waits
-                    .iter()
-                    .map(|((at, _), pos)| (*pos, at.saturating_sub(now))),
-            );
-        }
-        left
-    }
-
-    /// The chunks something waits in.
-    #[cfg(test)]
-    pub(crate) fn chunks(&self) -> Vec<Column> {
-        let mut chunks: Vec<_> = self.due.keys().copied().collect();
-        chunks.sort_unstable();
-        chunks
-    }
-
-    /// `chunk` is unloaded: its waits stay, or are returned as forgotten when too
-    /// many wait in such chunks.
-    pub(crate) fn unloaded(&mut self, chunk: Column) -> Vec<IVec3> {
-        self.loaded(chunk);
-        let Some(waits) = self.due.get(&chunk) else {
-            return Vec::new();
-        };
-        let count = waits.len();
-        if self.away_total + count > MAX_AWAY {
-            let forgotten = self.due.remove(&chunk).unwrap_or_default();
-            return forgotten.into_values().collect();
-        }
-        self.away.insert(chunk, count);
-        self.away_total += count;
-        Vec::new()
-    }
-
-    pub(crate) fn loaded(&mut self, chunk: Column) {
-        self.away_total -= self.away.remove(&chunk).unwrap_or(0);
-    }
-}
-
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<ChunkOrder>();
-    world.init_resource::<falling::GravityChecks>();
-    world.init_resource::<scheduled::ScheduledBlocks>();
+    world.init_resource::<BlockEvents>();
     world.add_observer(chunk_loaded);
     world.add_observer(chunk_unloaded);
 }
@@ -275,26 +179,10 @@ pub(crate) fn install(world: &mut World) {
 fn chunk_loaded(
     added: On<Add, ChunkData>,
     chunks: Query<&ChunkData>,
-    gravity: Option<ResMut<falling::GravityChecks>>,
-    scheduled: Option<ResMut<scheduled::ScheduledBlocks>>,
-    liquids: Option<ResMut<liquids::Liquids>>,
-    fires: Option<ResMut<fire::FireTicks>>,
+    events: Option<ResMut<BlockEvents>>,
 ) {
-    let Ok(chunk) = chunks.get(added.entity) else {
-        return;
-    };
-    let at = (chunk.inner.x, chunk.inner.z);
-    if let Some(mut gravity) = gravity {
-        gravity.waits.loaded(at);
-    }
-    if let Some(mut scheduled) = scheduled {
-        scheduled.waits.loaded(at);
-    }
-    if let Some(mut liquids) = liquids {
-        liquids.waits.loaded(at);
-    }
-    if let Some(mut fires) = fires {
-        fires.waits.loaded(at);
+    if let (Ok(chunk), Some(mut events)) = (chunks.get(added.entity), events) {
+        events.back((chunk.inner.x, chunk.inner.z));
     }
 }
 
@@ -302,26 +190,15 @@ fn chunk_loaded(
 fn chunk_unloaded(
     removed: On<Remove, ChunkData>,
     chunks: Query<&ChunkData>,
-    gravity: Option<ResMut<falling::GravityChecks>>,
-    scheduled: Option<ResMut<scheduled::ScheduledBlocks>>,
-    liquids: Option<ResMut<liquids::Liquids>>,
+    events: Option<ResMut<BlockEvents>>,
     fires: Option<ResMut<fire::FireTicks>>,
 ) {
-    let Ok(chunk) = chunks.get(removed.entity) else {
-        return;
-    };
-    let at = (chunk.inner.x, chunk.inner.z);
-    if let Some(mut gravity) = gravity {
-        gravity.unloaded(at);
-    }
-    if let Some(mut scheduled) = scheduled {
-        scheduled.unloaded(at);
-    }
-    if let Some(mut liquids) = liquids {
-        liquids.unloaded(at);
-    }
-    if let Some(mut fires) = fires {
-        fires.unloaded(at);
+    if let (Ok(chunk), Some(mut events)) = (chunks.get(removed.entity), events) {
+        let at = (chunk.inner.x, chunk.inner.z);
+        events.unloaded(at);
+        if let Some(mut fires) = fires.filter(|_| events.of(at).is_none()) {
+            fires.forget(at);
+        }
     }
 }
 
@@ -341,36 +218,25 @@ fn ticking_chunks(world: &World) -> Vec<Column> {
         .collect()
 }
 
-/// What waits in a chunk: sand that looks down, scheduled ticks, liquids, fire. How to
-/// find its first wait that is over, and how to act on those that end before another.
-type Kind = (
-    fn(&World, Column, u64) -> Option<Due>,
-    fn(&mut World, Column, u64, Due),
-);
-const KINDS: [Kind; 4] = [
-    (falling::first, falling::check_chunk),
-    (scheduled::first, scheduled::tick_chunk),
-    (liquids::first, liquids::tick_chunk),
-    (fire::first, fire::tick_chunk),
-];
-
-/// Act on every wait of `chunk` that is over, in the order they began.
+/// Act on the waits of `chunk` that are over, as many as a tick takes. What this makes
+/// wait anew ends a tick later at the earliest.
 fn end_waits(world: &mut World, chunk: Column) {
     let now = world.resource::<ChunkOrder>().clock.of(chunk);
-    loop {
-        // What begins to wait now ends a tick later at the earliest, so the others'
-        // first waits stay the limit while one kind goes on.
-        let mut firsts: Vec<(Due, usize)> = KINDS
-            .iter()
-            .enumerate()
-            .filter_map(|(kind, (first, _))| Some((first(world, chunk, now)?, kind)))
-            .collect();
-        firsts.sort_unstable();
-        let Some(&(_, kind)) = firsts.first() else {
+    // Which of the two lists BDS takes first is not measured.
+    for fires in [false, true] {
+        if fires && !fire::has_room(world, now) {
             return;
-        };
-        let until = firsts.get(1).map_or(NEVER, |(due, _)| *due);
-        KINDS[kind].1(world, chunk, now, until);
+        }
+        let mut waiting = world.get_resource_or_init::<BlockEvents>();
+        let due = waiting.take(chunk, now, fires);
+        for same in due.chunk_by(|a, b| a.kind == b.kind) {
+            match same[0].kind {
+                Kind::Look => scheduled::look(world, same),
+                Kind::Fall => falling::look(world, same),
+                Kind::Liquid => liquids::tick(world, same),
+                Kind::Fire => fire::tick(world, same, now),
+            }
+        }
     }
 }
 
@@ -474,18 +340,16 @@ pub(crate) struct Meddling(pub(crate) Meddle);
 #[cfg(test)]
 type Meddle = Arc<dyn Fn(&mut World, Column) + Send + Sync>;
 
-/// A tick in which every chunk that ticks does nothing but `work` on what is due.
+/// A tick in which every chunk that ticks does nothing but act on what waits.
 #[cfg(test)]
-pub(crate) fn tick_alone(world: &mut World, work: fn(&mut World, Column, u64, Due)) {
+pub(crate) fn tick_alone(world: &mut World) {
     let ticking = ticking_chunks(world);
     let mut order = world.get_resource_or_init::<ChunkOrder>();
     order.next(ticking, false);
     let chunks = order.order().to_vec();
     for (chunk, place) in chunks.into_iter().zip(0..) {
-        let mut order = world.resource_mut::<ChunkOrder>();
-        order.turn(Some(place));
-        let now = order.clock.of(chunk);
-        work(world, chunk, now, NEVER);
+        world.resource_mut::<ChunkOrder>().turn(Some(place));
+        end_waits(world, chunk);
     }
     world.resource_mut::<ChunkOrder>().turn(None);
 }

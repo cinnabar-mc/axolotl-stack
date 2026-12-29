@@ -5,6 +5,7 @@
 
 use bytes::{BufMut, BytesMut};
 use std::ops::Range;
+use std::sync::OnceLock;
 
 pub mod pending_ticks;
 mod persistent;
@@ -65,6 +66,7 @@ const DATA3D_COPY_PREVIOUS: u8 = 0xFF;
 pub mod blocks {
     use crate::registry::BlockRegistry;
     use std::collections::HashMap;
+    use std::ops::RangeInclusive;
     use std::sync::LazyLock;
 
     /// Lookup a block's default state ID by string ID.
@@ -93,6 +95,17 @@ pub mod blocks {
     #[inline]
     pub fn get_block_id(name: &str) -> u32 {
         BLOCK_LOOKUP.get(name).copied().unwrap_or(*AIR)
+    }
+
+    /// Whether `state` is a border block, however it joins what is beside it.
+    pub(crate) fn is_border(state: u32) -> bool {
+        static STATES: LazyLock<Option<RangeInclusive<u32>>> = LazyLock::new(|| {
+            let border = BlockRegistry::vanilla().get_by_name("minecraft:border_block")?;
+            Some(border.min_state_id..=border.max_state_id)
+        });
+        STATES
+            .as_ref()
+            .is_some_and(|states| states.contains(&state))
     }
 
     // Core blocks
@@ -438,6 +451,13 @@ impl Clone for RevisionCounter {
     }
 }
 
+/// The columns of a chunk that have a border block: for each z the bits of x.
+pub type Borders = [u16; 16];
+
+/// [`Borders`] once they were asked for, until a border block comes or goes.
+#[derive(Debug, Clone, Default)]
+struct BorderColumns(OnceLock<Option<Box<Borders>>>);
+
 /// A chunk with fixed physical storage and explicit logical dimension build bounds.
 #[derive(Debug, Clone)]
 pub struct Chunk {
@@ -461,6 +481,8 @@ pub struct Chunk {
     /// Cells whose light changed, for `world::light`; off until the chunk is
     /// loaded into the world.
     light_log: LightLog,
+    /// See [`Self::borders`].
+    borders: BorderColumns,
     /// What its stored record has outside `bounds` ([`Self::confine_stored`]).
     outside: Option<Box<Outside>>,
     /// The generated structures that reach into it; `None` when nobody said.
@@ -773,6 +795,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            borders: BorderColumns::default(),
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
@@ -880,6 +903,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            borders: BorderColumns::default(),
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
@@ -1228,6 +1252,7 @@ impl Chunk {
         }
         self.bounds = bounds;
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         for (index, section) in self.sub_chunks.iter_mut().enumerate() {
             if !self.bounds.contains(&(MIN_Y + index as i32 * 16)) {
                 section.fill_solid(self.state_space.air(), self.state_space);
@@ -1271,6 +1296,7 @@ impl Chunk {
     #[cfg(feature = "java-data")]
     fn convert_java_chunk(&mut self) -> std::io::Result<()> {
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         // Validate/adapt every actor before mutating any source-world state.
         // An unrepresentable actor must not leave mixed Java/Bedrock identities.
         let mut actors = Vec::with_capacity(self.block_entities.len());
@@ -1365,6 +1391,7 @@ impl Chunk {
     pub fn fill_layers(&mut self, heights: Range<i32>, block_id: u32) {
         self.revision.touch();
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         let heights = heights.start.max(self.bounds.start)..heights.end.min(self.bounds.end);
         if heights.is_empty() {
             return;
@@ -1407,6 +1434,7 @@ impl Chunk {
             self.retain_block_entities_for_fill(min_y, min_y + 16, block_id);
             self.sub_chunks[subchunk_idx].fill_solid(block_id, self.state_space);
             self.light_log.restart();
+            self.borders = BorderColumns::default();
 
             // Update height map if this is a non-air block
             if !self.state_space.is_air(block_id) {
@@ -1899,6 +1927,23 @@ impl Chunk {
         change(&mut self.block_entities);
     }
 
+    /// Its columns with a border block, at whatever height; `None` when it has none.
+    /// Looked for the first time somebody asks, in the palettes of the sections, and
+    /// kept over every change but that of a border block.
+    pub fn borders(&self) -> Option<&Borders> {
+        let find = || {
+            let mut columns: Option<Box<Borders>> = None;
+            if self.state_space == BlockStateSpace::Bedrock {
+                self.for_each_block(blocks::is_border, |pos, _| {
+                    let columns = columns.get_or_insert_default();
+                    columns[(pos.z & 15) as usize] |= 1 << (pos.x & 15);
+                });
+            }
+            columns
+        };
+        self.borders.0.get_or_init(find).as_deref()
+    }
+
     /// Call `each` with every block of the first layer whose state is `wanted`, at its
     /// place in the world. Sections whose palette names none are skipped.
     pub(crate) fn for_each_block(
@@ -2131,6 +2176,9 @@ impl Chunk {
         if light.is_some_and(|light| light != section.light(x, local_y, z)) {
             self.light_log.record(x, adjusted_y as u32, z);
         }
+        if blocks::is_border(old) != blocks::is_border(block_id) {
+            self.borders = BorderColumns::default();
+        }
         if old != block_id && !self.block_entities.is_empty() {
             let position = [(self.x << 4) | x as i32, y as i32, (self.z << 4) | z as i32];
             if let Some(index) = self
@@ -2221,6 +2269,7 @@ impl Chunk {
                     BlockStateSpace::Bedrock,
                 );
                 self.light_log.restart();
+                self.borders = BorderColumns::default();
                 self.refresh_subchunk_heightmap(y_index);
                 return Ok(());
             }
@@ -2262,6 +2311,7 @@ impl Chunk {
         self.sub_chunks[array_idx] =
             SubChunk::with_storage(storage, secondary, BlockStateSpace::Bedrock);
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         self.refresh_subchunk_heightmap(y_index);
 
         Ok(())

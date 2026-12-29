@@ -3,13 +3,14 @@
 //! `server::game::trading`; saved traders are in [`record`].
 //!
 //! A trader's offers of every tier are drawn from its table
-//! ([`unastar_rules::trade`]) when someone first opens its screen, and kept
-//! with it. Those above its tier are shown and refused.
+//! ([`unastar_rules::trade`]) when it takes up its work, or when someone first opens
+//! its screen, and kept with it. Those above its tier are shown and refused.
 //!
-//! A cartographer's explorer map is made with its offer and saved in it: every
-//! buyer gets a copy of the same map, which is to lead to the place nearest to
-//! who sees it first. Provisional, no trade of BDS is captured. A map to a
-//! structure the world's generator does not make is not offered.
+//! A cartographer's explorer map is made when someone first opens its screen
+//! ([`make_maps`]) and saved in its offer: every buyer gets a copy of the same map,
+//! which is to lead to the place nearest to who sees it first. A villager that nobody
+//! looks at makes none, however often it changes its work. Provisional, no trade of BDS
+//! is captured. A map to a structure the world's generator does not make is not offered.
 //!
 //! # Prices
 //!
@@ -60,7 +61,7 @@ use crate::entity::components::{ActiveEffect, EffectType, Effects, Position};
 use crate::entity::definition::metadata::EntityMetadata;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
-use crate::server::game::maps::leads_somewhere;
+use crate::server::game::maps::{explorer_map, leads_somewhere, unmade, unmade_leads_to};
 use crate::server::game::types::ItemRegistryResource;
 use crate::server::game::{LootContext, loot_stacks};
 
@@ -296,6 +297,29 @@ pub fn stock(world: &mut World, mob: Entity) -> bool {
     true
 }
 
+/// Make the explorer maps `mob` offers that are not made yet. One this world cannot
+/// make is not offered any more.
+pub fn make_maps(world: &mut World, mob: Entity) {
+    let Some(trades) = world.get::<Trades>(mob) else {
+        return;
+    };
+    let mut missing = trades.offers.iter().map(|offer| &offer.gives);
+    if !missing.any(|gives| unmade_leads_to(gives).is_some()) {
+        return;
+    }
+    let offers = trades.offers.iter().filter_map(|offer| {
+        let mut offer = offer.clone();
+        if let Some(destination) = unmade_leads_to(&offer.gives) {
+            offer.gives = explorer_map(world, destination)?;
+        }
+        Some(offer)
+    });
+    let offers = offers.collect();
+    if let Some(mut trades) = world.get_mut::<Trades>(mob) {
+        trades.offers = offers;
+    }
+}
+
 /// The experience each tier of the config's table asks for.
 pub fn requirements(config: &EconomyTradeConfig) -> Vec<u32> {
     config
@@ -322,7 +346,12 @@ fn offer(world: &World, trade: DrawnTrade) -> Option<Offer> {
         Some(second) => Some(second?),
         None => None,
     };
-    let mut gives = stack(world, gives)?;
+    let map = gives.explorer_map.as_deref();
+    let map = map.map(|destination| unmade(world, destination));
+    let mut gives = match map {
+        Some(map) => map?,
+        None => stack(world, gives)?,
+    };
     if let Some(colour) = dye {
         gives = dyed(&gives, colour);
     }
