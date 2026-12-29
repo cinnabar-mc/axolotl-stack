@@ -54,7 +54,8 @@ creepers (all of them after one tick) did so at once.
 - **Chases.** With a target farther than 16 blocks it lands within 4 blocks across of the point 16 blocks on the way,
   on 0.022 of the ticks when the target stands on its own height and on 0.042 and 0.047 when it stands 15 and 33 blocks
   higher: the pack's 0.05, less the aims that lie in the ground, up to 8 blocks off up or down. A failed aim is not
-  replaced by a random teleport: those come as seldom in all three (0.003 to 0.005 a tick). Its anger, and with it the
+  replaced by a random teleport: those come as seldom in all of them, 41 in 9940 ticks, which is
+  less than the calm rate (70 in 9660) and not explained. Its anger, and with it the
   chase, ends after 25 seconds.
 - **Roofs.** At noon a glass roof changes nothing (0.022 a tick, 0.027 without). Under leaves, slabs and stone, with 9, 9
   and 7 of light from the sides, the rate is the dark one.

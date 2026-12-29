@@ -119,7 +119,8 @@ pub const NORMAL_GROUND_FRICTION: f64 = 0.546;
 pub const FRICTION_SAMPLE_DEPTH: f64 = 0.1;
 pub const WATER_DRAG: f64 = 0.8;
 pub const LIQUID_GRAVITY: f64 = 0.02;
-/// Lava drag; provisional (the Java Edition value).
+/// Lava drag: up and down as BDS 1.26.71's slimes float in it; sideways
+/// provisional (the Java Edition value).
 pub const LAVA_DRAG: f64 = 0.5;
 /// Push per unit of forward input in water of a mob without an
 /// `minecraft:underwater_movement` attribute row (the native default).

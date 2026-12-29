@@ -637,7 +637,7 @@ pub fn living_block_friction(blocks: &impl BlockSource, feet: DVec3) -> f64 {
 pub struct Swimming;
 
 /// Post-move gravity, drag and friction of a living body. In water the
-/// vertical step is `v.y * 0.8 - 0.02`, in lava `(v.y - 0.02) * drag`, and
+/// vertical step is `v.y * 0.8 - 0.02`, in lava `v.y * 0.5 - 0.02`, and
 /// both horizontal axes use the liquid's drag; otherwise gravity and drag apply as on land, with the
 /// support block's friction × 0.91 on the ground and 0.91 in the air.
 /// Ground and support block are those of `feet` and `on_ground` *before*
@@ -673,12 +673,11 @@ fn apply_living_drag(
         } else {
             0.0
         };
-        velocity.y = match liquid {
-            // BDS 1.26.51: an idle drowned sinks `v = 0.8 v − 0.02`
-            // (0.0866, 0.0893, 0.0914, ... toward 0.1 a tick).
-            Some(LiquidKind::Water) => velocity.y * drag - gravity,
-            _ => (velocity.y - gravity) * drag,
-        };
+        // BDS 1.26.51: an idle drowned sinks `v = 0.8 v − 0.02` (0.0866, 0.0893,
+        // 0.0914, ... toward 0.1 a tick). BDS 1.26.71: a slime in lava moves by
+        // `0.5 v − 0.02`, and 0.04 more when it hops
+        // (`mob/testdata/bds-1.26.71-slime-float.json`).
+        velocity.y = velocity.y * drag - gravity;
         match (liquid, body.water_drag) {
             (Some(LiquidKind::Water), Some(water)) => water,
             _ => drag,
