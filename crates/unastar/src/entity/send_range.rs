@@ -46,6 +46,8 @@ pub fn chunk_of(position: DVec3) -> (i32, i32) {
 /// Whether a viewer standing in chunk `viewer` sees an actor in chunk
 /// `actor`.
 pub fn in_range(viewer: (i32, i32), actor: (i32, i32)) -> bool {
+    #[cfg(test)]
+    tests::COMPARED.set(tests::COMPARED.get() + 1);
     let square = |a: i32, b: i32| u64::from(a.abs_diff(b)).pow(2);
     square(viewer.0, actor.0).saturating_add(square(viewer.1, actor.1)) <= SEND_RANGE_CHUNKS_SQ
 }
@@ -331,7 +333,43 @@ impl ViewerChanges {
 
 #[cfg(test)]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
+
+    thread_local! {
+        /// How often [`in_range`] compared a player with an actor or a chunk.
+        pub(super) static COMPARED: Cell<usize> = const { Cell::new(0) };
+    }
+
+    /// Finding viewers compares nobody with anybody, however many players there are, and
+    /// one of them changing chunk costs the chunks around it.
+    #[test]
+    fn finding_viewers_looks_at_no_player() {
+        let mut world = World::new();
+        // The chunks a circle is picked from, for the one left and the one entered.
+        let around = 2 * (2 * REACH as usize + 1).pow(2);
+        for crowd in [10, 1_000] {
+            let mut players: Vec<(Entity, DVec3)> = (0..crowd)
+                .map(|index| {
+                    // Ten of them near the actors.
+                    let far = if index < 10 { 0.0 } else { 10_000.0 };
+                    (world.spawn_empty().id(), DVec3::new(far, 64.0, 0.0))
+                })
+                .collect();
+            let mut candidates = Candidates::new(players.iter().copied());
+            COMPARED.set(0);
+            candidates.update(players.iter().map(|&(player, at)| (player, at + DVec3::X)));
+            for actor in 0..1_000 {
+                let at = DVec3::new(f64::from(actor % 32), 64.0, 0.0);
+                assert_eq!(candidates.in_range_of(at, None).places().count(), 10);
+            }
+            assert_eq!(COMPARED.get(), 0, "{crowd} players");
+            players[0].1.x += 16.0;
+            candidates.update(players.iter().copied());
+            assert_eq!(COMPARED.get(), around, "{crowd} players");
+        }
+    }
 
     /// The switches of the send-range sweeps: the observer walked away
     /// from markers in chunk (0, 0) along +x, along the diagonal and along -x.

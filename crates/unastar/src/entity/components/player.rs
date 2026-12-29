@@ -1,6 +1,6 @@
 //! Player-specific components.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use bevy_ecs::lifecycle::HookContext;
@@ -45,20 +45,31 @@ pub struct PlayerSession {
     send_queue: Option<jolyne::stream::transport::SendQueueProbe>,
 }
 
+/// Places by sub-chunk.
+type Places = BTreeMap<[i32; 3], BTreeSet<[i32; 3]>>;
+
+fn add(places: &mut Places, place: [i32; 3]) {
+    let sub_chunk = place.map(|along| along >> 4);
+    places.entry(sub_chunk).or_default().insert(place);
+}
+
 /// What a full queue kept from a client that nobody would send it again.
 #[derive(Debug, Default)]
 struct Owed {
     /// Actors whose `RemoveActor` it was. Nothing is sent before them, no `AddActor`
     /// either, so there are never more than the client was shown.
     removals: BTreeSet<i64>,
-    /// Places where a block or its actor changed.
-    blocks: BTreeSet<[i32; 3]>,
+    /// Where blocks changed: one packet tells those of a sub-chunk. Only those in the
+    /// player's view stay ([`PlayerSession::forget_owed_blocks`]).
+    blocks: Places,
+    /// Where block actors changed, told after the blocks.
+    actors: Places,
 }
 
 impl Owed {
     /// Remembers what `packet` told; `false` when it is one to drop.
     fn keep(&mut self, packet: &McpePacket) -> bool {
-        let mut block = |at: &BlockPos| _ = self.blocks.insert([at.x, at.y, at.z]);
+        let mut block = |at: &BlockPos| add(&mut self.blocks, [at.x, at.y, at.z]);
         match &packet.data {
             McpePacketData::RemoveActorPacket(removal) => {
                 self.removals
@@ -66,7 +77,10 @@ impl Owed {
             }
             McpePacketData::UpdateBlockPacket(update) => block(&update.block_position),
             McpePacketData::UpdateBlockSyncedPacket(update) => block(&update.block_position),
-            McpePacketData::BlockActorDataPacket(actor) => block(&actor.block_position),
+            McpePacketData::BlockActorDataPacket(actor) => {
+                let at = &actor.block_position;
+                add(&mut self.actors, [at.x, at.y, at.z]);
+            }
             McpePacketData::UpdateSubChunkBlocksPacket(update) => {
                 let changed = &update.blocks_changed;
                 let layers = [
@@ -143,7 +157,7 @@ impl PlayerSession {
     /// Returns whether it is in the outbound queue. A full queue (the client's connection
     /// is slow) drops it, which bounds the memory a slow client costs; what the client
     /// cannot do without has to be sent again. A `RemoveActor` and changed blocks are sent
-    /// again by themselves ([`Self::send_owed`], [`Self::take_owed_blocks`]).
+    /// again by themselves ([`Self::send_owed`], `server::broadcast::send_owed_blocks`).
     pub fn send(&self, packet: McpePacket) -> bool {
         self.queue(packet.into())
     }
@@ -233,13 +247,63 @@ impl PlayerSession {
         self.settle(&mut self.owed.lock().removals);
     }
 
-    /// The places whose changed blocks a full queue kept back, once it has room: the caller
-    /// sends what is there now, and what is refused again is owed again.
-    pub(crate) fn take_owed_blocks(&self) -> BTreeSet<[i32; 3]> {
-        if self.owed.lock().blocks.is_empty() || !self.has_room() {
-            return BTreeSet::new();
+    /// Keeps what `packet` tells of blocks for later, as if the queue had refused it.
+    pub(crate) fn owe(&self, packet: &McpePacket) {
+        self.owed.lock().keep(packet);
+    }
+
+    /// Whether blocks or their actors changed that the player was not told of.
+    pub(crate) fn owes_blocks(&self) -> bool {
+        let owed = self.owed.lock();
+        !owed.blocks.is_empty() || !owed.actors.is_empty()
+    }
+
+    /// Forgets the blocks owed in the columns that are `gone`: they are nothing to the
+    /// player, or come whole when it sees them again.
+    pub(crate) fn forget_owed_blocks(&self, gone: impl Fn((i32, i32)) -> bool) {
+        let mut owed = self.owed.lock();
+        let Owed { blocks, actors, .. } = &mut *owed;
+        for places in [blocks, actors] {
+            places.retain(|&[x, _, z], _| !gone((x, z)));
         }
-        std::mem::take(&mut self.owed.lock().blocks)
+    }
+
+    /// A sub-chunk with blocks the player is owed, and their places.
+    pub(crate) fn owed_blocks(&self) -> Option<([i32; 3], Vec<[i32; 3]>)> {
+        let owed = self.owed.lock();
+        let (sub_chunk, places) = owed.blocks.first_key_value()?;
+        Some((*sub_chunk, places.iter().copied().collect()))
+    }
+
+    /// The player was told the blocks of `sub_chunk`, and is still owed the `actors` in
+    /// their places: a client may have made new ones for the blocks.
+    pub(crate) fn told_blocks(
+        &self,
+        sub_chunk: [i32; 3],
+        actors: impl IntoIterator<Item = [i32; 3]>,
+    ) {
+        let mut owed = self.owed.lock();
+        owed.blocks.remove(&sub_chunk);
+        for place in actors {
+            add(&mut owed.actors, place);
+        }
+    }
+
+    /// The place of a block actor the player is owed.
+    pub(crate) fn owed_actor(&self) -> Option<[i32; 3]> {
+        let owed = self.owed.lock();
+        owed.actors.first_key_value()?.1.first().copied()
+    }
+
+    /// The player was told the actor at `place`, the one [`Self::owed_actor`] gave.
+    pub(crate) fn told_actor(&self, place: [i32; 3]) {
+        let mut owed = self.owed.lock();
+        if let Some(mut places) = owed.actors.first_entry()
+            && places.get_mut().remove(&place)
+            && places.get().is_empty()
+        {
+            places.remove();
+        }
     }
 
     /// Sends `owed` removals as far as there is room; returns whether none is left.

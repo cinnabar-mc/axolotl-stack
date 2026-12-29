@@ -643,6 +643,84 @@ fn a_blob_that_did_not_fit_the_queue_is_sent_later() {
     assert!(own.try_recv().is_err());
 }
 
+/// Blobs, and what changed since they were offered, take none of the room of what cannot
+/// wait. Changes that found no room in time are not lost: they are owed as any block is.
+#[test]
+fn blobs_leave_room_for_what_cannot_wait() {
+    use bevy_ecs::system::RunSystemOnce;
+    use outbound::{DEFERRABLE_PACKETS, PACKETS};
+    let mut h = Replay::new();
+    let player = h.player;
+    let world = h.world();
+    let claim = ClientCacheStatusPacket {
+        iscachesupported: true,
+    };
+    blob_cache_claimed(world, player, &claim);
+    let (tx, mut own) = outbound::channel(PACKETS);
+    world.get_mut::<PlayerSession>(player).unwrap().outbound_tx = tx;
+    let waiting = |world: &World| {
+        let session = world.get::<PlayerSession>(player).unwrap();
+        PACKETS - session.outbound_tx.capacity()
+    };
+    let fill = |world: &World| {
+        while waiting(world) < DEFERRABLE_PACKETS {
+            let session = world.get::<PlayerSession>(player).unwrap();
+            assert!(session.send(McpePacket::from(claim.clone())));
+        }
+    };
+    let mut drain = || -> Vec<McpePacketData> {
+        std::iter::from_fn(|| Some(own.try_recv().ok()?.data))
+            .filter(|packet| !matches!(packet, McpePacketData::ClientCacheStatusPacket(_)))
+            .collect()
+    };
+
+    // The blob a client asks for.
+    fill(world);
+    let blob = Blob::new(vec![7; 100].into());
+    let status = ClientCacheBlobStatusPacket {
+        missing_ids: vec![blob.id],
+        found_ids: Vec::new(),
+    };
+    let mut cache = world.get_mut::<BlobCache>(player).unwrap();
+    assert!(cache.offer(&blob, Instant::now()));
+    answer_blob_status(world, player, &status);
+    assert_eq!(waiting(world), DEFERRABLE_PACKETS);
+    assert!(drain().is_empty());
+    world.run_system_once(send_owed_blobs).unwrap();
+    assert!(matches!(
+        drain().as_slice(),
+        [McpePacketData::ClientCacheMissResponsePacket(_)]
+    ));
+
+    // What changed under one it was sent so long ago that nobody waits any more.
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    let ids = block_network_ids(world);
+    let data = &world.get::<ChunkData>(chunk).unwrap().inner;
+    let blob = Blob::new(data.encode_subchunk(-4, ids).unwrap().into());
+    let long_ago = Instant::now().checked_sub(std::time::Duration::from_secs(120));
+    let long_ago = long_ago.expect("the machine runs for two minutes");
+    let mut cache = world.get_mut::<BlobCache>(player).unwrap();
+    assert!(cache.offer_sub_chunks(&[(blob.clone(), [0, -4, 0])], long_ago));
+    assert!(cache.answered(&[], &[blob.id]));
+    cache.sent(1, long_ago);
+    let at = IVec3::new(3, -61, 0);
+    let fields = crate::server::game::block_actors::header("Sign", at);
+    crate::server::game::block_actors::write(world, at, zuri_nbt::tag::Compound(fields)).unwrap();
+    fill(world);
+    world.run_system_once(send_owed_blobs).unwrap();
+    assert_eq!(waiting(world), DEFERRABLE_PACKETS);
+    assert!(!world.get::<BlobCache>(player).unwrap().is_behind());
+    assert!(drain().is_empty());
+    world
+        .run_system_once(crate::server::broadcast::send_owed_blocks)
+        .unwrap();
+    assert!(drain().iter().any(|packet| matches!(packet,
+        McpePacketData::BlockActorDataPacket(actor) if actor.block_position.x == at.x)));
+}
+
 /// More changes than a queue takes go out over several ticks, each once.
 #[test]
 fn many_changes_after_a_blob_are_sent_once_each() {

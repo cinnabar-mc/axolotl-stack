@@ -251,6 +251,23 @@ pub(crate) fn data_packet(pos: IVec3, actor: &BlockEntity) -> McpePacket {
     })
 }
 
+/// What those who see the actor at `pos` are told of it, as the senders of its kind tell
+/// it: not what a container holds or a vault has yet to give. `None` when there is nothing
+/// to tell.
+pub(crate) fn shown(world: &mut World, pos: IVec3) -> Option<McpePacket> {
+    if super::containers::kind_at(world, pos).is_some() {
+        return super::containers::shown(world, pos);
+    }
+    let chunk = chunk_entity(world, pos)?;
+    let actors = world.get::<ChunkData>(chunk)?.inner.block_entities();
+    let actor = actors
+        .iter()
+        .find(|actor| actor.position() == pos.to_array())?;
+    // One in its Java form has no network data yet.
+    actor.bedrock_bytes()?;
+    super::utility::shown(world, pos, actor)
+}
+
 /// Send `packet` to every player that sees the chunk holding `pos`, except
 /// `skip`.
 pub(crate) fn broadcast(world: &World, pos: IVec3, packet: &McpePacket, skip: Option<Entity>) {

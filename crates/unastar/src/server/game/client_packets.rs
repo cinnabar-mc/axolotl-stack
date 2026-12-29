@@ -227,22 +227,26 @@ pub fn send_owed_blobs(world: &mut World, caches: &mut QueryState<(Entity, &Blob
 }
 
 /// Send `player` the blobs it is owed, each packet of them followed by what
-/// changed in their sub-chunks since they were offered, until its queue is
-/// full.
+/// changed in their sub-chunks since they were offered, until its queue has no
+/// room for what can wait.
 fn send_owed(world: &mut World, player: Entity) {
     while send_changes(world, player) {
-        let Some(cache) = world.get::<BlobCache>(player) else {
+        let (Some(cache), Some(session)) = (
+            world.get::<BlobCache>(player),
+            world.get::<PlayerSession>(player),
+        ) else {
+            return;
+        };
+        let Some(room) = session.reserve() else {
             return;
         };
         let missing_blobs = cache.owed(MISS_RESPONSE_BYTES);
         let count = missing_blobs.len();
-        let sent = count > 0
-            && world.get::<PlayerSession>(player).is_some_and(|session| {
-                session.send(ClientCacheMissResponsePacket { missing_blobs }.into())
-            });
-        if !sent {
+        if count == 0 {
             return;
         }
+        let blobs = ClientCacheMissResponsePacket { missing_blobs };
+        room.send(McpePacket::from(blobs).into());
         if let Some(mut cache) = world.get_mut::<BlobCache>(player) {
             cache.sent(count, Instant::now());
         }
@@ -250,27 +254,33 @@ fn send_owed(world: &mut World, player: Entity) {
 }
 
 /// Send `player` what changed in the sub-chunks whose blobs it was just sent.
-/// `false` when its queue is full before that is done; the next call goes on
-/// where this one stopped.
+/// `false` when its queue has no more room before that is done; the next call goes on
+/// where this one stopped. What was not sent in time is owed as any changed block is.
 fn send_changes(world: &mut World, player: Entity) -> bool {
     while let Some(late) = world
         .get::<BlobCache>(player)
         .and_then(BlobCache::late)
         .cloned()
     {
-        let packets = changes_since(world, &late);
+        let mut packets = changes_since(world, &late);
         let Some(session) = world.get::<PlayerSession>(player) else {
             return false;
         };
         let total = packets.len();
         let mut sent = late.sent_of(total);
-        for packet in packets.into_iter().skip(sent) {
-            if !session.send(packet) {
-                break;
-            }
+        let mut unsent = packets.split_off(sent).into_iter();
+        while sent < total
+            && let Some(room) = session.reserve()
+            && let Some(packet) = unsent.next()
+        {
+            room.send(packet.into());
             sent += 1;
         }
-        let done = sent == total || late.is_over(Instant::now());
+        let over = late.is_over(Instant::now());
+        if over {
+            unsent.for_each(|packet| session.owe(&packet));
+        }
+        let done = sent == total || over;
         let Some(mut cache) = world.get_mut::<BlobCache>(player) else {
             return false;
         };

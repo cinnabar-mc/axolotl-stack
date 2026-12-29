@@ -185,3 +185,52 @@ fn a_vault_remembers_so_many_players() {
     assert_eq!(paid.len(), 128);
     assert_eq!((paid[0], paid[127]), (374, PLAYER));
 }
+
+/// What a full queue kept from a player of a vault that pays reaches it later without what
+/// the vault has yet to throw out.
+#[test]
+fn a_full_queue_tells_nobody_what_a_vault_will_give() {
+    use bevy_ecs::system::RunSystemOnce;
+    use jolyne::valentine::{McpePacket, UpdateBlockPacket};
+
+    use crate::block_entity::item_to_nbt;
+    use crate::entity::components::PlayerSession;
+    let mut arena = Arena::vault(0, KEY);
+    let mut actor = block_actors::read(arena.world(), HERE)
+        .unwrap_or_else(|| tag::Compound(block_actors::header("Vault", HERE)));
+    let yet_to_come = item_to_nbt(&crate::item::test_support::stack("minecraft:diamond", 1));
+    let yet_to_come = tag::List(vec![NBTTag::Compound(yet_to_come)]);
+    let items = NBTTag::List(yet_to_come);
+    actor.0.insert("items_to_eject".into(), items);
+    block_actors::write(arena.world(), HERE, actor).unwrap();
+    arena.0.drain();
+
+    let player = arena.0.player;
+    let world = arena.world();
+    let session = world.get::<PlayerSession>(player).unwrap();
+    let block = || {
+        McpePacket::from(UpdateBlockPacket {
+            block_position: block_actors::block_pos(HERE),
+            ..Default::default()
+        })
+    };
+    while session.send(block()) {}
+    arena.0.drain();
+    let world = arena.world();
+    world
+        .run_system_once(crate::server::broadcast::send_owed_blocks)
+        .unwrap();
+    let packets = arena.0.drain();
+    let told: Vec<NBTTag> = packets
+        .iter()
+        .filter_map(|packet| match packet {
+            McpePacketData::BlockActorDataPacket(data) => Some(actor_tag(data)),
+            _ => None,
+        })
+        .collect();
+    let [NBTTag::Compound(told)] = told.as_slice() else {
+        panic!("one vault, got {told:?}");
+    };
+    assert!(told.0.contains_key("id"));
+    assert!(!told.0.contains_key("items_to_eject"));
+}

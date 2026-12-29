@@ -20,6 +20,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
+use jolyne::valentine::McpePacket;
 use zuri_nbt::{NBTTag, tag};
 
 use super::{Click, centre, exchange, may_move_item, sound, store_actor};
@@ -103,6 +104,19 @@ pub(crate) fn show(world: &mut World, pos: IVec3, block: &BlockEntry, state: u32
 /// Send the actor of the vault at `pos` with what only clients need. Nothing of it is
 /// kept.
 fn show_to_clients(world: &World, pos: IVec3, item: Option<ItemStack>, players: &[i64]) {
+    if let Some(packet) = shown(world, pos, item, players) {
+        block_actors::broadcast(world, pos, &packet, None);
+    }
+}
+
+/// What clients are told of the vault at `pos` while it shows `item` and sees `players`, not
+/// what it has yet to throw out.
+pub(super) fn shown(
+    world: &World,
+    pos: IVec3,
+    item: Option<ItemStack>,
+    players: &[i64],
+) -> Option<McpePacket> {
     let mut actor = actor(world, pos);
     actor.0.remove(TO_EJECT);
     let item = item.map_or_else(tag::Compound::default, |item| item_to_nbt(&item));
@@ -120,9 +134,8 @@ fn show_to_clients(world: &World, pos: IVec3, item: Option<ItemStack>, players: 
     ] {
         actor.0.insert(key.into(), value);
     }
-    if let Ok(actor) = BlockEntity::from_bedrock_compound(actor) {
-        block_actors::broadcast(world, pos, &block_actors::data_packet(pos, &actor), None);
-    }
+    let actor = BlockEntity::from_bedrock_compound(actor).ok()?;
+    Some(block_actors::data_packet(pos, &actor))
 }
 
 fn set_state(world: &mut World, pos: IVec3, block: &BlockEntry, state: u32, to: &'static str) {

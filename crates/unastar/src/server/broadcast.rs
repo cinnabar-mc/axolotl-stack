@@ -269,60 +269,110 @@ pub fn broadcast_block_updates(
 }
 
 /// System, after [`broadcast_block_updates`]: tell the players whose full queue had no
-/// room for changed blocks what is there now, both layers and the block's actor, once
-/// there is room. A chunk a player no longer sees comes whole when it sees it again.
+/// room for changed blocks what is there now, both layers and the block's actor. It can
+/// wait, so it stops where terrain does and goes on in the next tick. A chunk a player no
+/// longer sees comes whole when it sees it again.
 pub fn send_owed_blocks(
-    players: Query<(Entity, &PlayerSession)>,
-    chunks: Query<(&ChunkViewers, &crate::world::ecs::ChunkData)>,
-    manager: Option<Res<crate::world::ChunkManager>>,
-    config: Res<crate::server::game::types::ServerConfigResource>,
+    world: &mut World,
+    players: &mut QueryState<(Entity, &'static PlayerSession)>,
 ) {
-    let Some(manager) = manager else {
-        return;
-    };
-    let ids = config.0.block_network_ids;
-    for (player, session) in &players {
-        let mut owed: Vec<IVec3> = session
-            .take_owed_blocks()
-            .into_iter()
-            .map(IVec3::from_array)
-            .collect();
-        let column = |pos: &IVec3| (pos.x >> 4, pos.z >> 4);
-        owed.sort_unstable_by_key(column);
-        for places in owed.chunk_by(|a, b| column(a) == column(b)) {
-            let (x, z) = column(&places[0]);
-            let seen = manager
-                .get_by_coords(x, z)
-                .and_then(|chunk| chunks.get(chunk).ok())
-                .filter(|(viewers, _)| viewers.contains(player));
-            let Some((_, chunk)) = seen else {
-                continue;
-            };
-            let layers = places.iter().flat_map(|&pos| [(pos, 0), (pos, 1)]);
-            let changes: Vec<Change> = layers
-                .map(|(pos, layer)| {
-                    let (x, y, z) = crate::world::ecs::world_to_local_coords(pos.x, pos.y, pos.z);
-                    Change {
-                        pos,
-                        layer: u32::from(layer),
-                        state: chunk.inner.get_block_layer(x, y, z, layer),
-                        flags: BlockBroadcastEvent::FLAGS,
-                        sync: None,
-                    }
-                })
-                .collect();
-            for (_, packet) in batch_packets(&changes, Repeats::Merged, |state| ids.to_wire(state))
-            {
-                let _ = session.send(packet);
-            }
-            for actor in chunk.inner.block_entities() {
-                let pos = IVec3::from_array(actor.position());
-                if places.contains(&pos) {
-                    let _ =
-                        session.send(crate::server::game::block_actors::data_packet(pos, actor));
-                }
-            }
+    let owed: Vec<Entity> = players
+        .iter(world)
+        .filter(|(_, session)| session.owes_blocks())
+        .map(|(player, _)| player)
+        .collect();
+    for player in owed {
+        if tell_owed_blocks(world, player) {
+            tell_owed_actors(world, player);
         }
+    }
+}
+
+/// The chunk of `column`, if `player` sees it.
+fn seen_chunk(
+    world: &World,
+    player: Entity,
+    column: (i32, i32),
+) -> Option<&crate::world::ecs::ChunkData> {
+    let chunk = world
+        .get_resource::<crate::world::ChunkManager>()?
+        .get_by_coords(column.0, column.1)?;
+    let viewers = world.get::<ChunkViewers>(chunk)?;
+    viewers.contains(player).then(|| world.get(chunk))?
+}
+
+/// Tells `player` the blocks it is owed, a packet for each sub-chunk. `false` when its
+/// queue has no more room for what can wait.
+fn tell_owed_blocks(world: &World, player: Entity) -> bool {
+    let Some(session) = world.get::<PlayerSession>(player) else {
+        return false;
+    };
+    session.forget_owed_blocks(|column| seen_chunk(world, player, column).is_none());
+    let ids = crate::server::game::types::block_network_ids(world);
+    loop {
+        // Looked at before anything is put together for nothing.
+        if !session.has_room() {
+            return false;
+        }
+        let Some((sub_chunk, places)) = session.owed_blocks() else {
+            return true;
+        };
+        let Some(chunk) = seen_chunk(world, player, (sub_chunk[0], sub_chunk[2])) else {
+            session.told_blocks(sub_chunk, []);
+            continue;
+        };
+        let layers = places.iter().flat_map(|&place| [(place, 0), (place, 1)]);
+        let changes: Vec<Change> = layers
+            .map(|(place, layer)| {
+                let [x, y, z] = place;
+                let (x, y, z) = crate::world::ecs::world_to_local_coords(x, y, z);
+                Change {
+                    pos: IVec3::from_array(place),
+                    layer: u32::from(layer),
+                    state: chunk.inner.get_block_layer(x, y, z, layer),
+                    flags: BlockBroadcastEvent::FLAGS,
+                    sync: None,
+                }
+            })
+            .collect();
+        for (_, packet) in batch_packets(&changes, Repeats::Merged, |state| ids.to_wire(state)) {
+            let Some(room) = session.reserve() else {
+                return false;
+            };
+            room.send(packet.into());
+        }
+        let actors = chunk.inner.block_entities().iter();
+        let actors = actors.map(crate::world::block_entity::BlockEntity::position);
+        session.told_blocks(
+            sub_chunk,
+            actors.filter(|at| places.binary_search(at).is_ok()),
+        );
+    }
+}
+
+/// Tells `player` the block actors it is owed, as the senders of each kind tell them.
+fn tell_owed_actors(world: &mut World, player: Entity) {
+    loop {
+        let Some(session) = world.get::<PlayerSession>(player) else {
+            return;
+        };
+        if !session.has_room() {
+            return;
+        }
+        let Some(place) = session.owed_actor() else {
+            return;
+        };
+        let shown = crate::server::game::block_actors::shown(world, IVec3::from_array(place));
+        let Some(session) = world.get::<PlayerSession>(player) else {
+            return;
+        };
+        if let Some(packet) = shown {
+            let Some(room) = session.reserve() else {
+                return;
+            };
+            room.send(packet.into());
+        }
+        session.told_actor(place);
     }
 }
 
@@ -922,10 +972,14 @@ mod actor_viewer_tests {
             "the filler"
         );
 
+        // Out of its view they are forgotten, though the queue is still full: the chunk
+        // comes whole when the player sees it again.
         fill(&world, player);
         change(&mut world, 1, "minecraft:dirt");
         schedule.run(&mut world);
         world.get_mut::<ChunkViewers>(chunk).unwrap().remove(player);
+        schedule.run(&mut world);
+        world.get_mut::<ChunkViewers>(chunk).unwrap().insert(player);
         drain(&mut rx);
         schedule.run(&mut world);
         assert!(drain(&mut rx).is_empty());

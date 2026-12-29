@@ -1346,3 +1346,72 @@ fn placing_a_container_announces_the_same_client_state_as_bds() {
         );
     });
 }
+
+/// What a full queue kept from a player of a container and a crafter reaches it later as
+/// their own senders tell it, without what they hold.
+#[test]
+fn a_full_queue_tells_nobody_what_a_container_holds() {
+    use bevy_ecs::system::RunSystemOnce;
+    use zuri_nbt::NBTTag;
+    with_world(GameMode::Survival, |h| {
+        let (chest, crafter) = (IVec3::new(3, 64, 3), IVec3::new(5, 64, 5));
+        h.place(chest, "minecraft:chest", &[]);
+        h.place(crafter, "minecraft:crafter", &[]);
+        for pos in [chest, crafter] {
+            let mut live = container_mut(h.world(), pos).unwrap();
+            let diamonds = stack("minecraft:diamond", 3).into_slot();
+            live.items.set_item(0, diamonds).unwrap();
+            if pos == crafter {
+                live.disabled_slots = 0b1_0010;
+            }
+            save(h.world(), pos);
+        }
+        let actors = |h: &mut Harness| -> Vec<(i32, NBTTag)> {
+            let packets = h.packets().into_iter();
+            packets
+                .filter_map(|packet| match packet {
+                    McpePacketData::BlockActorDataPacket(data) => Some(data),
+                    _ => None,
+                })
+                .map(|data| {
+                    let reader = crate::world::block_entity::NetworkReader;
+                    let tag = NBTTag::read(&mut data.actor_data_tags.0.as_ref(), reader);
+                    (data.block_position.x, tag.unwrap())
+                })
+                .collect()
+        };
+        let tell = |world: &World| {
+            send_client_state(world, chest);
+            super::crafter::show(world, crafter);
+        };
+        h.packets();
+        tell(h.world());
+        let live = actors(h);
+        assert_eq!(live.len(), 2);
+
+        // Their blocks are owed too: then their actors follow, asked for or not.
+        for block_too in [false, true] {
+            let player = h.player;
+            let world = h.world();
+            let session = world.get::<PlayerSession>(player).unwrap();
+            let filler = || McpePacket::from(jolyne::valentine::TextPacket::default());
+            while session.send(filler()) {}
+            if block_too {
+                for pos in [chest, crafter] {
+                    let update = jolyne::valentine::UpdateBlockPacket {
+                        block_position: block_pos(pos),
+                        ..Default::default()
+                    };
+                    assert!(!session.send(update.into()));
+                }
+            } else {
+                tell(world);
+            }
+            assert_eq!(actors(h), []);
+            h.world()
+                .run_system_once(crate::server::broadcast::send_owed_blocks)
+                .unwrap();
+            assert_eq!(actors(h), live, "{block_too}");
+        }
+    });
+}
