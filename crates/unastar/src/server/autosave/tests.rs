@@ -33,6 +33,7 @@ use crate::entity::mob::raid;
 use crate::entity::mob::state::Dead;
 use crate::entity::mob::{MobKind, SpawnCause, spawn_mob};
 use crate::network::inbound::session_inbound;
+use crate::network::outbound;
 use crate::network::{InboundQueues, NetworkEvent, SessionId};
 use crate::registry::BlockRegistry;
 use crate::server::game::maps::Maps;
@@ -289,7 +290,7 @@ struct Live {
     event_rx: mpsc::Receiver<NetworkEvent>,
     inbound: InboundQueues,
     /// Keeps the player's outbound queue open.
-    outbound: Vec<mpsc::Receiver<jolyne::valentine::McpePacket>>,
+    outbound: Vec<outbound::Receiver>,
 }
 
 impl Live {
@@ -471,7 +472,7 @@ impl Live {
 
     /// The network task has let the player in.
     fn queue_join(&mut self) {
-        let (outbound_tx, outbound) = mpsc::channel(4096);
+        let (outbound_tx, outbound) = outbound::channel(4096);
         let (_, inbound_rx) = session_inbound();
         self.outbound.push(outbound);
         self.events
@@ -588,7 +589,7 @@ fn every_dimension_is_saved() {
             let directory = tempfile::tempdir().unwrap();
             let mut live = Live::on_disk(directory.path()).await;
             let block = *crate::world::chunk::blocks::DIAMOND_ORE;
-            let (outbound_tx, outbound) = mpsc::channel(4096);
+            let (outbound_tx, outbound) = outbound::channel(4096);
             live.outbound.push(outbound);
             let player = crate::server::PlayerSpawnData {
                 session_id: SESSION,

@@ -18,6 +18,7 @@ use crate::entity::player_life::actor_data::{PlayerActorData, join_actor_data};
 use crate::entity::player_life::anchor_spawn::AnchorSpawn;
 use crate::entity::player_life::attributes::player_attributes;
 use crate::entity::player_life::respawn::{PlayerSpawnPoint, feet_block, spawn_position_packet};
+use crate::network::outbound::SharedPacket;
 use crate::world::clock;
 use crate::world::rules::{Difficulty, GameRules, WorldTime};
 use bevy_ecs::prelude::{Entity, World};
@@ -278,16 +279,20 @@ impl GameServer {
             return;
         };
         let online = roster::online(world);
-        let count = crate::entity::player_life::sleep::sleeping_players_event(world, None);
-        let abilities = player_abilities(world, entity);
+        let news: Vec<SharedPacket> = [
+            crate::entity::player_life::sleep::sleeping_players_event(world, None).into(),
+            roster::join_list([entry], None).into(),
+            roster::adventure_settings().into(),
+        ]
+        .into_iter()
+        .chain(player_abilities(world, entity).map(McpePacket::from))
+        .map(SharedPacket::new)
+        .collect();
         let joined = ActorRef::of(world, entity);
         for other in online.iter().filter(|other| other.actor() != joined) {
             if let Some(session) = other.world.get::<PlayerSession>(other.player) {
-                let _ = session.send(McpePacket::from(count.clone()));
-                let _ = session.send(McpePacket::from(roster::join_list([entry], None)));
-                let _ = session.send(McpePacket::from(roster::adventure_settings()));
-                if let Some(abilities) = &abilities {
-                    let _ = session.send(McpePacket::from(abilities.clone()));
+                for packet in &news {
+                    let _ = session.share(packet);
                 }
             }
         }
@@ -303,12 +308,13 @@ impl GameServer {
         };
         let online = roster::online(world);
         let count = crate::entity::player_life::sleep::sleeping_players_event(world, Some(entity));
-        let remove = roster::remove_packet(entry.uuid());
+        let count = SharedPacket::new(count);
+        let remove = SharedPacket::new(roster::remove_packet(entry.uuid()));
         let left = ActorRef::of(world, entity);
         for other in online.iter().filter(|other| other.actor() != left) {
             if let Some(session) = other.world.get::<PlayerSession>(other.player) {
-                let _ = session.send(McpePacket::from(count.clone()));
-                let _ = session.send(McpePacket::from(remove.clone()));
+                let _ = session.share(&count);
+                let _ = session.share(&remove);
             }
         }
     }
@@ -520,7 +526,7 @@ mod bds_join_payload_tests {
         use jolyne::valentine::{McpePacketData, McpePacketName as Name};
 
         let mut h = Replay::new();
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1 << 14);
+        let (tx, mut rx) = crate::network::outbound::channel(1 << 14);
         let player = h
             .server
             .spawn_player(PlayerSpawnData {

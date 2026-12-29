@@ -19,8 +19,8 @@
 use std::cmp::Reverse;
 
 use bevy_ecs::prelude::*;
+use jolyne::valentine::UpdateAttributesPacket;
 use jolyne::valentine::types::{ActorRuntimeId, AttributeData};
-use jolyne::valentine::{McpePacket, UpdateAttributesPacket};
 
 use crate::command::exec::speed::PlayerSpeed;
 use crate::ecs::resources::TickCounter;
@@ -32,6 +32,7 @@ use crate::entity::definition::attributes::WireModifier;
 use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::environment::exposure::Freezing;
 use crate::entity::player_life::authority::PlayerMotion;
+use crate::network::outbound::SharedPacket;
 use crate::server::game::packet_apply::PlayerPackets;
 
 /// Maximum food level.
@@ -413,17 +414,17 @@ pub fn sync_player_attributes(
             // The movement comes first.
             changed.insert(0, changed[0].clone());
         }
-        let packet = McpePacket::from(UpdateAttributesPacket {
+        let packet = SharedPacket::new(UpdateAttributesPacket {
             target_runtime_id: ActorRuntimeId {
                 actor_runtime_id: runtime_id.0 as u64,
             },
             attribute_list: changed,
             tick: input.wire_tick(),
         });
-        let _ = session.send(packet.clone());
+        let _ = session.share(&packet);
         for viewer in shown_to.into_iter().flat_map(|viewers| &viewers.viewers) {
             if let Ok(session) = others.get(*viewer) {
-                let _ = session.send(packet.clone());
+                let _ = session.share(&packet);
             }
         }
     }

@@ -117,7 +117,7 @@ fn approximate_size(packet: &McpePacket) -> usize {
 pub struct SimPlayer {
     pub session_id: u64,
     pub entity: Entity,
-    rx: tokio::sync::mpsc::Receiver<McpePacket>,
+    rx: unastar::network::outbound::Receiver,
     pub link: SimLink,
     requests: Vec<((i32, i32), i32)>,
     /// Columns whose terrain arrived.
@@ -134,7 +134,7 @@ impl SimPlayer {
         radius: i32,
         drain_per_tick: usize,
     ) -> Self {
-        let (tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (tx, rx) = unastar::network::outbound::channel(1 << 16);
         let entity = server
             .spawn_player(PlayerSpawnData {
                 session_id,

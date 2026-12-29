@@ -14,12 +14,12 @@
 
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{McpePacket, McpePacketData};
 use serde_json::Value;
-use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use crate::entity::EntityRandom;
@@ -267,7 +267,7 @@ fn replay_as(key: &str, actor: Option<&str>) -> Replay {
             at[2].as_f64().unwrap(),
             at[3].as_f64().unwrap(),
         );
-        let (tx, rx) = mpsc::channel::<McpePacket>(1 << 16);
+        let (tx, rx) = outbound::channel(1 << 16);
         let runtime = index as i64 + 1;
         let entity = world
             .spawn((
@@ -691,7 +691,7 @@ fn the_summon_tick_add_actor_shows_the_mob_before_its_first_move() {
         ..ServerConfig::default()
     });
     let world = server.ecs.world_mut();
-    let (tx, mut rx) = mpsc::channel::<McpePacket>(1 << 12);
+    let (tx, mut rx) = outbound::channel(1 << 12);
     let feet = DVec3::new(
         f64::from(native.position.x),
         f64::from(native.position.y),

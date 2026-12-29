@@ -255,12 +255,12 @@ mod tests {
     use super::*;
     use crate::ecs::events::PluginAction;
     use crate::entity::components::{MainInventory, PlayerSession, Rotation, RuntimeEntityId};
+    use crate::network::outbound;
     use crate::registry::block::BlockRegistry;
     use crate::registry::item::{ItemRegistry, test_support};
     use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
     use jolyne::valentine::McpePacketData;
     use std::sync::Arc;
-    use tokio::sync::mpsc;
 
     #[test]
     fn give_item_uses_effective_clamped_count_in_inventory_and_packet() {
@@ -270,7 +270,7 @@ mod tests {
         world.insert_resource(BlockRegistryResource(Arc::new(BlockRegistry::new())));
         world.insert_resource(super::super::types::ServerConfigResource(Default::default()));
 
-        let (outbound_tx, mut outbound_rx) = mpsc::channel(8);
+        let (outbound_tx, mut outbound_rx) = outbound::channel(8);
         let player = world
             .spawn((
                 Position(DVec3::ZERO),

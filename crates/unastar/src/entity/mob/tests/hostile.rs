@@ -4,12 +4,12 @@
 //! appearance-id filters, attack effects and fire immunity, driven through
 //! the real spawn, tick and hurt paths.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::AddActorPacket;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{AddActorPacket, McpePacket};
 use serde_json::json;
-use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::filter::{Filter, FilterRegistry};
 use valentine::bedrock::codec::BedrockCodec;
@@ -39,7 +39,7 @@ const MIDNIGHT: i64 = 18_000;
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A grass floor at y = 63 over chunks -1..=1 × -1..=1 at midnight, viewed
@@ -53,7 +53,7 @@ fn harness(seed: u64, difficulty: Difficulty) -> Harness {
     world.insert_resource(EntityRandom::seeded(seed));
     *world.resource_mut::<Difficulty>() = difficulty;
     crate::world::clock::set_time(world, MIDNIGHT);
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

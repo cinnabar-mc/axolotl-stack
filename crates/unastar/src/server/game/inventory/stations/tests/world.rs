@@ -1,16 +1,16 @@
 //! Stations in a real server world: windows, levels, wear, orbs, offers, and
 //! where the items go when the window, the block or the player goes.
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bevy_ecs::schedule::Schedule;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{
     ContainerClosePacket, EnumsContainerEnumName as Name, EnumsItemStackNetResult as Status,
     ItemEnchantOption, ItemStackRequestCerealCraftRecipeOptionalActionData, ItemStackRequestPacket,
-    McpePacket, McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
+    McpePacketData, PlayerEnchantOptionsPacket, TypedServerNetIdstructRecipeNetIdTag,
 };
 use rand::SeedableRng;
-use tokio::sync::mpsc::Receiver;
 use unastar_rules::ids::Enchantment;
 
 use super::{Action, anvil_work, consume, craft, grind, request, slot, take, take_output};
@@ -49,7 +49,7 @@ const AT: IVec3 = IVec3::new(5, 64, 5);
 struct Harness {
     server: crate::GameServer,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     next_request: i32,
 }
 
@@ -100,7 +100,7 @@ fn join(mode: GameMode, saved: Option<crate::storage::PlayerData>) -> Harness {
         world: config,
         ..Default::default()
     });
-    let (tx, rx) = tokio::sync::mpsc::channel(8192);
+    let (tx, rx) = crate::network::outbound::channel(8192);
     let player = server
         .spawn_player(crate::PlayerSpawnData {
             session_id: 9,

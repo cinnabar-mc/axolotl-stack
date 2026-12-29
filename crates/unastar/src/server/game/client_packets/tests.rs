@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::entity::components::{Position, SpatialChunk};
+use crate::network::outbound;
 use crate::registry::BlockRegistry;
 use crate::server::broadcast::EntityGrid;
 use crate::server::game::capture_replay::{FEET, Replay};
@@ -14,7 +15,6 @@ use crate::world::ecs::{Blob, ChunkData, ChunkManager};
 use glam::DVec3;
 use jolyne::valentine::types::{DimensionType, EnumsAnimatePacketPayloadAction, SubChunkPos};
 use jolyne::valentine::{AnimatePacket, McpePacketData, SubChunkRequestPacket};
-use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
 
 pub(crate) const PROTOCOL: &str = concat!(
@@ -120,8 +120,8 @@ fn unhex(text: &str) -> Vec<u8> {
         .collect()
 }
 
-fn player(world: &mut World, runtime_id: i64, x: f64) -> (Entity, mpsc::Receiver<McpePacket>) {
-    let (tx, rx) = mpsc::channel(8);
+fn player(world: &mut World, runtime_id: i64, x: f64) -> (Entity, outbound::Receiver) {
+    let (tx, rx) = outbound::channel(8);
     let position = Position(DVec3::new(x, 64.0, 0.0));
     let entity = world
         .spawn((
@@ -135,14 +135,7 @@ fn player(world: &mut World, runtime_id: i64, x: f64) -> (Entity, mpsc::Receiver
 }
 
 /// A world with the sender (`runtime_id`) and one other player beside it.
-fn pair(
-    runtime_id: u64,
-) -> (
-    World,
-    Entity,
-    mpsc::Receiver<McpePacket>,
-    mpsc::Receiver<McpePacket>,
-) {
+fn pair(runtime_id: u64) -> (World, Entity, outbound::Receiver, outbound::Receiver) {
     let mut world = World::new();
     world.insert_resource(EntityGrid::default());
     let (sender, own) = player(&mut world, runtime_id as i64, 0.5);
@@ -251,7 +244,7 @@ fn hostile_emotes_are_bounded() {
     assert!(other.try_recv().is_err());
 
     // One relay is spent above.
-    let flood = |world: &mut World, other: &mut mpsc::Receiver<McpePacket>| {
+    let flood = |world: &mut World, other: &mut outbound::Receiver| {
         (0..10 * limits::RELAY_BURST)
             .filter(|_| {
                 relay_emote(world, sender, &emote);
@@ -411,7 +404,7 @@ fn many_missing_blobs_are_split_between_packets() {
 /// Ticks until `find` finds what it looks for among the packets of `rx`.
 fn tick_until<T>(
     server: &mut GameServer,
-    rx: &mut mpsc::Receiver<McpePacket>,
+    rx: &mut outbound::Receiver,
     find: impl Fn(McpePacketData) -> Option<T>,
 ) -> T {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
@@ -432,7 +425,7 @@ fn tick_until<T>(
 #[test]
 fn a_client_with_a_cache_is_sent_ids_and_then_what_it_lacks() {
     let mut h = Replay::new();
-    let (tx, mut rx) = mpsc::channel(1 << 12);
+    let (tx, mut rx) = outbound::channel(1 << 12);
     let player = h
         .server
         .spawn_player(PlayerSpawnData {
@@ -618,7 +611,7 @@ fn what_changed_since_the_offer_follows_the_blob() {
 fn a_blob_that_did_not_fit_the_queue_is_sent_later() {
     use bevy_ecs::system::RunSystemOnce;
     let (mut world, player, _own, _) = pair(1);
-    let (tx, mut own) = mpsc::channel(1);
+    let (tx, mut own) = outbound::channel(1);
     world.get_mut::<PlayerSession>(player).unwrap().outbound_tx = tx;
     let claim = ClientCacheStatusPacket {
         iscachesupported: true,
@@ -680,7 +673,7 @@ fn many_changes_after_a_blob_are_sent_once_each() {
         crate::server::game::block_actors::write(world, at, zuri_nbt::tag::Compound(fields))
             .unwrap();
     }
-    let (tx, mut own) = mpsc::channel(2);
+    let (tx, mut own) = outbound::channel(2);
     world.get_mut::<PlayerSession>(player).unwrap().outbound_tx = tx;
     answer_blob_status(world, player, &status);
     let mut told = Vec::new();

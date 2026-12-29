@@ -383,7 +383,7 @@ fn send_answer(
             center_pos: req.center_pos.clone(),
             sub_chunk_data,
         };
-        room.send(McpePacket::from(answer));
+        room.send(McpePacket::from(answer).into());
     }
     sent
 }
@@ -847,7 +847,7 @@ mod tests {
                 .unwrap()
         };
 
-        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let (tx, mut rx) = crate::network::outbound::channel(8);
         let player = world
             .spawn(PlayerSession::new(1, "test".into(), None, None, tx))
             .id();
@@ -998,7 +998,7 @@ mod tests {
     struct Flooded {
         world: World,
         player: Entity,
-        rx: tokio::sync::mpsc::Receiver<McpePacket>,
+        rx: crate::network::outbound::Receiver,
         queued: Arc<AtomicUsize>,
     }
 
@@ -1015,7 +1015,7 @@ mod tests {
             world.init_resource::<ChunkPacketQueue>();
             world.init_resource::<StreamStats>();
             world.init_resource::<ColumnLoads>();
-            let (tx, rx) = tokio::sync::mpsc::channel(packets);
+            let (tx, rx) = crate::network::outbound::channel(packets);
             let queued = Arc::new(AtomicUsize::new(0));
             let probe = Arc::clone(&queued);
             let mut session = PlayerSession::new(1, "flood".into(), None, None, tx);

@@ -6,13 +6,14 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
-use jolyne::valentine::types::ActorUniqueId;
+use jolyne::valentine::types::{ActorUniqueId, BlockPos};
 use jolyne::valentine::{McpePacket, McpePacketData, RemoveActorPacket};
 use parking_lot::Mutex;
 use tokio::sync::mpsc;
 use uuid::Uuid;
 
 use super::transform::Position;
+use crate::network::outbound::{self, DEFERRABLE_PACKETS, Outbound, SharedPacket};
 
 /// Marker for player entities.
 #[derive(Component, Debug)]
@@ -34,16 +35,53 @@ pub struct PlayerSession {
     pub xuid: Option<String>,
     pub uuid: Option<String>,
     /// Bounded outbound channel to prevent memory explosion on slow connections.
-    pub outbound_tx: mpsc::Sender<McpePacket>,
+    pub outbound_tx: outbound::Sender,
     /// Count of dropped packets due to channel being full.
     /// Uses atomic for interior mutability, allowing `send()` to take `&self`.
     packets_dropped: AtomicU32,
-    /// Actors whose `RemoveActor` found the queue full. Nothing is sent before them, no
-    /// `AddActor` either, so there are never more than the client was shown.
-    owed_removals: Mutex<BTreeSet<i64>>,
+    owed: Mutex<Owed>,
     /// Bytes the transport has queued towards the player (none in headless
     /// sessions).
     send_queue: Option<jolyne::stream::transport::SendQueueProbe>,
+}
+
+/// What a full queue kept from a client that nobody would send it again.
+#[derive(Debug, Default)]
+struct Owed {
+    /// Actors whose `RemoveActor` it was. Nothing is sent before them, no `AddActor`
+    /// either, so there are never more than the client was shown.
+    removals: BTreeSet<i64>,
+    /// Places where a block or its actor changed.
+    blocks: BTreeSet<[i32; 3]>,
+}
+
+impl Owed {
+    /// Remembers what `packet` told; `false` when it is one to drop.
+    fn keep(&mut self, packet: &McpePacket) -> bool {
+        let mut block = |at: &BlockPos| _ = self.blocks.insert([at.x, at.y, at.z]);
+        match &packet.data {
+            McpePacketData::RemoveActorPacket(removal) => {
+                self.removals
+                    .insert(removal.target_actor_id.actor_unique_id);
+            }
+            McpePacketData::UpdateBlockPacket(update) => block(&update.block_position),
+            McpePacketData::UpdateBlockSyncedPacket(update) => block(&update.block_position),
+            McpePacketData::BlockActorDataPacket(actor) => block(&actor.block_position),
+            McpePacketData::UpdateSubChunkBlocksPacket(update) => {
+                let changed = &update.blocks_changed;
+                let layers = [
+                    &changed.blocks_changed_standards,
+                    &changed.blocks_changed_extras,
+                ];
+                layers
+                    .into_iter()
+                    .flatten()
+                    .for_each(|change| block(&change.pos));
+            }
+            _ => return false,
+        }
+        true
+    }
 }
 
 impl std::fmt::Debug for PlayerSession {
@@ -68,7 +106,7 @@ impl PlayerSession {
         display_name: String,
         xuid: Option<String>,
         uuid: Option<String>,
-        outbound_tx: mpsc::Sender<McpePacket>,
+        outbound_tx: outbound::Sender,
     ) -> Self {
         Self {
             session_id,
@@ -77,7 +115,7 @@ impl PlayerSession {
             uuid,
             outbound_tx,
             packets_dropped: AtomicU32::new(0),
-            owed_removals: Mutex::default(),
+            owed: Mutex::default(),
             send_queue: None,
         }
     }
@@ -104,11 +142,20 @@ impl PlayerSession {
     ///
     /// Returns whether it is in the outbound queue. A full queue (the client's connection
     /// is slow) drops it, which bounds the memory a slow client costs; what the client
-    /// cannot do without has to be sent again. Only a `RemoveActor` is kept and goes out
-    /// by itself ([`Self::send_owed`]): the actor may not be there to send it again.
+    /// cannot do without has to be sent again. A `RemoveActor` and changed blocks are sent
+    /// again by themselves ([`Self::send_owed`], [`Self::take_owed_blocks`]).
     pub fn send(&self, packet: McpePacket) -> bool {
-        let mut owed = self.owed_removals.lock();
-        let sent = if self.settle(&mut owed) {
+        self.queue(packet.into())
+    }
+
+    /// [`Self::send`] for a packet that goes to several players: encoded once for all.
+    pub fn share(&self, packet: &SharedPacket) -> bool {
+        self.queue(packet.into())
+    }
+
+    fn queue(&self, packet: Outbound) -> bool {
+        let mut owed = self.owed.lock();
+        let sent = if self.settle(&mut owed.removals) {
             self.outbound_tx.try_send(packet)
         } else {
             Err(mpsc::error::TrySendError::Full(packet))
@@ -116,8 +163,7 @@ impl PlayerSession {
         match sent {
             Ok(()) => true,
             Err(mpsc::error::TrySendError::Full(packet)) => {
-                if let McpePacketData::RemoveActorPacket(removal) = &packet.data {
-                    owed.insert(removal.target_actor_id.actor_unique_id);
+                if owed.keep(&packet) {
                     return false;
                 }
                 let dropped = self.packets_dropped.fetch_add(1, Ordering::Relaxed) + 1;
@@ -137,50 +183,66 @@ impl PlayerSession {
         }
     }
 
-    /// Sends all of `packets`, or none of them when the outbound queue has no room for
-    /// all. None counts as dropped then: their sender tries again. A `RemoveActor` is not
-    /// kept here.
-    pub fn send_all(&self, packets: &[McpePacket]) -> bool {
-        let mut owed = self.owed_removals.lock();
-        if !self.settle(&mut owed) {
+    /// Shares all of `packets`, or none of them when the outbound queue has no room for
+    /// all. None counts as dropped or is owed then: their sender tries again.
+    pub fn share_all(&self, packets: &[SharedPacket]) -> bool {
+        let mut owed = self.owed.lock();
+        if !self.settle(&mut owed.removals) {
             return false;
         }
         let Ok(rooms) = self.outbound_tx.try_reserve_many(packets.len()) else {
             return false;
         };
         for (room, packet) in rooms.zip(packets) {
-            room.send(packet.clone());
+            room.send(packet.into());
         }
         true
     }
 
-    /// Room for one packet in the outbound queue, if there is any: for a packet whose
-    /// sender must not go on as if it was sent when it was not.
-    pub fn reserve(&self) -> Option<mpsc::Permit<'_, McpePacket>> {
-        let mut owed = self.owed_removals.lock();
-        if !self.settle(&mut owed) {
+    /// Room for one packet that can also go later ([`Self::has_room`]), if there is any: for
+    /// a sender that must not go on as if it was sent when it was not.
+    pub fn reserve(&self) -> Option<mpsc::Permit<'_, Outbound>> {
+        let mut owed = self.owed.lock();
+        if !self.settle(&mut owed.removals) || self.deferrable_room() == 0 {
             return None;
         }
         self.outbound_tx.try_reserve().ok()
     }
 
-    /// Whether the outbound queue takes another packet now.
+    /// Whether the outbound queue takes another packet that can also go later.
     pub fn has_room(&self) -> bool {
         self.has_room_for(1)
     }
 
-    /// Whether the outbound queue takes `packets` more now, after the removals it is owed.
+    /// Whether the outbound queue takes `packets` more that can also go later, after the
+    /// removals it is owed. The rest of a large queue is for what cannot wait.
     pub fn has_room_for(&self, packets: usize) -> bool {
-        self.outbound_tx.capacity() >= packets + self.owed_removals.lock().len()
+        self.deferrable_room() >= packets + self.owed.lock().removals.len()
+    }
+
+    /// How many more packets may wait in the queue, of those that can also go later.
+    fn deferrable_room(&self) -> usize {
+        let size = self.outbound_tx.max_capacity();
+        let waiting = size - self.outbound_tx.capacity();
+        size.min(DEFERRABLE_PACKETS).saturating_sub(waiting)
     }
 
     /// Sends the removals a full queue kept back, as far as there is room. Every tick does
     /// it, for a player nothing else is sent to.
     pub fn send_owed(&self) {
-        self.settle(&mut self.owed_removals.lock());
+        self.settle(&mut self.owed.lock().removals);
     }
 
-    /// [`Self::send_owed`]; returns whether none is left.
+    /// The places whose changed blocks a full queue kept back, once it has room: the caller
+    /// sends what is there now, and what is refused again is owed again.
+    pub(crate) fn take_owed_blocks(&self) -> BTreeSet<[i32; 3]> {
+        if self.owed.lock().blocks.is_empty() || !self.has_room() {
+            return BTreeSet::new();
+        }
+        std::mem::take(&mut self.owed.lock().blocks)
+    }
+
+    /// Sends `owed` removals as far as there is room; returns whether none is left.
     fn settle(&self, owed: &mut BTreeSet<i64>) -> bool {
         while let Some(&actor_unique_id) = owed.first() {
             let room = match self.outbound_tx.try_reserve() {
@@ -193,7 +255,7 @@ impl PlayerSession {
                 }
             };
             let target_actor_id = ActorUniqueId { actor_unique_id };
-            room.send(McpePacket::from(RemoveActorPacket { target_actor_id }));
+            room.send(McpePacket::from(RemoveActorPacket { target_actor_id }).into());
             owed.pop_first();
         }
         true
@@ -661,7 +723,7 @@ mod tests {
     }
 
     /// The next packet: whom it removes, or the number in [`other`].
-    fn next(rx: &mut mpsc::Receiver<McpePacket>) -> Option<Result<i64, i32>> {
+    fn next(rx: &mut outbound::Receiver) -> Option<Result<i64, i32>> {
         Some(match rx.try_recv().ok()?.data {
             McpePacketData::RemoveActorPacket(remove) => Ok(remove.target_actor_id.actor_unique_id),
             McpePacketData::ChunkRadiusUpdatedPacket(other) => Err(other.chunk_radius),
@@ -672,12 +734,12 @@ mod tests {
     /// Packets that belong together go out together, after what is owed, or not at all.
     #[test]
     fn packets_sent_together_need_room_for_all() {
-        let (tx, mut rx) = mpsc::channel(3);
+        let (tx, mut rx) = outbound::channel(3);
         let session = PlayerSession::new(1, "slow".into(), None, None, tx);
         assert!(session.send(other(1)) && session.send(other(2)));
-        let pair = [other(3), other(4)];
+        let pair = [other(3), other(4)].map(SharedPacket::new);
         assert!(session.has_room() && !session.has_room_for(2));
-        assert!(!session.send_all(&pair));
+        assert!(!session.share_all(&pair));
         assert!(session.send(other(5)));
         session.send(removal(7));
         assert_eq!(next(&mut rx), Some(Err(1)));
@@ -686,9 +748,9 @@ mod tests {
             session.has_room() && !session.has_room_for(2),
             "one is owed"
         );
-        assert!(!session.send_all(&pair));
+        assert!(!session.share_all(&pair));
         assert_eq!(next(&mut rx), Some(Err(5)));
-        assert!(session.has_room_for(2) && session.send_all(&pair));
+        assert!(session.has_room_for(2) && session.share_all(&pair));
         let sent: Vec<_> = std::iter::from_fn(|| next(&mut rx)).collect();
         assert_eq!(sent, [Ok(7), Err(3), Err(4)]);
         assert_eq!(session.packets_dropped(), 0);
@@ -697,7 +759,7 @@ mod tests {
     /// A client that is gone is owed nothing, and its queue does not count as full.
     #[test]
     fn a_closed_queue_forgets_what_it_owes() {
-        let (tx, rx) = mpsc::channel(1);
+        let (tx, rx) = outbound::channel(1);
         let session = PlayerSession::new(1, "gone".into(), None, None, tx);
         assert!(session.send(other(1)));
         session.send(removal(7));
@@ -705,14 +767,14 @@ mod tests {
         assert!(!session.send(other(2)));
         session.send(removal(8));
         assert_eq!(session.packets_dropped(), 0);
-        assert!(session.owed_removals.lock().is_empty());
+        assert!(session.owed.lock().removals.is_empty());
     }
 
     /// A removal the full queue has no room for is kept, once, and nothing sent later
     /// overtakes it: the actor may be shown again.
     #[test]
     fn a_removal_waits_for_room_and_goes_first() {
-        let (tx, mut rx) = mpsc::channel(2);
+        let (tx, mut rx) = outbound::channel(2);
         let session = PlayerSession::new(1, "slow".into(), None, None, tx);
         assert!(session.send(other(1)) && session.send(other(2)));
         for actor in [7, 8, 7] {

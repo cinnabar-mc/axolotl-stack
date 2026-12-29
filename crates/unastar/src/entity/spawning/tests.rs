@@ -3,9 +3,9 @@
 
 use std::collections::{BTreeMap, HashMap};
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use tokio::sync::mpsc;
 
 use super::{NaturalSpawnRules, SurfaceMob};
 use crate::command::{CommandSource, execute};
@@ -83,10 +83,7 @@ impl Terrain {
 
 /// A server with `terrain` around the origin and one survival player
 /// standing at the centre of chunk (0, 0).
-pub(super) fn build_server(
-    terrain: &Terrain,
-    seed: u64,
-) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
+pub(super) fn build_server(terrain: &Terrain, seed: u64) -> (GameServer, outbound::Receiver) {
     build_server_with(Addons::default(), terrain, seed)
 }
 
@@ -95,7 +92,7 @@ fn build_server_with(
     addons: Addons,
     terrain: &Terrain,
     seed: u64,
-) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
+) -> (GameServer, outbound::Receiver) {
     let config = ServerConfig {
         world: crate::world::WorldConfig {
             dimension: terrain.dimension.wire(),
@@ -110,7 +107,7 @@ fn build_server_with(
     world.resource_mut::<TickCounter>().current = 200;
     // Daylight unless a test says otherwise.
     world.resource_mut::<WorldTime>().ticks = NOON;
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,
@@ -182,11 +179,7 @@ fn mobs(server: &mut GameServer) -> Vec<(Entity, String, DVec3, bool)> {
         .collect()
 }
 
-fn tick(
-    server: &mut GameServer,
-    rx: &mut mpsc::Receiver<jolyne::valentine::McpePacket>,
-    ticks: usize,
-) {
+fn tick(server: &mut GameServer, rx: &mut outbound::Receiver, ticks: usize) {
     for _ in 0..ticks {
         server.tick();
         while rx.try_recv().is_ok() {}
@@ -702,7 +695,7 @@ struct ZombieHerd {
 /// within the monster caps (the whole radius-2 world is one census area).
 fn watch_zombies(
     server: &mut GameServer,
-    rx: &mut mpsc::Receiver<jolyne::valentine::McpePacket>,
+    rx: &mut outbound::Receiver,
     ticks: usize,
 ) -> Vec<ZombieHerd> {
     use crate::entity::mob::constants::{MOBS_PER_CHUNK_SURFACE, MOBS_PER_CHUNK_UNDERGROUND};
@@ -774,7 +767,7 @@ fn monster_server_with(
     (server, rx)
 }
 
-type TestServer = (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>);
+type TestServer = (GameServer, outbound::Receiver);
 
 /// A biome draws from all of vanilla's rules, also from the phantom's, which spawns none:
 /// without its share all others would come more often.

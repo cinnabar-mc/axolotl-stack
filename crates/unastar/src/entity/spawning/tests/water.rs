@@ -22,7 +22,7 @@ fn sea(
     radius: i32,
     depth: i16,
     seed: u64,
-) -> (GameServer, mpsc::Receiver<jolyne::valentine::McpePacket>) {
+) -> (GameServer, crate::network::outbound::Receiver) {
     let terrain = Terrain {
         ground: *blocks::STONE,
         biome: biome_id(biome),
@@ -75,7 +75,7 @@ fn look(world: &World, mob: Entity) -> String {
 /// so the caps never fill.
 fn herds(
     server: &mut GameServer,
-    rx: &mut mpsc::Receiver<jolyne::valentine::McpePacket>,
+    rx: &mut crate::network::outbound::Receiver,
     ticks: usize,
 ) -> Vec<Spawned> {
     let mut out: Vec<Spawned> = Vec::new();
@@ -260,7 +260,7 @@ fn a_full_sea_spawns_no_more_fish() {
 /// Herds of `wanted` until there are `enough`, for at most `ticks` ticks.
 fn herds_of(
     server: &mut GameServer,
-    rx: &mut mpsc::Receiver<jolyne::valentine::McpePacket>,
+    rx: &mut crate::network::outbound::Receiver,
     wanted: &str,
     enough: usize,
     ticks: usize,

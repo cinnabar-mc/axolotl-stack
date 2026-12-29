@@ -1,8 +1,8 @@
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::types::EnumsActorEvent;
-use jolyne::valentine::{McpePacket, McpePacketData};
-use tokio::sync::mpsc::Receiver;
 
 use super::*;
 use crate::entity::components::{
@@ -22,7 +22,7 @@ mod enchant;
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 /// A stone floor at y = 63 over chunk (0, 0), viewed by one survival
@@ -44,7 +44,7 @@ fn harness(seed: u64) -> Harness {
     world
         .resource_mut::<ChunkManager>()
         .insert(ChunkPosition::new(0, 0), chunk);
-    let (tx, rx) = tokio::sync::mpsc::channel(4096);
+    let (tx, rx) = crate::network::outbound::channel(4096);
     let player = world
         .spawn((
             Player,

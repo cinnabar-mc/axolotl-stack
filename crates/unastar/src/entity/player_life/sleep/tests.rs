@@ -6,6 +6,7 @@
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{
@@ -19,7 +20,6 @@ use jolyne::valentine::{
     PlayerAuthInputPacket,
 };
 use serde::Deserialize;
-use tokio::sync::mpsc::Receiver;
 
 use super::super::respawn::WorldSpawn;
 use super::super::tests::OneColumn;
@@ -196,7 +196,7 @@ fn fixture_head() -> [i32; 3] {
 struct Bedroom {
     replay: Replay,
     /// The awake second player of the two-player scripts.
-    guest: Option<(Entity, Receiver<McpePacket>)>,
+    guest: Option<(Entity, Receiver)>,
 }
 
 impl Bedroom {
@@ -258,7 +258,7 @@ impl Bedroom {
         if self.guest.is_some() {
             return;
         }
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let guest = self
             .replay
             .server

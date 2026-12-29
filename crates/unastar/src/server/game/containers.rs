@@ -61,6 +61,7 @@ use crate::entity::components::{
 };
 use crate::entity::item_drop::EntityRandom;
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::StateValue;
 use crate::registry::collision::Aabb;
 use crate::registry::tables::Tables;
@@ -552,9 +553,10 @@ fn broadcast(world: &World, pos: IVec3, packet: McpePacket) {
     let Some(viewers) = world.get::<ChunkViewers>(chunk) else {
         return;
     };
+    let packet = SharedPacket::new(packet);
     for viewer in viewers.iter() {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

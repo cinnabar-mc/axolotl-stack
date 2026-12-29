@@ -12,6 +12,7 @@
 
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_data_i_ds as ids;
@@ -19,7 +20,6 @@ use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::DataItemEntryPayload;
 use jolyne::valentine::{McpePacket, McpePacketData};
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -76,7 +76,7 @@ fn items() -> impl Iterator<Item = (&'static str, &'static str, &'static Value)>
 struct Replay {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A stone floor at y = -61 over the chunks around the origin at midnight,
@@ -92,7 +92,7 @@ fn replay(level: Difficulty, feet: DVec3, seed: u64) -> Replay {
     *world.resource_mut::<Difficulty>() = level;
     world.resource_mut::<GameRules>().do_mob_spawning = false;
     crate::world::clock::set_time(world, 18_000);
-    let (tx, rx) = mpsc::channel::<McpePacket>(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

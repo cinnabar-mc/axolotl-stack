@@ -16,6 +16,7 @@ use unastar_data::added::OwnedValue;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::PlayerSession;
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::BlockId;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
@@ -259,8 +260,11 @@ pub(crate) fn broadcast(world: &World, pos: IVec3, packet: &McpePacket, skip: Op
     let Some(viewers) = world.get::<ChunkViewers>(chunk) else {
         return;
     };
+    let packet = SharedPacket::new(packet.clone());
     for viewer in viewers.iter().filter(|viewer| Some(*viewer) != skip) {
-        send(world, viewer, packet.clone());
+        if let Some(session) = world.get::<PlayerSession>(viewer) {
+            let _ = session.share(&packet);
+        }
     }
 }
 

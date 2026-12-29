@@ -6,6 +6,7 @@
 //! The server of these tests has everything open that a configuration can open
 //! (`crate::protection`): no tier and no exception gives a right.
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -26,7 +27,6 @@ use jolyne::valentine::{
     SubClientLoginPacket, TextPacket, UpdateAbilitiesPacket, UpdateAdventureSettingsPacket,
     UpdatePlayerGameTypePacket,
 };
-use tokio::sync::mpsc::Receiver;
 use unastar_data::commands::CommandPermission;
 
 use super::client_packets::limits::RelayBudget;
@@ -57,11 +57,11 @@ const MALLORY_SESSION: u64 = 2;
 struct Client {
     entity: Entity,
     session: u64,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 fn join(server: &mut GameServer, session: u64, name: &str, xuid: Option<&str>) -> Client {
-    let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: session,

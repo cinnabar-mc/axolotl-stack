@@ -57,6 +57,7 @@ use super::types::block_network_ids;
 use crate::command::exec::kick_player;
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
 use crate::entity::player_life::send_to_player_and_viewers;
+use crate::network::outbound::SharedPacket;
 use crate::server::broadcast::players_seeing;
 use crate::world::ecs::blob_cache::Late;
 use crate::world::ecs::{BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache};
@@ -81,9 +82,10 @@ fn own_runtime_id(world: &World, player: Entity, claimed: u64) -> Option<i64> {
 }
 
 fn send_to_viewers(world: &World, player: Entity, packet: McpePacket) {
+    let packet = SharedPacket::new(packet);
     for viewer in players_seeing(world, player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

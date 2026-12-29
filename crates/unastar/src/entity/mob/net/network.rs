@@ -33,6 +33,7 @@
 //! keeps a stale axis that changed only between its updates while a nearer
 //! viewer got it. Motion packets go to every viewer.
 
+use bevy_ecs::entity::EntityHashMap;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::types::{
@@ -57,6 +58,7 @@ use crate::entity::mob::mounts::storage::ArmourShown;
 use crate::entity::mob::{MobKind, constants};
 use crate::entity::send_range::{Candidates, ViewerChanges, everywhere};
 use crate::entity::vehicle::Vehicle;
+use crate::network::outbound::SharedPacket;
 use crate::server::game::types::{ItemRegistryResource, ServerConfigResource};
 
 /// Room a viewer that missed an update needs to be told the whole state: actor data,
@@ -77,7 +79,7 @@ pub struct MobNetState {
     pub properties_revision: u64,
     pub attributes_revision: u64,
     /// The tick each viewer last got a `MoveActorDelta`.
-    deliveries: Vec<(Entity, u64)>,
+    deliveries: EntityHashMap<u64>,
     /// The state the mob spawned with, until the sync of its spawn tick.
     spawned: Option<SpawnState>,
     /// Where the actor was at the previous sync.
@@ -185,32 +187,23 @@ impl MobNetState {
     }
 
     fn last_delivery(&self, viewer: Entity) -> Option<u64> {
-        self.deliveries
-            .iter()
-            .find_map(|(entity, tick)| (*entity == viewer).then_some(*tick))
+        self.deliveries.get(&viewer).copied()
     }
 
     fn record_delivery(&mut self, viewer: Entity, tick: u64) {
-        match self
-            .deliveries
-            .iter_mut()
-            .find(|(entity, _)| *entity == viewer)
-        {
-            Some(entry) => entry.1 = tick,
-            None => self.deliveries.push((viewer, tick)),
-        }
+        self.deliveries.insert(viewer, tick);
     }
 
     /// Forget viewers that no longer see the actor (a new viewer, or a later
     /// entity with a reused id, starts afresh).
     pub fn forget<'a>(&mut self, lost: impl IntoIterator<Item = &'a Entity>) {
         for lost in lost {
-            self.deliveries.retain(|(viewer, _)| viewer != lost);
+            self.deliveries.remove(lost);
         }
     }
 
     /// `viewers` missed an update.
-    fn missed_by(&mut self, viewers: Vec<Entity>) {
+    pub(crate) fn missed_by(&mut self, viewers: Vec<Entity>) {
         for viewer in viewers {
             if !self.behind.contains(&viewer) {
                 self.behind.push(viewer);
@@ -218,12 +211,35 @@ impl MobNetState {
         }
     }
 
+    /// Whether `viewer` missed an update and was not told the whole state since.
+    pub(crate) fn is_behind(&self, viewer: Entity) -> bool {
+        self.behind.contains(&viewer)
+    }
+
+    /// Tells those of `viewers` that missed a move of an actor with no other state (an
+    /// experience orb) where it was last. `tell` returns whether a viewer had room for it.
+    pub(crate) fn catch_up(
+        &mut self,
+        runtime_id: i64,
+        viewers: &[Entity],
+        tell: impl Fn(Entity, &[SharedPacket]) -> bool,
+    ) {
+        self.behind.retain(|viewer| viewers.contains(viewer));
+        if self.behind.is_empty() {
+            return;
+        }
+        let whole = self.whole_movement(&ActorRuntimeId {
+            actor_runtime_id: runtime_id as u64,
+        });
+        self.behind.retain(|viewer| !tell(*viewer, &whole));
+    }
+
     /// The movement state last sent, all of it: what the next changes start from.
-    fn whole_movement(&self, runtime_id: &ActorRuntimeId) -> [McpePacket; 2] {
+    fn whole_movement(&self, runtime_id: &ActorRuntimeId) -> [SharedPacket; 2] {
         let [pitch, yaw, head_yaw] = self.rotation.map(|byte| Some(byte as i8));
         let place = wire(self.position);
         [
-            McpePacket::from(MoveActorDeltaPacket {
+            SharedPacket::new(MoveActorDeltaPacket {
                 move_data: MoveActorDeltaData {
                     actor_runtime_id: runtime_id.clone(),
                     new_position_x: Some(place.x),
@@ -236,7 +252,7 @@ impl MobNetState {
                     ..Default::default()
                 },
             }),
-            McpePacket::from(SetActorMotionPacket {
+            SharedPacket::new(SetActorMotionPacket {
                 target_runtime_id: runtime_id.clone(),
                 motion: wire(self.velocity),
                 tick: PlayerInputTick { inputtick: 0 },
@@ -388,7 +404,7 @@ pub fn replicate_movement(
     movers: &[Entity],
     now: u64,
     mut eye: impl FnMut(Entity) -> Option<DVec3>,
-    mut send: impl FnMut(Entity, &McpePacket),
+    mut send: impl FnMut(Entity, &SharedPacket),
 ) {
     let moving = net.advance(movement.position);
     let values: Option<BandwidthValues> = bandwidth.map(|bandwidth| bandwidth.values(moving));
@@ -435,6 +451,9 @@ pub fn replicate_movement(
             ..Default::default()
         };
         let mut delivered = false;
+        // One packet for each cadence: a handful, whatever the number of viewers.
+        let mut moves: Vec<SharedPacket> = Vec::new();
+        let mut cadences: Vec<_> = Vec::new();
         for viewer in movers {
             // A player's position is its eye.
             let dropped = match (values, eye(*viewer)) {
@@ -448,12 +467,15 @@ pub fn replicate_movement(
                 continue;
             }
             move_data.ticks = if at_once { 0 } else { dropped };
-            send(
-                *viewer,
-                &McpePacket::from(MoveActorDeltaPacket {
+            let cadence = cadences.iter().position(|ticks| *ticks == move_data.ticks);
+            let cadence = cadence.unwrap_or_else(|| {
+                cadences.push(move_data.ticks);
+                moves.push(SharedPacket::new(MoveActorDeltaPacket {
                     move_data: move_data.clone(),
-                }),
-            );
+                }));
+                moves.len() - 1
+            });
+            send(*viewer, &moves[cadence]);
             net.record_delivery(*viewer, now);
             delivered = true;
         }
@@ -468,7 +490,7 @@ pub fn replicate_movement(
         || stopped)
         && !movers.is_empty()
     {
-        let motion = McpePacket::from(SetActorMotionPacket {
+        let motion = SharedPacket::new(SetActorMotionPacket {
             target_runtime_id: rid,
             motion: wire(movement.velocity),
             tick: PlayerInputTick { inputtick: 0 },
@@ -517,7 +539,7 @@ pub(crate) fn announce(world: &mut World, actor: Entity) {
         return;
     }
     let (at, velocity, rotation) = net.shown(position.0, velocity.0, *rotation);
-    let packet = McpePacket::from(add_actor_packet(
+    let packet = SharedPacket::new(add_actor_packet(
         &kind.0.identifier,
         id.0,
         at,
@@ -532,7 +554,7 @@ pub(crate) fn announce(world: &mut World, actor: Entity) {
     let told: Vec<Entity> = players
         .iter(world)
         .filter(|(_, eye, _)| in_range(chunk_of(eye.0), chunk_of(at)))
-        .filter(|(_, _, session)| session.send(packet.clone()))
+        .filter(|(_, _, session)| session.share(&packet))
         .map(|(player, ..)| player)
         .collect();
     if let Some(mut viewers) = world.get_mut::<ActorViewers>(actor) {
@@ -571,12 +593,13 @@ pub fn sync_mob_viewers(
             Option<&mut ArmourShown>,
         ),
     )>,
+    mut candidates: Local<Candidates>,
 ) {
     let block_ids = config
         .as_ref()
         .map_or_else(Default::default, |config| config.0.block_network_ids);
     let now = tick.current;
-    let candidates = Candidates::new(
+    candidates.update(
         sessions
             .iter()
             .filter_map(|(entity, _, position)| Some((entity, position?.0))),
@@ -588,11 +611,14 @@ pub fn sync_mob_viewers(
             .and_then(|(_, _, position)| position.map(|position| position.0))
     };
     let session_of = |viewer: Entity| sessions.get(viewer).ok().map(|(_, session, _)| session);
-    let send = |viewer: Entity, packet: &McpePacket| {
-        session_of(viewer).is_some_and(|session| session.send(packet.clone()))
+    let send = |viewer: Entity, packet: &SharedPacket| {
+        session_of(viewer).is_some_and(|session| session.share(packet))
     };
-    let send_all = |viewer: Entity, packets: &[McpePacket]| {
-        session_of(viewer).is_some_and(|session| session.send_all(packets))
+    let send_all = |viewer: Entity, packets: &[SharedPacket]| {
+        session_of(viewer).is_some_and(|session| session.share_all(packets))
+    };
+    let shared = |packets: Vec<McpePacket>| -> Vec<SharedPacket> {
+        packets.into_iter().map(SharedPacket::new).collect()
     };
     for (
         mob,
@@ -623,9 +649,9 @@ pub fn sync_mob_viewers(
             actor_runtime_id: runtime_id.0 as u64,
         };
 
-        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
         if !changes.gone.is_empty() {
-            let remove = McpePacket::from(RemoveActorPacket {
+            let remove = SharedPacket::new(RemoveActorPacket {
                 target_actor_id: ActorUniqueId {
                     actor_unique_id: runtime_id.0,
                 },
@@ -679,6 +705,7 @@ pub fn sync_mob_viewers(
 
         net.behind.retain(|viewer| viewers.viewers.contains(viewer));
         if !updates.is_empty() {
+            let updates = shared(updates);
             let mut missed = Vec::new();
             for viewer in &viewers.viewers {
                 if !net.behind.contains(viewer) && !send_all(*viewer, &updates) {
@@ -710,6 +737,7 @@ pub fn sync_mob_viewers(
                     replicate::inventory_packets(runtime_id.0, gear, &items.0, block_ids);
                 state.extend(equipment);
             }
+            let mut state = shared(state);
             let unmoved = state.len();
             state.extend(net.whole_movement(&rid));
             let mut behind = std::mem::take(&mut net.behind);
@@ -745,13 +773,14 @@ pub fn sync_mob_viewers(
                 &attributes,
             );
             spawn.actor_links = links.of(mob);
-            let spawn = McpePacket::from(spawn);
+            let spawn = SharedPacket::new(spawn);
             let equipment = gear
                 .as_deref()
                 .filter(|gear| gear.count() > 0)
                 .zip(items.as_ref())
                 .map(|(gear, items)| {
                     replicate::inventory_packets(runtime_id.0, gear, &items.0, block_ids)
+                        .map(SharedPacket::new)
                 });
             for viewer in changes.fresh {
                 if send(viewer, &spawn) {
@@ -797,11 +826,11 @@ pub fn sync_mob_viewers(
 
 #[cfg(test)]
 mod tests {
+    use crate::network::outbound;
     use bevy_ecs::system::RunSystemOnce;
     use jolyne::valentine::actor_data_i_ds::AIR_SUPPLY;
     use jolyne::valentine::types::DataItemEntryPayload;
     use jolyne::valentine::{ChunkRadiusUpdatedPacket, McpePacketData};
-    use tokio::sync::mpsc;
 
     use super::*;
     use crate::entity::components::Player;
@@ -818,7 +847,7 @@ mod tests {
     struct Stage {
         server: GameServer,
         mob: Entity,
-        viewers: Vec<(Entity, mpsc::Receiver<McpePacket>)>,
+        viewers: Vec<(Entity, outbound::Receiver)>,
     }
 
     impl Stage {
@@ -829,7 +858,7 @@ mod tests {
             });
             let world = server.ecs.world_mut();
             let viewers = (0..viewers).map(|id| {
-                let (tx, rx) = mpsc::channel(16);
+                let (tx, rx) = outbound::channel(16);
                 let session = PlayerSession::new(id, format!("viewer{id}"), None, None, tx);
                 (world.spawn((Player, Position(FEET), session)).id(), rx)
             });
@@ -868,7 +897,7 @@ mod tests {
         fn fill(&self, viewer: usize) {
             let filler = McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
             let queue = &self.session(viewer).outbound_tx;
-            while queue.try_send(filler.clone()).is_ok() {}
+            while queue.try_send(filler.clone().into()).is_ok() {}
         }
 
         /// What `viewer` was sent, but for the filler.
@@ -915,6 +944,45 @@ mod tests {
             McpePacketData::MobArmorEquipmentPacket(worn) => Some(i32::from(worn.body.id)),
             _ => None,
         })
+    }
+
+    /// Viewers at one distance get one packet of a move, not one each.
+    #[test]
+    fn viewers_of_one_cadence_share_a_move() {
+        let mut world = World::new();
+        let viewers: Vec<Entity> = (0..40).map(|_| world.spawn_empty().id()).collect();
+        let mut net = MobNetState::default();
+        let movement = Movement::new(7, FEET, &Rotation::default(), true, DVec3::ZERO);
+        let bandwidth = BandwidthOptimization::constant(BandwidthValues {
+            max_dropped_ticks: 10,
+            max_optimized_distance: 80.0,
+            use_motion_prediction_hints: false,
+        });
+        // Half of them stand 70 blocks away.
+        let eye = |viewer: Entity| {
+            let far = viewers.iter().position(|other| *other == viewer).unwrap() % 2;
+            Some(FEET + DVec3::X * 70.0 * far as f64)
+        };
+        let mut sent = Vec::new();
+        for now in [0, 100] {
+            sent.clear();
+            net.position.y -= 1.0;
+            let send = |_, packet: &SharedPacket| {
+                sent.push(std::ptr::from_ref::<McpePacket>(packet) as usize);
+            };
+            replicate_movement(
+                &mut net,
+                &movement,
+                Some(&bandwidth),
+                &viewers,
+                now,
+                eye,
+                send,
+            );
+        }
+        assert_eq!(sent.len(), viewers.len());
+        let distinct: std::collections::HashSet<_> = sent.iter().collect();
+        assert_eq!(distinct.len(), 2, "one for each cadence");
     }
 
     /// What changed while a viewer's queue was full reaches it once there is room: the

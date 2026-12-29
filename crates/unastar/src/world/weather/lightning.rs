@@ -19,7 +19,7 @@
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{ActorRuntimeId, ActorUniqueId, Vec3};
-use jolyne::valentine::{AddActorPacket, McpePacket, actor_data_i_ds as ids, actor_flags};
+use jolyne::valentine::{AddActorPacket, actor_data_i_ds as ids, actor_flags};
 use rand::Rng;
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_data::actor_identifiers::ActorType;
@@ -41,6 +41,7 @@ use crate::entity::player_life::environment::ignite_player;
 use crate::entity::player_life::hurt_player;
 use crate::entity::send_range::{chunk_of, in_range};
 use crate::entity::systems::BlockSource;
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::{BlockEntry, StateValue};
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{set_block, write_block};
@@ -277,11 +278,11 @@ fn bolt_packet(runtime_id: i64, at: DVec3) -> AddActorPacket {
 fn spawn_bolt(world: &mut World, at: DVec3) -> Entity {
     let runtime_id = next_actor_id(world);
     let mut players = world.query::<(Entity, &Position, &PlayerSession)>();
-    let packet = McpePacket::from(bolt_packet(runtime_id, at));
+    let packet = SharedPacket::new(bolt_packet(runtime_id, at));
     let viewers = players
         .iter(world)
         .filter(|(_, position, _)| in_range(chunk_of(position.0), chunk_of(at)))
-        .filter(|(_, _, session)| session.send(packet.clone()))
+        .filter(|(_, _, session)| session.share(&packet))
         .map(|(player, ..)| player)
         .collect();
     for sound in ["thunder", "explode"] {
@@ -495,10 +496,10 @@ pub fn tick_lightning(world: &mut World) {
             world.get::<RuntimeId>(entity),
         ) {
             let packet =
-                McpePacket::from(crate::server::broadcast::build_remove_actor_packet(id.0));
+                SharedPacket::new(crate::server::broadcast::build_remove_actor_packet(id.0));
             for viewer in &bolt.viewers {
                 if let Some(session) = world.get::<PlayerSession>(*viewer) {
-                    let _ = session.send(packet.clone());
+                    let _ = session.share(&packet);
                 }
             }
         }

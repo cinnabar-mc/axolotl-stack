@@ -17,12 +17,12 @@
 
 use std::collections::BTreeMap;
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePacketData};
 use serde_json::Value;
-use tokio::sync::mpsc::Receiver;
 
 use super::inventory::capture::decode;
 use super::test_support::tick_until_loaded;
@@ -265,18 +265,13 @@ struct Arena {
     /// Commits block events as the runtime does when no plugin cancels.
     plugins: crate::plugin::PluginManager,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     watcher: Option<Entity>,
-    watcher_rx: Option<Receiver<McpePacket>>,
+    watcher_rx: Option<Receiver>,
 }
 
-fn spawn(
-    server: &mut GameServer,
-    session: u64,
-    name: &str,
-    feet: DVec3,
-) -> (Entity, Receiver<McpePacket>) {
-    let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+fn spawn(server: &mut GameServer, session: u64, name: &str, feet: DVec3) -> (Entity, Receiver) {
+    let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: session,

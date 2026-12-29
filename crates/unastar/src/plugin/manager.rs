@@ -1777,7 +1777,7 @@ mod tests {
             let mut world = bevy_ecs::world::World::new();
             world.insert_resource(crate::ecs::resources::TickCounter { current: 42 });
             world.insert_resource(crate::ecs::events::ActionQueue::default());
-            let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+            let (tx, mut rx) = crate::network::outbound::channel(8);
             let entity = world
                 .spawn((
                     crate::entity::components::PlayerName("Alice".into()),
@@ -2024,14 +2024,14 @@ mod tests {
     /// One chat event from `Alice`, with a session that records broadcasts.
     fn chat_world() -> (
         bevy_ecs::world::World,
-        tokio::sync::mpsc::Receiver<jolyne::valentine::McpePacket>,
+        crate::network::outbound::Receiver,
         Entity,
     ) {
         let mut world = bevy_ecs::world::World::new();
         world.insert_resource(crate::ecs::resources::TickCounter { current: 42 });
         world.insert_resource(crate::ecs::events::ActionQueue::default());
         world.insert_resource(crate::ecs::events::EventBuffer::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(8);
+        let (tx, rx) = crate::network::outbound::channel(8);
         let entity = world
             .spawn((
                 crate::entity::components::PlayerName("Alice".into()),
@@ -2339,7 +2339,7 @@ mod tests {
             unreachable!()
         };
         let mut world = bevy_ecs::world::World::new();
-        let (tx, _rx) = tokio::sync::mpsc::channel(8);
+        let (tx, _rx) = crate::network::outbound::channel(8);
         let name = line.player_name.to_string();
         let sender = world
             .spawn((
@@ -2364,7 +2364,7 @@ mod tests {
         };
         let mut world = bevy_ecs::world::World::new();
         world.insert_resource(crate::ecs::resources::TickCounter::default());
-        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let (tx, mut rx) = crate::network::outbound::channel(8);
         let entity = world
             .spawn((
                 crate::entity::components::PlayerName("Alice".into()),

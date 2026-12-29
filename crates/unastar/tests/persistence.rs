@@ -239,7 +239,7 @@ async fn disconnect_reconnect_restores_inventory_and_player_state() {
         .unwrap()
         .is_none()
     );
-    let (outbound_tx, _outbound_rx) = tokio::sync::mpsc::channel(32);
+    let (outbound_tx, _outbound_rx) = unastar::network::outbound::channel(32);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: 1,
@@ -347,7 +347,7 @@ async fn disconnect_reconnect_restores_inventory_and_player_state() {
         .ecs
         .world_mut()
         .insert_resource(PlayerProviderResource(provider.clone()));
-    let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(32);
+    let (outbound_tx, mut outbound_rx) = unastar::network::outbound::channel(32);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: 2,

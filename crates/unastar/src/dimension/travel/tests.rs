@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::DVec3;
@@ -15,7 +16,6 @@ use jolyne::valentine::{
     ChangeDimensionPacket, McpePacket, McpePacketArgs, McpePacketData, PlayerActionPacket,
     PlayerAuthInputPacket, ServerboundLoadingScreenPacket,
 };
-use tokio::sync::mpsc::Receiver;
 
 use super::exchange::{Arriving, Landing};
 use super::*;
@@ -64,7 +64,7 @@ mod the_end;
 struct Client {
     session: u64,
     name: &'static str,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     /// Answers a change of dimension at once, as a client does.
     answers: bool,
     /// What it was sent, with the turn.
@@ -110,7 +110,7 @@ impl Room {
         position: DVec3,
         saved_data: Option<PlayerData>,
     ) {
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let data = PlayerSpawnData {
             session_id: session,
             display_name: name.into(),

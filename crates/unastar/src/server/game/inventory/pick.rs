@@ -301,14 +301,14 @@ mod tests {
     struct Picker {
         world: World,
         entity: Entity,
-        rx: tokio::sync::mpsc::Receiver<McpePacket>,
+        rx: crate::network::outbound::Receiver,
     }
 
     impl Picker {
         fn new(mode: GameMode, held: u8, slots: &[(usize, ItemStack)]) -> Self {
             let mut world = World::new();
             world.insert_resource(InventoryEvents::default());
-            let (tx, rx) = tokio::sync::mpsc::channel(8);
+            let (tx, rx) = crate::network::outbound::channel(8);
             let mut main = MainInventory::default();
             for (slot, item) in slots {
                 main.0.set_item(*slot, item.clone().into_slot()).unwrap();
@@ -681,7 +681,7 @@ mod tests {
                     world: config,
                     ..Default::default()
                 });
-                let (tx, _rx) = tokio::sync::mpsc::channel(64);
+                let (tx, _rx) = crate::network::outbound::channel(64);
                 let player = server
                     .spawn_player(crate::PlayerSpawnData {
                         session_id: 12,

@@ -62,6 +62,7 @@ pub(crate) use rules::of_pack;
 pub use rules::{PlayerRules, PlayerRulesError};
 
 use crate::entity::components::{ActorViewers, PlayerSession};
+use crate::network::outbound::SharedPacket;
 
 /// Insert the resources the player life systems read beside [`PlayerRules`]:
 /// the respawn queue and the world spawn (`spawn` uses the
@@ -84,12 +85,13 @@ pub fn player_viewers(world: &World, player: Entity) -> &[Entity] {
 
 /// Send `packet` to `player` and to the players that see it.
 pub(crate) fn send_to_player_and_viewers(world: &World, player: Entity, packet: &McpePacket) {
+    let packet = SharedPacket::new(packet.clone());
     if let Some(session) = world.get::<PlayerSession>(player) {
-        let _ = session.send(packet.clone());
+        let _ = session.share(&packet);
     }
     for viewer in player_viewers(world, player) {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

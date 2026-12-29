@@ -4,11 +4,11 @@
 //! without `minecraft:can_break_doors` does not path through the door. No zombie
 //! hits through a closed door, and every zombie comes in through an open one.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{McpePacket, McpePacketData};
-use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -43,7 +43,7 @@ const BREAK_TICKS: u64 = 240 + 1;
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
     /// Block ids the wire audit checked so far.
     block_ids_checked: usize,
 }
@@ -85,7 +85,7 @@ fn harness(seed: u64, door: &str, difficulty: Difficulty) -> Harness {
     world.insert_resource(EntityRandom::seeded(seed));
     *world.resource_mut::<Difficulty>() = difficulty;
     crate::world::clock::set_time(world, 18_000);
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

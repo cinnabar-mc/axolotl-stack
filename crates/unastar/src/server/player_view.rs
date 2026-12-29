@@ -40,6 +40,7 @@ use crate::entity::components::{
 use crate::entity::player_life::actor_data::{ExplicitGameMode, PlayerActorData};
 use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
+use crate::network::outbound::SharedPacket;
 use crate::registry::collision::Aabb;
 use crate::server::game::appearance::equipment::ShownEquipment;
 use crate::server::game::client_packets::permissions::{GivenAccess, access};
@@ -120,7 +121,7 @@ fn move_player_packet(
 
 /// System: show every player to the players in its send range, and relay
 /// each input it sent this tick to them as `MovePlayer`.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::type_complexity, clippy::too_many_arguments)]
 pub fn sync_player_viewers(
     mut commands: Commands,
     mut players: Query<
@@ -149,18 +150,19 @@ pub fn sync_player_viewers(
     links: crate::entity::riding::links::Links,
     blocks: crate::entity::systems::physics::WorldBlocks,
     mut boxes: Local<Vec<Aabb>>,
+    mut candidates: Local<Candidates>,
 ) {
     for (_, session, _) in &sessions {
         session.send_owed();
     }
-    let candidates = Candidates::new(
+    candidates.update(
         sessions
             .iter()
             .filter_map(|(entity, _, position)| Some((entity, position?.0))),
     );
-    let send = |viewer: Entity, packet: &McpePacket| {
+    let share = |viewer: Entity, packet: &SharedPacket| {
         if let Ok((_, session, _)) = sessions.get(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(packet);
         }
     };
     let mut moves: HashMap<Entity, Vec<RelayedMove>> = HashMap::new();
@@ -191,26 +193,26 @@ pub fn sync_player_viewers(
         // Inputs reach the viewers that already see the player.
         for relayed in moves.get(&player).into_iter().flatten() {
             let on_ground = standing(&blocks, relayed.position, &mut boxes);
-            let packet = McpePacket::from(move_player_packet(
+            let packet = SharedPacket::new(move_player_packet(
                 runtime_id.0,
                 relayed,
                 on_ground,
                 links.ridden(player),
             ));
             for viewer in &viewers.viewers {
-                send(*viewer, &packet);
+                share(*viewer, &packet);
             }
         }
         let desired = candidates.in_range_of(position.0, Some(player));
-        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
         if !changes.gone.is_empty() {
-            let remove = McpePacket::from(RemoveActorPacket {
+            let remove = SharedPacket::new(RemoveActorPacket {
                 target_actor_id: ActorUniqueId {
                     actor_unique_id: runtime_id.0,
                 },
             });
             for viewer in &changes.gone {
-                send(*viewer, &remove);
+                share(*viewer, &remove);
             }
         }
         if !changes.fresh.is_empty() {
@@ -231,19 +233,16 @@ pub fn sync_player_viewers(
             if let Some(entry) = roster {
                 add.build_platform = entry.0.build_platform;
             }
-            let add = McpePacket::from(add);
-            let worn: Vec<McpePacket> = equipment
-                .into_iter()
-                .flat_map(|worn| worn.after_add_player(runtime_id.0))
+            let worn = equipment.map(|worn| worn.after_add_player(runtime_id.0));
+            let shown: Vec<SharedPacket> = std::iter::once(McpePacket::from(add))
+                .chain(worn.into_iter().flatten())
+                .map(SharedPacket::new)
                 .collect();
             for viewer in changes.fresh {
                 if let Ok((_, session, _)) = sessions.get(viewer)
-                    && session.send(add.clone())
+                    && session.share_all(&shown)
                 {
                     viewers.viewers.push(viewer);
-                    for packet in &worn {
-                        let _ = session.send(packet.clone());
-                    }
                 }
             }
         }
@@ -252,16 +251,16 @@ pub fn sync_player_viewers(
 
 #[cfg(test)]
 mod tests {
+    use crate::network::outbound;
     use bevy_ecs::system::RunSystemOnce;
     use jolyne::valentine::{ChunkRadiusUpdatedPacket, McpePacketData};
-    use tokio::sync::mpsc;
     use uuid::Uuid;
 
     use super::*;
     use crate::server::{GameServer, ServerConfig};
 
-    fn player(world: &mut World, id: i64) -> (Entity, mpsc::Receiver<McpePacket>) {
-        let (tx, rx) = mpsc::channel(16);
+    fn player(world: &mut World, id: i64) -> (Entity, outbound::Receiver) {
+        let (tx, rx) = outbound::channel(16);
         let entity = world
             .spawn((
                 Player,
@@ -282,11 +281,11 @@ mod tests {
     fn fill(world: &World, viewer: Entity) {
         let queue = &world.get::<PlayerSession>(viewer).unwrap().outbound_tx;
         let filler = McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
-        while queue.try_send(filler.clone()).is_ok() {}
+        while queue.try_send(filler.clone().into()).is_ok() {}
     }
 
     /// Whom the client is shown (`true`) and rid of, in order.
-    fn seen(rx: &mut mpsc::Receiver<McpePacket>) -> Vec<(i64, bool)> {
+    fn seen(rx: &mut outbound::Receiver) -> Vec<(i64, bool)> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .filter_map(|packet| match packet.data {
                 McpePacketData::AddPlayerPacket(add) => {

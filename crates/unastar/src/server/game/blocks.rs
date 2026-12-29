@@ -17,6 +17,7 @@ use crate::ecs::events::{EventBuffer, ServerEvent};
 use crate::entity::components::{BreakingState, PlayerSession, PlayerUuid};
 use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::block::BlockId;
 use crate::world::chunk::blocks;
@@ -409,7 +410,7 @@ fn breaking_hit_sound(world: &mut World, player: Entity) {
     else {
         return;
     };
-    let packet = jolyne::valentine::LevelSoundEventPacket {
+    let packet = SharedPacket::new(jolyne::valentine::LevelSoundEventPacket {
         sound_event: "hit".into(),
         position: block_centre(position),
         data: super::types::block_network_ids(world).to_wire(block) as i32,
@@ -418,10 +419,10 @@ fn breaking_hit_sound(world: &mut World, player: Entity) {
         is_global: false,
         actor_unique_id: -1,
         fire_at_position: None,
-    };
+    });
     for viewer in viewers.iter().filter(|viewer| *viewer != player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(McpePacket::from(packet.clone()));
+            let _ = session.share(&packet);
         }
     }
 }
@@ -667,15 +668,15 @@ fn broadcast_level_event(
     else {
         return;
     };
-    let packet = LevelEventPacket {
+    let packet = SharedPacket::new(LevelEventPacket {
         event_id,
         position,
         data,
-    };
+    });
     if let Some(chunk_viewers) = world.get::<ChunkViewers>(chunk_entity) {
         for viewer_entity in chunk_viewers.iter() {
             if let Some(session) = world.get::<PlayerSession>(viewer_entity) {
-                let _ = session.send(McpePacket::from(packet.clone()));
+                let _ = session.share(&packet);
             }
         }
     }
@@ -1143,7 +1144,7 @@ fn level_sound(world: &World, pos: IVec3, name: &str, block: u32, at: glam::Vec3
     let Some(viewers) = world.get::<ChunkViewers>(chunk) else {
         return;
     };
-    let packet = LevelSoundEventPacket {
+    let packet = SharedPacket::new(LevelSoundEventPacket {
         sound_event: name.into(),
         position: Vec3 {
             x: at.x,
@@ -1156,10 +1157,10 @@ fn level_sound(world: &World, pos: IVec3, name: &str, block: u32, at: glam::Vec3
         is_global: false,
         actor_unique_id: -1,
         fire_at_position: None,
-    };
+    });
     for viewer in viewers.iter() {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(McpePacket::from(packet.clone()));
+            let _ = session.share(&packet);
         }
     }
 }
@@ -1397,22 +1398,22 @@ fn broadcast_block_break(
     original_block_id: u32,
 ) {
     let ids = super::types::block_network_ids(world);
-    let particle_packet = LevelEventPacket {
+    let particle_packet = SharedPacket::new(LevelEventPacket {
         event_id: LEVEL_EVENT_PARTICLES_DESTROY_BLOCK,
         position: block_centre((x, y, z)),
         data: ids.to_wire(original_block_id) as i32,
-    };
+    });
     let mut sent_to_breaker = false;
     if let Some(chunk_viewers) = world.get::<ChunkViewers>(chunk_entity) {
         for viewer_entity in chunk_viewers.iter() {
             if let Some(session) = world.get::<PlayerSession>(viewer_entity) {
-                let _ = session.send(McpePacket::from(particle_packet.clone()));
+                let _ = session.share(&particle_packet);
                 sent_to_breaker |= viewer_entity == breaking_player;
             }
         }
     }
     if !sent_to_breaker && let Some(session) = world.get::<PlayerSession>(breaking_player) {
-        let _ = session.send(McpePacket::from(particle_packet));
+        let _ = session.share(&particle_packet);
     }
     let completed = world
         .get_mut::<BreakingState>(breaking_player)
@@ -2400,9 +2401,10 @@ pub(super) fn break_particles(world: &World, pos: IVec3, state: u32) {
             },
             data: super::types::block_network_ids(world).to_wire(state) as i32,
         };
+        let particles = SharedPacket::new(particles);
         for viewer in viewers.iter() {
             if let Some(session) = world.get::<PlayerSession>(viewer) {
-                let _ = session.send(McpePacket::from(particles.clone()));
+                let _ = session.share(&particles);
             }
         }
     }
@@ -3477,7 +3479,7 @@ mod tests {
         use jolyne::valentine::McpePacketData;
         let (mut world, player, _) = block_world(GameMode::Survival, DVec3::new(1.0, 64.0, 1.0));
         let data = placement(&mut world);
-        let (tx, mut rx) = tokio::sync::mpsc::channel(8);
+        let (tx, mut rx) = crate::network::outbound::channel(8);
         world
             .entity_mut(player)
             .insert(PlayerSession::new(1, "test".into(), None, None, tx));
@@ -3517,7 +3519,7 @@ mod tests {
         let (mut world, player, chunk) =
             block_world(GameMode::Survival, DVec3::new(1.0, 64.0, 1.0));
         let mut data = placement(&mut world);
-        let (tx, mut rx) = tokio::sync::mpsc::channel(16);
+        let (tx, mut rx) = crate::network::outbound::channel(16);
         world.entity_mut(player).insert((
             Rotation::default(),
             RuntimeEntityId(1),

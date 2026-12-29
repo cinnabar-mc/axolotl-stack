@@ -3,11 +3,11 @@
 
 use super::*;
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::network::outbound;
 use crate::server::game::client_packets::tests::{decode, encode, files, payload};
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
-use jolyne::valentine::{GuiDataPickItemPacket, McpePacket, McpePacketData, McpePacketName};
-use tokio::sync::mpsc;
+use jolyne::valentine::{GuiDataPickItemPacket, McpePacketData, McpePacketName};
 
 /// Every name the table holds is a `GuiDataPickItem` BDS sent in the
 /// `pick-actors` run and its two rechecks (slot 0: the first pick on an empty
@@ -51,7 +51,7 @@ fn the_measured_names_match_the_bds_pick_capture_byte_for_byte() {
 pub(in crate::server::game::inventory) struct Pick {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 impl Pick {
@@ -60,7 +60,7 @@ impl Pick {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..ServerConfig::default()
         });
-        let (outbound_tx, rx) = mpsc::channel(4096);
+        let (outbound_tx, rx) = outbound::channel(4096);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: 1,

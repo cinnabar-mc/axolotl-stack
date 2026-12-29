@@ -4,6 +4,7 @@
 
 use super::*;
 use crate::entity::components::HeldSlot;
+use crate::network::outbound;
 use crate::server::game::client_packets::tests::{PROTOCOL, decode, encode, files, payload, seq};
 use crate::server::game::inventory::validated_item;
 use crate::server::game::item_use::{ItemUseQueue, UseRequest, apply_item_use};
@@ -11,7 +12,6 @@ use crate::server::game::types::{ItemRegistryResource, block_network_ids};
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
 use bevy_ecs::system::RunSystemOnce;
 use jolyne::valentine::{InventoryContentPacket, McpePacketData};
-use tokio::sync::mpsc;
 
 const RUN: &str = "book";
 
@@ -94,8 +94,8 @@ fn edits_match_the_bds_book_capture_byte_for_byte() {
     assert_eq!((accepted, refused), (23, 6));
 }
 
-fn spawn(server: &mut GameServer) -> (Entity, mpsc::Receiver<McpePacket>) {
-    let (outbound_tx, rx) = mpsc::channel(1024);
+fn spawn(server: &mut GameServer) -> (Entity, outbound::Receiver) {
+    let (outbound_tx, rx) = outbound::channel(1024);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: 1,
@@ -144,7 +144,7 @@ fn replace(text: &str) -> Operation {
     })
 }
 
-fn drain(rx: &mut mpsc::Receiver<McpePacket>) -> Vec<McpePacketData> {
+fn drain(rx: &mut outbound::Receiver) -> Vec<McpePacketData> {
     std::iter::from_fn(|| rx.try_recv().ok().map(|packet| packet.data)).collect()
 }
 
@@ -330,7 +330,7 @@ fn only_the_last_opened_book_is_edited_like_bds() {
     );
 
     let mut ours = Vec::new();
-    let mut edit = |server: &mut GameServer, rx: &mut mpsc::Receiver<McpePacket>, slot, op| {
+    let mut edit = |server: &mut GameServer, rx: &mut outbound::Receiver, slot, op| {
         apply_book_edit(server.ecs.world_mut(), player, &book_edit(slot, op));
         ours.push(
             drain(rx)

@@ -33,8 +33,8 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::LevelSoundEventPacket;
 use jolyne::valentine::types::{ItemUseOnActorInventoryTransaction, Vec3};
-use jolyne::valentine::{LevelSoundEventPacket, McpePacket};
 
 use super::hurt::{self, PlayerHit};
 use crate::entity::components::{
@@ -47,6 +47,7 @@ use crate::entity::mob::components::KnockbackPower;
 use crate::entity::mob::events::held_item;
 use crate::entity::mob::state::Dead;
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::protection::{Exploit, Protection, report};
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::world::rules::GameRules;
@@ -333,7 +334,7 @@ pub fn play_hit_sounds(world: &mut World) {
         let Some(unique_id) = world.get::<RuntimeEntityId>(attacker).map(|id| id.0) else {
             continue;
         };
-        let packet = McpePacket::from(LevelSoundEventPacket {
+        let packet = SharedPacket::new(LevelSoundEventPacket {
             sound_event: if critical {
                 "attack.critical"
             } else {
@@ -354,7 +355,7 @@ pub fn play_hit_sounds(world: &mut World) {
         });
         for &viewer in super::player_viewers(world, attacker) {
             if let Some(session) = world.get::<PlayerSession>(viewer) {
-                let _ = session.send(packet.clone());
+                let _ = session.share(&packet);
             }
         }
     }

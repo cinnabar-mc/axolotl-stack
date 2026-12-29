@@ -16,12 +16,12 @@
 
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{McpePacket, McpePacketData};
 use serde_json::Value;
-use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -189,7 +189,7 @@ fn replay_trial(key: &str, trial: &Value) -> Replay {
     *world.resource_mut::<Difficulty>() = Difficulty::Easy;
     world.resource_mut::<GameRules>().do_mob_spawning = false;
     crate::world::clock::set_time(world, 18000);
-    let (tx, mut rx) = mpsc::channel::<McpePacket>(1 << 16);
+    let (tx, mut rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

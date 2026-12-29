@@ -520,7 +520,7 @@ fn a_pearl_finds_a_thrower_who_joined_again() {
     let thrower = *h.world().get::<PlayerUniqueId>(player).unwrap();
     h.server.despawn_player(SESSION);
     h.tick();
-    let (outbound_tx, _outbound) = tokio::sync::mpsc::channel(4096);
+    let (outbound_tx, _outbound) = crate::network::outbound::channel(4096);
     h.server
         .spawn_player(PlayerSpawnData {
             session_id: SESSION,

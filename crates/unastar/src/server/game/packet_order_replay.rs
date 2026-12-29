@@ -8,15 +8,15 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::network::outbound::Receiver;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::InventoryTransactionPacketTransaction as Transaction;
 use jolyne::valentine::{
     BorrowedMcpePacket, EnumsActorEvent, ItemStackRequestPacket,
-    ItemStackRequestPacketDataRequestDataActionsItem as RequestAction, McpePacket, McpePacketArgs,
+    ItemStackRequestPacketDataRequestDataActionsItem as RequestAction, McpePacketArgs,
     McpePacketData, PlayerAuthInputPacket,
 };
-use tokio::sync::mpsc::Receiver;
 
 use super::tests::{Fixture, Sent, fixture, pair};
 use crate::ecs::events::{EventBuffer, ServerEvent};
@@ -44,7 +44,7 @@ fn xuid(label: char) -> String {
 struct Arena {
     server: GameServer,
     sessions: Vec<(char, u64)>,
-    bystander: Receiver<McpePacket>,
+    bystander: Receiver,
     /// Whom a runtime id names: a player, or a cow a trial summoned.
     names: Vec<(u64, String)>,
 }
@@ -88,7 +88,7 @@ fn arena(race: &Fixture, sent: &[Sent]) -> Arena {
             .as_i64()
             .unwrap();
         let session = 100 + runtime_id as u64;
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: session,

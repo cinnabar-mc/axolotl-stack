@@ -7,11 +7,11 @@
 //! the scripted player (`BDSSweep`, an operator, feet at the sweep arena's
 //! `(0.5, -60, 0.5)`, facing east) on a stone floor at y = -61.
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::{BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePacketData};
-use tokio::sync::mpsc::Receiver;
 
 use crate::entity::components::{GameMode, HeldSlot, MainInventory, Rotation};
 use crate::item::ItemStack;
@@ -76,7 +76,7 @@ pub fn records(fixture: &str) -> Vec<Record> {
 pub struct Replay {
     pub server: GameServer,
     pub player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 impl Replay {
@@ -106,7 +106,7 @@ impl Replay {
             ..ServerConfig::default()
         };
         let mut server = GameServer::with_addons(config, addons);
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: SESSION,

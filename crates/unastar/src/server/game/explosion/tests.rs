@@ -461,7 +461,7 @@ fn powered_tnt_primes_and_explodes_81_ticks_later_like_bds() {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         ..crate::ServerConfig::default()
     });
-    let (tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (tx, mut rx) = crate::network::outbound::channel(1 << 16);
     {
         let world = server.ecs.world_mut();
         world.insert_resource(crate::entity::EntityRandom::seeded(9));

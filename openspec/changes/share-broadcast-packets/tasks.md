@@ -1,0 +1,11 @@
+## 1. Share, keep and find
+
+- [x] 1.1 Encode a packet for several players once and put the same bytes into every session's batch.
+- [x] 1.2 Fit a busy tick into the outbound queue and hold back what can wait at 1,024 packets.
+- [x] 1.3 Tell blocks, items, falling blocks and orbs that changed past a full queue.
+- [x] 1.4 Keep the players in range by chunk, from tick to tick.
+
+## 2. Validate
+
+- [ ] 2.1 Compare `tick_bench` and `crowd_bench` with the base.
+- [ ] 2.2 Run `cargo fmt --all -- --check`, `cargo clippy -p unastar -p jolyne --all-targets -- -D warnings`, `cargo test -p unastar -p jolyne`, `cargo run -p parity -- check` and `openspec validate --all --strict`.

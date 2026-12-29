@@ -216,7 +216,7 @@ impl SkinDeliveries {
                 continue;
             };
             // Looked at before the skin is copied for nothing.
-            if session.outbound_tx.capacity() == 0 || !session.send(skin_packet(entry)) {
+            if !session.has_room() || !session.send(skin_packet(entry)) {
                 self.due.push_back(pair);
                 continue;
             }

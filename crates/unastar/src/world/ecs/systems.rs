@@ -1512,7 +1512,7 @@ mod tests {
     #[tokio::test]
     async fn large_view_work_budget() {
         let (mut world, generator) = gated_world(2);
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let (tx, mut rx) = crate::network::outbound::channel(1);
         let loader = ChunkLoader::new_at(64, (0, 0));
         let first = loader.queue()[..MAX_GENERATIONS_AHEAD].to_vec();
         let far = loader.queue()[loader.queue_len() - 2..].to_vec();
@@ -1581,7 +1581,7 @@ mod tests {
                 .resource_mut::<ChunkManager>()
                 .insert(ChunkPosition::new(x, z), chunk);
         }
-        let (tx, mut rx) = tokio::sync::mpsc::channel(1);
+        let (tx, mut rx) = crate::network::outbound::channel(1);
         let player = world
             .spawn((
                 Player,

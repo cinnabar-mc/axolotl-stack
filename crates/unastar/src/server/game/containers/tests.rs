@@ -5,6 +5,7 @@
 use super::*;
 use crate::entity::components::{GameMode, MainInventory, PlayerUi};
 use crate::item::test_support::stack;
+use crate::network::outbound::Receiver;
 use crate::registry::BlockRegistry;
 use crate::server::game::packet_queues::{InventoryAction, InventoryPacketQueue};
 use crate::world::chunk::Chunk;
@@ -17,7 +18,6 @@ use jolyne::valentine::{
     ItemStackRequestPacketDataRequestDataActionsItem as Action, McpePacketData,
     TypedClientNetIdstructItemStackRequestIdTagint32T0,
 };
-use tokio::sync::mpsc::Receiver;
 
 mod actors;
 mod brewing;
@@ -31,7 +31,7 @@ mod shulker;
 struct Harness {
     server: crate::GameServer,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     chunk: Entity,
     next_request: i32,
 }
@@ -54,7 +54,7 @@ fn with_world(mode: GameMode, test: impl FnOnce(&mut Harness) + Send + 'static) 
                 world: config,
                 ..Default::default()
             });
-            let (tx, mut rx) = tokio::sync::mpsc::channel(8192);
+            let (tx, mut rx) = crate::network::outbound::channel(8192);
             let player = server
                 .spawn_player(crate::PlayerSpawnData {
                     session_id: 7,

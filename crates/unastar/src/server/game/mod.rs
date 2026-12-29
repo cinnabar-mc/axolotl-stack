@@ -158,8 +158,8 @@ use crate::network::SessionId;
 use crate::registry::addons::Addons;
 use crate::registry::{BlockRegistry, ItemRegistry};
 use crate::server::broadcast::{
-    EntityGrid, broadcast_block_updates, cleanup_despawned_entities, sync_actor_viewers,
-    sync_spatial_chunks, tick_block_breaking,
+    EntityGrid, broadcast_block_updates, cleanup_despawned_entities, send_owed_blocks,
+    sync_actor_viewers, sync_spatial_chunks, tick_block_breaking,
 };
 use crate::storage::{PlayerData, StoredItemStack};
 use crate::world::ChunkManager;
@@ -1533,7 +1533,7 @@ impl GameServer {
                 crate::server::player_view::sync_player_viewers,
                 locator::sync_locator_bars,
                 broadcast_block_updates,
-                block_actors::send_pasted_actors,
+                (block_actors::send_pasted_actors, send_owed_blocks).chain(),
                 client_packets::send_owed_blobs,
                 sync_actor_viewers,
                 crate::entity::mob::leash::knot::sync_knot_viewers,
@@ -2447,7 +2447,7 @@ mod tests {
         world
             .resource_mut::<ChunkManager>()
             .insert(crate::world::ecs::ChunkPosition::new(0, 0), chunk);
-        let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+        let (tx, mut rx) = crate::network::outbound::channel(256);
         let player = world
             .spawn((
                 Player,
@@ -2598,7 +2598,7 @@ mod tests {
             .world_mut()
             .resource_mut::<ChunkManager>()
             .set_provider(Arc::new(UnreadableWorld));
-        let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, mut rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: 1,
@@ -2702,7 +2702,7 @@ mod tests {
             .world_mut()
             .resource_mut::<ChunkManager>()
             .set_provider(Arc::new(ShutForAMoment::default()));
-        let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, mut rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: 1,
@@ -2758,7 +2758,7 @@ mod tests {
             .set_provider(Arc::new(RefusingWorld));
         world.insert_resource(types::PlayerProviderResource(Arc::new(RefusingPlayers)));
         world.get_or_create_chunk(0, 0).unwrap();
-        let (outbound_tx, _rx) = tokio::sync::mpsc::channel(256);
+        let (outbound_tx, _rx) = crate::network::outbound::channel(256);
         server
             .spawn_player(PlayerSpawnData {
                 session_id: 1,
@@ -2921,7 +2921,7 @@ mod tests {
                 crate::command::execute(world, crate::command::CommandSource::server(), line);
             assert!(answer.is_success(), "{line}");
         }
-        let (outbound_tx, _rx) = tokio::sync::mpsc::channel(256);
+        let (outbound_tx, _rx) = crate::network::outbound::channel(256);
         server
             .spawn_player(PlayerSpawnData {
                 session_id: 1,
@@ -3078,7 +3078,7 @@ mod tests {
             ..ServerConfig::default()
         });
         let mut join = |session_id: u64, name: &str, xuid: Option<&str>| {
-            let (outbound_tx, _rx) = tokio::sync::mpsc::channel(256);
+            let (outbound_tx, _rx) = crate::network::outbound::channel(256);
             let entity = server
                 .spawn_player(PlayerSpawnData {
                     session_id,
@@ -3107,7 +3107,7 @@ mod tests {
     }
 
     fn join_for_events(server: &mut GameServer, session_id: u64) -> Entity {
-        let (outbound_tx, _rx) = tokio::sync::mpsc::channel(256);
+        let (outbound_tx, _rx) = crate::network::outbound::channel(256);
         server
             .spawn_player(PlayerSpawnData {
                 session_id,
@@ -3216,7 +3216,7 @@ mod tests {
                 .collect()
         };
         let mut server = void_server();
-        let (outbound_tx, _rx) = tokio::sync::mpsc::channel(4096);
+        let (outbound_tx, _rx) = crate::network::outbound::channel(4096);
         let entity = server
             .spawn_player(PlayerSpawnData {
                 session_id: 5,
@@ -3278,7 +3278,7 @@ mod tests {
             ..ServerConfig::default()
         });
         // Room for the whole join (about 40 packets) so none is dropped.
-        let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(64);
+        let (outbound_tx, mut outbound_rx) = crate::network::outbound::channel(64);
 
         let entity = server
             .spawn_player(PlayerSpawnData {
@@ -3341,7 +3341,7 @@ mod tests {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..ServerConfig::default()
         });
-        let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(1024);
+        let (outbound_tx, mut outbound_rx) = crate::network::outbound::channel(1024);
         server
             .spawn_player(PlayerSpawnData {
                 session_id: 42,
@@ -3462,7 +3462,7 @@ mod tests {
             world.entity_mut(column).insert(ChunkNetCache::new(encoded));
         }
         let view = view.len();
-        let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(4096);
+        let (outbound_tx, mut outbound_rx) = crate::network::outbound::channel(4096);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: 42,
@@ -3588,7 +3588,7 @@ mod saved_inventory_validation_tests {
             ..Default::default()
         };
         let entities_before = server.ecs.world().entities().len();
-        let (outbound_tx, mut outbound_rx) = tokio::sync::mpsc::channel(32);
+        let (outbound_tx, mut outbound_rx) = crate::network::outbound::channel(32);
         let result = server.spawn_player(PlayerSpawnData {
             session_id: 42,
             display_name: "saved-inventory".into(),
@@ -3648,7 +3648,7 @@ mod saved_inventory_validation_tests {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..ServerConfig::default()
         });
-        let (outbound_tx, _outbound_rx) = tokio::sync::mpsc::channel(1024);
+        let (outbound_tx, _outbound_rx) = crate::network::outbound::channel(1024);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: 43,
@@ -3715,7 +3715,7 @@ mod saved_inventory_validation_tests {
                 default_gamemode,
                 ..ServerConfig::default()
             });
-            let (outbound_tx, outbound_rx) = tokio::sync::mpsc::channel(1024);
+            let (outbound_tx, outbound_rx) = crate::network::outbound::channel(1024);
             let entity = server
                 .spawn_player(PlayerSpawnData {
                     session_id: 44,
@@ -3769,7 +3769,7 @@ mod saved_inventory_validation_tests {
                 world: crate::world::WorldConfig::void_spawn_platform(1),
                 ..ServerConfig::default()
             });
-            let (outbound_tx, outbound_rx) = tokio::sync::mpsc::channel(1024);
+            let (outbound_tx, outbound_rx) = crate::network::outbound::channel(1024);
             let entity = server
                 .spawn_player(PlayerSpawnData {
                     session_id: 43,

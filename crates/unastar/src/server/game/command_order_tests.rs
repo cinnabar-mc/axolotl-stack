@@ -13,10 +13,10 @@
 //! order, a tick after each input, and the first crack start of each scenario
 //! is compared with BDS's.
 
+use crate::network::outbound::Receiver;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{BorrowedMcpePacket, McpePacket, McpePacketArgs, McpePacketData};
-use tokio::sync::mpsc::Receiver;
+use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs, McpePacketData};
 
 use crate::entity::components::GameMode;
 use crate::entity::systems::BlockSource;
@@ -82,7 +82,7 @@ fn crack_start(packet: &McpePacketData) -> Option<i32> {
 
 struct Harness {
     server: GameServer,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 impl Harness {
@@ -94,7 +94,7 @@ impl Harness {
             operators: vec![XUID.into()],
             ..ServerConfig::default()
         });
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let player = server
             .spawn_player(PlayerSpawnData {
                 session_id: SESSION,

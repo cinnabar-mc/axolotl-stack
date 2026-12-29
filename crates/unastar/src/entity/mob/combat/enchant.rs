@@ -43,6 +43,7 @@ use crate::entity::player_life::hurt::{self, PlayerHit};
 use crate::entity::player_life::pvp::{self, Swing};
 use crate::item::ItemStack;
 use crate::item::enchanting::is_enchanted_book;
+use crate::network::outbound::SharedPacket;
 use crate::world::Chunk;
 
 /// Ticks a Fire Aspect hit burns per level (Minecraft Wiki "Fire Aspect").
@@ -335,9 +336,10 @@ pub(super) fn show_mob_hit(world: &World, mob: Entity, strike: &Strike) {
     };
     let runtime_id = runtime_id.0 as u64;
     for packet in hurt::hit_particles(runtime_id, strike.enchanted, strike.critical) {
+        let packet = SharedPacket::new(packet);
         for viewer in &viewers.viewers {
             if let Some(session) = world.get::<PlayerSession>(*viewer) {
-                let _ = session.send(packet.clone());
+                let _ = session.share(&packet);
             }
         }
     }

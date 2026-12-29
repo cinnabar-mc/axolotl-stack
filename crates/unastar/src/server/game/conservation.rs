@@ -19,6 +19,7 @@ mod driver;
 mod requests;
 mod steps;
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::{DVec3, IVec3};
@@ -36,7 +37,6 @@ use jolyne::valentine::{
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use requests::Offer;
-use tokio::sync::mpsc::Receiver;
 
 use super::blocks::set_block;
 use super::chunk_work::ChunkOrder;
@@ -76,7 +76,7 @@ struct Seat {
     session: u64,
     player: Option<Entity>,
     record: Option<PlayerData>,
-    outbound: Option<Receiver<McpePacket>>,
+    outbound: Option<Receiver>,
     next_request: i32,
     /// What the trader whose screen opened last sells.
     offers: Vec<Offer>,
@@ -217,7 +217,7 @@ impl Room {
 
     /// The player of `seat` joins with the record its last leave wrote.
     fn join(&mut self, seat: usize) {
-        let (tx, rx) = tokio::sync::mpsc::channel(1 << 14);
+        let (tx, rx) = crate::network::outbound::channel(1 << 14);
         let seat = &mut self.seats[seat];
         let first = seat.record.is_none();
         let player = self

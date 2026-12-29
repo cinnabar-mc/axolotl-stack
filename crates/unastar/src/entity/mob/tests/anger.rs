@@ -6,10 +6,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{McpePacket, McpePacketData, actor_flags};
-use tokio::sync::mpsc;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use crate::entity::EntityRandom;
@@ -45,7 +45,7 @@ fn offset(row: &serde_json::Value) -> DVec3 {
 struct Arena {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A grass floor whose top is y = 64 over chunks -4..=4 × -4..=4 at
@@ -60,7 +60,7 @@ fn arena(seed: u64) -> Arena {
     world.insert_resource(EntityRandom::seeded(seed));
     *world.resource_mut::<Difficulty>() = Difficulty::Normal;
     crate::world::clock::set_time(world, 18_000);
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

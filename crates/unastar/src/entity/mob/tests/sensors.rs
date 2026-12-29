@@ -4,10 +4,10 @@
 
 use std::sync::Arc;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
-use tokio::sync::mpsc;
 
 use crate::ecs::resources::TickCounter;
 use crate::entity::EntityRandom;
@@ -33,7 +33,7 @@ const FEET: DVec3 = DVec3::new(4.5, 64.0, 4.5);
 
 struct Harness {
     server: GameServer,
-    _rx: mpsc::Receiver<jolyne::valentine::McpePacket>,
+    _rx: outbound::Receiver,
 }
 
 /// A grass floor at y = 63 over chunks -1..=1 × -1..=1 at midnight on
@@ -48,7 +48,7 @@ fn harness(seed: u64) -> Harness {
     world.insert_resource(EntityRandom::seeded(seed));
     *world.resource_mut::<Difficulty>() = Difficulty::Normal;
     crate::world::clock::set_time(world, MIDNIGHT);
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,
