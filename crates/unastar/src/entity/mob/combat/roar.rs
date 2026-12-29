@@ -12,7 +12,9 @@
 //! The clients see it as `LevelEvent` 2022 at the middle of its body, in the tick
 //! of the blow (`data/measured/technical/ravager.json`, every roar).
 //!
-//! Provisional: a player nothing can hurt is not thrown.
+//! Whom nothing can hurt it throws as far as anybody: BDS 1.26.71 gave survival,
+//! creative and spectator players alike 1.2 along and 0.4 up, behind a wall too
+//! (`mob/ai/testdata/bds-1.26.71-ravager.json`).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -48,8 +50,16 @@ fn push(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
     }
 }
 
+/// An actor in reach.
+struct Near {
+    actor: Entity,
+    player: bool,
+    /// Not a creative or spectator player.
+    mortal: bool,
+}
+
 /// The actors whose box is within `range` of `mob`'s.
-fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<(Entity, bool)> {
+fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<Near> {
     let Some(body) = world.get::<PhysicsBody>(mob) else {
         return Vec::new();
     };
@@ -66,16 +76,18 @@ fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<(Entit
         .filter(|(actor, ..)| *actor != mob)
         .filter_map(|(actor, position, body, mode, player)| {
             let aabb = if player {
-                if !mode.copied().unwrap_or_default().allows_damage() {
-                    return None;
-                }
                 let feet = position.0 - DVec3::Y * PLAYER_EYE_HEIGHT;
                 Aabb::from_feet(feet, PLAYER_BOX_WIDTH, PLAYER_BOX_HEIGHT)
             } else {
                 let body = body?;
                 Aabb::from_feet(position.0, body.width, body.height)
             };
-            reach.intersects(&aabb).then_some((actor, player))
+            let mortal = !player || mode.copied().unwrap_or_default().allows_damage();
+            reach.intersects(&aabb).then_some(Near {
+                actor,
+                player,
+                mortal,
+            })
         })
         .collect()
 }
@@ -95,7 +107,8 @@ pub fn roar(world: &mut World, mob: Entity) {
         .get::<PhysicsBody>(mob)
         .map_or(0.0, |body| body.height / 2.0);
     level_event(world, feet + DVec3::Y * half, ROAR_EVENT, 0);
-    for (target, player) in around(world, mob, feet, goal.range) {
+    for near in around(world, mob, feet, goal.range) {
+        let target = near.actor;
         let passes = |world: &World, filter: &Option<Filter>| {
             filter.as_ref().is_none_or(|filter| {
                 filter.evaluate(&MobFacts {
@@ -106,7 +119,7 @@ pub fn roar(world: &mut World, mob: Entity) {
             })
         };
         let thrown = passes(world, &goal.throws);
-        if passes(world, &goal.hurts) {
+        if near.mortal && passes(world, &goal.hurts) {
             let hit = Hit {
                 damage: goal.damage,
                 cause: ActorDamageCause::EntityAttack,
@@ -115,7 +128,7 @@ pub fn roar(world: &mut World, mob: Entity) {
                 knockback_from: None,
                 knockback_power: KnockbackPower::DEFAULT,
             };
-            if player {
+            if near.player {
                 hurt_player(world, target, &hit);
             } else {
                 hurt_mob(world, target, hit);

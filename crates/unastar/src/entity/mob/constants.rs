@@ -1087,7 +1087,7 @@ pub const WITCH_MAGIC_DAMAGE_SHARE: f32 = 0.15;
 /// published `y_max_head_rotation` of the attack goals).
 pub const SPELL_HEAD_TURN: f32 = 30.0;
 /// A mob's crossbow shot, in place of the shooter's own sound.
-pub const CROSSBOW_SHOT_SOUND: &str = "crossbow.shoot";
+pub const CROSSBOW_SHOT_SOUND: &str = "shoot";
 
 // --- Silverfish (`mob::ai::silverfish`, `mob::life::infested`) ---------------------
 
@@ -1342,7 +1342,6 @@ pub const BAT_REST_CHANCE: f32 = 0.01;
 /// feet (BDS 1.26.51, `sweep.py bat --items wake,canopy`).
 pub const BAT_WAKE_RANGE: f64 = 4.0;
 // --- The vex (`mob::ai::vex`) -----------------------------------------------
-
 /// The vex's move control pushes movement x speed multiplier x this a tick
 /// toward its point (BDS 1.26.51, `sweep.py vex`: 0.0125 while it wanders,
 /// 0.05 while it charges, with `minecraft:movement` 1).
