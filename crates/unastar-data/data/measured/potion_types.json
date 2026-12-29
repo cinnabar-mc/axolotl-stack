@@ -1,14 +1,16 @@
 {
-  "source_sha256": "68bbcbf58c0adc94edd90fbb4fbabf1420d5a388e14b8108c1c4aa907e594923",
+  "source_sha256": "c931c9b3c8c0efc63dcf59e6e428e81777ec519d235f1a4675343ccf5e20a194",
   "types": {
     "minecraft:potion_type:awkward": 4,
     "minecraft:potion_type:fire_resistance": 12,
+    "minecraft:potion_type:freezing": 47,
     "minecraft:potion_type:harming": 23,
     "minecraft:potion_type:healing": 21,
     "minecraft:potion_type:infested": 46,
     "minecraft:potion_type:invisibility": 7,
     "minecraft:potion_type:leaping": 9,
     "minecraft:potion_type:long_fire_resistance": 13,
+    "minecraft:potion_type:long_freezing": 48,
     "minecraft:potion_type:long_invisibility": 8,
     "minecraft:potion_type:long_leaping": 10,
     "minecraft:potion_type:long_mundane": 2,

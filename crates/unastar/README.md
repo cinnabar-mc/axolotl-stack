@@ -135,14 +135,21 @@ tick loop gives it back once the leaving player is despawned and its record kept
 is refused with a `Disconnect` (reason `Loggedinotherlocation`), also right after a lost connection
 ([decision 0113](../../docs/decisions/0113-lease-an-account-to-one-session.md)).
 
+A connection takes a player's place only when its login is proven. Until then it is a newcomer (`tokio_nethernet::newcomers`),
+with 5 s for its first packet and 30 s for the whole login. One address (an IPv6 /64) has 8 of the newcomers' places,
+an IPv6 /48 has 24, and if all are taken the next one gets the oldest place of the address that holds the most. An
+account holds one player's place from then on. Without `online_mode` a login proves nothing but that it is complete:
+anybody can invent players and fill the server with them, as many as their addresses may offer in the time. Use
+`online_mode` or the allow list on a server strangers can reach.
+
 Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
 wire byte), and the charge is held until the game tick that applied it is over. A session
 has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
 and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
-session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
-server. Outbound queues and what a handler allocates are not counted. The limits are constants,
+session, 17 MiB before its login is answered, and `max_players × 22 MiB + newcomers × 17 MiB + 438 MiB` for the
+server, where newcomers are `max_players`, at least 32. Outbound queues and what a handler allocates are not counted. The limits are constants,
 not settings.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays
@@ -840,18 +847,9 @@ unlocking off; `recipesUnlock` changes nothing, and no craft is refused for a
 locked recipe, as on BDS. The rules and their BDS evidence are in the module's
 documentation.
 
-The full 1.26.51 capture acceptance test exercises a real `GameServer` player
-spawn and encodes/decodes the actual outbound advertisement. It compares every
-field after unordered-row matching, arbitrary recipe-id/UUID value normalization,
-and conversion of captured block hashes to negotiated canonical ordinals. UUID
-equivalence classes and nonzero unique recipe ids are checked before
-normalization. The capture stays in the untracked extractor cache, pinned by
-SHA-256; without the environment variable this external-oracle test skips.
-
-```powershell
-$env:UNASTAR_CRAFTING_DATA_CAPTURE = 'C:/Users/jvigu/orca/bds-runtime/captures/1.26.51/20261025T172246Z/member/join/00054-CraftingDataPacket.bin'
-cargo test -p unastar --test crafting_data_parity -- --nocapture
-```
+`tests/crafting_data_parity.rs` spawns a player in a real `GameServer` and compares every field of the
+advertisement it is sent with the recorded join of BDS 1.26.71, whatever the order of the rows and the
+values of recipe ids and UUIDs. UUID equivalence classes and nonzero unique recipe ids are checked first.
 
 This packet-content gate does not claim whole join-sequence or crafting-execution
 parity.

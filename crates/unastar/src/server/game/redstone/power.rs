@@ -314,6 +314,52 @@ pub(crate) fn shown_around(view: &impl View, pos: IVec3) -> Dust {
 /// that takes dust, or dust a diagonal step away), both ends of a line with
 /// one connection, and every side of a dot.
 fn points(view: &impl View, dust: &HashSet<IVec3>, pos: IVec3) -> [bool; 4] {
+    let connected = connections(view, dust, pos);
+    let count = connected.iter().filter(|c| **c).count();
+    match count {
+        0 => [true; 4],
+        1 => both_ends(connected),
+        _ => connected,
+    }
+}
+
+/// `connected`, whose only side is an end of a line, with the other end.
+fn both_ends(connected: [bool; 4]) -> [bool; 4] {
+    let [north, south, west, east] = connected;
+    let (along_z, along_x) = (north || south, west || east);
+    [along_z, along_z, along_x, along_x]
+}
+
+/// The `redstone_<side>` states of the dust at `pos`, in the order of [`side_index`]:
+/// `up` where it climbs, `side` at its other connections and at the far end of a line
+/// with one, `none` elsewhere. Dust that connects to nothing has four `side`.
+///
+/// As BDS 1.26.71 saves it (`block_update::arms`).
+pub(crate) fn arms(view: &impl View, pos: IVec3) -> [&'static str; 4] {
+    let beside = SIDES.map(|side| pos + side.offset());
+    let near = beside
+        .into_iter()
+        .flat_map(|at| [at, at + IVec3::Y, at - IVec3::Y]);
+    let dust: HashSet<IVec3> = near
+        .filter(|at| matches!(view.kind(*at), Kind::Dust { .. }))
+        .collect();
+    let shown = points(view, &dust, pos);
+    let mut arms = ["none"; 4];
+    for (side, at) in SIDES.into_iter().zip(beside) {
+        let up = at + IVec3::Y;
+        let climbs = dust.contains(&up) && (carries(view, pos, up) || carries(view, up, pos));
+        let index = side_index(side);
+        if climbs {
+            arms[index] = "up";
+        } else if shown[index] {
+            arms[index] = "side";
+        }
+    }
+    arms
+}
+
+/// The sides on which something connects to the dust at `pos`.
+fn connections(view: &impl View, dust: &HashSet<IVec3>, pos: IVec3) -> [bool; 4] {
     let mut connected = [false; 4];
     for side in SIDES {
         let beside = pos + side.offset();
@@ -325,21 +371,7 @@ fn points(view: &impl View, dust: &HashSet<IVec3>, pos: IVec3) -> [bool; 4] {
             || (dust.contains(&down) && (carries(view, pos, down) || carries(view, down, pos)));
         connected[side_index(side)] = link;
     }
-    let count = connected.iter().filter(|c| **c).count();
-    match count {
-        0 => [true; 4],
-        1 => {
-            let side = SIDES
-                .into_iter()
-                .find(|side| connected[side_index(*side)])
-                .expect("one connection");
-            let mut out = [false; 4];
-            out[side_index(side)] = true;
-            out[side_index(side.opposite())] = true;
-            out
-        }
-        _ => connected,
-    }
+    connected
 }
 
 /// The signal the neighbour of `pos` in direction `from` gives `pos`: a

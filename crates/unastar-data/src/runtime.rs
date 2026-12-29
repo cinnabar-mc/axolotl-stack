@@ -463,7 +463,7 @@ pub(crate) fn test_pack() -> bool {
 mod tests {
     use super::*;
     #[test]
-    fn newer_layers_can_use_legacy_recipe_formats_without_native_results() {
+    fn recipes_of_the_newest_layer_keep_their_legacy_formats_and_have_native_results() {
         let dir = tempfile::tempdir().unwrap();
         let recipes = dir.path().join("behavior_packs/vanilla_1.26.70/recipes");
         fs::create_dir_all(&recipes).unwrap();
@@ -497,7 +497,10 @@ mod tests {
             .iter()
             .map(|recipe| recipe.identifier.as_str())
             .collect();
-        assert_eq!(ids, ["fixture:swiftness", "glass"]);
+        assert_eq!(
+            ids,
+            ["bricks", "fixture:freezing", "fixture:swiftness", "glass"]
+        );
     }
 
     #[test]

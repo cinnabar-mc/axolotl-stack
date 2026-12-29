@@ -112,6 +112,10 @@ fn set_hitbox_data(entity: &mut EntityWorldMut<'_>, boxes: &[HitBox]) {
     }
 }
 
+/// The effects of 1.26.70 this server does not give yet, so that nobody has to be immune
+/// to them.
+const EFFECTS_TO_COME: [&str; 1] = ["freezing"];
+
 /// `minecraft:mob_effect_immunity`: effects never applied to the mob.
 #[derive(Component, Debug, Clone, PartialEq)]
 pub struct MobEffectImmunity(pub Arc<[EffectType]>);
@@ -161,6 +165,10 @@ pub fn register_component_kinds(
             .mob_effects
             .unwrap_or_default()
             .iter()
+            .filter(|name| {
+                let name = name.strip_prefix("minecraft:").unwrap_or(name);
+                !EFFECTS_TO_COME.contains(&name)
+            })
             .map(|name| {
                 EffectType::from_name(name).ok_or_else(|| StatsError::UnknownEffect(name.clone()))
             })

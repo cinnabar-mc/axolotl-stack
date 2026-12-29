@@ -166,13 +166,13 @@ fn ridden(a: &mut Arena, reference: &str, feet: DVec3) -> Entity {
 }
 
 /// The spawned mob's `AddActor` equals the native summon's, for the spawns the
-/// captures happened to draw: a wild grown nautilus.
+/// captures happened to draw: a wild young nautilus.
 #[test]
 fn nautilus_add_actors_match_the_native_summons() {
     macro_rules! summon {
         ($name:literal) => {
             native(include_bytes!(concat!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/",
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/",
                 $name,
                 ".bin"
             )))
@@ -182,12 +182,7 @@ fn nautilus_add_actors_match_the_native_summons() {
     let drawn: [(&str, &[&str], _); 2] = [
         (
             NAUTILUS,
-            &[
-                "minecraft:nautilus_adult",
-                "minecraft:nautilus_wild_adult_calm",
-                "minecraft:nautilus_ai_controlled",
-                "minecraft:nautilus_leashable",
-            ],
+            &["minecraft:nautilus_baby", "minecraft:nautilus_leashable"],
             summon!("nautilus"),
         ),
         (

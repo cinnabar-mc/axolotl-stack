@@ -86,6 +86,9 @@ pub struct BlockTraits {
     /// navigation walks in lava and whose `behavior.rise_to_liquid_level`
     /// keeps it there (the strider).
     pub lava_depth: Option<f64>,
+    /// Water pulls it down though nothing does in the air: the vex (BDS 1.26.71:
+    /// `v = 0.8 v - 0.02`, before `behavior.float`'s 0.04 up).
+    pub sinks: bool,
 }
 
 impl BlockTraits {
@@ -95,6 +98,7 @@ impl BlockTraits {
         stands_on_powder_snow: false,
         slowdown_immunity: SlowingBlocks(0),
         lava_depth: None,
+        sinks: false,
     };
 }
 

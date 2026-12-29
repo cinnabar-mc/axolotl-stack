@@ -54,6 +54,12 @@ by what the other side writes: it goes to the address the offer came from, at fo
 more addresses that proved the session's password, 60 checks to each from each of our addresses, and one for each
 check that comes from there. A client that is reachable elsewhere is found by its own checks.
 
+A connection takes a player's place once its login is proven, not when it connects: a stranger with one address could
+otherwise keep a small server full by connecting and saying nothing. Until then it has one of the newcomers' places, of
+which an address has a small share, and 5 s to send its first packet. When they are all taken, a newcomer gets the
+oldest one of the address that holds the most, so a stranger with many addresses pushes out itself first. Without
+`online_mode` every complete login is as good as another, and a stranger can still fill the server with invented players.
+
 When the first listener ends, the server saves and stops: running on without a door helps nobody.
 
 Online mode now refuses a login whose key nobody proved, whatever it came over. Before, jolyne let such a login in as

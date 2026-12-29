@@ -8,10 +8,13 @@
 //! is ours. With `on_top_center` the rider stands on the middle of the mount's
 //! box, also where a ceiling leaves no room for its head
 //! (docs/quirks/bds.md); with less than [`LOW_ROOM`] there, which was not asked,
-//! beside it.
+//! beside it. With
+//! `look_direction` it stands on the middle of the block next to the mount it
+//! looks to, unless that is lava; where it cannot, beside the mount (ours).
 
 use glam::DVec3;
 
+use crate::entity::mob::components::riding::GetOff;
 use crate::entity::systems::physics::{
     LayeredBlocks, collides_with_blocks, living_liquid, move_aabb,
 };
@@ -43,9 +46,7 @@ pub struct MountPlace {
     /// eyes, which are its position to clients. Its shoulders are authored 0.2
     /// below that.
     pub seat_rise: f64,
-    /// Its riders get off onto the middle of its top (`dismount_mode`
-    /// `on_top_center`).
-    pub top: bool,
+    pub get_off: GetOff,
 }
 
 /// Where a rider is put.
@@ -62,45 +63,76 @@ pub(crate) fn facing(yaw: f32) -> DVec3 {
     DVec3::new(-radians.sin(), 0.0, radians.cos())
 }
 
-/// Where a rider with a box `width` by `height` that leaves `mount` goes.
-pub fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, height: f64) -> Spot {
-    if mount.top {
-        let top = mount.feet + DVec3::Y * mount.height;
-        if !collides_with_blocks(blocks, Aabb::from_feet(top, width, height.min(LOW_ROOM))) {
-            return Spot {
+/// Where a rider with a box `width` by `height` that looks to the yaw `look`
+/// goes when it leaves `mount`.
+pub fn spot(
+    blocks: &impl LayeredBlocks,
+    mount: &MountPlace,
+    look: f32,
+    width: f64,
+    height: f64,
+) -> Spot {
+    let chosen = match mount.get_off {
+        GetOff::Beside => None,
+        GetOff::OnTop => {
+            let top = mount.feet + DVec3::Y * mount.height;
+            let room = Aabb::from_feet(top, width, height.min(LOW_ROOM));
+            (!collides_with_blocks(blocks, room)).then_some(Spot {
                 feet: top,
                 on_ground: true,
-            };
+            })
         }
-    }
+        GetOff::WhereLooking => {
+            // One of the eight blocks around the mount's.
+            let middle = |at: f64, along: f64| at.floor() + along.round() + 0.5 - at;
+            let (feet, look) = (mount.feet, facing(look));
+            let step = DVec3::new(middle(feet.x, look.x), 0.0, middle(feet.z, look.z));
+            stand(blocks, mount, step, width, height)
+        }
+    };
+    chosen.unwrap_or_else(|| beside(blocks, mount, width, height))
+}
+
+/// The ground `step` from the middle of `mount`, if a rider can get there and
+/// stand on it.
+fn stand(
+    blocks: &impl LayeredBlocks,
+    mount: &MountPlace,
+    step: DVec3,
+    width: f64,
+    height: f64,
+) -> Option<Spot> {
+    RISES.iter().find_map(|&rise| {
+        let from = mount.feet + DVec3::Y * rise;
+        // The way there is straight up in the mount's column, then
+        // across; what fits through is no bigger than the mount was.
+        let body = Aabb::from_feet(mount.feet, width.min(mount.width), height.min(mount.height));
+        let up = DVec3::Y * rise;
+        let stand = Aabb::from_feet(from + step, width, height);
+        if collides_with_blocks(blocks, body.expand_towards(up))
+            || collides_with_blocks(blocks, body.offset(up).expand_towards(step))
+            || collides_with_blocks(blocks, stand)
+        {
+            return None;
+        }
+        let fall = DVec3::NEG_Y * (rise + MAX_DROP);
+        let landed = move_aabb(blocks, stand, fall, 0.0, false);
+        (landed.on_ground && living_liquid(blocks, landed.aabb) != Some(LiquidKind::Lava)).then(
+            || Spot {
+                feet: landed.aabb.feet(),
+                on_ground: true,
+            },
+        )
+    })
+}
+
+fn beside(blocks: &impl LayeredBlocks, mount: &MountPlace, width: f64, height: f64) -> Spot {
     // Between boxes, so a diagonal side is far enough too.
     let reach = (mount.width + width) / 2.0 + GAP;
     let ground = SIDES.iter().find_map(|side| {
         let across = facing(mount.yaw + side);
         let step = across * (reach / across.x.abs().max(across.z.abs()));
-        RISES.iter().find_map(|&rise| {
-            let from = mount.feet + DVec3::Y * rise;
-            // The way there is straight up in the mount's column, then
-            // across; what fits through is no bigger than the mount was.
-            let body =
-                Aabb::from_feet(mount.feet, width.min(mount.width), height.min(mount.height));
-            let up = DVec3::Y * rise;
-            let stand = Aabb::from_feet(from + step, width, height);
-            if collides_with_blocks(blocks, body.expand_towards(up))
-                || collides_with_blocks(blocks, body.offset(up).expand_towards(step))
-                || collides_with_blocks(blocks, stand)
-            {
-                return None;
-            }
-            let fall = DVec3::NEG_Y * (rise + MAX_DROP);
-            let landed = move_aabb(blocks, stand, fall, 0.0, false);
-            (landed.on_ground && living_liquid(blocks, landed.aabb) != Some(LiquidKind::Lava)).then(
-                || Spot {
-                    feet: landed.aabb.feet(),
-                    on_ground: true,
-                },
-            )
-        })
+        stand(blocks, mount, step, width, height)
     });
     ground.unwrap_or_else(|| {
         let centre = mount.feet + DVec3::Y * (mount.height / 2.0);
@@ -151,12 +183,34 @@ mod tests {
         width: 0.9,
         height: 0.9,
         seat_rise: 0.0,
-        top: false,
+        get_off: GetOff::Beside,
     };
 
     /// The feet of a player that leaves `mount`.
     fn leave(blocks: &TestBlocks, mount: &MountPlace) -> DVec3 {
         beside(blocks, mount, 0.6, 1.8).feet
+    }
+
+    /// `look_direction`: the middle of the block next to the mount, unless
+    /// there is lava.
+    #[test]
+    fn a_strider_lets_its_rider_off_where_it_looks() {
+        let strider = MountPlace {
+            feet: DVec3::new(0.7, 65.0, 0.3),
+            get_off: GetOff::WhereLooking,
+            ..PIG
+        };
+        let leave = |blocks: &TestBlocks, look| spot(blocks, &strider, look, 0.6, 1.8).feet;
+        let mut blocks = TestBlocks::floor("minecraft:stone", 64);
+        for (look, x, z) in [(0.0, 0.5, 1.5), (-90.0, 1.5, 0.5), (135.0, -0.5, -0.5)] {
+            let feet = leave(&blocks, look);
+            assert!((feet - DVec3::new(x, 65.0, z)).length() < 1e-9, "{feet}");
+        }
+        blocks.set(IVec3::new(0, 65, 1), "minecraft:lava");
+        assert_eq!(
+            leave(&blocks, 0.0),
+            super::beside(&blocks, &strider, 0.6, 1.8).feet
+        );
     }
 
     #[test]
@@ -272,7 +326,7 @@ mod tests {
             width: 4.0,
             height: 4.0,
             seat_rise: 0.0,
-            top: true,
+            get_off: GetOff::OnTop,
         };
         for (ceiling, onto_it) in [(71, true), (70, false)] {
             let mut blocks = TestBlocks::floor("minecraft:stone", 64);
@@ -281,7 +335,7 @@ mod tests {
                     blocks.set(IVec3::new(x, ceiling, z), "minecraft:stone");
                 }
             }
-            let spot = beside(&blocks, &mount, 0.6, 1.8);
+            let spot = spot(&blocks, &mount, 0.0, 0.6, 1.8);
             let top = mount.feet + DVec3::Y * 4.0;
             assert_eq!(spot.feet == top, onto_it, "ceiling at {ceiling}: {spot:?}");
         }

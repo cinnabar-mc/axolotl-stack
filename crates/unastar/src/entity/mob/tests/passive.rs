@@ -210,7 +210,6 @@ fn color_index(world: &World, mob: Entity) -> Option<i8> {
 
 fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
-    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
@@ -248,7 +247,7 @@ fn vanilla_pig_and_sheep_compile_to_spawnable_archetypes() {
 fn spawned_adult_pig_add_actor_matches_native_summon() {
     let mut h = harness(2);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/pig.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/pig.bin"
     ));
     let feet = DVec3::new(
         f64::from(native.position.x),
@@ -280,7 +279,7 @@ fn spawned_adult_pig_add_actor_matches_native_summon() {
 fn spawned_adult_sheep_add_actor_matches_native_summon() {
     let mut h = harness(3);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/sheep.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/sheep.bin"
     ));
     let feet = DVec3::new(
         f64::from(native.position.x),
@@ -530,7 +529,7 @@ fn a_dyed_sheep_keeps_its_colour_through_a_save() {
 fn spawned_adult_mooshroom_add_actor_matches_native_summon() {
     let mut h = harness(9);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/mooshroom.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/mooshroom.bin"
     ));
     let feet = DVec3::new(
         f64::from(native.position.x),

@@ -48,6 +48,8 @@ import pvp_fixture  # noqa: E402
 import pvp_items  # noqa: E402
 import range_fixture  # noqa: E402
 import recipes  # noqa: E402
+import replay  # noqa: E402
+import replay_wire  # noqa: E402
 import replication_fixture  # noqa: E402
 import scenarios  # noqa: E402
 import sight  # noqa: E402
@@ -442,6 +444,21 @@ class RuntimeSlotTest(unittest.TestCase):
         self.assertEqual(properties['enable-lan-visibility'], 'false')
         self.assertEqual(bds_runtime.ADDR, f'127.0.0.1:{bds_runtime.PORT}')
 
+    def test_a_session_that_fell_behind_is_known(self):
+        with tempfile.TemporaryDirectory() as folder:
+            log = Path(folder) / 'bds.log'
+            bds = bds_runtime.Bds({}, log, endstone=False)
+            asked = []
+            bds.command = asked.append
+            bds.lines.put('[2026-12-26 13:44:18:501 INFO] Game time is 1000')
+            clock, tick = bds._game_time()
+            self.assertEqual((asked, tick), (['time query gametime'], 1000))
+            for ticks, kept in ((1000 + 20 * 60, True), (1000 + 19 * 60, False)):
+                bds._started = (clock - 60, 1000)
+                bds.lines.put(f'[2026-12-26 13:45:18:501 INFO] Game time is {ticks}')
+                bds._measure_pace()
+                self.assertEqual(bds_runtime.kept_pace(Path(folder)), kept)
+
     def test_the_version_decides_the_transport(self):
         def session(**env: str) -> dict:
             code = ('import json, bds_runtime as r; print(json.dumps([r.CLIENT_ADDRESS, r.base_properties("level"), '
@@ -465,6 +482,60 @@ class RuntimeSlotTest(unittest.TestCase):
 
         address, properties, *_ = session(BDS_TRANSPORT='nethernet')
         self.assertEqual((address[-1], properties['transport']), ('nethernet', 'nethernet'))
+
+
+class Replay(unittest.TestCase):
+    """When a scene played on another version says the same, and when it cannot know."""
+
+    def test_break_times_may_be_a_tick_off_where_that_hides_nothing(self):
+        def cell(*ticks: int) -> dict:
+            return {'ticks': list(ticks), 'median': sorted(ticks)[1]}
+        self.assertEqual(replay.ticks(cell(17, 18, 17), cell(18, 18, 17))[0], 'same')
+        self.assertEqual(replay.ticks(cell(71, 71, 71), cell(49, 49, 49)), ('differs', '71 -> 49 ticks'))
+        self.assertEqual(replay.ticks(cell(3, 3, 3), cell(3, 3, 3))[0], 'same')
+        self.assertEqual(replay.ticks(cell(3, 3, 3), cell(4, 4, 4))[0], 'luck')
+
+    def test_counts_are_two_samples_of_one_chance(self):
+        def draw(hits: int, of: int) -> dict:
+            return {'': of - hits, 'seed': hits}
+        self.assertEqual(replay.counts({'x': 400}, {'x': 400}, 1000)[0], 'same')
+        self.assertEqual(replay.counts({'x': 400}, {'y': 400}, 1000)[0], 'differs')
+        # One in twenty of 400: luck cannot be told from a half.
+        self.assertEqual(replay.counts(draw(20, 400), draw(14, 400), 1)[0], 'luck')
+        # The same chance in 20,000: a half is a change, a little more or less is not.
+        self.assertEqual(replay.counts(draw(1000, 20000), draw(1030, 20000), 1)[0], 'same')
+        self.assertEqual(replay.counts(draw(1000, 20000), draw(500, 20000), 1)[0], 'differs')
+
+    def test_a_right_rule_passes_and_a_halved_one_does_not(self):
+        import random
+        rng = random.Random(1)
+        def draw(chance: float) -> dict:
+            hits = sum(rng.random() < chance for _ in range(2000))
+            return {'': 2000 - hits, 'seed': hits}
+        alike = [replay.counts(draw(0.2), draw(0.2), 1)[0] for _ in range(300)]
+        self.assertLessEqual(alike.count('differs'), 2)
+        self.assertGreater(alike.count('same'), 290)
+        halved = [replay.counts(draw(0.2), draw(0.1), 1)[0] for _ in range(100)]
+        self.assertEqual(halved.count('differs'), 100)
+
+    def test_a_script_differs_only_by_what_every_run_shows(self):
+        from collections import Counter
+        pig = 'AddActorPacket {"baby": false}'
+        old = [Counter({'CommandOutputPacket {"id": "set"}': 1, pig: 1})] * 2
+        new = Counter({'CommandOutputPacket {"id": "clock.set"}': 1, pig: 1})
+        result, why, steady = replay_wire.compare(old, [new])
+        self.assertEqual((result, why, steady), ('differs', ['CommandOutputPacket.id: "set" -> "clock.set"'], 2))
+        # A pig that is young once and not the next time is luck.
+        young = Counter({'CommandOutputPacket {"id": "set"}': 1, 'AddActorPacket {"baby": true}': 1})
+        self.assertEqual(replay_wire.compare(old, [young, old[0]])[0], 'luck')
+        self.assertEqual(replay_wire.compare(old, [old[0]])[0], 'same')
+
+    def test_one_changed_cell_makes_the_subject_differ_and_no_other(self):
+        scene = replay.Scene([], '', lambda _: {}, replay.plain(replay.exact))
+        old = {'dirt': {'hand': 1, 'haste': 2}, 'stone': {'hand': 3}, 'gone': {'hand': 4}}
+        new = {'dirt': {'hand': 1, 'haste': 9}, 'stone': {'hand': 3}, 'ice': {'hand': 4}}
+        judged = replay.judge(scene, old, new)
+        self.assertEqual(judged, {'same': {'stone': ''}, 'differs': {'dirt': 'haste: 2 -> 9'}, 'luck': {}})
 
 
 class UnbreakingTable(unittest.TestCase):

@@ -45,8 +45,8 @@ no Java runtime or server jar at build time for the Bedrock generator.
 | Input | Version | Why |
 |---|---|---|
 | Java Edition | **1.21.11** (server.jar sha1 `64bb6d763bed0a9f1d632ec347938594144943ed`) | Reference worlds, registries and structure templates use this version. |
-| Bedrock palette | 1.26.51 (`protocolgen` native `canonical_block_states.nbt`) | The ordinals are unastar's runtime block ids. |
-| Java→Bedrock mapping | GeyserMC/mappings `81700ab543` (MIT, see `LICENSE-GEYSER-MAPPINGS`) | Generated for Java 26.3 / Bedrock 1.26.50; earlier commits predate Bedrock 1.26 state properties (e.g. stairs `minecraft:corner`). Its lists are indexed by Java 26.3 state ids, so the import keys them through the 26.3 block report. |
+| Bedrock palette | 1.26.70 (`protocolgen` native `canonical_block_states.nbt`) | The ordinals are unastar's runtime block ids. |
+| Java→Bedrock mapping | GeyserMC/mappings `81700ab543` (MIT, see `LICENSE-GEYSER-MAPPINGS`) | Generated for Java 26.3 / Bedrock 1.26.50; its numbers were taken to the palette of 1.26.70 with `unastar-data/output/old_block_numbers.json`, and the states dust, fire, chorus plants and repeaters got since come from the Java properties of the same meaning (`JOINS` in `tools/import_java_data.py`); earlier commits predate Bedrock 1.26 state properties (e.g. stairs `minecraft:corner`). Its lists are indexed by Java 26.3 state ids, so the import keys them through the 26.3 block report. |
 
 ## Repository tables
 
@@ -60,8 +60,8 @@ two resulting local mapping files with the ones here.
 ```sh
 --mapping-java-blocks /path/to/dg-26.3/reports/blocks.json --mapping-java-version 26.3 \
 --geyser-dir /path/to/mappings --geyser-commit 81700ab543 \
---canonical-palette crates/valentine_gen/protocolgen/data/source/inputs/1.26.51/native/canonical_block_states.nbt \
---bedrock-version 1.26.51
+--canonical-palette crates/valentine_gen/protocolgen/data/source/inputs/1.26.70/native/canonical_block_states.nbt \
+--bedrock-version 1.26.70
 ```
 
 ### Native block physics

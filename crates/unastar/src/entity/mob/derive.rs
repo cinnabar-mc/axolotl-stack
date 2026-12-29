@@ -178,6 +178,7 @@ fn derive(
         lava_depth: rises
             .filter(|_| walk.is_some_and(|w| w.can_walk_in_lava))
             .map(|goal| goal.depth),
+        sinks: kind.0.native.vex.is_some(),
     };
     // The `HAS_COLLISION` flag and the body agree: no collision lets the
     // body through blocks.

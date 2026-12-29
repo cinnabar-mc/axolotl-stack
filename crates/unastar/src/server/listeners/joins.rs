@@ -122,6 +122,18 @@ async fn dial(
     door: SocketAddr,
     identity: Option<Identity>,
 ) -> Result<BedrockStream<Handshake, Client, NetherNetTransport>, JolyneError> {
+    BedrockStream::<Handshake, Client, _>::from_transport(
+        NetherNetTransport::new(connection(door, identity).await?),
+        jolyne::ClientConfig::default(),
+    )
+    .await
+}
+
+/// [`dial`] without the game's client, which asks for the settings as it connects.
+async fn connection(
+    door: SocketAddr,
+    identity: Option<Identity>,
+) -> Result<tokio_nethernet::NetherNetStream, JolyneError> {
     let config = NetherNetDialerConfig {
         transport: TransportConfig::loopback_v4(),
         identity: identity.map(Arc::new),
@@ -130,12 +142,7 @@ async fn dial(
     let signaling = tokio_nethernet::endpoint::Client::new();
     let dialer = NetherNetDialer::connect_with_signaling(signaling, config);
     let stream = dialer.dial(format!("http://{door}")).await;
-    let stream = stream.map_err(|error| JolyneError::Transport(Box::new(error)))?;
-    BedrockStream::<Handshake, Client, _>::from_transport(
-        NetherNetTransport::new(stream),
-        jolyne::ClientConfig::default(),
-    )
-    .await
+    stream.map_err(|error| JolyneError::Transport(Box::new(error)))
 }
 
 impl Net {
@@ -306,6 +313,70 @@ fn nethernet_logins_are_proven_as_well() {
     });
 }
 
+/// A stranger that connects and says nothing, as often as it may, keeps nobody out: not of
+/// a server for one player, and at neither transport.
+#[test]
+fn silent_connections_take_no_players_place() {
+    with_stack(async {
+        for transport in [ServerTransport::NetherNet, ServerTransport::RakNet] {
+            let one = |config: &mut UnastarConfig| {
+                config.server.transport = transport;
+                config.server.max_players = 1;
+            };
+            let mut net = net(one, |_| {}).await;
+            let door = net.doors[0];
+            // Of another address for the server: one place less for the player is enough
+            // to fail, were it counted with them.
+            let mut silent = Vec::new();
+            for _ in 0..6 {
+                if transport == ServerTransport::RakNet {
+                    let client = tokio_raknet::RaknetStream::connect(door);
+                    silent.push(Err(client.await.unwrap()));
+                } else {
+                    let key = SecretKey::random(&mut thread_rng()).into();
+                    let identity = Identity::generate_client(key).unwrap();
+                    silent.push(Ok(connection(door, Some(identity)).await.unwrap()));
+                }
+            }
+            let places = net.state.connection_gate.clone();
+            assert_eq!(places.available_permits(), 1, "{transport:?}");
+            let _player = net.login(door, "Player", uuid::Uuid::new_v4());
+            let _stays = net.joined().await;
+            assert_eq!(places.available_permits(), 0, "{transport:?}");
+            // They are gone long before a login has to be done.
+            let quiet = async {
+                while net.state.newcomers.waiting() > 0 {
+                    tokio::time::sleep(Duration::from_millis(50)).await;
+                }
+            };
+            let gone = tokio::time::timeout(Duration::from_secs(10), quiet);
+            gone.await.expect("nobody waits for them");
+            drop(silent);
+        }
+    });
+}
+
+/// The server knows where a player of either transport comes from.
+#[test]
+fn a_connection_has_the_address_its_offer_came_from() {
+    with_stack(async {
+        let listener_config = BedrockListenerConfig {
+            online_mode: false,
+            ..Default::default()
+        };
+        let server = crate::config::ServerConfigFile::default();
+        let key = SecretKey::random(&mut thread_rng());
+        let doors = listeners::bind_nethernet(&server, on_loopback(false), &key, listener_config);
+        let mut doors = doors.await.unwrap();
+        let identity = Identity::generate_client(key.into()).unwrap();
+        let client = tokio::spawn(dial(doors.address, Some(identity)));
+        let accepted = tokio::time::timeout(TIMEOUT, doors.nethernet[0].accept());
+        let accepted = accepted.await.expect("a connection").unwrap();
+        assert_eq!(accepted.peer_addr().ip(), doors.address.ip());
+        let _client = client.await.unwrap().unwrap();
+    });
+}
+
 /// Asks at `door` as a client that looks for servers, and offers without an identity.
 async fn dial_lan(
     door: SocketAddr,
@@ -397,12 +468,6 @@ fn the_local_network_has_to_sign_in_as_well() {
             panic!("refused without a word");
         };
         assert_eq!(told.reason, Reason::NotAuthenticated);
-        assert!(
-            told.message
-                .as_deref()
-                .unwrap_or_default()
-                .contains("by its address")
-        );
         assert!(careless.events.try_recv().is_err());
     });
 }

@@ -21,6 +21,8 @@ use crate::world::chunk::blocks::{AIR, STONE, WATER};
 use crate::world::ecs::{ChunkManagerWorldExt, ChunkStateFlags, PendingActorRestore};
 use crate::world::{Chunk, ChunkPos};
 
+mod our_world;
+
 const FENCE: u8 = 85;
 
 fn recorded() -> Value {

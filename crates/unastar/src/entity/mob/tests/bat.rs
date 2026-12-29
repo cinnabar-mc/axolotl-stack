@@ -220,7 +220,7 @@ fn wander_lengths(actor: &Actor) -> (BTreeMap<u32, u32>, u32) {
 #[test]
 fn spawned_bat_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/bat.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/bat.bin"
     ));
     let mut a = floor(1, Difficulty::Normal, GameMode::Creative);
     let feet = DVec3::new(

@@ -35,6 +35,11 @@ use crate::world::rules::Difficulty;
 /// `<record>: <what>` of every difference that waits for its lane; see
 /// `docs/research/differences-found.md`.
 const OPEN: &[&str] = &[
+    // The records are of 1.26.51; the pack of 1.26.70 lets both hit harder.
+    "elder_guardian, plain: groups, attack Some(8.0), BDS Some(5.0)",
+    "elder_guardian, young: groups, attack Some(8.0), BDS Some(5.0)",
+    "guardian, plain: groups, attack Some(6.0), BDS Some(5.0)",
+    "guardian, young: groups, attack Some(6.0), BDS Some(5.0)",
     // BDS saves both, ours takes the pack's boundless health for its own.
     "npc, named: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
     "npc, plain: groups, health Some(3.4028234663852886e38), BDS Some(20.0)",
@@ -621,7 +626,12 @@ fn a_record_of_bds_is_written_back_as_it_came() {
             }
             match bds.0.get(tag) {
                 Some(other) if tag == "Attributes" => {
-                    let wrong = attributes_differ(value, other);
+                    let mut wrong = attributes_differ(value, other);
+                    // The pack of 1.26.70 lets both hit harder than the records of 1.26.51
+                    // ([`OPEN`] has by how much).
+                    if name.contains("guardian") {
+                        wrong.retain(|line| !line.contains("minecraft:attack_damage"));
+                    }
                     found.extend(wrong.iter().map(|wrong| format!("{name}: back, {wrong}")));
                 }
                 Some(other) => {
@@ -650,17 +660,17 @@ fn a_record_of_bds_is_written_back_as_it_came() {
 }
 
 /// `collision_box` and `scale`: what a summon tells its viewers of its size, for
-/// every actor `/summon` makes (`bds-extractor/captures/1.26.51/operator/summons`).
+/// every actor `/summon` makes (`bds-extractor/captures/1.26.71/operator/summons`).
 /// Where a spawn draws a baby or a size, one of a few is the captured one.
 #[test]
 fn summons_are_as_large_as_on_bds() {
     let folder = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../bds-extractor/captures/1.26.51/operator/"
+        "/../bds-extractor/captures/1.26.71/operator/"
     );
     let manifest: Value = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../bds-extractor/captures/1.26.51/operator/manifest.json"
+        "/../bds-extractor/captures/1.26.71/operator/manifest.json"
     )))
     .expect("the manifest reads");
     let mut files: Vec<String> = manifest["files"]

@@ -71,7 +71,7 @@ fn hidden(a: &mut Arena, mob: Entity) -> bool {
 fn a_summoned_wandering_traders_add_actor_matches_the_native_summon() {
     let mut a = plain(1, GameMode::Creative, DAY);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/wandering_trader.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/wandering_trader.bin"
     ));
     let feet = DVec3::new(
         f64::from(native.position.x),

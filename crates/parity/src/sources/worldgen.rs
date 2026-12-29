@@ -30,7 +30,7 @@ use crate::catalog::Row;
 
 const JAVA_WORLDGEN: &str = "worldgen_data";
 const JAVA_BIOME_TAGS: &str = "java_data/tags/worldgen/biome";
-const NATIVE_DIR: &str = "crates/valentine_gen/protocolgen/data/source/inputs/1.26.51/native";
+const NATIVE_DIR: &str = "crates/valentine_gen/protocolgen/data/source/inputs/1.26.70/native";
 /// Each edition can refresh its row identifiers from an independent local install.
 pub struct Source {
     pub path: &'static str,

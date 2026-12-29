@@ -72,6 +72,8 @@ fn status_packet(status: PlayStatusPacketStatus) -> McpePacket {
 /// Phase 1: waiting for `RequestNetworkSettings`.
 pub struct ServerHandshake {
     conn: Connection,
+    /// When the first packet has to be here.
+    first: Instant,
     shared: Shared,
 }
 owner!(ServerHandshake);
@@ -83,9 +85,11 @@ impl ServerHandshake {
     /// `ConnectionOptions::max_login_decompressed`.
     pub fn new(mut conn: Connection, config: Arc<BedrockListenerConfig>, now: Instant) -> Self {
         let deadline = deadline_after(now, config.login_timeout);
+        let first = deadline_after(now, config.first_packet_timeout).min(deadline);
         conn.set_login_pending(true);
         Self {
             conn,
+            first,
             shared: Shared { config, deadline },
         }
     }
@@ -121,7 +125,7 @@ impl Phase for ServerHandshake {
     const PHASE: HandshakePhase = HandshakePhase::NetworkSettings;
 
     fn deadline(&self) -> Instant {
-        self.shared.deadline
+        self.first
     }
 
     fn on_packet(

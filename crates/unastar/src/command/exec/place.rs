@@ -24,6 +24,8 @@
 //! which corner of a structure it names, is not measured. Both look in the
 //! dimension the command runs in.
 //!
+//! `locate poi` ([`poi`]) came with 1.26.70; only its syntax is recorded.
+//!
 //! `place` answers as measured (`tools/bds-sweep/place.py`,
 //! `testdata/bds-place.json`). What it builds comes from the game's packs, so
 //! only builds with `bedrock-worldgen` have all of it
@@ -36,6 +38,8 @@ use crate::command::prelude::*;
 use crate::command::{Asker, answer_late};
 use crate::world::ecs::ChunkManager;
 use crate::world::search::{self, Reach, Survey};
+
+mod poi;
 
 overloads! {
     pub enum PlaceArgs for "place" {
@@ -263,6 +267,8 @@ overloads! {
             use_new_chunks_only: Option<bool> = "useNewChunksOnly",
         },
         1 => Biome { subcommand: EnumValue, biome: EnumValue },
+        2 => Poi { command: EnumValue, poi_type: Text },
+        3 => PoiTag { command: EnumValue, tags: Text },
     }
 }
 
@@ -289,6 +295,20 @@ pub fn run_locate(ctx: &mut CommandContext<'_>, args: LocateArgs) -> CommandResu
             answer_after(ctx, reach, move |survey| {
                 structure_answer(&name, from, survey.structure(&name, from, reach))
             })
+        }
+        LocateArgs::Poi { poi_type: name, .. } | LocateArgs::PoiTag { tags: name, .. } => {
+            let name = poi::with_namespace(&name);
+            let Some((place, away)) = poi::nearest(ctx.world, &name, source) else {
+                return failure!("commands.locate.poi.not_found", name);
+            };
+            success!(
+                "commands.locate.poi.success",
+                name,
+                place.x,
+                place.y,
+                place.z,
+                away
+            )
         }
         LocateArgs::Biome { biome, .. } => {
             let name = with_namespace(&biome);

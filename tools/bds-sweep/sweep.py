@@ -173,13 +173,15 @@ def drops_items(args) -> list[dict]:
         else:
             first = native.default_states()
             cells = [(name, first[name]) for name in names]
+    only = set(json.loads(args.keys.read_text(encoding='utf-8'))) if args.keys else None
     items = []
     for block, states in cells:
         if block == 'minecraft:air':
             continue
         for spec in tools_for(block, mining):
-            items.append({'key': f'{state_key(block, states)}|{tool_key(spec)}', 'block': block,
-                          'states': states, 'tool': spec, 'samples': args.samples})
+            key = f'{state_key(block, states)}|{tool_key(spec)}'
+            if only is None or key in only:
+                items.append({'key': key, 'block': block, 'states': states, 'tool': spec, 'samples': args.samples})
     return items
 
 
@@ -2015,6 +2017,7 @@ def main() -> int:
     parser.add_argument('--out', type=Path)
     parser.add_argument('--blocks', default='slice', help="'slice', 'all' or comma-separated identifiers")
     parser.add_argument('--states', default='first', choices=['first', 'all'])
+    parser.add_argument('--keys', type=Path, help='drops: only the cells this JSON list names, as in results.jsonl')
     parser.add_argument('--items', default='slice', help="'slice' or comma-separated identifiers")
     parser.add_argument('--samples', type=int, default=200)
     parser.add_argument('--family', default='pilot', help="scenarios: 'all' or comma-separated families")
