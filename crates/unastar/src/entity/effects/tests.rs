@@ -23,12 +23,12 @@
 
 use std::sync::OnceLock;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{McpePacket, McpePacketData};
 use serde_json::Value;
-use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::*;
@@ -189,7 +189,7 @@ struct Replay {
 /// -1..=1 at midnight on easy, seen by a player standing at (0.5, -60,
 /// 0.5): creative for a mob item, survival for a player item (which it is
 /// the subject of).
-fn server(survival: bool) -> (GameServer, Entity, mpsc::Receiver<McpePacket>) {
+fn server(survival: bool) -> (GameServer, Entity, outbound::Receiver) {
     let mut server = GameServer::with_config(ServerConfig {
         world: crate::world::WorldConfig::void_spawn_platform(1),
         ..ServerConfig::default()
@@ -199,7 +199,7 @@ fn server(survival: bool) -> (GameServer, Entity, mpsc::Receiver<McpePacket>) {
     *world.resource_mut::<Difficulty>() = Difficulty::Easy;
     world.resource_mut::<GameRules>().do_mob_spawning = false;
     crate::world::clock::set_time(world, 18000);
-    let (tx, rx) = mpsc::channel::<McpePacket>(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

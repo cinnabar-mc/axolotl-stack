@@ -326,17 +326,15 @@ mod tests {
     use crate::command::Operator;
     use crate::entity::components::RuntimeEntityId;
     use crate::entity::components::transform::Position;
+    use crate::network::outbound;
     use bevy_ecs::system::RunSystemOnce;
     use glam::DVec3;
     use jolyne::valentine::McpePacketData;
     use jolyne::valentine::types::TextPacketPayloadAuthorAndMessage;
-    use tokio::sync::mpsc;
 
     /// A game server with one player standing (eye height) at x 3.5,
     /// feet y 64, z 3.5 over a loaded empty chunk.
-    fn test_server(
-        operator: bool,
-    ) -> (super::super::GameServer, Entity, mpsc::Receiver<McpePacket>) {
+    fn test_server(operator: bool) -> (super::super::GameServer, Entity, outbound::Receiver) {
         let mut server = super::super::GameServer::with_config(super::super::ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..Default::default()
@@ -351,7 +349,7 @@ mod tests {
         world
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .insert(crate::world::ecs::ChunkPosition::new(0, 0), chunk);
-        let (tx, rx) = mpsc::channel(256);
+        let (tx, rx) = outbound::channel(256);
         let player = world
             .spawn((
                 crate::entity::components::Player,
@@ -398,7 +396,7 @@ mod tests {
     type Received = (u32, Vec<(String, Vec<String>)>);
 
     /// Every CommandOutput the player received.
-    fn outputs(rx: &mut mpsc::Receiver<McpePacket>) -> Vec<Received> {
+    fn outputs(rx: &mut outbound::Receiver) -> Vec<Received> {
         let mut out = Vec::new();
         while let Ok(packet) = rx.try_recv() {
             if let McpePacketData::CommandOutputPacket(packet) = packet.data {
@@ -499,7 +497,7 @@ mod tests {
         world.insert_resource(ChatPacketQueue::default());
         world.insert_resource(ChatEvents::default());
         world.insert_resource(PendingCommands::default());
-        let (tx, mut rx) = mpsc::channel(16);
+        let (tx, mut rx) = outbound::channel(16);
         let entity = world
             .spawn((
                 PlayerSession::new(1, "Alice".into(), None, None, tx),

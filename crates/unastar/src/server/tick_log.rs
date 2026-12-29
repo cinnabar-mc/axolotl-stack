@@ -41,7 +41,8 @@ pub struct TickRecord {
     /// Bytes of the batches the transport took, joins included, compressed and encrypted,
     /// without what the transport adds.
     pub wire_bytes_out: u64,
-    /// Packets that found a player's outbound queue full.
+    /// Packets a full outbound queue lost. Those that are sent again by themselves, such as
+    /// changed blocks, are not among them.
     pub packets_dropped: u64,
     /// Ticks the loop left out before this one, because it was late.
     pub skipped_ticks: u64,
@@ -304,10 +305,10 @@ impl TickSummary {
 #[cfg(test)]
 mod tests {
     use jolyne::valentine::{McpePacket, TextPacket};
-    use tokio::sync::mpsc;
 
     use super::*;
     use crate::dimension::within;
+    use crate::network::outbound;
     use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
     use crate::world::WorldConfig;
     use crate::world::ecs::ChunkPosition;
@@ -390,7 +391,7 @@ mod tests {
             let mut server = server();
             let mut clients = Vec::new();
             for (session, dimension) in [(1, Dimension::Nether), (2, Dimension::TheEnd)] {
-                let (outbound_tx, client) = mpsc::channel(1 << 16);
+                let (outbound_tx, client) = outbound::channel(1 << 16);
                 clients.push(client);
                 let player = PlayerSpawnData {
                     session_id: session,
@@ -454,7 +455,7 @@ mod tests {
         let (mut log, _path) = log();
         let mut world = World::new();
         let join = |world: &mut World, id| {
-            let (tx, rx) = mpsc::channel(1);
+            let (tx, rx) = outbound::channel(1);
             let session = PlayerSession::new(id, "slow".into(), None, None, tx);
             (world.spawn(session).id(), rx)
         };

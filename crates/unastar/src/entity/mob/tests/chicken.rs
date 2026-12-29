@@ -2,11 +2,11 @@
 //! glide, fall damage, egg laying, tempting, loot and persistence; and the
 //! thrown egg: native AddActor, consumption, arc, impact and hatching.
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::actor_flags;
-use jolyne::valentine::{AddActorPacket, McpePacket, McpePacketData};
-use tokio::sync::mpsc::Receiver;
+use jolyne::valentine::{AddActorPacket, McpePacketData};
 use valentine::bedrock::codec::BedrockCodec;
 
 use crate::ecs::resources::TickCounter;
@@ -29,7 +29,7 @@ const FLOOR: i16 = 63;
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
 }
 
 /// A stone floor at y = 63 over chunk (0, 0), viewed by one survival player.
@@ -52,7 +52,7 @@ fn harness(seed: u64) -> Harness {
     world
         .resource_mut::<ChunkManager>()
         .insert(ChunkPosition::new(0, 0), chunk);
-    let (tx, rx) = tokio::sync::mpsc::channel(8192);
+    let (tx, rx) = crate::network::outbound::channel(8192);
     let player = world
         .spawn((
             Player,
@@ -96,7 +96,7 @@ fn spawn(world: &mut World, identifier: &str, feet: DVec3, baby: bool) -> Entity
     panic!("no {identifier} of the requested age in 200 spawns");
 }
 
-fn drain(rx: &mut Receiver<McpePacket>) -> Vec<McpePacketData> {
+fn drain(rx: &mut Receiver) -> Vec<McpePacketData> {
     std::iter::from_fn(|| rx.try_recv().ok().map(|p| p.data)).collect()
 }
 

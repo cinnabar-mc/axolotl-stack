@@ -474,7 +474,7 @@ impl Hoard {
         let Seat::Joining(lease, saved_data) = std::mem::replace(&mut self.seat, Seat::Gone) else {
             panic!("nobody logged in");
         };
-        let (outbound_tx, outbound) = mpsc::channel(4096);
+        let (outbound_tx, outbound) = crate::network::outbound::channel(4096);
         self.live.outbound.push(outbound);
         let player = self.live.server.spawn_player(PlayerSpawnData {
             session_id: self.session,

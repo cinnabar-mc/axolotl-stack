@@ -6,14 +6,14 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::DataItemEntryPayload;
-use jolyne::valentine::{McpePacket, McpePacketData, actor_data_i_ds as ids};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids};
 use serde_json::{Value as Json, json};
 use tempfile::TempDir;
 use tokio::runtime::Runtime;
-use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::places::{self, Tower};
@@ -70,7 +70,7 @@ struct End {
     server: GameServer,
     runtime: Runtime,
     /// Keeps the player's connection open.
-    clients: Vec<mpsc::Receiver<McpePacket>>,
+    clients: Vec<outbound::Receiver>,
     orbs: HashSet<Entity>,
 }
 
@@ -126,7 +126,7 @@ impl End {
     /// A player appears in the End, out of the dragon's way.
     fn enter(&mut self) -> Entity {
         let session = self.clients.len() as u64 + 1;
-        let (tx, rx) = mpsc::channel(1 << 16);
+        let (tx, rx) = outbound::channel(1 << 16);
         self.clients.push(rx);
         let eyes = f64::from(FLOOR + 1) + crate::entity::PLAYER_EYE_HEIGHT;
         self.world(|world| {

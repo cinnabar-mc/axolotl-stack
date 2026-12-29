@@ -87,7 +87,7 @@ fn state_nbt(crafting_ticks: i32, disabled_slots: i16) -> Result<Vec<u8>, NBTErr
 
 /// The switches and the crafting ticks of the crafter at `pos`, as BDS sends
 /// them.
-fn state_packet(world: &World, pos: IVec3) -> Option<McpePacket> {
+pub(super) fn state_packet(world: &World, pos: IVec3) -> Option<McpePacket> {
     let crafter = container(world, pos)?;
     let data = state_nbt(crafter.crafting_ticks, crafter.disabled_slots as i16).ok()?;
     Some(McpePacket::from(BlockActorDataPacket {

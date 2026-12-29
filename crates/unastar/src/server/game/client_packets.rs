@@ -50,16 +50,19 @@ use jolyne::valentine::{
 };
 use valentine::bedrock::codec::BedrockSized;
 
-use super::block_actors::data_packet;
+use super::block_actors;
 use super::item_use;
 use super::liquids::live::{Change, Repeats, batch_packets};
 use super::types::block_network_ids;
 use crate::command::exec::kick_player;
 use crate::entity::components::{PlayerSession, RuntimeEntityId};
 use crate::entity::player_life::send_to_player_and_viewers;
+use crate::network::outbound::SharedPacket;
 use crate::server::broadcast::players_seeing;
 use crate::world::ecs::blob_cache::Late;
-use crate::world::ecs::{BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache};
+use crate::world::ecs::{
+    BlobCache, BlockBroadcastEvent, ChunkData, ChunkManager, ChunkNetCache, ChunkViewers,
+};
 
 /// The `Emote` flag BDS adds to every emote it relays (server side).
 pub const EMOTE_FLAG_SERVER: u8 = 1;
@@ -81,9 +84,10 @@ fn own_runtime_id(world: &World, player: Entity, claimed: u64) -> Option<i64> {
 }
 
 fn send_to_viewers(world: &World, player: Entity, packet: McpePacket) {
+    let packet = SharedPacket::new(packet);
     for viewer in players_seeing(world, player) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }
@@ -225,22 +229,26 @@ pub fn send_owed_blobs(world: &mut World, caches: &mut QueryState<(Entity, &Blob
 }
 
 /// Send `player` the blobs it is owed, each packet of them followed by what
-/// changed in their sub-chunks since they were offered, until its queue is
-/// full.
+/// changed in their sub-chunks since they were offered, until its queue has no
+/// room for what can wait.
 fn send_owed(world: &mut World, player: Entity) {
     while send_changes(world, player) {
-        let Some(cache) = world.get::<BlobCache>(player) else {
+        let (Some(cache), Some(session)) = (
+            world.get::<BlobCache>(player),
+            world.get::<PlayerSession>(player),
+        ) else {
+            return;
+        };
+        let Some(room) = session.reserve() else {
             return;
         };
         let missing_blobs = cache.owed(MISS_RESPONSE_BYTES);
         let count = missing_blobs.len();
-        let sent = count > 0
-            && world.get::<PlayerSession>(player).is_some_and(|session| {
-                session.send(ClientCacheMissResponsePacket { missing_blobs }.into())
-            });
-        if !sent {
+        if count == 0 {
             return;
         }
+        let blobs = ClientCacheMissResponsePacket { missing_blobs };
+        room.send(McpePacket::from(blobs).into());
         if let Some(mut cache) = world.get_mut::<BlobCache>(player) {
             cache.sent(count, Instant::now());
         }
@@ -248,27 +256,33 @@ fn send_owed(world: &mut World, player: Entity) {
 }
 
 /// Send `player` what changed in the sub-chunks whose blobs it was just sent.
-/// `false` when its queue is full before that is done; the next call goes on
-/// where this one stopped.
+/// `false` when its queue has no more room before that is done; the next call goes on
+/// where this one stopped. What was not sent in time is owed as any changed block is.
 fn send_changes(world: &mut World, player: Entity) -> bool {
     while let Some(late) = world
         .get::<BlobCache>(player)
         .and_then(BlobCache::late)
         .cloned()
     {
-        let packets = changes_since(world, &late);
+        let mut packets = changes_since(world, player, &late);
         let Some(session) = world.get::<PlayerSession>(player) else {
             return false;
         };
         let total = packets.len();
         let mut sent = late.sent_of(total);
-        for packet in packets.into_iter().skip(sent) {
-            if !session.send(packet) {
-                break;
-            }
+        let mut unsent = packets.split_off(sent).into_iter();
+        while sent < total
+            && let Some(room) = session.reserve()
+            && let Some(packet) = unsent.next()
+        {
+            room.send(packet.into());
             sent += 1;
         }
-        let done = sent == total || late.is_over(Instant::now());
+        let over = late.is_over(Instant::now());
+        if over {
+            unsent.for_each(|packet| session.owe(&packet));
+        }
+        let done = sent == total || over;
         let Some(mut cache) = world.get_mut::<BlobCache>(player) else {
             return false;
         };
@@ -281,13 +295,19 @@ fn send_changes(world: &mut World, player: Entity) -> bool {
     true
 }
 
-/// The blocks of both layers and the block actors of a sub-chunk that are not
-/// as the blob has them.
-fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
+/// What `player` is told of the blocks of both layers and the block actors of a sub-chunk
+/// that are not as the blob has them, the actors as the senders of their kind tell them.
+/// Nothing of a chunk it no longer sees: that comes whole when it sees it again.
+fn changes_since(world: &mut World, player: Entity, late: &Late) -> Vec<McpePacket> {
     let [x, y, z] = late.place;
+    let seen = |chunk: &Entity| {
+        let viewers = world.get::<ChunkViewers>(*chunk);
+        viewers.is_some_and(|viewers| viewers.contains(player))
+    };
     let Some(chunk) = world
         .get_resource::<ChunkManager>()
         .and_then(|chunks| chunks.get_by_coords(x, z))
+        .filter(seen)
     else {
         return Vec::new();
     };
@@ -319,16 +339,16 @@ fn changes_since(world: &World, late: &Late) -> Vec<McpePacket> {
             sync: None,
         })
         .collect();
-    batch_packets(&blocks, Repeats::Merged, |state| ids.to_wire(state))
-        .into_iter()
-        .map(|(_, packet)| packet)
-        .chain(
-            changes
-                .actors
-                .iter()
-                .map(|actor| data_packet(IVec3::from_array(actor.position()), actor)),
-        )
-        .collect()
+    let actors = changes.actors.iter();
+    let actors: Vec<IVec3> = actors
+        .map(|actor| IVec3::from_array(actor.position()))
+        .collect();
+    let blocks = batch_packets(&blocks, Repeats::Merged, |state| ids.to_wire(state));
+    let mut packets: Vec<McpePacket> = blocks.into_iter().map(|(_, packet)| packet).collect();
+    for pos in actors {
+        packets.extend(block_actors::shown(world, pos));
+    }
+    packets
 }
 
 /// The violation BDS sends for an unknown close reason (without BDS's

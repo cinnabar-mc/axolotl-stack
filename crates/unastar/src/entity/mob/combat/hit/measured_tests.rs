@@ -82,7 +82,7 @@ fn world() -> (GameServer, Entity) {
     world
         .resource_mut::<ChunkManager>()
         .insert(ChunkPosition::new(0, 0), chunk);
-    let (tx, _rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (tx, _rx) = crate::network::outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

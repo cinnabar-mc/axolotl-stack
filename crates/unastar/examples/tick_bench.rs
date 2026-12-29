@@ -1,7 +1,8 @@
 //! Server tick cost with players and mobs, headless (no network).
 //!
-//! A superflat `GameServer` with `--players` players spaced 96 blocks apart
-//! (each with its own simulation area), `--cows` cows and `--zombies` zombies
+//! A superflat `GameServer` with `--players` players spaced `--spacing` (96)
+//! blocks apart in `--rows` (1) rows, by default each with its own simulation
+//! area, `--cows` cows and `--zombies` zombies
 //! summoned evenly around them, and natural spawning on. After the players'
 //! views load and the mobs are summoned, the benchmark runs `--ticks` ticks
 //! and reports ms per tick (mean, p50, p99, max) and allocations per tick.
@@ -10,6 +11,7 @@
 //! ```text
 //! cargo build --release -p unastar --example tick_bench
 //! target/release/examples/tick_bench --players 1 --cows 500 --zombies 500 --ticks 400
+//! target/release/examples/tick_bench --players 100 --spacing 4 --rows 10 --cows 500 --zombies 500
 //! ```
 //!
 //! See `tools/perf/README.md` for recorded results.
@@ -53,8 +55,8 @@ static GLOBAL: CountingAlloc = CountingAlloc;
 
 /// Feet height on the superflat surface (bedrock, two dirt, grass at y -64..=-61).
 const SURFACE: f64 = -60.0;
-/// Distance between players: beyond each other's simulation distance.
-const PLAYER_SPACING: f64 = 96.0;
+/// Default distance between players: beyond each other's simulation distance.
+const PLAYER_SPACING: usize = 96;
 
 #[derive(Serialize)]
 struct Result {
@@ -98,6 +100,8 @@ fn run() -> Result {
     let cows = arg("--cows", 0);
     let zombies = arg("--zombies", 0);
     let ticks = arg("--ticks", 400);
+    let spacing = arg("--spacing", PLAYER_SPACING) as f64;
+    let per_row = players.div_ceil(arg("--rows", 1)).max(1);
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
@@ -114,10 +118,13 @@ fn run() -> Result {
     });
     let mut receivers = Vec::new();
     let homes: Vec<DVec3> = (0..players)
-        .map(|i| DVec3::new(i as f64 * PLAYER_SPACING + 0.5, SURFACE + 1.62, 0.5))
+        .map(|i| {
+            let (x, z) = ((i % per_row) as f64, (i / per_row) as f64);
+            DVec3::new(x * spacing + 0.5, SURFACE + 1.62, z * spacing + 0.5)
+        })
         .collect();
     for (i, home) in homes.iter().enumerate() {
-        let (tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (tx, rx) = unastar::network::outbound::channel(1 << 16);
         receivers.push(rx);
         server
             .spawn_player(PlayerSpawnData {
@@ -133,7 +140,7 @@ fn run() -> Result {
             })
             .expect("player spawns");
     }
-    let drain = |receivers: &mut Vec<tokio::sync::mpsc::Receiver<_>>| {
+    let drain = |receivers: &mut Vec<unastar::network::outbound::Receiver>| {
         for rx in receivers.iter_mut() {
             while rx.try_recv().is_ok() {}
         }

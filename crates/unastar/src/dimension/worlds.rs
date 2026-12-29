@@ -8,6 +8,7 @@ use super::{Dimension, scope};
 use crate::command::exec::TickingAreas;
 use crate::command::exec::structure::Builds;
 use crate::entity::components::{Player, PlayerSession};
+use crate::network::outbound::SharedPacket;
 use crate::world::ecs::{ChunkManager, ColumnLoads};
 use crate::world::search::Searches;
 
@@ -52,11 +53,12 @@ pub struct Everyone<'w, 's> {
 
 impl Everyone<'_, '_> {
     pub fn send(&self, packet: &McpePacket) {
+        let packet = SharedPacket::new(packet.clone());
         for session in &self.here {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
         for world in self.parked.iter().flat_map(|parked| &parked.worlds) {
-            send_all(world, packet);
+            send_all(world, &packet);
         }
     }
 }
@@ -125,18 +127,19 @@ pub fn opened(world: &World) -> Vec<Dimension> {
 
 /// Sends `packet` to every player of the server, in every dimension.
 pub fn broadcast(world: &World, packet: &McpePacket) {
+    let packet = SharedPacket::new(packet.clone());
     for world in worlds(world) {
-        send_all(world, packet);
+        send_all(world, &packet);
     }
 }
 
-fn send_all(world: &World, packet: &McpePacket) {
+fn send_all(world: &World, packet: &SharedPacket) {
     // No player was ever in a world that does not know the component.
     let Some(mut sessions) = world.try_query::<&PlayerSession>() else {
         return;
     };
     for session in sessions.iter(world) {
-        let _ = session.send(packet.clone());
+        let _ = session.share(packet);
     }
 }
 

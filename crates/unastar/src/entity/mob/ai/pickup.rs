@@ -42,8 +42,8 @@
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
+use jolyne::valentine::TakeItemActorPacket;
 use jolyne::valentine::types::ActorRuntimeId;
-use jolyne::valentine::{McpePacket, TakeItemActorPacket};
 use rand::Rng;
 use tracing::warn;
 
@@ -69,6 +69,7 @@ use crate::entity::mob::gear::{CanPickUpLoot, GearSlot, MobEquipment, PendingEqu
 use crate::entity::mob::state::{Dead, LastHurt, Persistent};
 use crate::entity::spawn_item_drop;
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::world::rules::GameRules;
 
 /// Runtime state of the pickup goal.
@@ -450,7 +451,7 @@ fn collect(world: &mut World, mob: Entity, item: Entity) {
 
 /// Every player is told that `mob_rid` took the item `item_rid`.
 fn announce_pickup(world: &mut World, item_rid: i64, mob_rid: i64) {
-    let packet = McpePacket::from(TakeItemActorPacket {
+    let packet = SharedPacket::new(TakeItemActorPacket {
         item_runtime_id: ActorRuntimeId {
             actor_runtime_id: item_rid as u64,
         },
@@ -459,7 +460,7 @@ fn announce_pickup(world: &mut World, item_rid: i64, mob_rid: i64) {
         },
     });
     for session in world.query::<&PlayerSession>().iter(world) {
-        let _ = session.send(packet.clone());
+        let _ = session.share(&packet);
     }
 }
 

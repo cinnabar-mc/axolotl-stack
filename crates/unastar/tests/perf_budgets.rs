@@ -48,18 +48,50 @@ fn unchanged_viewers_work_budget() {
     let candidates = Candidates::new(players.iter().map(|&id| (id, DVec3::ZERO)));
     let desired = candidates.all();
     let mut viewers = ActorViewers::default();
-    let initial = ViewerChanges::update(&mut viewers, &desired, &candidates);
+    let initial = ViewerChanges::update(&mut viewers, desired, &candidates);
     assert_eq!(initial.fresh, players);
     viewers.viewers = initial.fresh;
     viewers.leaving.push(players[64]);
     ALLOCATIONS.set(0);
     for _ in 0..32 {
-        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
         assert!(changes.fresh.is_empty() && changes.gone.is_empty() && changes.left.is_empty());
     }
     assert_eq!(ALLOCATIONS.get(), 0);
     assert_eq!(viewers.viewers, players);
     assert!(viewers.leaving.is_empty());
+}
+
+/// Who sees an actor is a lookup, whatever the number of players and actors, and a tick in
+/// which nobody changes chunk allocates nothing.
+#[test]
+fn send_range_work_budget() {
+    let mut world = World::new();
+    let players: Vec<_> = (0..500)
+        .map(|index| {
+            let at = DVec3::new(
+                f64::from(index % 25) * 8.0,
+                64.0,
+                f64::from(index / 25) * 8.0,
+            );
+            (world.spawn_empty().id(), at)
+        })
+        .collect();
+    let mut candidates = Candidates::new(players.iter().copied());
+    ALLOCATIONS.set(0);
+    let mut seen = 0;
+    for tick in 0..20 {
+        // They walk within their chunks.
+        let step = DVec3::X * f64::from(tick) * 0.1;
+        candidates.update(players.iter().map(|&(player, at)| (player, at + step)));
+        for actor in 0..1_000 {
+            let at = DVec3::new(f64::from(actor % 200), 64.0, f64::from(actor / 5));
+            let chosen = candidates.in_range_of(at, None);
+            seen += usize::from(std::hint::black_box(&chosen).any());
+        }
+    }
+    assert_eq!(ALLOCATIONS.get(), 0);
+    assert!(seen > 0);
 }
 
 /// A full transport must never copy a large backlog, including on the cleanup tick.
@@ -83,7 +115,7 @@ fn blocked_view_work_budget() {
     world.insert_resource(config);
     world.init_resource::<ColumnLoads>();
     world.init_resource::<StreamStats>();
-    let (tx, _rx) = tokio::sync::mpsc::channel(1);
+    let (tx, _rx) = unastar::network::outbound::channel(1);
     let mut session = PlayerSession::new(1, String::new(), None, None, tx);
     session.set_send_queue(SendQueueProbe::new(|| SendWindow::BYTE_BUDGET));
     let player = world

@@ -67,7 +67,7 @@ fn place(
 struct Session {
     server: crate::GameServer,
     player: bevy_ecs::entity::Entity,
-    rx: tokio::sync::mpsc::Receiver<McpePacket>,
+    rx: crate::network::outbound::Receiver,
 }
 
 impl Session {
@@ -168,7 +168,7 @@ fn with_creative_player(test: impl FnOnce(Session) + Send + 'static) {
                 world,
                 ..Default::default()
             });
-            let (tx, rx) = tokio::sync::mpsc::channel(256);
+            let (tx, rx) = crate::network::outbound::channel(256);
             let player = server
                 .spawn_player(crate::PlayerSpawnData {
                     session_id: 21,

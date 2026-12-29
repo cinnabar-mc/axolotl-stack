@@ -9,9 +9,8 @@
 
 use std::time::{Duration, Instant};
 
+use crate::network::outbound::Receiver;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::McpePacket;
-use tokio::sync::mpsc::Receiver;
 
 use super::{Dimension, within};
 use crate::command::{CommandSource, execute};
@@ -35,7 +34,7 @@ fn spot(index: usize, side: usize, step: f64) -> DVec3 {
 }
 
 /// 100 players and 1,000 cows on a platform of the Overworld.
-fn measured_server() -> (GameServer, Vec<Receiver<McpePacket>>) {
+fn measured_server() -> (GameServer, Vec<Receiver>) {
     let mut server = GameServer::with_config(ServerConfig {
         world: WorldConfig::void_spawn_platform(8),
         ..ServerConfig::default()
@@ -49,7 +48,7 @@ fn measured_server() -> (GameServer, Vec<Receiver<McpePacket>>) {
     );
     let mut connections = Vec::new();
     for index in 0..PLAYERS {
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         connections.push(rx);
         let session = index as u64 + 1;
         server
@@ -85,7 +84,7 @@ fn median(mut times: Vec<Duration>) -> Duration {
 }
 
 /// The median tick, the connections emptied in between.
-fn tick_time(server: &mut GameServer, connections: &mut [Receiver<McpePacket>]) -> Duration {
+fn tick_time(server: &mut GameServer, connections: &mut [Receiver]) -> Duration {
     let mut times = Vec::with_capacity(TICKS);
     for tick in 0..WARMUP_TICKS + TICKS {
         let start = Instant::now();

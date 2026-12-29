@@ -1,6 +1,7 @@
 //! Feeding, love mode, mating, growth and milking, driven through the real
 //! item-use-on-actor path and the scheduled tick.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use jolyne::valentine::McpePacketData;
@@ -10,7 +11,6 @@ use jolyne::valentine::types::{
     EnumsItemUseOnActorInventoryTransactionActionType as ActionType,
     ItemUseOnActorInventoryTransaction,
 };
-use tokio::sync::mpsc;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::{
@@ -31,7 +31,7 @@ use crate::world::ecs::{ChunkData, ChunkManager, ChunkPosition, ChunkViewers};
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<jolyne::valentine::McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A grass floor at y = 63 over chunk (0, 0), viewed by one player
@@ -53,7 +53,7 @@ fn harness(mode: GameMode) -> Harness {
     world
         .resource_mut::<ChunkManager>()
         .insert(ChunkPosition::new(0, 0), chunk);
-    let (tx, rx) = mpsc::channel(1024);
+    let (tx, rx) = outbound::channel(1024);
     let player = world
         .spawn((
             Player,

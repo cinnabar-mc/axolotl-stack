@@ -16,6 +16,7 @@ use unastar_data::added::OwnedValue;
 use zuri_nbt::{NBTTag, tag};
 
 use crate::entity::components::PlayerSession;
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::BlockId;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
@@ -250,6 +251,23 @@ pub(crate) fn data_packet(pos: IVec3, actor: &BlockEntity) -> McpePacket {
     })
 }
 
+/// What those who see the actor at `pos` are told of it, as the senders of its kind tell
+/// it: not what a container holds or a vault has yet to give. `None` when there is nothing
+/// to tell.
+pub(crate) fn shown(world: &mut World, pos: IVec3) -> Option<McpePacket> {
+    if super::containers::kind_at(world, pos).is_some() {
+        return super::containers::shown(world, pos);
+    }
+    let chunk = chunk_entity(world, pos)?;
+    let actors = world.get::<ChunkData>(chunk)?.inner.block_entities();
+    let actor = actors
+        .iter()
+        .find(|actor| actor.position() == pos.to_array())?;
+    // One in its Java form has no network data yet.
+    actor.bedrock_bytes()?;
+    super::utility::shown(world, pos, actor)
+}
+
 /// Send `packet` to every player that sees the chunk holding `pos`, except
 /// `skip`.
 pub(crate) fn broadcast(world: &World, pos: IVec3, packet: &McpePacket, skip: Option<Entity>) {
@@ -259,8 +277,11 @@ pub(crate) fn broadcast(world: &World, pos: IVec3, packet: &McpePacket, skip: Op
     let Some(viewers) = world.get::<ChunkViewers>(chunk) else {
         return;
     };
+    let packet = SharedPacket::new(packet.clone());
     for viewer in viewers.iter().filter(|viewer| Some(*viewer) != skip) {
-        send(world, viewer, packet.clone());
+        if let Some(session) = world.get::<PlayerSession>(viewer) {
+            let _ = session.share(&packet);
+        }
     }
 }
 

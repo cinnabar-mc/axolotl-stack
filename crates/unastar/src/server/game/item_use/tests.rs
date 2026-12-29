@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
-use jolyne::valentine::{McpePacket, McpePacketData};
+use jolyne::valentine::McpePacketData;
 
 use super::*;
 use crate::entity::components::{EffectType, Effects, Hunger, PlayerInput, PlayerState, Rotation};
@@ -13,7 +13,7 @@ use crate::server::game::types::ItemRegistryResource;
 struct Harness {
     world: World,
     player: Entity,
-    rx: tokio::sync::mpsc::Receiver<McpePacket>,
+    rx: crate::network::outbound::Receiver,
 }
 
 impl Harness {
@@ -29,7 +29,7 @@ impl Harness {
         ));
         world.init_resource::<crate::ecs::resources::TickCounter>();
         world.insert_resource(crate::entity::item_drop::EntityRandom::seeded(7));
-        let (tx, rx) = tokio::sync::mpsc::channel(256);
+        let (tx, rx) = crate::network::outbound::channel(256);
         let mut main = MainInventory::default();
         for (slot, (name, count)) in hotbar.iter().enumerate() {
             main.0.set_item(slot, stack(name, *count)).unwrap();
@@ -337,7 +337,7 @@ fn chorus_fruit_teleports_onto_standable_ground_within_its_range() {
     world
         .resource_mut::<ChunkManager>()
         .insert(ChunkPosition::new(0, 0), chunk);
-    let (tx, mut rx) = tokio::sync::mpsc::channel(256);
+    let (tx, mut rx) = crate::network::outbound::channel(256);
     let start = glam::DVec3::new(8.5, 64.0, 8.5);
     let eye = glam::DVec3::new(0.0, crate::entity::item_drop::PLAYER_EYE_HEIGHT, 0.0);
     let player = world

@@ -949,7 +949,7 @@ fn a_skin_a_slow_client_missed_is_sent_later() {
             .world()
             .get::<crate::entity::components::PlayerSession>(viewer.entity)
             .unwrap();
-        while session.outbound_tx.try_send(filler.clone()).is_ok() {}
+        while session.outbound_tx.try_send(filler.clone().into()).is_ok() {}
     }
     h.route(skin_change(SESSION, new_skin("missed")));
     h.settle_skins();
@@ -999,7 +999,7 @@ fn large_skins_follow_the_player_lists_of_a_join() {
         0,
     );
     entry.0.serialized_skin = large("alex");
-    let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (outbound_tx, mut rx) = crate::network::outbound::channel(1 << 16);
     h.server
         .spawn_player_with_entry(
             PlayerSpawnData {

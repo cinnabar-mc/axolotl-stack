@@ -63,7 +63,7 @@ the lines it already took, and the server goes on.
 | `mspt_ms`, `stages_ms` | the whole tick, and the same time by stage, over all dimensions |
 | `entities_total`, `players_online`, `chunks_loaded` | loaded actors without the players, players, and chunks, of every dimension |
 | `chunks_sent`, `wire_bytes_out` | the `LevelChunk`s and the bytes of every batch the transport took since the last line, compressed and encrypted, joins and farewells included, without what the transport adds. A chunk is always in the line that has its bytes |
-| `packets_dropped` | packets that found a player's outbound queue full, since the last line; those of the tick a player leaves in are missing |
+| `packets_dropped` | packets a full outbound queue lost since the last line, without those sent again by themselves, such as changed blocks; those of the tick a player leaves in are missing |
 | `skipped_ticks` | ticks left out before this one because the loop was late: after a tick over 50 ms, or when something held the loop up between ticks, which no `mspt_ms` shows |
 
 Connections send between ticks, so what a tick queued is in the next line. `--bench-summary` prints

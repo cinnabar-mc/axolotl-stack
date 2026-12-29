@@ -39,9 +39,8 @@ pub(super) fn seed_dimension(world: &mut World, seed: u64) {
 #[cfg(test)]
 mod tests {
     use glam::{DVec3, IVec3};
-    use jolyne::valentine::{McpePacket, McpePacketData};
+    use jolyne::valentine::McpePacketData;
     use rand::RngCore;
-    use tokio::sync::mpsc::{Receiver, channel};
 
     use super::*;
     use crate::dimension::{Dimension, within};
@@ -52,6 +51,7 @@ mod tests {
     use crate::entity::mob::MobKind;
     use crate::entity::mob::components::Home;
     use crate::item::ItemStack;
+    use crate::network::outbound::{Receiver, channel};
     use crate::registry::BlockRegistry;
     use crate::registry::block::StateValue;
     use crate::server::game::blocks::{block_at, set_block};
@@ -123,18 +123,14 @@ mod tests {
     const TOP: i32 = 63;
 
     /// [`field_with`] nothing on it.
-    fn field(bench_seed: u64, eyes: DVec3) -> (GameServer, Receiver<McpePacket>) {
+    fn field(bench_seed: u64, eyes: DVec3) -> (GameServer, Receiver) {
         field_with(bench_seed, eyes, &[])
     }
 
     /// A server started with `bench_seed`, with a field of dirt up to [`TOP`] that ticks for
     /// a watcher at `eyes`, and what the watcher is sent. The chunks load with `blocks` in
     /// them, which nobody was told of.
-    fn field_with(
-        bench_seed: u64,
-        eyes: DVec3,
-        blocks: &[(IVec3, u32)],
-    ) -> (GameServer, Receiver<McpePacket>) {
+    fn field_with(bench_seed: u64, eyes: DVec3, blocks: &[(IVec3, u32)]) -> (GameServer, Receiver) {
         let mut server = server(Some(bench_seed));
         let (tx, sent) = channel(1 << 16);
         let world = server.ecs.world_mut();
@@ -173,7 +169,7 @@ mod tests {
         set_block(server.ecs.world_mut(), at, state(name), false);
     }
 
-    fn ticks(server: &mut GameServer, sent: &mut Receiver<McpePacket>, ticks: usize) {
+    fn ticks(server: &mut GameServer, sent: &mut Receiver, ticks: usize) {
         for _ in 0..ticks {
             server.tick();
             while sent.try_recv().is_ok() {}
@@ -276,7 +272,7 @@ mod tests {
     /// when a block beside it changes.
     fn deaths(
         server: &mut GameServer,
-        sent: &mut Receiver<McpePacket>,
+        sent: &mut Receiver,
         spots: &[(IVec3, IVec3)],
     ) -> Vec<usize> {
         let alive = Some(state(CORAL));

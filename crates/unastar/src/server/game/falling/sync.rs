@@ -114,11 +114,9 @@ pub(super) fn remove_landed(world: &mut World) {
 
 #[cfg(test)]
 mod tests {
+    use crate::network::outbound;
     use bevy_ecs::system::RunSystemOnce;
-    use jolyne::valentine::{
-        McpePacket, McpePacketData, UpdateBlockSyncedPacket, UpdateSubChunkBlocksPacket,
-    };
-    use tokio::sync::mpsc;
+    use jolyne::valentine::{McpePacketData, UpdateBlockSyncedPacket, UpdateSubChunkBlocksPacket};
     use valentine::bedrock::codec::BedrockCodec;
 
     use super::super::tests::{run, world};
@@ -156,10 +154,10 @@ mod tests {
     }
 
     /// A world one player sees, and what it is sent.
-    fn watched() -> (World, mpsc::Receiver<McpePacket>) {
+    fn watched() -> (World, outbound::Receiver) {
         let (mut world, chunk) = world();
         world.insert_resource(ServerConfigResource(Default::default()));
-        let (tx, rx) = mpsc::channel(256);
+        let (tx, rx) = outbound::channel(256);
         let player = world
             .spawn((
                 PlayerSession::new(1, "viewer".into(), None, None, tx),
@@ -173,7 +171,7 @@ mod tests {
     }
 
     /// One tick, and what the player was sent in it.
-    fn tick(world: &mut World, rx: &mut mpsc::Receiver<McpePacket>) -> Vec<McpePacketData> {
+    fn tick(world: &mut World, rx: &mut outbound::Receiver) -> Vec<McpePacketData> {
         world
             .resource_mut::<bevy_ecs::message::Messages<BlockBroadcastEvent>>()
             .clear();

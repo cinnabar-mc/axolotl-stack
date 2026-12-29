@@ -99,7 +99,7 @@ struct Session {
     budget: SessionBudget,
     queues: InboundQueues,
     events: mpsc::Receiver<NetworkEvent>,
-    outbound: mpsc::Sender<McpePacket>,
+    outbound: outbound::Sender,
     ticks: broadcast::Sender<()>,
     traffic: Arc<Traffic>,
 }
@@ -160,7 +160,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
     let mut queues = InboundQueues::default();
     queues.register(SESSION, inbound_rx);
     let (event_tx, events) = mpsc::channel(4);
-    let (outbound, outbound_rx) = mpsc::channel(4);
+    let (outbound, outbound_rx) = outbound::channel(4);
     let (ticks, tick_rx) = broadcast::channel(4);
     let task = tokio::spawn(run_network_loop(
         server,
@@ -271,7 +271,7 @@ fn a_stalled_tick_stops_reads_and_keeps_the_connection() {
 
         session
             .outbound
-            .send(TextPacket::default().into())
+            .send(McpePacket::from(TextPacket::default()).into())
             .await
             .unwrap();
         // Until the loop has taken the packet, a tick finds nothing to flush.
@@ -451,7 +451,7 @@ fn a_stalled_flush_releases_shared_bytes_mid_batch() {
         session.stall.ticks.set(session.ticks.clone()).unwrap();
         session
             .outbound
-            .try_send(TextPacket::default().into())
+            .try_send(McpePacket::from(TextPacket::default()).into())
             .unwrap();
         let batch = [view_request(1, 40_000), view_request(2, 1)];
         session.client.send_batch(&batch, true).await.unwrap();
@@ -474,7 +474,7 @@ impl Session {
     }
 
     /// Queues `packets` for the client and lets the session's task take them.
-    async fn queue(&self, packets: impl IntoIterator<Item = McpePacket>) {
+    async fn queue(&self, packets: impl IntoIterator<Item = Outbound>) {
         for packet in packets {
             self.outbound.send(packet).await.unwrap();
         }
@@ -482,7 +482,13 @@ impl Session {
     }
 }
 
-/// A chunk and its bytes count together, when they go out and not before.
+/// `packet` for one session.
+fn own(packet: impl Into<McpePacket>) -> Outbound {
+    packet.into().into()
+}
+
+/// A chunk and its bytes count together, when they go out and not before, also one that is
+/// encoded once for several sessions.
 #[test]
 fn traffic_is_what_the_client_receives() {
     on_big_stack(|| async {
@@ -490,9 +496,13 @@ fn traffic_is_what_the_client_receives() {
         let join = session.traffic.take();
         assert!(join.wire_bytes > 0, "a join is traffic too");
         assert_eq!(join.chunks, 0);
-        let chunk = || LevelChunkPacket::default().into();
-        let text = || TextPacket::default().into();
-        session.queue([chunk(), chunk(), text()]).await;
+        let shared = outbound::SharedPacket::new(LevelChunkPacket::default());
+        let packets = [
+            Outbound::from(&shared),
+            own(LevelChunkPacket::default()),
+            own(TextPacket::default()),
+        ];
+        session.queue(packets).await;
         assert_eq!(session.traffic.take(), Sent::default(), "nothing went out");
         session.ticks.send(()).unwrap();
         session.settle().await;
@@ -518,7 +528,7 @@ fn traffic_has_what_is_sent_as_the_connection_closes() {
         let mut session = session().await;
         let join = session.traffic.take();
         let farewell = jolyne::valentine::DisconnectPacket::default();
-        let packets = [LevelChunkPacket::default().into(), farewell.into()];
+        let packets = [own(LevelChunkPacket::default()), own(farewell)];
         session.queue(packets).await;
         session.disconnect().await;
         let sent = session.traffic.take();
@@ -533,7 +543,7 @@ fn traffic_has_what_is_sent_as_the_connection_closes() {
 fn traffic_has_nothing_the_transport_refused() {
     on_big_stack(|| async {
         let session = session().await;
-        session.queue([LevelChunkPacket::default().into()]).await;
+        session.queue([own(LevelChunkPacket::default())]).await;
         session.traffic.take();
         session.ticks.send(()).unwrap();
         // The other end is gone before the tick is heard.

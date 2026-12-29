@@ -2,11 +2,11 @@
 //! another one that moved apart, became a spectator, died, rose, left and fell
 //! (`testdata/bds-1.26.51-locator-bar.json`).
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use jolyne::auth::ClientData;
 use jolyne::valentine::McpePacketData;
 use serde::Deserialize;
-use tokio::sync::mpsc;
 use valentine::bedrock::codec::BedrockCodec;
 
 use super::*;
@@ -122,7 +122,7 @@ struct Stage {
     schedule: Schedule,
     viewer: Entity,
     target: Option<Entity>,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
     ours: Vec<Uuid>,
     native: Vec<Uuid>,
 }
@@ -132,7 +132,7 @@ impl Stage {
         let mut world = World::new();
         world.insert_resource(GameRules::default());
         world.insert_resource(ChunkManager::new(WorldConfig::void_spawn_platform(1)));
-        let (tx, rx) = mpsc::channel(256);
+        let (tx, rx) = outbound::channel(256);
         let viewer = world
             .spawn((
                 Player,

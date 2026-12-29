@@ -231,7 +231,7 @@ fn game_mode_changes_reach_every_player_like_bds() {
         let mut receivers = Vec::new();
         let mut target = None;
         for id in [native.targetplayer.actor_unique_id, 1] {
-            let (tx, rx) = tokio::sync::mpsc::channel(8);
+            let (tx, rx) = crate::network::outbound::channel(8);
             let entity = world
                 .spawn((
                     Player,

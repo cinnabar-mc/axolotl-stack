@@ -17,10 +17,10 @@ use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec2, DVec3};
+use jolyne::valentine::ActorEventPacket;
 use jolyne::valentine::types::{
     ActorRuntimeId, EnumsActorEvent, ItemUseOnActorInventoryTransaction,
 };
-use jolyne::valentine::{ActorEventPacket, McpePacket};
 use rand::Rng;
 use unastar_data::actor_components::body::ActorDamageCause;
 
@@ -50,6 +50,7 @@ use crate::entity::mob::{MobKind, constants};
 use crate::entity::player_life::pvp::{self, Swing};
 use crate::entity::vehicle::{self, Vehicle, VehicleClass};
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::protection::{Exploit, Protection, report};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
@@ -571,7 +572,7 @@ pub fn send_actor_event(world: &World, entity: Entity, event: EnumsActorEvent, d
     ) else {
         return;
     };
-    let packet = McpePacket::from(ActorEventPacket {
+    let packet = SharedPacket::new(ActorEventPacket {
         target_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id.0 as u64,
         },
@@ -581,7 +582,7 @@ pub fn send_actor_event(world: &World, entity: Entity, event: EnumsActorEvent, d
     });
     for viewer in &viewers.viewers {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

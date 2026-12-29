@@ -28,6 +28,7 @@ use super::{LiquidStates, LiquidTarget, Liquids, evaporate};
 use crate::entity::components::PlayerSession;
 use crate::entity::mob::net::flair::Flair;
 use crate::entity::systems::BlockSource;
+use crate::network::outbound::SharedPacket;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockId, LiquidKind};
 use crate::server::game::block_update::UpdateTarget;
@@ -564,7 +565,7 @@ pub(crate) fn send_layer(world: &World, stored: &blocks::Stored, pos: IVec3) {
     let Some(layer) = stored.layer else {
         return;
     };
-    let packet = UpdateBlockPacket {
+    let packet = SharedPacket::new(UpdateBlockPacket {
         block_position: BlockPos {
             x: pos.x,
             y: pos.y,
@@ -573,11 +574,11 @@ pub(crate) fn send_layer(world: &World, stored: &blocks::Stored, pos: IVec3) {
         block_runtime_id: crate::server::game::types::block_network_ids(world).to_wire(layer),
         flags: FLAGS,
         layer: 1,
-    };
+    });
     if let Some(viewers) = world.get::<ChunkViewers>(stored.chunk) {
         for viewer in viewers.iter() {
             if let Some(session) = world.get::<PlayerSession>(viewer) {
-                let _ = session.send(McpePacket::from(packet.clone()));
+                let _ = session.share(&packet);
             }
         }
     }
@@ -681,9 +682,10 @@ pub(crate) fn send_batch(world: &World, changes: &[Change], repeats: Repeats) {
             continue;
         };
         if let Some(viewers) = world.get::<ChunkViewers>(chunk) {
+            let packet = SharedPacket::new(packet);
             for viewer in viewers.iter() {
                 if let Some(session) = world.get::<PlayerSession>(viewer) {
-                    let _ = session.send(packet.clone());
+                    let _ = session.share(&packet);
                 }
             }
         }

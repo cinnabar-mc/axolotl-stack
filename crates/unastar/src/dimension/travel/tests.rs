@@ -5,6 +5,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use bytes::BytesMut;
 use glam::DVec3;
@@ -15,7 +16,6 @@ use jolyne::valentine::{
     ChangeDimensionPacket, McpePacket, McpePacketArgs, McpePacketData, PlayerActionPacket,
     PlayerAuthInputPacket, ServerboundLoadingScreenPacket,
 };
-use tokio::sync::mpsc::Receiver;
 
 use super::exchange::{Arriving, Landing};
 use super::*;
@@ -64,7 +64,7 @@ mod the_end;
 struct Client {
     session: u64,
     name: &'static str,
-    rx: Receiver<McpePacket>,
+    rx: Receiver,
     /// Answers a change of dimension at once, as a client does.
     answers: bool,
     /// What it was sent, with the turn.
@@ -110,7 +110,7 @@ impl Room {
         position: DVec3,
         saved_data: Option<PlayerData>,
     ) {
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         let data = PlayerSpawnData {
             session_id: session,
             display_name: name.into(),
@@ -1512,4 +1512,76 @@ fn a_player_joins_again_in_the_nether_of_the_saved_world() {
         assert_eq!(block(&mut room), Some(*blocks::DIAMOND_ORE));
         runtime.block_on(room.server.save_and_close_storage());
     }
+}
+
+/// Blocks that a full queue kept from a player stay in the dimension they are in: nothing
+/// is told at their places in the one it goes to.
+#[test]
+fn blocks_it_was_not_told_of_stay_behind() {
+    use bevy_ecs::system::RunSystemOnce;
+    use jolyne::valentine::types::BlockPos;
+    use jolyne::valentine::{ChunkRadiusUpdatedPacket, UpdateBlockPacket};
+
+    use crate::entity::components::PlayerSession;
+    use crate::world::ecs::ChunkViewers;
+    let mut room = Room::new();
+    room.join(1, "Walker", HOME);
+    // Keeps the place loaded in the Nether.
+    room.join(2, "Dweller", HOME);
+    room.go(2, Nether);
+    room.settle();
+    let at = (HOME - DVec3::Y).floor().as_ivec3();
+    let filler = || McpePacket::from(ChunkRadiusUpdatedPacket { chunk_radius: 1 });
+    room.with(1, |world, player| {
+        let session = world.get::<PlayerSession>(player).unwrap();
+        while session.send(filler()) {}
+        let block = UpdateBlockPacket {
+            block_position: BlockPos {
+                x: at.x,
+                y: at.y,
+                z: at.z,
+            },
+            ..Default::default()
+        };
+        assert!(!session.send(block.into()));
+    });
+    // Its queue has room for the journey, but not for what can wait.
+    let crowd = 4_096;
+    while room.client(1).rx.try_recv().is_ok() {}
+    room.run(&format!(
+        "execute as Walker in nether run tp @s {} {} {}",
+        HOME.x, HOME.y, HOME.z
+    ));
+    for turn in 0.. {
+        assert!(turn < 1_000, "it never left");
+        room.with(1, |world, player| {
+            let session = world.get::<PlayerSession>(player).unwrap();
+            for _ in 0..crowd {
+                assert!(session.send(filler()));
+            }
+        });
+        room.turn();
+        if room.actor(1).dimension() == Nether {
+            break;
+        }
+    }
+    room.got(1);
+    // As soon as it sees the place there.
+    room.with(1, |world, player| {
+        let (x, z) = world_to_chunk_coords(at.x, at.z);
+        let chunk = world.resource::<ChunkManager>().get_by_coords(x, z);
+        let mut viewers = world.get_mut::<ChunkViewers>(chunk.unwrap()).unwrap();
+        viewers.insert(player);
+        world
+            .run_system_once(crate::server::broadcast::send_owed_blocks)
+            .unwrap();
+    });
+    let told = std::iter::from_fn(|| room.client(1).rx.try_recv().ok());
+    let blocks = told.filter(|packet| {
+        matches!(
+            packet.data,
+            McpePacketData::UpdateSubChunkBlocksPacket(_) | McpePacketData::UpdateBlockPacket(_)
+        )
+    });
+    assert_eq!(blocks.count(), 0);
 }

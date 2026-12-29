@@ -525,9 +525,7 @@ mod tests {
         assert!((0.0..constants::XP_ORB_SPAWN_VERTICAL).contains(&f64::from(v.y)));
     }
 
-    fn server_with_player(
-        eye: DVec3,
-    ) -> (GameServer, Entity, tokio::sync::mpsc::Receiver<McpePacket>) {
+    fn server_with_player(eye: DVec3) -> (GameServer, Entity, crate::network::outbound::Receiver) {
         let mut server = GameServer::with_config(ServerConfig {
             world: crate::world::WorldConfig::void_spawn_platform(1),
             ..ServerConfig::default()
@@ -544,7 +542,7 @@ mod tests {
         world
             .resource_mut::<ChunkManager>()
             .insert(ChunkPosition::new(0, 0), chunk);
-        let (tx, rx) = tokio::sync::mpsc::channel(1024);
+        let (tx, rx) = crate::network::outbound::channel(1024);
         let player = world
             .spawn((
                 Player,

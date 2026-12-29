@@ -139,7 +139,7 @@ pub(crate) fn tell(world: &mut World) {
 
 #[cfg(test)]
 mod tests {
-    use jolyne::valentine::{McpePacket, McpePacketData};
+    use jolyne::valentine::McpePacketData;
 
     use super::*;
     use crate::entity::components::PlayerSession;
@@ -148,7 +148,7 @@ mod tests {
     use crate::world::chunk::{Chunk, blocks};
     use crate::world::ecs::{ChunkManager, ChunkPosition, ChunkViewers};
 
-    fn watched() -> (World, tokio::sync::mpsc::Receiver<McpePacket>) {
+    fn watched() -> (World, crate::network::outbound::Receiver) {
         let mut world = World::new();
         world.insert_resource(ChunkManager::new(
             crate::world::WorldConfig::void_spawn_platform(1),
@@ -160,7 +160,7 @@ mod tests {
             Default::default(),
         ));
         world.insert_resource(bevy_ecs::message::Messages::<BlockBroadcastEvent>::default());
-        let (tx, rx) = tokio::sync::mpsc::channel(256);
+        let (tx, rx) = crate::network::outbound::channel(256);
         let viewer = world
             .spawn(PlayerSession::new(1, "viewer".into(), None, None, tx))
             .id();
@@ -176,7 +176,7 @@ mod tests {
     }
 
     /// The number of blocks each packet names.
-    fn sizes(rx: &mut tokio::sync::mpsc::Receiver<McpePacket>) -> Vec<usize> {
+    fn sizes(rx: &mut crate::network::outbound::Receiver) -> Vec<usize> {
         std::iter::from_fn(|| rx.try_recv().ok())
             .map(|packet| match packet.data {
                 McpePacketData::UpdateBlockPacket(_) => 1,

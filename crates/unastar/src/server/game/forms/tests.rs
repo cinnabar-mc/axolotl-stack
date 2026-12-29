@@ -1,9 +1,9 @@
 //! Forms from the plugin's request to the answer it hears, over the packets.
 
+use crate::network::outbound;
 use jolyne::valentine::McpePacketData;
 use jolyne::valentine::types::EnumsModalFormCancelReason;
 use serde_json::json;
-use tokio::sync::mpsc;
 
 use super::*;
 use crate::ecs::events::PluginAction;
@@ -12,14 +12,14 @@ use crate::server::game::{GameServer, queue_actions};
 struct Shown {
     world: World,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 fn player() -> Shown {
     let mut world = World::new();
     world.insert_resource(EventBuffer::default());
     world.insert_resource(crate::ecs::events::ActionQueue::default());
-    let (tx, rx) = mpsc::channel(64);
+    let (tx, rx) = outbound::channel(64);
     let session = PlayerSession::new(1, "p".into(), None, None, tx);
     let player = world.spawn(session).id();
     Shown { world, player, rx }
@@ -195,7 +195,7 @@ fn unanswered_forms_are_bounded_and_close_together() {
         McpePacketData::ClientboundCloseFormPacket(_)
     ));
 
-    drop(std::mem::replace(&mut shown.rx, mpsc::channel(1).1));
+    drop(std::mem::replace(&mut shown.rx, outbound::channel(1).1));
     let id = shown.show(&buttons(1));
     assert_eq!(shown.heard(), [(id, Answer::Closed)]);
 }

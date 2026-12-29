@@ -10,15 +10,14 @@ use jolyne::valentine::types::{
     SoundDataEventStop,
 };
 use jolyne::valentine::{
-    BlockPos, ClientboundUpdateSoundDataPacket, McpePacket, PlaySoundPacket, RecordStartedPacket,
+    BlockPos, ClientboundUpdateSoundDataPacket, PlaySoundPacket, RecordStartedPacket,
 };
-
-use tokio::sync::mpsc::WeakSender;
 
 use super::chunk_entity;
 use super::playing::length;
 use crate::ecs::TickCounter;
 use crate::entity::components::PlayerSession;
+use crate::network::outbound::{self, SharedPacket};
 use crate::world::ecs::ChunkViewers;
 
 /// The handles count from here, over all those of plugins' sounds (`plugin::manager`),
@@ -39,7 +38,7 @@ pub(super) struct Music {
     pub ends: u64,
     /// Those who were told of its start. They may see the jukebox no more, or have left:
     /// this keeps no connection open.
-    listeners: Vec<WeakSender<McpePacket>>,
+    listeners: Vec<outbound::WeakSender>,
 }
 
 pub(super) fn now(world: &World) -> u64 {
@@ -53,12 +52,12 @@ pub(super) fn start(world: &World, pos: IVec3, disc: &str) -> Option<Music> {
     let tune = disc.strip_prefix("minecraft:music_disc_")?;
     let music = NEXT.fetch_add(1, Ordering::Relaxed);
     let centre = pos.as_dvec3() + DVec3::splat(0.5);
-    let sound = McpePacket::from(PlaySoundPacket {
+    let sound = SharedPacket::new(PlaySoundPacket {
         bypass_listener_range_check: true,
         server_sound_handle: Some(handle(music)),
         ..crate::command::exec::play_sound(&format!("record.{tune}"), centre, 1.0, 1.0)
     });
-    let started = McpePacket::from(RecordStartedPacket {
+    let started = SharedPacket::new(RecordStartedPacket {
         block_position: BlockPos {
             x: pos.x,
             y: pos.y,
@@ -70,8 +69,8 @@ pub(super) fn start(world: &World, pos: IVec3, disc: &str) -> Option<Music> {
     let mut listeners = Vec::new();
     for viewer in viewers.into_iter().flat_map(ChunkViewers::iter) {
         if let Some(session) = world.get::<PlayerSession>(viewer) {
-            let _ = session.send(sound.clone());
-            let _ = session.send(started.clone());
+            let _ = session.share(&sound);
+            let _ = session.share(&started);
             listeners.push(session.outbound_tx.downgrade());
         }
     }
@@ -85,14 +84,18 @@ pub(super) fn start(world: &World, pos: IVec3, disc: &str) -> Option<Music> {
 impl Music {
     /// Stops it for those who hear it.
     pub fn stop(self) {
-        let packet = McpePacket::from(ClientboundUpdateSoundDataPacket {
+        let packet = SharedPacket::new(ClientboundUpdateSoundDataPacket {
             server_sound_handle: handle(self.handle),
             event: ClientboundUpdateSoundDataPacketEvent::Stop(SoundDataEventStop {
                 type_: EnumsSoundDataEventType::Stop,
             }),
         });
-        for listener in self.listeners.iter().filter_map(WeakSender::upgrade) {
-            let _ = listener.try_send(packet.clone());
+        for listener in self
+            .listeners
+            .iter()
+            .filter_map(outbound::WeakSender::upgrade)
+        {
+            let _ = listener.try_send((&packet).into());
         }
     }
 }

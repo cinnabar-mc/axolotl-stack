@@ -3,6 +3,7 @@
 
 use crate::command::exec::PermissionLevel;
 use crate::entity::components::GameMode;
+use crate::network::outbound;
 use crate::server::game::join::announce_player;
 use crate::server::game::packet_queues::{ChatAction, ChatPacketQueue};
 use crate::server::game::types::ServerWorldTemplate;
@@ -15,8 +16,7 @@ use jolyne::valentine::types::{
     EnumsGameType, EnumsPlayerPermissionLevel, EnumsSharedTypesLegacyDifficulty,
     GameRule as WireGameRule, GameRuleRuleValue, SyncWorldClocksPacketData,
 };
-use jolyne::valentine::{McpePacket, McpePacketData, StartGamePacket};
-use tokio::sync::mpsc;
+use jolyne::valentine::{McpePacketData, StartGamePacket};
 
 /// Abilities bits (`UpdateAbilities` layer values).
 const MAY_FLY: u32 = 1 << 10;
@@ -37,11 +37,11 @@ fn server(difficulty: Difficulty) -> GameServer {
 struct Joined {
     entity: Entity,
     session: u64,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 fn join(server: &mut GameServer, session: u64, name: &str) -> Joined {
-    let (outbound_tx, rx) = mpsc::channel(1 << 16);
+    let (outbound_tx, rx) = outbound::channel(1 << 16);
     let entity = server
         .spawn_player(PlayerSpawnData {
             session_id: session,

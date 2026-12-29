@@ -32,6 +32,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::mob::persistence::{Exchanged, MobUniqueId};
 use crate::entity::send_range::{Candidates, ViewerChanges};
 use crate::item::nbt::write_sorted;
+use crate::network::outbound::SharedPacket;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::{Connectable, connectable};
 use crate::server::game::types::BlockRegistryResource;
@@ -222,18 +223,19 @@ pub(crate) fn add_actor_packet(
 pub fn sync_knot_viewers(
     sessions: Query<(Entity, &PlayerSession, Option<&Position>)>,
     mut knots: Query<(&RuntimeId, &Position, &EntityMetadata, &mut ActorViewers), With<LeashKnot>>,
+    mut candidates: Local<Candidates>,
 ) {
     if knots.is_empty() {
         return;
     }
-    let candidates = Candidates::new(
+    candidates.update(
         sessions
             .iter()
             .filter_map(|(entity, _, position)| Some((entity, position?.0))),
     );
     for (runtime_id, position, metadata, mut viewers) in &mut knots {
         let desired = candidates.in_range_of(position.0, None);
-        let changes = ViewerChanges::update(&mut viewers, &desired, &candidates);
+        let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
         for viewer in &changes.gone {
             if let Ok((_, session, _)) = sessions.get(*viewer) {
                 let _ = session.send(McpePacket::from(RemoveActorPacket {
@@ -246,10 +248,10 @@ pub fn sync_knot_viewers(
         if changes.fresh.is_empty() {
             continue;
         }
-        let spawn = McpePacket::from(add_actor_packet(runtime_id.0, position.0, metadata));
+        let spawn = SharedPacket::new(add_actor_packet(runtime_id.0, position.0, metadata));
         for viewer in changes.fresh {
             if let Ok((_, session, _)) = sessions.get(viewer)
-                && session.send(spawn.clone())
+                && session.share(&spawn)
             {
                 viewers.viewers.push(viewer);
             }

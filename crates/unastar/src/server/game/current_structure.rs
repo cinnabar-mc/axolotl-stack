@@ -23,11 +23,12 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{CurrentStructureFeaturePacket, McpePacket};
+use jolyne::valentine::CurrentStructureFeaturePacket;
 
 use crate::ecs::TickCounter;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ActorViewers, Player, PlayerSession, Position};
+use crate::network::outbound::SharedPacket;
 use crate::world::chunk::Chunk;
 use crate::world::ecs::{ChunkData, ChunkManager, world_to_chunk_coords};
 use crate::world::known_structures::{BlockBox, KnownStructure, OUTPOST};
@@ -75,13 +76,13 @@ pub fn tell_players(
             .get_by_coords(x, z)
             .and_then(|chunk| chunks.get(chunk).ok())
             .and_then(|chunk| structure_at(&chunk.inner, feet));
-        let packet = McpePacket::from(CurrentStructureFeaturePacket {
+        let packet = SharedPacket::new(CurrentStructureFeaturePacket {
             current_structure_feature: structure.map_or("", |known| &known.name).into(),
         });
-        let _ = session.send(packet.clone());
+        let _ = session.share(&packet);
         for viewer in viewers.into_iter().flat_map(|seen_by| &seen_by.viewers) {
             if let Ok(session) = sessions.get(*viewer) {
-                let _ = session.send(packet.clone());
+                let _ = session.share(&packet);
             }
         }
     }

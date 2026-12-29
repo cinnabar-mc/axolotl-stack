@@ -742,7 +742,7 @@ fn the_items_on_the_screen_wait_for_the_next_trade_like_bds() {
 fn a_trader_serves_one_player_at_a_time() {
     let mut shop = Shop::new(ARROW);
     let first = shop.h.player;
-    let (outbound_tx, _packets) = tokio::sync::mpsc::channel(1 << 16);
+    let (outbound_tx, _packets) = crate::network::outbound::channel(1 << 16);
     let second = shop
         .h
         .server

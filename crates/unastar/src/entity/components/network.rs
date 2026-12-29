@@ -1,11 +1,12 @@
 //! Client-side visibility of actors (players included).
 
+use crate::network::outbound::SharedPacket;
 use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use glam::DVec3;
+use jolyne::valentine::RemoveActorPacket;
 use jolyne::valentine::types::ActorUniqueId;
-use jolyne::valentine::{McpePacket, RemoveActorPacket};
 
 use super::{PlayerSession, RuntimeEntityId, RuntimeId};
 
@@ -24,6 +25,9 @@ pub struct ActorViewers {
     /// Viewers that went out of range this tick; they get `RemoveActor`
     /// in the next one if they are still out (see `send_range`).
     pub leaving: Vec<Entity>,
+    /// Viewers whose full queue had no room for an update of an item or a falling
+    /// block, until they are told all of it.
+    pub behind: Vec<Entity>,
     /// Feet position last broadcast.
     pub last_position: DVec3,
     /// Velocity last broadcast.
@@ -45,14 +49,14 @@ fn actor_viewers_on_remove(world: DeferredWorld<'_>, context: HookContext) {
     else {
         return;
     };
-    let packet = RemoveActorPacket {
+    let packet = SharedPacket::new(RemoveActorPacket {
         target_actor_id: ActorUniqueId {
             actor_unique_id: unique_id,
         },
-    };
+    });
     for viewer in &viewers.viewers {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(McpePacket::from(packet.clone()));
+            let _ = session.share(&packet);
         }
     }
 }

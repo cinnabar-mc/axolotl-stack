@@ -63,6 +63,7 @@ use crate::entity::mob::{
 };
 use crate::entity::player_life::pvp::{CREATIVE_REACH, SURVIVAL_REACH};
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::protection::Exploit;
 use crate::registry::collision::Aabb;
 use crate::registry::tables::Tables;
@@ -1074,17 +1075,17 @@ pub(crate) fn broadcast_actor_event(world: &World, mob: Entity, event: EnumsActo
     else {
         return;
     };
-    let packet = ActorEventPacket {
+    let packet = SharedPacket::new(ActorEventPacket {
         target_runtime_id: ActorRuntimeId {
             actor_runtime_id: runtime_id.0 as u64,
         },
         event_id: event,
         data,
         fire_at_position: None,
-    };
+    });
     for viewer in &viewers.viewers {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(McpePacket::from(packet.clone()));
+            let _ = session.share(&packet);
         }
     }
 }

@@ -307,18 +307,14 @@ fn build_platform_uses_the_login_device_os_numbers() {
 
 mod server {
     use super::super::PLAYER_COLOURS;
+    use crate::network::outbound::{Receiver, channel};
     use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
     use glam::DVec3;
-    use jolyne::valentine::{McpePacket, McpePacketData};
-    use tokio::sync::mpsc::{Receiver, channel};
+    use jolyne::valentine::McpePacketData;
 
     /// A join as the connection task runs it: the roster place and the
     /// packets before `StartGame`, then the spawn in the game loop.
-    fn join(
-        server: &mut GameServer,
-        session: u64,
-        name: &str,
-    ) -> (Vec<McpePacketData>, Receiver<McpePacket>) {
+    fn join(server: &mut GameServer, session: u64, name: &str) -> (Vec<McpePacketData>, Receiver) {
         let (outbound_tx, outbound_rx) = channel(256);
         let uuid = format!("00000000-0000-0000-0000-{session:012}");
         let client = jolyne::auth::client::default_client_data(name, uuid.parse().unwrap());
@@ -364,7 +360,7 @@ mod server {
         (before, outbound_rx)
     }
 
-    fn drain(rx: &mut Receiver<McpePacket>) -> Vec<McpePacketData> {
+    fn drain(rx: &mut Receiver) -> Vec<McpePacketData> {
         std::iter::from_fn(|| rx.try_recv().ok().map(|packet| packet.data)).collect()
     }
 

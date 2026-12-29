@@ -91,7 +91,7 @@ fn spears_take_the_enchantments_bds_puts_on_them() {
         operators: vec![XUID.into()],
         ..ServerConfig::default()
     });
-    let (outbound_tx, mut rx) = tokio::sync::mpsc::channel(1 << 16);
+    let (outbound_tx, mut rx) = crate::network::outbound::channel(1 << 16);
     let player = server
         .spawn_player(PlayerSpawnData {
             session_id: SESSION,

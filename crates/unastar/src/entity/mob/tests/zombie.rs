@@ -2,12 +2,12 @@
 //! equality, targeting and melee hits on players, daylight burning, baby
 //! size and speed, and loot. Door breaking is in `tests::doors`.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
-use jolyne::valentine::{AddActorPacket, McpePacket, McpePacketData};
-use tokio::sync::mpsc;
+use jolyne::valentine::{AddActorPacket, McpePacketData};
 use unastar_data::actor_components::body::ActorDamageCause;
 use valentine::bedrock::codec::BedrockCodec;
 
@@ -40,7 +40,7 @@ const MIDNIGHT: i64 = 18_000;
 struct Harness {
     server: GameServer,
     player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A grass floor at y = 63 over chunks -1..=1 × -1..=1 at `time`, viewed by
@@ -54,7 +54,7 @@ fn harness(seed: u64, difficulty: Difficulty, time: i64, mode: GameMode) -> Harn
     world.insert_resource(EntityRandom::seeded(seed));
     *world.resource_mut::<Difficulty>() = difficulty;
     crate::world::clock::set_time(world, time);
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

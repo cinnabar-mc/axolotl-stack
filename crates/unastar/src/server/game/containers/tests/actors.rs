@@ -156,7 +156,7 @@ fn two_players_cannot_both_take_an_item() {
     with_world(GameMode::Survival, |h| {
         let carrier = carrier(h, CHEST_CART, NEAR);
         put(h, carrier, 0, DIAMOND, 1);
-        let (tx, mut seen) = tokio::sync::mpsc::channel(8192);
+        let (tx, mut seen) = crate::network::outbound::channel(8192);
         let other = h
             .server
             .spawn_player(crate::PlayerSpawnData {

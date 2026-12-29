@@ -4,14 +4,14 @@
 //! zombie standing in for it. A mob that becomes spawnable joins the lists
 //! of the components it uses.
 
+use crate::network::outbound;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::McpePacketData;
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
-use jolyne::valentine::{McpePacket, McpePacketData};
 use rand::SeedableRng;
 use rand::rngs::StdRng;
-use tokio::sync::mpsc;
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use crate::entity::EntityRandom;
@@ -83,7 +83,7 @@ pub(super) fn block(name: &str) -> u32 {
 pub(super) struct Arena {
     pub(super) server: GameServer,
     pub(super) player: Entity,
-    rx: mpsc::Receiver<McpePacket>,
+    rx: outbound::Receiver,
 }
 
 /// A grass floor whose top is y = 64 over chunks -1..=1 × -1..=1, plus the
@@ -118,7 +118,7 @@ pub(super) fn arena_of(
     world.insert_resource(RandomTickRandom(StdRng::seed_from_u64(seed)));
     *world.resource_mut::<Difficulty>() = difficulty;
     crate::world::clock::set_time(world, MIDNIGHT);
-    let (tx, rx) = mpsc::channel(1 << 16);
+    let (tx, rx) = outbound::channel(1 << 16);
     let player = world
         .spawn((
             Player,

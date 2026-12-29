@@ -9,12 +9,13 @@
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::SystemParam;
+use jolyne::valentine::SetActorLinkPacket;
 use jolyne::valentine::types::{ActorLink, ActorUniqueId, EnumsActorLinkType};
-use jolyne::valentine::{McpePacket, SetActorLinkPacket};
 
 use super::{Riders, Riding, Seated, riders_of};
 use crate::entity::components::{ActorViewers, PlayerSession, RuntimeEntityId, RuntimeId};
 use crate::entity::mob::ai::wire_actor_id;
+use crate::network::outbound::SharedPacket;
 
 fn link(mount: i64, rider: i64, kind: EnumsActorLinkType, asked: bool) -> ActorLink {
     ActorLink {
@@ -98,10 +99,10 @@ fn sees(world: &World, viewer: Entity, actor: Entity) -> bool {
 }
 
 fn send(world: &World, viewers: &[Entity], link: ActorLink) {
-    let packet = McpePacket::from(SetActorLinkPacket { link });
+    let packet = SharedPacket::new(SetActorLinkPacket { link });
     for viewer in viewers {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

@@ -191,7 +191,7 @@ fn packets(case: &Value) -> (Vec<McpePacketData>, IVec3) {
     for _ in 0..10 {
         tick_redstone(&mut world);
     }
-    let (tx, mut rx) = tokio::sync::mpsc::channel(4096);
+    let (tx, mut rx) = crate::network::outbound::channel(4096);
     let viewer = world
         .spawn(PlayerSession::new(1, "watcher".into(), None, None, tx))
         .id();

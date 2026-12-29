@@ -1,10 +1,10 @@
 //! Headless behaviour tests: a real `GameServer` ticking cows over terrain
 //! built in loaded chunks.
 
+use crate::network::outbound::Receiver;
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{McpePacket, McpePacketData, actor_flags};
-use tokio::sync::mpsc::Receiver;
+use jolyne::valentine::{McpePacketData, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 
 use super::MobBrain;
@@ -436,7 +436,7 @@ fn cows_in_love_walk_together_and_breed() {
 #[test]
 fn walking_cow_sends_move_actor_delta_to_viewers() {
     let mut terrain = Terrain::new(19, Terrain::grass());
-    let (tx, mut rx): (_, Receiver<McpePacket>) = tokio::sync::mpsc::channel(4096);
+    let (tx, mut rx): (_, Receiver) = crate::network::outbound::channel(4096);
     let world = terrain.world();
     // A viewer in send range of the cow (`entity::send_range`).
     let viewer = world

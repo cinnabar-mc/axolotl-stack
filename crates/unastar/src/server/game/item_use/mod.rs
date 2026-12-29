@@ -28,6 +28,7 @@ use crate::entity::components::{
     GameMode, Health, HeldSlot, MainInventory, PlayerSession, Position, RuntimeEntityId,
 };
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 
 const DRAGON_BREATH: &str = "minecraft:dragon_breath";
 
@@ -194,9 +195,10 @@ pub fn give_or_drop(world: &mut World, player: Entity, stack: ItemStack) {
 
 /// Send `packet` to `players`.
 pub fn send_to(world: &World, players: &[Entity], packet: &McpePacket) {
+    let packet = SharedPacket::new(packet.clone());
     for viewer in players {
         if let Some(session) = world.get::<PlayerSession>(*viewer) {
-            let _ = session.send(packet.clone());
+            let _ = session.share(&packet);
         }
     }
 }

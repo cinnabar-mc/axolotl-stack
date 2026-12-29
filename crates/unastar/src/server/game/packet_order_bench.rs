@@ -83,7 +83,7 @@ enum Load {
 struct Players {
     server: GameServer,
     sessions: Vec<(u64, glam::DVec3)>,
-    receivers: Vec<tokio::sync::mpsc::Receiver<McpePacket>>,
+    receivers: Vec<crate::network::outbound::Receiver>,
 }
 
 fn players(count: usize) -> Players {
@@ -96,7 +96,7 @@ fn players(count: usize) -> Players {
     let mut receivers = Vec::new();
     for i in 0..count {
         let session = 1000 + i as u64;
-        let (outbound_tx, rx) = tokio::sync::mpsc::channel(1 << 16);
+        let (outbound_tx, rx) = crate::network::outbound::channel(1 << 16);
         // A grid of players two blocks apart on the platform.
         let feet = DVec3::new(
             (i % 16) as f64 * 2.0 + 0.5,

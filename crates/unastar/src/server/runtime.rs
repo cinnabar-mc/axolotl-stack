@@ -19,7 +19,7 @@ use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
-use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
+use crate::network::{InboundQueues, NetworkEvent, outbound, run_network_loop};
 use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
@@ -757,15 +757,17 @@ fn spawn_or_reject(
         && crate::server::house_rules::HouseRules::of(server.ecs.world()).allow_player_joining;
     if !admitted {
         warn!(session_id, name = %data.display_name, "Rejecting player who may not join");
-        let _ = reject_tx.try_send(McpePacket::from(DisconnectPacket {
-            reason: EnumsConnectionDisconnectFailReason::NotAllowed,
-            messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
-                DisconnectPacketMessages {
-                    message: NOT_ALLOWED_MESSAGE.into(),
-                    filtered_message: NOT_ALLOWED_MESSAGE.into(),
-                },
-            ),
-        }));
+        let _ = reject_tx.try_send(outbound::Outbound::from(McpePacket::from(
+            DisconnectPacket {
+                reason: EnumsConnectionDisconnectFailReason::NotAllowed,
+                messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
+                    DisconnectPacketMessages {
+                        message: NOT_ALLOWED_MESSAGE.into(),
+                        filtered_message: NOT_ALLOWED_MESSAGE.into(),
+                    },
+                ),
+            },
+        )));
         return None;
     }
     let error = match server.spawn_player_with_entry(data, roster_entry.map(|entry| *entry)) {
@@ -780,15 +782,17 @@ fn spawn_or_reject(
         .world()
         .resource::<crate::server::game::roster::OnlineRoster>()
         .leave(session_id);
-    let _ = reject_tx.try_send(McpePacket::from(DisconnectPacket {
-        reason: EnumsConnectionDisconnectFailReason::Disconnected,
-        messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
-            DisconnectPacketMessages {
-                message: UNRESTORABLE_PLAYER_MESSAGE.into(),
-                filtered_message: UNRESTORABLE_PLAYER_MESSAGE.into(),
-            },
-        ),
-    }));
+    let _ = reject_tx.try_send(outbound::Outbound::from(McpePacket::from(
+        DisconnectPacket {
+            reason: EnumsConnectionDisconnectFailReason::Disconnected,
+            messages: DisconnectPacketMessagesUnion::DisconnectPacketMessages(
+                DisconnectPacketMessages {
+                    message: UNRESTORABLE_PLAYER_MESSAGE.into(),
+                    filtered_message: UNRESTORABLE_PLAYER_MESSAGE.into(),
+                },
+            ),
+        },
+    )));
     None
 }
 
@@ -959,12 +963,8 @@ where
                                     return;
                                 }
 
-                                // Create bounded outbound channel to prevent memory explosion.
-                                // Bound to ~50MB worth of packets (assuming average 50KB per packet = 1024 packets).
-                                // This prevents memory explosion while allowing reasonable buffering.
-                                const OUTBOUND_CHANNEL_CAPACITY: usize = 1024;
                                 let (outbound_tx, outbound_rx) =
-                                    mpsc::channel(OUTBOUND_CHANNEL_CAPACITY);
+                                    outbound::channel(outbound::PACKETS);
                                 let (inbound_tx, inbound_rx) = session_inbound();
 
                                 // Send joined event
@@ -1091,7 +1091,7 @@ mod tests {
                 });
                 let uuid = uuid::Uuid::from_u128(77).to_string();
                 let join = |session_id, damage: i16| {
-                    let (tx, rx) = mpsc::channel(256);
+                    let (tx, rx) = outbound::channel(256);
                     let mut saved = PlayerData {
                         uuid: uuid.clone(),
                         ..PlayerData::default()
@@ -1246,7 +1246,7 @@ pub(super) mod network_tick_tests {
         packets: InboundSender,
         budget: SessionBudget,
         /// Keeps the session's outbound queue open.
-        _outbound: mpsc::Receiver<McpePacket>,
+        _outbound: outbound::Receiver,
     }
 
     fn uuid() -> uuid::Uuid {
@@ -1267,7 +1267,7 @@ pub(super) mod network_tick_tests {
                 players.clone(),
             ));
         let (events, event_rx) = mpsc::channel(16);
-        let (outbound_tx, outbound) = mpsc::channel(4096);
+        let (outbound_tx, outbound) = outbound::channel(4096);
         let (packets, inbound_rx) = session_inbound();
         events
             .try_send(NetworkEvent::Joined {
