@@ -7,12 +7,14 @@
 //! looks, and the player becomes its owner: it can now hit its first shooter, no
 //! longer hits the player, and its damage and explosion count for the player.
 //!
-//! Measured on BDS 1.26.71 (`mob/testdata/bds-1.26.71-nether.json`) are two of them.
-//! A ghast's fireball flies at [`REFLECTED_SPEED`] whatever its speed was, and a
-//! player's arrow, snowball or egg sends it back as well ([`shoot_back`]). Nothing
-//! sends a blaze's small fireball back, though it authors the field too. The others
-//! (wind charges, the dragon's fireball) were not tried: only a hit by hand turns
-//! them, at the speed they had, as Java Edition's.
+//! Measured on BDS 1.26.71 are three of them. A ghast's fireball flies at
+//! [`REFLECTED_SPEED`] whatever its speed was, and a player's arrow, snowball or egg
+//! sends it back as well ([`shoot_back`], `mob/testdata/bds-1.26.71-nether.json`).
+//! Nothing sends a blaze's small fireball back, though it authors the field too. A blue
+//! wither skull a player hits by hand flies at [`REFLECTED_SPEED`] as well
+//! (`tools/bds-sweep/technical/wither_cases.js`, `backs`). The others (the black skull,
+//! wind charges, the dragon's fireball) were not tried: only a hit by hand turns them, at
+//! the speed they had, as Java Edition's.
 
 use std::sync::Arc;
 
@@ -38,7 +40,8 @@ use crate::entity::mob::net::sound::{body_centre, play_level_sound};
 use crate::registry::collision::Aabb;
 use crate::server::game::client_packets::permissions::{Ability, may};
 
-/// The speed of a ghast's fireball that was hit back, blocks a tick.
+/// The speed of a ghast's fireball or a blue wither skull that was hit back, blocks a
+/// tick.
 pub const REFLECTED_SPEED: f64 = 1.0;
 
 fn is(world: &World, projectile: Entity, actor: ActorType) -> bool {
@@ -75,7 +78,10 @@ fn send_back(world: &mut World, projectile: Entity, owner: Entity) -> bool {
     let Some(look) = world.get::<Rotation>(owner).copied() else {
         return false;
     };
-    let speed = if is_ball(world, projectile) {
+    let dangerous = world
+        .get::<ProjectileConfig>(projectile)
+        .is_some_and(|config| config.0.dangerous);
+    let speed = if dangerous || is_ball(world, projectile) {
         REFLECTED_SPEED
     } else {
         let Some(velocity) = world.get::<Velocity>(projectile) else {

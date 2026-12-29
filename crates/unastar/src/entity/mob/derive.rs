@@ -178,6 +178,7 @@ fn derive(
         lava_depth: rises
             .filter(|_| walk.is_some_and(|w| w.can_walk_in_lava))
             .map(|goal| goal.depth.max(crate::entity::mob::constants::AFLOAT_DEPTH)),
+        sinks: kind.0.native.vex.is_some(),
     };
     if body.blocks.lava_depth.is_some() {
         body.step_height = body

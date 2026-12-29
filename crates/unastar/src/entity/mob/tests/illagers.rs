@@ -3,7 +3,7 @@
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
-use jolyne::valentine::{McpePacketData, actor_flags};
+use jolyne::valentine::{McpePacketData, actor_data_i_ds as ids, actor_flags};
 use unastar_data::actor_components::body::ActorDamageCause;
 use unastar_rules::ids::Enchantment;
 
@@ -14,25 +14,31 @@ use super::raiders::{
     EVOKER, GROUND, PILLAGER, VINDICATOR, data, freeze, health, held, hit, plain_weapon, still,
     target, tough_player, without,
 };
+use super::villager::fire;
 use crate::command::{CommandSource, execute};
-use crate::entity::components::{GameMode, Health, RuntimeId};
+use crate::entity::components::{ArmourInventory, GameMode, Health, Rotation, Velocity};
 use crate::entity::definition::flags::ActorFlags;
+use crate::entity::mob::ai::MobBrain;
 use crate::entity::mob::combat;
 use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
-    FloatGoal, MeleeAttackGoal, NearestAttackableTargetGoal, OnHurt, OnHurtByPlayer,
-    RangedAttackGoal,
+    DamageSensorConfig, DealsDamageRule, FloatGoal, MeleeAttackGoal, NearestAttackableTargetGoal,
+    OnHurt, OnHurtByPlayer, RangedAttackGoal, SelfEvent, SensorTrigger, TargetNearbySensorConfig,
+    TargetTrigger,
 };
 use crate::entity::mob::gear::spawn::table_slot;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
 use crate::entity::mob::interaction::naming::name_mob;
-use crate::entity::mob::{MobKind, constants::TICKS_PER_SECOND};
+use crate::entity::mob::state::{Dead, LastHurt};
+use crate::entity::mob::{MobKind, SpawnCause, constants::TICKS_PER_SECOND, spawn_mob};
+use crate::entity::player_life::hurt_player;
 use crate::entity::projectile::enchanted::ArrowEnchants;
-use crate::entity::projectile::{ProjectileConfig, ProjectileFlight};
+use crate::entity::projectile::{ProjectileConfig, ProjectileFlight, ThrowQueue, own};
 use crate::entity::systems::BlockSource;
 use crate::item::enchant::with_enchantments;
 use crate::server::game::blocks::set_block;
-use crate::server::game::item_use::ranged::{CROSSBOW_LOAD_TICKS, charged};
+use crate::server::game::explosion::{light_tnt, prime_tnt};
+use crate::server::game::item_use::ranged::charged;
 use crate::server::game::world_stack;
 use crate::world::rules::{Difficulty, GameRules};
 
@@ -194,77 +200,166 @@ fn arrows(a: &mut Arena) -> Vec<Entity> {
         .collect()
 }
 
-/// `behavior.charge_held_item`, `behavior.ranged_attack`, `shooter`: with a
-/// target 6 blocks away a pillager loads its crossbow for 25 ticks with the
-/// crossbow's sounds, shoots it a second later as a mob's crossbow arrow,
-/// and loads it again; the arrows hurt. (It is held in place: free, it walks
-/// up to its target between two shots, and an arrow shot from there hits in
-/// the tick it is shot.)
+/// `behavior.charge_held_item`, `behavior.ranged_attack`, `shooter`: what its viewers are
+/// told of a pillager 5 blocks from its target, from the first tick it loads its crossbow
+/// to its second shot, against BDS 1.26.71: the share that is loaded, tick by tick, the
+/// sounds, the crossbow in its hand and the flags. Shots are 46 ticks apart, and hurt.
+/// (It is held in place, as BDS's was.)
 #[test]
-fn a_pillager_loads_its_crossbow_before_every_shot() {
+fn a_pillager_loads_and_shoots_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-pillager.json")).unwrap();
+    let of = |name: &str| -> Vec<String> {
+        recording["loading"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|row| row[0] == name)
+            .map(|row| row[1].to_string().trim_matches('"').to_owned())
+            .collect()
+    };
     let mut a = floor(343, Difficulty::Normal, GameMode::Survival);
     let player = tough_player(&mut a);
-    a.move_player(GROUND + DVec3::X * 6.0);
+    a.move_player(GROUND + DVec3::X * 5.0);
     let mob = a.adult(PILLAGER, GROUND);
     assert_eq!(held(&mut a, mob).unwrap().0, "minecraft:crossbow");
     plain_weapon(&mut a, mob);
     freeze(&mut a, mob);
     a.packets();
-    // Tick by tick: loading, loaded, and the arrows so far.
-    let (mut started, mut loaded, mut shots) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut amounts, mut uses, mut loaded, mut aims) = (vec![0], vec![], vec![], vec![]);
+    let (mut shots, mut sounds) = (Vec::new(), Vec::new());
     let mut seen = std::collections::HashSet::new();
-    let (mut was_loading, mut was_loaded) = (false, false);
+    let mut last = (false, false, false);
     for tick in 1..=300u64 {
         a.ticks(1);
-        let loading = flag(&mut a, mob, actor_flags::CHARGING);
-        let is_loaded = charged(mainhand(a.world(), mob).unwrap());
-        assert_eq!(flag(&mut a, mob, actor_flags::CHARGED), is_loaded);
-        if loading && !was_loading {
-            started.push(tick);
+        let amount = data(&mut a, mob, ids::CHARGE_AMOUNT).unwrap();
+        if amounts.last() != Some(&amount) {
+            amounts.push(amount);
         }
-        if is_loaded && !was_loaded {
-            loaded.push(tick);
+        let now = (
+            flag(&mut a, mob, actor_flags::USINGITEM),
+            flag(&mut a, mob, actor_flags::CHARGED),
+            flag(&mut a, mob, actor_flags::FACING_TARGET_TO_RANGE_ATTACK),
+        );
+        assert!(!flag(&mut a, mob, actor_flags::CHARGING));
+        assert_eq!(now.1, charged(mainhand(a.world(), mob).unwrap()));
+        for (list, now, last) in [
+            (&mut uses, now.0, last.0),
+            (&mut loaded, now.1, last.1),
+            (&mut aims, now.2, last.2),
+        ] {
+            if now != last {
+                list.push(now.to_string());
+            }
         }
+        last = now;
         for arrow in arrows(&mut a) {
             if seen.insert(arrow) {
-                assert!(was_loaded && !is_loaded, "shot unloaded at {tick}");
                 let config = a.world().get::<ProjectileConfig>(arrow).unwrap();
                 assert!((config.0.power - 1.6).abs() < 1e-6, "a mob's arrow");
                 shots.push(tick);
             }
         }
-        (was_loading, was_loaded) = (loading, is_loaded);
-    }
-    assert!(shots.len() >= 4, "{started:?} {loaded:?} {shots:?}");
-    for (shot, ready) in shots.iter().zip(&loaded) {
-        // An interval of one second, a tick to reload and one to begin.
-        assert_eq!(shot - ready, 23, "{loaded:?} {shots:?}");
-    }
-    for (ready, begun) in loaded.iter().zip(&started) {
-        assert_eq!(ready - begun, CROSSBOW_LOAD_TICKS);
-    }
-    assert!(health(&mut a, player) < 10_000.0, "no arrow hit");
-    let id = a.world().get::<RuntimeId>(mob).unwrap().0;
-    let sounds: Vec<String> = a
-        .packets()
-        .iter()
-        .filter_map(|packet| match packet {
-            McpePacketData::LevelSoundEventPacket(sound) if sound.actor_unique_id == id => {
-                Some(sound.sound_event.to_string())
+        for packet in a.packets() {
+            if let McpePacketData::LevelSoundEventPacket(sound) = packet
+                && ["crossbow", "shoot"]
+                    .iter()
+                    .any(|name| sound.sound_event.starts_with(name))
+            {
+                sounds.push(sound.sound_event.to_string());
             }
-            _ => None,
-        })
-        .filter(|sound| sound.starts_with("crossbow") || sound == "shoot")
-        .collect();
-    assert_eq!(
-        sounds[..4],
-        [
-            "crossbow.loading.start",
-            "crossbow.loading.middle",
-            "crossbow.loading.end",
-            "shoot"
-        ]
+        }
+    }
+    let amounts: Vec<String> = amounts.iter().map(ToString::to_string).collect();
+    for (name, ours) in [
+        ("amount", amounts),
+        ("uses it", uses),
+        ("is loaded", loaded),
+        ("aims", aims),
+        ("sound", sounds),
+    ] {
+        let bds = of(name);
+        assert!(bds.len() >= 3, "{name}");
+        assert_eq!(ours[..bds.len()], bds, "{name}");
+    }
+    let mut gaps = Vec::new();
+    for row in recording["arrows"].as_array().unwrap() {
+        gaps.extend(
+            row[1]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|gap| gap.as_u64().unwrap()),
+        );
+    }
+    assert!(
+        !gaps.is_empty() && gaps.iter().all(|gap| *gap == 46),
+        "{gaps:?}"
     );
+    assert!(shots.len() >= 4, "{shots:?}");
+    assert!(
+        shots.windows(2).all(|pair| pair[1] - pair[0] == 46),
+        "{shots:?}"
+    );
+    assert!(health(&mut a, player) < 10_000.0, "no arrow hit");
+}
+
+/// `behavior.celebrate`: each kind that celebrates jumps every 20 to 70 ticks for thirty
+/// seconds, evenly drawn as the authored range says, and then stops.
+#[test]
+fn raiders_celebrate_as_long_and_as_often_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-pillager.json")).unwrap();
+    let kinds = recording["celebrating"].as_array().unwrap();
+    assert!(kinds.len() >= 5);
+    for row in kinds {
+        let number = |at: usize| row[at].as_u64().unwrap();
+        assert!(
+            number(1) >= 20 && number(2) <= 70 && number(3) <= 603,
+            "{row}"
+        );
+        let kind = format!("minecraft:{}", row[0].as_str().unwrap());
+        let mut a = floor(351, Difficulty::Normal, GameMode::Creative);
+        a.move_player(GROUND + DVec3::Z * 20.0);
+        let mobs: Vec<Entity> = (0..4)
+            .map(|n| a.adult(&kind, GROUND + DVec3::X * (4.0 * f64::from(n) - 6.0)))
+            .collect();
+        a.ticks(2);
+        for &mob in &mobs {
+            fire(&mut a, mob, "minecraft:start_celebrating");
+        }
+        let mut jumped = vec![Vec::new(); mobs.len()];
+        let mut high = vec![false; mobs.len()];
+        for tick in 0..700u64 {
+            a.ticks(1);
+            for (index, &mob) in mobs.iter().enumerate() {
+                let up = a.feet(mob).y > GROUND.y + 0.01;
+                if up && !high[index] {
+                    jumped[index].push(tick);
+                }
+                high[index] = up;
+            }
+        }
+        for jumps in jumped {
+            // A witch has other things to do between, here as on BDS.
+            if kind.ends_with("witch") {
+                assert!(jumps.len() >= 2, "{jumps:?}");
+                continue;
+            }
+            assert!(
+                jumps.last().is_none_or(|last| *last <= 603),
+                "{kind}: {jumps:?}"
+            );
+            for pair in jumps.windows(2) {
+                // A jump is noticed when the feet leave the ground, a tick late at most.
+                assert!(
+                    (19..=71).contains(&(pair[1] - pair[0])),
+                    "{kind}: {jumps:?}"
+                );
+            }
+            assert!(jumps.len() >= 8, "{kind}: {jumps:?}");
+        }
+    }
 }
 
 /// `environment_sensor`, `attack`, `behavior.melee_box_attack`: a pillager
@@ -303,43 +398,230 @@ fn a_pillager_fights_by_hand_under_water() {
     assert!(a.world().get::<MeleeAttackGoal>(mob).is_none());
 }
 
-/// `on_hurt`, `on_hurt_by_player`: a patrolling pillager that calmed has no
-/// attack until a player's hit gives it its crossbow attack back; each trigger
-/// does it alone, and no other hit does (BDS 1.26.71 fired neither for an iron
-/// golem's hit or nobody's, and both for a player's).
+/// A mob without a mind whose attacks the event of `on_hurt` gives it: a patrolling
+/// pillager that is calm, or a blaze that did not get its first event.
+fn unarmed(a: &mut Arena, kind: &str) -> Entity {
+    let mob = if kind == "pillager" {
+        let mob = summon(
+            a,
+            PILLAGER,
+            "minecraft:spawn_as_patrol_follower",
+            GROUND,
+            0.0,
+        );
+        fire(a, mob, "minecraft:calm");
+        mob
+    } else {
+        let blaze = format!("minecraft:{kind}");
+        spawn_mob(a.world(), &blaze, GROUND, 0.0, SpawnCause::Event).unwrap()
+    };
+    without::<MobBrain>(a, mob);
+    a.world().entity_mut(mob).insert(Health::new(10_000.0));
+    a.ticks(1);
+    assert!(!armed(a, mob), "{kind}");
+    mob
+}
+
+fn armed(a: &mut Arena, mob: Entity) -> bool {
+    let mob = a.world().entity(mob);
+    mob.contains::<RangedAttackGoal>() || mob.contains::<TargetNearbySensorConfig>()
+}
+
+/// Deal `mob` the blow the recording calls `by`, and wait until it landed.
+fn strike(a: &mut Arena, mob: Entity, by: &str) {
+    let player = tough_player(a);
+    let stand = GROUND - DVec3::Z * 4.0;
+    a.move_player(stand);
+    let tnt = IVec3::new(0, GROUND.y as i32, 3);
+    let mut wait = 1;
+    // `owner` shot or threw `what`, which is on its way.
+    let shot = |a: &mut Arena, what: &str, owner: Entity| {
+        let world = a.world();
+        let from = GROUND + DVec3::new(0.0, 0.9, -2.5);
+        let flying = spawn_mob(world, what, from, 0.0, SpawnCause::Spawned).unwrap();
+        world.entity_mut(flying).insert(Velocity(DVec3::Z));
+        own(world, flying, owner);
+        10
+    };
+    match by {
+        "a player" => {
+            a.move_player(GROUND - DVec3::Z * 2.0);
+            combat::player_attack(a.world(), player, mob, &Default::default());
+        }
+        // Used from the hand, as a client does it.
+        "a snowball of a player" | "an egg of a player" => {
+            let item = if by.contains("egg") {
+                "egg"
+            } else {
+                "snowball"
+            };
+            a.hold(&format!("minecraft:{item}"), 16);
+            let world = a.world();
+            world.entity_mut(player).insert(Rotation::new(0.0, 8.0));
+            world.resource_mut::<ThrowQueue>().0.push(player);
+            wait = 10;
+        }
+        "an arrow of a player" => wait = shot(a, "minecraft:arrow", player),
+        "a skeleton" => {
+            let skeleton = still(a, "minecraft:skeleton", stand);
+            wait = shot(a, "minecraft:arrow", skeleton);
+        }
+        "a snowball of a snow golem" => {
+            let golem = still(a, "minecraft:snow_golem", stand);
+            wait = shot(a, "minecraft:snowball", golem);
+        }
+        "an iron golem" => {
+            let golem = still(a, "minecraft:iron_golem", GROUND + DVec3::X * 3.0);
+            let blow = hit(10.0, ActorDamageCause::EntityAttack, Some(golem));
+            combat::hurt_mob(a.world(), mob, blow);
+        }
+        "a fall" | "fire" | "water" => {
+            let cause = match by {
+                "a fall" => ActorDamageCause::Fall,
+                "fire" => ActorDamageCause::FireTick,
+                _ => ActorDamageCause::Drowning,
+            };
+            combat::hurt_mob(a.world(), mob, hit(1.0, cause, None));
+        }
+        "TNT a player lit" => {
+            a.set_block(tnt, "minecraft:tnt");
+            assert!(light_tnt(a.world(), tnt, player));
+            wait = 90;
+        }
+        "TNT redstone lit" => {
+            prime_tnt(a.world(), tnt, None).unwrap();
+            wait = 90;
+        }
+        "thorns of a player" => {
+            let mut armour = ArmourInventory::new();
+            let pieces = ["helmet", "chestplate", "leggings", "boots"];
+            for (slot, piece) in pieces.into_iter().enumerate() {
+                let piece = world_stack(a.world(), &format!("minecraft:netherite_{piece}"), 1);
+                let piece = with_enchantments(&piece.unwrap(), [(Enchantment::Thorns, 3_u8)]);
+                armour.set_slot(slot, piece).unwrap();
+            }
+            a.world().entity_mut(player).insert(armour);
+            // Nine blows of ten are answered.
+            for _ in 0..20 {
+                let blow = hit(10.0, ActorDamageCause::EntityAttack, Some(mob));
+                hurt_player(a.world(), player, &blow);
+                if a.world().get::<LastHurt>(mob).is_some() {
+                    break;
+                }
+                a.ticks(20);
+            }
+        }
+        _ => panic!("{by}: not known here"),
+    }
+    a.ticks(wait);
+}
+
+/// `on_hurt`, `on_hurt_by_player`: a calm patrolling pillager takes up its crossbow again
+/// and a blaze gets its attacks after a player's blow, throw, shot, TNT or Thorns, by
+/// either component, and after nobody else's and nothing else, as on BDS 1.26.71. How
+/// often Thorns fires them there is not ours (the parity rows).
 #[test]
 fn a_calm_patrolling_pillager_fights_again_when_hurt() {
-    for (by_player, trigger, wakes) in [
-        (false, "on_hurt", false),
-        (true, "on_hurt", true),
-        (true, "on_hurt_by_player", true),
-        (false, "on_hurt_by_player", false),
-    ] {
-        let mut a = floor(345, Difficulty::Normal, GameMode::Creative);
-        let event = "minecraft:spawn_as_patrol_follower";
-        let mob = summon(&mut a, PILLAGER, event, GROUND, 0.0);
-        if trigger == "on_hurt" {
-            without::<OnHurtByPlayer>(&mut a, mob);
-        } else {
-            without::<OnHurt>(&mut a, mob);
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-hurts.json")).unwrap();
+    let struck = recording["struck"].as_array().unwrap();
+    assert_eq!(struck.len(), 26);
+    for row in struck {
+        let [kind, by] = ["struck", "by"].map(|key| row[key].as_str().unwrap());
+        let of_a_player = by.contains("player");
+        // Both components fire on a hit, or neither does.
+        for tick in row["events"].as_array().unwrap() {
+            let [hits, events] = [0, 1].map(|at| tick[at].as_u64().unwrap());
+            if by.contains("thorns") {
+                assert!(events >= 2 * hits, "{row}");
+            } else {
+                assert_eq!(events, if of_a_player { 2 * hits } else { 0 }, "{row}");
+            }
         }
-        let world = a.world();
-        let events = &world.get::<MobKind>(mob).unwrap().0.events;
-        let calm = events.event("minecraft:calm").unwrap();
-        crate::entity::mob::events::fire_event(world, mob, &calm, None).unwrap();
-        a.ticks(1);
-        assert!(a.world().get::<RangedAttackGoal>(mob).is_none());
-        let blow = combat::Hit {
-            by_player,
-            ..hit(1.0, ActorDamageCause::Fall, None)
+        // A blaze does not mind falls and fire, nor a pillager a little water.
+        if row["hits"] == 0 {
+            continue;
+        }
+        for trigger in ["on_hurt", "on_hurt_by_player"] {
+            let mut a = floor(345, Difficulty::Normal, GameMode::Survival);
+            let mob = unarmed(&mut a, kind);
+            if trigger == "on_hurt" {
+                without::<OnHurtByPlayer>(&mut a, mob);
+            } else {
+                without::<OnHurt>(&mut a, mob);
+            }
+            strike(&mut a, mob, by);
+            assert!(a.world().get::<LastHurt>(mob).is_some(), "missed: {row}");
+            assert_eq!(armed(&mut a, mob), of_a_player, "{trigger}: {row}");
+        }
+    }
+}
+
+/// `on_hurt`, `on_hurt_by_player`: a throw without damage that a damage sensor turns into
+/// a deadly one fires neither on the mob it killed, but both on one that lives.
+#[test]
+fn a_throw_that_kills_fires_no_on_hurt() {
+    for (left, dies) in [(10_000.0, false), (1.0, true)] {
+        let mut a = floor(346, Difficulty::Normal, GameMode::Survival);
+        let mob = unarmed(&mut a, "pillager");
+        let harsh = SensorTrigger {
+            cause: None,
+            filter: None,
+            event: None,
+            sound: None,
+            deals: DealsDamageRule::Yes,
+            damage_modifier: 5.0,
+            damage_multiplier: 1.0,
         };
-        combat::hurt_mob(a.world(), mob, blow);
-        a.ticks(1);
-        assert_eq!(
-            a.world().get::<RangedAttackGoal>(mob).is_some(),
-            wakes,
-            "{trigger}, by a player: {by_player}"
-        );
+        let sensor = DamageSensorConfig {
+            triggers: [harsh].into(),
+        };
+        let world = a.world();
+        world.entity_mut(mob).insert((Health::new(left), sensor));
+        strike(&mut a, mob, "a snowball of a player");
+        assert_eq!(health(&mut a, mob), (left - 5.0).max(0.0));
+        assert_eq!(a.world().get::<Dead>(mob).is_some(), dies);
+        assert_eq!(armed(&mut a, mob), !dies, "dies: {dies}");
+    }
+}
+
+/// `on_hurt`, `on_hurt_by_player`: a player's throw fires each of them once, with damage
+/// or without. Every firing of the event that both name here is heard.
+#[test]
+fn a_players_throw_fires_each_hurt_event_once() {
+    let trigger = || TargetTrigger {
+        event: Some(SelfEvent("minecraft:donkey_saddled".into())),
+        filter: None,
+    };
+    for by in [
+        "an egg of a player",
+        "a snowball of a player",
+        "an arrow of a player",
+    ] {
+        for (any, by_player) in [(true, false), (false, true), (true, true)] {
+            let mut a = floor(347, Difficulty::Normal, GameMode::Survival);
+            let mob = still(&mut a, "minecraft:donkey", GROUND);
+            a.world().entity_mut(mob).insert(Health::new(10_000.0));
+            if any {
+                a.world().entity_mut(mob).insert(OnHurt(trigger()));
+            }
+            if by_player {
+                a.world().entity_mut(mob).insert(OnHurtByPlayer(trigger()));
+            }
+            a.packets();
+            strike(&mut a, mob, by);
+            assert!(a.world().get::<LastHurt>(mob).is_some(), "missed: {by}");
+            let fired = a
+                .packets()
+                .iter()
+                .filter(|packet| {
+                    matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                        if sound.sound_event.to_string() == "saddle")
+                })
+                .count();
+            let expected = usize::from(any) + usize::from(by_player);
+            assert_eq!(fired, expected, "{by}: {any}, {by_player}");
+        }
     }
 }
 
@@ -367,7 +649,7 @@ fn a_pillagers_crossbow_enchantments_act_as_a_players() {
     let (mut begun, mut loaded) = (None, None);
     let shot = (1..=200u64).find(|&tick| {
         a.ticks(1);
-        if begun.is_none() && flag(&mut a, mob, actor_flags::CHARGING) {
+        if begun.is_none() && flag(&mut a, mob, actor_flags::USINGITEM) {
             begun = Some(tick);
         }
         if loaded.is_none() && charged(mainhand(a.world(), mob).unwrap()) {
@@ -375,7 +657,8 @@ fn a_pillagers_crossbow_enchantments_act_as_a_players() {
         }
         !arrows(&mut a).is_empty()
     });
-    assert_eq!(loaded.unwrap() - begun.unwrap(), 10);
+    // The first of the ten ticks already shows it loading.
+    assert_eq!(loaded.unwrap() - begun.unwrap(), 9);
     assert!(shot.is_some(), "it never shot");
     let shots = arrows(&mut a);
     assert_eq!(shots.len(), 3);

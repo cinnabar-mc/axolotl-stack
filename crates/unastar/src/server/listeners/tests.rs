@@ -70,6 +70,7 @@ pub(crate) fn on_loopback(lan: bool) -> NetherNet {
         first: "127.0.0.1:0".parse().unwrap(),
         lan: lan.then_some(0),
         udp: TransportConfig::loopback_v4(),
+        here_only: true,
     }
 }
 
@@ -203,15 +204,34 @@ async fn a_server_without_its_udp_port_does_not_start() {
     assert!(opened.is_ok());
 }
 
+/// Who can reach a server is decided in one place.
 #[test]
-fn nethernet_players_come_to_every_address_of_the_machine() {
-    let of = |first: &str, v6: &str| udp_addresses(&server(first, v6), first.parse().unwrap());
-    let local = of("127.0.0.1:19132", "[::1]:19133");
-    assert_eq!(local.addresses, None);
-    assert!(local.include_loopback && local.udp4 && local.udp6 && !local.resolve_mdns);
-    let every = of("0.0.0.0:19132", "[::]:19133");
-    assert!(!every.include_loopback && every.udp4 && every.udp6);
-    assert!(!of("0.0.0.0:19132", "").udp6, "no IPv6 is wanted");
-    let one = of("192.0.2.1:19132", "[::1]:19133");
-    assert_eq!(one.addresses, None, "that is where HTTP is");
+fn who_a_nethernet_server_is_for() {
+    // The address, whether the local network may see it; whether it hears this machine
+    // alone, and whether it answers at UDP port 7551.
+    for (first, visible, here_only, lan) in [
+        ("127.0.0.1:19132", true, true, false),
+        ("127.0.0.1:19132", false, true, false),
+        ("127.3.2.1:19132", true, true, false),
+        ("[::1]:19132", true, true, false),
+        ("[::ffff:127.0.0.1]:19132", true, true, false),
+        ("0.0.0.0:19132", true, false, true),
+        ("0.0.0.0:19132", false, false, false),
+        ("[::]:19132", true, false, true),
+        ("192.0.2.1:19132", true, false, true),
+        ("192.0.2.1:19132", false, false, false),
+    ] {
+        let mut server = server(first, "[::1]:19133");
+        server.lan_visibility = visible;
+        let is = NetherNet::new(&server, first.parse().unwrap());
+        assert_eq!(is.here_only, here_only, "{first}");
+        assert_eq!(is.udp.include_loopback, here_only, "{first}");
+        assert_eq!(is.lan, lan.then_some(7551), "{first}, visible: {visible}");
+        // The address is that of HTTP alone.
+        assert!(is.udp.addresses.is_none() && is.udp.udp4 && !is.udp.resolve_mdns);
+        assert!(is.udp.udp6);
+    }
+    let without = |first: &str| NetherNet::new(&server(first, ""), first.parse().unwrap());
+    assert!(!without("0.0.0.0:19132").udp.udp6, "no IPv6 is wanted");
+    assert!(without("[::]:19132").udp.udp6);
 }

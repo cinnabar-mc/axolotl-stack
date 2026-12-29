@@ -3,8 +3,12 @@
 use async_trait::async_trait;
 use serde::{Deserialize, Deserializer};
 use std::io;
+use unastar_data::block_upgrade;
 use uuid::Uuid;
 
+use crate::entity::effects::saved::StoredEffect;
+use crate::registry::block::{BlockNetworkIds, BlockRegistry};
+use crate::registry::item::item_block_state;
 use crate::server::game::client_packets::screens::ScreenOptions;
 use crate::world::block_entity::BlockEntity;
 use crate::world::{Chunk, ChunkPos, WorldBounds};
@@ -285,6 +289,16 @@ pub struct PlayerData {
     /// records saved before it.
     #[serde(default)]
     pub seen_credits: bool,
+    /// The effects the player had. Missing on records saved before them: none.
+    #[serde(default)]
+    pub effects: Vec<StoredEffect>,
+    /// What was left of the extra health of its Absorption.
+    #[serde(default, deserialize_with = "number")]
+    pub absorption: f32,
+    /// The keys of the records of BDS the player was given, for good: a world that
+    /// comes back from a copy has them once more ([`crate::server::bds_players`]).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub taken_from_bds: Vec<String>,
 }
 
 impl Default for PlayerData {
@@ -321,6 +335,9 @@ impl Default for PlayerData {
             time_since_rest: 0,
             screens: ScreenOptions::default(),
             seen_credits: false,
+            effects: Vec::new(),
+            absorption: 0.0,
+            taken_from_bds: Vec::new(),
         }
     }
 }
@@ -349,7 +366,7 @@ fn maybe_numbers<'de, D: Deserializer<'de>>(from: D) -> Result<Option<[f64; 3]>,
 }
 
 /// The position of a record that has none.
-fn nowhere() -> [f64; 3] {
+pub(crate) fn nowhere() -> [f64; 3] {
     [f64::NAN; 3]
 }
 
@@ -380,7 +397,14 @@ pub const LOWEST_AIR: i16 = -19;
 #[derive(Debug, Clone, Default, serde::Serialize, serde::Deserialize)]
 pub struct StoredItemStack {
     pub item_id: String,
+    /// The number of its block's state, 0 for none. The game gives the states other
+    /// numbers in every version: [`Self::block_hash`] tells which one it is.
     pub runtime_id: i32,
+    /// The hash of the name and states of its block, which stays what it is. Missing on
+    /// records without a block and on those saved until this server was 1.26.70, whose
+    /// numbers are those of 1.26.51.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub block_hash: Option<u32>,
     pub count: u8,
     pub damage: i16,
     pub nbt: Option<Vec<u8>>,
@@ -391,6 +415,10 @@ impl From<&crate::item::ItemStack> for StoredItemStack {
         Self {
             item_id: item.item_id().to_owned(),
             runtime_id: item.runtime_id,
+            block_hash: u32::try_from(item.runtime_id)
+                .ok()
+                .filter(|state| *state != 0)
+                .and_then(|state| BlockRegistry::vanilla().network_hash(state)),
             count: item.count,
             damage: item.damage,
             nbt: item.nbt().map(|data| data.to_vec()),
@@ -399,6 +427,21 @@ impl From<&crate::item::ItemStack> for StoredItemStack {
 }
 
 impl StoredItemStack {
+    /// The number its block's state has now. A state the block no longer has is that of
+    /// the item as it is given out.
+    fn block_of_today(&self) -> i32 {
+        let blocks = BlockRegistry::vanilla();
+        let state = match (self.block_hash, u32::try_from(self.runtime_id)) {
+            (Some(hash), _) => BlockNetworkIds::Hashed.from_wire(hash),
+            (None, Ok(0) | Err(_)) => return 0,
+            (None, Ok(number)) => block_upgrade::numbered_in_1_26_51(number),
+        };
+        state
+            .or_else(|| item_block_state(blocks, &self.item_id))
+            .and_then(|state| i32::try_from(state).ok())
+            .unwrap_or(0)
+    }
+
     /// Resolve against the frozen snapshot before creating any player state.
     /// Consumes the saved user-data buffer without copying its contents.
     ///
@@ -428,7 +471,7 @@ impl StoredItemStack {
         let runtime_id = if item.is_only_kept() {
             0
         } else {
-            items.saved_block_state(&self.item_id, self.runtime_id)
+            items.saved_block_state(&self.item_id, self.block_of_today())
         };
         let mut stack = crate::item::ItemStack::new(item, self.count)
             .with_runtime_id(runtime_id)
@@ -468,6 +511,7 @@ impl PlayerData {
             ("saturation", &mut self.saturation, default_saturation()),
             ("exhaustion", &mut self.exhaustion, 0.0),
             ("experience_progress", &mut self.experience_progress, 0.0),
+            ("absorption", &mut self.absorption, 0.0),
         ] {
             if !number.is_finite() {
                 *number = new;
@@ -526,6 +570,12 @@ pub trait PlayerProvider: Send + Sync + 'static {
 
     /// Save player data.
     async fn save(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()>;
+
+    /// [`Self::save`] that a power cut does not undo once it returned, where the
+    /// store can do that.
+    async fn save_to_disk(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()> {
+        self.save(uuid, data).await
+    }
 
     /// Close the provider.
     async fn close(&self) -> StorageResult<()>;

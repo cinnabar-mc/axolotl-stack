@@ -161,13 +161,13 @@ fn spawned_slimes_add_actor_matches_native_summon() {
         (
             SLIME,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/slime.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/slime.bin"
             )[..],
         ),
         (
             MAGMA_CUBE,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/magma_cube.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/magma_cube.bin"
             )[..],
         ),
     ] {

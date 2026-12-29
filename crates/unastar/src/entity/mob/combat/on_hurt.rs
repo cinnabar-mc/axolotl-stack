@@ -1,9 +1,11 @@
 //! `minecraft:on_hurt` and `minecraft:on_hurt_by_player`: events a mob fires
-//! on itself when a player's hit lands and it lives, a snowball's or an egg's too. BDS
-//! 1.26.71's blaze and pillager fire neither, not `on_hurt` either, for the blow or the
-//! arrow of an iron golem, magic or nobody's hit
-//! (`mob/testdata/bds-1.26.71-nether.json`). A hit the hurt timer or the
-//! damage sensor swallows fires neither. The order of the two is authored
+//! on itself when a player's hit lands and it lives: a blow, a snowball or an egg, also
+//! one without damage, an arrow, TNT the player lit, Thorns. BDS 1.26.71 fires neither,
+//! not `on_hurt` either, for an iron golem's blow or arrow, a skeleton's arrow, a snow
+//! golem's snowball, magic, a fall, fire, water or TNT that redstone lit
+//! (`mob/ai/testdata/bds-1.26.71-hurts.json`, `mob/testdata/bds-1.26.71-nether.json`). A
+//! hit the hurt timer or the damage sensor swallows fires neither. `hurt_mob` alone fires
+//! them, once a hit, throws without damage included. The order of the two is authored
 //! nowhere and unmeasured; the vanilla mobs that have both name one event.
 
 use bevy_ecs::prelude::*;

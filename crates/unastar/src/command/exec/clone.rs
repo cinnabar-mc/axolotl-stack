@@ -18,7 +18,9 @@
 //! (`commands.clone.tooManyBlocks`).
 //!
 //! Block entity data (container contents, sign text, a command block's
-//! command) goes with its block; `move` leaves none behind and drops nothing.
+//! command) goes with its block; `move` leaves none behind and drops nothing. On BDS a moved
+//! campfire or decorated pot drops what it holds all the same
+//! (`technical/dupes_clone.json`): that is the duplication `clone_duplication`.
 //! BDS sends a cloned chest's `BlockActorData` after the blocks; what the
 //! clone holds is unsettled: no capture opens one, and public references do
 //! not say what Bedrock does; to be asked of BDS.
@@ -26,6 +28,8 @@
 use super::setblock::{BlockSpec, volume};
 use crate::command::prelude::*;
 use crate::entity::systems::BlockSource;
+use crate::protection::{Exploit, Protection};
+use crate::registry::block::BlockId;
 use crate::server::game::block_actors;
 use crate::server::game::block_update::world_changed;
 use crate::server::game::blocks::{
@@ -33,6 +37,7 @@ use crate::server::game::blocks::{
 };
 use crate::world::chunk::blocks::AIR;
 use crate::world::ecs::BlockBroadcastEvent;
+use zuri_nbt::tag;
 
 /// The most blocks one `/clone` may cover.
 const MAX_BLOCKS: i64 = 524_288;
@@ -194,7 +199,11 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
     if clone_mode == CloneMode::Move {
         // The actors move: with the block still holding one, a jukebox would
         // drop the record that is also copied.
-        for pos in sources {
+        let replaces = matches!(mask, Mask::All);
+        for (pos, copy) in sources.into_iter().zip(&mut actors) {
+            if Protection::of(ctx.world).allows(Exploit::CloneDuplication) {
+                drop_and_keep(ctx.world, pos, &mut copy.1, replaces);
+            }
             block_actors::take_away(ctx.world, pos);
         }
         for &(to, _) in &cloned {
@@ -222,6 +231,23 @@ pub fn run(ctx: &mut CommandContext<'_>, args: CloneArgs) -> CommandResult {
         world_changed(ctx.world, pos, true);
     }
     success!("commands.clone.success", cloned.len())
+}
+
+/// The campfire or decorated pot at `pos` is moved: it drops what it holds, which its
+/// `copy` has too, but for a pot's under `replace`.
+fn drop_and_keep(world: &mut World, pos: IVec3, copy: &mut tag::Compound, replaces: bool) {
+    let state = block_at(world, (pos.x, pos.y, pos.z));
+    let block = state.and_then(|state| world.registry().block_id(state));
+    match block {
+        Some(BlockId::CAMPFIRE | BlockId::SOUL_CAMPFIRE) => {}
+        Some(BlockId::DECORATED_POT) => {
+            if replaces {
+                copy.0.remove("item");
+            }
+        }
+        _ => return,
+    }
+    crate::server::game::utility::breaking(world, pos).spill(world, pos);
 }
 
 #[cfg(test)]
@@ -584,6 +610,75 @@ mod tests {
         assert_eq!(drops(&mut h), []);
         let moved = block_actors::read(h.world(), IVec3::new(6, 63, 6)).expect("the jukebox");
         assert_eq!(moved.0.get("RecordItem"), Some(&record));
+    }
+
+    /// What lies on the ground and what both places give in the end, for each of the
+    /// 24 scenes of `technical/dupes_clone.json`: with `vanilla` as on BDS, else one
+    /// for one.
+    #[test]
+    fn moved_blocks_drop_and_keep_what_they_hold_as_on_bds() {
+        use crate::command::exec::setblock::tests::drops;
+        use crate::entity::components::DroppedItem;
+        use crate::protection::Tier;
+        use crate::server::game::block_actors;
+        use crate::server::game::types::ServerConfigResource;
+        use zuri_nbt::NBTTag;
+        let path = format!(
+            "{}/../unastar-data/data/measured/technical/dupes_clone.json",
+            env!("CARGO_MANIFEST_DIR"),
+        );
+        let recorded: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+        for (holder, id, item, slot) in [
+            ("campfire", "Campfire", "minecraft:beef", "Item1"),
+            ("decorated pot", "DecoratedPot", "minecraft:diamond", "item"),
+        ] {
+            for mode in ["masked move", "replace move", "replace normal"] {
+                let scene = &recorded["cases"][format!("{holder}, {mode}")]["rows"];
+                let bds = |what: &str| {
+                    let mut rows = scene.as_array().unwrap().iter();
+                    let row = rows.find(|row| row[1] == what).unwrap();
+                    row[2].as_u64().unwrap() as usize
+                };
+                for tier in Tier::ALL {
+                    let mut h = Harness::new();
+                    h.world()
+                        .resource_mut::<ServerConfigResource>()
+                        .0
+                        .protection = Protection::of_tier(tier);
+                    let op = h.player("Op", true);
+                    let at = IVec3::new(2, 63, 2);
+                    let held = crate::item::test_support::stack(item, 1);
+                    let held = NBTTag::Compound(crate::block_entity::item_to_nbt(&held));
+                    let mut actor = block_actors::header(id, at);
+                    actor.insert(slot.to_owned(), held);
+                    let block = format!("minecraft:{}", holder.replace(' ', "_"));
+                    block_actors::paste(
+                        h.world(),
+                        &[(at, state(&block))],
+                        vec![(at, tag::Compound(actor))],
+                    );
+                    let line = format!("/clone 2 63 2 2 63 2 6 63 6 {mode}");
+                    assert!(h.run(op, &line).is_success());
+                    let lies = |h: &mut Harness| {
+                        let lying = drops(h).into_iter().filter(|(lies, _)| lies == item);
+                        lying.map(|(_, count)| usize::from(count)).sum::<usize>()
+                    };
+                    let open = tier == Tier::Vanilla;
+                    let dropped = if open { bds("on the ground") } else { 0 };
+                    assert_eq!(lies(&mut h), dropped, "{holder}, {mode}, {tier:?}");
+                    for place in ["2 63 2", "6 63 6"] {
+                        h.run(op, &format!("/setblock {place} air destroy"));
+                    }
+                    // A copy that is no move is one more, as it is meant.
+                    let one = 1 + usize::from(mode.ends_with("normal"));
+                    let all = if open { bds("all in the end") } else { one };
+                    assert_eq!(lies(&mut h), all, "{holder}, {mode}, {tier:?}");
+                    let world = h.world();
+                    assert!(world.query::<&DroppedItem>().iter(world).count() > 0);
+                }
+            }
+        }
     }
 
     #[test]

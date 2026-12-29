@@ -34,9 +34,14 @@ use crate::server::game::block_use::schedule;
 use crate::server::game::blocks::{pop_block, write_block};
 use crate::server::game::falling;
 
-/// Ticks from a change to the check: `support.json` finds a block unchecked one
-/// tick after it was set, and gone two ticks after the stone under it.
+/// Ticks from setting a block to its check: `support.json` finds it unchecked one tick
+/// after it was set.
 pub(crate) const CHECK_TICKS: u64 = 2;
+
+/// Ticks from a change beside it to the check: a column comes down a block a tick, the
+/// first in the tick after its ground went (`technical/event_queue.json`, `kind
+/// scaffolding`).
+const WOKEN_TICKS: u64 = 1;
 
 /// The stability of scaffolding nothing holds.
 pub(crate) const UNHELD: i32 = 7;
@@ -88,6 +93,21 @@ fn stability(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
     (least < UNHELD || !unknown).then_some(least.min(UNHELD))
 }
 
+/// `state` as it stands at `pos`: with a `bottom`, in the state since 1.26.60, where it
+/// hangs beside what holds it and has no scaffolding under it. As BDS 1.26.71 saves
+/// it (`docs/research/changes-bds-1.26.71.md`).
+pub(super) fn with_bottom(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    entry: &BlockEntry,
+    state: u32,
+) -> u32 {
+    let hangs = stored(entry, state) > 0 && !is_scaffold(blocks, pos - IVec3::Y);
+    entry
+        .with_state_value(state, "bottom", StateValue::Byte(hangs.into()))
+        .unwrap_or(state)
+}
+
 fn with(entry: &BlockEntry, state: u32, stability: i32, checked: bool) -> u32 {
     entry
         .with_state_value(state, "stability", StateValue::Int(stability))
@@ -106,7 +126,8 @@ fn is_checked(entry: &BlockEntry, state: u32) -> bool {
 /// (`block_clicks.json`).
 pub(crate) fn set(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
     let stability = stability(blocks, pos).unwrap_or_else(|| stored(entry, state));
-    with(entry, state, stability, is_checked(entry, state))
+    let state = with(entry, state, stability, is_checked(entry, state));
+    with_bottom(blocks, pos, entry, state)
 }
 
 /// Where scaffolding clicked onto scaffolding at `clicked` goes: on top of its
@@ -145,7 +166,7 @@ pub(crate) fn changed(world: &mut World, pos: IVec3) {
 fn wake(world: &mut World, pos: IVec3) {
     for offset in NEIGHBOURS {
         if is_scaffold(&*world, pos + offset) {
-            schedule(world, pos + offset, CHECK_TICKS);
+            schedule(world, pos + offset, WOKEN_TICKS);
         }
     }
 }
@@ -172,6 +193,7 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         }
     }
     let next = with(entry, state, stability, true);
+    let next = with_bottom(&*world, pos, entry, next);
     if next != state {
         write_block(world, pos, next, false);
         if stability != old {

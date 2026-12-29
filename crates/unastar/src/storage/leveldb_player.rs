@@ -36,6 +36,26 @@ impl LevelDBPlayerProvider {
         let db = Database::open(path.as_ref(), options)?;
         Ok(Self { db: Arc::new(db) })
     }
+
+    async fn store(
+        &self,
+        uuid: Uuid,
+        data: &PlayerData,
+        write: fn(&Database, &WriteBatch) -> StorageResult<()>,
+    ) -> StorageResult<()> {
+        let db = self.db.clone();
+        let key = uuid.as_bytes().to_vec();
+        let value =
+            serde_json::to_vec(data).map_err(|e| StorageError::Serialization(e.to_string()))?;
+
+        task::spawn_blocking(move || {
+            let mut batch = WriteBatch::new();
+            batch.put(&key, &value);
+            write(&db, &batch)
+        })
+        .await
+        .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    }
 }
 
 #[async_trait]
@@ -55,18 +75,11 @@ impl PlayerProvider for LevelDBPlayerProvider {
     }
 
     async fn save(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()> {
-        let db = self.db.clone();
-        let key = uuid.as_bytes().to_vec();
-        let value =
-            serde_json::to_vec(data).map_err(|e| StorageError::Serialization(e.to_string()))?;
+        self.store(uuid, data, Database::write).await
+    }
 
-        task::spawn_blocking(move || {
-            let mut batch = WriteBatch::new();
-            batch.put(&key, &value);
-            db.write(&batch)
-        })
-        .await
-        .map_err(|e| StorageError::Database(format!("Join error: {e}")))?
+    async fn save_to_disk(&self, uuid: Uuid, data: &PlayerData) -> StorageResult<()> {
+        self.store(uuid, data, Database::write_to_disk).await
     }
 
     async fn close(&self) -> StorageResult<()> {

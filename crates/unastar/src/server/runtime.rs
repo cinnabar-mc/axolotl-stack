@@ -14,18 +14,22 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 use tokio::sync::{Semaphore, broadcast, mpsc};
-use tracing::{error, info, trace, warn};
+use tokio_nethernet::newcomers::Newcomers;
+use tracing::{debug, error, info, trace, warn};
 use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, UnastarConfig};
 use crate::network::inbound::{self, InboundBudget, session_inbound};
 use crate::network::{InboundQueues, NetworkEvent, run_network_loop};
 use crate::plugin::PluginManager;
+use crate::server::bds_players::Takeover;
 use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
+use crate::server::game::types::{BlockRegistryResource, ItemRegistryResource};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
+use crate::storage::bds_players::BdsPlayers;
 use crate::world::generator::ahead::{Helper, ReadAhead};
 
 /// Tick rate (20 TPS = 50ms per tick).
@@ -52,6 +56,8 @@ pub struct UnastarServer {
     cache: Option<Arc<Cache>>,
     /// Ends with the server, also when it never runs.
     _spawn_search: Helper,
+    /// The players' records of BDS in the world, for the joins.
+    bds_players: Option<Arc<Takeover>>,
 }
 
 /// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
@@ -116,8 +122,8 @@ impl UnastarServer {
         // so a database that won't open (e.g. locked by another instance)
         // stops startup instead of running with persistence off.
         let world_db_path = world_directory.join("db");
-        let (provider, level_records) = open_world_provider(&world_db_path, &config.world)
-            .map_err(|e| {
+        let (provider, level_records, bds_players) =
+            open_world_provider(&world_db_path, &config.world).map_err(|e| {
                 format!(
                     "Failed to open world storage at {}: {e}",
                     world_db_path.display()
@@ -204,6 +210,13 @@ impl UnastarServer {
             .world_mut()
             .resource_mut::<crate::world::ecs::ChunkManager>()
             .set_provider(provider);
+        let bds_players = bds_players.filter(|_| config.players.take_over_from_bds);
+        let bds_players = bds_players.map(|store| {
+            let world = server.ecs.world();
+            let items = &world.resource::<ItemRegistryResource>().0;
+            let blocks = &world.resource::<BlockRegistryResource>().0;
+            Arc::new(Takeover::new(store, items.clone(), blocks.clone()))
+        });
 
         crate::server::autosave::install(server.ecs.world_mut(), config.autosave);
 
@@ -277,6 +290,7 @@ impl UnastarServer {
             packs: offer.packs,
             cache,
             _spawn_search: spawn_search,
+            bds_players,
         })
     }
 
@@ -363,7 +377,7 @@ impl UnastarServer {
         // Tick signal channel - signals network tasks to flush their buffers
         let (tick_tx, _) = broadcast::channel::<()>(16);
 
-        // Gate handshaking + joined players before expensive auth/join work.
+        // A place for each player whose login is proven; the others have their own.
         let connection_gate = Arc::new(Semaphore::new(
             self.config.server.max_players.max(1) as usize
         ));
@@ -382,7 +396,7 @@ impl UnastarServer {
         let mut stop_signals = StopSignals::listen()?;
 
         // Everybody comes into the same server, whatever door they take.
-        let state = Arc::new(AcceptLoopState::new(
+        let mut state = AcceptLoopState::new(
             &self.server,
             self.config.clone(),
             self.server_key.clone(),
@@ -390,8 +404,9 @@ impl UnastarServer {
             event_tx,
             tick_tx.clone(),
             connection_gate,
-        ));
-        let mut first_door = spawn_accept_loops(doors, state);
+        );
+        state.bds_players = self.bds_players.clone();
+        let mut first_door = spawn_accept_loops(doors, Arc::new(state));
 
         // Main tick loop
         let mut interval = tokio::time::interval(TICK_DURATION);
@@ -583,10 +598,12 @@ impl UnastarServer {
 }
 
 /// Open the world provider `world.storage_provider` selects at `path`.
-/// The world database: it serves the chunks and the level records.
+/// The world database: it serves the chunks, the level records and what BDS kept of
+/// its players.
 type WorldStores = (
     Arc<dyn crate::storage::WorldProvider>,
     Arc<dyn crate::storage::level::LevelRecordStore>,
+    Option<Arc<dyn BdsPlayers>>,
 );
 
 fn open_world_provider(
@@ -597,7 +614,7 @@ fn open_world_provider(
         crate::world::StorageProvider::LevelDb => {
             let provider = Arc::new(crate::storage::LevelDBWorldProvider::open(path)?);
             info!(path = %path.display(), "Opened world LevelDB");
-            Ok((provider.clone(), provider))
+            Ok((provider.clone(), provider.clone(), Some(provider)))
         }
         crate::world::StorageProvider::BlazeDb => {
             let cache_capacity = world.blazedb_cache_chunks;
@@ -607,7 +624,8 @@ fn open_world_provider(
             };
             let provider = crate::storage::BlazeDBProvider::open(path, Some(blaze_config))?;
             info!(path = %path.display(), cache_capacity, "Opened world BlazeDB");
-            Ok((provider.clone(), provider))
+            // BDS has no such worlds.
+            Ok((provider.clone(), provider, None))
         }
     }
 }
@@ -768,10 +786,15 @@ struct AcceptLoopState {
     key: SecretKey,
     config: Arc<UnastarConfig>,
     player_data_store: Arc<PlayerDataStore>,
+    /// Set by who opened the world; `None` where nothing can be taken over.
+    bds_players: Option<Arc<Takeover>>,
     player_provider: Option<Arc<dyn crate::storage::PlayerProvider>>,
     event_tx: mpsc::Sender<NetworkEvent>,
     tick_tx: broadcast::Sender<()>,
+    /// The places of `max_players`, for proven logins.
     connection_gate: Arc<Semaphore>,
+    /// The places of those who have not logged in yet.
+    newcomers: Arc<Newcomers>,
     inbound_budget: InboundBudget,
     /// How many connections had a turn; the number of one is its session's.
     sessions: AtomicU64,
@@ -797,8 +820,10 @@ impl AcceptLoopState {
                 .clone(),
             roster: world.resource::<OnlineRoster>().clone(),
             key,
+            newcomers: Newcomers::new(config.server.max_players),
             config,
             player_data_store,
+            bds_players: None,
             player_provider: world
                 .get_resource::<PlayerProviderResource>()
                 .map(|resource| resource.0.clone()),
@@ -866,16 +891,10 @@ where
                     let addr = handshake_stream.peer_addr();
                     info!(%addr, "Connection accepted");
 
-                    let permit = match state.connection_gate.clone().try_acquire_owned() {
-                        Ok(permit) => permit,
-                        Err(_) => {
-                            warn!(
-                                %addr,
-                                max_players = state.config.server.max_players,
-                                "Rejecting connection because server is at capacity"
-                            );
-                            continue;
-                        }
+                    // Not a player's place: nobody knows yet whether this is one.
+                    let Some(newcomer) = state.newcomers.admit(addr.ip()) else {
+                        debug!(%addr, "Too many connections from there have not logged in");
+                        continue;
                     };
 
                     let state = state.clone();
@@ -889,13 +908,15 @@ where
                                 template: &state.template,
                                 state: &state.world_state,
                                 roster: &state.roster,
+                                places: &state.connection_gate,
+                                bds_players: state.bds_players.as_deref(),
                             },
                             &state.key,
                             &state.config,
                             &state.player_data_store,
                             state.player_provider.as_deref(),
                             session_id,
-                            handshake_stream,
+                            (newcomer, handshake_stream),
                         )
                         .await
                         {
@@ -909,6 +930,7 @@ where
                                 roster_entry,
                                 reservation,
                                 lease,
+                                place,
                             }) => {
                                 let display_name = identity.display_name().to_string();
 
@@ -975,7 +997,7 @@ where
                                     budget,
                                     outbound_rx,
                                     tick_rx,
-                                    Some(permit),
+                                    Some(place),
                                 )
                                 .await;
                             }

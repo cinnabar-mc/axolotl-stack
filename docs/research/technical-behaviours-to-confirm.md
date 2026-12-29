@@ -97,7 +97,7 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D6 | Animals and chest carriers (donkeys, llamas, chest boats) that die, unload or travel with their inventory open | open |
 | D7 | Saddles, armour, wool, bowls and buckets taken twice by two clicks or two players | open |
 | D8 | Crash or kill of the server between saving players and saving chunks | open |
-| D9 | Books, maps, bundles and shulker boxes copied with their content by crafting, loom or cartography requests | open |
+| D9 | Books, maps, bundles and shulker boxes copied with their content by crafting, loom or cartography requests | open; measured: a crafter that dyes two or three bundles one right behind the other gives each its own contents, `technical/dupes_dyes.json` |
 | D10 | A second login of an account that is playing, or that left in the same second: which session ends, with which reason, and what the newcomer carries | open |
 | D11 | A stop, a kill and a chunk that unloads with items and experience on the ground, falling blocks, primed TNT, arrows and tridents: what is there again, and whether its time ran on | open |
 | D12 | A player that drops or hands over items and leaves at once, then a kill of the server: who has them after the start | open |
@@ -115,6 +115,9 @@ What BDS 1.26.51 really duplicates, so that each one can be left out knowingly o
 | D24 | A wandering trader that appears in a boat or minecart, and a chicken that lays in one: where the llamas and the egg appear | open |
 | D25 | A player sent by `/tp` to a mob that sits in a boat or minecart: at which height it stands | open |
 | D26 | Items on the ground beside TNT, a creeper and a TNT minecart that explode: which are gone, at which distance, and whether the drops of the same explosion are spared. Our server destroys what takes 5 damage and spares the drops of the same explosion | open |
+| D27 | Bundles and droppers: a duplication players know, which nobody here could describe | measured: [a dropper that passes a bundle on](technical-bds-1.26.51.md#bundles-and-droppers-d27), `bundle_dropper_duplication`; open: what the screen of the real client lets a player do after the shot |
+| D28 | A dispenser with shears at the border of the chunks that tick (reported by the Helix project's public issues, measured here on 1.26.51) | measured: [shears across the border](technical-bds-1.26.51.md#shears-across-the-border-d28), `border_shearing`; open: milk, honey, brushes, food and dye by a player's hand there |
+| D29 | `/clone ... move` of a campfire or decorated pot that holds something (reported by the Helix project's public issues, measured here on 1.26.51) | measured: [it drops and stays](technical-bds-1.26.51.md#moving-what-holds-something-d29), `clone_duplication` |
 
 ## Finding and placing generated things
 

@@ -1,7 +1,13 @@
 //! What blocks look like on a map: `map_colors.json` with a colour, a tint or
 //! the two colours of a log per block, and the tints of every biome.
 //!
-//! Pack colours are applied at startup.
+//! - `mapColor` of the native block table. A native colour of a block in
+//!   `map_tints.json` is what the biome's colour goes on, not what a map shows,
+//!   so the tint replaces it.
+//! - A log's two colours depend on its axis, so the native table has neither.
+//!
+//! The colours of data-driven blocks the native table calls transparent, and
+//! those of biomes, are read from the packs at startup (`src/map_colors.rs`).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -56,10 +62,13 @@ fn blocks(native: &Path, tints: &Path) -> Value {
     let table: BTreeMap<String, Value> =
         serde_json::from_value(read_json(&native.join("block_properties_table.json")))
             .expect("native block properties");
-    let colors: BTreeMap<String, u32> = table
+    let mut colors: BTreeMap<String, u32> = table
         .iter()
         .filter_map(|(name, block)| Some((name.clone(), native_color(name, block)?)))
         .collect();
+    let tints: BTreeMap<String, Vec<String>> =
+        serde_json::from_value(read_json(tints)["tints"].take()).expect("map tints");
+    colors.retain(|name, _| !tints.values().flatten().any(|tinted| tinted == name));
     let mut rows: BTreeMap<String, Value> = colors
         .iter()
         .map(|(name, color)| (name.clone(), json!({ "color": color })))
@@ -76,8 +85,6 @@ fn blocks(native: &Path, tints: &Path) -> Value {
             add(name, json!({ "pillar": pillar }));
         }
     }
-    let tints: BTreeMap<String, Vec<String>> =
-        serde_json::from_value(read_json(tints)["tints"].take()).expect("map tints");
     for (tint, names) in &tints {
         for name in names {
             add(name, json!({ "tint": tint }));

@@ -4,7 +4,7 @@
 use glam::IVec3;
 use rand::Rng;
 
-use super::{BlockId, StateValue, block_id, empty, in_world, int, is, one_in, place, roll, set};
+use super::{BlockId, StateValue, block_id, empty, in_world, int, is, one_in, place, set};
 use crate::entity::systems::BlockSource;
 use crate::registry::block::LiquidKind;
 use crate::server::game::block_update::UpdateTarget;
@@ -349,11 +349,11 @@ pub(super) fn feed_sea_pickle<T: UpdateTarget>(
             for y in -1..=0 {
                 let at = pos + IVec3::new(x, y, z);
                 let grows = at != pos
-                    && roll(rng, 1.0 / 6.0)
+                    && one_in(rng, 3)
                     && is(world, at, BlockId::WATER)
                     && on_coral(world, at - IVec3::Y);
                 if grows {
-                    place_pickles(world, at, rng.gen_range(1..=4));
+                    place_pickles(world, at, rng.gen_range(1..=3));
                 }
             }
         }

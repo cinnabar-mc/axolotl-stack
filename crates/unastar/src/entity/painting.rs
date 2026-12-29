@@ -579,7 +579,7 @@ pub(in crate::entity) fn encode(world: &World, painting: Entity, unique_id: i64)
         .with_list("Pos", floats(&spot.centre().to_array()))
         .with_list("Rotation", floats(&[f64::from(direction) * 90.0, 0.0]))
         .with_list("Motion", floats(&[0.0, 0.0, 0.0]))
-        .with_byte("Dir", direction)
+        .with_byte("Dir", other_direction(direction))
         .with_byte("Direction", direction)
         .with_string("Motif", motif.name.as_str())
         .build();
@@ -588,6 +588,16 @@ pub(in crate::entity) fn encode(world: &World, painting: Entity, unique_id: i64)
     write_sorted(&mut out, &fields)
         .expect("actor NBT lists are homogeneous and its strings are short");
     out
+}
+
+/// The `Dir` of a saved painting with this `Direction` (0 south, 1 west, 2 north, 3
+/// east), and the other way round: south and north have changed places in it.
+pub(in crate::entity) fn other_direction(direction: u8) -> u8 {
+    match direction {
+        0 => 2,
+        2 => 0,
+        side => side,
+    }
 }
 
 /// Hang a saved painting again; `None` for one this server does not know or

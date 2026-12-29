@@ -19,8 +19,6 @@ use super::path::{
     FailedSearches, PathBlockTable, PathfinderScratch, SearchTurn, SearchedBlocks, WalkBudget,
     WalkPolicy, find_path, ground_below, random_targets,
 };
-use unastar_data::actor_identifiers::ActorType;
-
 use crate::entity::components::PhysicsBody;
 use crate::entity::goal_selector::{GoalCallbacks, GoalControls, GoalId, GoalKind, GoalSpec};
 use crate::entity::mob::combat::ram::RamWork;
@@ -1137,6 +1135,8 @@ pub struct Effects {
     /// What a wither's heads shoot and look at (`super::wither`).
     pub skulls: Vec<super::wither::SkullShot>,
     pub heads: Option<[Option<Entity>; 3]>,
+    /// It dashes that way in this tick (`super::wither`).
+    pub dash: Option<DVec3>,
     /// The shot of `behavior.fire_at_target` (`super::breeze`).
     pub aimed: Option<super::breeze::AimedShot>,
     /// The mob counted its group (`super::group`).
@@ -1740,12 +1740,8 @@ impl<'a> GoalContext<'a> {
     }
 
     /// The tick of the next cry after this one.
-    /// The strider keeps its cries to itself: BDS 1.26.71 sent no sound of one in 20
-    /// seconds with a fungus before it and after three hits.
     fn cry_out(&mut self, cry: &Cry) -> u64 {
-        if self.archetype.actor_type != Some(ActorType::Strider) {
-            self.effects.sounds.push(cry.sound.clone());
-        }
+        self.effects.sounds.push(cry.sound.clone());
         let wait = view_range(cry.ticks, self.rng).max(1);
         self.tick + u64::from(wait.unsigned_abs())
     }

@@ -1225,6 +1225,7 @@ async fn huge_configured_timeouts_mean_far_deadlines_not_overflow() {
     let harness = Harness::new(BedrockListenerConfig {
         online_mode: false,
         login_timeout: Duration::MAX,
+        first_packet_timeout: Duration::MAX,
         resource_pack_timeout: Duration::MAX,
         spawn_timeout: Duration::MAX,
         ..Default::default()

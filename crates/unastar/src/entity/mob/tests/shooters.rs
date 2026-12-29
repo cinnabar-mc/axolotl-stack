@@ -391,8 +391,9 @@ fn a_blaze_hits_a_target_beside_it() {
 }
 
 /// `on_hurt`, `on_hurt_by_player`: a blaze that was never given its spawn
-/// event gets its attacks when a player hurts it and from nothing else
-/// (`super::nether_bds` has BDS's cases).
+/// event gets its attacks when a player hurts it, by either component, and from
+/// nothing else (BDS 1.26.71: `mob/ai/testdata/bds-1.26.71-hurts.json`, and the cases of
+/// `super::nether_bds`).
 #[test]
 fn a_hurt_blaze_gets_its_attacks() {
     for (any_hurt, by_player, damage, armed) in [
@@ -789,17 +790,19 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
 }
 
 /// `reflect_on_hurt` of what is no ghast's fireball: a hit by hand turns it at the
-/// speed it had, and a player's snowball does nothing to it. BDS 1.26.71 was asked
-/// about the ghast's and the blaze's alone (`super::nether_bds`).
+/// speed it had, a blue wither skull at a block a tick, and a player's snowball does
+/// nothing to it. BDS 1.26.71 was asked about the ghast's and the blaze's
+/// (`super::nether_bds`) and the blue skull hit by hand (`super::wither`) alone.
 #[test]
-fn only_a_ghasts_fireball_is_shot_back_and_changes_its_speed() {
+fn only_a_ghasts_fireball_is_shot_back() {
     for actor in [
         FIREBALL,
         "minecraft:wind_charge_projectile",
         "minecraft:breeze_wind_charge_projectile",
         "minecraft:dragon_fireball",
         "minecraft:llama_spit",
-        "minecraft:wither_skull_dangerous",
+        WITHER_SKULLS[0],
+        WITHER_SKULLS[1],
     ] {
         let ghasts = actor == FIREBALL;
         for by_hand in [true, false] {
@@ -822,7 +825,8 @@ fn only_a_ghasts_fireball_is_shot_back_and_changes_its_speed() {
             if by_hand {
                 assert!(struck_by_player(a.world(), player, ball), "{name}");
                 let velocity = a.world().get::<Velocity>(ball).unwrap().0;
-                let speed = if ghasts { 1.0 } else { 0.1 };
+                let measured = ghasts || actor == WITHER_SKULLS[1];
+                let speed = if measured { 1.0 } else { 0.1 };
                 assert!(
                     velocity.distance(DVec3::X * speed) < 1.0e-6,
                     "{name}: {velocity}"

@@ -45,6 +45,7 @@ use tracing::{debug, error, info, warn};
 use super::blob_cache::Blob;
 use super::generation_worker::{ChunkGenerationWorker, ColumnSource, Need, Rank};
 use super::manager::ChunkManager;
+use crate::entity::mob::persistence::ListsWritten;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::maps::UnsavedMaps;
 use crate::storage::{ChunkColumn, StorageError, WorldProvider};
@@ -635,7 +636,7 @@ enum LoadEvent {
     Missing((i32, i32)),
     Failed((i32, i32), LoadFailure),
     /// An unloaded column was written, or comes back held after a failed write.
-    Saved((i32, i32), Result<(), Box<HeldColumn>>),
+    Saved((i32, i32), Result<ListsWritten, Box<HeldColumn>>),
     /// An edited chunk's new encoding.
     Reencoded((i32, i32), Arc<EncodedColumn>),
 }
@@ -761,6 +762,8 @@ pub struct DrainedLoads {
     pub retry: Vec<(i32, i32)>,
     /// Unloaded columns whose write failed, to put back into the world.
     pub held: Vec<HeldColumn>,
+    /// Of the unloaded columns that were written.
+    pub(crate) lists: Vec<ListsWritten>,
     pub reencoded: Vec<((i32, i32), Arc<EncodedColumn>)>,
 }
 
@@ -807,6 +810,8 @@ pub struct ColumnLoads {
     saves: usize,
     /// Columns whose unload write failed, until the world takes them back.
     held: Vec<HeldColumn>,
+    /// What the finished unload writes changed, for the next drain.
+    lists: Vec<ListsWritten>,
     /// Columns whose last load failed, while somebody wants them.
     retries: HashMap<(i32, i32), LoadRetry>,
     /// Calls of [`Self::drain`]: one a tick.
@@ -841,6 +846,7 @@ impl ColumnLoads {
             cancelled: HashSet::new(),
             saves: 0,
             held: Vec::new(),
+            lists: Vec::new(),
             retries: HashMap::new(),
             drains: 0,
             #[cfg(test)]
@@ -962,6 +968,7 @@ impl ColumnLoads {
             }
         }
         drained.held = self.take_held();
+        drained.lists = std::mem::take(&mut self.lists);
         drained
     }
 
@@ -1037,6 +1044,7 @@ impl ColumnLoads {
         pos: (i32, i32),
         column: ChunkColumn,
         failed_saves: u32,
+        lists: ListsWritten,
         maps: UnsavedMaps,
         manager: &ChunkManager,
     ) {
@@ -1049,6 +1057,7 @@ impl ColumnLoads {
         self.saves += 1;
         let mut job = SaveJob {
             tx: self.tx.clone(),
+            lists,
             held: Some(HeldColumn {
                 pos,
                 column,
@@ -1078,11 +1087,14 @@ impl ColumnLoads {
         });
     }
 
-    fn saved(&mut self, pos: (i32, i32), result: Result<(), Box<HeldColumn>>) {
+    fn saved(&mut self, pos: (i32, i32), result: Result<ListsWritten, Box<HeldColumn>>) {
         self.finish(pos);
-        if let Err(held) = result {
-            self.state.insert(pos, LoadState::Held);
-            self.held.push(*held);
+        match result {
+            Ok(lists) => self.lists.push(lists),
+            Err(held) => {
+                self.state.insert(pos, LoadState::Held);
+                self.held.push(*held);
+            }
         }
     }
 
@@ -1315,6 +1327,7 @@ struct SaveJob {
     tx: mpsc::UnboundedSender<LoadEvent>,
     /// The column until the write's outcome is reported.
     held: Option<HeldColumn>,
+    lists: ListsWritten,
 }
 
 impl SaveJob {
@@ -1325,7 +1338,11 @@ impl SaveJob {
             return;
         };
         let pos = held.pos;
-        let result = if saved { Ok(()) } else { Err(Box::new(held)) };
+        let result = if saved {
+            Ok(std::mem::take(&mut self.lists))
+        } else {
+            Err(Box::new(held))
+        };
         let _ = self.tx.send(LoadEvent::Saved(pos, result));
     }
 }
@@ -2149,6 +2166,7 @@ mod tests {
                 column: ChunkColumn::new(sample_chunk()),
                 failed_saves: 1,
             }),
+            lists: ListsWritten::default(),
         };
         drop(job);
         loads.wait_for_saves();

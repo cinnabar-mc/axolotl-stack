@@ -37,6 +37,8 @@ use super::java_view::{self, JavaView};
 use super::placement;
 use super::rng::BedrockRandom;
 use super::world::{BlockPos, BlockWorld, Direction};
+use crate::registry::BlockRegistry;
+use crate::registry::block::StateValue;
 use crate::world::chunk::{BlockStateSpace, Chunk};
 use crate::world::generator::biome_source::sample_end_biome;
 use crate::world::generator::pipeline::ChunkCache;
@@ -158,8 +160,14 @@ impl BedrockEnd {
                 }
             }
             Some(JavaBiome::EndHighlands) => {
-                for (at, block) in self.chorus(chunk) {
+                let chorus = self.chorus(chunk);
+                for &(at, block) in &chorus.grown {
                     if world.get(at) == bb::AIR {
+                        let block = if block == bb::CHORUS_PLANT {
+                            chorus.joined(at, world.get(at.below()) == bb::END_STONE)
+                        } else {
+                            block
+                        };
                         world.set(at, block);
                     }
                 }
@@ -181,10 +189,10 @@ impl BedrockEnd {
     /// in that order all 2,402 blocks of 64 BDS chunks are alike, in the other
     /// 81 are not. So those chunks' plants grow here first, two chunks deep; what
     /// lies further off only counts through a chain of touching plants.
-    fn chorus(&self, chunk: ChunkPos) -> Vec<(BlockPos, u32)> {
+    fn chorus(&self, chunk: ChunkPos) -> Chorus {
         let mut chorus = Chorus::default();
         if self.population(chunk).next_int(5) == 0 {
-            return chorus.grown;
+            return chorus;
         }
         let before = (-2..=0).flat_map(|dx| (-2..=2).map(move |dz| (dx, dz)));
         for (dx, dz) in before.filter(|&offset| offset <= (0, 0)) {
@@ -208,7 +216,7 @@ impl BedrockEnd {
                 }
             }
         }
-        chorus.grown
+        chorus
     }
 }
 
@@ -246,6 +254,37 @@ impl Chorus {
     fn put(&mut self, at: BlockPos, block: u32) {
         self.taken.insert(at);
         self.grown.push((at, block));
+    }
+
+    /// The plant at `at` as it is joined to the chorus around it, and to end stone below
+    /// (`block_update/arms.rs`, which does it for what is placed).
+    fn joined(&self, at: BlockPos, on_end_stone: bool) -> u32 {
+        const SIDES: [((i32, i32, i32), &str); 6] = [
+            ((0, 0, -1), "minecraft:connection_north"),
+            ((0, 0, 1), "minecraft:connection_south"),
+            ((-1, 0, 0), "minecraft:connection_west"),
+            ((1, 0, 0), "minecraft:connection_east"),
+            ((0, 1, 0), "minecraft:connection_up"),
+            ((0, -1, 0), "minecraft:connection_down"),
+        ];
+        /// By a bit for each of the sides.
+        static STATES: LazyLock<[u32; 64]> = LazyLock::new(|| {
+            let plant = BlockRegistry::vanilla().get_by_runtime_id(bb::CHORUS_PLANT);
+            let plant = plant.expect("chorus is a block");
+            std::array::from_fn(|joins| {
+                let sides = SIDES.iter().enumerate();
+                sides.fold(bb::CHORUS_PLANT, |state, (bit, (_, name))| {
+                    let joined = StateValue::Byte((joins >> bit & 1) as u8);
+                    let state = plant.with_state_value(state, name, joined);
+                    state.expect("chorus has six connections")
+                })
+            })
+        });
+        let joins = SIDES.iter().enumerate().map(|(bit, &((x, y, z), _))| {
+            let ground = on_end_stone && y < 0;
+            usize::from(ground || !self.is_free(at.offset(x, y, z))) << bit
+        });
+        STATES[joins.sum::<usize>()]
     }
 
     /// Java's growth of a whole plant, on BDS's random.
@@ -411,5 +450,31 @@ impl Generator for BedrockEnd {
     /// Nobody spawns in the End first; the search is only bounded.
     fn find_spawn(&self, chunk_at: &dyn Fn(ChunkPos) -> Chunk, bounds: WorldBounds) -> SpawnPoint {
         java_spawn((0, 0), bounds, chunk_at, &BEDROCK_STATE_CLASSES)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_grown_plant_is_joined_to_its_chorus_and_the_ground() {
+        let mut chorus = Chorus::default();
+        let root = BlockPos::new(8, 60, 8);
+        chorus.put(root, bb::CHORUS_PLANT);
+        chorus.put(root.offset(0, 1, 0), bb::CHORUS_PLANT);
+        chorus.put(root.offset(1, 1, 0), bb::CHORUS_FLOWER_GROWN);
+        let joins = |at, on_end_stone| -> Vec<&str> {
+            let state = chorus.joined(at, on_end_stone);
+            let plant = BlockRegistry::vanilla().get_by_runtime_id(state).unwrap();
+            let names = plant.data.properties.iter().map(|property| property.name);
+            let set =
+                names.filter(|name| plant.state_value(state, name) == Some(StateValue::Byte(1)));
+            set.map(|name| name.trim_start_matches("minecraft:connection_"))
+                .collect()
+        };
+        assert_eq!(joins(root, true), ["down", "up"]);
+        assert_eq!(joins(root, false), ["up"]);
+        assert_eq!(joins(root.offset(0, 1, 0), false), ["down", "east"]);
     }
 }

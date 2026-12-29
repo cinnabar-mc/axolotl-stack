@@ -1,4 +1,4 @@
-use super::authority::{self, Authority, Reported, Verdict};
+use super::authority::{self, Authority, Ground, Reported, Verdict};
 use super::*;
 
 /// A flat floor whose top is at `top`, of one block kind, and water from
@@ -50,6 +50,7 @@ impl Terrain for Flat {
                 friction: self.friction,
                 kind: self.kind,
                 liquid,
+                dams: true,
             }
         } else {
             Block {
@@ -203,7 +204,7 @@ fn a_bounce_takes_only_the_gravity_left_after_the_impact() {
         (0x3eae_8a00, BED_BOUNCE, 0x3e86_f9f8),
         (0x3e1d_1400, 1.0, 0x3ea4_88c2),
     ] {
-        let bounce = Bounce::of(velocity, f32::from_bits(fallen), keep);
+        let bounce = Bounce::of(velocity, f32::from_bits(fallen), keep, GRAVITY);
         let after_tick = (bounce.velocity - bounce.gravity_left) * VERTICAL_DRAG;
         assert_eq!(after_tick.to_bits(), after, "{bounce:?}");
     }
@@ -465,10 +466,8 @@ fn judge_standing(claims: &[f32]) -> Vec<(f32, Verdict)> {
             for (velocity, pull) in copy.velocity.iter_mut().zip(pull) {
                 *velocity += pull;
             }
-            let before = copy.feet;
             step(&mut copy, &Controls::default(), &terrain);
-            let moved = (copy.feet[0] - before[0]).abs() + (copy.feet[2] - before[2]).abs() > 0.0;
-            let verdict = authority.judge(&mut copy, [0.5, 0.0, z], moved, |_| true);
+            let verdict = authority.judge(&mut copy, [0.5, 0.0, z], Ground::Near, |_| true);
             (copy.feet[2], verdict)
         })
         .collect()
@@ -550,7 +549,7 @@ fn the_input_after_a_teleport_rests_and_is_judged_against_the_destination() {
     assert!((pull[2] + 0.005).abs() < 1e-7);
     copy.feet[2] += pull[2];
     assert_eq!(
-        authority.judge(&mut copy, [0.5, 0.0, 0.55], true, |_| true),
+        authority.judge(&mut copy, [0.5, 0.0, 0.55], Ground::Near, |_| true),
         Verdict::Pulled,
         "a teleported client's position is not taken"
     );
@@ -566,7 +565,7 @@ fn a_synced_input_clears_the_pull_and_the_count() {
     for _ in 0..10 {
         copy.feet = [0.0, 0.0, 0.5];
         assert_eq!(
-            authority.judge(&mut copy, [0.0, 0.0, 0.7], false, |_| true),
+            authority.judge(&mut copy, [0.0, 0.0, 0.7], Ground::Near, |_| true),
             Verdict::Pulled
         );
     }
@@ -574,7 +573,7 @@ fn a_synced_input_clears_the_pull_and_the_count() {
     assert_eq!(authority.take_pull(), [0.0; 3]);
     copy.feet = [0.0, 0.0, 0.5];
     assert_eq!(
-        authority.judge(&mut copy, [0.0, 0.0, 0.7], false, |_| true),
+        authority.judge(&mut copy, [0.0, 0.0, 0.7], Ground::Near, |_| true),
         Verdict::Pulled,
         "the count started again"
     );
@@ -594,7 +593,7 @@ fn a_far_height_still_takes_a_close_horizontal_position() {
     ] {
         let mut authority = Authority::default();
         let mut copy = Body::at([0.5, 0.0, 0.5]);
-        let verdict = authority.judge(&mut copy, claim, false, |_| fits);
+        let verdict = authority.judge(&mut copy, claim, Ground::Claimed, |_| fits);
         assert_eq!(verdict, Verdict::Correct, "{claim:?}");
         let expected = if taken {
             [claim[0], 0.0, claim[2]]
@@ -631,6 +630,7 @@ impl Terrain for Ceiling {
                 friction: 0.6,
                 kind: BlockKind::Plain,
                 liquid: None,
+                dams: true,
             }
         } else {
             Block::AIR
@@ -745,40 +745,47 @@ fn serve(
     for (velocity, pull) in copy.velocity.iter_mut().zip(authority.take_pull()) {
         *velocity += pull;
     }
-    let start = copy.feet;
     let reported = Reported {
         height: claim[1],
         rise,
         swimming,
     };
     authority::follow(copy, controls, &reported, terrain);
-    let moved = copy.feet[0] != start[0] || copy.feet[2] != start[2];
     let height = copy.pose().height();
     let free = |feet| !authority::inside_blocks(terrain, feet, height);
-    authority.judge(copy, claim, moved, free)
+    authority.judge(copy, claim, Ground::Near, free)
 }
 
-/// BDS lifts a swimmer holding the jump key by another rule than this does, so
-/// its height is only known to a range; without the key a swimmer deep under
-/// water is judged.
+/// The jump key lifts a swimmer instead of steering it, wherever it looks: each input
+/// rises 0.8 of the last and 0.04 (BDS 1.26.51, `swim_jump_*`). It is judged like any other.
 #[test]
-fn a_swimmer_holding_the_jump_key_is_unconfirmed() {
-    for jump in [false, true] {
+fn the_jump_key_lifts_a_swimmer_and_steers_it_nowhere() {
+    for pitch in [-75.0, 0.0, 75.0] {
         let mut body = Body::at([0.5, 5.0, 0.5]);
+        body.swimming = true;
+        body.sprinting = true;
         let controls = Controls {
             sprint: true,
-            jump,
+            jump: true,
+            pitch,
             ..walk(1.0)
         };
-        let changes = step(&mut body, &controls, &Pool);
-        assert!(body.swimming);
-        assert_eq!(changes.unconfirmed.is_some(), jump);
+        let mut rise = 0.0;
+        for _ in 0..10 {
+            let from = body.feet[1];
+            let changes = step(&mut body, &controls, &Pool);
+            rise = 0.8 * rise + 0.04;
+            assert!(
+                (body.feet[1] - from - rise).abs() < 1.0e-5,
+                "looking {pitch}"
+            );
+            assert_eq!((body.swimming, changes.unconfirmed), (true, None));
+        }
     }
 }
 
-/// A rider in bubble columns that sprints and holds the jump key swims, so its
-/// height is only known to a range, but the columns push it like any other: one
-/// that says where it is stays in step with its copy.
+/// A rider in bubble columns that sprints and holds the jump key swims, and the columns
+/// push it like any other: one that says where it is stays in step with its copy.
 #[test]
 fn a_swimmer_the_columns_push_is_not_corrected() {
     for down in [false, true] {
@@ -926,8 +933,8 @@ fn a_dishonest_swimmer_gains_nothing_by_repeating() {
 }
 
 /// The same in bubble columns, one or two side by side, up or down: a lying
-/// rider gets higher than an honest one only by the tenth of a block an input
-/// that the judge accepts of anyone, while it is in the air and for the few
+/// rider gets higher than an honest one only by what the judge takes of anyone,
+/// half a block and 0.035 an input, while it is in the air and for the few
 /// inputs until a column pulls faster than that, and is not in the air for
 /// longer than a fall takes. Sideways it gets only what the pulls of a
 /// client half a block off add up to. All of that as on BDS.
@@ -952,7 +959,8 @@ fn a_dishonest_rider_gains_nothing_by_repeating() {
                         "{name}, columns {x:?}, down {down}, jump {jump}: {gain:?}, {honest:?}"
                     );
                     println!("{case}");
-                    let accepted = authority::ACCEPT * (gain.longest_dry + 5) as f32;
+                    let accepted =
+                        authority::MOST + authority::GROWS * (gain.longest_dry + 5) as f32;
                     let highest = honest.highest.max(20.0) + accepted;
                     assert!(gain.highest < highest, "{case}");
                     // From 5 over the top to the floor outside takes 52.
@@ -968,13 +976,15 @@ fn a_dishonest_rider_gains_nothing_by_repeating() {
 /// as this server once did: the range is what stops them.
 #[test]
 fn a_dishonest_swimmer_flies_where_it_is_taken_at_its_word() {
+    // At the surface, looking a little down.
     let controls = Controls {
         sprint: true,
-        jump: true,
-        pitch: -90.0,
+        pitch: 10.0,
         ..walk(1.0)
     };
-    let mut copy = Body::at([0.5, 5.0, 0.5]);
+    let mut copy = Body::at([0.5, 9.65, 0.5]);
+    copy.swimming = true;
+    copy.sprinting = true;
     let mut highest = 0.0f32;
     for _ in 0..400 {
         let before = copy;
@@ -1032,53 +1042,85 @@ fn a_swimmer_cannot_refuse_a_knockback() {
     }
 }
 
-/// At the surface the copy follows its swimmer whatever the speed and look:
-/// BDS decides by the look two inputs earlier whether it holds there, stops or
-/// dives, which this simulation does not know. A sprinter that stopped swimming
-/// there is judged, until its eyes are under again.
+/// At the surface a swimmer goes by its look: that of two inputs earlier ends the swim
+/// when it was 32.77 degrees up, not 32.76, whatever the speed, and a look 30 down dives at
+/// once (BDS 1.26.51, `surface_look_*`, `surface_edge_*`, `surface_hold_then_*`). Where
+/// between level and 30 down it begins to dive is not measured: there its client is followed.
 #[test]
-fn a_swimmer_at_the_surface_is_followed() {
-    // The pool's water ends at y 10. With the feet at 9.65 the block 0.4 over
-    // them is dry, and the swimmer's water box still reaches the water.
-    for (rise, pitch, swims_on) in [
-        (0.09, -30.0, true),
-        (0.10, -30.0, true),
-        (0.108, -35.0, false),
-        (0.12, -35.0, false),
-        (0.09, 30.0, true),
-    ] {
+fn a_swimmer_at_the_surface_goes_by_its_look() {
+    let up = |pitch| {
+        super::look_up(&Controls {
+            pitch,
+            ..Controls::default()
+        })
+    };
+    let run = |looked: f32, pitch: f32, rise: f32| {
+        // The pool's water ends at y 10. With the feet at 9.65 the block 0.4 over
+        // them is dry, and the swimmer's water box still reaches the water.
         let mut body = Body::at([0.5, 9.65, 0.5]);
         body.swimming = true;
         body.sprinting = true;
         body.velocity[1] = rise;
+        body.looks[0] = up(looked);
         let controls = Controls {
             sprint: true,
             pitch,
             ..walk(1.0)
         };
         let changes = step(&mut body, &controls, &Pool);
-        assert_eq!(body.swimming, swims_on, "{rise} looking {pitch}");
-        let range = changes.unconfirmed.expect("followed");
-        // Holding there is among what it can do, at any of these speeds.
-        assert!(
-            range.heights[0] <= 9.65,
-            "{rise} looking {pitch}: {range:?}"
-        );
-        assert!(range.rises[0] <= 0.0, "{rise} looking {pitch}: {range:?}");
-        // Held swimmers do not move up; the others keep their rise.
-        let moved = if swims_on { 0.0 } else { rise };
-        assert!((body.feet[1] - 9.65 - moved).abs() < 1.0e-5, "{rise}");
+        (body.swimming, body.feet[1] - 9.65, changes.unconfirmed)
+    };
+    for rise in [0.05, 0.12] {
+        for (looked, pitch) in [(-32.76, -32.76), (0.0, -80.0), (45.0, -10.0)] {
+            assert_eq!(
+                run(looked, pitch, rise),
+                (true, 0.0, None),
+                "{looked}, {pitch}"
+            );
+        }
+        for (looked, pitch) in [(-32.77, -32.77), (-35.0, 0.0), (-80.0, 45.0)] {
+            let (swims, moved, unconfirmed) = run(looked, pitch, rise);
+            assert_eq!((swims, unconfirmed), (false, None), "{looked}, {pitch}");
+            assert!((moved - rise).abs() < 1.0e-5, "{looked}, {pitch}: {moved}");
+        }
     }
-    for (feet, unconfirmed) in [(9.0, false), (8.3, true)] {
-        let mut body = Body::at([0.5, feet, 0.5]);
+    let (swims, moved, unconfirmed) = run(0.0, 30.0, 0.0);
+    assert!(swims && moved < -0.03, "{moved}");
+    assert_eq!(unconfirmed, None);
+    let range = run(0.0, 5.0, 0.0).2.expect("followed").heights;
+    assert!(range[0] < 9.65 && range[1] >= 9.65, "{range:?}");
+}
+
+/// A sprinter whose swim ended at the surface and that fell back in swims again with its
+/// eyes under, or, if it looked up two inputs earlier, about 1.9 deep (BDS 1.26.51,
+/// `surface_breach_*`). From which look on is not measured between level and 20 up.
+#[test]
+fn a_swim_starts_again_later_after_a_look_up() {
+    for (deep, looked, swims, known) in [
+        (1.6, 0.0, false, true),
+        (1.7, 0.0, true, true),
+        (1.7, 30.0, true, true),
+        (1.7, -20.0, false, true),
+        (1.7, -80.0, false, true),
+        (1.95, -80.0, true, true),
+        (1.7, -15.0, false, false),
+        (1.7, -5.0, true, false),
+    ] {
+        let mut body = Body::at([0.5, 10.0 - deep, 0.5]);
         body.sprinting = true;
         body.surfaced = true;
+        body.looks[0] = super::look_up(&Controls {
+            pitch: looked,
+            ..Controls::default()
+        });
         let controls = Controls {
             sprint: true,
             ..walk(1.0)
         };
         let changes = step(&mut body, &controls, &Pool);
-        assert_eq!(changes.unconfirmed.is_some(), unconfirmed, "feet at {feet}");
+        let case = format!("{deep} deep, looked {looked}");
+        assert_eq!(body.swimming, swims, "{case}");
+        assert_eq!(changes.unconfirmed.is_none(), known, "{case}");
     }
 }
 
@@ -1878,7 +1920,7 @@ fn every_kind() -> Vec<(Block, Option<[f32; 2]>)> {
             let block = Block {
                 kind,
                 friction,
-                liquid: None,
+                ..Block::AIR
             };
             (block, shape)
         })

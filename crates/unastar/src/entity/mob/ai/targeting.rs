@@ -269,6 +269,9 @@ impl GoalContext<'_> {
 
     /// Set (or clear) the target; mirrored to `AttackTarget` after the tick.
     pub(super) fn set_target(&mut self, target: Option<Entity>) {
+        if self.states.targets.target != target {
+            self.states.warden.target_changed();
+        }
         self.states.targets.target = target;
         self.effects.target = Some(target);
     }
@@ -327,6 +330,9 @@ impl GoalContext<'_> {
         if self.world.get::<CannotBeAttacked>(target.entity).is_some()
             || super::play_dead::plays_dead(self.world, target.entity)
         {
+            return None;
+        }
+        if super::wither::spares(self.world, self.entity, target.entity) {
             return None;
         }
         if !base.attack_owner && super::owner::spares(self.world, self.entity, target.entity) {

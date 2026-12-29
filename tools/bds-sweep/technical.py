@@ -12,6 +12,8 @@ scenario. With `--repeat 2` the group is played on two worlds and what differs i
 `fixture` commits two runs of a group as `crates/unastar-data/data/measured/technical/GROUP.json`:
 `rows` are those both runs share, `only` the rows of the one and of the other.
 
+`KEEP_STOPPED=1` keeps the database of a group with `restart` as its first session left it.
+
 The runner waits until 4 GB can still be committed: the machine is shared.
 """
 
@@ -110,7 +112,7 @@ def command_cart(line: str) -> list:
 
 
 def extras(plan: Path) -> dict:
-    """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`,
+    """What a group brings besides its scenarios (`extras()` of the Python file beside it): `functions`, `files` (texts by their path in the pack),
     `tick` (functions run every tick), `blocks` and `carts` (structures of command blocks, bottom up, each
     (kind, line) and more of `command_block`, and of a command block minecart), `actors` (structures of one actor each, by kind), `shared` (data for the scenarios), `console` (lines typed some seconds after
     the cells loaded), `players` (names of scripted clients the scenarios wait for), `properties` and `restart` (the server is
@@ -139,6 +141,10 @@ def install(world: Path, plan: Path, more: dict) -> None:
         file = pack / 'functions' / 'tech' / f'{name}.mcfunction'
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    for name, text in more.get('files', {}).items():
+        file = pack / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(text, encoding='utf-8')
     if more.get('tick'):
         (pack / 'functions' / 'tick.json').write_text(
             json.dumps({'values': [f'tech/{name}' for name in more['tick']]}), encoding='utf-8')
@@ -301,6 +307,9 @@ def play(group: str, timeout: float, overrides: dict | None = None, label: str =
                 part = log.with_name(f'{name}-{stamp}-{session}.log')
                 serve(properties, part, more if session == 1 or more.get('back') else {}, until, timeout, f'{name}@{session}' if more.get('back') else name, stamp)
                 gather(cases, part, f'@{session}')
+                if session == 1 and os.environ.get('KEEP_STOPPED'):
+                    # The world as the stop saved it, for `saved_ticks.py`.
+                    shutil.copytree(world / 'db', out / f'{name}-{stamp}-db')
                 # What a group does to the world while the server is down, and what it reads out of it in the end.
                 if hook := more.get('between' if session == 1 else 'after'):
                     cases[f'world@{session}'] = {'rows': [[0, what, value] for what, value in hook(world).items()]}

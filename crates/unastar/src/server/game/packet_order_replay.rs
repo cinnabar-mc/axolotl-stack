@@ -420,16 +420,6 @@ fn replay(text: &str) -> Vec<String> {
             assert_eq!(bds, ["+10 hurt B"]);
             bds = vec!["+9 hurt B".to_owned()];
         }
-        // After a `/tp` BDS takes nothing its client claims until it has corrected it, six
-        // inputs later, so its copy falls from the second input on. Here the first input,
-        // from the old place, is corrected at once, and the second one's claim to hang
-        // where it was put is taken: the fall, and with it the critical hit, is an input
-        // late (`docs/research/differences-found.md`).
-        if ["hit-then-input+3", "input-then-hit+2"].contains(&&**variant) {
-            let hit = bds.pop();
-            assert_eq!(hit.as_deref(), Some("health B 18.5"), "{variant}");
-            bds.push("health B 19".to_owned());
-        }
         if seen != bds {
             failures.push(format!("{variant}: BDS {bds:?}, ours {seen:?}"));
         }

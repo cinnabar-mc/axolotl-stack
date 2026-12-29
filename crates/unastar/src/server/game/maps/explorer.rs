@@ -1,7 +1,7 @@
 //! Maps to a structure: the treasure maps of chests and the explorer maps a
 //! cartographer sells.
 //!
-//! A chest or a trade makes the item and a blank map that remembers where it is
+//! A chest, or the first look at a trader's offers, makes the item and a blank map that remembers where it is
 //! to lead ([`MapData::leads_to`]); it is saved like every map, so a restart
 //! loses nothing. The place is looked for when a player first sees the map,
 //! beside the ticks ([`crate::world::search`]), from where that player is: the
@@ -75,6 +75,22 @@ pub(crate) fn explorer_map(world: &World, destination: &str) -> Option<ItemStack
     blank.leads_to = Some(destination.to_owned());
     let id = world.get_resource::<Maps>()?.promise(blank);
     Some(items::explorer(&filled, map.data, id))
+}
+
+/// The item of a map to `destination` before there is a map: what a trader offers until
+/// somebody looks at its offers. It costs no record.
+pub(crate) fn unmade(world: &World, destination: &str) -> Option<ItemStack> {
+    let map = structure_names::map(destination)?;
+    let filled = crate::server::game::world_stack(world, FILLED, 1)?;
+    Some(filled.with_damage(map.data))
+}
+
+/// Where `stack` is to lead, if it is an explorer map that is not made yet.
+pub(crate) fn unmade_leads_to(stack: &ItemStack) -> Option<&'static str> {
+    if stack.item_id() != FILLED || items::shown(stack).is_some() {
+        return None;
+    }
+    structure_names::destination(stack.damage)
 }
 
 /// `player` sees map `id`: when it is an explorer map nobody saw before, look for

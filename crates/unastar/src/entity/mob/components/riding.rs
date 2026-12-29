@@ -26,9 +26,6 @@ pub enum RidingError {
     Item(#[from] ItemNameError),
     #[error(transparent)]
     Turn(#[from] MolangError),
-    /// Only the happy ghast and the cushion author another mode.
-    #[error("rideable dismount_mode {0:?} is not implemented")]
-    DismountMode(DismountMode),
     #[error("a rideable has {0} seats")]
     SeatCount(i32),
 }
@@ -52,6 +49,18 @@ pub struct Seat {
     pub turn: Option<usize>,
 }
 
+/// Where riders get off (`dismount_mode`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum GetOff {
+    /// Beside the mount (`default`).
+    #[default]
+    Beside,
+    /// On the middle of its top (`on_top_center`: the happy ghast, the cushion).
+    OnTop,
+    /// On the block next to it the rider looks to (`look_direction`: the strider).
+    WhereLooking,
+}
+
 /// `minecraft:rideable`.
 #[derive(Component, Debug, Clone, PartialEq, Default)]
 pub struct RideableConfig {
@@ -71,9 +80,7 @@ pub struct RideableConfig {
     pub interact_text: Arc<str>,
     pub on_enter: Option<SelfEvent>,
     pub on_exit: Option<SelfEvent>,
-    /// Riders get off onto the middle of its top (`dismount_mode`
-    /// `on_top_center`), not beside it.
-    pub off_on_top: bool,
+    pub get_off: GetOff,
 }
 
 impl RideableConfig {
@@ -207,10 +214,10 @@ fn compile_seat(
 
 /// Compile a mob's or the player's seats.
 pub(crate) fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, RidingError> {
-    let off_on_top = match b.dismount_mode {
-        DismountMode::Default => false,
-        DismountMode::OnTopCenter => true,
-        DismountMode::LookDirection => return Err(RidingError::DismountMode(b.dismount_mode)),
+    let get_off = match b.dismount_mode {
+        DismountMode::Default => GetOff::Beside,
+        DismountMode::OnTopCenter => GetOff::OnTop,
+        DismountMode::LookDirection => GetOff::WhereLooking,
     };
     let seat_count = usize::try_from(b.seat_count)
         .ok()
@@ -234,7 +241,7 @@ pub(crate) fn compile_rideable(b: body::Rideable) -> Result<RideableConfig, Ridi
         interact_text: Arc::from(b.interact_text.as_str()),
         on_enter: event(&b.on_rider_enter_event),
         on_exit: event(&b.on_rider_exit_event),
-        off_on_top,
+        get_off,
     })
 }
 

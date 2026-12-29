@@ -118,14 +118,13 @@ pub(super) fn on_hit(
             .filter(|_| world.get::<GameMode>(actor) != Some(&GameMode::Creative)),
         Target::Block => rules.hit_ground_sound.as_ref().or(rules.hit_sound.as_ref()),
     };
-    // Not attributed to the projectile (no actor identifier, unique id -1)
-    // and sent on the next tick, as BDS 1.26.51 sends an xp bottle's
-    // `glass`. A projectile without a hit sound hitting a block sends the
+    // The projectile's own (its identifier and unique id, BDS 1.26.71; until 1.26.51
+    // nobody's) and sent on the next tick. A projectile without a hit sound hitting a block sends the
     // sound `undefined` (throwables capture: snowballs and eggs on the
     // floor).
     match (sound, target) {
-        (Some(sound), _) => queue_synced_sound(world, None, at, sound, -1),
-        (None, Target::Block) => queue_synced_sound(world, None, at, "undefined", -1),
+        (Some(sound), _) => queue_synced_sound(world, Some(projectile), at, sound, -1),
+        (None, Target::Block) => queue_synced_sound(world, Some(projectile), at, "undefined", -1),
         (None, Target::Actor(_)) => {}
     }
     super::trident::landed(world, projectile, rules, (origin, at), target);
@@ -306,7 +305,11 @@ fn impact_damage(
         damage,
         cause: ActorDamageCause::Projectile,
         attacker,
-        // An egg names no attacker, and is a player's hit all the same.
+        // A throw without damage names no attacker, and is a player's hit to `on_hurt` all
+        // the same (BDS 1.26.71: a snowball at a pillager, an egg at either,
+        // `mob/ai/testdata/bds-1.26.71-hurts.json`); `hurt_mob` fires it, for this throw too.
+        // Provisional: that it changes neither who gets the kill nor whom the mob turns on
+        // is the vanilla pack's default (`set_last_hurt_requires_damage`), not measured.
         by_player: owner.is_some_and(|owner| world.get::<Player>(owner).is_some()),
         knockback_from: impact.knockback.then_some(at),
         knockback_power: knockback_power_of(world, projectile, actor),

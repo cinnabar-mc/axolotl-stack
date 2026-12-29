@@ -7,7 +7,7 @@ use std::sync::Arc;
 use bevy_ecs::prelude::*;
 use thiserror::Error;
 use unastar_data::actor_components::body::{
-    self, AttackDamage, EntityTypes, EquipmentSlot, EventTrigger, MobDescriptor,
+    self, EntityTypes, EquipmentSlot, EventTrigger, MobDescriptor,
 };
 use unastar_rules::filter::Filter;
 
@@ -47,6 +47,7 @@ impl ComponentError for HostileError {}
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct AttackEffect {
     pub effect: EffectType,
+    pub amplifier: u8,
     pub duration_ticks: u32,
 }
 
@@ -58,6 +59,9 @@ pub struct AttackConfig {
     pub damage_min: f32,
     pub damage_max: f32,
     pub effect: Option<AttackEffect>,
+    /// From `minecraft:attack_damage`, which bounds the attribute of that name not at all
+    /// where `minecraft:attack` holds it to the damage.
+    pub unbound: bool,
 }
 
 /// How close a melee goal's target must be to be hit.
@@ -219,6 +223,7 @@ pub fn register_component_kinds(
         damage_min: b.value,
         damage_max: b.value,
         effect: None,
+        unbound: true,
     })?;
     insert(builder, compile_melee_box_attack)?;
     insert(builder, compile_stomp_attack)?;
@@ -256,25 +261,22 @@ pub(super) fn seconds_to_ticks(seconds: f32) -> i32 {
 }
 
 fn compile_attack(b: body::Attack) -> Result<AttackConfig, HostileError> {
-    let (damage_min, damage_max) = match b.damage {
-        AttackDamage::Value(value) => (value, value),
-        AttackDamage::Pair([min, max]) => (min, max),
-        AttackDamage::Range(range) => (range.range_min, range.range_max),
-    };
     let effect = b
         .effect_name
         .filter(|name| !name.is_empty())
         .map(|name| {
             Ok::<_, HostileError>(AttackEffect {
                 effect: EffectType::from_name(&name).ok_or(HostileError::UnknownEffect(name))?,
+                amplifier: b.effect_amplifier.clamp(0, 255) as u8,
                 duration_ticks: (b.effect_duration.max(0.0) * TICKS_PER_SECOND) as u32,
             })
         })
         .transpose()?;
     Ok(AttackConfig {
-        damage_min,
-        damage_max,
+        damage_min: b.damage.min,
+        damage_max: b.damage.max,
         effect,
+        unbound: false,
     })
 }
 

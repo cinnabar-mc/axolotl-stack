@@ -5,6 +5,7 @@
 
 use bytes::{BufMut, BytesMut};
 use std::ops::Range;
+use std::sync::OnceLock;
 
 pub mod pending_ticks;
 mod persistent;
@@ -65,6 +66,7 @@ const DATA3D_COPY_PREVIOUS: u8 = 0xFF;
 pub mod blocks {
     use crate::registry::BlockRegistry;
     use std::collections::HashMap;
+    use std::ops::RangeInclusive;
     use std::sync::LazyLock;
 
     /// Lookup a block's default state ID by string ID.
@@ -93,6 +95,17 @@ pub mod blocks {
     #[inline]
     pub fn get_block_id(name: &str) -> u32 {
         BLOCK_LOOKUP.get(name).copied().unwrap_or(*AIR)
+    }
+
+    /// Whether `state` is a border block, however it joins what is beside it.
+    pub(crate) fn is_border(state: u32) -> bool {
+        static STATES: LazyLock<Option<RangeInclusive<u32>>> = LazyLock::new(|| {
+            let border = BlockRegistry::vanilla().get_by_name("minecraft:border_block")?;
+            Some(border.min_state_id..=border.max_state_id)
+        });
+        STATES
+            .as_ref()
+            .is_some_and(|states| states.contains(&state))
     }
 
     // Core blocks
@@ -438,6 +451,13 @@ impl Clone for RevisionCounter {
     }
 }
 
+/// The columns of a chunk that have a border block: for each z the bits of x.
+pub type Borders = [u16; 16];
+
+/// [`Borders`] once they were asked for, until a border block comes or goes.
+#[derive(Debug, Clone, Default)]
+struct BorderColumns(OnceLock<Option<Box<Borders>>>);
+
 /// A chunk with fixed physical storage and explicit logical dimension build bounds.
 #[derive(Debug, Clone)]
 pub struct Chunk {
@@ -461,6 +481,8 @@ pub struct Chunk {
     /// Cells whose light changed, for `world::light`; off until the chunk is
     /// loaded into the world.
     light_log: LightLog,
+    /// See [`Self::borders`].
+    borders: BorderColumns,
     /// What its stored record has outside `bounds` ([`Self::confine_stored`]).
     outside: Option<Box<Outside>>,
     /// The generated structures that reach into it; `None` when nobody said.
@@ -773,6 +795,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            borders: BorderColumns::default(),
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
@@ -880,6 +903,7 @@ impl Chunk {
             recalculate_height_map: false,
             revision: RevisionCounter::new(),
             light_log: LightLog::default(),
+            borders: BorderColumns::default(),
             outside: None,
             structures: None,
             inhabitants: Vec::new(),
@@ -1193,7 +1217,7 @@ impl Chunk {
         };
         self.set_block_bounds(MIN_Y..MIN_Y + i32::from(SUBCHUNK_COUNT) * 16);
         for (y, record) in &outside.sections {
-            self.decode_subchunk(i32::from(*y), record)?;
+            self.decode_saved_subchunk(i32::from(*y), record)?;
         }
         for entity in outside.block_entities {
             self.insert_block_entity(entity);
@@ -1228,6 +1252,7 @@ impl Chunk {
         }
         self.bounds = bounds;
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         for (index, section) in self.sub_chunks.iter_mut().enumerate() {
             if !self.bounds.contains(&(MIN_Y + index as i32 * 16)) {
                 section.fill_solid(self.state_space.air(), self.state_space);
@@ -1271,6 +1296,7 @@ impl Chunk {
     #[cfg(feature = "java-data")]
     fn convert_java_chunk(&mut self) -> std::io::Result<()> {
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         // Validate/adapt every actor before mutating any source-world state.
         // An unrepresentable actor must not leave mixed Java/Bedrock identities.
         let mut actors = Vec::with_capacity(self.block_entities.len());
@@ -1365,6 +1391,7 @@ impl Chunk {
     pub fn fill_layers(&mut self, heights: Range<i32>, block_id: u32) {
         self.revision.touch();
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         let heights = heights.start.max(self.bounds.start)..heights.end.min(self.bounds.end);
         if heights.is_empty() {
             return;
@@ -1407,6 +1434,7 @@ impl Chunk {
             self.retain_block_entities_for_fill(min_y, min_y + 16, block_id);
             self.sub_chunks[subchunk_idx].fill_solid(block_id, self.state_space);
             self.light_log.restart();
+            self.borders = BorderColumns::default();
 
             // Update height map if this is a non-air block
             if !self.state_space.is_air(block_id) {
@@ -1899,6 +1927,23 @@ impl Chunk {
         change(&mut self.block_entities);
     }
 
+    /// Its columns with a border block, at whatever height; `None` when it has none.
+    /// Looked for the first time somebody asks, in the palettes of the sections, and
+    /// kept over every change but that of a border block.
+    pub fn borders(&self) -> Option<&Borders> {
+        let find = || {
+            let mut columns: Option<Box<Borders>> = None;
+            if self.state_space == BlockStateSpace::Bedrock {
+                self.for_each_block(blocks::is_border, |pos, _| {
+                    let columns = columns.get_or_insert_default();
+                    columns[(pos.z & 15) as usize] |= 1 << (pos.x & 15);
+                });
+            }
+            columns
+        };
+        self.borders.0.get_or_init(find).as_deref()
+    }
+
     /// Call `each` with every block of the first layer whose state is `wanted`, at its
     /// place in the world. Sections whose palette names none are skipped.
     pub(crate) fn for_each_block(
@@ -2131,6 +2176,9 @@ impl Chunk {
         if light.is_some_and(|light| light != section.light(x, local_y, z)) {
             self.light_log.record(x, adjusted_y as u32, z);
         }
+        if blocks::is_border(old) != blocks::is_border(block_id) {
+            self.borders = BorderColumns::default();
+        }
         if old != block_id && !self.block_entities.is_empty() {
             let position = [(self.x << 4) | x as i32, y as i32, (self.z << 4) | z as i32];
             if let Some(index) = self
@@ -2193,6 +2241,23 @@ impl Chunk {
     ///
     /// Returns an error string if decoding failed.
     pub fn decode_subchunk(&mut self, y_index: i32, data: &[u8]) -> Result<(), String> {
+        self.decode_section(y_index, data, Some)
+    }
+
+    /// [`Self::decode_subchunk`] for a record of a world. This server saved the numbers of
+    /// block states until 2026-11-11, and those are 1.26.51's: the only game it was then.
+    pub fn decode_saved_subchunk(&mut self, y_index: i32, data: &[u8]) -> Result<(), String> {
+        let today = unastar_data::block_upgrade::numbered_in_1_26_51;
+        self.decode_section(y_index, data, today)
+    }
+
+    /// `number`: the state today of one a section has by number.
+    fn decode_section(
+        &mut self,
+        y_index: i32,
+        data: &[u8],
+        number: fn(u32) -> Option<u32>,
+    ) -> Result<(), String> {
         self.revision.touch();
         self.assert_bedrock();
         // Convert absolute Y index to array index
@@ -2221,6 +2286,7 @@ impl Chunk {
                     BlockStateSpace::Bedrock,
                 );
                 self.light_log.restart();
+                self.borders = BorderColumns::default();
                 self.refresh_subchunk_heightmap(y_index);
                 return Ok(());
             }
@@ -2244,14 +2310,14 @@ impl Chunk {
             PalettedStorage::single_block(*blocks::AIR)
         } else {
             let (storage, consumed) =
-                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped)
+                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped, number)
                     .map_err(|error| format!("block storage: {error}"))?;
             offset += consumed;
             storage
         };
         let secondary = if storage_count == 2 {
             let (storage, _) =
-                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped)
+                PalettedStorage::decode_saved_blocks(&data[offset..], &mut self.unshaped, number)
                     .map_err(|error| format!("liquid storage: {error}"))?;
             Some(SecondaryStorage::decoded(storage)?)
         } else {
@@ -2262,6 +2328,7 @@ impl Chunk {
         self.sub_chunks[array_idx] =
             SubChunk::with_storage(storage, secondary, BlockStateSpace::Bedrock);
         self.light_log.restart();
+        self.borders = BorderColumns::default();
         self.refresh_subchunk_heightmap(y_index);
 
         Ok(())
@@ -2869,12 +2936,12 @@ impl PalettedStorage {
     /// saves, and unastar too: palette entries are block names and states (see
     /// [`persistent`]). Form 1 is the runtime form: palette entries are runtime
     /// ids, as the network carries them and as unastar saved sub-chunks before
-    /// it wrote the persistent form; such a storage is rewritten in form 0 the
+    /// it wrote the persistent form ([`Chunk::decode_saved_subchunk`]); such a storage is rewritten in form 0 the
     /// next time its column is saved. Either way every palette entry is a
     /// canonical block state.
     #[cfg(test)]
     fn decode_block_storage(data: &[u8]) -> Result<(Self, usize), String> {
-        Self::decode_saved_blocks(data, &mut Unshaped::default())
+        Self::decode_saved_blocks(data, &mut Unshaped::default(), Some)
     }
 
     /// The blocks of a section saved before 1.2.13: 4,096 numbers, then as many data
@@ -2907,19 +2974,26 @@ impl PalettedStorage {
         Ok(Self::from_dense_yzx(&dense))
     }
 
-    fn decode_saved_blocks(data: &[u8], unshaped: &mut Unshaped) -> Result<(Self, usize), String> {
+    fn decode_saved_blocks(
+        data: &[u8],
+        unshaped: &mut Unshaped,
+        number: fn(u32) -> Option<u32>,
+    ) -> Result<(Self, usize), String> {
         match data.first() {
             None => Err("missing storage header".to_owned()),
             Some(header) if header & 1 == 0 => Self::decode_persistent(data, unshaped),
             Some(_) => {
-                let (storage, used) = Self::decode_runtime(data)?;
+                let (mut storage, used) = Self::decode_runtime(data)?;
                 let registry = BlockRegistry::vanilla();
-                if let Some(id) = storage
-                    .palette
-                    .iter()
-                    .find(|&&id| registry.get_by_runtime_id(id).is_none())
-                {
-                    return Err(format!("runtime id {id} is not a block state"));
+                for id in &mut storage.palette {
+                    let (today, entry) = number(*id)
+                        .and_then(|today| Some((today, registry.get_by_runtime_id(today)?)))
+                        .ok_or_else(|| format!("runtime id {id} is not a block state"))?;
+                    *id = today;
+                    // Nothing says whether it had its arms to save.
+                    for property in entry.data.properties {
+                        unshaped.add(Unshaped::of(property.name));
+                    }
                 }
                 Ok((storage, used))
             }
@@ -4190,8 +4264,8 @@ mod persistent_form_tests {
         out
     }
 
-    /// Every canonical state survives the writer and the reader: six sections
-    /// hold all 22,091 states, saved by name and states and loaded back.
+    /// Every canonical state survives the writer and the reader: seven sections
+    /// hold all 25,047 states, saved by name and states and loaded back.
     #[test]
     fn every_block_state_round_trips_through_the_persistent_form() {
         let registry = BlockRegistry::vanilla();
@@ -4199,7 +4273,7 @@ mod persistent_form_tests {
             .iter()
             .flat_map(|block| block.min_state_id..=block.max_state_id)
             .collect();
-        assert_eq!(states.len(), 22_091);
+        assert_eq!(states.len(), 25_047);
         let mut chunk = Chunk::new(0, 0);
         for (i, &id) in states.iter().enumerate() {
             let (section, cell) = (i / BLOCKS_PER_SUBCHUNK, i % BLOCKS_PER_SUBCHUNK);
@@ -4207,7 +4281,7 @@ mod persistent_form_tests {
             chunk.set_block(x as u8, (section * 16 + y) as i16, z as u8, id);
         }
         let mut loaded = Chunk::new(0, 0);
-        for y in 0..6 {
+        for y in 0..7 {
             let record = chunk.encode_subchunk_disk(y).unwrap();
             assert!(shape(&record).iter().all(|&(_, _, form)| form == 0));
             loaded.decode_subchunk(y, &record).unwrap();

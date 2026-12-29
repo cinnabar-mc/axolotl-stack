@@ -22,6 +22,9 @@ pub struct EntityMetadata {
     clean_revision: u64,
 }
 
+/// A row every actor has since 1.26.71, 0 in all that were recorded. What it says is not known.
+pub const UNNAMED_142: u32 = 142;
+
 impl EntityMetadata {
     pub fn new() -> Self {
         Self::default()
@@ -49,7 +52,7 @@ impl EntityMetadata {
     }
 
     /// Actor data a living mob starts with before its composition is
-    /// derived. Every row is the value BDS 1.26.51 sends in `AddActor` for a
+    /// derived. Every row is the value BDS 1.26.71 sends in `AddActor` for a
     /// freshly summoned adult cow and chicken (identical for both, retained
     /// captures `operator/summons/{cow,chicken}.bin`); rows that depend on the
     /// definition (flags, scale, box, air) are overwritten by
@@ -133,7 +136,7 @@ impl EntityMetadata {
         m.set_float(id::FREEZING_EFFECT_STRENGTH, 0.0);
         m.set_float(id::MOVEMENT_SOUND_DISTANCE_OFFSET, 1.0);
         m.set_int(id::HEARTBEAT_INTERVAL_TICKS, 20);
-        m.set_int(id::HEARTBEAT_SOUND_EVENT, 614);
+        m.set_int(id::HEARTBEAT_SOUND_EVENT, 620);
         m.set_long(id::VISIBLE_MOB_EFFECTS, 0);
         m.set_string(id::FILTERED_NAME, "");
         m.set_float(id::SEAT_THIRD_PERSON_CAMERA_RADIUS, 0.0);
@@ -143,6 +146,7 @@ impl EntityMetadata {
         m.set_int(id::AIM_ASSIST_PRIORITY_ACTOR_ID, -1);
         m.set_long(id::FLAGS_FROM_128, 0);
         m.set_float(id::NAMEPLATE_RENDER_DISTANCE_MAX, 64.0);
+        m.set_byte(UNNAMED_142, 0);
         m.mark_clean();
         m
     }

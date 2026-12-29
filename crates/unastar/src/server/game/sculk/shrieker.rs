@@ -6,11 +6,13 @@
 //! fourth a warden comes out of the ground near it. Until then something
 //! growls, nearer each time. The answer also brings darkness.
 //!
-//! None of it is measured. The definition of the warden has the event a
-//! shrieker spawns it with; all numbers are Java Edition's, which the Minecraft
-//! Wiki gives for both editions. Two things are the wiki's for Bedrock alone:
-//! `doMobSpawning` rules the wardens too, and a shrieker a player places never
-//! summons.
+//! Measured on BDS 1.26.71 (`measured/mobs/shrieker.json`,
+//! `docs/research/warden-bds-1.26.71.md`). Not measured: that `doMobSpawning`
+//! and Peaceful keep the warden away ([`answers`]), how often it looks for a
+//! place ([`TRIES`]), who is darkened again ([`DARK_RENEWED`]), what the event of
+//! a shriek carries ([`SHRIEK_EVENT`]) and what a shrieker broken while it
+//! shrieks does ([`answer_broken`]). The definition of the warden has the event a
+//! shrieker spawns it with.
 
 use std::sync::Arc;
 
@@ -24,6 +26,7 @@ use unastar_data::actor_identifiers::ActorType;
 use super::{Block, Sculk, SculkKind};
 use crate::entity::EntityRandom;
 use crate::entity::components::{ActiveEffect, EffectType, Effects, GameMode, Player, Position};
+use crate::entity::mob::life::suspicion;
 use crate::entity::mob::net::sound::{level_event_generic, play_level_sound};
 use crate::entity::mob::{ActorReference, MobKind, SpawnCause, spawn_mob_as};
 use crate::entity::player_life;
@@ -39,19 +42,18 @@ const CAN_SUMMON: &str = "can_summon";
 
 /// How long it shrieks.
 const SHRIEK_TICKS: u64 = 90;
-/// `LevelEventGeneric` of a shriek (public protocol documentation:
-/// `ParticlesSculkShriek`). What it carries is not captured.
+/// `LevelEventGeneric` of a shriek, with the block's place.
 const SHRIEK_EVENT: i32 = 2035;
 
 /// The warning at which the warden comes.
 const WARDEN_COMES: u8 = 4;
-/// Players this near share a warning.
+/// Players less than this far from the block's corner share a warning.
 const WARNED_RANGE: f64 = 16.0;
 /// Ticks after a warning in which nobody is warned again, and after which a
 /// point of it is forgotten.
 const WARNING_PAUSE: u64 = 200;
 const WARNING_FADES: u64 = 12_000;
-/// No warning while a warden is this near, on any axis.
+/// No warning while a warden is this near on every axis.
 const WARDEN_NEAR: f64 = 24.0;
 
 /// Where a warden may come out: tries, and blocks across, up and down.
@@ -132,7 +134,13 @@ pub(super) fn call(world: &mut World, pos: IVec3, block: &Block, player: Entity)
         .with_int("originZ", pos.z)
         .build();
     level_event_generic(world, at, SHRIEK_EVENT, origin);
-    play_level_sound(world, None, at, "block.sculk_shrieker.shriek", -1);
+    play_level_sound(
+        world,
+        None,
+        pos.as_dvec3(),
+        "block.sculk_shrieker.shriek",
+        -1,
+    );
     let shriek = Vibration {
         event: GameEvent::Shriek,
         at,
@@ -142,7 +150,8 @@ pub(super) fn call(world: &mut World, pos: IVec3, block: &Block, player: Entity)
 }
 
 /// The living players within `range` blocks of `at`, spectators aside.
-fn players_near(world: &mut World, at: DVec3, range: f64) -> Vec<Entity> {
+fn players_near(world: &mut World, pos: IVec3, range: f64) -> Vec<Entity> {
+    let at = pos.as_dvec3();
     let mut players = world.query_filtered::<(Entity, &Position, Option<&GameMode>), (
         With<Player>,
         Without<player_life::Dead>,
@@ -150,7 +159,7 @@ fn players_near(world: &mut World, at: DVec3, range: f64) -> Vec<Entity> {
     players
         .iter(world)
         .filter(|(_, position, mode)| {
-            position.0.distance_squared(at) <= range * range && *mode != Some(&GameMode::Spectator)
+            position.0.distance_squared(at) < range * range && *mode != Some(&GameMode::Spectator)
         })
         .map(|(player, ..)| player)
         .collect()
@@ -168,7 +177,7 @@ fn warn(world: &mut World, pos: IVec3, player: Entity) -> Option<u8> {
     if warden {
         return None;
     }
-    let mut warned = players_near(world, at, WARNED_RANGE);
+    let mut warned = players_near(world, pos, WARNED_RANGE);
     if !warned.contains(&player) {
         warned.push(player);
     }
@@ -237,7 +246,7 @@ fn answer(world: &mut World, pos: IVec3, warning: u8) {
     let Some(darkness) = EffectType::from_name("darkness") else {
         return;
     };
-    for player in players_near(world, vibration::centre(pos), DARK_RANGE) {
+    for player in players_near(world, pos, DARK_RANGE) {
         let dark = world
             .get::<Effects>(player)
             .and_then(|effects| effects.get(darkness))
@@ -259,7 +268,12 @@ fn growl(world: &mut World, pos: IVec3, warning: u8) {
     };
     let mut random = world.resource_mut::<EntityRandom>();
     let mut off = || f64::from(random.0.gen_range(-10..=10));
-    let at = vibration::centre(pos) + DVec3::new(off(), off(), off());
+    let at = pos.as_dvec3() + DVec3::new(off(), off(), off());
+    warden_sound(world, pos, at, sound);
+}
+
+/// Play `sound` of the warden at `at`, to those who have `pos` loaded.
+fn warden_sound(world: &mut World, pos: IVec3, at: DVec3, sound: &str) {
     let packet = McpePacket::from(LevelSoundEventPacket {
         sound_event: sound.into(),
         position: Vec3 {
@@ -298,12 +312,12 @@ fn summon(world: &mut World, pos: IVec3) -> bool {
         let Some(feet) = floor else {
             continue;
         };
-        let yaw = world
-            .resource_mut::<EntityRandom>()
-            .0
-            .gen_range(-180.0..180.0);
-        match spawn_mob_as(world, &reference, feet, yaw, SpawnCause::Spawned) {
-            Ok(_) => return true,
+        match spawn_mob_as(world, &reference, feet, 0.0, SpawnCause::Spawned) {
+            Ok(warden) => {
+                warden_sound(world, pos, feet.floor(), "agitated");
+                suspicion::rouse(world, warden);
+                return true;
+            }
             Err(error) => {
                 tracing::warn!(%error, "a shrieker could not summon its warden");
                 return false;

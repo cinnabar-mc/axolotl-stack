@@ -354,11 +354,18 @@ pub(super) fn slow_by_sticky_blocks(
             velocity.z *= keep;
         }
     }
-    if immunity.contains(BlockKind::Honey) || !beside_honey(blocks, body, feet) {
+    if immunity.contains(BlockKind::Honey) {
         return;
     }
-    velocity.x *= HONEY_SIDE_KEEP;
-    velocity.z *= HONEY_SIDE_KEEP;
+    let beside = beside_honey(blocks, body, feet);
+    if beside == 0 {
+        return;
+    }
+    // Each block slows it once more, as measured for a player (provisional for mobs).
+    for _ in 0..beside {
+        velocity.x *= HONEY_SIDE_KEEP;
+        velocity.z *= HONEY_SIDE_KEEP;
+    }
     if !on_ground {
         velocity.y = velocity.y.max(-HONEY_SLIDE_SPEED);
     }
@@ -368,17 +375,18 @@ pub(super) fn slow_by_sticky_blocks(
 /// block's cell, its centre is off the block's by at least the block's half
 /// width (0.4375) and its own on x or z, and its feet are below the block's
 /// top less 1/16.
-fn beside_honey(blocks: &impl BlockSource, body: &PhysicsBody, feet: DVec3) -> bool {
+fn beside_honey(blocks: &impl BlockSource, body: &PhysicsBody, feet: DVec3) -> usize {
     let aabb = Aabb::from_feet(feet, body.width, body.height);
     let reach = 0.4375 + body.width / 2.0;
     let (min, max) = (aabb.min.floor().as_ivec3(), aabb.max.floor().as_ivec3());
-    cells(min, max).any(|pos| {
+    let beside = |pos: &IVec3| {
         let centre = pos.as_dvec3() + DVec3::splat(0.5);
-        kind_at(blocks, pos) == BlockKind::Honey
+        kind_at(blocks, *pos) == BlockKind::Honey
             && feet.y <= f64::from(pos.y) + 0.9375 - TOUCH
             && ((centre.x - feet.x).abs() + TOUCH > reach
                 || (centre.z - feet.z).abs() + TOUCH > reach)
-    })
+    };
+    cells(min, max).filter(beside).count()
 }
 
 /// The block friction a mob at `feet` accelerates by: the support block's

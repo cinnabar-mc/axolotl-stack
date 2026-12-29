@@ -495,6 +495,7 @@ impl ListenerActor {
         );
 
         let offer = Offer {
+            source,
             signaling: self.signaling.clone(),
             sdp: signal.data,
             conn_id,
@@ -584,6 +585,7 @@ impl<E: Into<anyhow::Error>> From<E> for AnswerError {
 
 /// One admitted offer's negotiation, run in its own task.
 struct Offer {
+    source: Option<IpAddr>,
     signaling: Arc<dyn Signaling>,
     sdp: String,
     conn_id: u64,
@@ -644,7 +646,8 @@ impl Offer {
         match opened {
             Ok(Ok(())) => {
                 debug!(conn_id, "Data channels ready");
-                let stream = pending.into_stream(remote_identity);
+                let mut stream = pending.into_stream(remote_identity);
+                stream.offered_from = self.source;
                 let weak = Arc::downgrade(stream.connection());
                 // An unaccepted stream is dropped by the failed send, closing its transport.
                 if let Ok(Ok(())) =

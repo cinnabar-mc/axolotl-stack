@@ -65,6 +65,7 @@ and which events change a profession.
 
 ## More Information
 
-The reaches (16 blocks and 4 up or down for beds and job sites, 32 and 12 for bells), the list of job
-sites and that a job needs a bed are the Minecraft Wiki's account of Bedrock. What BDS should be asked is
+The list of job sites is the Minecraft Wiki's account of Bedrock. How far a villager looks, that a job
+needs a bed, and that a village deals out every place one of its villagers ever had in reach are BDS
+1.26.51's (`measured/technical/village_reach.json`, `village_pool.json`). What BDS should be asked is
 in the gaps of the rows `minecraft:villager_v2/dweller` and `mobs.villages`.
