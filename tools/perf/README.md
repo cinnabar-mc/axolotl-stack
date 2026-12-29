@@ -42,6 +42,41 @@ transport queue seen at a tick (`peak_queue_kib`). A tick over 50 ms logs
 Timing runs need the native lock
 (`bash C:/Users/jvigu/orca/stab-coord/native-lock.sh acquire <lane> <s> <purpose>`).
 
+## Measuring a running server
+
+`unastar` itself logs its ticks while real clients play on it, so a client's frame times and the
+server's tick times come from the same run:
+
+```text
+unastar --bench-out run.jsonl --bench-seed 7
+unastar --bench-summary run.jsonl
+```
+
+`--bench-out` replaces the file and writes one JSON object per tick, made after the tick was timed.
+A thread of its own writes the lines, whole ones only, and a server that stops writes the last ones
+first. If the disk fails or falls a minute behind, the log ends with an error on the console, after
+the lines it already took, and the server goes on.
+
+| Field | |
+|---|---|
+| `tick` | the server loop's tick, from 1 |
+| `mspt_ms`, `stages_ms` | the whole tick, and the same time by stage, over all dimensions |
+| `entities_total`, `players_online`, `chunks_loaded` | loaded actors without the players, players, and chunks, of every dimension |
+| `chunks_sent`, `wire_bytes_out` | the `LevelChunk`s and the bytes of every batch the transport took since the last line, compressed and encrypted, joins and farewells included, without what the transport adds. A chunk is always in the line that has its bytes |
+| `packets_dropped` | packets a full outbound queue lost since the last line, without those sent again by themselves, such as changed blocks; those of the tick a player leaves in are missing |
+| `skipped_ticks` | ticks left out before this one because the loop was late: after a tick over 50 ms, or when something held the loop up between ticks, which no `mspt_ms` shows |
+
+Connections send between ticks, so what a tick queued is in the next line. `--bench-summary` prints
+the mean, p50, p99 and maximum of `mspt_ms`, the skipped ticks, and chunks and bytes per second (of
+the time the ticks were due in, skipped ones included). Leave the warm-up out with
+`tail -n +201 run.jsonl > steady.jsonl`.
+
+`--bench-seed` starts every random source of the ticks from the number: explosions, drops, spawns
+and mobs, fire, random ticks, the order of the chunks and the weather, and the enchanting seeds of
+new players, by the order they connect in. The same things happening in the same ticks then turn out
+the same. What it does not fix is when clients' packets arrive and when
+background loads finish, and a new world's terrain has its own seed (`world.generator.seed`).
+
 ## How the server streams (what the numbers measure)
 
 See `crates/unastar/src/world/ecs/streaming.rs`. In short: each player's view

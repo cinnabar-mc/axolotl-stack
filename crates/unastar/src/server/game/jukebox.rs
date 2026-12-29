@@ -543,6 +543,8 @@ pub fn tick_jukeboxes(world: &mut World) {
         }
     }
     let pending = std::mem::take(&mut jukeboxes.pending);
+    // One that ends changes the circuit beside it: in the same order in every run of a seed.
+    saved.sort_unstable_by_key(|(pos, _)| pos.to_array());
     for (pos, jukebox) in saved {
         if !is_jukebox(world, pos) {
             // Its chunk is gone; it is read again when it comes back.

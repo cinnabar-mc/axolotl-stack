@@ -270,6 +270,9 @@ pub(crate) fn press<W: BlockSource>(
     if listed.is_empty() {
         return;
     }
+    // A changed plate draws random numbers for the coral beside it: in the same order in
+    // every run of a seed.
+    listed.sort_unstable_by_key(|(pos, ..)| pos.to_array());
     let mut strings = Vec::new();
     for (pos, signal) in plates.tick(now, &listed, pressers) {
         let Some((_, kind, _)) = listed.iter().find(|(at, ..)| *at == pos) else {

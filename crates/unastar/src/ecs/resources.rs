@@ -72,7 +72,18 @@ impl TickStages {
 
     /// Stage `name` starts now.
     pub fn mark(&mut self, name: &'static str) {
-        self.marks.push((name, std::time::Instant::now()));
+        self.mark_at(name, std::time::Instant::now());
+    }
+
+    /// Stage `name` started at `at`, after the stages marked before.
+    pub fn mark_at(&mut self, name: &'static str, at: std::time::Instant) {
+        self.marks.push((name, at));
+    }
+
+    /// Appends the marks of `other` that are not older than `start`.
+    pub fn extend_since(&mut self, other: &Self, start: std::time::Instant) {
+        let marks = other.marks.iter().filter(|&&(_, at)| at >= start);
+        self.marks.extend(marks);
     }
 
     /// Each stage's duration, in tick order: from its mark to the next one,

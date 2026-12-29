@@ -195,7 +195,10 @@ impl BlockSource for Vanilla {
 /// many it lost at once. One that is whole again stays.
 pub fn close(world: &mut World) {
     let lost = std::mem::take(&mut world.resource_mut::<LostFrames>().0);
-    for (&pos, &facing) in &lost {
+    // In the same order in every run of a seed.
+    let mut frames: Vec<(IVec3, Horizontal)> = lost.iter().map(|(at, to)| (*at, *to)).collect();
+    frames.sort_unstable_by_key(|(at, _)| at.to_array());
+    for (pos, facing) in frames {
         let Some(middle) = ring_around(&*world, pos, facing, &lost) else {
             continue;
         };

@@ -425,6 +425,31 @@ impl RawListener for Shut {
     }
 }
 
+/// `StartGame` and the player's record have one seed, and a benchmark's gives the same one in
+/// every run.
+#[test]
+fn a_benchmarks_seed_decides_a_new_players_enchantments() {
+    async fn joins(bench_seed: Option<u64>) -> u32 {
+        let mut net = net(|config| config.bench.seed = bench_seed, |_| {}).await;
+        let _login = net.login(net.doors[0], "New", uuid::Uuid::new_v4());
+        match net.joined().await {
+            (
+                _,
+                NetworkEvent::Joined {
+                    enchanting_seed, ..
+                },
+            ) => enchanting_seed,
+            _ => unreachable!("`joined` waits for one"),
+        }
+    }
+    with_stack(async {
+        let seeded = joins(Some(7)).await;
+        assert_eq!(seeded, joins(Some(7)).await);
+        assert_ne!(seeded, joins(Some(8)).await);
+        assert_ne!(joins(None).await, joins(None).await);
+    });
+}
+
 /// A server whose own port is gone does not run on for nobody.
 #[test]
 fn a_server_stops_when_its_first_door_closes() {
@@ -451,6 +476,7 @@ fn a_server_stops_when_its_first_door_closes() {
             packs: Vec::new(),
             cache: None,
             _spawn_search: Default::default(),
+            tick_log: None,
             config,
         };
         let port = tokio_nethernet::endpoint::HandlerConfig::default();

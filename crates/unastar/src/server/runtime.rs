@@ -24,12 +24,13 @@ use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
+use crate::server::tick_log::{TickLog, TickTimes};
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
 use crate::world::generator::ahead::{Helper, ReadAhead};
 
 /// Tick rate (20 TPS = 50ms per tick).
-const TICK_DURATION: Duration = Duration::from_millis(50);
+pub(super) const TICK_DURATION: Duration = Duration::from_millis(50);
 /// Join and disconnect events buffered before network tasks wait for the tick loop.
 /// Client packets use per-session queues instead (`network::inbound`).
 const SESSION_EVENT_CAPACITY: usize = 256;
@@ -52,6 +53,7 @@ pub struct UnastarServer {
     cache: Option<Arc<Cache>>,
     /// Ends with the server, also when it never runs.
     _spawn_search: Helper,
+    tick_log: Option<TickLog>,
 }
 
 /// Where a start leaves what the next one need not derive again: `UNASTAR_CACHE_DIR`, by default
@@ -66,6 +68,21 @@ fn cache_folder(world_directory: &Path) -> Option<PathBuf> {
 impl UnastarServer {
     /// Create a new server instance from config.
     pub async fn new(config: Arc<UnastarConfig>) -> Result<Self, Box<dyn std::error::Error>> {
+        let tick_log = match &config.bench.out {
+            Some(path) => {
+                let log = TickLog::create(path);
+                let log = log.map_err(|e| format!("cannot write {}: {e}", path.display()))?;
+                info!(path = %path.display(), "Writing a line per tick");
+                Some(log)
+            }
+            None => None,
+        };
+        if let Some(seed) = config.bench.seed {
+            info!(
+                seed,
+                "The ticks' random sources start from the benchmark's seed"
+            );
+        }
         let root = std::env::var_os("UNASTAR_DATA_DIR")
             .filter(|dir| !dir.is_empty())
             .map(std::path::PathBuf::from)
@@ -277,6 +294,7 @@ impl UnastarServer {
             packs: offer.packs,
             cache,
             _spawn_search: spawn_search,
+            tick_log,
         })
     }
 
@@ -295,8 +313,11 @@ impl UnastarServer {
 
         let (resource_packs, resource_pack_timeout) =
             crate::server::packs::listener_packs(self.packs.clone(), &self.config.server);
-        let listener_config =
+        let mut listener_config =
             listener_config(&self.config.server, resource_packs, resource_pack_timeout);
+        if let Some(log) = &self.tick_log {
+            listener_config.connection.observer = Some(log.traffic());
+        }
         let doors = listeners::bind(&self.config.server, &self.server_key, listener_config).await?;
         self.run_at(doors).await
     }
@@ -429,7 +450,7 @@ impl UnastarServer {
 
         loop {
             tokio::select! {
-                _ = interval.tick() => {
+                due = interval.tick() => {
                     tick_count += 1;
                     tps_tick_count += 1;
 
@@ -524,6 +545,17 @@ impl UnastarServer {
                             slowest_stages_ms = %stages,
                             "SLOW TICK detected"
                         );
+                    }
+                    if let Some(log) = &mut self.tick_log {
+                        let times = TickTimes {
+                            due,
+                            start: tick_start,
+                            game: ecs_start,
+                            plugins: ecs_end,
+                            saving: plugins_end,
+                            took: total_elapsed,
+                        };
+                        log.record(tick_count, &times, self.server.ecs.world());
                     }
                     if self.server.ecs.world().contains_resource::<crate::command::exec::StopRequested>() {
                         info!("Stop requested by command, saving data...");

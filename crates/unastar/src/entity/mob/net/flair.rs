@@ -32,11 +32,17 @@ const MOUTH: f64 = 0.85;
 
 /// Random numbers nothing in the game depends on.
 #[derive(Resource)]
-pub struct Flair(StdRng);
+pub struct Flair(pub(crate) StdRng);
 
 impl Default for Flair {
     fn default() -> Self {
         Self(StdRng::from_entropy())
+    }
+}
+
+impl Flair {
+    pub(crate) fn seeded(seed: u64) -> Self {
+        Self(StdRng::seed_from_u64(seed))
     }
 }
 
@@ -246,7 +252,7 @@ mod tests {
     #[test]
     fn magic_glitters_over_a_witch() {
         let mut h = Replay::new();
-        h.world().insert_resource(Flair(StdRng::seed_from_u64(1)));
+        h.world().insert_resource(Flair::seeded(1));
         let witch = mob(&mut h, "minecraft:witch");
         mob(&mut h, "minecraft:cow");
         let world = h.world();

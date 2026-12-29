@@ -6,10 +6,14 @@ pub mod outbound;
 pub mod packet_limits;
 pub mod violation;
 
+use jolyne::raw::{BatchEvent, PacketEvent, PacketObserver};
 use jolyne::stream::{Play, Server as ServerRole};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
-use jolyne::valentine::{EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData};
+use jolyne::valentine::{
+    EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData, McpePacketName,
+};
 use jolyne::{BedrockStream, JolyneError};
+use parking_lot::Mutex;
 use tokio::sync::{OwnedSemaphorePermit, broadcast, mpsc};
 use tracing::{info, trace, warn};
 
@@ -41,6 +45,39 @@ fn terminates_connection(packet: &McpePacket) -> bool {
             warning.violation_severity == EnumsPacketViolationSeverity::TerminatingConnection
         }
         _ => false,
+    }
+}
+
+/// What the connections sent together, for the tick log ([`crate::server::tick_log`]).
+/// Counted a batch at a time, when the transport took it: a chunk and its bytes are always
+/// taken together.
+#[derive(Debug, Default)]
+pub struct Traffic(Mutex<Sent>);
+
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Sent {
+    /// `LevelChunk`s.
+    pub chunks: u64,
+    pub wire_bytes: u64,
+}
+
+impl Traffic {
+    /// What was sent since the last call.
+    pub(crate) fn take(&self) -> Sent {
+        std::mem::take(&mut *self.0.lock())
+    }
+}
+
+impl PacketObserver for Traffic {
+    fn observe(&self, _: PacketEvent<'_>) {}
+
+    fn sent(&self, batch: BatchEvent<'_>) {
+        let chunk = McpePacketName::LevelChunkPacket as u32;
+        let ids = batch.packets.iter().map(|header| u32::from(header.id));
+        let chunks = ids.filter(|id| *id == chunk).count();
+        let mut sent = self.0.lock();
+        sent.chunks += chunks as u64;
+        sent.wire_bytes += batch.wire_len as u64;
     }
 }
 

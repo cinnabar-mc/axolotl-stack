@@ -26,6 +26,7 @@ use rand::Rng;
 
 use super::{LiquidStates, LiquidTarget, Liquids, evaporate};
 use crate::entity::components::PlayerSession;
+use crate::entity::mob::net::flair::Flair;
 use crate::entity::systems::BlockSource;
 use crate::network::outbound::SharedPacket;
 use crate::registry::BlockRegistry;
@@ -627,7 +628,7 @@ fn flush(world: &mut World) {
         .map(|mut hisses| std::mem::take(&mut hisses.0))
         .unwrap_or_default();
     for pos in hisses {
-        let mut rng = rand::thread_rng();
+        let rng = &mut world.get_resource_or_init::<Flair>().0;
         let pitch = 2.6 + (rng.r#gen::<f32>() - rng.r#gen::<f32>()) * 0.8;
         crate::entity::mob::net::sound::level_event(
             world,

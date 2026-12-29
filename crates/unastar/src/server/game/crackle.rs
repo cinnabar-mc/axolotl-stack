@@ -16,7 +16,7 @@
 //! command or a structure set has no block actor here. A tick costs no more than the
 //! fires there are, [`MOST`] in a chunk.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
@@ -52,14 +52,24 @@ enum Fire {
 #[derive(Resource)]
 pub(super) struct Fires {
     random: StdRng,
-    burning: HashMap<(i32, i32), Vec<(IVec3, Fire)>>,
+    /// By chunk, in the order the random numbers are drawn.
+    burning: BTreeMap<(i32, i32), Vec<(IVec3, Fire)>>,
 }
 
 impl Default for Fires {
     fn default() -> Self {
         Self {
             random: StdRng::from_entropy(),
-            burning: HashMap::new(),
+            burning: BTreeMap::new(),
+        }
+    }
+}
+
+impl Fires {
+    pub(super) fn seeded(seed: u64) -> Self {
+        Self {
+            random: StdRng::seed_from_u64(seed),
+            burning: BTreeMap::new(),
         }
     }
 }
@@ -95,11 +105,13 @@ fn burn(world: &World, fires: &mut Fires) {
     fires
         .burning
         .retain(|(x, z), _| chunks.contains_coords(*x, *z));
-    for ((x, z), chunk) in chunks.iter() {
-        let turn = (i64::from(x) * 7 + i64::from(z)).rem_euclid(LOOK_TICKS as i64) as u64;
-        if now % LOOK_TICKS != turn {
-            continue;
-        }
+    let turn = |x, z| (i64::from(x) * 7 + i64::from(z)).rem_euclid(LOOK_TICKS as i64) as u64;
+    let due = chunks
+        .iter()
+        .filter(|((x, z), _)| now % LOOK_TICKS == turn(*x, *z));
+    let mut due: Vec<_> = due.collect();
+    due.sort_unstable_by_key(|(column, _)| *column);
+    for ((x, z), chunk) in due {
         let ticks = world
             .get::<ChunkStateFlags>(chunk)
             .is_some_and(ChunkStateFlags::is_ticking);
@@ -184,10 +196,7 @@ mod tests {
     fn a_lit_campfire_crackles_at_random_and_one_put_out_does_not() {
         for block in ["minecraft:campfire", "minecraft:soul_campfire"] {
             let mut h = Replay::new();
-            h.world().insert_resource(Fires {
-                random: StdRng::seed_from_u64(5),
-                burning: HashMap::new(),
-            });
+            h.world().insert_resource(Fires::seeded(5));
             let at = IVec3::new(4, -60, 0);
             h.set(at, block);
             let sound = "block.campfire.crackle";

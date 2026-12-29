@@ -28,7 +28,7 @@
 //! vanilla definition's; the places, times and counts are Java Edition's. The trail's
 //! fields are those public servers and translators send.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use bevy_ecs::prelude::*;
@@ -309,7 +309,7 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
     if world.resource::<CreakingHearts>().hearts.is_empty() {
         return;
     }
-    let owned: HashMap<Entity, IVec3> = creakings
+    let owned: BTreeMap<Entity, IVec3> = creakings
         .iter(world)
         .filter(|(_, _, kind)| kind.0.actor_type == Some(ActorType::Creaking))
         .map(|(creaking, home, _)| (creaking, home.0.floor().as_ivec3()))
@@ -325,16 +325,19 @@ pub(crate) fn tick_hearts(world: &mut World, creakings: &mut QueryState<Creaking
             heart.creaking.get_or_insert(creaking);
         }
     }
-    let due: Vec<(IVec3, bool)> = hearts
-        .hearts
-        .iter_mut()
-        .filter(|(_, heart)| now >= heart.due)
-        .take(CHECKS_PER_TICK)
-        .map(|(&pos, heart)| {
+    // Who waited longest first, then by place: calling a creaking draws random numbers, which
+    // have to fall to the same hearts in every run of a seed.
+    let waiting = hearts.hearts.iter().filter(|(_, heart)| now >= heart.due);
+    let mut waiting: Vec<_> = waiting.map(|(pos, heart)| (heart.due, *pos)).collect();
+    waiting.sort_unstable_by_key(|(due, pos)| (*due, pos.to_array()));
+    waiting.truncate(CHECKS_PER_TICK);
+    let mut due = Vec::with_capacity(waiting.len());
+    for (_, pos) in waiting {
+        if let Some(heart) = hearts.hearts.get_mut(&pos) {
             heart.due = now + CHECK_TICKS;
-            (pos, heart.creaking.is_none() && heart.settle == 0)
-        })
-        .collect();
+            due.push((pos, heart.creaking.is_none() && heart.settle == 0));
+        }
+    }
     for (pos, alone) in due {
         let Some(awake) = settle_state(world, pos) else {
             // Its chunk is gone.

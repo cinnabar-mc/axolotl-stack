@@ -56,6 +56,7 @@ pub(crate) async fn flush_out<T: Transport>(
         Pin::new(&mut *transport)
             .start_send(transmit)
             .map_err(transport_error)?;
+        conn.transmit_accepted();
     }
     poll_fn(|cx| Pin::new(&mut *transport).poll_flush(cx))
         .await
@@ -146,6 +147,7 @@ pub(crate) fn flush_now<T: Transport>(transport: &mut T, conn: &mut Connection) 
                 if Pin::new(&mut *transport).start_send(transmit).is_err() {
                     return;
                 }
+                conn.transmit_accepted();
             }
             _ => break,
         }

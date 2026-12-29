@@ -15,8 +15,8 @@ use jolyne::valentine::types::{
     SubChunkPacketPayloadSubChunkPacketData, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
 };
 use jolyne::valentine::{
-    AnimatePacket, BorrowedMcpePacketData, McpePacketName, SubChunkPacket, SubChunkRequestPacket,
-    SubClientLoginPacket, TextPacket,
+    AnimatePacket, BorrowedMcpePacketData, LevelChunkPacket, McpePacketName, SubChunkPacket,
+    SubChunkRequestPacket, SubClientLoginPacket, TextPacket,
 };
 use jolyne::{BedrockStream, WorldTemplate};
 use p384::SecretKey;
@@ -101,6 +101,7 @@ struct Session {
     events: mpsc::Receiver<NetworkEvent>,
     outbound: outbound::Sender,
     ticks: broadcast::Sender<()>,
+    traffic: Arc<Traffic>,
 }
 
 async fn session() -> Session {
@@ -112,6 +113,8 @@ async fn session_with_limit(max_packets: usize) -> Session {
     let (server_tx, client_rx) = mpsc::unbounded_channel();
     let stall = Arc::new(FlushStall::default());
     let server_stall = stall.clone();
+    let traffic = Arc::<Traffic>::default();
+    let seen = traffic.clone();
     let server = tokio::spawn(async move {
         let io = Memory {
             stall: server_stall,
@@ -120,6 +123,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
         };
         let mut connection = connection_options();
         connection.limits.max_packets = max_packets;
+        connection.observer = Some(seen);
         let config = Arc::new(BedrockListenerConfig {
             online_mode: false,
             connection,
@@ -177,6 +181,7 @@ async fn session_with_limit(max_packets: usize) -> Session {
         events,
         outbound,
         ticks,
+        traffic,
     }
 }
 
@@ -457,6 +462,94 @@ fn a_stalled_flush_releases_shared_bytes_mid_batch() {
         assert_tick(&mut session, &[McpePacketName::SubChunkRequestPacket]).await;
         assert_eq!(session.budget.held(), 0);
         assert!(!session.task.is_finished());
+    });
+}
+
+impl Session {
+    /// Lets the session's task do all it can.
+    async fn settle(&self) {
+        for _ in 0..32 {
+            tokio::task::yield_now().await;
+        }
+    }
+
+    /// Queues `packets` for the client and lets the session's task take them.
+    async fn queue(&self, packets: impl IntoIterator<Item = Outbound>) {
+        for packet in packets {
+            self.outbound.send(packet).await.unwrap();
+        }
+        self.settle().await;
+    }
+}
+
+/// `packet` for one session.
+fn own(packet: impl Into<McpePacket>) -> Outbound {
+    packet.into().into()
+}
+
+/// A chunk and its bytes count together, when they go out and not before, also one that is
+/// encoded once for several sessions.
+#[test]
+fn traffic_is_what_the_client_receives() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        let join = session.traffic.take();
+        assert!(join.wire_bytes > 0, "a join is traffic too");
+        assert_eq!(join.chunks, 0);
+        let shared = outbound::SharedPacket::new(LevelChunkPacket::default());
+        let packets = [
+            Outbound::from(&shared),
+            own(LevelChunkPacket::default()),
+            own(TextPacket::default()),
+        ];
+        session.queue(packets).await;
+        assert_eq!(session.traffic.take(), Sent::default(), "nothing went out");
+        session.ticks.send(()).unwrap();
+        session.settle().await;
+        let sent = session.traffic.take();
+        assert_eq!(sent.chunks, 2);
+        assert_eq!(session.traffic.take(), Sent::default());
+        // What is left of the join comes first.
+        let arrives = async {
+            while session.client.recv_packet().await.unwrap().data.packet_id()
+                != McpePacketName::TextPacket
+            {}
+        };
+        timeout(TIMEOUT, arrives).await.expect("it arrives");
+        let received = session.client.metrics().bytes_in;
+        assert_eq!(join.wire_bytes + sent.wire_bytes, received);
+    });
+}
+
+/// What a closing connection still sends counts, though no tick flushes it.
+#[test]
+fn traffic_has_what_is_sent_as_the_connection_closes() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        let join = session.traffic.take();
+        let farewell = jolyne::valentine::DisconnectPacket::default();
+        let packets = [own(LevelChunkPacket::default()), own(farewell)];
+        session.queue(packets).await;
+        session.disconnect().await;
+        let sent = session.traffic.take();
+        assert_eq!(sent.chunks, 1);
+        let received = session.client.metrics().bytes_in;
+        assert_eq!(join.wire_bytes + sent.wire_bytes, received);
+    });
+}
+
+/// A batch the transport refuses reached nobody.
+#[test]
+fn traffic_has_nothing_the_transport_refused() {
+    on_big_stack(|| async {
+        let session = session().await;
+        session.queue([own(LevelChunkPacket::default())]).await;
+        session.traffic.take();
+        session.ticks.send(()).unwrap();
+        // The other end is gone before the tick is heard.
+        drop(session.client);
+        timeout(TIMEOUT, session.task).await.unwrap().unwrap();
+        assert_eq!(session.traffic.take(), Sent::default());
     });
 }
 

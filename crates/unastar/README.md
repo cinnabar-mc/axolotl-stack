@@ -40,6 +40,11 @@ and `void_spawn_platform`. The `java-worldgen` feature adds `java`, while
 The boolean `runtime_data` reports support
 for loading packs independently of generator selection.
 
+For benchmarks, `--bench-out <file.jsonl>` writes a line per tick (time by stage, actors, chunks,
+bytes sent, drops, skipped ticks), `--bench-seed <number>` makes the ticks' random rolls repeat, and
+`--bench-summary <file.jsonl>` sums such a file up instead of starting a server
+([tools/perf](../../tools/perf/README.md#measuring-a-running-server)).
+
 Set `server.data_dir` or `UNASTAR_DATA_DIR` to a BDS install, a bedrock-samples
 checkout, or a behavior pack. A nonempty environment value takes precedence.
 Relative paths start at the working directory. The process loads the base once,

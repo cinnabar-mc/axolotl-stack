@@ -201,12 +201,13 @@ pub(super) fn left(world: &World) -> Vec<(IVec3, u64)> {
             .block_at(pos)
             .is_some_and(|state| BLOCKS.fire.contains(&state))
     };
-    ticks
-        .waiting
-        .iter()
-        .filter(|(pos, _)| burns(**pos))
+    let left = ticks.waiting.iter().filter(|(pos, _)| burns(**pos));
+    let mut left: Vec<_> = left
         .map(|(pos, at)| (*pos, at.saturating_sub(chunk_work::time_at(world, *pos))))
-        .collect()
+        .collect();
+    // They go on in this order when their chunk comes back.
+    left.sort_unstable_by_key(|(pos, _)| pos.to_array());
+    left
 }
 
 /// Whether `state` is a fire that has turns: not soul fire, which only stays.
@@ -235,7 +236,6 @@ impl Default for FireRandom {
     }
 }
 
-#[cfg(test)]
 impl FireRandom {
     pub(crate) fn seeded(seed: u64) -> Self {
         Self(StdRng::seed_from_u64(seed))

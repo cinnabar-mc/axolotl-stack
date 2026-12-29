@@ -86,6 +86,7 @@ pub(crate) mod respawn_anchor;
 pub(crate) mod roster;
 pub(crate) mod scheduled;
 pub(crate) mod sculk;
+mod seeding;
 pub mod shown;
 pub(crate) mod signs;
 pub(crate) mod telemetry;
@@ -599,6 +600,9 @@ impl GameServer {
         ecs.world_mut().insert_resource(ItemEntityIdCounter(100000));
         maps::install(ecs.world_mut());
         ecs.world_mut().init_resource::<StreamStats>();
+        if let Some(seed) = config.bench_seed {
+            seeding::seed_server(ecs.world_mut(), seed);
+        }
         // Player damage, death and respawn; players respawn where the
         // template spawns them until the runtime resolves the world spawn.
         crate::entity::player_life::install(
@@ -1570,6 +1574,9 @@ impl GameServer {
             crate::entity::mob::village::poi::forget_unloaded_columns.in_set(CleanupSet),
         );
         crate::crafting::unlocks::register(ecs);
+        if let Some(seed) = config.bench_seed {
+            seeding::seed_dimension(ecs.world_mut(), seed);
+        }
     }
 
     /// Runs `f` with `dimension` as the current one: every method of the
@@ -1986,7 +1993,9 @@ impl GameServer {
         let enchanting_seed = saved_data
             .as_ref()
             .and_then(|saved| saved.enchanting_seed)
-            .unwrap_or_else(|| crate::item::enchanting::new_seed(&mut rand::thread_rng()));
+            .unwrap_or_else(|| {
+                crate::item::enchanting::first_seed(config.bench_seed, data.session_id)
+            });
         let awake = saved_data.as_ref().map_or(0, |saved| saved.time_since_rest);
         let seen_credits = saved_data.as_ref().is_some_and(|saved| saved.seen_credits);
         let (spawn_point, spawn_bed, spawn_anchor, tags, unlocked_recipes, unique_id) = saved_data

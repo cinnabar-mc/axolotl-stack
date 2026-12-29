@@ -18,7 +18,8 @@
 //! - an offer may carry no enchantment and may cost less than its position;
 //! - the seed stays until the player enchants something.
 
-use rand::RngCore;
+use rand::rngs::StdRng;
+use rand::{RngCore, SeedableRng};
 use unastar_data::{enchantable, stations};
 use unastar_rules::enchanting::{EnchantmentInstance, ItemEnchanting, select_enchantments, slot};
 
@@ -129,6 +130,15 @@ fn offer_name(random: &mut BedrockRandom) -> String {
 /// A new enchanting seed: every captured one is a non-negative `i32`.
 pub fn new_seed(rng: &mut impl RngCore) -> u32 {
     rng.next_u32() >> 1
+}
+
+/// The seed of a player that has none: a new one, or with a benchmark's seed the one its
+/// session has in every run.
+pub fn first_seed(bench_seed: Option<u64>, session_id: u64) -> u32 {
+    match bench_seed {
+        Some(seed) => new_seed(&mut StdRng::seed_from_u64(seed ^ session_id)),
+        None => new_seed(&mut rand::thread_rng()),
+    }
 }
 
 /// `stack` with `added` after its own enchantments; a plain book becomes an

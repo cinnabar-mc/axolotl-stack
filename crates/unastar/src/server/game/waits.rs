@@ -197,6 +197,8 @@ pub(crate) fn store(chunk: &mut Chunk, waiting: &[Waiting], unused: Option<&Unus
     }
     chunk.set_pending_ticks(pending);
     if !ours.is_empty() {
+        // The circuit tells its waits in no order: the same ones have to stay under the limit.
+        ours.sort_unstable_by_key(|(pos, wait, _)| (pos.to_array(), *wait as usize));
         store_ours(chunk, &ours);
     }
 }
@@ -238,6 +240,9 @@ fn store_ours(chunk: &mut Chunk, waiting: &[Waiting]) {
                 }
             }
         }
+        // The waits of a chunk that loads go on in the order of its actors.
+        let mut records: Vec<_> = records.into_iter().collect();
+        records.sort_unstable_by_key(|(pos, _)| pos.to_array());
         actors.extend(records.into_iter().filter_map(|(pos, record)| {
             let mut alone = header(ID, pos);
             alone.insert(ID.into(), NBTTag::Compound(tag::Compound(record)));

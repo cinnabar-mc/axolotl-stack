@@ -78,6 +78,15 @@ pub struct PacketEvent<'a> {
     pub payload: &'a [u8],
 }
 
+/// One batch the transport accepted.
+#[derive(Debug, Clone, Copy)]
+pub struct BatchEvent<'a> {
+    /// The packets in it, in order.
+    pub packets: &'a [PacketHeader],
+    /// Its bytes on the wire, after compression and encryption.
+    pub wire_len: usize,
+}
+
 /// Read-only packet hook (gophertunnel `PacketFunc`).
 ///
 /// Called synchronously from the codec for every inbound packet that survives
@@ -85,6 +94,10 @@ pub struct PacketEvent<'a> {
 pub trait PacketObserver: Send + Sync {
     /// Inspects one packet; must not block, as it runs inline in the codec.
     fn observe(&self, event: PacketEvent<'_>);
+
+    /// The transport accepted a batch for sending, also one sent while the connection
+    /// closes. A batch it refused is never reported. Must not block either.
+    fn sent(&self, _batch: BatchEvent<'_>) {}
 }
 
 impl<F: Fn(PacketEvent<'_>) + Send + Sync> PacketObserver for F {
