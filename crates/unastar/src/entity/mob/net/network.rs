@@ -451,9 +451,10 @@ pub fn replicate_movement(
             ..Default::default()
         };
         let mut delivered = false;
-        // One packet for each cadence: a handful, whatever the number of viewers.
-        let mut moves: Vec<SharedPacket> = Vec::new();
-        let mut cadences: Vec<_> = Vec::new();
+        // One packet for each cadence: a handful, whatever the number of viewers. Most
+        // mobs need only the first.
+        let mut first: Option<(u64, SharedPacket)> = None;
+        let mut others: Vec<(u64, SharedPacket)> = Vec::new();
         for viewer in movers {
             // A player's position is its eye.
             let dropped = match (values, eye(*viewer)) {
@@ -467,15 +468,21 @@ pub fn replicate_movement(
                 continue;
             }
             move_data.ticks = if at_once { 0 } else { dropped };
-            let cadence = cadences.iter().position(|ticks| *ticks == move_data.ticks);
-            let cadence = cadence.unwrap_or_else(|| {
-                cadences.push(move_data.ticks);
-                moves.push(SharedPacket::new(MoveActorDeltaPacket {
+            let ticks = move_data.ticks;
+            let mut known = first.iter().chain(&others);
+            if !known.any(|(cadence, _)| *cadence == ticks) {
+                let made = SharedPacket::new(MoveActorDeltaPacket {
                     move_data: move_data.clone(),
-                }));
-                moves.len() - 1
-            });
-            send(*viewer, &moves[cadence]);
+                });
+                match first {
+                    None => first = Some((ticks, made)),
+                    Some(_) => others.push((ticks, made)),
+                }
+            }
+            let mut known = first.iter().chain(&others);
+            if let Some((_, packet)) = known.find(|(cadence, _)| *cadence == ticks) {
+                send(*viewer, packet);
+            }
             net.record_delivery(*viewer, now);
             delivered = true;
         }
