@@ -121,6 +121,9 @@ pub struct ProjectileRules {
     /// (`super::reflect`), once it has flown this many ticks
     /// (`reflect_immunity`).
     pub reflects_after: Option<u64>,
+    /// `is_dangerous`: the blue wither skull. One a player hits back flies at a block a
+    /// tick (BDS 1.26.71, `tools/bds-sweep/technical/wither_cases.js`, `backs`).
+    pub dangerous: bool,
     /// `homing`: it steers itself to the shooter's target
     /// ([`super::homing`]).
     pub homing: bool,
@@ -258,8 +261,8 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     // Fields with no effect on this server's projectiles: `isolated_physics`
     // only removes mob travel, which projectiles never have; `particle`,
     // `shoot_target` and `splash_range` only matter to the features rejected
-    // below; `is_dangerous` (the blue wither skull) changes how the client
-    // draws it and how mobs react, which is not implemented.
+    // below; how mobs react to an `is_dangerous` one (the blue wither skull) is
+    // not implemented.
     // A player's throw starts at its eye whatever the anchor
     // (`super::launch`); a mob's shot reads it (`mob::combat::ranged`).
     reject(b.hit_nearest_passenger, "hit_nearest_passenger")?;
@@ -296,6 +299,7 @@ fn compile(b: body::Projectile, items: &ItemRegistry) -> Result<ProjectileRules,
     let mut rules = ProjectileRules {
         anchor: b.anchor,
         reflects_after: b.reflect_on_hurt.then(|| ticks(b.reflect_immunity)),
+        dangerous: b.is_dangerous,
         homing: b.homing,
         destroy_on_hurt: b.destroy_on_hurt,
         crit_particle_on_hurt: b.crit_particle_on_hurt,

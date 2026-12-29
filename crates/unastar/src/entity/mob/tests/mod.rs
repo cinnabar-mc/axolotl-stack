@@ -140,4 +140,5 @@ mod wanderer;
 mod warden;
 mod wild_facets;
 mod witch;
+mod wither;
 mod zombie;

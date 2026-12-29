@@ -12,7 +12,9 @@ use super::facets::{Arena, arena, block, floor};
 use super::raiders::{
     GROUND, WITCH, data, freeze, health, held, hit, still, target, tough_player, without,
 };
-use crate::entity::components::{ActiveEffect, EffectType, Effects, GameMode, Health};
+use crate::entity::components::{
+    ActiveEffect, EffectType, Effects, GameMode, Health, Position, Velocity,
+};
 use crate::entity::mob::combat::{self, fire};
 use crate::entity::mob::components::FloatGoal;
 use crate::entity::projectile::ProjectilePotion;
@@ -93,8 +95,7 @@ fn a_witch_throws_the_potions_bds_threw() {
 
 /// BDS's potions landed 2 to 10 ticks after the throw over the sweep's 3 to
 /// 9 blocks, counting as the throws are counted here: from the tick a potion
-/// is first there to the tick it breaks. Over 9 blocks ours may take 11: how
-/// high BDS aims a potion is not measured, and a lower aim lands a tick sooner.
+/// is first there to the tick it breaks.
 #[test]
 fn a_witchs_throw_flies_as_long_as_on_bds() {
     for (distance, flight) in [(3.0, 2..=2), (6.0, 6..=6), (9.0, 10..=11)] {
@@ -199,9 +200,11 @@ fn a_hurt_witch_drinks_healing_until_it_is_whole() {
     combat::hurt_mob(a.world(), witch, blow);
     let drinks = drinks(&mut a, witch, 3000);
     assert_eq!(drinks.len(), 3, "12 health back, 4 a potion: {drinks:?}");
+    let mut begins = [5, 1, 3].into_iter();
     for (from, to, potion) in drinks {
         assert_eq!((to - from, potion), (33, HEALING));
-        assert_eq!(from % 6, 5, "a drink began at {from}");
+        // The first, second and third in the rhythm of six, counted anew after each.
+        assert_eq!(from % 6, begins.next().unwrap(), "a drink began at {from}");
     }
     assert_eq!(health(&mut a, witch), 26.0);
 }
@@ -312,4 +315,92 @@ fn a_witchs_splash_reaches_the_mobs_beside_its_target() {
         })
     });
     assert!(poisoned);
+}
+
+/// Where a potion starts and how fast: every different throw of BDS 1.26.71 at a player
+/// and at an iron golem that stood still, 2.3 to 9.0 blocks away.
+#[test]
+fn a_witch_aims_as_on_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-witch.json")).unwrap();
+    let throws = recording["throws"].as_array().unwrap();
+    assert!(throws.len() >= 150);
+    let mut a = floor(330, Difficulty::Normal, GameMode::Survival);
+    let player = tough_player(&mut a);
+    let golem = still(&mut a, "minecraft:iron_golem", GROUND + DVec3::Z * 8.0);
+    let witch = still(&mut a, WITCH, GROUND);
+    for throw in throws {
+        let number = |at: usize| throw[at].as_f64().unwrap();
+        let far = GROUND + DVec3::X * number(1);
+        let target = if throw[0] == "player" {
+            a.move_player(far);
+            player
+        } else {
+            a.world().get_mut::<Position>(golem).unwrap().0 = far;
+            golem
+        };
+        crate::entity::mob::combat::ranged::shoot(a.world(), witch, target);
+        let world = a.world();
+        let (potion, at, velocity) = world
+            .query_filtered::<(Entity, &Position, &Velocity), With<ProjectilePotion>>()
+            .iter(world)
+            .map(|(potion, at, velocity)| (potion, at.0 - GROUND, velocity.0))
+            .next()
+            .unwrap();
+        world.despawn(potion);
+        // The recorded places are rounded to a thousandth, and where BDS aims is fitted: the speeds agree to
+        // two.
+        assert!((velocity.x - number(2)).abs() < 3e-3, "{throw}: {velocity}");
+        assert!((velocity.y - number(3)).abs() < 3e-3, "{throw}: {velocity}");
+        assert!((at.x - number(4)).abs() < 1e-2, "{throw}: {at}");
+        assert!((at.y - number(5)).abs() < 1.5e-2, "{throw}: {at}");
+    }
+}
+
+/// A witch looks for a drink every six ticks, counted anew from the end of each: of 60
+/// hurt witches the first drinks all ended on one tick of six, the second ones two later,
+/// the third ones four.
+#[test]
+fn witches_drink_in_the_rhythm_of_bds() {
+    let recording: serde_json::Value =
+        serde_json::from_str(include_str!("../ai/testdata/bds-1.26.71-witch.json")).unwrap();
+    let drinks: Vec<[u64; 3]> = serde_json::from_value(
+        recording["which drink, the tick it ends on modulo 6, how many"].clone(),
+    )
+    .unwrap();
+    assert_eq!(drinks.len(), 3, "{drinks:?}");
+    let later = |[nth, tick, _]: &[u64; 3], first: u64| (*nth, (tick + 6 - first) % 6);
+    let bds: Vec<(u64, u64)> = drinks.iter().map(|row| later(row, drinks[0][1])).collect();
+    assert_eq!(bds, [(1, 0), (2, 2), (3, 4)]);
+    assert!(drinks.iter().all(|row| row[2] >= 40), "{drinks:?}");
+    let mut a = floor(331, Difficulty::Normal, GameMode::Creative);
+    a.move_player(GROUND + DVec3::Z * 30.0);
+    let witches: Vec<Entity> = (0..12)
+        .map(|n| a.adult(WITCH, GROUND + DVec3::X * f64::from(n - 6)))
+        .collect();
+    let mut before = Vec::new();
+    for &witch in &witches {
+        freeze(&mut a, witch);
+        a.world().get_mut::<Health>(witch).unwrap().current = 14.0;
+        before.push((14.0, 0));
+    }
+    let mut ended = std::collections::BTreeSet::new();
+    for tick in 1..=900u64 {
+        a.ticks(1);
+        for (&witch, (was, nth)) in witches.iter().zip(&mut before) {
+            let now = health(&mut a, witch);
+            if now > *was {
+                *nth += 1;
+                ended.insert((*nth, tick % 6));
+            }
+            *was = now;
+        }
+    }
+    let ended: Vec<(u64, u64)> = ended.into_iter().filter(|(nth, _)| *nth <= 3).collect();
+    assert_eq!(ended.len(), 3, "{ended:?}");
+    let ours: Vec<(u64, u64)> = ended
+        .iter()
+        .map(|(nth, tick)| (*nth, (tick + 6 - ended[0].1) % 6))
+        .collect();
+    assert_eq!(ours, bds);
 }
