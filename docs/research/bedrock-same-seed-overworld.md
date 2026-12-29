@@ -78,7 +78,11 @@ of them on 1.26.51 as well.
 The noise places all the water. Ground it leaves dry below y 62 stays dry in BDS and has the biome's top block: 1,982 such
 columns out of reach of the carvers, in 94 chunks at both seeds, most of them grass over dirt, none of them sea floor. 158 have
 water above now, which features can bring. Our surface builder used to fill every such column up to the sea's level and gave it
-the ground of shallow water.
+the ground of shallow water. The sea's floor under an iceberg touches ice, not water, and stays sea floor: taking it for dry land
+more than doubled the error of the blocks' amounts in a deep frozen ocean (0.021 to 0.052).
+
+In 27 chunks with many caves at seed 12345, blocks that hold air, water or lava in both but not the same went from 1,233 to 949.
+Most of the rest is water and lava that flows later.
 
 ## 1.26.71
 
@@ -93,6 +97,28 @@ Eleven worlds of BDS 1.26.71, 25 to 100 chunks each, and four more around ice ca
 | **A new biome, `ice_caves` (196)** | generated in ordinary worlds. One entry of the climate table: temperature up to -0.8, continentalness up to -0.19, depth 0.2 to 0.9, weirdness 0.5 to 1, humidity and erosion open. Fitted at the seeds 4 and 12345 (15 of 44,861 corners wrong), then 10 of 43,815 at 1 and 7. The bounds at -0.8, -0.19, 0.2 and 0.5 are sharp, the others have room: depth to 0.9 or more, weirdness to 0.88 or more |
 
 Climate ties: in the two that were clear the entry that comes first in the list won. That is too few to call it a rule.
+
+## The whole pipeline
+
+With features and all, seed 12345, measured by `crates/unastar/tests/bedrock_worldgen.rs`:
+
+| | Version 2 | Version 3 |
+|---|---:|---:|
+| Columns with BDS's height of ground (68 chunks) | 96.64 % | 97.70 % |
+| Mean error of that height, blocks | 0.315 | 0.126 |
+| Columns with BDS's surface biome | 99.50 % | 99.97 % |
+| Columns with BDS's top block | 88.99 % | 88.91 % |
+| Error of the blocks' amounts | 0.0262 | 0.0066 |
+| Open cells below y 0 that are open in BDS (13 chunks) | 5,605 of 10,221 | 9,636 of 10,221 |
+| Exact blocks of trees in a roofed forest | 789 of 1,828 | 694 of 1,828 |
+| Trail ruins and camps found where BDS has them | 31 of 32 | 32 of 32 |
+
+The top block and the trees are lower because other trees stand near the borders that moved. A rule's trees share one random, so
+one attempt that goes another way changes those after it. Asking for the biome at the surface, as we do, fits BDS best of six heights
+tried: of the first trees in chunks where it matters 130 of 180 are right, against 126 for the block of the ground.
+
+These rules are in the compiled-in generator (feature `bedrock-worldgen`). `RuntimeBedrock`, which reads the packs at the start and is
+what the server uses without that feature, has none of them.
 
 ## What is open
 

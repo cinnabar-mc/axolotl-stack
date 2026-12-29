@@ -125,6 +125,7 @@ fn run() {
                         z: chunk.z * 16 + z as i32,
                         biome,
                         sea_level: 63,
+                        dry_hollows: true,
                         neighbour_heights: [
                             height(rx, rz.saturating_sub(1)),
                             height(rx, (rz + 1).min(47)),

@@ -437,11 +437,16 @@ fn is_foundation(id: u32, foundation: u32) -> bool {
 }
 
 /// A surface block at `y` is underwater when it is covered by liquid (also
-/// lakes above sea level) or, unless hollows stay dry, below the water surface
-/// level.
+/// lakes above sea level) or below the water surface level. Where hollows stay
+/// dry, only liquid or the ice of a berg that stands on the floor makes it so.
 #[inline]
 fn underwater<C: SurfaceColumn>(col: &C, c: &Column<'_>, y: i32) -> bool {
-    (!c.dry_hollows && y < c.sea_level - 1) || (y + 1 < col.max_y() && is_liquid(col.get(y + 1)))
+    let below_sea = y < c.sea_level - 1;
+    (below_sea && !c.dry_hollows)
+        || (y + 1 < col.max_y() && {
+            let above = col.get(y + 1);
+            is_liquid(above) || (below_sea && bb::ice(above))
+        })
 }
 
 /// Highest non-air block of `lo..hi` and its id.
@@ -688,6 +693,22 @@ mod tests {
                 assert!((ours.min_y..=SEA).all(|y| ours.get(y) == before.get(y)));
             }
         }
+    }
+
+    #[test]
+    fn the_sea_floor_under_a_berg_is_no_dry_land() {
+        let (noises, b) = (noises(), biome(Builder::Overworld(PLAINS)));
+        let mut col = VecColumn::terrain(30, Some(SEA - 1));
+        for y in 31..SEA + 9 {
+            col.set(y, bb::PACKED_ICE);
+        }
+        let hollows = ColumnInput {
+            dry_hollows: true,
+            ..input(&b, 5, 5)
+        };
+        build_column(&mut col, &hollows, &noises, &mut BedrockRandom::new(1));
+        assert_eq!(col.get(30), bb::GRAVEL);
+        assert_eq!(col.count(|id| id == bb::GRASS_BLOCK || id == bb::DIRT), 0);
     }
 
     #[test]
