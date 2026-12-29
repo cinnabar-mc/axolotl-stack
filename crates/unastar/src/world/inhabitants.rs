@@ -7,10 +7,12 @@
 //! as it is loaded, and is then saved with its mobs. One that is lost before that
 //! is generated again with them.
 //!
-//! Provisional: which event of the Bedrock definition each of them spawns with.
-//! Villagers get their pack's `spawn_from_village`, which also draws children and
-//! nitwits, where the template says who is one only for children; none of them
-//! despawns, as in Java Edition. Entities that are no mobs here (item frames,
+//! Villagers and cats get their pack's `spawn_from_village`, which also draws children and
+//! nitwits: the people of 20 villages BDS 1.26.51 generated are what it draws
+//! (`measured/technical/village_natives.json`).
+//!
+//! Provisional: which event the others spawn with, that a child of a template is always
+//! one, and that none of them despawns, as in Java Edition. Entities that are no mobs here (item frames,
 //! armor stands, minecarts) are left out.
 
 use bevy_ecs::prelude::*;

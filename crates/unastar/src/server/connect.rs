@@ -13,6 +13,7 @@ use unastar_packs::cache::Cache;
 
 use crate::config::{PlayerDataStore, SpawnLocation, UnastarConfig};
 use crate::dimension::Dimension;
+use crate::server::bds_players::{self, Takeover};
 use crate::storage::level::dat::LevelDat;
 use crate::storage::{PlayerData, PlayerProvider, StorageError, StorageResult};
 use crate::world::generator::ahead::Helper;
@@ -66,6 +67,8 @@ pub struct JoinWorld<'a> {
     pub state: &'a crate::world::rules::StartGameWorldState,
     /// Who is online; the join reserves its place before StartGame.
     pub roster: &'a crate::server::game::roster::OnlineRoster,
+    /// The players' records of BDS in the world, if it can have some.
+    pub bds_players: Option<&'a Takeover>,
 }
 
 /// A join that reached the client's chunk radius request.
@@ -95,8 +98,8 @@ pub struct AcceptedJoin<T: Transport> {
 /// 2. Authentication
 /// 3. Encryption handshake
 /// 4. Resource pack negotiation
-/// 5. The account's lease (one session at a time), the player's record and
-///    the spawn location
+/// 5. The account's lease (one session at a time), the player's record, which
+///    may be taken over from BDS's ([`bds_players`]), and the spawn location
 /// 6. A place in the online roster, then the packets BDS sends before
 ///    `StartGame` (sleeping-player count, the player's own list entry, the
 ///    clock state) and `StartGame`, returning at the client's chunk radius
@@ -163,8 +166,19 @@ pub async fn accept_join_sequence<T: Transport>(
     // Then the spawn, before StartGame.
     let uuid = identity.uuid().to_string();
     let left = lease.left_behind();
-    let mut saved_data = match player_data(left.as_deref(), player_provider, identity.uuid()).await
+    let mut saved = player_data(left.as_deref(), player_provider, identity.uuid()).await;
+    // Who played here a moment ago has its record in memory and nothing to take over.
+    if let (Some(bds), Some(provider), None) = (world.bds_players, player_provider, &left)
+        && let Some(claim) = bds_players::claim(
+            config.server.online_mode,
+            identity.uuid(),
+            &start_game_state.login().client_data,
+        )
+        && let Ok(ours) = saved
     {
+        saved = bds.at_join(ours, provider, identity.uuid(), claim).await;
+    }
+    let mut saved_data = match saved {
         Ok(saved) => saved,
         Err(error) => {
             tracing::warn!(

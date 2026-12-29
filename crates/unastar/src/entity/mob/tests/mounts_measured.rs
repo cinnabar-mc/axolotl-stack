@@ -25,6 +25,7 @@ use crate::entity::mob::life::pets;
 use crate::entity::mob::mounts::stats::{self, JumpStrength};
 use crate::entity::mob::mounts::storage::{self, BODY_SLOT};
 use crate::entity::mob::mounts::temper::Temper;
+use crate::entity::mob::persistence::{encode_for_tests, restore_mob};
 use crate::entity::mob::state::{InLove, MateRequest, Persistent};
 use crate::entity::mob::*;
 use crate::entity::riding::{Boarding, mount, mount_of, riders_of};
@@ -392,6 +393,12 @@ fn a_mule_and_a_foal_are_born_as_on_bds() {
         "{speed}"
     );
     assert!((jump - (0.8 + 0.5 + 0.5) / 3.0).abs() < 1.0e-6, "{jump}");
+    // It keeps them over a restart, though its definition has other ones.
+    let world = a.world();
+    let record = encode_for_tests(world, mule);
+    world.despawn(mule);
+    let mule = restore_mob(world, &record).unwrap();
+    assert_eq!(of(&mut a, mule), (speed, jump));
     a.world().despawn(mule);
 
     // On BDS too the most is a whole number and what the foal has is not.

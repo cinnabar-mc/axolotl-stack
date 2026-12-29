@@ -1583,6 +1583,7 @@ pub(crate) fn provoke(world: &mut World, mob: Entity, target: Entity) -> bool {
         return false;
     };
     brain.states.targets.provoke(target);
+    brain.states.warden.target_changed();
     let id = wire_actor_id(world, target);
     let mut entity = world.entity_mut(mob);
     entity.insert(AttackTarget(target));
@@ -1608,6 +1609,7 @@ pub(crate) fn drop_target(world: &mut World, mob: Entity) {
     let previous = world.get::<AttackTarget>(mob).map(|t| t.0);
     if let Some(mut brain) = world.get_mut::<MobBrain>(mob) {
         brain.states.targets.clear();
+        brain.states.warden.target_changed();
     }
     let Some(previous) = previous else {
         return;

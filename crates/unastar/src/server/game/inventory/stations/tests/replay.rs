@@ -227,6 +227,7 @@ fn replay_at(capture: &str, table: Option<&Table>) -> Seen {
         offhand: &mut offhand,
         ui: &mut ui,
         block: None,
+        left: Vec::new(),
     };
     let mut cache = RequestIdAssignments::default();
     let mut ids = IdMap::default();

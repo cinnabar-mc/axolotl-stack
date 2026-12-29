@@ -92,7 +92,9 @@ a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
 A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
-([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The players of a world BDS made get
+what BDS had saved of them, once ([docs/guides/worlds-of-bds.md](../../docs/guides/worlds-of-bds.md),
+`src/server/bds_players.rs`). The resource packs a world lists in its
 `world_resource_packs.json` are read once at the start and offered at the join
 ([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
 before the registries freeze (`src/registry/addons`). What follows from the data alone is compiled in
@@ -1193,9 +1195,11 @@ redstone and comparators, shriekers warn and in the end call a warden, catalysts
 the experience of what dies near them and grow sculk with it. A death that feeds a
 catalyst pays no orbs. The warden (`mob::ai::warden`, `mob::life::suspicion`) sees
 nobody: it is angry at whom it hears, smells or is hurt by, per suspect, and hunts the
-one it is angriest at. Its anger at players is saved. No capture shows a shrieker, a
-catalyst or a warden at work, only the warden's summon; their parity rows list the
-values taken from Java Edition and the Minecraft Wiki.
+one it is angriest at. Its anger at players and mobs is saved. The warden and the
+shriekers go by recordings of BDS 1.26.71 (`measured/mobs/warden.json` and
+`shrieker.json`, `docs/research/warden-bds-1.26.71.md`), which their tests replay. No
+capture shows a catalyst at work. The parity rows list what is still taken from Java
+Edition and the Minecraft Wiki.
 
 The shulker sits in its shell on the side of a block (`mob::life::shulker`). Its
 summon matches BDS and its health, goals, colours and shot are the pack's; what the
@@ -1205,15 +1209,18 @@ multiplying, being pushed) is measured on BDS 1.26.71, as is the flight of its b
 ([notes](../../docs/research/shulker-bds-1.26.71.md)). Nothing of the shell is saved. An end
 crystal (`entity::end_crystal`) goes off by its definition's `on_hurt`. One hit marks
 it and a system sets off the marked ones, at most eight a tick, so a field of them
-goes one after the other without recursion. The same hit tells the dragon it heals
-(`entity::dragon::crystal_destroyed`).
+goes one after the other without recursion. The same hit ends a respawn the crystal was
+part of (`entity::dragon::crystal_destroyed`); a living dragon minds neither the loss nor
+who did it. The blast is measured from the crystal's foot.
 
 The ender dragon (`entity::dragon`) has phases and a flight of its own, not goals over a
 path. The fight around it (`entity::dragon::fight`) is a resource of the End's world: the
 first arrival (towers, crystals, closed exit portal, dragon), a death (open portal,
 gateway, one egg, 12,000 experience once), and the respawn by four crystals. Towers,
 gateways, the portal, a respawn, a perch and three deaths are compared with BDS 1.26.51
-(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). It is saved as BDS's `TheEnd`
+(`testdata/`, made by `tools/bds-sweep/dragon_fixture.py`). How the dragon flies, decides,
+strikes and is healed, and what ends or holds a respawn, is measured on BDS 1.26.71
+(`docs/research/dragon-bds-1.26.71.md`; scripts in `testdata/measure/`). It is saved as BDS's `TheEnd`
 record, so a fight goes on in either server. After a crash the exit portal that is built
 decides ([decision 0132](../../docs/decisions/0132-the-built-exit-portal-decides-after-a-crash.md)).
 

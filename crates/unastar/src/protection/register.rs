@@ -239,6 +239,39 @@ register! {
         tolerance: None,
     }
 
+    // Glitches BDS was seen doing.
+    BundleDropperDuplication {
+        name: "bundle_dropper_duplication",
+        kind: Kind::Glitch,
+        what: "Take the items out of a bundle a second time, in the window of the dropper that has just passed it into a container",
+        closed_from: Tier::Standard,
+        state: State::Switch,
+        measured: Some("gives each stack of the bundle once more to a player who had the dropper open, minutes later too; not when a hopper took the bundle or it fell to the ground"),
+        record: player("player.inventory"),
+        tolerance: None,
+    }
+    BorderShearing {
+        name: "border_shearing",
+        kind: Kind::Glitch,
+        what: "Shear one mob again and again with a dispenser in the last chunk that ticks, the mob in the loaded chunk beside it",
+        closed_from: Tier::Standard,
+        state: State::Switch,
+        measured: Some("gives wool, mushrooms or a pumpkin at every shot and wears the shears by 1; the mob is sheared once, when its chunk ticks again"),
+        record: player("world.chunk_ticking"),
+        tolerance: None,
+    }
+
+    CloneDuplication {
+        name: "clone_duplication",
+        kind: Kind::Glitch,
+        what: "Move a campfire or decorated pot that holds something with `/clone ... move` (operators only)",
+        closed_from: Tier::Standard,
+        state: State::Switch,
+        measured: Some("drops what it holds and keeps it in the copy too; a pot's copy is empty with `replace`"),
+        record: Record::Parity { domain: "commands", row: "clone" },
+        tolerance: None,
+    }
+
     // Glitches somebody asked about. None was seen on BDS yet.
     PistonDuplication {
         name: "piston_duplication",

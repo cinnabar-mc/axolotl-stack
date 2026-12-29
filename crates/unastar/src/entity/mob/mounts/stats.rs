@@ -9,12 +9,13 @@ use std::collections::HashMap;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::EntityWorldMut;
 use rand::Rng;
-use zuri_nbt::{NBTTag, tag};
+use zuri_nbt::NBTTag;
 
 use crate::entity::EntityRandom;
 use crate::entity::components::Health;
 use crate::entity::definition::attributes::{ActorAttributes, AttributeValue};
 use crate::entity::definition::components::{MovementConfig, StatRanges};
+use crate::entity::effects::EffectModifiers;
 use crate::entity::mob::components::OffspringConfig;
 use crate::entity::mob::{MobKind, derive_entity};
 
@@ -141,36 +142,6 @@ pub fn inherit(world: &mut World, parents: [Entity; 2], baby: Entity) {
 
 /// The most a record gives a stat that has no range: no mount's is higher.
 const HIGHEST: f32 = 1.0;
-/// The largest value BDS lets these attributes have.
-const NO_MAXIMUM: f32 = f32::MAX;
-
-fn attribute(name: &str, value: f32) -> tag::Compound {
-    tag::Compound::builder()
-        .with_string("Name", name)
-        .with_float("Base", value)
-        .with_float("Current", value)
-        .with_float("Max", NO_MAXIMUM)
-        .with_float("Min", 0.0)
-        .with_float("DefaultMax", NO_MAXIMUM)
-        .with_float("DefaultMin", 0.0)
-        .build()
-}
-
-/// The `Attributes` entries of the speed and the jump of a `mob` that drew a
-/// stat, also one it did not draw: a mule has them of its parents. Its health
-/// is saved with every mob's.
-pub fn save(world: &World, mob: Entity) -> Vec<tag::Compound> {
-    if world.get::<StatRanges>(mob).is_none() {
-        return Vec::new();
-    }
-    let speed = world
-        .get::<MovementConfig>(mob)
-        .map(|speed| attribute(MOVEMENT, speed.value));
-    let jump = world
-        .get::<JumpStrength>(mob)
-        .map(|jump| attribute(JUMP, jump.0));
-    speed.into_iter().chain(jump).collect()
-}
 
 /// Give `mob` the speed and jump of its record; its health is already
 /// restored. A stat the mob draws itself is only taken inside the range it is
@@ -196,12 +167,16 @@ pub fn restore(world: &mut World, mob: Entity, fields: &HashMap<String, NBTTag>)
             }
         })
     };
+    // A Health Boost is on top of what it drew, and in the maximum by now.
+    let boost = world
+        .get::<EffectModifiers>(mob)
+        .map_or(0.0, |modifiers| modifiers.health_boost);
     let mut entity = world.entity_mut(mob);
     if let Some((low, high)) = ranges.health
         && let Some(mut health) = entity.get_mut::<Health>()
     {
         // `max` and `min` also settle a NaN, which `clamp` would keep.
-        health.max = health.max.max(low).min(high);
+        health.max = health.max.max(low + boost).min(high + boost);
         health.current = health.current.max(0.0).min(health.max);
     }
     if let Some(speed) = base(MOVEMENT) {

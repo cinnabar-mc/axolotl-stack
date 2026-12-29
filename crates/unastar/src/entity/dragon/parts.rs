@@ -1,11 +1,12 @@
 //! The dragon's parts: where its head, neck, body, tail and wings are, and
 //! which of them a hit meets.
 //!
-//! Its definition has one box, 13 blocks wide and 4 high, which is all the
-//! clients are told. The parts, their sizes and places are Java Edition's,
-//! provisional: how BDS tells a hit on the head from one on a wing is not
-//! measured. The body follows the head's turns and climbs a few ticks late, as
-//! the client animates it.
+//! Its definition has one box, 13 blocks wide and 4 high, which is all the clients are
+//! told. The parts are Java Edition's. BDS 1.26.71 bears out those of the body and the neck
+//! of a perched dragon, block for block of what it clears, and the reach of its wings and
+//! its bite; the tail is provisional, and so is where the head begins ([`super::hits`]).
+//! The body follows the head's turns and climbs a few ticks late, as the client
+//! animates it.
 
 use std::collections::VecDeque;
 
