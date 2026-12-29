@@ -555,10 +555,7 @@ impl UnastarServer {
                             saving: plugins_end,
                             took: total_elapsed,
                         };
-                        if let Err(why) = log.record(tick_count, &times, self.server.ecs.world()) {
-                            error!(why, "The tick log ends here");
-                            self.tick_log = None;
-                        }
+                        log.record(tick_count, &times, self.server.ecs.world());
                     }
                     if self.server.ecs.world().contains_resource::<crate::command::exec::StopRequested>() {
                         info!("Stop requested by command, saving data...");

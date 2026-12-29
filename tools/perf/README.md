@@ -54,8 +54,8 @@ unastar --bench-summary run.jsonl
 
 `--bench-out` replaces the file and writes one JSON object per tick, made after the tick was timed.
 A thread of its own writes the lines, whole ones only, and a server that stops writes the last ones
-first. If the disk fails or falls a minute behind, the log ends with an error on the console and the
-server goes on.
+first. If the disk fails or falls a minute behind, the log ends with an error on the console, after
+the lines it already took, and the server goes on.
 
 | Field | |
 |---|---|

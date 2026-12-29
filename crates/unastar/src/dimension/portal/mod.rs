@@ -242,9 +242,12 @@ fn check(world: &mut World, pos: IVec3, whole: &mut HashSet<IVec3>) {
         gone.retain(|cell| *cell != alone);
         whole.insert(alone);
     }
+    // In the same order in every run of a seed: what stands beside them may draw from it.
+    let mut cells: Vec<IVec3> = gone.iter().copied().collect();
+    cells.sort_unstable_by_key(IVec3::to_array);
     together(world, |world| {
-        for cell in &gone {
-            set_block(world, *cell, *crate::world::chunk::blocks::AIR, false);
+        for cell in cells {
+            set_block(world, cell, *crate::world::chunk::blocks::AIR, false);
         }
     });
     let dimension = Dimension::of(world);

@@ -53,6 +53,7 @@ mod tests {
     use crate::entity::mob::components::Home;
     use crate::item::ItemStack;
     use crate::registry::BlockRegistry;
+    use crate::registry::block::StateValue;
     use crate::server::game::blocks::{block_at, set_block};
     use crate::server::game::explosion::PRIMED_TNT;
     use crate::server::game::{GameServer, PlayerEnchanting, PlayerSpawnData, ServerConfig};
@@ -121,9 +122,19 @@ mod tests {
     const FLOOR: i32 = 56;
     const TOP: i32 = 63;
 
-    /// A server started with `bench_seed`, with a field of dirt up to [`TOP`] that ticks for
-    /// a watcher at `eyes`, and what the watcher is sent.
+    /// [`field_with`] nothing on it.
     fn field(bench_seed: u64, eyes: DVec3) -> (GameServer, Receiver<McpePacket>) {
+        field_with(bench_seed, eyes, &[])
+    }
+
+    /// A server started with `bench_seed`, with a field of dirt up to [`TOP`] that ticks for
+    /// a watcher at `eyes`, and what the watcher is sent. The chunks load with `blocks` in
+    /// them, which nobody was told of.
+    fn field_with(
+        bench_seed: u64,
+        eyes: DVec3,
+        blocks: &[(IVec3, u32)],
+    ) -> (GameServer, Receiver<McpePacket>) {
         let mut server = server(Some(bench_seed));
         let (tx, sent) = channel(1 << 16);
         let world = server.ecs.world_mut();
@@ -137,8 +148,17 @@ mod tests {
         let dirt = state("minecraft:dirt");
         for chunk in cells(IVec3::new(-2, 0, -2), IVec3::new(2, 0, 2)) {
             let mut column = Chunk::new(chunk.x, chunk.z);
+            let mut lay = |at: IVec3, state| {
+                let (x, z) = ((at.x & 15) as u8, (at.z & 15) as u8);
+                column.set_block(x, at.y as i16, z, state);
+            };
             for at in cells(IVec3::new(0, FLOOR, 0), IVec3::new(15, TOP, 15)) {
-                column.set_block(at.x as u8, at.y as i16, at.z as u8, dirt);
+                lay(at, dirt);
+            }
+            for &(at, state) in blocks {
+                if (at.x >> 4, at.z >> 4) == (chunk.x, chunk.z) {
+                    lay(at, state);
+                }
             }
             let mut viewers = ChunkViewers::default();
             viewers.insert(watcher);
@@ -230,6 +250,92 @@ mod tests {
             lit.sort_by_key(|(id, ..)| *id);
             assert_eq!(lit.len(), 6);
             lit
+        });
+    }
+
+    /// Six places on the field, and one beside each.
+    fn spots() -> [(IVec3, IVec3); 6] {
+        [0, 1, 2, 3, 4, 5].map(|n| {
+            let at = IVec3::new(n * 3 - 8, TOP + 1, 0);
+            (at, at + IVec3::Z)
+        })
+    }
+
+    /// `state` at the first of each of `spots` and coral at the second.
+    fn beside_coral(state_there: u32, spots: &[(IVec3, IVec3)]) -> Vec<(IVec3, u32)> {
+        let coral = state(CORAL);
+        let pairs = spots.iter();
+        pairs
+            .flat_map(|(at, beside)| [(*at, state_there), (*beside, coral)])
+            .collect()
+    }
+
+    const CORAL: &str = "minecraft:tube_coral_block";
+
+    /// The tick in which the coral of each of `spots` dies. Coral out of water draws its time
+    /// when a block beside it changes.
+    fn deaths(
+        server: &mut GameServer,
+        sent: &mut Receiver<McpePacket>,
+        spots: &[(IVec3, IVec3)],
+    ) -> Vec<usize> {
+        let alive = Some(state(CORAL));
+        let mut deaths = vec![0; spots.len()];
+        for tick in 1..=220 {
+            ticks(server, sent, 1);
+            for (death, (_, coral)) in deaths.iter_mut().zip(spots) {
+                let now = block_at(server.ecs.world_mut(), (*coral).into());
+                if *death == 0 && now != alive {
+                    *death = tick;
+                }
+            }
+        }
+        assert!(!deaths.contains(&0), "each of them dies: {deaths:?}");
+        deaths
+    }
+
+    #[test]
+    fn plates_pressed_at_once_draw_in_the_same_order() {
+        assert_repeats(|seed| {
+            let plates = beside_coral(state("minecraft:wooden_pressure_plate"), &spots());
+            let (mut server, mut sent) = field_with(seed, AWAY, &plates);
+            for (plate, _) in spots() {
+                let world = server.ecs.world_mut();
+                let above = plate.as_dvec3() + DVec3::new(0.5, 0.1, 0.5);
+                let stone = crate::item::test_support::stack("minecraft:stone", 1);
+                let item = crate::entity::spawn_item_drop(world, above, stone, None).unwrap();
+                world.get_mut::<Velocity>(item).unwrap().0 = DVec3::ZERO;
+            }
+            deaths(&mut server, &mut sent, &spots())
+        });
+    }
+
+    /// Their chunks load with a pulse that nobody remembers.
+    #[test]
+    fn observers_that_load_powered_end_in_the_same_order() {
+        assert_repeats(|seed| {
+            let observer = state("minecraft:observer");
+            let entry = BlockRegistry::vanilla().get_by_runtime_id(observer);
+            let powered = StateValue::Byte(1);
+            let powered = entry
+                .unwrap()
+                .with_state_value(observer, "powered_bit", powered);
+            let observers = beside_coral(powered.unwrap(), &spots());
+            let (mut server, mut sent) = field_with(seed, AWAY, &observers);
+            deaths(&mut server, &mut sent, &spots())
+        });
+    }
+
+    #[test]
+    fn a_portal_goes_out_in_the_same_order() {
+        assert_repeats(|seed| {
+            let cells = cells(IVec3::new(0, TOP + 2, 0), IVec3::new(1, TOP + 4, 0));
+            let cells: Vec<_> = cells.map(|cell| (cell, cell + IVec3::Z)).collect();
+            let portal = beside_coral(state("minecraft:portal"), &cells);
+            let (mut server, mut sent) = field_with(seed, AWAY, &portal);
+            // It has no frame, which shows when something changes beside it.
+            put(&mut server, IVec3::new(0, TOP + 1, 0), "minecraft:stone");
+            deaths(&mut server, &mut sent, &cells)
         });
     }
 

@@ -24,6 +24,8 @@ static ALLOC: dhat::Alloc = dhat::Alloc;
 */
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
+    // First: a wrong option is wrong whatever else is asked for.
+    let (bench, summary) = bench_options(std::env::args_os().skip(1))?;
     if std::env::args_os()
         .skip(1)
         .any(|arg| arg == "--capabilities")
@@ -31,7 +33,6 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         println!("{}", capabilities());
         return Ok(());
     }
-    let (bench, summary) = bench_options(std::env::args_os().skip(1))?;
     if let Some(log) = summary {
         let summary = TickSummary::read(&log)?;
         println!("{}", serde_json::to_string_pretty(&summary)?);
@@ -157,6 +158,10 @@ fn benchmark_options_are_read_or_refused() {
         (
             &["--bench-summary", "--bench-out", "a"],
             "--bench-summary needs a value",
+        ),
+        (
+            &["--bench-out", "--capabilities"],
+            "--bench-out needs a value",
         ),
         (&["--bench-seed", "-1"], "--bench-seed needs a value"),
         (&["--bench-seed", "seven"], "--bench-seed must be"),

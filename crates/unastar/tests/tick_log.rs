@@ -139,6 +139,15 @@ fn a_misspelt_benchmark_option_stops_the_start() {
             &["--bench-summary", "run.jsonl", "--bench-seed", "7"],
             "starts no server",
         ),
+        // Also beside a question that starts no server.
+        (
+            &["--bench-out", "--capabilities"],
+            "--bench-out needs a value",
+        ),
+        (
+            &["--capabilities", "--bench-seed", "seven"],
+            "--bench-seed must be",
+        ),
         (&["--bench-sed", "7"], "no option --bench-sed"),
         (&["--bench-out", "missing/run.jsonl"], "cannot write"),
     ] {

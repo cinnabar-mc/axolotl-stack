@@ -1550,12 +1550,14 @@ pub(crate) fn tick_block_containers(world: &mut World) {
 /// Drop viewers whose window closed without a close packet (disconnects),
 /// send furnace value changes, and repeat the open-lid event.
 fn upkeep_viewers(world: &mut World, tick: u64) {
-    let lids: Vec<IVec3> = world
+    let mut lids: Vec<IVec3> = world
         .resource::<BlockContainers>()
         .viewers
         .keys()
         .copied()
         .collect();
+    // Shutting a barrel changes a block: in the same order in every run of a seed.
+    lids.sort_unstable_by_key(IVec3::to_array);
     for lid in lids {
         let viewers = world.resource::<BlockContainers>().viewers[&lid].clone();
         let kind = container(world, lid).map(|c| c.kind);

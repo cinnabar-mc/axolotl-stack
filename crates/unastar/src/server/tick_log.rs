@@ -10,7 +10,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufReader, Write};
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::mpsc::{SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, SyncSender, TrySendError, sync_channel};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -64,9 +64,9 @@ pub(super) struct TickTimes {
 /// because one with holes would be summed up wrong.
 const WAITING: usize = 1200;
 
-/// The log of a running server. Dropping it waits until every line is in the file.
+/// The log of a running server. Dropping it waits until every line it took is in the file.
 pub(super) struct TickLog {
-    /// `None` once it is closed.
+    /// `None` once the log ended.
     lines: Option<SyncSender<TickRecord>>,
     writer: Option<JoinHandle<()>>,
     traffic: Arc<Traffic>,
@@ -89,17 +89,24 @@ impl TickLog {
     /// Replaces the file at `path`.
     pub fn create(path: &Path) -> io::Result<Self> {
         let file = File::create(path)?;
-        let (lines, records) = sync_channel(WAITING);
-        let write = move || {
+        Self::start(WAITING, move |records| {
             let cut = |file: &mut File, len| file.set_len(len);
             if let Err(error) = write_lines(file, cut, records) {
                 tracing::error!(%error, "Cannot write the tick log");
             }
-        };
+        })
+    }
+
+    /// A log whose lines `write` takes in a thread of its own; `waiting` of them may wait.
+    fn start(
+        waiting: usize,
+        write: impl FnOnce(Receiver<TickRecord>) + Send + 'static,
+    ) -> io::Result<Self> {
+        let (lines, records) = sync_channel(waiting);
         let writer = std::thread::Builder::new().name("tick log".into());
         Ok(Self {
             lines: Some(lines),
-            writer: Some(writer.spawn(write)?),
+            writer: Some(writer.spawn(move || write(records))?),
             traffic: Arc::default(),
             due: None,
             dropped: HashMap::new(),
@@ -111,29 +118,27 @@ impl TickLog {
         self.traffic.clone()
     }
 
-    /// Hands the line of `tick` to the writer. An error says why the log ends here.
-    pub fn record(
-        &mut self,
-        tick: u64,
-        times: &TickTimes,
-        world: &World,
-    ) -> Result<(), &'static str> {
-        let record = self.measure(tick, times, world);
-        self.send(record)
+    /// Hands the line of `tick` to the writer, unless the log ended.
+    pub fn record(&mut self, tick: u64, times: &TickTimes, world: &World) {
+        if self.lines.is_some() {
+            let record = self.measure(tick, times, world);
+            self.send(record);
+        }
     }
 
-    fn send(&mut self, record: TickRecord) -> Result<(), &'static str> {
+    /// The log ends with the first line that finds no room. Nobody waits for the writer
+    /// here: it goes on with what it was given, until the log is dropped.
+    fn send(&mut self, record: TickRecord) {
         let Some(lines) = &self.lines else {
-            return Err("it is closed");
+            return;
         };
-        lines.try_send(record).map_err(|error| match error {
-            TrySendError::Full(_) => {
-                // Waiting for a disk that hangs would hold the server up.
-                self.writer = None;
-                "the disk is too slow for it"
-            }
-            TrySendError::Disconnected(_) => "it could not be written",
-        })
+        let why = match lines.try_send(record) {
+            Ok(()) => return,
+            Err(TrySendError::Full(_)) => "the disk is too slow for it",
+            Err(TrySendError::Disconnected(_)) => "it could not be written",
+        };
+        tracing::error!(why, "The tick log ends here");
+        self.lines = None;
     }
 
     fn measure(&mut self, tick: u64, times: &TickTimes, world: &World) -> TickRecord {
@@ -490,7 +495,7 @@ mod tests {
     fn a_closed_log_has_every_line() {
         let (mut log, path) = log();
         for record in records(1..=1000) {
-            log.send(record).unwrap();
+            log.send(record);
         }
         drop(log);
         assert_eq!(read(&std::fs::read(&path).unwrap()), records(1..=1000));
@@ -535,20 +540,31 @@ mod tests {
         }
     }
 
-    /// The tick goes on whatever the disk does.
+    /// A disk that falls behind ends the log and not the tick. What was taken before is still
+    /// written when the server stops.
     #[test]
-    fn a_disk_that_hangs_ends_the_log_and_not_the_tick() {
-        let (mut log, _path) = log();
-        let (lines, hangs) = sync_channel(2);
-        log.lines = Some(lines);
-        let sent: Vec<bool> = records(1..=3)
-            .into_iter()
-            .map(|record| log.send(record).is_ok())
-            .collect();
-        assert_eq!(sent, [true, true, false]);
-        assert!(log.writer.is_none(), "nobody waits for the writer");
-        drop(hangs);
-        assert!(log.send(TickRecord::default()).is_err());
+    fn a_disk_that_falls_behind_ends_the_log_after_what_it_took() {
+        let (go_on, hangs) = std::sync::mpsc::channel::<()>();
+        let written = Arc::new(parking_lot::Mutex::new(Vec::new()));
+        let disk = written.clone();
+        let mut log = TickLog::start(2, move |records| {
+            hangs.recv().unwrap();
+            disk.lock().extend(records);
+        })
+        .unwrap();
+        for record in records(1..=5) {
+            log.send(record);
+        }
+        assert!(log.lines.is_none(), "the third line found no room");
+        assert!(written.lock().is_empty(), "no line waited for the disk");
+        // The disk goes on only once the server is stopping.
+        let recovers = std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(100));
+            go_on.send(()).unwrap();
+        });
+        drop(log);
+        assert_eq!(*written.lock(), records(1..=2));
+        recovers.join().unwrap();
     }
 
     fn written(text: &str) -> tempfile::TempPath {

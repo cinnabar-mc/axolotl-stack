@@ -238,6 +238,9 @@ fn store_ours(chunk: &mut Chunk, waiting: &[Waiting]) {
                 }
             }
         }
+        // The waits of a chunk that loads go on in the order of its actors.
+        let mut records: Vec<_> = records.into_iter().collect();
+        records.sort_unstable_by_key(|(pos, _)| pos.to_array());
         actors.extend(records.into_iter().filter_map(|(pos, record)| {
             let mut alone = header(ID, pos);
             alone.insert(ID.into(), NBTTag::Compound(tag::Compound(record)));

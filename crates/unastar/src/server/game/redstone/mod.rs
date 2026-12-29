@@ -582,16 +582,19 @@ impl Redstone {
         self.discover(world, &table);
         self.loading = false;
         self.frontier = frontier;
-        for pos in &self.unseen {
+        // Their pulses end one after the other, in the same order in every run of a seed.
+        let mut unseen: Vec<IVec3> = self.unseen.iter().copied().collect();
+        unseen.sort_unstable_by_key(IVec3::to_array);
+        for pos in unseen {
             let Some(Kind::Observer { powered, .. }) =
-                world.block_at(*pos).map(|state| table.get(state).kind)
+                world.block_at(pos).map(|state| table.get(state).kind)
             else {
                 continue;
             };
-            self.observers.entry(*pos).or_insert(powered);
-            if powered && self.observer_busy.insert(*pos) {
+            self.observers.entry(pos).or_insert(powered);
+            if powered && self.observer_busy.insert(pos) {
                 let off = self.now + 1 + OBSERVER_PULSE;
-                self.observer_off.entry(off).or_default().push(*pos);
+                self.observer_off.entry(off).or_default().push(pos);
             }
         }
         for (at, reading) in self.behind_comparators(world, &table) {
