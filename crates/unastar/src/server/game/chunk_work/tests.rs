@@ -10,6 +10,7 @@ use super::*;
 use crate::command::exec::test_support::Harness;
 
 mod commands;
+mod crowded;
 mod machines;
 mod tick;
 
@@ -150,36 +151,6 @@ fn a_chunk_whose_turn_is_to_come_is_a_tick_behind() {
     assert_eq!(order.clock().of((0, 0)), 1);
     assert_eq!(order.clock().of((1, 0)), 1);
     assert_eq!(order.clock().of((9, 9)), 0, "it does not tick");
-}
-
-#[test]
-fn waits_come_by_time_then_in_the_order_they_were_added() {
-    let mut waits = ChunkWaits::default();
-    let [a, b, c] = [0, 1, 2].map(|x| IVec3::new(x, 0, 0));
-    waits.add(a, 5);
-    waits.add(b, 4);
-    waits.add(c, 4);
-    waits.add(IVec3::X * 16, 4);
-    assert!(waits.take((0, 0), 3, NEVER).is_empty());
-    assert_eq!(waits.take((0, 0), 9, (4, u64::MAX)), [b, c]);
-    assert_eq!(waits.take((0, 0), 9, NEVER), [a]);
-    assert_eq!(waits.chunks(), [(1, 0)]);
-}
-
-#[test]
-fn chunks_that_are_not_loaded_keep_only_so_many_waits() {
-    let mut waits = ChunkWaits::default();
-    for y in 0..=MAX_AWAY as i32 {
-        waits.add(IVec3::Y * y, 1);
-    }
-    waits.add(IVec3::X * 16, 1);
-    assert_eq!(waits.unloaded((0, 0)).len(), MAX_AWAY + 1);
-    assert!(waits.unloaded((1, 0)).is_empty());
-    assert!(waits.unloaded((1, 0)).is_empty(), "counted once");
-    assert_eq!(waits.away_total, 1);
-    waits.loaded((1, 0));
-    assert_eq!(waits.away_total, 0);
-    assert_eq!(waits.take((1, 0), 1, NEVER).len(), 1);
 }
 
 /// Sand that lost its ground in a chunk that does not tick falls in the first tick

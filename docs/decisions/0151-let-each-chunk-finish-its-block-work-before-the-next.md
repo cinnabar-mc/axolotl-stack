@@ -30,7 +30,8 @@ Chosen option: one pass over the chunks (`crates/unastar/src/server/game/chunk_w
   alone it goes by z, then x, but for one tick of every 20.
 - **The time.** Each chunk has a clock that goes on when its turn comes. Every wait counts from the clock of the chunk it is in.
   That one rule gives the liquids' early crossings, and it holds for sand and scheduled ticks as well.
-- **Waits that end in one chunk and tick** come in the order they began, whatever waits (`order_rest.json`).
+- **Waits that end in one chunk and tick** come in the order they began, whatever waits (`order_rest.json`). Of two that is so; of more it is the order of
+  a heap, a hundred a tick: [0160](0160-keep-the-queue-of-waiting-blocks-as-bds-does-and-bound-its-memory.md).
 - **Chunks that do not tick** do no such work. What is overdue comes in their first tick back, whether they stayed loaded or not.
 
 - **Block actors** of a chunk act in one random order: furnaces, hoppers, brewing stands, campfires, and pistons that start.

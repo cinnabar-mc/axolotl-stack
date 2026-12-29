@@ -117,7 +117,6 @@ DespawnTimer
 DigGoal
 DoorBreakState
 Dragon
-DragonCharge
 DragonDeath
 DragonFlaming
 DragonHoldingPattern
@@ -207,6 +206,7 @@ HealableConfig
 HealsDragons
 HeardNoteBlock
 HeartbeatConfig
+Held
 HideGoal
 HighestDamageGoal
 HoldGroundGoal
@@ -306,7 +306,9 @@ MovementConfig
 MovementSounds
 MovingIn
 NameableConfig
+NameShown
 NapGoal
+NaturalMob
 NearestAttackableTargetGoal
 NextAmbientName
 NextBeat
@@ -407,6 +409,7 @@ SentByTheWorld
 Settled
 ShareItemsGoal
 ShareablesConfig
+ShearedAsleep
 Shell
 Shielded
 ShooterConfig

@@ -236,6 +236,8 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
         Some(Exploit::DistantBlocks),
     ),
     ("server/game/boots.rs", "FROST_REACH", None),
+    // Half a dropped item, for a hopper.
+    ("server/game/containers.rs", "ITEM_REACH", None),
     ("server/game/containers/actors.rs", "ITEM_REACH", None),
     (
         "server/game/containers/crafter.rs",

@@ -17,8 +17,8 @@ else. The client being judged cannot see most of what BDS does.
 ## What we learned
 
 - **Corrections show only a fraction of what happens.** Within the threshold, BDS moves its copy
-  instead of correcting. It takes the client's position when every axis is within 0.1, or adds a
-  pull of at most 0.005 to the copy's velocity. The judged client sees none of this. A second
+  instead of correcting. It goes to the client's place on an axis, as far as an allowance goes, or
+  adds a pull of at most 0.005 to the copy's velocity. The judged client sees none of this. A second
   client nearby sees BDS's copy after every input in the `MovePlayer` relays.
 - **Probe with a client that misreports on purpose.** The sweep client's `offset` and `drift`
   orders shift what it reports, and `corrections ignore` keeps the offset after a correction. A
@@ -33,8 +33,17 @@ else. The client being judged cannot see most of what BDS does.
   The rules are in `docs/quirks/bds.md` (Entities / player movement authority, pull).
 - **Fit the model offline before coding it.** A Python model replayed against the viewer series
   reproduced every input of the constant-offset and teleport runs exactly before any Rust was
-  written. Drifts (0.05 and 0.095 a tick) and hovering 0.09 up never fit: BDS takes about every
-  other input there. They are pinned as known gaps, not tuned around.
+  written. Drifts (0.05 and 0.095 a tick) and hovering 0.09 up did not fit for six weeks: BDS takes
+  about every other input there, or seven and then none.
+- **A rule with exceptions is missing a number it carries along.** "Taken within 0.1, but not twice in
+  a row while it moves, and not after a teleport" was three rules for one: BDS pays for each way from an
+  allowance that grows with every input. What gave it away was a list of all takes with the way and the
+  input of each: the same offset taken ten times and then every second time is a budget. Look for one
+  before writing the second exception, and ask of every recording, also those of other tests: a
+  teleport's (`pvp-race-crit`) showed that it starts empty.
+- **A looser rule hides other faults.** The old one took every place within 0.1, so a glide that began an
+  input too early and effects a client had not heard of yet never showed. With BDS's rule both were
+  corrected, and could be mended where they were wrong.
 - **Teleports are not acknowledged.** Neither `HandledTeleport` nor anything else in an input
   acknowledges a teleport. BDS does not simulate the next input: its copy rests at the
   destination, and the input is corrected there if it is far off. A short teleport (under about
@@ -88,12 +97,11 @@ else. The client being judged cannot see most of what BDS does.
   a huge reported velocity each let a client trust itself. Trusts the server grants (game mode,
   effects) can reach far. Ones a client can seek out (blocks, gear, crawl spaces) should cover
   only what the thing itself can do and be judged beyond it.
-- **Slower is never an advantage, except against knockback.** Rather than listing every slowdown
-  (item use, low food, items the server does not implement), take a client that is only slower
-  than the copy's simulation of its keys. Only keys count: a pull, or momentum after the keys
-  are let go, moves the copy as BDS's own, and taking it there broke the BDS replays. While a
-  knockback plays out, take only what the keys can make up in an input: switching the rule off
-  corrected players that eat while they are hit.
+- **Ask for the exact place, not for a loose sign.** A player that eats uses a fifth of its keys' push,
+  which the copy does not know. "Only slower" took it, and everyone who lagged behind for another
+  reason. Work out which part of the push gives the place it reports, simulate that part, and take it
+  when it agrees to the wire's rounding. That needs no exception for a knockback, a pull or a slide on
+  ice, and leaves the others to BDS's rule.
 - **Judge the known gaps too, with a client that is BDS.** The replay that asks whether an honest
   player is corrected skipped every measured trace the simulation gets wrong, so seven players
   corrected for turning their head at the surface showed nowhere. It now runs them all and lists

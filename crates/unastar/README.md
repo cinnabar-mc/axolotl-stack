@@ -92,7 +92,9 @@ a configuration error: remove that table and use the supported `[world]` keys.
 Player storage remains configured separately under `[players]`.
 
 A `server.properties` of BDS in the working directory sets what `unastar.toml` does not
-([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The resource packs a world lists in its
+([docs/guides/server-properties.md](../../docs/guides/server-properties.md)). The players of a world BDS made get
+what BDS had saved of them, once ([docs/guides/worlds-of-bds.md](../../docs/guides/worlds-of-bds.md),
+`src/server/bds_players.rs`). The resource packs a world lists in its
 `world_resource_packs.json` are read once at the start and offered at the join
 ([docs/guides/packs.md](../../docs/guides/packs.md), `src/server/packs.rs`). Its behaviour packs are laid over the vanilla data
 before the registries freeze (`src/registry/addons`). What follows from the data alone is compiled in
@@ -1193,9 +1195,11 @@ redstone and comparators, shriekers warn and in the end call a warden, catalysts
 the experience of what dies near them and grow sculk with it. A death that feeds a
 catalyst pays no orbs. The warden (`mob::ai::warden`, `mob::life::suspicion`) sees
 nobody: it is angry at whom it hears, smells or is hurt by, per suspect, and hunts the
-one it is angriest at. Its anger at players is saved. No capture shows a shrieker, a
-catalyst or a warden at work, only the warden's summon; their parity rows list the
-values taken from Java Edition and the Minecraft Wiki.
+one it is angriest at. Its anger at players and mobs is saved. The warden and the
+shriekers go by recordings of BDS 1.26.71 (`measured/mobs/warden.json` and
+`shrieker.json`, `docs/research/warden-bds-1.26.71.md`), which their tests replay. No
+capture shows a catalyst at work. The parity rows list what is still taken from Java
+Edition and the Minecraft Wiki.
 
 The shulker sits in its shell on the side of a block (`mob::life::shulker`). Its
 summon matches BDS and its health, goals, colours and shot are the pack's; what the

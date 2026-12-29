@@ -22,7 +22,7 @@ use rand::Rng;
 use tracing::warn;
 use unastar_data::actor_identifiers::ActorType;
 
-use super::{NaturalSpawnRules, SurfaceMob};
+use super::{NaturalMob, NaturalSpawnRules, SurfaceMob};
 use crate::entity::EntityRandom;
 use crate::entity::components::{GameMode, Player, Position};
 use crate::entity::mob::ai::solid;
@@ -199,7 +199,7 @@ fn visit(world: &mut World, player: &Awake, due: u32, crowd: usize) {
         let at = place.as_dvec3() + DVec3::new(0.5, 0.0, 0.5);
         match spawn_mob(world, PHANTOM, at, 0.0, SpawnCause::Spawned) {
             Ok(phantom) => {
-                world.entity_mut(phantom).insert(SurfaceMob);
+                world.entity_mut(phantom).insert((NaturalMob, SurfaceMob));
             }
             Err(error) => warn!(%error, "a phantom did not appear"),
         }
