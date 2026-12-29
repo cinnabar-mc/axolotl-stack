@@ -149,6 +149,29 @@ def state_key(name: str, props: dict) -> str:
     return name + "|" + json.dumps(props, sort_keys=True)
 
 
+# States Bedrock has since 1.26.60, by the Java property that says the same: the mapping,
+# which is of 1.26.50, knows none of them.
+SIDES = ("north", "south", "west", "east")
+JOINS = {
+    "minecraft:redstone_wire": {side: f"redstone_{side}" for side in SIDES},
+    "minecraft:fire": {side: f"minecraft:connection_{side}" for side in (*SIDES, "up")},
+    "minecraft:chorus_plant": {
+        side: f"minecraft:connection_{side}" for side in (*SIDES, "up", "down")
+    },
+    "minecraft:powered_repeater": {"locked": "locked"},
+    "minecraft:unpowered_repeater": {"locked": "locked"},
+}
+
+
+def joined(bedrock_name: str, java_props: dict) -> dict:
+    """The states of `JOINS` a Java state gives its Bedrock block."""
+    value = {"true": 1, "false": 0}
+    return {
+        state: value.get(java_props[prop], java_props[prop])
+        for prop, state in JOINS.get(bedrock_name, {}).items()
+    }
+
+
 def java_states(report: dict) -> list[tuple[str, dict]]:
     count = sum(len(block["states"]) for block in report.values())
     out: list[tuple[str, dict] | None] = [None] * count
@@ -205,9 +228,10 @@ def write_mappings(args, report, out: Path) -> None:
         bedrock_name = entry.get("bedrock_identifier", name)
         if ":" not in bedrock_name:
             bedrock_name = "minecraft:" + bedrock_name
-        ordinal = canonical.get(state_key(bedrock_name, entry.get("state", {})))
+        state = entry.get("state", {}) | joined(bedrock_name, props)
+        ordinal = canonical.get(state_key(bedrock_name, state))
         if ordinal is None:
-            failures.append(f"{name}{props}: {bedrock_name}{entry.get('state', {})} not canonical")
+            failures.append(f"{name}{props}: {bedrock_name}{state} not canonical")
             continue
         ordinals.append(ordinal)
     if failures:

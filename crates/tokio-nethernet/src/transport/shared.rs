@@ -29,6 +29,8 @@ use crate::error::NetherNetError;
 const REFRESH: Duration = Duration::from_secs(10);
 /// Datagrams that wait for a connection; more are lost, as on a full socket.
 const INBOX: usize = 256;
+/// Receive errors in a row that are no longer those of single datagrams.
+const ERRORS_IN_A_ROW: u32 = 16;
 /// The largest datagram taken. ICE, DTLS and SCTP all stay under the path's MTU.
 const MAX_DATAGRAM: usize = 4096;
 /// Connections that wait for answers from one address at a time.
@@ -106,6 +108,8 @@ struct Bound {
     addresses: Vec<IpAddr>,
     read_at: Option<Instant>,
     sockets: HashMap<SocketAddr, (Arc<SharedSocket>, tokio::task::AbortHandle)>,
+    /// Where a port could not be bound last time, which was said then.
+    failed: HashSet<SocketAddr>,
 }
 
 impl Drop for Bound {
@@ -156,7 +160,8 @@ type Opened = (Vec<Arc<SharedSocket>>, Vec<(usize, SocketAddr)>);
 impl SharedPorts {
     /// Binds the first of `ports` on the addresses `policy` allows; fails if it can on none.
     /// `public_ip` is where clients reach the ports from outside. With `here_only` they hear
-    /// this machine alone.
+    /// this machine alone; clients do not use its loopback address, so that one is not enough
+    /// if it has others.
     pub fn bind(
         ports: UdpPorts,
         public_ip: Option<IpAddr>,
@@ -183,6 +188,24 @@ impl SharedPorts {
             next_id: AtomicU64::new(1),
         }));
         shared.0.sockets(0)?;
+        let loopback = |ip: IpAddr| ip.is_loopback();
+        let bound = shared.local_addrs();
+        if here_only
+            && bound.iter().all(|address| loopback(address.ip()))
+            && !shared
+                .0
+                .bound
+                .lock()
+                .addresses
+                .iter()
+                .copied()
+                .all(loopback)
+        {
+            return Err(NetherNetError::Transport(format!(
+                "UDP port {} is free on the loopback address alone",
+                ports.local
+            )));
+        }
         tokio::spawn(follow(Arc::downgrade(&shared.0)));
         Ok(shared)
     }
@@ -258,18 +281,32 @@ impl SharedPorts {
 }
 
 impl Shared {
-    /// Reads the machine's addresses if that is some time ago, and lets go of sockets whose
-    /// address is gone: one that comes back needs a new one.
+    /// Reads the machine's addresses if that is some time ago.
     fn read_addresses(&self, bound: &mut Bound) -> Result<(), NetherNetError> {
         if bound.read_at.is_some_and(|at| at.elapsed() < REFRESH) {
             return Ok(());
         }
         bound.addresses = local_addresses(&self.policy)?;
         bound.read_at = Some(Instant::now());
-        let addresses: HashSet<IpAddr> = bound.addresses.iter().copied().collect();
-        bound.sockets.retain(|address, (_, reader)| {
-            let stays = addresses.contains(&address.ip());
-            if !stays {
+        self.keep(bound);
+        Ok(())
+    }
+
+    /// Lets go of sockets whose address is gone, unless somebody plays there: one that comes
+    /// back needs a new one.
+    fn keep(&self, bound: &mut Bound) {
+        let mut addresses: HashSet<IpAddr> = bound.addresses.iter().copied().collect();
+        bound
+            .failed
+            .retain(|address| addresses.contains(&address.ip()));
+        let there = addresses.clone();
+        bound.sockets.retain(|address, (socket, reader)| {
+            // An address may be missing for a moment. Who plays there is still read.
+            let used = !socket.routes.lock().by_name.is_empty();
+            let stays = there.contains(&address.ip()) || used;
+            if stays {
+                addresses.insert(address.ip());
+            } else {
                 reader.abort();
             }
             stays
@@ -279,7 +316,6 @@ impl Shared {
         {
             *here.write() = addresses;
         }
-        Ok(())
     }
 
     /// The sockets of the port `step` after the first, one for each address of the machine;
@@ -308,9 +344,15 @@ impl Shared {
                     let reader = tokio::spawn(read(socket.clone(), self.here.clone()));
                     let reader = reader.abort_handle();
                     bound.sockets.insert(local, (socket.clone(), reader));
+                    bound.failed.remove(&local);
                     sockets.push(socket);
                 }
-                Err(error) => failed = Some(error),
+                Err(error) => {
+                    if bound.failed.insert(local) {
+                        tracing::warn!(address = %local, %error, "No player can use a UDP port");
+                    }
+                    failed = Some(error);
+                }
             }
         }
         match failed {
@@ -342,13 +384,22 @@ async fn follow(shared: Weak<Shared>) {
     }
 }
 
+/// The wait after so many receive errors in a row. Few are those of single datagrams, which
+/// anybody can bring about: whoever waited for them would let them stop everybody else's.
+fn pause_after(failures: u32) -> Option<Duration> {
+    let more = failures.checked_sub(ERRORS_IN_A_ROW)?;
+    Some(Duration::from_millis(10 << more.min(6)))
+}
+
 /// Reads `socket` for as long as it is bound. With `here`, a datagram from elsewhere is
 /// dropped before anything looks at it.
 async fn read(socket: Arc<SharedSocket>, here: Option<Here>) {
     let mut buffer = vec![0u8; RECV_BUFFER];
+    let mut failures = 0;
     loop {
         match socket.socket.recv_from(&mut buffer).await {
             Ok((len, from)) => {
+                failures = 0;
                 let near = here
                     .as_ref()
                     .is_none_or(|here| here.read().contains(&from.ip()));
@@ -362,7 +413,15 @@ async fn read(socket: Arc<SharedSocket>, here: Option<Here>) {
                     error.kind(),
                     io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionRefused
                 ) => {}
-            Err(_) => tokio::time::sleep(Duration::from_millis(10)).await,
+            Err(error) => {
+                failures += 1;
+                if failures == ERRORS_IN_A_ROW {
+                    tracing::warn!(address = %socket.local, %error, "A UDP port keeps failing");
+                }
+                if let Some(pause) = pause_after(failures) {
+                    tokio::time::sleep(pause).await;
+                }
+            }
         }
     }
 }
@@ -529,8 +588,63 @@ mod tests {
         panic!("no port");
     }
 
-    /// Who gets what comes from one address: first both that sent there, and once one of
-    /// them has chosen it, that one alone, but for answers to checks.
+    #[test]
+    fn a_few_errors_make_nobody_wait() {
+        assert_eq!(pause_after(1), None);
+        assert_eq!(pause_after(ERRORS_IN_A_ROW - 1), None);
+        assert_eq!(
+            pause_after(ERRORS_IN_A_ROW),
+            Some(Duration::from_millis(10))
+        );
+        assert_eq!(pause_after(u32::MAX), Some(Duration::from_millis(640)));
+    }
+
+    /// An address the system does not name for a moment is still read while somebody plays
+    /// there, and counts as this machine's.
+    #[tokio::test]
+    async fn an_address_that_is_missing_for_a_moment_is_still_read() {
+        let shared = shared();
+        let (sockets, _) = shared.open().unwrap();
+        let (leases, mut inbound) = shared.register(&sockets, "ours");
+        let forget = || {
+            let mut bound = shared.0.bound.lock();
+            bound.read_at = Some(Instant::now());
+            let gone = std::mem::take(&mut bound.addresses);
+            assert_eq!(gone.len(), 1);
+            // As a poll that names no address does.
+            shared.0.keep(&mut bound);
+        };
+        forget();
+        let sender = UdpSocket::bind("127.0.0.1:0").await.unwrap();
+        let to = sockets[0].local();
+        sender.send_to(&check("ours:theirs"), to).await.unwrap();
+        let heard = tokio::time::timeout(Duration::from_secs(5), inbound.recv()).await;
+        assert!(heard.expect("it is read").is_some());
+        // Once nobody uses it, it goes.
+        drop(leases);
+        shared.0.keep(&mut shared.0.bound.lock());
+        assert!(shared.local_addrs().is_empty());
+    }
+
+    /// A server for this machine alone is none if only its loopback address has the port.
+    #[tokio::test]
+    async fn a_server_for_this_machine_needs_more_than_loopback() {
+        let policy = |addresses: &[&str]| TransportConfig {
+            addresses: Some(addresses.iter().map(|ip| ip.parse().unwrap()).collect()),
+            include_loopback: true,
+            resolve_mdns: false,
+            ..TransportConfig::default()
+        };
+        let bind = |addresses: &[&str]| {
+            let ports = UdpPorts::single(free_port());
+            SharedPorts::bind(ports, None, policy(addresses), true)
+        };
+        // Nobody has an address of the documentation, so it cannot be bound.
+        let error = bind(&["127.0.0.1", "192.0.2.1"]).err().expect("refused");
+        assert!(error.to_string().contains("loopback"), "{error}");
+        assert!(bind(&["127.0.0.1"]).is_ok(), "this machine has no other");
+    }
+
     #[test]
     fn ports_are_written_as_on_the_dedicated_server() {
         let ports = |text: &str| text.parse::<UdpPorts>().ok();
@@ -562,6 +676,8 @@ mod tests {
         }
     }
 
+    /// Who gets what comes from one address: first both that sent there, and once one of
+    /// them has chosen it, that one alone, but for answers to checks.
     #[tokio::test]
     async fn an_address_belongs_to_who_chose_it() {
         let ports = shared();

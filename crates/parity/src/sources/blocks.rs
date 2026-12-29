@@ -1,4 +1,4 @@
-//! Block rows: every block in the protocolgen 1.26.51 native palette
+//! Block rows: every block in the protocolgen 1.26.70 native palette
 //! (`unastar_data::blocks::ALL_BLOCKS`), grouped into behaviour families.
 //!
 //! The family rules below only classify; they never add or drop a block. The

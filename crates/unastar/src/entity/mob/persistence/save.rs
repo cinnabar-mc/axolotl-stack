@@ -287,6 +287,8 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     for (name, value) in crate::entity::mob::life::shore_records::save(world, mob) {
         put(name, value);
     }
+    // BDS writes who owns it into every record: the evoker of a vex, or a player.
+    put("OwnerNew", NBTTag::Long(pets::NOBODY.into()));
     if let Some((name, value)) = crate::entity::mob::ai::spell::save(world, mob) {
         put(name, value);
     }
@@ -304,8 +306,6 @@ pub(super) fn encode_mob(world: &World, mob: Entity, unique_id: i64) -> Vec<u8> 
     if let Some(holder) = crate::entity::mob::leash::stored_holder(world, mob) {
         put("LeasherID", NBTTag::Long(holder.into()));
     }
-    // BDS writes who owns it into every record.
-    put("OwnerNew", NBTTag::Long(pets::NOBODY.into()));
     for (name, value) in pets::save(world, mob) {
         put(name, value);
     }

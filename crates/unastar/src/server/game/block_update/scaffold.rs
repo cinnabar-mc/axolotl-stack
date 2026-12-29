@@ -93,6 +93,21 @@ fn stability(blocks: &impl BlockSource, pos: IVec3) -> Option<i32> {
     (least < UNHELD || !unknown).then_some(least.min(UNHELD))
 }
 
+/// `state` as it stands at `pos`: with a `bottom`, in the state since 1.26.60, where it
+/// hangs beside what holds it and has no scaffolding under it. As BDS 1.26.71 saves
+/// it (`docs/research/changes-bds-1.26.71.md`).
+pub(super) fn with_bottom(
+    blocks: &impl BlockSource,
+    pos: IVec3,
+    entry: &BlockEntry,
+    state: u32,
+) -> u32 {
+    let hangs = stored(entry, state) > 0 && !is_scaffold(blocks, pos - IVec3::Y);
+    entry
+        .with_state_value(state, "bottom", StateValue::Byte(hangs.into()))
+        .unwrap_or(state)
+}
+
 fn with(entry: &BlockEntry, state: u32, stability: i32, checked: bool) -> u32 {
     entry
         .with_state_value(state, "stability", StateValue::Int(stability))
@@ -111,7 +126,8 @@ fn is_checked(entry: &BlockEntry, state: u32) -> bool {
 /// (`block_clicks.json`).
 pub(crate) fn set(blocks: &impl BlockSource, pos: IVec3, entry: &BlockEntry, state: u32) -> u32 {
     let stability = stability(blocks, pos).unwrap_or_else(|| stored(entry, state));
-    with(entry, state, stability, is_checked(entry, state))
+    let state = with(entry, state, stability, is_checked(entry, state));
+    with_bottom(blocks, pos, entry, state)
 }
 
 /// Where scaffolding clicked onto scaffolding at `clicked` goes: on top of its
@@ -177,6 +193,7 @@ pub(crate) fn check(world: &mut World, pos: IVec3, entry: &BlockEntry, state: u3
         }
     }
     let next = with(entry, state, stability, true);
+    let next = with_bottom(&*world, pos, entry, next);
     if next != state {
         write_block(world, pos, next, false);
         if stability != old {

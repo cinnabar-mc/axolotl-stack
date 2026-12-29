@@ -86,7 +86,7 @@ fn carried(a: &mut Arena, golem: Entity) -> u32 {
 #[test]
 fn spawned_copper_golem_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/copper_golem.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/copper_golem.bin"
     ));
     let mut a = field(1, GameMode::Creative, 1, |_| None);
     let feet = DVec3::new(

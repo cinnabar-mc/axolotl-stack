@@ -792,7 +792,7 @@ impl BlazeDBProvider {
             }
 
             chunk
-                .decode_subchunk(y, &data[cursor..cursor + len])
+                .decode_saved_subchunk(y, &data[cursor..cursor + len])
                 .map_err(|e| StorageError::Deserialization(format!("subchunk y={y}: {e}")))?;
             cursor += len;
         }

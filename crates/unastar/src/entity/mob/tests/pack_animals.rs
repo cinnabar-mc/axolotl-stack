@@ -154,7 +154,7 @@ fn native_int(native: &AddActorPacket, key: u32) -> i32 {
 
 /// `health`, `strength`, `variant`, `mark_variant`, `inventory`, `is_tamed`:
 /// each of the four is sent as BDS 1.26.51 sent the one it summoned. The
-/// llamas' coat, strength and health are draws: ours takes BDS's.
+/// llamas' coat, strength and health are draws: ours takes BDS's. Its llama is young.
 #[test]
 fn spawned_pack_animals_match_their_native_summons() {
     let mut a = field(70, GameMode::Creative, 1, |_| None);
@@ -162,25 +162,25 @@ fn spawned_pack_animals_match_their_native_summons() {
         (
             CAMEL,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/camel.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/camel.bin"
             )[..],
         ),
         (
             CAMEL_HUSK,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/camel_husk.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/camel_husk.bin"
             )[..],
         ),
         (
             LLAMA,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/llama.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/llama.bin"
             )[..],
         ),
         (
             TRADER_LLAMA,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/trader_llama.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/trader_llama.bin"
             )[..],
         ),
     ] {
@@ -192,7 +192,7 @@ fn spawned_pack_animals_match_their_native_summons() {
         );
         let mob = (0..3000)
             .find_map(|_| {
-                let mob = a.adult(identifier, feet);
+                let mob = a.spawn(identifier, feet, identifier == LLAMA);
                 let alike = [ids::VARIANT, ids::STRENGTH]
                     .into_iter()
                     .all(|key| int(&mut a, mob, key) == native_int(&native, key));

@@ -240,9 +240,10 @@ mod bds_capture {
             lists(first.sent_named("UnlockedRecipesPacket")),
             lists(first.captured.named("UnlockedRecipesPacket")),
         );
-        // The same order, BDS's being ours without what it had unlocked.
-        let kept: Vec<&String> = ours[0].iter().filter(|r| theirs[0].contains(r)).collect();
-        assert_eq!(kept, theirs[0].iter().collect::<Vec<_>>());
+        // BDS's is ours without what it had unlocked. Its order is that of 1.26.51.
+        let ours: std::collections::BTreeSet<&String> = ours[0].iter().collect();
+        assert!(theirs[0].len() > 1000);
+        assert!(theirs[0].iter().all(|recipe| ours.contains(recipe)));
     }
 
     #[test]

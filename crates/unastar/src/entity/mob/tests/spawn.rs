@@ -24,7 +24,6 @@ fn server() -> GameServer {
 
 fn native(bytes: &[u8]) -> AddActorPacket {
     assert_eq!(bytes[0], 0x0d);
-    let bytes = bedrock_recordings::upgrade(bytes).unwrap();
     let mut input = &bytes[1..];
     let packet = AddActorPacket::decode(&mut input, ()).unwrap();
     assert!(input.is_empty());
@@ -75,7 +74,7 @@ fn spawned_adult_cow_add_actor_matches_native_summon() {
     let world = server.ecs.world_mut();
     let cow = spawn_cow(world, false);
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/cow.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/cow.bin"
     ));
     let rotation = *world.get::<Rotation>(cow).unwrap();
     let ours = add_actor_packet(

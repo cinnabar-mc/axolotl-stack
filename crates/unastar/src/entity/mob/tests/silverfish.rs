@@ -112,7 +112,7 @@ fn state(name: &str, states: &BTreeMap<String, String>) -> u32 {
 #[test]
 fn spawned_silverfish_add_actor_matches_native_summon() {
     let native = native(include_bytes!(
-        "../../../../../bds-extractor/captures/1.26.51/operator/summons/silverfish.bin"
+        "../../../../../bds-extractor/captures/1.26.71/operator/summons/silverfish.bin"
     ));
     let mut a = super::facets::floor(1, Difficulty::Normal, GameMode::Creative);
     let feet = DVec3::new(

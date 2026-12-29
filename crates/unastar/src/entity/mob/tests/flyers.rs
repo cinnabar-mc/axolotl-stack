@@ -93,13 +93,13 @@ fn bee_and_phantom_add_actors_match_the_native_summons() {
         (
             BEE,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/bee.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/bee.bin"
             )[..],
         ),
         (
             PHANTOM,
             &include_bytes!(
-                "../../../../../bds-extractor/captures/1.26.51/operator/summons/phantom.bin"
+                "../../../../../bds-extractor/captures/1.26.71/operator/summons/phantom.bin"
             )[..],
         ),
     ] {
