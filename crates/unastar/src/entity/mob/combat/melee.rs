@@ -2,8 +2,8 @@
 //! dealt after the AI tick that decided it.
 //!
 //! In native order: viewers see `ActorEvent` StartAttacking (twice when the
-//! mob holds something); the damage is a uniform draw of whole steps from the
-//! `attack` range plus the held weapon's damage and its enchantments', raised by
+//! mob holds something); the damage is a uniform draw from the
+//! `attack` range (the iron golem's in whole steps) plus the held weapon's damage and its enchantments', raised by
 //! Strength and lowered by Weakness; the hit (cause `entity_attack`, knocking
 //! the target away from the mob) goes through [`enchant::deal`]. When it
 //! hurt, Fire Aspect and Bane of Arthropods follow, a burning
@@ -65,14 +65,15 @@ pub fn melee_attack(world: &mut World, attacker: Entity, target: Entity) {
 
     let held = gear::mainhand(world, attacker).cloned();
     let damage = attack_damage(world, attacker, &attack, target);
-    let knockback_power = knockback_power_of(world, attacker, target);
+    let rules = knockback_power_of(world, attacker, target);
+    let knockback_power = super::throw::thrown(world, attacker, rules);
     let hit = Hit {
         damage,
         cause: ActorDamageCause::EntityAttack,
         attacker: Some(attacker),
         by_player: false,
         knockback_from: Some(feet),
-        knockback_power: super::throw::thrown(world, attacker, knockback_power),
+        knockback_power,
     };
     let is_player = world.get::<Player>(target).is_some();
     let weapon = enchant::WeaponHit::melee(held.as_ref(), false);
@@ -160,11 +161,19 @@ pub(super) fn attack_damage(
     target: Entity,
 ) -> f32 {
     let base = if attack.damage_max > attack.damage_min {
-        // In whole steps, each as likely: 165 blows of BDS 1.26.71's iron
-        // golem (`testdata/bds-1.26.71-golems.json`).
-        let steps = (attack.damage_max - attack.damage_min) as u32;
-        let step = world.resource_mut::<EntityRandom>().0.gen_range(0..=steps);
-        attack.damage_min + step as f32
+        // The iron golem's in whole steps, each as likely: 165 blows on BDS 1.26.71
+        // (`testdata/bds-1.26.71-golems.json`). A hoglin's and a zoglin's were not
+        // whole there (`testdata/bds-1.26.71-nether.json`).
+        let whole = world
+            .get::<MobKind>(attacker)
+            .is_some_and(|kind| kind.0.native.golem_blow);
+        let rng = &mut world.resource_mut::<EntityRandom>().0;
+        if whole {
+            let steps = (attack.damage_max - attack.damage_min) as u32;
+            attack.damage_min + rng.gen_range(0..=steps) as f32
+        } else {
+            rng.gen_range(attack.damage_min..=attack.damage_max)
+        }
     } else {
         attack.damage_min
     };

@@ -2,17 +2,20 @@
 //! giving mob effects and firing definition events, which is how a fireball
 //! explodes (its event adds a lit `minecraft:explode` with no fuse).
 //!
-//! No capture shows any of these projectiles; each rule follows the published
-//! meaning of its field (see the parity rows' `provisional`).
+//! A fireball's hits, on whom and from whom, are BDS 1.26.71's
+//! (`mob/testdata/bds-1.26.71-nether.json`); the skulls follow the published
+//! meaning of their fields (see the parity rows' `provisional`).
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
 use tracing::warn;
+use unastar_data::actor_identifiers::ActorType;
 
+use super::Stuck;
 use super::config::{HitEvent, LightsBlocks, ProjectileRules};
 use super::flight::Target;
 use crate::ecs::resources::TickCounter;
-use crate::entity::components::{ActiveEffect, GameMode, Player, Position};
+use crate::entity::components::{ActiveEffect, GameMode, Player, Position, Velocity};
 use crate::entity::definition::apply_pending_definitions;
 use crate::entity::mob::MobKind;
 use crate::entity::mob::combat::{explode, fire};
@@ -26,6 +29,36 @@ use crate::world::rules::Difficulty;
 /// How far back along its flight a projectile looks for the cell in front of
 /// the block it hit, and ahead for the block.
 pub(super) const BEFORE_FACE: f64 = 1.0e-3;
+
+/// What a player's fireball does to a ghast, whatever its health (BDS 1.26.71; one
+/// that a ghast or nobody owns does its authored 6).
+pub(super) const RETURNED_FIREBALL_DAMAGE: f32 = 1000.0;
+
+/// Whether `projectile` is a player's fireball that met a ghast.
+pub(super) fn kills(
+    world: &World,
+    projectile: Entity,
+    owner: Option<Entity>,
+    actor: Entity,
+) -> bool {
+    let is = |entity, wanted| {
+        world
+            .get::<MobKind>(entity)
+            .is_some_and(|kind| kind.0.actor_type == Some(wanted))
+    };
+    owner.is_some_and(|owner| world.get::<Player>(owner).is_some())
+        && is(projectile, ActorType::Fireball)
+        && is(actor, ActorType::Ghast)
+}
+
+/// Whether `projectile` is a small fireball that met somebody fire cannot hurt: it is
+/// gone without a hurt (BDS 1.26.71: ghast, vex and zombified piglin).
+pub(super) fn spares(world: &World, projectile: Entity, actor: Entity) -> bool {
+    world
+        .get::<MobKind>(projectile)
+        .is_some_and(|kind| kind.0.actor_type == Some(ActorType::SmallFireball))
+        && crate::entity::mob::combat::hit::fire_immune(world, actor)
+}
 
 /// Set the actor a projectile hurt alight.
 pub(super) fn ignite(world: &mut World, actor: Entity, ticks: u64) {
@@ -88,9 +121,11 @@ pub(super) fn give_effects(world: &mut World, rules: &ProjectileRules, actor: En
 }
 
 /// `definition_event`: fire the event on the projectile, its shooter and the
-/// actor it hit, as the definition asks. Returns whether the projectile went
-/// off: an event that lights a `minecraft:explode` without a fuse explodes it
-/// at the hit, instead of where this tick's move would have taken it.
+/// actor it hit, as the definition asks. Returns whether the projectile went off:
+/// an event that lights a `minecraft:explode` without a fuse explodes it at the hit,
+/// instead of where this tick's move would have taken it. A ghast's fireball stops
+/// there and goes off in the next tick (BDS 1.26.71); the wither's skulls were not
+/// tried.
 pub(super) fn hit_event(
     world: &mut World,
     projectile: Entity,
@@ -136,6 +171,16 @@ pub(super) fn hit_event(
         return false;
     }
     world.entity_mut(projectile).insert(Position(at));
-    explode::explode_actor(world, projectile);
-    true
+    if !super::reflect::is_ball(world, projectile) {
+        explode::explode_actor(world, projectile);
+        return true;
+    }
+    let since = world.resource::<TickCounter>().current;
+    world.entity_mut(projectile).insert((
+        Velocity(DVec3::ZERO),
+        Stuck { since },
+        // One is burned in this tick, after the flight.
+        Fuse { remaining: 1 },
+    ));
+    false
 }

@@ -273,7 +273,7 @@ pub(crate) fn apply_player_hit(
                 tick: now,
                 cause: hit.cause,
                 attacker: hit.attacker,
-                by_player: hit.by_player,
+                by_player: hit.by_player && hit.attacker.is_some(),
             },
         ));
         let mut health = entity.get_mut::<Health>().expect("health checked above");

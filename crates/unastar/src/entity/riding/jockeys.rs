@@ -1,7 +1,7 @@
 //! `minecraft:addrider`: a mob spawns with its riders (the spider jockeys).
 
 use bevy_ecs::prelude::*;
-use tracing::warn;
+use tracing::{debug, warn};
 
 use super::{Boarding, mount, place_of};
 use crate::entity::mob::components::riding::RidersDue;
@@ -26,7 +26,10 @@ pub fn spawn_riders(
     }
 }
 
-/// Spawn `reference` riding `on`; `None` when it cannot be spawned or seated.
+/// Spawn `reference` riding `on`; `None` when it cannot be spawned or seated. The
+/// seats' `family_types` are asked: BDS 1.26.71's strider that is to bring a
+/// zombified piglin comes alone, because the event the piglin spawns with gives it
+/// no family.
 pub fn spawn_rider(world: &mut World, on: Entity, reference: &ActorReference) -> Option<Entity> {
     let place = place_of(world, on)?;
     let actor = &reference.identifier;
@@ -37,8 +40,8 @@ pub fn spawn_rider(world: &mut World, on: Entity, reference: &ActorReference) ->
             return None;
         }
     };
-    if let Err(refusal) = mount(world, rider, on, Boarding::Belongs) {
-        warn!(%actor, %refusal, "a spawned rider could not mount");
+    if let Err(refusal) = mount(world, rider, on, Boarding::Placed) {
+        debug!(%actor, %refusal, "a spawned rider could not mount");
         world.despawn(rider);
         return None;
     }

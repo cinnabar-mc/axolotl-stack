@@ -23,7 +23,8 @@ use crate::entity::mob::combat;
 use crate::entity::mob::components::doors::BreakDoorConfig;
 use crate::entity::mob::components::{
     DamageSensorConfig, DealsDamageRule, FloatGoal, MeleeAttackGoal, NearestAttackableTargetGoal,
-    OnHurt, OnHurtByPlayer, RangedAttackGoal, SensorTrigger, TargetNearbySensorConfig,
+    OnHurt, OnHurtByPlayer, RangedAttackGoal, SelfEvent, SensorTrigger, TargetNearbySensorConfig,
+    TargetTrigger,
 };
 use crate::entity::mob::gear::spawn::table_slot;
 use crate::entity::mob::gear::{GearSlot, MobEquipment, mainhand};
@@ -581,6 +582,46 @@ fn a_throw_that_kills_fires_no_on_hurt() {
         assert_eq!(health(&mut a, mob), (left - 5.0).max(0.0));
         assert_eq!(a.world().get::<Dead>(mob).is_some(), dies);
         assert_eq!(armed(&mut a, mob), !dies, "dies: {dies}");
+    }
+}
+
+/// `on_hurt`, `on_hurt_by_player`: a player's throw fires each of them once, with damage
+/// or without. Every firing of the event that both name here is heard.
+#[test]
+fn a_players_throw_fires_each_hurt_event_once() {
+    let trigger = || TargetTrigger {
+        event: Some(SelfEvent("minecraft:donkey_saddled".into())),
+        filter: None,
+    };
+    for by in [
+        "an egg of a player",
+        "a snowball of a player",
+        "an arrow of a player",
+    ] {
+        for (any, by_player) in [(true, false), (false, true), (true, true)] {
+            let mut a = floor(347, Difficulty::Normal, GameMode::Survival);
+            let mob = still(&mut a, "minecraft:donkey", GROUND);
+            a.world().entity_mut(mob).insert(Health::new(10_000.0));
+            if any {
+                a.world().entity_mut(mob).insert(OnHurt(trigger()));
+            }
+            if by_player {
+                a.world().entity_mut(mob).insert(OnHurtByPlayer(trigger()));
+            }
+            a.packets();
+            strike(&mut a, mob, by);
+            assert!(a.world().get::<LastHurt>(mob).is_some(), "missed: {by}");
+            let fired = a
+                .packets()
+                .iter()
+                .filter(|packet| {
+                    matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
+                        if &*sound.sound_event == "saddle")
+                })
+                .count();
+            let expected = usize::from(any) + usize::from(by_player);
+            assert_eq!(fired, expected, "{by}: {any}, {by_player}");
+        }
     }
 }
 

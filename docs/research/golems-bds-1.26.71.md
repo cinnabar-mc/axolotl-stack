@@ -12,7 +12,7 @@ lane machine. The world is flat and on Normal unless said otherwise.
 |---|---|---|
 | How high an iron golem throws | it adds 0.4 to its authored knockback, over that one's cap: a monster on the ground leaves at 0.8288 and gets 4.23 blocks high. The target's resistance scales both | 0.43 and 1.30 blocks |
 | How far it pushes | by the authored 0.52 itself, along the ground in the first tick | 0.4 of that, 0.208 |
-| Its damage | 7 to 21 in whole steps, each as likely (165 blows at pillagers) | any number between |
+| Its damage | 7 to 21 in whole steps, each as likely (165 blows at pillagers); a hoglin's and a zoglin's is not whole (`nether-mobs-bds-1.26.71.md`) | any number between |
 | A monster that pushes it, on a ledge it can't get to | never taken: 18 golems, 10,800 ticks of touching | taken in one tick of twenty |
 | Whom a village's golem attacks | players at -15 and below, but only within 300 ticks of a blow at a villager, whoever dealt it (7 of 28 times such a player was near then; 0 of 24 at -14 and better). While nobody is hurt: nobody, 6,400 ticks with players at -15 to -25 | players at -15 and below at any time, and whoever hurt a villager, whatever their standing |
 | To whom it offers a poppy | to nobody in particular: golems alone do it as well. For 400 ticks, also when the flower was taken before; a client is told to stop at the taking and at the end | only with a taker near, until it is taken |
@@ -39,7 +39,7 @@ definition whose stages last 30 to 40 seconds (`clock_run.py`); loaded golems tu
 - **Copper golem**: a look takes 60 ticks and shows what it will come to as it begins; what moves is decided at its end by what is in the chest then: one
   filled meanwhile was emptied though it showed `take_fail`. Up to 16 items; the next chest at once after a success. Of two golems the second begins in the tick
   the first ends. Oxidized, it turns into a statue at 0.58 % a tick, in air only, its feet in farmland never.
-- **Doors** (`annotation.open_door`): shut 1.42 to 1.58 blocks behind it. They open from about 1.0 block, where we have 1.5.
+- **Doors** (`annotation.open_door`): shut 1.42 to 1.58 blocks behind it. They opened 0.90 to 0.99 blocks before its middle, ours as the golem touches the door's cell.
 
 ## Villages
 
@@ -51,13 +51,13 @@ after that; about a third made none in 3,000. It needs `doMobSpawning` (none cam
 
 ## Paths
 
-To a target 13 blocks off a golem goes 4 blocks out of its way for a path (cost 0 against 1.5 for grass), and up to 3 blocks around a step rather than jump. With the way round 4 blocks aside or more it took
+To a target 13 blocks off a golem goes 4 blocks out of its way for a path (cost 0 against 1.5 for grass), and up to 3 blocks around a step rather than jump; ours jumps it from 2 on. With the way round 4 blocks aside or more it took
 no target behind the step at all: why is not known.
 
 ## Not measured
 
 - Whether a creative player, or anybody on Peaceful, is spared by a village's golem: nobody was hit before their eyes in those scenes.
-- The lava branch of a golem's `hurt_on_condition`; how far a hoglin's and a zoglin's damage is in whole steps too; the egg's push along the ground.
+- The lava branch of a golem's `hurt_on_condition`; the egg's push along the ground.
 - What makes a golem not attack three times of four that it could, and offer 29 poppies where one in 8,000 ticks makes 46.
 - `target_when_pushed` with a monster it could get to; the point `move_towards_target` walks to; how long a door may stay open; a chest two blocks below with the golem on a ledge over it.
 - A look into a chest across a save.
