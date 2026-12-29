@@ -51,11 +51,11 @@ fn push(world: &mut World, target: Entity, from: DVec3, power: KnockbackPower) {
 }
 
 /// An actor in reach.
-struct Near {
-    actor: Entity,
-    player: bool,
+pub(in crate::entity::mob) struct Near {
+    pub actor: Entity,
+    pub player: bool,
     /// Not a creative or spectator player.
-    mortal: bool,
+    pub mortal: bool,
 }
 
 /// The actors whose box is within `range` of `mob`'s.
@@ -64,6 +64,11 @@ fn around(world: &mut World, mob: Entity, feet: DVec3, range: f64) -> Vec<Near> 
         return Vec::new();
     };
     let reach = Aabb::from_feet(feet, body.width, body.height).inflate(DVec3::splat(range));
+    actors_in(world, mob, reach)
+}
+
+/// The living actors other than `mob` whose box is in `reach`.
+pub(in crate::entity::mob) fn actors_in(world: &mut World, mob: Entity, reach: Aabb) -> Vec<Near> {
     let mut actors = world.query_filtered::<(
         Entity,
         &Position,
