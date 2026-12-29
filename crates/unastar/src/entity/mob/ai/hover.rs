@@ -1,18 +1,19 @@
-//! The blaze's native hovering: nothing in its definition lifts it, yet it
-//! rises to look down on its target and sinks slowly.
+//! The blaze's native hovering: nothing in its definition lifts it, yet while
+//! it has a target it keeps a height of its own over or under it.
 //!
-//! Provisional, all of it: no capture shows a blaze flying. The rule and its
-//! numbers are Java Edition's `Blaze`. While its target's eyes are more than
-//! an offset above its own, its vertical velocity closes
-//! [`HoverClass::gain`] of the gap to [`HoverClass::climb`] each tick; the
-//! offset is redrawn every [`HoverClass::redraw_ticks`] ticks. Sinking is the
+//! Measured on BDS 1.26.71 (`mob/testdata/bds-1.26.71-nether.json`): it draws
+//! an offset as it spawns and every [`HoverClass::redraw_ticks`] ticks from
+//! then on. While it has a target its vertical velocity is exactly
+//! [`HoverClass::speed`] up or down, or 0 with its eyes within half a step of
+//! the target's less the offset; no gravity. Without one it falls, with the
 //! living physics step's vertical drag (`PhysicsBody::wing_flap_drag`).
 
 use rand::Rng;
 
 use crate::entity::mob::native::HoverClass;
+use crate::entity::projectile::launch::gaussian;
 
-/// How far above its own eyes a hovering mob lets its target rise.
+/// How far under its target's eyes a hovering mob keeps its own.
 #[derive(Debug, Default)]
 pub struct HoverState {
     offset: f64,
@@ -21,14 +22,14 @@ pub struct HoverState {
 }
 
 impl HoverState {
-    /// Never rise to a target (tests).
+    /// Stay on the ground under any target (tests).
     #[cfg(test)]
     pub fn stay_down(&mut self) {
         self.offset = f64::INFINITY;
         self.redraw = u32::MAX;
     }
 
-    /// The vertical velocity after one tick, for a target whose eyes are
+    /// The vertical velocity of this tick, for a target whose eyes are
     /// `above` the mob's (`None` without a target).
     pub fn lift(
         &mut self,
@@ -39,14 +40,16 @@ impl HoverState {
     ) -> f64 {
         if self.redraw == 0 {
             self.redraw = class.redraw_ticks;
-            let spread = rng.r#gen::<f64>() - rng.r#gen::<f64>();
-            self.offset = class.offset + class.offset_spread * spread;
+            self.offset = class.offset + class.offset_deviation * gaussian(rng);
         }
         self.redraw -= 1;
-        if above.is_some_and(|above| above > self.offset) {
-            velocity_y + (class.climb - velocity_y) * class.gain
+        let Some(gap) = above.map(|above| above - self.offset) else {
+            return velocity_y;
+        };
+        if gap.abs() <= class.speed / 2.0 {
+            0.0
         } else {
-            velocity_y
+            class.speed.copysign(gap)
         }
     }
 }

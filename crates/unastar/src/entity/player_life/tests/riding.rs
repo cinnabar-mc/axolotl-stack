@@ -327,8 +327,8 @@ fn a_lying_client_moves_neither_its_mount_nor_itself() {
         Flag::IsInClientPredictedVehicle,
     ];
     // Steady speed on normal ground at movement 0.25: the push
-    // 0.25 × 0.25 × 0.98 over the friction loss 1 - 0.546.
-    let fastest = 0.25 * 0.25 * 0.98 / (1.0 - 0.546) + 1e-6;
+    // 0.25 × 0.25 over the friction loss 1 - 0.546 (BDS 1.26.71: 0.1377).
+    let fastest = 0.25 * 0.25 / (1.0 - 0.546) + 1e-6;
     for _ in 0..60 {
         let before = feet_of(&mut h, pig);
         let far = before + DVec3::new(40.0, 30.0, 40.0);

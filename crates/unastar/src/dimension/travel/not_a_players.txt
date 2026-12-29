@@ -67,6 +67,7 @@ BreedGoal
 BreedableConfig
 BribeableConfig
 Bribed
+Buried
 BuoyantConfig
 BurnsInDaylightConfig
 CameThrough

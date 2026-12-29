@@ -1,7 +1,6 @@
 //! The blaze, the ghast and what they shoot: bursts and charges, hovering,
 //! the switch to melee, and the small fireball, fireball and wither skulls.
-//! No capture shows any of them acting; the timings follow the published
-//! meaning of the vanilla definitions' fields (`mob::ai::ranged`).
+//! What BDS does with them is compared in `super::nether_bds`.
 
 use std::sync::Arc;
 
@@ -393,12 +392,13 @@ fn a_blaze_hits_a_target_beside_it() {
 
 /// `on_hurt`, `on_hurt_by_player`: a blaze that was never given its spawn
 /// event gets its attacks when a player hurts it, by either component, and from
-/// nothing else (BDS 1.26.71: an iron golem's blows and a skeleton's arrows,
-/// `mob/ai/testdata/bds-1.26.71-hurts.json`).
+/// nothing else (BDS 1.26.71: `mob/ai/testdata/bds-1.26.71-hurts.json`, and the cases of
+/// `super::nether_bds`).
 #[test]
 fn a_hurt_blaze_gets_its_attacks() {
     for (any_hurt, by_player, damage, armed) in [
         (true, false, 1.0, false),
+        (true, false, 0.0, false),
         (true, true, 1.0, true),
         (false, false, 1.0, false),
         (false, true, 1.0, true),
@@ -428,19 +428,25 @@ fn a_hurt_blaze_gets_its_attacks() {
 }
 
 /// `on_hit.impact_damage`, `catch_fire` of the small fireball: it hurts by 5
-/// and sets what it hurt alight, but not a fire-immune blaze.
+/// and sets what it hurt alight, and does nothing to whom fire cannot hurt (a ghast,
+/// a vex and a zombified piglin on BDS 1.26.71).
 #[test]
 fn a_small_fireball_hurts_by_five_and_burns() {
-    for (identifier, burns) in [(COW, true), (BLAZE, false)] {
+    for (identifier, burns) in [(COW, true), (GHAST, false)] {
         let mut a = quiet(6, Difficulty::Normal, GameMode::Creative);
         let shooter = dummy(&mut a, BLAZE, GROUND);
         let victim = dummy(&mut a, identifier, GROUND + DVec3::X * 6.0);
         let from = GROUND + DVec3::new(2.0, 0.8, 0.0);
         let ball = shot(&mut a, SMALL_FIREBALL, shooter, from, DVec3::X * 1.3);
         land(&mut a, ball);
-        assert_eq!(lost(&mut a, victim), 5.0, "{identifier}");
+        let damage = if burns { 5.0 } else { 0.0 };
+        assert_eq!(lost(&mut a, victim), damage, "{identifier}");
         let world = a.world();
         assert_eq!(fire::is_burning(world, victim), burns, "{identifier}");
+        if !burns {
+            assert!(world.get::<LastHurt>(victim).is_none());
+            continue;
+        }
         let hurt = world.get::<LastHurt>(victim).unwrap();
         assert_eq!(hurt.attacker, Some(shooter), "{identifier}");
     }
@@ -683,7 +689,7 @@ fn nobody_pushes_a_projectile() {
 
 /// `reflect_on_hurt`: a player's attack packet sends a fireball back where
 /// the player looks. It then belongs to the player: it kills the ghast that
-/// shot it, for the player's music disc and experience.
+/// shot it, in full health, for the player's music disc and experience.
 #[test]
 fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     let mut a = quiet(10, Difficulty::Normal, GameMode::Survival);
@@ -691,7 +697,7 @@ fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     a.move_player(GROUND + DVec3::X * 2.0);
     *a.world().get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, 0.0);
     let ghast = dummy(&mut a, GHAST, GROUND + DVec3::X * 10.0);
-    a.world().get_mut::<Health>(ghast).unwrap().current = 1.0;
+    a.world().entity_mut(ghast).insert(Health::new(10.0));
     let from = GROUND + DVec3::new(4.0, 1.1, 0.0);
     let ball = shot(&mut a, FIREBALL, ghast, from, DVec3::NEG_X * 1.6);
     let id = a.world().get::<RuntimeId>(ball).unwrap().0;
@@ -710,7 +716,7 @@ fn a_reflected_fireball_kills_the_ghast_for_the_player() {
     a.ticks(1);
     let world = a.world();
     let velocity = world.get::<Velocity>(ball).unwrap().0;
-    assert!((velocity - DVec3::X * 1.6).length() < 1e-6, "{velocity}");
+    assert!((velocity - DVec3::X).length() < 1e-6, "{velocity}");
     let flight = world.get::<ProjectileFlight>(ball).unwrap();
     assert_eq!(flight.owner, Some(player));
     land(&mut a, ball);
@@ -780,6 +786,85 @@ fn hits_that_may_not_reflect_leave_the_projectile_alone() {
         assert_eq!(velocity != flying, reflects, "{name}: {velocity}");
         let kept = world.get::<ProjectileFlight>(ball).unwrap().owner;
         assert_eq!(kept, Some(if reflects { player } else { owner }), "{name}");
+    }
+}
+
+/// `reflect_on_hurt` of what is no ghast's fireball: a hit by hand turns it at the
+/// speed it had, a blue wither skull at a block a tick, and a player's snowball does
+/// nothing to it. BDS 1.26.71 was asked about the ghast's and the blaze's
+/// (`super::nether_bds`) and the blue skull hit by hand (`super::wither`) alone.
+#[test]
+fn only_a_ghasts_fireball_is_shot_back() {
+    for actor in [
+        FIREBALL,
+        "minecraft:wind_charge_projectile",
+        "minecraft:breeze_wind_charge_projectile",
+        "minecraft:dragon_fireball",
+        "minecraft:llama_spit",
+        WITHER_SKULLS[1],
+    ] {
+        let ghasts = actor == FIREBALL;
+        for by_hand in [true, false] {
+            let name = format!("{actor}, by hand {by_hand}");
+            let mut a = quiet(17, Difficulty::Normal, GameMode::Creative);
+            let player = a.player;
+            a.move_player(GROUND);
+            // East, away from where it flies.
+            *a.world().get_mut::<Rotation>(player).unwrap() = Rotation::new(-90.0, 0.0);
+            let shooter = dummy(&mut a, COW, GROUND + DVec3::X * 12.0);
+            let flying = DVec3::NEG_X * 0.1;
+            let high = GROUND + DVec3::Y * 20.0;
+            let ball = shot(&mut a, actor, shooter, high, flying);
+            // A wind charge minds no hit in its first half second.
+            a.ticks(12);
+            let at = GROUND + DVec3::new(2.5, if by_hand { 1.2 } else { 10.0 }, 0.0);
+            a.world()
+                .entity_mut(ball)
+                .insert((Position(at), Velocity(flying)));
+            if by_hand {
+                assert!(struck_by_player(a.world(), player, ball), "{name}");
+                let velocity = a.world().get::<Velocity>(ball).unwrap().0;
+                let measured = ghasts || actor == WITHER_SKULLS[1];
+                let speed = if measured { 1.0 } else { 0.1 };
+                assert!(
+                    velocity.distance(DVec3::X * speed) < 1.0e-6,
+                    "{name}: {velocity}"
+                );
+            } else {
+                let from = at + DVec3::new(-3.0, 0.2, 0.0);
+                shot(&mut a, "minecraft:snowball", player, from, DVec3::X * 1.2);
+                a.ticks(6);
+                let velocity = a.world().get::<Velocity>(ball).unwrap().0;
+                assert_eq!(velocity.x > 0.0, ghasts, "{name}: {velocity}");
+            }
+            let owner = a.world().get::<ProjectileFlight>(ball).unwrap().owner;
+            let turned = by_hand || ghasts;
+            assert_eq!(owner, Some(if turned { player } else { shooter }), "{name}");
+        }
+    }
+}
+
+/// A ghast's fireball goes off in the tick after its hit (BDS 1.26.71), a wither's
+/// skull, which nobody asked BDS about, in the tick of it.
+#[test]
+fn only_a_ghasts_fireball_waits_a_tick_to_go_off() {
+    for actor in [FIREBALL, WITHER_SKULLS[0], WITHER_SKULLS[1]] {
+        let mut a = quiet(18, Difficulty::Normal, GameMode::Creative);
+        let shooter = dummy(&mut a, COW, GROUND);
+        let victim = dummy(&mut a, COW, GROUND + DVec3::X * 6.0);
+        let from = GROUND + DVec3::new(2.0, 0.8, 0.0);
+        let ball = shot(&mut a, actor, shooter, from, DVec3::X * 1.2);
+        for _ in 0..12 {
+            a.ticks(1);
+            if a.world().get::<LastHurt>(victim).is_some() {
+                break;
+            }
+        }
+        assert!(a.world().get::<LastHurt>(victim).is_some(), "{actor}");
+        let waits = a.world().get_entity(ball).is_ok();
+        assert_eq!(waits, actor == FIREBALL, "{actor}");
+        a.ticks(1);
+        assert!(a.world().get_entity(ball).is_err(), "{actor}");
     }
 }
 

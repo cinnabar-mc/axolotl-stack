@@ -3,7 +3,7 @@
 //! ([`fall`]), fire ([`fire`]), mob melee hits ([`melee`]), contact damage
 //! ([`area_attack`]), the guardians' beam and spikes ([`beam`]), the nautilus'
 //! dash ([`charge`]), charges ([`ram`]), spears ([`spear`]), a mace's smash (`smash`),
-//! the hoglin's throw ([`throw`]), the ravager's roar ([`roar`]),
+//! the ravager's roar ([`roar`]),
 //! weapon and armour enchantments ([`enchant`], [`enchant_armour`]), death
 //! ([`death`]) and fuses ([`explode`]).
 //!
@@ -30,7 +30,6 @@ mod regeneration;
 pub mod roar;
 mod smash;
 pub mod spear;
-pub mod throw;
 
 #[cfg(test)]
 mod bds_knockback;
