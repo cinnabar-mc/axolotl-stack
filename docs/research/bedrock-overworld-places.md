@@ -10,7 +10,7 @@ for any seed.
 
 | Checked against BDS 1.26.51 | Result |
 |---|---|
-| Biomes of the 22 Overworld chunks saved with a seed-12345 fortress session, every quarter position | 32,603 of 33,792 (96.5 %); the rest lie on borders, which BDS makes ragged |
+| Biomes of the 22 Overworld chunks saved with a seed-12345 fortress session, every quarter position | 32,603 of 33,792 (96.5 %) before the zoom to blocks was known, 33,481 with it: all but 5 of the others are in the sky, where a saved world repeats the biomes below ([bedrock-same-seed-overworld.md](bedrock-same-seed-overworld.md)) |
 | The seven places `/locate biome` named at seed 12345 (desert, ice plains, cold taiga, plains, forest, savanna, cold beach) | seven of seven |
 | `sulfur_caves`, `dappled_forest`, whose climate is Java 26.3's (below) | the biomes BDS saved at both places, at seeds 12345 and 1 |
 | Starts of camps and trail ruins | 32 of 32 places `/locate structure` named, see below. In a world of ours 31 are built: the ruin at 610, 30 of seed 12345 starts at y 79, where our lush caves still are and BDS has mega taiga down to y 75, one of its ragged borders |

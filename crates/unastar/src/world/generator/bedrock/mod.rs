@@ -15,6 +15,8 @@
 //! the measurement categories and the reference controls needed for each.
 
 pub mod adapter;
+#[cfg(feature = "bedrock-worldgen")]
+mod biome_zoom;
 pub mod runtime;
 pub use runtime::{BdsSource, RuntimeBedrock};
 #[cfg(not(feature = "bedrock-worldgen"))]
@@ -49,6 +51,8 @@ mod nether;
 mod nether_noise;
 #[cfg(feature = "bedrock-worldgen")]
 mod nether_ores;
+#[cfg(feature = "bedrock-worldgen")]
+mod overworld_carvers;
 #[cfg(feature = "bedrock-worldgen")]
 mod placement;
 pub use crate::world::bedrock_random as rng;

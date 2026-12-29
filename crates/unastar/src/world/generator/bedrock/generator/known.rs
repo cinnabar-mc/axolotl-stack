@@ -74,7 +74,7 @@ impl BedrockGenerator {
                 x,
                 z,
                 &|x, z| self.surface_height(x, z),
-                &|x, y, z| self.sample_biome(x, y, z),
+                &|x, y, z| self.block_biome(x, y, z),
                 MIN_Y,
                 MIN_Y + WORLD_HEIGHT,
             )?;

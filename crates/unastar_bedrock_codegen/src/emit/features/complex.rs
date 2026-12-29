@@ -34,6 +34,7 @@ mod tree;
 #[path = "vegetation_patch.rs"]
 mod vegetation_patch;
 
+pub(super) use carver::overworld_caves;
 pub(super) use growing_plant::with_state;
 
 pub fn emit(em: &mut Emitter<'_>, kind: &str, o: &Obj<'_>) -> Result<TokenStream> {

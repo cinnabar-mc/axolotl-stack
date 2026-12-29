@@ -76,8 +76,9 @@ pub fn emit_all(em: &mut Emitter<'_>) -> Result<TokenStream> {
             }
         });
     }
+    let caves = complex::overworld_caves(em)?;
     let index = index(em);
-    Ok(quote!(#(#fns)* #index))
+    Ok(quote!(#(#fns)* #caves #index))
 }
 
 /// `FEATURES` and `place_feature`: the compiled features by identifier.

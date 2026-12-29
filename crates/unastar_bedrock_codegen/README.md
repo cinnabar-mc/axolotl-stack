@@ -43,7 +43,7 @@ and surface noise still require reference-world measurements. See
 | Runtime area | Status | Needed BDS control |
 |---|---|---|
 | Shared Java noise/climate/biome mapping and spawn-center selection | unmeasured: to confirm by BDS fixture | Matched terrain/biome/spawn samples across seeds; safe-spawn checks use finished Bedrock chunks |
-| Base bedrock/deepslate layers | Topology and transition boundaries measured in 1,024 columns; RNG/distribution unmeasured: to confirm by BDS fixture | `bds_1_26_51_seed_12345_geology.json`: contiguous bedrock thickness 2–5, stone absent through y=0, deepslate absent from y=8; capture more seeds and exact random draws |
+| Base bedrock/deepslate layers | BDS's block for block (`docs/research/bedrock-same-seed-overworld.md`, "Base rocks") | None |
 | Chunk/pass RNG seeding and feature draw order | unmeasured: to confirm by BDS fixture | Marker placements across positive/negative chunks for one fixed seed |
 | Scatter coordinate frames and distribution endpoints | BDS marker fixture confirms numeric/Molang offsets, nearest/half-away offset rounding and upper-exclusive uniform extents; other distributions remain unmeasured | Gaussian and grid controls |
 | Molang noise and query height semantics | World-independent noise model matches 32 scalar carriers and 16 independent exact float patterns; stone/water controls confirm world-space heights and fluid distinction | Broader noise inputs and foliage/material height queries |
@@ -1004,7 +1004,8 @@ About 4800 BDS open cells remain with neither a tunnel nor a Java noise cave.
 ordinary solid rock, so no density threshold explains them. Most form long
 tunnels about 10 blocks wide at y -16..-1. None of our cave carver starts
 reaches them: we scored all 289 source chunks of both carvers with the skip
-roll ignored, and only the start above fits. Their source is still open.
+roll ignored, and only the start above fits. Their source was found later: ravines, and
+caves of a higher start count ("Version 3").
 
 ### Java-exact Bedrock terrain (2026-10-29)
 
@@ -1065,7 +1066,7 @@ the search. No other biome moves, and no chunk of the seed-12345 fixture has one
 
 | | Evidence |
 |---|---|
-| Biomes of the shared table | 96.5 % of the quarters of 22 chunks BDS saved, seven of seven places of `/locate biome` (`biomes_are_where_bds_has_them`); what differs lies on borders, which are ragged to the block in BDS. Neither Java's zoom nor the one of the Nether explains them (seeds tried: the world's, its hashes, 48 layer seeds) |
+| Biomes of the shared table | 96.5 % of the quarters of 22 chunks BDS saved, seven of seven places of `/locate biome` (`biomes_are_where_bds_has_them`); its borders are those of the zoom under "Version 3" |
 | Place of the two new biomes | Java 26.3's data generator; BDS has both where that puts them, at seeds 12345 and 1 |
 | Bands of the sulfur caves | Java's noise of the name the pack gives, seeded as in Java: outside its ranges BDS has 96 band blocks in 90,994 |
 | `sulfur_pool`, `sulfur_spring_trail_to_surface_feature`, spikes | no definition in the packs. Java 26.3 defines features with the same parts and weights: a lake of water in sulfur, a root system under a weighted spring, spikes from sulfur and cinnabar only. We had guessed other shapes, and no spring. The pools are BDS's draw for draw (below); the numbers and draws of springs and spikes are not measured |
@@ -1140,3 +1141,10 @@ four places for the skip roll and eight ways to mix the seed.
 Ores: a vein of size 10, 14 or 33 fills 8.4, 15.4 or 111.7 blocks of solid rock with the Overworld's vein shape. The ore at
 each height divided by the rock there gives 15.6 to 16.3 quartz veins, 9.7 to 9.8 gold, 1.8 to 2.6 blackstone and
 gravel, 5.3 to 5.5 magma in the rocky biomes.
+
+### Version 3: borders, caves and ravines of BDS (2026-12-26)
+
+The Overworld's biomes are zoomed to blocks (`bedrock/biome_zoom.rs`), and the caves and ravines are BDS's
+(`bedrock/overworld_carvers.rs`, with the parameters this crate emits as `CAVE_CARVERS`). The compiled carver rules run in worlds of
+version 1 and 2 only. How the rules were found, what each rests on and what is still open:
+[docs/research/bedrock-same-seed-overworld.md](../../docs/research/bedrock-same-seed-overworld.md).

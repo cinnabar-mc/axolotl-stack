@@ -298,6 +298,19 @@ impl JavaGenerator {
         pos: ChunkPos,
         fill: impl FnOnce(&JavaNoiseSource<'_>, ChunkPos, &FlatCacheGrid, &ColumnContextGrid) -> T,
     ) -> (DenseBlocks, T) {
+        let (dense, filled, _) = self.generate_noise_and_open(pos, fill, std::iter::empty());
+        (dense, filled)
+    }
+
+    /// The same, and what the aquifer makes of the blocks (`opened`, local x, y, local z) a carver
+    /// opens: air or a fluid in Java states, or nothing where it has a barrier.
+    #[cfg(feature = "bedrock-worldgen")]
+    pub(crate) fn generate_noise_and_open<T>(
+        &self,
+        pos: ChunkPos,
+        fill: impl FnOnce(&JavaNoiseSource<'_>, ChunkPos, &FlatCacheGrid, &ColumnContextGrid) -> T,
+        opened: impl Iterator<Item = (u8, i32, u8)>,
+    ) -> (DenseBlocks, T, Vec<Option<u32>>) {
         let _noise = profile::scope(Stage::Noise);
         let source = self.bedrock_source();
         let flat = FlatCacheGrid::new_native(pos.x, pos.z, &source);
@@ -315,7 +328,13 @@ impl JavaGenerator {
             OverworldFluidPicker::new(Self::SEA_LEVEL),
         );
         let dense = self.overworld_native_cells(pos, &source, &flat, &columns, &mut aquifer);
-        (dense, biomes)
+        let opened = opened
+            .map(|(x, y, z)| {
+                let (x, z) = (pos.x * 16 + i32::from(x), pos.z * 16 + i32::from(z));
+                aquifer.carve_substance(x, y, z).map(java_aquifer_substance)
+            })
+            .collect();
+        (dense, biomes, opened)
     }
 
     /// Native Java biome at the quart containing an absolute block position.

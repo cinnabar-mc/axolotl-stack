@@ -2179,8 +2179,13 @@ Native Java keeps active neighbours pinned and spills idle source chunks beyond
 the pipeline capacity to a temporary LevelDB. Both editions keep evicted structure
 placements in temporary files. Allow temporary disk space for the explored area
 until the session ends. Bedrock replays cached decoration independently.
-Bedrock's proto stage uses shared noise/aquifers/veins, maps quart biomes to native Bedrock IDs, applies BDS-data
-surface builders and cave subsurface ranges, then runs compiled carver rules.
+`RuntimeBedrock`, which reads the packs at the start, has neither BDS's biome borders nor its caves and
+ravines yet. The compiled-in Bedrock generator (feature `bedrock-worldgen`) has: its proto stage uses shared
+noise/aquifers/veins, zooms the climate's biomes to blocks as BDS does (`biome_zoom.rs`),
+applies BDS-data surface builders and cave subsurface ranges, then opens the caves and
+ravines of `overworld_carvers.rs`. Both are BDS's block for block at the same seed
+([how it was measured](../../docs/research/bedrock-same-seed-overworld.md)). Worlds that began
+with version 1 or 2 of the generator keep quart biomes and the compiled carver rules.
 Decoration places data-driven structure sets before feature passes. Height
 oracles use two bounded 128-entry single-flight caches of column heights.
 
