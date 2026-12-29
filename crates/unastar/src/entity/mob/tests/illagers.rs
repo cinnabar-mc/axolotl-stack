@@ -616,7 +616,7 @@ fn a_players_throw_fires_each_hurt_event_once() {
                 .iter()
                 .filter(|packet| {
                     matches!(packet, McpePacketData::LevelSoundEventPacket(sound)
-                        if sound.sound_event.to_string() == "saddle")
+                        if &*sound.sound_event == "saddle")
                 })
                 .count();
             let expected = usize::from(any) + usize::from(by_player);

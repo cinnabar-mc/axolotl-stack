@@ -270,7 +270,13 @@ fn every_mob_breathes_or_drowns_under_water_by_its_definition() {
         let world = a.world();
         if breathes_water {
             assert_eq!(air(world, mob), full, "{identifier} breathes again");
-            assert_eq!(health(world, mob), before, "{identifier}");
+            // A new wither still grows, by 3 a tick on normal (`super::wither`).
+            let grown = if identifier == "minecraft:wither" {
+                3.0
+            } else {
+                0.0
+            };
+            assert_eq!(health(world, mob), before + grown, "{identifier}");
             continue;
         }
         assert_eq!(air(world, mob), 1, "{identifier}");

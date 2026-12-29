@@ -801,7 +801,6 @@ fn only_a_ghasts_fireball_is_shot_back() {
         "minecraft:breeze_wind_charge_projectile",
         "minecraft:dragon_fireball",
         "minecraft:llama_spit",
-        WITHER_SKULLS[0],
         WITHER_SKULLS[1],
     ] {
         let ghasts = actor == FIREBALL;

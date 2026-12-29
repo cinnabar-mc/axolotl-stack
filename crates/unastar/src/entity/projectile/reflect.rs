@@ -12,9 +12,9 @@
 //! sends it back as well ([`shoot_back`], `mob/testdata/bds-1.26.71-nether.json`).
 //! Nothing sends a blaze's small fireball back, though it authors the field too. A blue
 //! wither skull a player hits by hand flies at [`REFLECTED_SPEED`] as well
-//! (`tools/bds-sweep/technical/wither_cases.js`, `backs`). The others (the black skull,
-//! wind charges, the dragon's fireball) were not tried: only a hit by hand turns them, at
-//! the speed they had, as Java Edition's.
+//! (`tools/bds-sweep/technical/wither_cases.js`, `backs`); the black one does not author
+//! the field. The others (wind charges, the dragon's fireball) were not tried: only a hit
+//! by hand turns them, at the speed they had, as Java Edition's.
 
 use std::sync::Arc;
 
