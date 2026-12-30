@@ -26,6 +26,9 @@ use unastar_noise::overworld_biome_source::find_bedrock;
 mod known;
 mod locate;
 
+/// Each height cache holds at most 4 MiB of height arrays.
+const LOOKUP_CAPACITY: usize = 4096;
+
 /// BDS-data-driven surfaces/carvers/features over the shared noise terrain.
 pub struct BedrockGenerator {
     core: JavaGenerator,
@@ -57,9 +60,9 @@ impl BedrockGenerator {
             core: JavaGenerator::for_bedrock_shared_terrain(seed),
             surface_noises: SurfaceNoises::new(seed),
             decorator: Decorator::with_level_seed(seed, JavaDimension::Overworld, level_seed),
-            noise_heights: ChunkCache::new(128),
-            surface_heights: ChunkCache::new(128),
-            starts: ChunkCache::new(512),
+            noise_heights: ChunkCache::new(LOOKUP_CAPACITY),
+            surface_heights: ChunkCache::new(LOOKUP_CAPACITY),
+            starts: ChunkCache::new(LOOKUP_CAPACITY),
         }
     }
 

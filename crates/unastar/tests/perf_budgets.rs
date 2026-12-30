@@ -97,17 +97,25 @@ fn send_range_work_budget() {
 /// A full transport must never copy a large backlog, including on the cleanup tick.
 #[test]
 fn blocked_view_work_budget() {
+    for cached in [false, true] {
+        check_blocked_view(cached);
+    }
+}
+
+fn check_blocked_view(cached: bool) {
     let mut world = World::new();
     let config = ChunkLoadConfig::default();
     let loader = ChunkLoader::new_at(64, (0, 0));
     let queued = loader.queue_len();
     let mut manager = ChunkManager::new(WorldConfig::void_spawn_platform(1));
-    // The first column stops the sender. All coordinates share its ready encoding.
     let data = ChunkData::new(Chunk::new(0, 0));
-    let encoded = EncodedColumn::encode(&data.inner, config.block_network_ids);
-    let chunk = world
-        .spawn((data, ChunkNetCache::new(Arc::new(encoded))))
-        .id();
+    let cache = if cached {
+        let encoded = EncodedColumn::encode(&data.inner, config.block_network_ids);
+        ChunkNetCache::new(Arc::new(encoded))
+    } else {
+        ChunkNetCache::default()
+    };
+    let chunk = world.spawn((data, cache)).id();
     for &(x, z) in loader.queue() {
         manager.insert(ChunkPosition::new(x, z), chunk);
     }

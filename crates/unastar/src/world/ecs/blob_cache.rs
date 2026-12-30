@@ -33,8 +33,15 @@ pub struct Blob {
     pub data: Bytes,
 }
 
+#[cfg(test)]
+thread_local! {
+    pub(super) static HASHES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 impl Blob {
     pub fn new(data: Bytes) -> Self {
+        #[cfg(test)]
+        HASHES.set(HASHES.get() + 1);
         Self {
             id: XxHash64::oneshot(0, &data),
             data,

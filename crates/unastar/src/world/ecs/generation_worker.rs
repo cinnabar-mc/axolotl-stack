@@ -18,6 +18,7 @@
 //! One pool serves every dimension of a server: a request brings its generator
 //! ([`ColumnSource`]), and chunks of different dimensions share nothing.
 
+use rustc_hash::FxHashMap;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use tokio::sync::oneshot;
@@ -101,6 +102,7 @@ impl Rank {
 
 /// Request to load or generate a chunk.
 struct ChunkGenRequest {
+    id: u64,
     pos: ChunkPos,
     rank: Rank,
     provider: Option<Arc<dyn WorldProvider>>,
@@ -115,6 +117,7 @@ impl ChunkGenRequest {
 }
 
 struct Queue {
+    next_id: u64,
     /// Sorted by rank, except for requests made since the last ranking.
     pending: VecDeque<ChunkGenRequest>,
     in_flight: Vec<Place>,
@@ -216,6 +219,7 @@ impl ChunkGenerationWorker {
         assert!(threads > 0, "generation pool needs at least one thread");
         let shared = Arc::new(Shared {
             queue: Mutex::new(Queue {
+                next_id: 0,
                 pending: VecDeque::new(),
                 in_flight: Vec::with_capacity(threads),
                 closed: false,
@@ -261,7 +265,10 @@ impl ChunkGenerationWorker {
             if queue.workers == 0 {
                 return None;
             }
+            let id = queue.next_id;
+            queue.next_id += 1;
             queue.pending.push_back(ChunkGenRequest {
+                id,
                 pos: ChunkPos::new(x, z),
                 // All equal, so they stay in the order they were made.
                 rank: Rank::new(Need::Unranked, (0.0, 0.0), (0, 0)),
@@ -282,17 +289,34 @@ impl ChunkGenerationWorker {
         dimension: i32,
         mut rank: impl FnMut(ChunkPos) -> Option<Rank>,
     ) -> Vec<ChunkPos> {
+        // A worker may take a request, or a storage miss enqueue another
+        // for the same place, while we consult the players' views.
+        let waiting: Vec<_> = self
+            .shared
+            .lock()
+            .pending
+            .iter()
+            .filter(|request| request.source.dimension == dimension)
+            .map(|request| (request.id, request.pos))
+            .collect();
+        if waiting.is_empty() {
+            return Vec::new();
+        }
+        let ranks: FxHashMap<_, _> = waiting
+            .into_iter()
+            .map(|(id, pos)| (id, rank(pos)))
+            .collect();
         let mut dropped = Vec::new();
         let mut queue = self.shared.lock();
         queue.pending.retain_mut(|request| {
-            if request.source.dimension != dimension {
-                return true;
+            match ranks.get(&request.id) {
+                Some(Some(rank)) => request.rank = *rank,
+                Some(None) => {
+                    dropped.push(request.pos);
+                    return false;
+                }
+                None => {}
             }
-            let Some(rank) = rank(request.pos) else {
-                dropped.push(request.pos);
-                return false;
-            };
-            request.rank = rank;
             true
         });
         let pending = queue.pending.make_contiguous();
@@ -319,9 +343,6 @@ impl ChunkGenerationWorker {
     fn next_request(shared: &Shared) -> Option<(ChunkGenRequest, InFlight<'_>)> {
         let mut queue = shared.lock();
         loop {
-            queue
-                .pending
-                .retain(|request| !request.response_tx.is_closed());
             if let Some(front) = queue.pending.front() {
                 // Never ahead of a chunk that is needed more.
                 let need = front.rank.need;
@@ -331,6 +352,9 @@ impl ChunkGenerationWorker {
                     .pending
                     .remove(index)
                     .expect("picked a queued request");
+                if request.response_tx.is_closed() {
+                    continue;
+                }
                 let place = request.place();
                 queue.in_flight.push(place);
                 return Some((request, InFlight { shared, place }));
@@ -552,6 +576,7 @@ mod tests {
             let (response_tx, receiver) = oneshot::channel();
             receivers.push(receiver);
             ChunkGenRequest {
+                id: receivers.len() as u64,
                 pos: ChunkPos::new(x, z),
                 rank: Rank::new(need, (0.0, 0.0), (0, 0)),
                 provider: None,
@@ -567,6 +592,7 @@ mod tests {
         pending.push_back(request(Need::Ahead, (-50, 0)));
         let shared = Shared {
             queue: Mutex::new(Queue {
+                next_id: 0,
                 pending,
                 in_flight: Vec::new(),
                 closed: true,
@@ -669,7 +695,11 @@ mod tests {
             .into();
         let elsewhere = worker.generate(0, 0, None, source(1)).unwrap();
         let near = |pos: ChunkPos| Rank::new(Need::InView, (pos.x as f32, 0.0), (pos.x, pos.z));
-        assert!(worker.rank(0, |pos| Some(near(pos))).is_empty());
+        let ranked = worker.rank(0, |pos| {
+            assert!(worker.shared.queue.try_lock().is_ok());
+            Some(near(pos))
+        });
+        assert!(ranked.is_empty());
         let far = worker.rank(0, |pos| (pos.x < 60).then(|| near(pos)));
         assert_eq!(far, [ChunkPos::new(60, 0), ChunkPos::new(80, 0)]);
 

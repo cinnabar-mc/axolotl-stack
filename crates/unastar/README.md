@@ -308,12 +308,18 @@ After joining, a new view distance uses the same server cap. The server publishe
 the changed view in the request tick, even if the player stands still.
 
 Chunk streaming (`world::ecs::streaming`) reads, generates and encodes full
-columns in the background. All players share each revision. A worker rebuilds
-only the edited sections. If another edit makes its result stale, the tick
-patches the changed sections and refreshes affected heights so the view can
-advance. The send window counts uncompressed bytes with room for framing.
-Each player's view is
-the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
+columns in the background. Ticking areas, game requests and prefetches skip
+network encoding until a player needs the column. Viewers share one encoding
+per revision. Each player can wait on up to 16 snapshots, within the remaining
+send window. A full transport or session queue stops new snapshots. Sent columns
+stay loaded until viewer registration. The last viewer releases the bytes when
+no send is pending. A worker rebuilds only the edited sections. If another edit
+makes its result stale, the tick patches the changed sections and refreshes
+affected heights so the view can advance. The send window counts uncompressed
+bytes with room for framing.
+
+Each player's view covers the columns up to `r` along each axis with the corners
+cut off, as BDS streams them, sent nearest first. Columns a moving player
 reaches within two seconds are loaded before they enter it. The loader indexes
 unscheduled columns, storage misses and resident columns in the same view order.
 A stationary view updates only changed entries. Sending is not capped
@@ -323,8 +329,9 @@ bursts of 20 `LevelChunk`s (see `docs/quirks/bds.md`). Unloaded chunks are writt
 in the background; a column whose write fails comes back loaded and is retried.
 Up to 256 columns per dimension are queued, generating or generated and not spawned
 yet, so a generation worker takes the next one as soon as it finished the last. Every
-tick asks for more, first for columns the game waits for, ranks the waiting columns
-by how near a player wants them and drops those that left every view. Java terrain is
+tick admits game requests first, then views, prefetches and kept terrain. Reads
+and generations each take the nearest candidates and rotate among tied players
+across ticks. The pool reorders queued work and drops unwanted columns. Java terrain is
 generated in parallel (one lock per chunk; see `world::generator::pipeline`).
 Load timings, method and history are in
 [`tools/perf/README.md`](../../tools/perf/README.md).
@@ -474,8 +481,12 @@ decoration stage (features and structures) runs only for generators that decorat
 Decoration overlays over shared (cached) protos clone only modified sub-chunks,
 not whole neighbouring chunks or biome storage. Sparse block actors have an
 independent lazy overlay; ordered block/actor journals preserve the same
-invalidation and replay semantics. Native in-order sessions mutate their chunks
-directly.
+invalidation and replay semantics. Independent generators release a journal
+after all nine targets use it and a proto after all nine origins and its own
+target use it. Each independent replay cache holds at most 16,384 idle entries
+by default. Each dimension budgets 256 MiB for idle protos and 64 MiB for idle
+journals, measured by estimated payload size. Active readers and cache metadata
+use additional memory. Native in-order sessions mutate their chunks directly.
 Legacy projection gates run through `cargo test -p unastar --features java-worldgen --test worldgen_parity`.
 They cover terrain/surface metrics, projected proto voxels, biomes and spawn, not
 literal canonical Java-state equality. `worldgen_parity_report` prints those
