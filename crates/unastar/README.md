@@ -331,7 +331,9 @@ Up to 256 columns per dimension are queued, generating or generated and not spaw
 yet, so a generation worker takes the next one as soon as it finished the last. Every
 tick admits game requests first, then views, prefetches and kept terrain. Reads
 and generations each take the nearest candidates and rotate among tied players
-across ticks. The pool reorders queued work and drops unwanted columns. Java terrain is
+across ticks. Stored and inline-generated columns keep a read slot until spawn.
+The tick stops starting columns after 4 ms of applying loads and resumes in order.
+The pool reorders queued work and drops unwanted columns. Java terrain is
 generated in parallel (one lock per chunk; see `world::generator::pipeline`).
 Load timings, method and history are in
 [`tools/perf/README.md`](../../tools/perf/README.md).
@@ -2139,6 +2141,8 @@ set `VCPKG_ROOT=C:\Users\jvigu\vcpkg` before building the LevelDB dependency.
 ## Bedrock-style generator
 
 The default build loads BDS packs at startup from a local directory or server ZIP.
+After validation, it shares the bound rules, biomes and referenced templates across
+seeds and releases the parser's block palette and feature documents.
 For Java 1.21.11 terrain, set either or both Java paths **above** the first TOML table.
 
 ```toml

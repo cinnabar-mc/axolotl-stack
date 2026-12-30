@@ -1,8 +1,9 @@
-//! Count allocations on the calling thread, excluding test harness activity.
+//! Count work on the calling thread and retained pack bytes across loader threads.
 
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bevy_ecs::prelude::*;
 use bevy_ecs::system::System as _;
@@ -19,6 +20,8 @@ use unastar::world::{Chunk, WorldConfig};
 
 struct Counting;
 
+static LIVE_BYTES: AtomicUsize = AtomicUsize::new(0);
+
 thread_local! {
     static BYTES: Cell<usize> = const { Cell::new(0) };
     static ALLOCATIONS: Cell<usize> = const { Cell::new(0) };
@@ -29,10 +32,15 @@ unsafe impl GlobalAlloc for Counting {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
         BYTES.with(|n| n.set(n.get().wrapping_add(layout.size())));
         ALLOCATIONS.with(|n| n.set(n.get().wrapping_add(1)));
-        unsafe { System.alloc(layout) }
+        let ptr = unsafe { System.alloc(layout) };
+        if !ptr.is_null() {
+            LIVE_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+        }
+        ptr
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        LIVE_BYTES.fetch_sub(layout.size(), Ordering::Relaxed);
         unsafe { System.dealloc(ptr, layout) }
     }
 }
@@ -162,4 +170,68 @@ fn subchunk_heightmap_work_budget() {
     assert!(entry.height_map_data.subchunk_height_map.is_some());
     assert!(entry.height_map_data.subchunk_render_height_map.is_some());
     assert_eq!(ALLOCATIONS.get(), 0);
+}
+
+/// Binding a second install must release its parsing palette and feature documents.
+#[test]
+fn runtime_pack_retained_bytes() {
+    use std::fs;
+    use unastar::world::generator::bedrock::RuntimeBedrock;
+
+    // Workers read pack files. Isolate their allocations from the other budget tests.
+    if std::env::var_os("UNASTAR_PACK_BUDGET_CHILD").is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "runtime_pack_retained_bytes", "--nocapture"])
+            .env("UNASTAR_PACK_BUDGET_CHILD", "1")
+            .env("RAYON_NUM_THREADS", "1")
+            .output()
+            .unwrap();
+        eprint!("{}", String::from_utf8_lossy(&output.stderr));
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{output:?}"
+        );
+        return;
+    }
+    let pack = || {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("definitions");
+        fs::create_dir_all(root.join("biomes")).unwrap();
+        fs::write(
+            root.join("biomes/plains.json"),
+            serde_json::json!({"minecraft:biome":{
+                "description":{"identifier":"minecraft:plains"},
+                "components":{
+                    "minecraft:tags":{"tags":["overworld"]},
+                    "minecraft:climate":{"temperature":0.25,"downfall":0.4}
+                }
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        fs::create_dir_all(root.join("features")).unwrap();
+        fs::write(
+            root.join("features/block.json"),
+            serde_json::json!({"minecraft:single_block_feature":{
+                "description":{"identifier":"test:block"},
+                "places_block":"minecraft:gold_block",
+                "extra":"x".repeat(256 * 1024)
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        dir
+    };
+    let warm = pack();
+    RuntimeBedrock::load(7, warm.path()).unwrap();
+    let dir = pack();
+    let before = LIVE_BYTES.load(Ordering::Relaxed);
+    let runtime = RuntimeBedrock::load(7, dir.path()).unwrap();
+    let retained = LIVE_BYTES.load(Ordering::Relaxed) - before;
+    eprintln!("retained {retained} bytes for a one-biome pack");
+    assert!(
+        (1..64 * 1024).contains(&retained),
+        "{retained} bytes retained"
+    );
+    drop(runtime);
 }

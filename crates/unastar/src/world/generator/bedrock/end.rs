@@ -127,9 +127,10 @@ impl BedrockEnd {
     /// The samples above the block column (`x`, `z`), a corner of four cells.
     fn sample_corner(&self, x: i32, z: i32) -> [f64; LAYERS] {
         let islands = self.islands.sample(x, z);
+        let samples = CELLS.samples::<LAYERS>(&self.terrain, x, z);
         std::array::from_fn(|layer| {
             let y = (layer * CELLS.height) as f64;
-            let noise = self.terrain.sample_java(f64::from(x), y, f64::from(z));
+            let noise = samples[layer];
             let top = 1.0 - ((y - 56.0) / 256.0).clamp(0.0, 1.0);
             let bottom = ((y - 4.0) / 28.0).clamp(0.0, 1.0);
             let open = -23.4375 + top * (23.4375 + (islands + noise));
@@ -197,8 +198,8 @@ impl BedrockEnd {
             for _ in 0..rng.next_int(5) {
                 let x = from.x * 16 + 8 + rng.next_int(16);
                 let z = from.z * 16 + 8 + rng.next_int(16);
-                let density = CELLS.column(x, z, |x, z| self.corner(x, z));
-                let Some(ground) = density.iter().rposition(|&density| density > 0.0) else {
+                let mut density = CELLS.column(x, z, |x, z| self.corner(x, z));
+                let Some(ground) = density.rposition(|density| density > 0.0) else {
                     continue;
                 };
                 let at = BlockPos::new(x, ground as i32 + 1, z);
@@ -411,5 +412,21 @@ impl Generator for BedrockEnd {
     /// Nobody spawns in the End first; the search is only bounded.
     fn find_spawn(&self, chunk_at: &dyn Fn(ChunkPos) -> Chunk, bounds: WorldBounds) -> SpawnPoint {
         java_spawn((0, 0), bounds, chunk_at, &BEDROCK_STATE_CLASSES)
+    }
+}
+
+/// Every vector lane and the top boundary must keep the scalar noise bits.
+#[test]
+fn end_corner_noise_matches_scalar() {
+    for seed in [0, -7, 12345] {
+        let end = BedrockEnd::new(seed);
+        for (x, z) in [(0, 0), (-8, 16), (1024, -2056), (29999992, -29999992)] {
+            let samples = CELLS.samples::<LAYERS>(&end.terrain, x, z);
+            for (i, sample) in samples.into_iter().enumerate() {
+                let y = (i * CELLS.height) as f64;
+                let scalar = end.terrain.sample_java(f64::from(x), y, f64::from(z));
+                assert_eq!(sample.to_bits(), scalar.to_bits(), "{seed} ({x},{y},{z})");
+            }
+        }
     }
 }

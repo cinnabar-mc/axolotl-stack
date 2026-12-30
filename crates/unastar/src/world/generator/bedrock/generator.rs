@@ -113,6 +113,7 @@ impl BedrockGenerator {
             &mut BedrockRandom::new(population_seed ^ super::geology::SALT),
         );
         let mut rng = BedrockRandom::new(population_seed);
+        let runs = biome_run_ends(&biomes);
         for z in 0..16u8 {
             for x in 0..16u8 {
                 let (wx, wz) = (pos.x * 16 + i32::from(x), pos.z * 16 + i32::from(z));
@@ -152,14 +153,12 @@ impl BedrockGenerator {
                 surface::build_column(&mut col, &input, &self.surface_noises, &mut rng);
                 // Cave biome subsurface builders operate on their own quart
                 // ranges; a surface biome must not erase 3D cave identity.
+                let (qx, qz) = (x as usize >> 2, z as usize >> 2);
                 let mut qy = 0;
                 while qy < QUARTS_Y && MIN_Y + (qy as i32) * 4 < top - 1 {
-                    let id = biomes.get(x as usize >> 2, qy, z as usize >> 2);
+                    let id = biomes.get(qx, qy, qz);
                     let start = qy;
-                    qy += 1;
-                    while qy < QUARTS_Y && biomes.get(x as usize >> 2, qy, z as usize >> 2) == id {
-                        qy += 1;
-                    }
+                    qy = usize::from(runs[qz][qx][start]);
                     if id != surface_id {
                         let cave =
                             generated::biome(id).expect("shared cave biome has BDS surface data");
@@ -181,6 +180,46 @@ impl BedrockGenerator {
         }
         (blocks, biomes)
     }
+}
+
+/// All 16 block columns in a quart share the same vertical biome runs.
+/// Only the first quart of each run stores its exclusive end.
+fn biome_run_ends(biomes: &QuartBiomes) -> [[[u8; QUARTS_Y]; 4]; 4] {
+    const { assert!(QUARTS_Y <= u8::MAX as usize) };
+    std::array::from_fn(|z| {
+        std::array::from_fn(|x| {
+            let mut ends = [0; QUARTS_Y];
+            let mut start = 0;
+            let mut biome = biomes.get(x, 0, z);
+            for y in 1..QUARTS_Y {
+                let next = biomes.get(x, y, z);
+                if next != biome {
+                    ends[start] = y as u8;
+                    start = y;
+                    biome = next;
+                }
+            }
+            ends[start] = QUARTS_Y as u8;
+            ends
+        })
+    })
+}
+
+#[test]
+fn cave_ranges_preserve_single_quarts_and_returning_biomes() {
+    let mut biomes = QuartBiomes::filled(1);
+    biomes.set(2, 0, 1, 2);
+    biomes.set(2, 6, 1, 2);
+    biomes.set(2, 7, 1, 2);
+    biomes.set(2, QUARTS_Y - 1, 1, 3);
+    let runs = biome_run_ends(&biomes);
+    let end = QUARTS_Y as u8;
+    assert_eq!(runs[1][2][0], 1);
+    assert_eq!(runs[1][2][1], 6);
+    assert_eq!(runs[1][2][6], 8);
+    assert_eq!(runs[1][2][8], end - 1);
+    assert_eq!(runs[1][2][QUARTS_Y - 1], end);
+    assert_eq!(runs[2][1][0], end);
 }
 
 fn column_heights(blocks: &DenseBlocks, counts: impl Fn(u32) -> bool) -> [i32; 256] {

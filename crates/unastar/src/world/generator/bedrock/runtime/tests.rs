@@ -389,10 +389,17 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
     let config: UnastarConfig = toml_edit::de::from_str(&source).unwrap();
     assert!(config.validate().unwrap_err().contains("bds_dir"));
     install(dir.path());
+    fs::write(
+        dir.path()
+            .join("behavior_packs/vanilla/structures/demo/unused.mcstructure"),
+        template(true),
+    )
+    .unwrap();
     config.validate().unwrap();
     let runtime = RuntimeBedrock::load(7, dir.path())
         .unwrap()
         .with_terrain(Arc::new(Shelf));
+    assert_eq!(runtime.tables.templates.len(), 1);
     assert_eq!(
         runtime
             .tables
@@ -521,7 +528,7 @@ fn local_distributions_generate_chunks() {
                 .iter()
                 .filter(|op| !matches!(op, tables::Placement::Unavailable))
                 .count(),
-            t.data.model.features.len()
+            t.features.len() - 1
         );
         let chunk = ChunkPipeline::new(Arc::new(runtime))
             .generate(ChunkPos::new(-1, 0))

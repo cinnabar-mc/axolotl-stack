@@ -324,3 +324,26 @@ The AOT noise layer SHALL provide the native Java-exact numeric backend (`NoiseR
 - **THEN** both use the native backend from `NoiseRegistry::with_router_settings`; the first decorates in order, the second generates no Java structure starts
 
 Evidence: crates/unastar/src/world/generator/density/types.rs (`with_router_settings`, `NativeNoiseRegistry`, `legacy_java_climate_matches_native_scalar_and_simd_bits`, `java_blended_simd_preserves_scalar_bits_across_smear_and_height_boundaries`, `native_modern_router_uses_exact_octave_persistence`), crates/unastar/src/world/generator/terrain.rs (`TerrainBackend`, `for_bedrock_shared_terrain`), crates/unastar/src/world/generator/terrain/native.rs (`overworld_native_cells`), crates/unastar_noise/src/native_density.rs (`native_float_spline_segments_preserve_measured_bits`), docs/decisions/0053-bedrock-terrain-uses-java-exact-noise.md
+
+### Requirement: Runtime packs release binding data
+After binding, the runtime generator SHALL release source feature documents, the parsing palette and templates unused by bound features.
+
+#### Scenario: Large unused feature field
+- **WHEN** a warmed server binds a second one-biome pack containing a 256 KiB unused feature field
+- **THEN** the install retains less than 64 KiB across loader threads
+
+#### Scenario: Unused structure
+- **WHEN** a validated install contains a marker feature and an unreferenced structure
+- **THEN** only the marker template remains and it still places after the pack files are removed
+
+Evidence: crates/unastar/tests/perf_budgets.rs (`runtime_pack_retained_bytes`), crates/unastar/src/world/generator/bedrock/runtime/tests.rs (`validated_assets_survive_removal_and_decorate_supplied_terrain`)
+
+### Requirement: Finished columns count until spawn
+View, prefetch and ticking-area loads SHALL count ready columns without a generation slot against the read budget until dequeue. Spawning MUST stop before starting another column after 4 ms and resume in FIFO order.
+
+#### Scenario: No time left to spawn
+- **WHEN** all read slots were used for inline generation and every column awaits spawn
+- **THEN** the next streaming pass starts no more reads
+- **AND** taking one column admits one replacement
+
+Evidence: crates/unastar/src/world/ecs/systems.rs (`ready_columns_keep_their_read_budget_until_spawn`), crates/unastar/src/world/ecs/streaming.rs (`spawn_budget_preserves_fifo_and_pool_slots`)

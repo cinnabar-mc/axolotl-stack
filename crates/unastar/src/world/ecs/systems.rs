@@ -35,7 +35,7 @@ use crate::world::ecs::generation_worker::{Need, Rank};
 use crate::world::ecs::manager::{chunk_entity_components, restore_held_columns};
 use crate::world::ecs::streaming::{
     Admission, ChunkNetCache, ColumnLoads, EncodedColumn, LoadState, MAX_GENERATIONS_AHEAD,
-    MAX_STORAGE_READS, StreamStats, log_stream_stats,
+    StreamStats, log_stream_stats,
 };
 use crate::world::ecs::{
     BlobCache, ChunkData, ChunkLoader, ChunkManager, ChunkPendingUnload, ChunkPosition, ChunkState,
@@ -338,12 +338,8 @@ fn spawn_column(
     manager.insert(position, entity);
 }
 
-/// Tick time spent spawning finished columns at most; the rest wait for the
-/// next tick.
-const SPAWN_BUDGET: Duration = Duration::from_millis(4);
-
 /// System: turns finished background loads into chunk entities, within
-/// [`SPAWN_BUDGET`], installs finished re-encodings of edited chunks, and puts
+/// [`super::streaming::SPAWN_BUDGET`], installs finished re-encodings of edited chunks, and puts
 /// back columns whose unload write failed. A column that failed to load leaves
 /// every queue (it is requested again only when the view is rebuilt), never
 /// replaced by generated terrain.
@@ -375,16 +371,14 @@ pub fn apply_loaded_columns(
         }
     }
     #[cfg(test)]
-    let started = if loads.waits.on() {
-        // All of it, however long that takes.
-        Instant::now() + Duration::from_secs(3600)
-    } else {
-        started
-    };
-    while started.elapsed() < SPAWN_BUDGET {
-        let Some(loaded) = loads.next_ready() else {
-            break;
-        };
+    let wait = loads.waits.on();
+    for loaded in loads.ready_to_spawn(|| {
+        #[cfg(test)]
+        if wait {
+            return Duration::ZERO;
+        }
+        started.elapsed()
+    }) {
         spawn_column(
             &mut commands,
             &mut manager,
@@ -449,7 +443,7 @@ fn send_column(
 /// holds. Columns not in memory are collected as loads (storage
 /// reads, or generation for worlds without storage) and generation requests,
 /// and the nearest wishes are started first, rotating players on ties
-/// across ticks, up to [`MAX_STORAGE_READS`] loads and
+/// across ticks, up to [`super::streaming::MAX_STORAGE_READS`] loads and
 /// [`MAX_GENERATIONS_AHEAD`] generated columns. What the
 /// views leave of those budgets loads the columns each moving player reaches
 /// next ([`ChunkLoader::prefetch`]), so they are in memory when they enter
@@ -490,7 +484,7 @@ pub fn stream_chunks(
     let loads_first = has_storage || !has_pool;
     let budget = LoadBudget {
         reads: if loads_first {
-            MAX_STORAGE_READS.saturating_sub(loads.reads_in_flight())
+            loads.available_reads()
         } else {
             0
         },
@@ -1471,6 +1465,7 @@ mod tests {
 
     use super::*;
     use crate::world::ecs::generation_worker::test_support::GatedGenerator;
+    use crate::world::ecs::streaming::MAX_STORAGE_READS;
 
     #[test]
     fn who_left_before_the_flush_views_nothing() {
@@ -1989,6 +1984,38 @@ mod tests {
         }
         assert!(!world.get::<ChunkNetCache>(entity).unwrap().is_resident());
         assert!(world.get::<ChunkData>(entity).is_some());
+    }
+
+    /// A tick with no spawn time must not start another batch of inline generation.
+    #[test]
+    fn ready_columns_keep_their_read_budget_until_spawn() {
+        let mut world = World::new();
+        world.insert_resource(ChunkManager::new(
+            crate::world::WorldConfig::void_spawn_platform(1),
+        ));
+        world.init_resource::<ChunkLoadConfig>();
+        world.init_resource::<ColumnLoads>();
+        world.init_resource::<StreamStats>();
+        set_areas(
+            &mut world,
+            (0..2 * MAX_STORAGE_READS as i32).map(|x| (x, 0)),
+        );
+        world.run_system_cached(stream_chunks).unwrap();
+        assert!(finish_generations(&mut world).failed.is_empty());
+        assert_eq!(
+            world.resource::<ColumnLoads>().ready_len(),
+            MAX_STORAGE_READS
+        );
+        world.run_system_cached(stream_chunks).unwrap();
+        assert_eq!(world.resource::<ColumnLoads>().reads_in_flight(), 0);
+        world.resource_mut::<ColumnLoads>().next_ready().unwrap();
+        world.run_system_cached(stream_chunks).unwrap();
+        assert_eq!(world.resource::<ColumnLoads>().reads_in_flight(), 1);
+        assert!(finish_generations(&mut world).failed.is_empty());
+        assert_eq!(
+            world.resource::<ColumnLoads>().ready_len(),
+            MAX_STORAGE_READS
+        );
     }
 
     /// Workers used to run dry after three chunks each and wait for the next tick.

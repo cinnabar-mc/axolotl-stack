@@ -18,8 +18,6 @@
 //!   Voronoi zoom of old Java worlds from quarts to blocks. That is what makes
 //!   the borders ragged.
 
-use std::simd::f64x4;
-
 use unastar_noise::features::JavaState;
 use unastar_noise::features::java_blocks::states;
 use unastar_noise::noise::{NoiseRandom, PerlinNoise};
@@ -84,14 +82,7 @@ impl NetherNoise {
 
     /// The samples above the block column (`x`, `z`), a corner of four cells.
     fn corner(&self, x: i32, z: i32) -> [f64; LAYERS] {
-        let (x, z) = (f64::from(x), f64::from(z));
-        let height = |layer: usize| (layer * CELLS.height) as f64;
-        let mut samples = [0.0; LAYERS];
-        for (batch, out) in samples[..LAYERS - 1].chunks_exact_mut(4).enumerate() {
-            let y = f64x4::from_array(std::array::from_fn(|lane| height(batch * 4 + lane)));
-            out.copy_from_slice(&self.terrain.sample_java_4(x, y, z).to_array());
-        }
-        samples[LAYERS - 1] = self.terrain.sample_java(x, height(LAYERS - 1), z);
+        let samples = CELLS.samples::<LAYERS>(&self.terrain, x, z);
         std::array::from_fn(|layer| {
             let density = samples[layer] * 128.0 - self.shape[layer];
             // The top four layers are pulled down to -10.
