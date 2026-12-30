@@ -5,7 +5,7 @@
 [![License](https://img.shields.io/crates/l/jolyne.svg)](https://github.com/axolotl-stack/jolyne/blob/main/LICENSE)
 
 **Jolyne** is a Minecraft: Bedrock Edition protocol engine for Rust: servers,
-clients, proxies and protocol tools over RakNet, NetherNet (WebRTC) or your own
+clients, proxies and protocol tools over NetherNet (WebRTC) or your own
 transport. It is pinned to one version, Bedrock 1.26.70 (protocol 2259,
 `jolyne::GAME_VERSION` / `jolyne::PROTOCOL_VERSION`); the protocol check is
 exact. A runtime-free (sans-IO) core does the framing, compression, encryption
@@ -25,7 +25,7 @@ use jolyne::{BedrockListener, BedrockListenerConfig, JolyneError, WorldTemplate}
 async fn main() -> Result<(), JolyneError> {
     // Offline mode accepts self-signed identities; the default requires Xbox Live.
     let config = BedrockListenerConfig { online_mode: false, ..Default::default() };
-    let mut listener = BedrockListener::raknet().addr("0.0.0.0:19132").config(config).bind().await?;
+    let mut listener = BedrockListener::bind_endpoint("127.0.0.1:19132".parse().map_err(JolyneError::transport)?, config).await?;
     // A minimal world; real servers send BDS registry data.
     let world = Arc::new(WorldTemplate::default());
     let server_key = p384::SecretKey::random(&mut rand::thread_rng());
@@ -54,9 +54,9 @@ use jolyne::{BedrockStream, ClientHandshakeConfig};
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let addr = "127.0.0.1:19132".parse()?;
-    let stream = BedrockStream::connect(addr).await?;
     // Random key and UUID; `ClientHandshakeConfig::with_xbox_live` for online servers.
     let identity = ClientHandshakeConfig::random(addr, "JolyneBot");
+    let stream = BedrockStream::connect(&identity).await?;
     let (mut client, game) = stream.join(identity).await?;
     println!("joined {} as runtime ID {}", game.start_game.level_name, client.runtime_id());
     for _ in 0..10 {
@@ -96,8 +96,8 @@ Run with `cargo run -p jolyne --example <name> -- [args]`; addresses default to
 
 | Example | Tier | What it shows |
 |---|---|---|
-| `01_server [ADDR] [--online]` | 1 | RakNet server, `accept_join_sequence`; offline unless `--online` |
-| `02_client [ADDR] [--xbox]` | 1 | RakNet client, `join`; `--xbox` logs in through Xbox Live (device code, cached in `token.json`) |
+| `01_server [ADDR] [--online]` | 1 | NetherNet endpoint server, `accept_join_sequence`; offline unless `--online` |
+| `02_client [ADDR] [--xbox]` | 1 | NetherNet client, `join`; `--xbox` logs in through Xbox Live (device code, cached in `token.json`) |
 | `03_custom_join [ADDR]` | 2 | The server join step by step, with work between phases |
 | `04_proxy [UPSTREAM] [LISTEN]` | 3 | `jolyne::proxy` relay; the upstream must be offline (e.g. `01_server`) |
 | `05_tick_loop [ADDR]` | 1 + 3 | `FlushMode::Manual` with a 50 ms tick and `recv_packet_borrowed` |
@@ -108,7 +108,7 @@ Run with `cargo run -p jolyne --example <name> -- [args]`; addresses default to
 
 For example, `cargo run -p jolyne --example 01_server` in one terminal and
 `cargo run -p jolyne --example 02_client` in another. `tests/examples_smoke.rs`
-joins `01_server` and `02_client` over RakNet loopback.
+joins `01_server` and `02_client` over NetherNet loopback.
 
 ## No panics
 
@@ -125,10 +125,9 @@ the vanilla reference). Tests are in `crates/jolyne` unless noted.
 
 | Feature | Status | Evidence (tests) |
 |---|---|---|
-| Server listener | ✅ | `tests/raknet_listener.rs::listener_advertises_status_and_enforces_max_players` |
+| Server listener | ✅ | `tests/endpoint_listener.rs::listener_advertises_status_and_enforces_max_players` |
 | Client | ✅ | `stream::tests::join_echo_and_typed_disconnect` |
 | Proxy mode (relay, encryption terminated per side, unknown IDs forwarded) | ✅ | `stream::tests::proxy_relays_unknown_packets_and_disconnects`; `examples/04_proxy.rs` |
-| RakNet | ✅ | `tests/raknet_listener.rs` (real loopback join) |
 | NetherNet (LAN `ServerData` from the status provider) | ✅ | `tests/nethernet_loopback.rs` (real WebRTC loopback join); `listener::NetherNetBuilder::bind` publishes `ServerStatus::lan_server_data` |
 | Custom transport | ✅ | `stream::tests` (in-memory `Transport`) |
 | Compression: Snappy (default) / Deflate / None, server-selectable; threshold default 1 (BDS `server.properties` and captures; gophertunnel uses 256), configurable | ✅ | `proto::tests::compression_and_encryption_are_active_in_play`, `proto::batch::tests::threshold_selects_marker_and_roundtrips_all_algorithms`, `proto::compression::tests::snappy_output_matches_the_golden_fixtures` (`tests/fixtures`) |
@@ -144,18 +143,18 @@ the vanilla reference). Tests are in `crates/jolyne` unless noted.
 | Bounded queues / backpressure | ✅ | `proto::conn::tests::refused_batch_leaves_the_cipher_in_sync`, `stream::tests::sends_wait_for_transport_capacity` |
 | Typed decode packet cap; 16 MiB decompression limit | ✅ | `proto::batch::tests::{typed_decode_enforces_packet_cap, size_guard_covers_compressed_none_and_plain_payloads}` |
 | Login timeout (settings → encryption) and per-stage deadlines | ✅ | `proto::tests::{each_stage_has_a_mandatory_deadline, deadline_elapses_exactly_at_login_timeout}` |
-| Admission (max players → `PlayStatus` server full; allow hook → Kicked) | ✅ | `proto::tests::server_full_and_admission_refusals_reach_the_client_typed`, `tests/raknet_listener.rs` |
+| Admission (max players → `PlayStatus` server full; allow hook → Kicked) | ✅ | `proto::tests::server_full_and_admission_refusals_reach_the_client_typed`, `tests/endpoint_listener.rs` |
 | Disconnect with reason (both sides), typed inbound Disconnect, flushing `close`; failure disconnects send one fixed sentence per reason, never internal error text | ✅ | `stream::tests::{join_echo_and_typed_disconnect, failed_step_keeps_the_connection_and_sends_a_reason, close_and_drop_flush_buffered_packets}`, `proto::tests::failure_disconnects_never_send_internal_error_text` |
 | Spawn checks (runtime ID, radius ≥ 1 + server override, BDS packet order incl. `DimensionData?`/`JigsawStructureData`/`VoxelShapes` before `StartGame`, pinned to a recorded BDS 1.26.51 trace; StartGame group and spawn answer as single batches). The view is announced only by whoever sends its chunks: `start_game` answers `ChunkRadiusUpdated` + `PlayerSpawn` with no `NetworkChunkPublisherUpdate` (gophertunnel order, empty initial view); `start_game_streamed` (BDS order) hands the uninitialized session to the application at the radius request so it sends the view, its chunks and `PlayerSpawn` itself, with `SetLocalPlayerAsInitialized` and the spawn deadline checked on the play receive path; a `SetLocalPlayerAsInitialized` sent before the radius request is held until the radius is answered; see [`docs/LOGIN_SEQUENCE.md`](docs/LOGIN_SEQUENCE.md) | ✅ | `proto::tests::{runtime_id_mismatch_is_rejected, chunk_radius_requires_one_and_honours_the_server_override, join_sequence_follows_the_bds_capture, start_game_and_spawn_answers_leave_as_single_batches, spawn_does_not_announce_terrain_it_does_not_send, streamed_spawn_lets_the_application_deliver_the_view_first, streamed_spawn_keeps_the_spawn_deadline_and_runtime_id_check, early_initialize_still_gets_the_spawn_answer, streamed_early_initialize_hands_over_an_initialized_session}`, `stream::tests::{streamed_spawn_completes_on_the_play_receive_path, streamed_spawn_times_out_on_the_play_receive_path}` |
 | Client: typed `PlayStatus` refusal, ES384-pinned handshake | ✅ | `proto::tests::protocol_mismatch_answers_play_status_and_client_reports_refusal`, `proto::handshake::tests::rejects_non_es384_and_tampered_tokens` |
-| Latency / RTT (RakNet ACK RTT, NetherNet SCTP SRTT) | ✅ | `tests/raknet_listener.rs` (`latency()` after a real join), `stream::tests::join_echo_and_typed_disconnect` |
-| Server status / MOTD (refreshed every 4 s and on join/leave) | ✅ | `status::tests::pong_matches_gophertunnel_layout_and_unlimited_max`, `tests/raknet_listener.rs` |
+| Latency / RTT (NetherNet SCTP SRTT) | ✅ | `stream::tests::join_echo_and_typed_disconnect` |
+| Server status / MOTD (refreshed every 4 s and on join/leave) | ✅ | `status::tests::unlimited_max_advertises_one_free_place`, `tests/endpoint_listener.rs` |
 | Packet observer hook (zero cost when unset) | ✅ | `proto::conn::tests::observer_sees_both_directions_with_bodies` |
 | Metrics (packets/bytes/batches in/out, decode errors, unknown IDs) | ✅ | `proto::conn::tests::enabling_compression_and_encryption_seals_pending_in_the_old_format`, `proto::tests::unknown_and_custom_packets_follow_the_configured_policy` |
 | Tracing | ✅ | `#[instrument]` spans on every join step, `close` and `disconnect`; `RUST_LOG=jolyne::wire=trace` logs every batch (wire length, encryption, compression algorithm byte, packet count, plaintext preview) and packet (ID, name, length, first 256 payload bytes in hex); an inbound `PacketViolationWarning` is always logged at `WARN` (see [`docs/TRACING_AND_FEATURES.md`](docs/TRACING_AND_FEATURES.md)) |
 | Typestate phase safety | ✅ | `stream::BedrockStream<S, R, T>` |
 | Validated ClientData / identity on the session | ✅ | `BedrockStream<Play, Server, _>::{identity, client_data}`; `stream::tests::join_echo_and_typed_disconnect`; validation in `jolyne::auth` |
-| Online identity bound to key possession (no replayed-Login trust; RakNet refuses online without encryption) | ✅ | `proto::tests::{online_identity_is_authenticated_only_after_the_encryption_handshake, replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline, online_mode_without_encryption_is_refused_on_raknet, unencrypted_online_login_trusts_only_a_transport_proven_key}` |
+| Online identity bound to key possession (no replayed-Login trust) | ✅ | `proto::tests::{online_identity_is_authenticated_only_after_the_encryption_handshake, replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline, online_mode_without_encryption_is_refused_on_raknet, unencrypted_online_login_trusts_only_a_transport_proven_key}` |
 | Client can require encryption (`ClientConfig::require_encryption`; off by default) | ✅ | `proto::tests::client_can_require_encryption` |
 
 ## Compression and batch pipeline
@@ -188,7 +187,7 @@ building a compression engine per batch.
 - **Encryption**: `proto::crypto::BatchCipher` is the owned, in-place AES-CTR
   cipher the connection uses. Build separate send/receive instances from the
   session key and 12-byte IV and call `encrypt`/`decrypt` with the cleartext
-  header length (1 for RakNet, 0 for prefix-free batches); reserve eight spare
+  header length (0 for NetherNet, 1 for legacy prefixed batches); reserve eight spare
   bytes to avoid allocation. Checksums are compared in constant time; a failed
   checksum zeroizes the plaintext and permanently invalidates the cipher.
 - **Standalone helpers** (`bench` feature, for `crates/bench-compare`):
@@ -259,9 +258,7 @@ completes the encryption handshake (its `ClientToServerHandshake` decrypts
 under the ECDH secret of the token's key). With encryption off, the identity is
 authenticated only if the transport proved the same key
 (`Transport::proven_peer_key`, NetherNet's DTLS-bound identity) and is
-otherwise downgraded to `Trust::Unauthenticated`; on RakNet, which cannot prove
-keys, online mode without encryption is refused
-(`AuthError::OnlineModeRequiresEncryption`, also at `bind`). The handshake wait
+otherwise downgraded to `Trust::Unauthenticated`. The handshake wait
 runs under the login deadline. Read the identity after `finish_handshake`;
 admission hooks run before it and see `AwaitingKeyProof`, so they may refuse on
 `claimed_xuid()` but must not grant anything on it.

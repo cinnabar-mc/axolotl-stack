@@ -1,15 +1,17 @@
-//! Sustained flooding over RakNet ends with a reason the client can show.
+//! Sustained flooding over NetherNet ends with a reason the client can show.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
 
-use std::net::{SocketAddr, UdpSocket};
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::stream::client::ClientHandshakeConfig;
-use jolyne::stream::transport::RakNetTransport;
+use jolyne::stream::transport::NetherNetTransport;
 use jolyne::stream::{Client, Handshake};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
 use jolyne::valentine::{AnimatePacket, McpePacket};
@@ -18,23 +20,14 @@ use unastar::config::{SpawnLocation, SpawnRule, UnastarConfig};
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
-fn free_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
-
 #[test]
 fn a_flooding_client_is_disconnected_with_a_reason() {
     let directory = tempfile::tempdir().unwrap();
     // The runtime keeps worlds, players and plugins below the working directory.
     std::env::set_current_dir(directory.path()).unwrap();
-    let port = free_port();
+    let address = loopback::address();
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
-    config.server.bind_address = format!("127.0.0.1:{port}");
+    config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.max_chunk_radius = 2;
     config.world = unastar::world::WorldConfig::void_spawn_platform(1);
@@ -56,10 +49,11 @@ fn a_flooding_client_is_disconnected_with_a_reason() {
             .unwrap();
         let _server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
-        let address: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let handshake = ClientHandshakeConfig::random(address, "flooder");
         let mut attempts = 0;
         let client = loop {
-            match BedrockStream::<Handshake, Client, RakNetTransport>::connect(address).await {
+            match BedrockStream::<Handshake, Client, NetherNetTransport>::connect(&handshake).await
+            {
                 Ok(client) => break client,
                 Err(_) if attempts < 50 => {
                     attempts += 1;
@@ -68,13 +62,10 @@ fn a_flooding_client_is_disconnected_with_a_reason() {
                 Err(error) => panic!("connect: {error}"),
             }
         };
-        let (mut client, _game) = tokio::time::timeout(
-            TIMEOUT,
-            client.join(ClientHandshakeConfig::random(address, "flooder")),
-        )
-        .await
-        .expect("join in time")
-        .expect("join");
+        let (mut client, _game) = tokio::time::timeout(TIMEOUT, client.join(handshake))
+            .await
+            .expect("join in time")
+            .expect("join");
 
         // Keep each wire batch legal while exceeding the sustained allowance.
         let batch = vec![McpePacket::from(AnimatePacket::default()); DEFAULT_MAX_PACKETS_PER_BATCH];

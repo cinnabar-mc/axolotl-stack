@@ -12,6 +12,13 @@ impl Position {
         Self(DVec3::new(x, y, z))
     }
 
+    /// Replace an existing position so spatial observers see moves between simultaneous blasts.
+    pub(crate) fn relocate(actor: &mut EntityWorldMut<'_>, at: DVec3) {
+        if actor.get::<Self>().is_some_and(|position| position.0 != at) {
+            actor.insert(Self(at));
+        }
+    }
+
     /// Convert to the protocol's 1.26.51 `Vec3`.
     pub fn to_protocol(&self) -> jolyne::valentine::types::Vec3 {
         jolyne::valentine::types::Vec3 {

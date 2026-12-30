@@ -1,17 +1,19 @@
-//! End to end over loopback RakNet: a server folder as BDS has it, with a
+//! End to end over loopback NetherNet: a server folder as BDS has it, with a
 //! `server.properties` and a world that lists a resource pack, and a client
 //! that joins and downloads the pack.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
 
-use std::net::{SocketAddr, UdpSocket};
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use jolyne::BedrockStream;
 use jolyne::stream::client::ClientHandshakeConfig;
-use jolyne::stream::transport::RakNetTransport;
+use jolyne::stream::transport::NetherNetTransport;
 use jolyne::stream::{Client, Handshake};
 use unastar::config::UnastarConfig;
 use unastar_packs::zip::{Archive, Limits};
@@ -24,10 +26,7 @@ fn a_client_downloads_the_packs_of_the_world() {
     let directory = tempfile::tempdir().unwrap();
     // The runtime keeps worlds, players and packs below the working directory.
     std::env::set_current_dir(directory.path()).unwrap();
-    let address: SocketAddr = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let address = loopback::address();
     std::fs::write(
         "server.properties",
         "level-name=My world\nonline-mode=false\ntexturepack-required=true\nview-distance=5\n\
@@ -37,7 +36,7 @@ fn a_client_downloads_the_packs_of_the_world() {
     std::fs::write(
         "unastar.toml",
         format!(
-            "[server]\ntransport = 'raknet'\nbind_address = '{address}'\n\
+            "[server]\nbind_address = '{address}'\n\
              [world.generator]\nkind = 'void_spawn_platform'\nplatform_radius_chunks = 1\n"
         ),
     )
@@ -75,9 +74,11 @@ fn a_client_downloads_the_packs_of_the_world() {
         assert!(!std::path::Path::new("worlds/default").exists());
         let server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
+        let handshake = ClientHandshakeConfig::random(address, "Steve");
         let mut attempts = 0;
         let client = loop {
-            match BedrockStream::<Handshake, Client, RakNetTransport>::connect(address).await {
+            match BedrockStream::<Handshake, Client, NetherNetTransport>::connect(&handshake).await
+            {
                 Ok(client) => break client,
                 Err(_) if attempts < 50 => {
                     attempts += 1;
@@ -86,7 +87,6 @@ fn a_client_downloads_the_packs_of_the_world() {
                 Err(error) => panic!("connect: {error}"),
             }
         };
-        let handshake = ClientHandshakeConfig::random(address, "Steve");
         let (client, _game) = tokio::time::timeout(TIMEOUT, client.join(handshake))
             .await
             .expect("join in time")

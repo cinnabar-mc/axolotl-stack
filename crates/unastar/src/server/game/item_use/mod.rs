@@ -543,9 +543,7 @@ pub fn teleport(world: &mut World, player: Entity, feet: glam::DVec3, cause: Tel
     let Some(runtime_id) = world.get::<RuntimeEntityId>(player).map(|r| r.0) else {
         return;
     };
-    if let Some(mut position) = world.get_mut::<Position>(player) {
-        position.0 = eye;
-    }
+    Position::relocate(&mut world.entity_mut(player), eye);
     if let Some(mut motion) =
         world.get_mut::<crate::entity::player_life::authority::PlayerMotion>(player)
     {

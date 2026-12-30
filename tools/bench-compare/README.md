@@ -1,6 +1,6 @@
 # Cross-implementation benchmarks
 
-Measurement infrastructure, not production optimization. Valentine typed codecs, jolyne batch framing and tokio-raknet transport are compared with Cinnabar and the same gophertunnel/go-raknet forks as the client-diff harness. Protocolgen's contract crate participates in the same alternating custom-loop codec measurements, not an independent Criterion run.
+Compare Valentine codecs, Jolyne batches and NetherNet with the Go and Cinnabar adapters.
 
 ## Reproduce
 
@@ -23,7 +23,9 @@ go test ./...
 Pop-Location
 ```
 
-`run.ps1` builds release executables, rotates Rust/Cinnabar/Go order across at least three rounds, runs all six directed interop combinations, and writes `report.md` plus ignored `results/run-<unique-id>/` JSONL, metadata, logs, and aggregated JSON. The metadata and report header record the built go-raknet replacement (`go list -m`) and the power plan's maximum processor state (below 100% disables turbo boost; only compare runs taken under the same setting). Each invocation gets a fresh evidence directory so old rounds and exclusions cannot leak into a report. `-SkipBuild` reuses executables already built by a previous invocation; the cached Go executable stays in the results base directory. `-Output PATH` changes that base directory. The Cinnabar project has its own `[workspace]` and lockfile; its git dependencies never enter the main workspace build or lockfile. See [Cinnabar pins, licensing and API boundaries](cinnabar/README.md).
+`run.ps1` runs both suites by default. Use `-Area codec` for codec and batch rows or
+`-Area nethernet` for transport measurements. Both suites share one build and write separate directories under
+`results/`. Use `-SkipBuild` to reuse the executables.
 
 ### NetherNet comparison
 
@@ -33,8 +35,7 @@ python tools/bench-compare/test_nethernet_report.py
 ```
 
 The NetherNet switch runs only NetherNet and appends/replaces its marked section
-in `report.md`, preserving the existing codec/RakNet measurements. It requires at
-least five alternating rounds. This workload reserves logical CPU **0** for
+in `report.md`, preserving the existing codec measurements. Both suites accept 3–99 rounds. Use at least five for comparisons. This workload reserves logical CPU **0** for
 microbenchmarks, **16–23** for all three WebRTC loopback/interop implementations
 (eight workers), and **24–31** for builds (at most eight jobs). The loopback set
 uses E-cores on the measured i9-14900HX; the identical set is used for every
@@ -83,34 +84,6 @@ To collect Criterion estimates for Valentine separately:
 cargo bench -p bench-compare --bench codec -- --warm-up-time 1 --measurement-time 3
 ```
 
-### RakNet conformance peers
-
-`go run . raknet-conformance-serve -address 127.0.0.1:0` (go-raknet echo
-listener, prints `READY address` on stderr) and
-`go run . raknet-conformance-client -address ADDR -sizes 32,4096 -hold 1s`
-(go-raknet client: echo each size, idle, close) back the opt-in differential test
-`cargo test -p tokio-raknet --test go_conformance -- --ignored --nocapture`,
-which records both clients through a fault-injecting relay. See
-`crates/tokio-raknet/PARITY.md`.
-
-### RakNet go-raknet pin A/B
-
-```powershell
-./tools/bench-compare/raknet-pin-ab.ps1 -Rounds 5 -Processor 4
-```
-
-Compares the Go adapter at the current go-raknet pin, the same adapter built in a
-scratch copy against `-OldPin` (default `87a6b7e`, the former pin; tracked sources
-are not modified), and `bench-compare` with `BENCH_RAKNET_POLICY=vanilla` and
-`optimized`, each `loopback --count 100` (`BENCH_SPLIT_COUNT=10`). Builds run on
-E-cores 16–31 with at most eight jobs; timing runs inherit a single logical CPU
-(`-Processor`, default 4, a P-core on the measured i9-14900HX) with
-`GOMAXPROCS=1`/`TOKIO_WORKER_THREADS=1`, in an order that rotates (and reverses
-every other round) across at least three rounds. `summary.md` in the printed
-evidence directory holds medians of the per-round `echo` and `setup`
-statistics and the power plan's maximum processor state. Run it only in a
-coordinator-reserved window.
-
 ## Inputs and boundaries
 
 The pinned `crates/valentine_gen/protocolgen/testdata/bench` corpus contains 26 single packets and four batches generated from typed Go packets in protocol 2193. The Go and Cinnabar contract codecs use the original frames. Valentine checks the recording digest and upgrades the frames to protocol 2259 before validation and timing. Raw batch microbenchmarks keep the original bytes.
@@ -118,14 +91,6 @@ The pinned `crates/valentine_gen/protocolgen/testdata/bench` corpus contains 26 
 Timed packet operations include the length prefix, header and typed body. Single-packet `payload_bytes` counts the header and body. Batches count every prefix and the `0xfe` marker. The encoders reuse output buffers. Valentine omits borrowed cases that lack typed views.
 
 The report keeps timings but withholds winners and Go ratios when payload sizes differ across implementations or rounds. Valentine also flags changes to the framed bytes in its coverage log, so an equal-length rewrite cannot compete with a recorded input. See [codec measurement](../../crates/bench-compare/README.md#codec-measurement) for the validation checks.
-
-Transport loopback creates a listener and dialer, then measures sequential request/echo round trips (one message in flight); connection setup is excluded from them and reported separately as the `setup` row (the RakNet handshake of each fresh connection, dial until connected, one sample per size). Four sizes: 32, 512, 4096 and 65536 bytes. Payload byte zero is `0xfe`; remaining bytes are index modulo 251. Every response is compared byte for byte. Large messages force transport splitting/reassembly. `msgs/s` counts completed request/echo pairs and MB/s counts request payload only (decimal MB), not doubled echo traffic, UDP overhead or retransmissions. p50/p99 are nearest-rank observed round-trip latencies, not one-way latency. This is latency-limited echo throughput, not saturation bandwidth. Interop uses the same four connections/sizes and full equality checks, but its timing is not included in speed ratios. The Cinnabar adapter emits no `setup` row.
-
-Each size starts with one identical untimed readiness echo before the configured measured count. This excludes application acceptance and previous-session draining from both throughput and percentile samples; both implementations and interop directions use that same sequence.
-
-The default final matrix measures 100 echoes for 32/512 B and ten for 4096/65536 B, identically on both sides, with a fresh connection for every size and round. `-SplitCount` sets `BENCH_SPLIT_COUNT` in both child processes; direct CLI use without that environment variable uses `--count` for every size. Ten-sample p99 is explicitly marked low-sample (the maximum of ten observations), not a reliable population-tail estimate. The reduced split-message count was selected after a real 100-echo Go-to-Go run exhausted the former go-raknet pin's (`87a6b7e`) private 16-concurrent-split limit; `6124f52` allows 256, and the count is kept for comparability. No failure is retried or reported as a success. See the report's direction-specific packet evidence and [diagnostics.json](diagnostics.json): a separate Go-to-Go trace observed 29 late duplicate fragment indexes over 17 already-completed split IDs; one Rust-to-Go trace observed none. That evidence does not attribute the observed failure to tokio-raknet.
-
-Microbenchmarks are restricted to APIs publicly exposed by each dependency. Private Go datagram serialization and split assemblers cannot be called without forking or changing production sources. Missing cells are unavailable, never inferred or measured with unrelated substitutes. Read [Go caveats](go/CAVEATS.md) and [Rust caveats](../../crates/bench-compare/README.md) for exact pins, APIs and allocation semantics. No jolyne framing comparison is claimed unless an equivalent public API is actually exercised.
 
 ## Reading the report
 

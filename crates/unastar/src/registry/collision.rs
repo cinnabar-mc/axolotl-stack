@@ -408,9 +408,48 @@ fn outline_shape(runtime_id: u32) -> &'static [ShapeBox] {
     }
 }
 
+/// Whether a sight cell can be hit from outside its own column and the two adjacent heights.
+pub(super) fn overhangs_column(state: u32) -> bool {
+    collision_shape(state)
+        .iter()
+        .any(|&[x, y, z, right, top, back]| {
+            x < 0.0 || z < 0.0 || y < -1.0 || right > 1.0 || back > 1.0 || top > 2.0
+        })
+}
+
+/// Conservative vertical reach, including every connection a stored state can acquire.
+#[derive(Debug, Default, Clone, Copy)]
+pub(crate) struct CollisionReach {
+    pub has_collision_box: bool,
+    pub reaches_above_cell: bool,
+    pub reaches_below_cell: bool,
+}
+
+impl CollisionReach {
+    /// Include all parts of a shape, even those hanging below its floor.
+    fn include(&mut self, boxes: &[ShapeBox]) {
+        self.has_collision_box |= !boxes.is_empty();
+        self.reaches_above_cell |= boxes.iter().any(|part| part[4] > 1.0);
+        self.reaches_below_cell |= boxes.iter().any(|part| part[1] < 0.0);
+    }
+}
+
+/// Pack states can arrive after the canonical table was built.
+pub(crate) fn collision_reach(registry: &BlockRegistry, state: u32) -> CollisionReach {
+    if let Some(row) = registry.connections.state(state) {
+        return row.reach;
+    }
+    let mut reach = CollisionReach::default();
+    if registry.get_by_runtime_id(state).is_some() {
+        reach.include(collision_shape(state));
+    }
+    reach
+}
+
 /// Numeric facts for one canonical state. Unknown states have no cache row.
 #[derive(Debug, Clone, Copy)]
 struct ConnectionState {
+    reach: CollisionReach,
     kind: Option<Connectable>,
     /// Faces (bit per [`Side`]) a fence, pane, bars or wall connects to: the
     /// collision-covered faces, overridden by the measured BDS table.
@@ -503,6 +542,12 @@ impl ConnectionCache {
         let faces = unastar_data::block_updates::connection_faces();
         for entry in registry.iter() {
             let kind = connectable(entry);
+            let mut connected = CollisionReach::default();
+            if kind.is_some() || DoorHalf::new(entry, entry.min_state_id).is_some() {
+                for state in entry.min_state_id..=entry.max_state_id {
+                    connected.include(collision_shape(state));
+                }
+            }
             let gate = has_property(entry, "in_wall_bit");
             let block_verdict = faces.verdict(&entry.string_id);
             let state_verdicts: Vec<_> = faces.state_verdicts(&entry.string_id).collect();
@@ -550,7 +595,10 @@ impl ConnectionCache {
                 });
                 let collision = collision_shape(state);
                 let outline = outline_shape(state);
+                let mut reach = connected;
+                reach.include(collision);
                 cache.states[state as usize] = Some(ConnectionState {
+                    reach,
                     kind,
                     connecting_faces: Side::ALL.into_iter().fold(0, |mask, side| {
                         let connects = verdict.unwrap_or_else(|| covers_face(collision, side));

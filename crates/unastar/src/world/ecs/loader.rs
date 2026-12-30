@@ -64,6 +64,8 @@ pub struct ChunkLoader {
     pub(super) load_queue: queue::LoadQueue,
     /// Chunks sent to this viewer.
     loaded: HashSet<(i32, i32)>,
+    /// Snapshots still outstanding, including across view changes.
+    encoding: HashSet<(i32, i32)>,
     /// Columns sent and not yet acknowledged.
     window: SendWindow,
     /// Last observed position (blocks) and smoothed velocity (blocks/tick).
@@ -86,6 +88,7 @@ impl ChunkLoader {
             radius: radius.max(1),
             load_queue: queue::LoadQueue::default(),
             loaded: HashSet::new(),
+            encoding: HashSet::new(),
             window: SendWindow::default(),
             last_block_position: None,
             velocity: (0.0, 0.0),
@@ -344,7 +347,7 @@ impl ChunkLoader {
             }
         }
         to_load.sort_by(|a, b| a.0.0.total_cmp(&b.0.0).then(a.0.1.total_cmp(&b.0.1)));
-        self.reset_queue(to_load.iter().map(|&(_, chunk)| chunk).collect());
+        self.reset_queue(to_load.iter().map(|&(_, chunk)| chunk).collect(), lookahead);
 
         evicted
     }

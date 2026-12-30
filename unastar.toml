@@ -20,28 +20,22 @@
 # Optional BDS or bedrock-samples root. UNASTAR_DATA_DIR takes precedence.
 # data_dir = "data"
 
-# What players connect over: "nethernet" (HTTP at the TCP port of `bind_address`, then
-# WebRTC at the UDP ports below) or "raknet" (UDP at the addresses below), which Minecraft
-# no longer speaks since 1.26.70 and tools of ours still do.
+# NetherNet uses HTTP signaling at `bind_address` and WebRTC at the UDP ports below.
 transport = "nethernet"
 
 # Where the server listens (BDS `server-ip` and `server-port`).
 # Only this machine by default. Use "0.0.0.0:19132" to accept players from other machines,
 # and let them through your router at this port, both TCP and UDP.
-# With "nethernet" a local server opens its players' UDP port on this machine's own network
+# A local server opens its players' UDP port on this machine's own network
 # addresses even so, because Minecraft never uses 127.0.0.1 there. It takes nothing from
 # other machines, but a firewall may ask about it the first time. Joining from this machine
 # works whatever you answer; say no if nobody else is to play.
 bind_address = "127.0.0.1:19132"
 
-# Where IPv6 players are taken as well. Use "[::]:19133" for players from other machines,
-# "" for none. When it cannot be opened (no IPv6 on this machine, or the port is taken) the
-# log says so and the server goes on without it.
-# With "nethernet" its port is not used: "0.0.0.0" above then takes IPv6 players too,
-# unless this is "".
+# Set to "" to disable IPv6 on a wildcard bind. The port here is unused.
 bind_address_v6 = "[::1]:19133"
 
-# The UDP ports the players share with "nethernet" (BDS `server-udp-ports`): "19140", or a
+# The UDP ports the players share (BDS `server-udp-ports`): "19140", or a
 # range they are spread over, "19400-19500". Behind a router that shows other ports, those
 # come first: "29140:19140". "" is the port of `bind_address`.
 udp_ports = ""
@@ -50,15 +44,11 @@ udp_ports = ""
 # passes them on (BDS `server-public-ip`). "" for the machine's own addresses.
 public_address = ""
 
-# Let clients on the local network find the server (BDS `enable-lan-visibility`): with
-# "nethernet" they ask at UDP port 7551. While `online_mode` is on they find it there, but
-# have to add it by its address to join, and are told so: only then do they prove who they
-# are. With "raknet" they ask at the default ports 19132 and 19133, so it listens there too
-# when its own are others. Nothing is opened for an address only this machine reaches.
-# Off, the server list shows no name and no player count either.
+# Advertise to local clients at UDP port 7551 unless bound to loopback.
+# Online players must join by address. Turning this off also hides HTTP status.
 lan_visibility = true
 
-# Shown in the server list (RakNet pong and LAN discovery).
+# Shown in the server list (HTTP status and LAN discovery).
 motd = "Unastar Server"
 
 # Players connected at once (including ones still joining); further connections
@@ -93,7 +83,7 @@ player_idle_timeout = 0
 online_mode = true
 # Allow legacy JWT chains (self-signed/guest). Required for stress testing.
 allow_legacy_auth = true
-# Enable encryption handshake. Set to false for debugging.
+# Retained for compatibility. NetherNet always encrypts traffic with DTLS.
 encryption_enabled = true
 # Require clients to accept the world's resource packs, which are listed in
 # `worlds/<level_name>/world_resource_packs.json` as on BDS (docs/guides/packs.md).

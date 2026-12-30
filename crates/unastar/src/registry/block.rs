@@ -311,6 +311,8 @@ pub struct BlockRegistry {
     network_hashes: Vec<u32>,
     /// Canonical runtime state of each hashed network id.
     runtime_by_hash: HashMap<u32, u32>,
+    /// Some shapes reach beyond the three blocks of a vertical sight scan.
+    pub(crate) collision_overhangs: bool,
     /// Neighbour connection facts and canonical transitions, resolved at load.
     pub(super) connections: Arc<super::collision::ConnectionCache>,
 }
@@ -421,6 +423,7 @@ impl BlockRegistry {
         use unastar_data::blocks::ALL_BLOCKS;
 
         self.entries.clear();
+        self.collision_overhangs = false;
         self.id_map.clear();
         self.name_map.clear();
 
@@ -442,6 +445,7 @@ impl BlockRegistry {
             // Fill the runtime_id -> entry mapping for every state.
             for rid in entry.min_state_id..=entry.max_state_id {
                 self.runtime_id_map[rid as usize] = entry_index;
+                self.collision_overhangs |= super::collision::overhangs_column(rid);
                 let hash = block.network_hashes[(rid - entry.min_state_id) as usize];
                 self.network_hashes[rid as usize] = hash;
                 assert!(
@@ -488,6 +492,7 @@ impl BlockRegistry {
         let index = self.entries.len();
         for state in states {
             self.runtime_id_map[state as usize] = index;
+            self.collision_overhangs |= super::collision::overhangs_column(state);
             self.network_hashes[state as usize] = block.network_hash(state);
         }
         self.id_map.insert(data.id, index);

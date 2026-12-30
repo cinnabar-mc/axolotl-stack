@@ -1,11 +1,11 @@
-//! End-to-end chunk loading benchmark over loopback RakNet.
+//! End-to-end chunk loading benchmark over loopback NetherNet.
 //!
 //! Real jolyne clients join a server, request a render radius and record
 //! when every chunk of their view arrives; optionally they then fly in a
 //! straight line at elytra speed and record how far the terrain lags behind.
 //! The server is either a release `unastar` executable that this benchmark
-//! launches in a scratch directory (`--server-exe`), or any running Bedrock
-//! server (`--addr`, e.g. BDS 1.26.51 on a non-default port).
+//! launches in a scratch directory (`--server-exe`), or a compatible NetherNet
+//! server (`--addr`).
 //!
 //! ```text
 //! cargo build --release -p unastar --features java-worldgen --example load_bench
@@ -23,6 +23,9 @@
 
 #![allow(clippy::too_many_arguments)]
 
+#[path = "../tests/support/loopback.rs"]
+mod loopback;
+
 use std::collections::{HashMap, HashSet};
 use std::io::Write as _;
 use std::net::SocketAddr;
@@ -31,7 +34,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use jolyne::stream::RakNetTransport;
+use jolyne::stream::NetherNetTransport;
 use jolyne::valentine::types::{
     EnumsPlayerAuthInputPacketPayloadInputData, PlayerInputTick, Vec2, Vec3,
 };
@@ -147,7 +150,7 @@ fn parse_args() -> Args {
 #[derive(Debug, Default, Serialize)]
 struct PlayerResult {
     name: String,
-    /// RakNet connected to `join` returned (`PlayStatus(PlayerSpawn)` seen);
+    /// NetherNet connected to `join` returned (`PlayStatus(PlayerSpawn)` seen);
     /// every time below shares this origin.
     join_ms: f64,
     /// First `LevelChunk` (chunks that arrive during the join are only
@@ -276,7 +279,7 @@ async fn run(args: Args) -> RunResult {
                 .prefix("unastar-load-bench-")
                 .tempdir()
                 .expect("scratch directory");
-            let addr = free_loopback_port();
+            let addr = loopback::address();
             write_config(dir.path(), &args, addr);
             if args.world == "generated" {
                 let mut server = ServerProcess::start(exe, dir.path());
@@ -330,17 +333,8 @@ async fn run(args: Args) -> RunResult {
     result
 }
 
-fn free_loopback_port() -> SocketAddr {
-    let port = std::net::UdpSocket::bind("127.0.0.1:0")
-        .and_then(|socket| socket.local_addr())
-        .expect("free loopback port")
-        .port();
-    ([127, 0, 0, 1], port).into()
-}
-
 fn write_config(dir: &Path, args: &Args, addr: SocketAddr) {
     let mut config = unastar::UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = args.players as u32 + 1;
@@ -473,16 +467,17 @@ fn flight_direction(index: usize) -> (f32, f32) {
 }
 
 /// Connects (retrying while the server starts) and joins. Returns when the
-/// RakNet connection was established, and the joined session.
+/// NetherNet connection was established, and the joined session.
 async fn connect(
     addr: SocketAddr,
     radius: i32,
     name: &str,
 ) -> (
     Instant,
-    BedrockStream<Play, Client, RakNetTransport>,
+    BedrockStream<Play, Client, NetherNetTransport>,
     jolyne::GameData,
 ) {
+    let handshake = ClientHandshakeConfig::random(addr, name);
     let started = Instant::now();
     loop {
         let config = ClientConfig {
@@ -491,16 +486,13 @@ async fn connect(
         };
         match tokio::time::timeout(
             Duration::from_secs(3),
-            BedrockStream::connect_with(addr, config),
+            BedrockStream::connect_with(&handshake, config),
         )
         .await
         {
             Ok(Ok(stream)) => {
                 let connected = Instant::now();
-                let (play, game_data) = stream
-                    .join(ClientHandshakeConfig::random(addr, name))
-                    .await
-                    .expect("join completes");
+                let (play, game_data) = stream.join(handshake).await.expect("join completes");
                 return (connected, play, game_data);
             }
             Ok(Err(_)) | Err(_) if started.elapsed() < Duration::from_secs(60) => {
@@ -635,7 +627,7 @@ async fn terrain_packet(
 /// Sends the queued sub-chunk requests of this client tick, relative to the
 /// player's chunk, at most [`MAX_SUBCHUNK_OFFSETS`] offsets per packet.
 async fn flush_requests(
-    play: &mut BedrockStream<Play, Client, RakNetTransport>,
+    play: &mut BedrockStream<Play, Client, NetherNetTransport>,
     pending: &mut Vec<((i32, i32), i32)>,
     center: (i32, i32),
 ) {
@@ -804,7 +796,7 @@ async fn measure_player(
 }
 
 async fn fly(
-    play: &mut BedrockStream<Play, Client, RakNetTransport>,
+    play: &mut BedrockStream<Play, Client, NetherNetTransport>,
     terrain: &mut Terrain,
     position: &mut Vec3,
     tick: &mut u64,
@@ -936,7 +928,7 @@ async fn fly(
 
 /// Ops `name` on the server's console and waits until its client is told.
 async fn become_operator(
-    play: &mut BedrockStream<Play, Client, RakNetTransport>,
+    play: &mut BedrockStream<Play, Client, NetherNetTransport>,
     console: &Console,
     name: &str,
 ) {
@@ -964,7 +956,7 @@ async fn become_operator(
 }
 
 /// Sends an operator command.
-async fn command(play: &mut BedrockStream<Play, Client, RakNetTransport>, line: &str) {
+async fn command(play: &mut BedrockStream<Play, Client, NetherNetTransport>, line: &str) {
     use jolyne::valentine::CommandRequestPacket;
     use jolyne::valentine::types::CommandOriginData;
     let _ = play
@@ -986,7 +978,7 @@ async fn command(play: &mut BedrockStream<Play, Client, RakNetTransport>, line: 
 /// away, sends `/kill` and respawns like a client (`Respawn` client-ready and
 /// `PlayerAction` respawn once the server is ready).
 async fn jump(
-    play: &mut BedrockStream<Play, Client, RakNetTransport>,
+    play: &mut BedrockStream<Play, Client, NetherNetTransport>,
     terrain: &mut Terrain,
     position: &mut Vec3,
     tick: &mut u64,
@@ -1127,7 +1119,7 @@ async fn jump(
 }
 
 async fn send_input(
-    play: &mut BedrockStream<Play, Client, RakNetTransport>,
+    play: &mut BedrockStream<Play, Client, NetherNetTransport>,
     position: &mut Vec3,
     velocity: (f32, f32),
     tick: u64,

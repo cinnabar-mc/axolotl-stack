@@ -1,9 +1,10 @@
-//! Server status (MOTD) advertised to RakNet pings and NetherNet LAN discovery.
+//! Server status (MOTD) advertised to NetherNet clients.
 //!
 //! Mirrors gophertunnel's `ServerStatusProvider`: the listener asks the
 //! provider for a fresh [`ServerStatus`] every `status_refresh` interval and
 //! whenever a player joins or leaves.
 
+#[cfg(any(feature = "discovery", feature = "endpoint"))]
 use crate::valentine::{GAME_VERSION, PROTOCOL_VERSION};
 
 /// Game mode shown in the server list.
@@ -21,15 +22,6 @@ pub enum StatusGameMode {
 }
 
 impl StatusGameMode {
-    fn name(self) -> &'static str {
-        match self {
-            Self::Survival => "Survival",
-            Self::Creative => "Creative",
-            Self::Adventure => "Adventure",
-            Self::Spectator => "Spectator",
-        }
-    }
-
     #[cfg(any(feature = "discovery", feature = "endpoint"))]
     fn id(self) -> i32 {
         match self {
@@ -44,9 +36,9 @@ impl StatusGameMode {
 /// What the server list shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ServerStatus {
-    /// Primary MOTD line; `;` is stripped from the RakNet pong.
+    /// Primary MOTD line.
     pub server_name: String,
-    /// Secondary line (world/level name); `;` is stripped from the RakNet pong.
+    /// Secondary line (world/level name).
     pub sub_name: String,
     /// Players currently online.
     pub player_count: usize,
@@ -57,32 +49,13 @@ pub struct ServerStatus {
 }
 
 impl ServerStatus {
+    #[cfg(any(feature = "discovery", feature = "endpoint"))]
     fn advertised_max(&self) -> usize {
         if self.max_players == 0 {
             self.player_count + 1
         } else {
             self.max_players
         }
-    }
-
-    /// The RakNet unconnected-pong payload, in gophertunnel's field order.
-    /// The field after the game mode must be `1` or clients drop the pong. `port` is
-    /// where the server takes IPv4 players, `port_v6` where it takes IPv6 ones: BDS
-    /// 1.26.51 names both.
-    pub fn raknet_pong(&self, server_guid: u64, port: u16, port_v6: u16) -> String {
-        format!(
-            "MCPE;{};{};{};{};{};{};{};{};1;{};{};0;0;",
-            self.server_name.replace(';', ""),
-            PROTOCOL_VERSION,
-            GAME_VERSION,
-            self.player_count,
-            self.advertised_max(),
-            server_guid,
-            self.sub_name.replace(';', ""),
-            self.game_mode.name(),
-            port,
-            port_v6,
-        )
     }
 
     /// What the NetherNet endpoint answers to `GET /v1/join`.
@@ -159,18 +132,17 @@ impl StatusProvider for StaticStatus {
     }
 }
 
-#[cfg(test)]
+#[cfg(all(test, any(feature = "endpoint", feature = "discovery")))]
 mod tests {
     use super::*;
 
     #[test]
-    fn pong_matches_gophertunnel_layout_and_unlimited_max() {
-        let status = StaticStatus::new("A;B", "Jolyne").status(3, 0);
+    fn unlimited_max_advertises_one_free_place() {
         assert_eq!(
-            status.raknet_pong(42, 19132, 19133),
-            format!(
-                "MCPE;AB;{PROTOCOL_VERSION};{GAME_VERSION};3;4;42;Jolyne;Survival;1;19132;19133;0;0;"
-            )
+            StaticStatus::new("Test", "Jolyne")
+                .status(3, 0)
+                .advertised_max(),
+            4
         );
     }
 

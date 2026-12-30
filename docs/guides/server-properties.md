@@ -33,7 +33,7 @@ read too, at every start, so an existing server folder works. The rules
 | `server-public-ip` | `server.public_address` | told to clients beside the machine's own addresses. For a machine behind a router or in a cloud |
 | `server-portv6` | the port of `server.bind_address_v6` | gone from BDS 1.26.71. The address stays ours: `[::1]`. No effect with `transport=nethernet` |
 | `enable-lan-visibility` | `server.lan_visibility` | see [below](#which-ports-are-open) |
-| `transport` | `server.transport` | gone from BDS 1.26.71, which has NetherNet alone. Our default is `nethernet` too; `raknet` is for tools of ours |
+| `transport` | `server.transport` | gone from BDS 1.26.71, which has NetherNet alone. Only `nethernet` is accepted. Remove any old `raknet` selection |
 | `view-distance` | `server.max_chunk_radius` | from 5 |
 | `tick-distance` | `server.tick_distance` | 4 to 12; our default is 6, BDS's is 4 |
 | `player-idle-timeout` | `server.player_idle_timeout` | minutes; our default is 0 (never), BDS's file has 30 |
@@ -63,10 +63,8 @@ and error reports. Plugins are WebAssembly here ([plugins](plugins.md)).
 
 ## Which ports are open
 
-| `transport` | Ports | With `enable-lan-visibility`, unless only this machine reaches the address |
-| --- | --- | --- |
-| `raknet` | UDP: `bind_address`, and `bind_address_v6` for IPv6 | UDP 19132 (IPv4) and 19133 (IPv6), if the server's own ports are others |
-| `nethernet` (default) | TCP: `bind_address`. UDP: `udp_ports`, by default the same number, on every address of the machine, which all players share | UDP 7551 |
+NetherNet signals over TCP at `bind_address`. Players share `udp_ports`, by default the same port
+number on every interface. LAN discovery uses UDP 7551 when enabled on a non-loopback address.
 
 **To let players in from outside**, set `bind_address = "0.0.0.0:19132"` and let port 19132 through the firewall and the
 router, **TCP and UDP**. If the router shows another UDP port, or the machine does not have its public address itself,
@@ -76,9 +74,8 @@ set `udp_ports` and `public_address`.
 the same: Minecraft never uses `127.0.0.1` for it. It drops whatever comes from another machine unread, and nothing
 answers there before somebody asked at the HTTP port, which only this machine reaches. A firewall may ask about it at
 the first start. Joining from the same machine works whatever the answer; "no" is right when nobody else is to play.
-With `raknet` such a server opens nothing outside of `127.0.0.1` and `[::1]`.
 
-`bind_address` has to open, and with `nethernet` a UDP port on one address at least, or the server does not start. Each other port that cannot be opened (no IPv6 on the
+`bind_address` has to open, and a UDP port on one address at least, or the server does not start. Each other port that cannot be opened (no IPv6 on the
 machine, or another server has it) is a warning in the log, and the server runs
 without it. It is one server at every port: one player limit, one player list, one ban and allow list, the same
 login. Players may join at the ports for the local network too.
@@ -89,16 +86,13 @@ account. Whoever tries is told to add the server by its address. With `online_mo
 `lan_visibility = false` the HTTP port tells no name and no player count either, as on BDS, and players can still join.
 
 **Two servers on one machine:** each needs a port of its own, and only one of them has UDP port 7551; turn
-`lan_visibility` off on the others. With `raknet` a server whose own port is 19140 now also takes 19132, if other machines reach its
-address. A second server whose own port is 19132 then does not start, or, if it started first, the first one runs
-without the default port. Turn that off on every server but one: `lan_visibility = false` in `unastar.toml`, or
-`enable-lan-visibility=false`. BDS has the same conflict.
+`lan_visibility` off on the others.
 
 At UDP port 7551 only addresses on the machine's own networks are heard (with a `bind_address` of one interface, on that
 one's), because the sender of a datagram can be forged. If a server loses its own port for good, it saves and stops;
 want of file descriptors is waited out.
 
-With `nethernet`, `bind_address = "0.0.0.0:…"` takes IPv6 players as well, on one socket as on BDS, unless
+`bind_address = "0.0.0.0:…"` takes IPv6 players as well, on one socket as on BDS, unless
 `bind_address_v6` is `""`. A sign-in is proven by the signature of the client's offer. Clients keep the key of a server
 they once trusted: save it with `/serveridentity save`, or they ask again after each restart. One address (an IPv6 /64) may have 16 HTTP connections, make 16 offers in
 30 seconds at each of the two ports, and ask 120 times in 30 seconds at UDP port 7551; the addresses of an IPv6 /48

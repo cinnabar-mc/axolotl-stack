@@ -58,12 +58,7 @@ pub struct ConnectionOptions {
     /// Outbound packets per batch before the pending batch is sealed
     /// automatically (gophertunnel listeners reject more than 812).
     pub max_packets_per_outbound_batch: usize,
-    /// Pending (unsealed) payload bytes before the batch is sealed
-    /// automatically. RakNet peers reassemble a message from at most 512
-    /// split parts (about 700 KB at a 1400-byte MTU) and drop larger ones,
-    /// which stalls the ordered channel for good; the 256 KiB default keeps a
-    /// sealed batch well under that (compression only shrinks it, apart from
-    /// a few header bytes). One packet larger than this is still sealed alone.
+    /// Pending payload bytes before sealing. A larger packet is sealed alone.
     pub max_pending_bytes: usize,
     /// Sealed batches waiting for the transport, in bytes. A batch that would
     /// exceed it is dropped and the send fails with
@@ -178,11 +173,7 @@ pub struct BedrockListenerConfig {
     /// (self-signed tokens or legacy chains). Ignored in online mode, which
     /// only accepts provider-signed tokens. Default: `true`.
     pub allow_legacy_auth: bool,
-    /// Run the ECDH handshake and AES-CTR batch encryption where the game
-    /// secures the connection (RakNet). Default: `true`. The handshake is what
-    /// proves an online client holds its token's key there, so RakNet refuses
-    /// online mode without it. No meaning over a transport that secures itself
-    /// (NetherNet): there the handshake is always exchanged and never encrypts.
+    /// Enables game encryption on transports without their own security. NetherNet uses DTLS.
     pub encryption_enabled: bool,
     /// Batch compression negotiated in `NetworkSettings`.
     pub compression: CompressionConfig,
@@ -201,7 +192,7 @@ pub struct BedrockListenerConfig {
     pub max_players: usize,
     /// Admission check run after login verification; `None` admits everyone.
     pub admission: Option<Arc<dyn AdmissionHook>>,
-    /// Status (MOTD) advertised to RakNet pings and NetherNet LAN discovery.
+    /// Status (MOTD) advertised to the HTTP endpoint and LAN discovery.
     pub status: Option<Arc<dyn StatusProvider>>,
     /// How often the advertised status is refreshed (gophertunnel: 4 s).
     pub status_refresh: Duration,

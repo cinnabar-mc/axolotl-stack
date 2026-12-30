@@ -4,6 +4,9 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	"crypto/rand"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
@@ -19,6 +22,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/df-mc/go-nethernet"
+	"github.com/df-mc/go-nethernet/endpoint"
 	"github.com/google/uuid"
 	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -208,7 +213,13 @@ func (c *capture) packet(header packet.Header, payload []byte, src, _ net.Addr) 
 		return
 	}
 	direction := "c2s"
-	if src.String() == c.remote {
+	var source string
+	if addr, ok := src.(*nethernet.Addr); ok {
+		source = addr.NetworkID
+	} else {
+		source = src.String()
+	}
+	if source == c.remote {
 		direction = "s2c"
 	}
 	var raw bytes.Buffer
@@ -256,6 +267,34 @@ func delay(ctx context.Context, ms int64) error {
 	}
 }
 
+// The pinned dialer keeps its login key private and only signs offers for online users.
+// NetherNet requires the offline login to prove the same key as the offer.
+type offlineProtocol struct {
+	minecraft.Protocol
+	key *ecdsa.PrivateKey
+}
+
+func (p offlineProtocol) ConvertFromLatest(pk packet.Packet, conn *minecraft.Conn) []packet.Packet {
+	if request, ok := pk.(*packet.Login); ok {
+		request.ConnectionRequest = login.EncodeOffline(conn.IdentityData(), conn.ClientData(), p.key, false)
+	}
+	return p.Protocol.ConvertFromLatest(pk, conn)
+}
+
+func dialOffline(ctx context.Context, dialer minecraft.Dialer, address string) (*minecraft.Conn, error) {
+	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	offer, err := nethernet.SelfSignedIdentity(key, "https://authorization.franchise.minecraft-services.net/")
+	if err != nil {
+		return nil, err
+	}
+	dialer.Protocol = offlineProtocol{Protocol: minecraft.DefaultProtocol, key: key}
+	network := minecraft.NetherNet{Signaling: endpoint.NewClient(), Dialer: nethernet.Dialer{Identity: offer}}
+	return dialer.DialContextNetwork(ctx, network, address)
+}
+
 func run(ctx context.Context, address, scenarioName, scenariosPath, output string) (result error) {
 	id, script, err := loadScenario(scenariosPath, scenarioName)
 	if err != nil {
@@ -271,7 +310,8 @@ func run(ctx context.Context, address, scenarioName, scenariosPath, output strin
 	}
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	capture := newCapture(file, remote.String(), cancel)
+	endpointURL := "http://" + remote.String()
+	capture := newCapture(file, endpointURL, cancel)
 	defer func() { result = errors.Join(result, capture.finish(), file.Close()) }()
 	dialer := minecraft.Dialer{
 		IdentityData: login.IdentityData{DisplayName: id.DisplayName, Identity: id.UUID},
@@ -292,7 +332,7 @@ func run(ctx context.Context, address, scenarioName, scenariosPath, output strin
 	}
 	joinCtx, joinCancel := context.WithTimeout(ctx, 60*time.Second)
 	defer joinCancel()
-	conn, err := dialer.DialContext(joinCtx, "raknet", remote.String())
+	conn, err := dialOffline(joinCtx, dialer, endpointURL)
 	if err != nil {
 		return fmt.Errorf("offline login: %w", err)
 	}
@@ -448,11 +488,10 @@ func run(ctx context.Context, address, scenarioName, scenariosPath, output strin
 }
 
 func main() {
-	address := flag.String("address", "127.0.0.1:19132", "BDS RakNet endpoint (offline authentication required)")
+	address := flag.String("address", "127.0.0.1:19132", "BDS NetherNet endpoint (offline authentication required)")
 	scenario := flag.String("scenario", "join-idle", "shared scenario name")
 	scenarios := flag.String("scenarios", "../scenarios.json", "shared scenario JSON")
 	output := flag.String("output", "", "output packet JSONL path (required)")
-	linger := flag.Duration("linger", 0, "keep the process alive this long after the scenario so go-raknet can finish its close handshake (RakNet captures)")
 	flag.Parse()
 	if *output == "" || flag.NArg() != 0 {
 		flag.Usage()
@@ -461,7 +500,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	err := run(ctx, *address, *scenario, *scenarios, *output)
-	time.Sleep(*linger)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

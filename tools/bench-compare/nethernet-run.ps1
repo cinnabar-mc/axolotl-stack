@@ -1,7 +1,7 @@
 #requires -Version 7.0
 [CmdletBinding()]
 param(
-    [ValidateRange(5, 99)][int]$Rounds = 5,
+    [ValidateRange(3, 99)][int]$Rounds = 5,
     [ValidateRange(1, 100000)][int]$Count = 100,
     [ValidateRange(1, 100000)][int]$SplitCount = 10,
     [string]$Output = (Join-Path $PSScriptRoot 'results'),
@@ -18,16 +18,8 @@ Write-Host "Raw NetherNet evidence: $Evidence"
 if (!(Get-Command go -ErrorAction SilentlyContinue) -and (Test-Path 'C:/Program Files/Go/bin/go.exe')) {
     $env:PATH = 'C:\Program Files\Go\bin;' + $env:PATH
 }
-$Suffix = if ($IsWindows) { '.exe' } else { '' }
-$CinnabarManifest = Join-Path $PSScriptRoot 'cinnabar/Cargo.toml'
-# CARGO_TARGET_DIR is honoured so executables can be kept at paths that already
-# carry host-firewall rules (every server here binds 127.0.0.1 only).
-$TargetDir = if ($env:CARGO_TARGET_DIR) { [IO.Path]::GetFullPath($env:CARGO_TARGET_DIR) } else { Join-Path $Repo 'target' }
-$Executables = @{
-    rust = Join-Path $TargetDir "release/bench-compare$Suffix"
-    cinnabar = Join-Path $(if ($env:CARGO_TARGET_DIR) { $TargetDir } else { Join-Path $PSScriptRoot 'cinnabar/target' }) "release/cinnabar-bench$Suffix"
-    go = Join-Path $Cache "go-bench$Suffix"
-}
+. (Join-Path $PSScriptRoot 'build.ps1')
+$Executables = Get-BenchmarkExecutables $Repo $Cache
 $ParentProcess = [Diagnostics.Process]::GetCurrentProcess()
 $OldAffinity = $ParentProcess.ProcessorAffinity
 $OldEnvironment = @{}
@@ -73,19 +65,7 @@ Push-Location $Repo
 try {
     # Only logical CPUs 24..31, including dependency builds and all toolchain queries.
     $ParentProcess.ProcessorAffinity = [IntPtr]4278190080
-    if (!$SkipBuild) {
-        & git submodule update --init crates/valentine_gen/protocolgen
-        if ($LASTEXITCODE) { throw 'Submodule initialization failed' }
-        & cargo build --release -j 8 -p bench-compare
-        if ($LASTEXITCODE) { throw 'Rust build failed' }
-        & cargo build --release -j 8 --manifest-path $CinnabarManifest --locked
-        if ($LASTEXITCODE) { throw 'Cinnabar build failed' }
-        Push-Location (Join-Path $PSScriptRoot 'go')
-        try {
-            & go build -p 8 -o $Executables.go .
-            if ($LASTEXITCODE) { throw 'Go build failed' }
-        } finally { Pop-Location }
-    }
+    if (!$SkipBuild) { Build-BenchmarkExecutables $Executables }
     $metadata = @{
         utc = [DateTime]::UtcNow.ToString('o'); rounds = $Rounds; count = $Count; split_count = $SplitCount
         warmup_echoes = 1; build_affinity_logical_cpus = @(24..31); build_jobs = 8

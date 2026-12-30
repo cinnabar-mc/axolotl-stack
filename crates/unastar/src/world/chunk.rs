@@ -755,6 +755,28 @@ pub struct PalettedStorage {
 }
 
 impl Chunk {
+    /// Heap payload of generated terrain, before storage and live-world state.
+    pub(super) fn terrain_heap_bytes(&self) -> usize {
+        let palette = |storage: &PalettedStorage| {
+            (storage.palette.capacity() + storage.indices.capacity()) * size_of::<u32>()
+        };
+        let mut bytes = self.sub_chunks.capacity() * size_of::<SubChunk>()
+            + self.biomes.capacity() * size_of::<PalettedStorage>()
+            + self.biomes.iter().map(palette).sum::<usize>()
+            + self.inhabitants.capacity() * size_of::<Inhabitant>()
+            + self.block_entities.capacity() * size_of::<BlockEntity>();
+        for section in &self.sub_chunks {
+            bytes += palette(&section.storage);
+            if let Some(layer) = &section.secondary {
+                bytes += size_of::<SecondaryStorage>() + palette(&layer.storage);
+            }
+        }
+        for actor in &self.block_entities {
+            bytes += actor.bedrock_bytes().map_or(0, <[u8]>::len);
+        }
+        bytes
+    }
+
     /// The heights a chunk has memory for, whatever its dimension. Which
     /// heights blocks can be at is the dimension's to say
     /// ([`DimensionRules::build`](crate::dimension::DimensionRules)).

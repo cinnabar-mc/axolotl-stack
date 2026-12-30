@@ -1,11 +1,13 @@
-//! End to end over loopback RakNet: a client that calls itself the server's
+//! End to end over loopback NetherNet: a client that calls itself the server's
 //! operator, by name and by XUID, in a login nobody signed. A server without
 //! online authentication lets it in and gives it nothing.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
 
-use std::net::{SocketAddr, UdpSocket};
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,7 +17,7 @@ use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use jolyne::BedrockStream;
 use jolyne::error::AuthError;
 use jolyne::stream::client::{ClientHandshakeConfig, MultiplayerTokenSource};
-use jolyne::stream::transport::RakNetTransport;
+use jolyne::stream::transport::NetherNetTransport;
 use jolyne::stream::{Client, Handshake};
 use jolyne::valentine::{CommandRequestPacket, McpePacket, McpePacketData};
 use unastar::config::{SpawnLocation, SpawnRule, UnastarConfig};
@@ -54,12 +56,8 @@ fn a_claimed_identity_gives_no_operator_rights() {
         format!(r#"[{{"permission":"operator","xuid":"{XUID}"}}]"#),
     )
     .unwrap();
-    let address: SocketAddr = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap();
+    let address = loopback::address();
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.max_chunk_radius = 2;
@@ -83,9 +81,17 @@ fn a_claimed_identity_gives_no_operator_rights() {
             .unwrap();
         let server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
+        let handshake = ClientHandshakeConfig::with_xbox_live(
+            address,
+            p384::SecretKey::random(&mut rand::thread_rng()),
+            NAME,
+            uuid::Uuid::new_v4(),
+            Arc::new(Forged),
+        );
         let mut attempts = 0;
         let client = loop {
-            match BedrockStream::<Handshake, Client, RakNetTransport>::connect(address).await {
+            match BedrockStream::<Handshake, Client, NetherNetTransport>::connect(&handshake).await
+            {
                 Ok(client) => break client,
                 Err(_) if attempts < 50 => {
                     attempts += 1;
@@ -94,13 +100,6 @@ fn a_claimed_identity_gives_no_operator_rights() {
                 Err(error) => panic!("connect: {error}"),
             }
         };
-        let handshake = ClientHandshakeConfig::with_xbox_live(
-            address,
-            p384::SecretKey::random(&mut rand::thread_rng()),
-            NAME,
-            uuid::Uuid::new_v4(),
-            Arc::new(Forged),
-        );
         let (mut client, _game) = tokio::time::timeout(TIMEOUT, client.join(handshake))
             .await
             .expect("join in time")

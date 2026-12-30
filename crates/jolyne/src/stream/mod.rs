@@ -52,8 +52,6 @@ pub use link::BedrockTransport;
 use slots::Seat;
 #[cfg(feature = "nethernet")]
 pub use transport::NetherNetTransport;
-#[cfg(feature = "raknet")]
-pub use transport::RakNetTransport;
 pub use transport::Transport;
 
 mod sealed {
@@ -393,42 +391,9 @@ where
     }
 }
 
-#[cfg(feature = "raknet")]
-pub mod raknet_types {
-    //! Phase aliases over RakNet. The `Stream` suffix keeps them apart from
-    //! the sans-IO owners in `proto` (`proto::server::ServerHandshake`, ...).
-    use super::*;
-
-    /// Server connection over RakNet; network settings not yet negotiated.
-    pub type ServerHandshakeStream = BedrockStream<Handshake, Server, RakNetTransport>;
-    /// Server connection over RakNet; login pending.
-    pub type ServerLoginStream = BedrockStream<Login, Server, RakNetTransport>;
-    /// Server connection over RakNet; encryption handshake pending.
-    pub type ServerSecurePendingStream = BedrockStream<SecurePending, Server, RakNetTransport>;
-    /// Server connection over RakNet; resource packs pending.
-    pub type ServerResourcePacksStream = BedrockStream<ResourcePacks, Server, RakNetTransport>;
-    /// Server connection over RakNet; `StartGame` pending.
-    pub type ServerStartGameStream = BedrockStream<StartGame, Server, RakNetTransport>;
-    /// Server connection over RakNet; spawned and exchanging game packets.
-    pub type ServerPlayStream = BedrockStream<Play, Server, RakNetTransport>;
-
-    /// Client connection over RakNet; network settings not yet negotiated.
-    pub type ClientHandshakeStream = BedrockStream<Handshake, Client, RakNetTransport>;
-    /// Client connection over RakNet; login pending.
-    pub type ClientLoginStream = BedrockStream<Login, Client, RakNetTransport>;
-    /// Client connection over RakNet; encryption handshake pending.
-    pub type ClientSecurePendingStream = BedrockStream<SecurePending, Client, RakNetTransport>;
-    /// Client connection over RakNet; resource packs pending.
-    pub type ClientResourcePacksStream = BedrockStream<ResourcePacks, Client, RakNetTransport>;
-    /// Client connection over RakNet; `StartGame` pending.
-    pub type ClientStartGameStream = BedrockStream<StartGame, Client, RakNetTransport>;
-    /// Client connection over RakNet; spawned and exchanging game packets.
-    pub type ClientPlayStream = BedrockStream<Play, Client, RakNetTransport>;
-}
-
 #[cfg(feature = "nethernet")]
 pub mod nethernet_types {
-    //! Phase aliases over NetherNet (see [`super::raknet_types`]).
+    //! Phase aliases over NetherNet.
     use super::*;
 
     /// Server connection over NetherNet; network settings not yet negotiated.

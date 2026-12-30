@@ -142,23 +142,20 @@ Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
 wire byte), and the charge is held until the game tick that applied it is over. A session
-has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
-and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
-session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
-server. Outbound queues and what a handler allocates are not counted. The limits are constants,
-not settings.
+has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. NetherNet holds up to
+3.25 MiB of received messages per session, including the receive window.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays
 connected, so a slow tick delays players instead of disconnecting them. Two things no honest
 client does end the connection with a `Disconnect`: sending more than 3,200 packets ahead of 1,280 per second
 of real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
-"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
-dropped by RakNet at 2 MiB or 1,024 messages.
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). NetherNet's receive window
+applies backpressure while a session waits.
 
 The server takes players over NetherNet: HTTP at the TCP port of `server.bind_address`, then WebRTC at
-`server.udp_ports`, and discovery on the local network at UDP port 7551. With `server.transport = "raknet"` it
-listens on `server.bind_address`, on `server.bind_address_v6`, and for the local network at the default ports
-instead ([which ports](../../docs/guides/server-properties.md#which-ports-are-open),
+`server.udp_ports`, and discovery on the local network at UDP port 7551. Remove old
+`transport = "raknet"` settings or change them to `"nethernet"` before starting
+([which ports](../../docs/guides/server-properties.md#which-ports-are-open),
 [decision 0157](../../docs/decisions/0157-every-listener-is-a-door-to-one-server.md)). All
 listeners share the limits above.
 
@@ -256,8 +253,7 @@ Each player may send as many inputs as the time that went by has ticks
 (`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second of
 real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes
 dimension or gets on a mount, and a mount hears only of inputs that are played. One that was silent for a
-while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
-the connection up, and on all it played while the server itself stood still: that time
+while (a lag spike) catches up on up to 100 inputs, plus all it played while the server itself stood still: that time
 counts for the ticks it takes to read it at 16 inputs a tick, a quarter of the packets
 read, and is gone then, whatever the client sends. An input past that is not played: the copy stays, the
 client is corrected, never disconnected, and only what it sends once counts (rotation,
@@ -312,23 +308,30 @@ After joining, a new view distance uses the same server cap. The server publishe
 the changed view in the request tick, even if the player stands still.
 
 Chunk streaming (`world::ecs::streaming`) reads, generates and encodes full
-columns in the background. All players share each revision. A worker rebuilds
-only the edited sections. If another edit makes its result stale, the tick
-patches the changed sections and refreshes affected heights so the view can
-advance. The send window counts uncompressed bytes with room for framing.
-Each player's view is
-the columns up to `r` along each axis with the corners cut off, as BDS streams them, sent nearest first, and columns a moving player
+columns in the background. Ticking areas, game requests and prefetches skip
+network encoding until a player needs the column. Viewers share one encoding
+per revision. Each player can wait on up to 16 snapshots, within the remaining
+send window. A full transport or session queue stops new snapshots. Sent columns
+stay loaded until viewer registration. The last viewer releases the bytes when
+no send is pending. A worker rebuilds only the edited sections. If another edit
+makes its result stale, the tick patches the changed sections and refreshes
+affected heights so the view can advance. The send window counts uncompressed
+bytes with room for framing.
+
+Each player's view covers the columns up to `r` along each axis with the corners
+cut off, as BDS streams them, sent nearest first. Columns a moving player
 reaches within two seconds are loaded before they enter it. The loader indexes
 unscheduled columns, storage misses and resident columns in the same view order.
 A stationary view updates only changed entries. Sending is not capped
 per tick: a send window of unacknowledged columns and a 512 KiB budget on what the
-RakNet session still holds bound it. That is an intended deviation from BDS's
+transport still holds bound it. That is an intended deviation from BDS's
 bursts of 20 `LevelChunk`s (see `docs/quirks/bds.md`). Unloaded chunks are written
 in the background; a column whose write fails comes back loaded and is retried.
 Up to 256 columns per dimension are queued, generating or generated and not spawned
 yet, so a generation worker takes the next one as soon as it finished the last. Every
-tick asks for more, first for columns the game waits for, ranks the waiting columns
-by how near a player wants them and drops those that left every view. Java terrain is
+tick admits game requests first, then views, prefetches and kept terrain. Reads
+and generations each take the nearest candidates and rotate among tied players
+across ticks. The pool reorders queued work and drops unwanted columns. Java terrain is
 generated in parallel (one lock per chunk; see `world::generator::pipeline`).
 Load timings, method and history are in
 [`tools/perf/README.md`](../../tools/perf/README.md).
@@ -478,8 +481,12 @@ decoration stage (features and structures) runs only for generators that decorat
 Decoration overlays over shared (cached) protos clone only modified sub-chunks,
 not whole neighbouring chunks or biome storage. Sparse block actors have an
 independent lazy overlay; ordered block/actor journals preserve the same
-invalidation and replay semantics. Native in-order sessions mutate their chunks
-directly.
+invalidation and replay semantics. Independent generators release a journal
+after all nine targets use it and a proto after all nine origins and its own
+target use it. Each independent replay cache holds at most 16,384 idle entries
+by default. Each dimension budgets 256 MiB for idle protos and 64 MiB for idle
+journals, measured by estimated payload size. Active readers and cache metadata
+use additional memory. Native in-order sessions mutate their chunks directly.
 Legacy projection gates run through `cargo test -p unastar --features java-worldgen --test worldgen_parity`.
 They cover terrain/surface metrics, projected proto voxels, biomes and spawn, not
 literal canonical Java-state equality. `worldgen_parity_report` prints those
@@ -1634,9 +1641,9 @@ blocks; clients get the `PistonArm` and `MovingBlock` actors. Actors are not pus
 Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every block they
 break (and what a broken container held) and hurt and push actors by distance and exposure,
 compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
-blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
-read each cell around it once (`explosion/cells.rs`). Simultaneous fuses share a
-column index and reuse scratch storage. A later blast sees drops from earlier ones.
+blocks by distribution, each hurt and push exactly. Simultaneous fuses index actors in
+4×4×4 buckets. Each blast sees earlier drops and moves. Rays and sight lines reuse cells
+while the surrounding chunk revisions match (`explosion/cells.rs`).
 Power primes TNT in the circuit update; the
 primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
 sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and

@@ -2,19 +2,22 @@
 
 Compare the actual offline client traffic sent by the pinned gophertunnel fork and jolyne to vanilla BDS, and retain vanilla replies as a behavioral reference. This tool measures divergences; it does not assert the clients are equivalent. Real Minecraft is an optional later capture and is **never started by `run.ps1`**.
 
-**Observed acceptance status:** both offline clients spawn on BDS 1.26.51 and
+Live runs use NetherNet HTTP signaling. The pinned 1.26.51 harness and current Jolyne use different protocol versions.
+
+**Historical acceptance status:** both offline clients spawn on BDS 1.26.51 and
 complete `join-idle` and `join-chat`. The original packet-reader rejection was
 BDS's metadata validation rejecting retired UWP `DeviceOS: 7`, not malformed
 length prefixes. The shared identity now uses Android (`1`); jolyne additionally
 sends a modern multiplayer identity token. See the [secret-free observed
 report](examples/rejected-login.md) for byte regressions, counts, and remaining
-differences. The Go reference is unmodified.
+differences.
 
 ## Prerequisites
 
 Windows x64, PowerShell 7, Python 3.12, the repository's pinned Rust toolchain, and Go. If Go is absent, install it with `winget install GoLang.Go` and reopen the terminal (or add `C:\Program Files\Go\bin` to PATH). Endstone 0.11.12 is pinned to the BDS 1.26.51 baseline. Setup downloads BDS from Mojang; binaries, worlds, logs, and virtual environments are ignored and must never be redistributed. Read and comply with the [Minecraft EULA](https://www.minecraft.net/eula).
 
-The reference pins are HashimTheArab/gophertunnel `80c811b6186016b3860c358368cfa47e507f26e9` and lunar-bedrock/go-raknet `6124f52657d4d5f006ea2af2d525260998dd3173` (moved from `87a6b7e53799` on 2026-10-24, matching `tools/bench-compare/go`); `gt-client/go.mod` records exact pseudo-versions through replacements of the original sandertv module paths. The fork's go-nethernet and go-xsapi versions remain unchanged.
+The Go harness keeps HashimTheArab/gophertunnel at `80c811b6186016b3860c358368cfa47e507f26e9` for BDS 1.26.51.
+It uses go-nethernet v1.0.26 to sign the offer and reuses that key for the offline login. See [go.mod](gt-client/go.mod) for the full pins.
 
 ## Run
 
@@ -48,9 +51,7 @@ cargo run -p client-diff -- diff tools/client-diff/gt-client/gt.jsonl jolyne.jso
 
 `diff` accepts two or more logs and compares each subsequent log with the first. Direction is filtered before alignment. Reports contain an exact packet-ID LCS sequence alignment, original side-by-side hex dumps (different bytes bracketed), and identical/masked-equal/different/missing counts. Missing counts include unmatched packets from either side. Very large captures fail explicitly rather than allocating an unbounded alignment matrix.
 
-`run.ps1 -Port <udp-port>` moves the vanilla server off 19132 (it rewrites the
-port lines of the harness-owned runtime `server.properties`; IPv6 uses
-`Port+1`), so the harness can run next to another server.
+`run.ps1 -Port <port>` sets the loopback HTTP and UDP ports together so the harness can run alongside another server.
 
 ## Codec conformance
 
@@ -144,10 +145,6 @@ Edit `scenarios.json`, shared by both clients. Each scenario has `steps`, `idle_
 ## Later: real Minecraft
 
 `real-client/launch.ps1` is a manual launcher only. It opens a `minecraft://connect/` URI, waits, and terminates the game process. Review its parameters/help and explicitly run it only when a user is present, BDS/Endstone is ready, and the player can complete any interactive client setup. Capture through Endstone and compare that capture using `diff`; no game invocation belongs in automated verification.
-
-## RakNet wire captures
-
-`raknet/capture.ps1` records Mojang RakNet (BDS) behaviour through a loopback recording relay under path-MTU limits, loss, reordering, kicks and client silence; `real-client/capture.ps1` records the Minecraft client the same way in one command. Both feed `crates/tokio-raknet/tests/capture_diff.rs`; see [raknet/README.md](raknet/README.md). The `raknet-idle` and `raknet-kick` scenarios and the bot's `-linger` flag exist for these captures.
 
 ## Version compatibility
 

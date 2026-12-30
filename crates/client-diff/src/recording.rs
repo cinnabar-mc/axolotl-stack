@@ -29,7 +29,7 @@ use bytes::Bytes;
 use ctr::cipher::{KeyIvInit, StreamCipher};
 use jolyne::{
     proto::raw::decode_packet_raw,
-    stream::transport::{Datagram, Framing, RakNetTransport, Security, Transmit, Transport},
+    stream::transport::{Datagram, Framing, Security, Transmit, Transport},
     valentine::{McpePacketArgs, McpePacketData},
 };
 use p384::{PublicKey, SecretKey, pkcs8::DecodePublicKey};
@@ -268,7 +268,7 @@ impl Recorder {
 }
 
 /// A transport that records every frame it sends and receives.
-pub struct RecordingTransport<T = RakNetTransport> {
+pub struct RecordingTransport<T> {
     inner: T,
     recorder: Arc<Mutex<Recorder>>,
 }
@@ -343,37 +343,6 @@ impl<T: Transport> Transport for RecordingTransport<T> {
     fn latency(&self) -> Option<Duration> {
         self.inner.latency()
     }
-}
-
-/// Opens a RakNet connection to `address` (30 s timeout) wrapped in a
-/// recording transport.
-pub async fn connect(
-    address: SocketAddr,
-    recorder: Arc<Mutex<Recorder>>,
-) -> Result<RecordingTransport> {
-    connect_from(address, None, recorder).await
-}
-
-/// [`connect`] from `local` instead of the address of the server's family.
-pub async fn connect_from(
-    address: SocketAddr,
-    local: Option<SocketAddr>,
-    recorder: Arc<Mutex<Recorder>>,
-) -> Result<RecordingTransport> {
-    let config = tokio_raknet::transport::RaknetStreamConfig {
-        local_addr: local,
-        ..Default::default()
-    };
-    let socket = tokio::time::timeout(
-        Duration::from_secs(30),
-        tokio_raknet::RaknetStream::connect_with_config(address, config),
-    )
-    .await
-    .context("RakNet connection timeout")??;
-    Ok(RecordingTransport::new(
-        RakNetTransport::new(socket),
-        recorder,
-    ))
 }
 
 #[cfg(test)]

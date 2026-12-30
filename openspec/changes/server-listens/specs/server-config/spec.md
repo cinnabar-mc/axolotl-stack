@@ -7,29 +7,16 @@ The first listener SHALL bind `server.bind_address`, which MUST default to the l
 - **WHEN** the server starts with the default configuration
 - **THEN** it listens at TCP `127.0.0.1:19132`, its UDP port takes datagrams of this machine alone, and it advertises `Unastar Server` with a limit of 20
 
-Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile::default`), crates/unastar/src/server/listeners.rs (`bind`), crates/unastar/src/server/runtime.rs (`run`), crates/jolyne/tests/raknet_listener.rs (`listener_advertises_status_and_enforces_max_players`)
+Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile::default`), crates/unastar/src/server/listeners.rs (`bind`), crates/unastar/src/server/runtime.rs (`run`), crates/jolyne/tests/endpoint_listener.rs (`listener_advertises_status_and_enforces_max_players`)
 
 ## ADDED Requirements
 
-### Requirement: Further RakNet listeners
-With `transport = "raknet"` the server SHALL also listen on `server.bind_address_v6` unless it is empty, and with `server.lan_visibility` on port 19132 (IPv4) or 19133 (IPv6) of each address whose own port is another. It MUST NOT open the latter for a loopback address. One that cannot be opened MUST be a warning, not an error.
-
-#### Scenario: Other ports
-- **WHEN** the addresses are `0.0.0.0:19140` and `[::]:19141` and `lan_visibility` is on
-- **THEN** the server also listens on `0.0.0.0:19132` and `[::]:19133`, and every pong names the ports 19140 and 19141
-
-#### Scenario: A port that is taken
-- **WHEN** another program has the IPv6 port
-- **THEN** the log says so and the server runs without it
-
-Evidence: crates/unastar/src/server/listeners.rs (`further`, tests `the_default_ports_are_opened_beside_others_where_somebody_can_ask`, `only_the_first_door_has_to_open`)
-
 ### Requirement: NetherNet as the transport
-With `transport = "nethernet"`, the default, the server SHALL take NetherNet players through HTTP signaling at the TCP port of `server.bind_address`, under its saved identity key, and MUST NOT open RakNet. `0.0.0.0` MUST take IPv6 peers too unless `bind_address_v6` is empty. With `lan_visibility`, except on a loopback address, it SHALL answer discovery at UDP port 7551, to neighbours alone.
+The server SHALL take NetherNet players through HTTP signaling at the TCP port of `server.bind_address`, under its saved identity key, and MUST reject other transports. `0.0.0.0` MUST take IPv6 peers too unless `bind_address_v6` is empty. With `lan_visibility`, except on a loopback address, it SHALL answer discovery at UDP port 7551, to neighbours alone.
 
 #### Scenario: Status
 - **WHEN** a client asks `GET /v1/join`
-- **THEN** it gets the name, the players and the limit that a RakNet pong would have, or an empty body while `lan_visibility` is off
+- **THEN** it gets the name, the players and the limit of the server, or an empty body while `lan_visibility` is off
 
 #### Scenario: The list of local games
 - **WHEN** a client comes by discovery without a signed identity and `online_mode` is on
@@ -60,11 +47,11 @@ Evidence: crates/unastar/src/server/listeners.rs (`bind_nethernet`, `udp_address
 Evidence: crates/unastar/src/config/properties/tests.rs (`the_address_and_the_port_come_together`, `udp_ports_and_the_public_address`)
 
 ### Requirement: Listeners share what decides who comes in
-All listeners SHALL share the player limit, the connection gate, the player list, the numbering of sessions and the login. In online mode a login whose key was not proven, by RakNet's encryption or by NetherNet's identity, MUST be refused with `Notauthenticated` whatever it came over.
+All listeners SHALL share the player limit, the connection gate, the player list, the numbering of sessions and the login. In online mode a login whose key was not proven, by NetherNet's identity, MUST be refused with `Notauthenticated` whatever it came over.
 
 #### Scenario: Full at every door
-- **WHEN** `max_players` is 1 and a player came in over IPv4
-- **THEN** a login over IPv6 is refused
+- **WHEN** `max_players` is 1 and a player came in over LAN discovery
+- **THEN** a login by address is refused
 
 #### Scenario: One session an account
 - **WHEN** an account plays and signs in again at another listener

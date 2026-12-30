@@ -1,9 +1,8 @@
-//! Tier 1 over NetherNet (WebRTC, LAN discovery): `01_server` with another
-//! transport.
+//! `01_server` with LAN discovery instead of HTTP signaling.
 //!
 //! Only the builder changes: `BedrockListener::nethernet().lan(addr)`
 //! answers LAN discovery on `addr` and accepts WebRTC connections; accept
-//! and `accept_join_sequence` are the same as over RakNet. WebRTC's DTLS
+//! and `accept_join_sequence` are the same as for HTTP signaling. WebRTC's DTLS
 //! already encrypts the channel, so Bedrock encryption is off (as on
 //! retail).
 //!

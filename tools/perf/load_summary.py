@@ -2,7 +2,7 @@
 
     python tools/perf/load_summary.py tools/perf/results/<file>.json [...]
 
-Times are milliseconds from the RakNet connection; for several players the
+Times are milliseconds from the NetherNet connection; for several players the
 slowest player is shown. Flight columns: mean / worst share of the render disk
 missing while flying, and the time to complete it after stopping.
 """

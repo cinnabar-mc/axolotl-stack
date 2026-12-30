@@ -269,7 +269,7 @@ impl Sink<Message> for NetherNetStream {
             return Err(NetherNetError::ConnectionClosed);
         }
         let result = self.connection.with("send", |session, now| {
-            (session.send(now, &item), session.is_finished())
+            (session.send(now, item), session.is_finished())
         });
         match result {
             Ok((Ok(()), _)) => Ok(()),

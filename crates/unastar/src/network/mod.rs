@@ -256,7 +256,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                         );
                         break;
                     }
-                    // Save and Quit closes the RakNet connection without a
+                    // Save and Quit may close the connection without a
                     // Bedrock Disconnect: a normal leave, not an error.
                     Err(JolyneError::ConnectionClosed) => {
                         info!(session_id, "Client closed the connection");

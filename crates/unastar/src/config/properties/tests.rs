@@ -41,6 +41,23 @@ fn report(toml: &str, properties: &str) -> Report {
 }
 
 #[test]
+fn only_nethernet_is_accepted() {
+    for name in ["raknet", "unknown"] {
+        assert!(load(&format!("{VOID}[server]\ntransport = '{name}'"), "").is_err());
+        assert!(matches!(
+            load(VOID, &format!("transport={name}")),
+            Err(ConfigError::Property { .. })
+        ));
+    }
+    for properties in ["", "transport=nethernet"] {
+        assert_eq!(
+            load(VOID, properties).unwrap().server.transport,
+            ServerTransport::NetherNet
+        );
+    }
+}
+
+#[test]
 fn each_key_sets_ours() {
     let config = load(
         VOID,

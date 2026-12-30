@@ -97,7 +97,7 @@ fn capabilities() -> serde_json::Value {
         "protocol": jolyne::PROTOCOL_VERSION,
         "game_version": jolyne::GAME_VERSION,
         "generators": generators,
-        "transports": [ServerTransport::RakNet, ServerTransport::NetherNet],
+        "transports": [ServerTransport::NetherNet],
     })
 }
 

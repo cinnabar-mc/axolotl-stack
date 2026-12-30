@@ -1,4 +1,4 @@
-//! Tier 3 (`jolyne::proxy`): a transparent RakNet proxy.
+//! Tier 3 (`jolyne::proxy`): a transparent NetherNet proxy.
 //!
 //! Players join the proxy; for each one the proxy joins the upstream server
 //! as them (an offline identity with the same name) and relays packets both
@@ -19,9 +19,7 @@ use std::net::SocketAddr;
 
 use jolyne::proxy::{self, Side, Verdict};
 use jolyne::valentine::McpePacketName;
-use jolyne::{
-    BedrockListener, BedrockListenerConfig, BedrockStream, ClientConfig, ClientHandshakeConfig,
-};
+use jolyne::{BedrockListener, BedrockListenerConfig, BedrockStream, ClientHandshakeConfig};
 use p384::SecretKey;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
@@ -41,14 +39,14 @@ async fn main() -> anyhow::Result<()> {
 
     // `proxy_listener_config` lets unknown packet IDs pass through instead
     // of disconnecting the player.
-    let mut listener = BedrockListener::raknet()
-        .addr(listen.as_str())
-        .config(proxy::proxy_listener_config(BedrockListenerConfig {
+    let mut listener = BedrockListener::bind_endpoint(
+        listen.parse()?,
+        proxy::proxy_listener_config(BedrockListenerConfig {
             online_mode: false,
             ..BedrockListenerConfig::default()
-        }))
-        .bind()
-        .await?;
+        }),
+    )
+    .await?;
     let server_key = SecretKey::random(&mut rand::thread_rng());
     info!(%upstream, %listen, "proxy listening");
 
@@ -63,12 +61,8 @@ async fn main() -> anyhow::Result<()> {
             let session = proxy::accept(stream, &server_key, |login| {
                 let name = login.identity.display_name().to_owned();
                 async move {
-                    let upstream_stream =
-                        BedrockStream::connect_with(upstream, ClientConfig::default()).await?;
-                    Ok((
-                        upstream_stream,
-                        ClientHandshakeConfig::random(upstream, name),
-                    ))
+                    let identity = ClientHandshakeConfig::random(upstream, name);
+                    Ok((BedrockStream::connect(&identity).await?, identity))
                 }
             })
             .await;

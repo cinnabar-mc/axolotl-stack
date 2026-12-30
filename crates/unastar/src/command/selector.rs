@@ -103,6 +103,38 @@ impl Selector {
             || self.rm.is_some()
     }
 
+    /// Exact non-player lookup with no predicates needing the rest of a candidate.
+    pub(super) fn nearest_actor_type(&self) -> Option<String> {
+        let [kind] = self.types.as_slice() else {
+            return None;
+        };
+        if kind.negated || self.kind() != SelectorKind::AllEntities || self.count != Some(1) {
+            return None;
+        }
+        let bare = Self {
+            kind: self.kind,
+            types: self.types.clone(),
+            count: self.count,
+            ..Self::default()
+        };
+        let id = normalize_type(&kind.value);
+        (*self == bare && id != "minecraft:player").then_some(id)
+    }
+
+    /// Normalize repeated and negated type filters once per scan.
+    pub(super) fn type_filter(&self) -> impl Fn(&str) -> bool + use<> {
+        let types: Vec<_> = self
+            .types
+            .iter()
+            .map(|t| (t.negated, normalize_type(&t.value)))
+            .collect();
+        move |id| {
+            types
+                .iter()
+                .all(|(negated, wanted)| (wanted == id) != *negated)
+        }
+    }
+
     /// True when only players can match (`@a`, `@p`, `@r` without a non-player `type`).
     pub fn players_only(&self) -> bool {
         match self.kind() {
@@ -469,7 +501,8 @@ impl Selector {
             axis(self.z, origin.z),
         );
 
-        let mut matched: Vec<&Candidate> = candidates
+        let accepts = self.type_filter();
+        let matched = candidates
             .iter()
             // `@a` includes dead players; every other selector skips the dead.
             .filter(|c| match kind {
@@ -480,11 +513,20 @@ impl Selector {
                 SelectorKind::RandomPlayer => (!self.types.is_empty() || c.is_player) && c.alive,
                 SelectorKind::AllEntities => c.alive,
             })
-            .filter(|c| self.matches(c, origin))
-            .collect();
+            .filter(|c| accepts(&c.type_id) && self.matches(c, origin));
 
         let distance = |c: &&Candidate| c.feet.distance_squared(origin);
         let count = self.count;
+        if kind != SelectorKind::RandomPlayer
+            && (count == Some(1) || kind == SelectorKind::NearestPlayer && count.is_none())
+        {
+            return Ok(matched
+                .min_by(|a, b| distance(a).total_cmp(&distance(b)))
+                .map(|c| c.actor)
+                .into_iter()
+                .collect());
+        }
+        let mut matched: Vec<_> = matched.collect();
         match kind {
             SelectorKind::NearestPlayer => {
                 matched.sort_by(|a, b| distance(a).total_cmp(&distance(b)));
@@ -520,9 +562,6 @@ impl Selector {
                 .iter()
                 .all(|cond| test(&cond.value) != cond.negated)
         };
-        if !all(&self.types, &|t| normalize_type(t) == c.type_id) {
-            return false;
-        }
         if !all(&self.names, &|n| n == c.name) {
             return false;
         }

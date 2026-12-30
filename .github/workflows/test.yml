@@ -64,8 +64,8 @@ jobs:
 
       - name: Jolyne feature combinations
         run: |
-          cargo clippy -p jolyne --lib --no-default-features --features client,raknet -- -D warnings
-          cargo clippy -p jolyne --lib --no-default-features --features server,raknet -- -D warnings
+          cargo clippy -p jolyne --lib --no-default-features --features client,endpoint -- -D warnings
+          cargo clippy -p jolyne --lib --no-default-features --features server,endpoint -- -D warnings
           cargo clippy -p jolyne --lib --no-default-features --features server,discovery -- -D warnings
           cargo clippy -p jolyne --lib --no-default-features --features client,nethernet -- -D warnings
           cargo clippy -p jolyne --lib --no-default-features --features server,nethernet -- -D warnings
@@ -95,7 +95,6 @@ jobs:
 
       - name: Transports, protocol and sessions
         run: |
-          cargo test -p tokio-raknet
           cargo test -p valentine
           cargo test -p jolyne --all-features
           cargo test -p tokio-nethernet
@@ -264,7 +263,6 @@ jobs:
           # --in-diff takes a file, not a revision.
           git diff "origin/$GITHUB_BASE_REF...HEAD" > "$RUNNER_TEMP/pr.diff"
           cargo mutants --in-diff "$RUNNER_TEMP/pr.diff" \
-            -p tokio-raknet \
             -p valentine \
             -p jolyne \
             --timeout 120 \

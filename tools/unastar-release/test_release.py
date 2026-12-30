@@ -22,7 +22,7 @@ CAPABILITIES = {
     "protocol": 123,
     "game_version": "1.2.3",
     "generators": ["super_flat", "bedrock"],
-    "transports": ["raknet"],
+    "transports": ["nethernet"],
     "runtime_data": True,
 }
 
@@ -211,7 +211,7 @@ class ReleaseTests(unittest.TestCase):
     def test_invalid_smoke_output(self):
         for key, invalid in [
             ("protocol", True), ("game_version", ""), ("generators", []),
-            ("transports", "raknet"), ("runtime_data", False), ("generators", ["super_flat"]),
+            ("transports", "nethernet"), ("runtime_data", False), ("generators", ["super_flat"]),
         ]:
             with self.subTest(key=key), self.assertRaises(ValueError):
                 release.capabilities(json.dumps({**CAPABILITIES, key: invalid}))

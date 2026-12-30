@@ -51,8 +51,7 @@ pub use crate::auth::client::{LoginCredentials, MultiplayerTokenSource};
 /// Who the client logs in as.
 #[derive(Debug, Clone)]
 pub struct ClientHandshakeConfig {
-    /// Address of the server being joined; not read by the join (a placeholder for
-    /// NetherNet).
+    /// Server address for HTTP signaling, or a label for custom transports.
     pub server_addr: SocketAddr,
     /// Signs the login tokens and drives the ECDH handshake.
     pub identity_key: SecretKey,
@@ -141,19 +140,22 @@ where
     }
 }
 
-#[cfg(feature = "raknet")]
-impl BedrockStream<Handshake, Client, super::RakNetTransport> {
-    /// Connects over RakNet with default options.
-    pub async fn connect(addr: SocketAddr) -> Result<Self, JolyneError> {
-        Self::connect_with(addr, ClientConfig::default()).await
+#[cfg(feature = "endpoint")]
+impl BedrockStream<Handshake, Client, super::NetherNetTransport> {
+    /// Connects to the HTTP endpoint with the identity that will log in.
+    pub async fn connect(identity: &ClientHandshakeConfig) -> Result<Self, JolyneError> {
+        Self::connect_with(identity, ClientConfig::default()).await
     }
 
-    /// Connects over RakNet.
-    pub async fn connect_with(addr: SocketAddr, config: ClientConfig) -> Result<Self, JolyneError> {
-        let stream = tokio_raknet::RaknetStream::connect(addr)
-            .await
-            .map_err(JolyneError::transport)?;
-        Self::from_transport(super::RakNetTransport::new(stream), config).await
+    /// Signs the offer with the login key and starts the configured handshake.
+    pub async fn connect_with(
+        identity: &ClientHandshakeConfig,
+        config: ClientConfig,
+    ) -> Result<Self, JolyneError> {
+        let transport =
+            super::NetherNetTransport::connect(identity.server_addr, None, &identity.identity_key)
+                .await?;
+        Self::from_transport(transport, config).await
     }
 }
 

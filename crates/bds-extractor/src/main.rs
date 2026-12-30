@@ -30,8 +30,7 @@ struct Args {
     #[arg(short, long, default_value = "127.0.0.1:19132")]
     addr: String,
 
-    /// What the server speaks: BDS 1.26.51 is recorded over RakNet, 1.26.71
-    /// knows only NetherNet
+    /// Transport for the live session.
     #[arg(long, value_enum, default_value_t)]
     transport: TransportKind,
 
@@ -241,15 +240,11 @@ async fn run(args: Args) -> Result<()> {
 
     let timeout = Duration::from_secs(args.timeout);
     let config = ClientHandshakeConfig::random(addr, &args.name);
-    let data = match args.transport {
-        TransportKind::Raknet => {
-            extract_data(transport::raknet(addr, None).await?, config, timeout).await
-        }
-        TransportKind::Nethernet => {
-            let connected = transport::nethernet(addr, None, &config.identity_key).await?;
-            extract_data(connected, config, timeout).await
-        }
-    }?;
+    let connected = args
+        .transport
+        .connect(addr, None, &config.identity_key)
+        .await?;
+    let data = extract_data(connected, config, timeout).await?;
     info!("Extraction complete!");
     info!("  Items: {}", data.items.registry.len());
     info!("  Blocks: {}", data.blocks.properties.len());

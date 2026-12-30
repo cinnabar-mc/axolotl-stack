@@ -6,10 +6,69 @@ import (
 	"encoding/json"
 	"errors"
 	"net"
+	"net/http/httptest"
 	"testing"
+	"time"
 
+	"github.com/df-mc/go-nethernet"
+	"github.com/df-mc/go-nethernet/endpoint"
+	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol/packet"
 )
+
+func TestOfflineNetherNetLogin(t *testing.T) {
+	// The listener rejects anonymous offers and checks the login against the SDP key.
+	handler := endpoint.NewHandler()
+	server := httptest.NewServer(handler)
+	defer server.Close()
+	cfg := minecraft.ListenConfig{AuthenticationDisabled: true}
+	listener, err := cfg.ListenNetwork(minecraft.NetherNet{Signaling: handler}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancel()
+	spawned := make(chan error, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err != nil {
+			spawned <- err
+			return
+		}
+		defer peer.Close()
+		spawned <- peer.(*minecraft.Conn).StartGameContext(ctx, minecraft.GameData{EntityRuntimeID: 1})
+	}()
+	conn, err := dialOffline(ctx, minecraft.Dialer{}, server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if err := <-spawned; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestNetherNetCaptureDirections(t *testing.T) {
+	remote := &nethernet.Addr{NetworkID: "http://127.0.0.1:19140", ConnectionID: 37}
+	local := &nethernet.Addr{NetworkID: "9001", ConnectionID: 37}
+	var out bytes.Buffer
+	_, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+	c := newCapture(&out, remote.NetworkID, cancel)
+	c.packet(packet.Header{PacketID: packet.IDLogin}, nil, local, remote)
+	c.packet(packet.Header{PacketID: packet.IDPlayStatus}, nil, remote, local)
+	decoder := json.NewDecoder(&out)
+	for _, direction := range []string{"c2s", "s2c"} {
+		var record captureRecord
+		if err := decoder.Decode(&record); err != nil {
+			t.Fatal(err)
+		}
+		if record.Dir != direction {
+			t.Fatalf("got %q, want %q", record.Dir, direction)
+		}
+	}
+}
 
 func TestCaptureIncludesHeaderAndBothDirections(t *testing.T) {
 	var out bytes.Buffer

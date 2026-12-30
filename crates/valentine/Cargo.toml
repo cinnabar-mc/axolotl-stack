@@ -12,7 +12,6 @@ valentine_bedrock_1_26_70 = { path = "bedrock_versions/v1_26_70", optional = tru
 [dev-dependencies]
 bedrock-recordings = { path = "recordings" }
 tokio = { workspace = true, features = ["macros", "rt-multi-thread", "net", "time"] }
-tokio-raknet.workspace = true
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
 futures.workspace = true
 anyhow.workspace = true
@@ -27,8 +26,4 @@ bedrock_1_26_70 = ["dep:valentine_bedrock_1_26_70"]
 [[bench]]
 name = "codec"
 harness = false
-required-features = ["bedrock_1_26_70"]
-
-[[example]]
-name = "raknet_first_packet"
 required-features = ["bedrock_1_26_70"]

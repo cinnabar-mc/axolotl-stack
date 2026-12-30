@@ -255,8 +255,8 @@ fn boolean(text: &str) -> Result<Taken, &'static str> {
 }
 
 fn transport(text: &str) -> Result<Taken, &'static str> {
-    let names = ["raknet", "nethernet"].map(|name| (name, name));
-    one_of(text, &names, "\"raknet\" or \"nethernet\"")
+    let names = ["nethernet"].map(|name| (name, name));
+    one_of(text, &names, "\"nethernet\"")
 }
 
 fn game_mode(text: &str) -> Result<Taken, &'static str> {

@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"sort"
@@ -14,6 +15,20 @@ import (
 
 	nethernet "github.com/df-mc/go-nethernet"
 )
+
+const networkTimeout = 30 * time.Second
+
+var sizes = []int{32, 512, 4096, 65536}
+var networkLog = slog.New(slog.NewTextHandler(os.Stderr, nil))
+
+func payload(size int) []byte {
+	p := make([]byte, size)
+	for i := range p {
+		p[i] = byte(i % 251)
+	}
+	p[0] = 0xfe
+	return p
+}
 
 func nethernetCount(size, count int) (int, error) {
 	if size < 4096 {

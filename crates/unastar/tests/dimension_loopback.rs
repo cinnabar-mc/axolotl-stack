@@ -1,11 +1,13 @@
-//! End to end over loopback RakNet: console commands send a client to the Nether, the
+//! End to end over loopback NetherNet: console commands send a client to the Nether, the
 //! End and back, and it gets the terrain of each; then it disconnects on the loading
 //! screen of the Nether and joins again there.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
 
-use std::net::{SocketAddr, UdpSocket};
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::mpsc::Sender;
@@ -13,7 +15,7 @@ use std::time::Duration;
 
 use jolyne::BedrockStream;
 use jolyne::stream::client::ClientHandshakeConfig;
-use jolyne::stream::transport::RakNetTransport;
+use jolyne::stream::transport::NetherNetTransport;
 use jolyne::stream::{Client, Handshake, Play};
 use jolyne::valentine::types::{
     DimensionType, EnumsPlayerActionType, EnumsServerboundLoadingScreenPacketType as Screen,
@@ -30,22 +32,16 @@ use unastar::server::game::ConsoleCommands;
 const TIMEOUT: Duration = Duration::from_secs(60);
 const STACK_SIZE: usize = 64 * 1024 * 1024;
 
-type Connection = BedrockStream<Play, Client, RakNetTransport>;
+type Connection = BedrockStream<Play, Client, NetherNetTransport>;
 
 #[test]
 fn a_client_travels_and_joins_again_where_it_left() {
     let directory = tempfile::tempdir().unwrap();
     // The runtime keeps worlds, players and plugins below the working directory.
     std::env::set_current_dir(directory.path()).unwrap();
-    let port = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
-    let address = SocketAddr::from(([127, 0, 0, 1], port));
+    let address = loopback::address();
     let players = directory.path().join("players");
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.max_chunk_radius = 2;
@@ -70,7 +66,7 @@ fn a_client_travels_and_joins_again_where_it_left() {
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
         let scenario = async {
             let identity = ClientHandshakeConfig::random(address, "Traveller");
-            let (mut client, game) = join(address, &identity).await;
+            let (mut client, game) = join(&identity).await;
             assert_eq!(dimension_of(&game), 0);
             // The last packet of the join.
             until(&mut client, |packet| {
@@ -88,7 +84,7 @@ fn a_client_travels_and_joins_again_where_it_left() {
             while !left_in_the_nether(&players) {
                 tokio::time::sleep(Duration::from_millis(20)).await;
             }
-            let (mut client, game) = join(address, &identity).await;
+            let (mut client, game) = join(&identity).await;
             assert_eq!(dimension_of(&game), 1);
             let at = &game.position;
             assert!(
@@ -107,14 +103,11 @@ fn a_client_travels_and_joins_again_where_it_left() {
     });
 }
 
-async fn join(
-    address: SocketAddr,
-    identity: &ClientHandshakeConfig,
-) -> (Connection, StartGamePacket) {
+async fn join(identity: &ClientHandshakeConfig) -> (Connection, StartGamePacket) {
     loop {
         // Refused while the server starts, and while the account's last session
         // is not saved.
-        let connected = BedrockStream::<Handshake, Client, RakNetTransport>::connect(address);
+        let connected = BedrockStream::<Handshake, Client, NetherNetTransport>::connect(identity);
         if let Ok(client) = connected.await
             && let Ok((client, game)) = client.join(identity.clone()).await
         {

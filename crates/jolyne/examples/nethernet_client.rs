@@ -1,12 +1,8 @@
 //! A NetherNet (WebRTC, LAN discovery) client: Tier 2 transport setup, then
 //! the Tier 1 join.
 //!
-//! There is no `connect` shortcut for NetherNet: finding and dialing a
-//! server goes through `tokio_nethernet` (LAN discovery here; Xbox Live
-//! signaling elsewhere). The dialed stream is wrapped in a
-//! `NetherNetTransport` and started with `stream::client::from_transport`
-//! (Tier 2, for transports you construct); from there `join` is the same
-//! as over RakNet.
+//! LAN discovery supplies the transport. HTTP signaling uses `BedrockStream::connect`
+//! instead, as in `02_client`.
 //!
 //! Broadcasts discovery to 127.0.0.1:7551 by default, i.e.
 //! `nethernet_server` on this machine. Pass `255.255.255.255:7551` to find

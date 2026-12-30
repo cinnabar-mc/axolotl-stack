@@ -3,7 +3,7 @@
 //! Game servers work in ticks (20 per second): read what players sent,
 //! update the world, send the results. With the default
 //! `FlushMode::Immediate` every `send_packet` is its own batch (own
-//! compression, encryption and RakNet frame). `FlushMode::Manual` only
+//! compression, encryption and NetherNet frame). `FlushMode::Manual` only
 //! queues packets until `flush()`, so each tick goes out as one batch per
 //! player. Incoming packets are read with `recv_packet_borrowed`, a view
 //! that shares the received batch's bytes instead of allocating a copy of
@@ -23,7 +23,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use jolyne::stream::raknet_types::ServerPlayStream;
+use jolyne::stream::nethernet_types::ServerPlayStream;
 use jolyne::valentine::{
     BorrowedMcpePacketData, SetTimePacket, TextPacket, TextPacketBody, TextPacketBodyView,
     TextPacketPayloadAuthorAndMessage, TextPacketPayloadAuthorAndMessageMessageType,
@@ -115,14 +115,14 @@ async fn main() -> anyhow::Result<()> {
     let addr = std::env::args()
         .nth(1)
         .unwrap_or_else(|| "127.0.0.1:19132".into());
-    let mut listener = BedrockListener::raknet()
-        .addr(addr.as_str())
-        .config(BedrockListenerConfig {
+    let mut listener = BedrockListener::bind_endpoint(
+        addr.parse()?,
+        BedrockListenerConfig {
             online_mode: false,
             ..BedrockListenerConfig::default()
-        })
-        .bind()
-        .await?;
+        },
+    )
+    .await?;
     info!(addr = ?listener.local_addr(), "listening");
 
     let world = Arc::new(WorldTemplate::default());

@@ -6,6 +6,7 @@
 use std::collections::HashMap;
 
 mod round2;
+mod work;
 
 use glam::{DVec3, IVec3};
 use rand::rngs::StdRng;
@@ -13,7 +14,7 @@ use rand::{Rng, SeedableRng};
 use serde_json::Value;
 
 use super::{ExplosionBlocks, Sight, blast_centre, blasted_blocks};
-use crate::entity::mob::ai::sensing::{cell_boxes, segment_clear, segment_hits};
+use crate::entity::mob::ai::sensing::{segment_clear, segment_hits};
 use crate::entity::systems::{BlockSource, LayeredBlocks};
 use crate::registry::BlockRegistry;
 
@@ -184,11 +185,19 @@ fn an_explosion_reads_each_cell_once() {
 
 /// Whether the segment `from`–`to` passes no collision box, every cell read
 /// afresh.
-fn uncached(cell: &Cell, from: DVec3, to: DVec3) -> bool {
+fn uncached(cell: &impl BlockSource, from: DVec3, to: DVec3) -> bool {
     segment_clear(from, to, |at| {
         let mut boxes = Vec::new();
-        !cell_boxes(cell, at, &mut boxes)
-            || boxes.iter().any(|part| segment_hits(from, to - from, part))
+        if cell.block_at(at).is_none() {
+            return true;
+        }
+        let min = at.as_dvec3();
+        crate::entity::systems::physics::collect_block_boxes(
+            cell,
+            super::Aabb::new(min, min + DVec3::ONE),
+            &mut boxes,
+        );
+        boxes.iter().any(|part| segment_hits(from, to - from, part))
     })
 }
 
