@@ -10,6 +10,8 @@ Preserve the DTLS association and shared socket subscriptions across a move. Kee
 
 The session tracks successful checks by endpoint pair and compares authenticated DTLS record numbers across paths. SDP membership alone proves no connectivity. The session sends the agent’s periodic consent checks on the active pair, verifies the exact return path and expires that pair after 30 seconds without a matching authenticated STUN reply.
 
+A newer authenticated record on an alternate pair triggers an immediate STUN check, limited to one per pair per four seconds. Replies can move immediately if consent is current. Otherwise they wait for a fresh success on that pair, and a newer record elsewhere cancels the move.
+
 The connection publishes independent measurements at the end of each operation. Shared sockets own receive storage until a driver needs its own socket. Closing or failing a session wakes signaling cleanup.
 
 ## Risks / Trade-offs

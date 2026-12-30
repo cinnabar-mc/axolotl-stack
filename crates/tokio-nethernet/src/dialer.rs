@@ -547,7 +547,7 @@ async fn perform_dial(
                     SignalType::Candidate
                         if add_candidate(&connection, &signal.data, &candidate_budget).is_err() =>
                     {
-                        connection.close();
+                        connection.close_if_open();
                         break;
                     }
                     SignalType::Error => {

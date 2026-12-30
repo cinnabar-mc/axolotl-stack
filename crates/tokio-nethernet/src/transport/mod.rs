@@ -198,6 +198,15 @@ impl Connection {
         let _ = self.with("close", |session, now| session.close(now));
     }
 
+    /// A concurrent failure leaves unread messages for the stream to drain.
+    pub(crate) fn close_if_open(&self) {
+        let _ = self.with("close", |session, now| {
+            if !session.is_finished() {
+                session.close(now);
+            }
+        });
+    }
+
     fn mdns_socket(&self) -> Option<&UdpSocket> {
         self.mdns
             .get_or_init(|| {

@@ -446,7 +446,8 @@ impl Session {
                 }
                 EndpointEvent::ApplicationData(packet) => {
                     if let Some(number) = number {
-                        self.ice.authenticated(now, pair, number);
+                        self.ice
+                            .authenticated(now, pair, number, &mut self.transmits);
                     }
                     match self.sctp.handle(now, TUNNEL, None, packet.freeze()) {
                         Some((handle, DatagramEvent::NewAssociation(association)))

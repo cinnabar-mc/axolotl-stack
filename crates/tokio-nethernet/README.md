@@ -67,9 +67,10 @@ only as an independent interop peer in tests.
   through a Tokio sleep (whose tick is 15.6 ms on Windows), so connection setup
   never waits on a timer.
 - After nomination, fresh authenticated DTLS application data can move replies
-  to another pair that passed its ICE check. Keepalives follow that path.
-  After 30 s without a matching authenticated STUN reply, sends stop and
-  readers can drain received messages even if late ICE candidates arrive.
+  to another checked pair. Migration triggers a STUN check. An idle pair
+  with stale consent must answer before it carries outgoing data.
+  After 30 s without an authenticated reply on the active pair, sends stop.
+  Readers can drain received messages even if late ICE candidates arrive.
 - `NetherNetStream::monitor()` reads queue size and RTT without waiting on
   encryption or sends. Closing the stream clears both readings.
 

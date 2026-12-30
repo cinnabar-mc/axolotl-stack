@@ -124,8 +124,10 @@ flowchart LR
   four seconds. The session tracks up to 4,096 outstanding checks.
 - Consent checks follow the active pair at rtc-ice's 2 s interval. Only a
   matching authenticated STUN success renews that pair's 30 s consent
-  deadline (RFC 7675 §5.1). A migration inherits the new pair's deadline.
-  Expiry stops retransmissions and leaves queued messages for the reader.
+  deadline. Active expiry stops retransmissions and preserves queued messages.
+- A move triggers a check immediately, at most once per pair per four seconds.
+  An idle pair with stale consent waits for a fresh reply before sending.
+  A newer authenticated record on another pair supersedes that move.
 - DTLS sees whole handshake flights. Once established, only application
   records need separate reads to bind a decrypted packet to its sequence.
 
