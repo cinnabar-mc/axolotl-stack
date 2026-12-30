@@ -50,7 +50,7 @@ fn too_large(max: usize) -> ProtocolError {
 
 /// Largest buffer kept between batches. A batch is larger only when one packet is, such as a
 /// player list with a large skin, and a connection must not keep that for good.
-const MAX_KEPT_SCRATCH: usize = 1024 * 1024;
+pub(super) const MAX_KEPT_SCRATCH: usize = 1024 * 1024;
 
 /// Upper bound on Snappy's output/input ratio (64/3, rounded up).
 const SNAPPY_MAX_EXPANSION: usize = 22;

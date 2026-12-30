@@ -482,6 +482,49 @@ impl Session {
     }
 }
 
+/// A tick queues the packets of a crowd one by one. The task takes the first and lets the
+/// rest gather instead of waking for each, and needs no tick to take those too. A tick sends
+/// all of them as one batch, in order.
+#[test]
+fn packets_queued_one_by_one_are_taken_together() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        tokio::time::pause();
+        let waiting = |session: &Session| 4 - session.outbound.capacity();
+        let shared = outbound::SharedPacket::new(TextPacket::default());
+        session.queue([Outbound::from(&shared)]).await;
+        assert_eq!(waiting(&session), 0);
+        session.queue([own(LevelChunkPacket::default())]).await;
+        session.queue([Outbound::from(&shared)]).await;
+        assert_eq!(waiting(&session), 2, "they gather");
+        // Timers are a millisecond coarse.
+        tokio::time::advance(GATHER + Duration::from_millis(1)).await;
+        session.settle().await;
+        assert_eq!(waiting(&session), 0);
+        session.queue([own(AnimatePacket::default())]).await;
+        assert_eq!(waiting(&session), 1);
+
+        session.ticks.send(()).unwrap();
+        session.settle().await;
+        assert_eq!(waiting(&session), 0);
+        // What is left of the join comes first.
+        let mut arrived = Vec::new();
+        while !arrived.ends_with(&[(Some(McpePacketName::AnimatePacket), true)]) {
+            let packet = session.client.recv_packet_raw().await.unwrap();
+            arrived.push((packet.name(), packet.batch_end()));
+        }
+        let sent = arrived.split_off(arrived.len() - 4);
+        let batch = [
+            (Some(McpePacketName::TextPacket), false),
+            (Some(McpePacketName::LevelChunkPacket), false),
+            (Some(McpePacketName::TextPacket), false),
+            (Some(McpePacketName::AnimatePacket), true),
+        ];
+        assert_eq!(sent, batch);
+        assert!(arrived.last().is_none_or(|(_, batch_end)| *batch_end));
+    });
+}
+
 /// `packet` for one session.
 fn own(packet: impl Into<McpePacket>) -> Outbound {
     packet.into().into()

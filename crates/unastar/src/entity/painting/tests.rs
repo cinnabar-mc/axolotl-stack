@@ -9,6 +9,8 @@ use jolyne::valentine::types::{
 };
 use jolyne::valentine::{InventoryTransactionPacket, McpePacketData};
 
+use bevy_ecs::system::RunSystemOnce;
+
 use super::*;
 use crate::entity::PLAYER_EYE_HEIGHT;
 use crate::entity::components::{ItemEntityStack, MainInventory};
@@ -17,6 +19,7 @@ use crate::entity::mob::persistence::{
 };
 use crate::item::ItemStack;
 use crate::item::enchant::with_enchantments;
+use crate::network::outbound;
 use crate::server::game::blocks::write_block;
 use crate::server::game::capture_replay::{FEET, Replay};
 use crate::server::game::explosion::{Blast, explode};
@@ -65,6 +68,31 @@ fn click(h: &mut Replay, block: IVec3, face: u8) {
         .into(),
     );
     h.tick();
+}
+
+/// Everybody who comes to a painting shares its spawn, and everybody who leaves its removal.
+#[test]
+fn viewers_share_the_packets_of_a_painting() {
+    let mut h = gallery(1);
+    click(&mut h, CLICKED, WEST);
+    let mut viewers: Vec<_> = (0..4)
+        .map(|index| {
+            let (tx, rx) = outbound::channel(8);
+            let session = PlayerSession::new(90 + index, String::new(), None, None, tx);
+            let player = h.world().spawn((session, Position(FEET))).id();
+            (player, rx)
+        })
+        .collect();
+    for (away, runs) in [(0.0, 1), (500.0, 2)] {
+        for (player, _) in &viewers {
+            h.world().get_mut::<Position>(*player).unwrap().0.x += away;
+        }
+        for _ in 0..runs {
+            h.world().run_system_once(sync_viewers).unwrap();
+        }
+        let told: Vec<_> = viewers.iter_mut().flat_map(|(_, rx)| rx.drain()).collect();
+        assert_eq!((told.len(), outbound::encodings(&told)), (4, 1), "{away}");
+    }
 }
 
 /// Hit (or use) the actor viewers know by `runtime_id`.

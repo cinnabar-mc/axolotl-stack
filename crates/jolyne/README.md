@@ -161,7 +161,10 @@ the vanilla reference). Tests are in `crates/jolyne` unless noted.
 
 Each connection retains a `proto::batch::BatchCodec`: its compressor,
 decompressor, Snappy tables and encode/decode scratch are reused instead of
-building a compression engine per batch.
+building a compression engine per batch. The buffer packets are framed in stays
+with the connection too: a sealed batch is copied once into an allocation of its
+own size, with a byte to spare for NetherNet's segment count, and the transport
+owns it alone. `tests/outbound_work_budget.rs` counts that.
 
 - **DEFLATE** uses libdeflate (building jolyne needs a C compiler for the
   bundled library). Levels 1–9 keep their numeric value, higher values clamp

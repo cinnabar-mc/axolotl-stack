@@ -49,6 +49,7 @@ use crate::entity::mob::net::sound::play_level_sound;
 use crate::entity::systems::BlockSource;
 use crate::item::ItemStack;
 use crate::item::enchant::{item_tag, with_item_tag};
+use crate::network::outbound::SharedPacket;
 use crate::registry::block::BlockId;
 use crate::storage::level::nbt::{Tag, read_record, write_record};
 use crate::world::ecs::{
@@ -454,9 +455,12 @@ fn tell(world: &mut World, action: Action, handle: i32, place: Place) {
     };
     let mut sessions = world.query_filtered::<Entity, With<PlayerSession>>();
     let players: Vec<Entity> = sessions.iter(world).collect();
+    let packet = SharedPacket::new(packet);
     for player in players {
-        if knows(world, player, handle) {
-            block_actors::send(world, player, packet.clone());
+        if knows(world, player, handle)
+            && let Some(session) = world.get::<PlayerSession>(player)
+        {
+            let _ = session.share(&packet);
         }
     }
     for world in worlds(world).skip(1) {
@@ -465,7 +469,7 @@ fn tell(world: &mut World, action: Action, handle: i32, place: Place) {
         };
         for (session, asked) in others.iter(world) {
             if asked.0.contains(&handle) {
-                let _ = session.send(packet.clone());
+                let _ = session.share(&packet);
             }
         }
     }

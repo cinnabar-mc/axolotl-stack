@@ -652,7 +652,7 @@ impl Connection {
         if let Some(cipher) = self.send_cipher.as_mut() {
             cipher.encrypt(&mut self.pending, header_len)?;
         }
-        let payload = self.pending.split().freeze();
+        let payload = BatchCodec::detach(&mut self.pending);
         self.outbound_bytes += len;
         self.metrics.packets_out += packets;
         self.metrics.batches_out += 1;

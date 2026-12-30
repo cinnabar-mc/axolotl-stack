@@ -9,7 +9,7 @@ use bytes::{Buf, BufMut, Bytes, BytesMut};
 #[cfg(any(test, feature = "bench"))]
 use valentine::protocol::wire as bedrock_wire;
 
-use super::compression::Compression;
+use super::compression::{Compression, MAX_KEPT_SCRATCH};
 use super::custom::PacketFilter;
 use super::raw::{BatchStats, DEFAULT_MAX_PACKETS_PER_BATCH, RawPacket, decode_packets_into};
 use crate::error::{JolyneError, ProtocolError};
@@ -366,6 +366,19 @@ impl BatchCodec {
         Ok(())
     }
 
+    /// The batch in `out`, copied to an allocation of its own with a byte to spare: the
+    /// transport can put its segment count in front without another copy. `out` is empty
+    /// after it and keeps its room for the next batch.
+    pub(crate) fn detach(out: &mut BytesMut) -> Bytes {
+        let mut batch = Vec::with_capacity(out.len() + 1);
+        batch.extend_from_slice(out);
+        out.clear();
+        if out.capacity() > MAX_KEPT_SCRATCH {
+            *out = BytesMut::new();
+        }
+        batch.into()
+    }
+
     #[cfg(any(test, feature = "bench"))]
     /// Frame typed packets directly in `out`, compressing to reusable scratch.
     pub fn encode_batch_multi_into(
@@ -500,6 +513,18 @@ pub(crate) mod tests {
 
     fn status(status: PlayStatusPacketStatus) -> McpePacket {
         McpePacket::from(PlayStatusPacket { status })
+    }
+
+    /// A connection must not keep the room of one large packet for good.
+    #[test]
+    fn a_detached_batch_leaves_its_buffer_unless_that_is_large() {
+        for (len, kept) in [(100_000, true), (3 * MAX_KEPT_SCRATCH, false)] {
+            let mut buffer = BytesMut::zeroed(len);
+            let batch = BatchCodec::detach(&mut buffer);
+            assert!(batch.is_unique() && batch.len() == len);
+            assert!(buffer.is_empty());
+            assert_eq!(buffer.capacity() > 0, kept, "{len}");
+        }
     }
 
     #[test]

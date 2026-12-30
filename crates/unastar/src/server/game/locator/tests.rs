@@ -117,6 +117,11 @@ impl Told {
 
 const TARGET_ID: i64 = 2;
 
+thread_local! {
+    /// Waypoints looked at to find those of the players.
+    pub(super) static LOOKED_AT: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 struct Stage {
     world: World,
     schedule: Schedule,
@@ -402,4 +407,140 @@ fn a_dropped_waypoint_is_sent_again() {
     assert!(visible(&mut stage).is_empty(), "no room");
     assert_eq!(visible(&mut stage), [true]);
     assert!(stage.tick().is_empty());
+}
+
+/// Where a player is, or that it hides, reads the same for everybody: it is encoded once.
+#[test]
+fn viewers_share_the_place_of_a_player() {
+    let mut stage = Stage::new();
+    stage.place([0.0, 65.0, 0.0], None, State::Alive);
+    let mut queues: Vec<outbound::Receiver> = (0..8)
+        .map(|index| {
+            let (tx, rx) = outbound::channel(256);
+            stage.world.spawn((
+                Player,
+                PlayerSession::new(20 + index, String::new(), None, None, tx),
+                RuntimeEntityId(20 + index as i64),
+                Position(DVec3::new(index as f64, 65.0, 0.0)),
+                GameMode::Survival,
+            ));
+            rx
+        })
+        .collect();
+    stage.tick();
+    let mut told = |stage: &mut Stage, eyes: [f64; 3], state| {
+        stage.place([0.0, 65.0, 0.0], Some(eyes), state);
+        stage.tick();
+        let places: Vec<_> = queues
+            .iter_mut()
+            .flat_map(outbound::Receiver::drain)
+            .filter(|packet| matches!(packet.data, McpePacketData::PlayerLocationPacket(_)))
+            .collect();
+        let hidden = state == State::Spectator;
+        let expected = location_packet(TARGET_ID, (!hidden).then_some(eyes.into()));
+        assert_eq!(places.len(), 8, "one for each viewer");
+        assert!(places.iter().all(|place| place.data == expected.data));
+        outbound::encodings(&places)
+    };
+    assert_eq!(told(&mut stage, [400.0, 65.0, 0.0], State::Alive), 1);
+    assert_eq!(told(&mut stage, [400.0, 65.0, 90.0], State::Alive), 1);
+    assert_eq!(told(&mut stage, [400.0, 65.0, 90.0], State::Spectator), 1);
+}
+
+/// Players join, leave and change their place in the query's order; every bar still has each
+/// other player once, and is told nothing while nobody does anything.
+#[test]
+fn a_bar_keeps_up_with_players_in_any_order() {
+    #[derive(Component)]
+    struct Elsewhere;
+
+    let mut stage = Stage::new();
+    let mut players: Vec<Entity> = Vec::new();
+    let mut shown: std::collections::BTreeMap<Uuid, i64> = Default::default();
+    let mut noise = 7u32;
+    let mut random = |below: usize| {
+        noise ^= noise << 13;
+        noise ^= noise >> 17;
+        noise ^= noise << 5;
+        noise as usize % below
+    };
+    for round in 0..200 {
+        match random(4) {
+            0 | 1 => {
+                let at = DVec3::new(random(600) as f64, 65.0, random(600) as f64);
+                let id = RuntimeEntityId(100 + round);
+                let player = (Player, id, Position(at), GameMode::Survival);
+                players.push(stage.world.spawn(player).id());
+            }
+            // Another archetype: it, and the last one of the old, are elsewhere in the order.
+            2 if !players.is_empty() => {
+                let player = players[random(players.len())];
+                stage.world.entity_mut(player).insert(Elsewhere);
+            }
+            3 if !players.is_empty() => {
+                let player = players.swap_remove(random(players.len()));
+                stage.world.despawn(player);
+            }
+            _ => {}
+        }
+        // One that leaves as another comes goes off the bar a tick later.
+        for told in stage.tick().into_iter().chain(stage.tick()) {
+            let Told::Bar(bar) = told else { continue };
+            for waypoint in bar.waypoints {
+                let handle = waypoint.group_handle.uuid;
+                let id = waypoint.server_waypoint_payload.actor_unique_id;
+                match waypoint.action_flag {
+                    Action::Add => {
+                        assert!(shown.insert(handle, id.unwrap().actor_unique_id).is_none());
+                    }
+                    Action::Remove => assert!(shown.remove(&handle).is_some()),
+                    _ => assert!(shown.contains_key(&handle)),
+                }
+            }
+        }
+        let mut ids: Vec<i64> = shown.values().copied().collect();
+        ids.sort_unstable();
+        let mut online: Vec<i64> = players
+            .iter()
+            .map(|player| stage.world.get::<RuntimeEntityId>(*player).unwrap().0)
+            .collect();
+        online.sort_unstable();
+        assert_eq!(ids, online, "round {round}");
+        assert!(stage.tick().is_empty(), "round {round}: nothing changed");
+    }
+    assert!(players.len() > 20);
+}
+
+/// Every tick goes through all players for each of them, so a bar must not search for them:
+/// also not after one of them changed its place in the order or left.
+#[test]
+fn a_settled_bar_finds_each_player_at_once() {
+    use bevy_ecs::system::RunSystemOnce;
+
+    #[derive(Component)]
+    struct Elsewhere;
+
+    let mut stage = Stage::new();
+    let players: Vec<Entity> = (0..100)
+        .map(|index| {
+            let at = Position(DVec3::new(index as f64, 65.0, 0.0));
+            let id = RuntimeEntityId(10 + index);
+            let player = (Player, id, at, GameMode::Survival);
+            stage.world.spawn(player).id()
+        })
+        .collect();
+    stage.tick();
+    let looked_at = |stage: &mut Stage| {
+        LOOKED_AT.set(0);
+        stage.world.run_system_once(sync_locator_bars).unwrap();
+        LOOKED_AT.get()
+    };
+    assert_eq!(looked_at(&mut stage), players.len());
+    stage.world.entity_mut(players[20]).insert(Elsewhere);
+    looked_at(&mut stage);
+    assert_eq!(looked_at(&mut stage), players.len());
+    // One that leaves is stepped over, not searched for.
+    stage.world.despawn(players[50]);
+    assert!(looked_at(&mut stage) <= 2 * players.len());
+    assert_eq!(looked_at(&mut stage), players.len() - 1);
 }

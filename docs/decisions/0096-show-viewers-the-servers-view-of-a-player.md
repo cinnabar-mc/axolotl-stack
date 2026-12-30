@@ -74,6 +74,9 @@ for the whole server, at 1 MiB a tick. A receiver whose connection has no room w
 Sharing the encoded bytes between receivers would be cheaper still. It needs skin images as shared bytes in
 the generated protocol, or a channel that carries encoded packets; either touches every packet's path.
 
+Since 2026-12-29 the outbound queue carries packets that are encoded once for several players, and those
+whose turn comes in one tick share one copy of a skin. The limits above bound what goes out and stay.
+
 ### Consequences
 
 - Good, because the item a client names is never looked at: only which slot it reports.

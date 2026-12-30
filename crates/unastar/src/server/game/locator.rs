@@ -37,7 +37,7 @@
 //! below is moved by the server (recorded: 361 blocks above), and that
 //! `/gamerule playerwaypoints off` removes the waypoints.
 
-use std::collections::HashMap;
+use std::cell::OnceCell;
 
 use bevy_ecs::prelude::*;
 use glam::DVec3;
@@ -58,6 +58,7 @@ use crate::entity::components::{
     Position, RuntimeEntityId,
 };
 use crate::entity::send_range::{chunk_of, in_range};
+use crate::network::outbound::{Outbound, SharedPacket};
 use crate::world::ecs::ChunkManager;
 use crate::world::rules::GameRules;
 
@@ -118,14 +119,30 @@ impl Dot {
 }
 
 /// A player as the bars of the others need it.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug)]
 struct Located {
     player: Entity,
     unique_id: i64,
     colour: u32,
     eyes: DVec3,
+    chunk: (i32, i32),
     dimension: i32,
     visible: bool,
+    /// Its `PlayerLocation` this tick, made for the first viewer that is due it.
+    location: OnceCell<SharedPacket>,
+}
+
+impl Located {
+    /// Where it is, or that it is hidden: the same for every viewer.
+    fn location(&self) -> Outbound {
+        let location = self.location.get_or_init(|| {
+            SharedPacket::new(location_packet(
+                self.unique_id,
+                self.visible.then_some(self.eyes),
+            ))
+        });
+        location.into()
+    }
 }
 
 /// What a client was last told with `PlayerLocation`.
@@ -148,9 +165,10 @@ struct Waypoint {
     client_moves_it: bool,
 }
 
-/// The waypoints on one player's locator bar.
+/// The waypoints on one player's locator bar, in the order the players were last gone
+/// through: every tick compares all of them, for every player.
 #[derive(Component, Debug, Default)]
-pub struct LocatorBar(HashMap<Entity, Waypoint>);
+pub struct LocatorBar(Vec<(Entity, Waypoint)>);
 
 /// Whether `now` lies more than [`RESEND_DEGREES`] beside `told`, seen from
 /// `eyes`. `cosine` is that angle's.
@@ -245,12 +263,12 @@ impl Waypoint {
     }
 
     /// The `PlayerLocation` due for `target`, if any.
-    fn locate(&mut self, eyes: DVec3, target: &Located, cosine: f64) -> Option<McpePacket> {
+    fn locate(&mut self, eyes: DVec3, target: &Located, cosine: f64) -> Option<Outbound> {
         if !target.visible {
             let told = matches!(self.coordinates, Coordinates::At(_));
             return told.then(|| {
                 self.coordinates = Coordinates::Hidden;
-                location_packet(target.unique_id, None)
+                target.location()
             });
         }
         let due = !self.client_moves_it
@@ -260,7 +278,7 @@ impl Waypoint {
             };
         due.then(|| {
             self.coordinates = Coordinates::At(target.eyes);
-            location_packet(target.unique_id, Some(target.eyes))
+            target.location()
         })
     }
 
@@ -300,42 +318,48 @@ impl Waypoint {
     }
 }
 
-/// What a bar becomes once its packets are out: by player, the new waypoint or
-/// `None` for one taken off.
-type Changes = Vec<(Entity, Option<Waypoint>)>;
+/// What a bar becomes once its packets are out.
+#[derive(Debug, Default)]
+struct Changes {
+    /// By their places on the bar.
+    known: Vec<(usize, Waypoint)>,
+    new: Vec<(Entity, Waypoint)>,
+    /// How many stay; the ones behind them are of players that left.
+    kept: usize,
+}
 
 impl LocatorBar {
+    /// The waypoint of `target`, moved to `place` if it is further on. Those before `place`
+    /// are of players gone through already.
+    fn at(&mut self, place: usize, target: Entity) -> Option<Waypoint> {
+        let waypoints = self.0.get_mut(place..)?;
+        let found = waypoints.iter().position(|(player, _)| *player == target)?;
+        #[cfg(test)]
+        tests::LOOKED_AT.set(tests::LOOKED_AT.get() + found + 1);
+        waypoints.swap(0, found);
+        Some(waypoints[0].1)
+    }
+
     /// What brings the bar of the player at `eyes` up to date with everyone
     /// else: the packets to send, in BDS's order, and what the client then
-    /// knows. The bar itself stays as it is until [`Self::told`].
+    /// knows. The waypoints stay as they are until [`Self::told`].
     fn follow(
-        &self,
+        &mut self,
         viewer: Entity,
         eyes: DVec3,
         players: &[Located],
         cosine: f64,
-    ) -> (Vec<McpePacket>, Changes) {
+    ) -> (Vec<Outbound>, Changes) {
         let mut packets = Vec::new();
         let mut waypoints = Vec::new();
-        let mut changes = Changes::new();
-        // The viewer has no waypoint of its own: with as many waypoints as
-        // players, somebody left.
-        if self.0.len() >= players.len() {
-            for (&target, waypoint) in &self.0 {
-                if !players.iter().any(|located| located.player == target) {
-                    waypoints.push(waypoint.payload(Action::Remove, 0));
-                    changes.push((target, None));
-                }
-            }
-        }
+        let mut changes = Changes::default();
+        let chunk = chunk_of(eyes);
+        let mut place = 0;
         for target in players.iter().filter(|target| target.player != viewer) {
             let dot = Dot::at(eyes.distance(target.eyes));
-            let client_moves_it =
-                dot == Dot::Near && in_range(chunk_of(eyes), chunk_of(target.eyes));
-            let known = self.0.get(&target.player);
-            let mut waypoint = known
-                .copied()
-                .unwrap_or_else(|| Waypoint::new(target, dot, client_moves_it));
+            let client_moves_it = dot == Dot::Near && in_range(chunk, target.chunk);
+            let known = self.at(place, target.player);
+            let mut waypoint = known.unwrap_or_else(|| Waypoint::new(target, dot, client_moves_it));
             let handed_over = waypoint.client_moves_it != client_moves_it;
             waypoint.client_moves_it = client_moves_it;
             let location = waypoint.locate(eyes, target, cosine);
@@ -343,26 +367,39 @@ impl LocatorBar {
                 Some(_) => waypoint.update(eyes, target, (dot, handed_over), cosine),
                 None => Some(waypoint.added(target)),
             };
-            if location.is_some() || update.is_some() {
-                changes.push((target.player, Some(waypoint)));
+            if known.is_none() {
+                changes.new.push((target.player, waypoint));
+            } else {
+                if location.is_some() || update.is_some() {
+                    changes.known.push((place, waypoint));
+                }
+                place += 1;
             }
             packets.extend(location);
             waypoints.extend(update);
         }
+        // The viewer has no waypoint of its own: with as many waypoints as
+        // players, somebody left.
+        changes.kept = self.0.len();
+        if self.0.len() >= players.len() {
+            let gone = self.0[place..].iter();
+            let removed = gone.map(|(_, waypoint)| waypoint.payload(Action::Remove, 0));
+            waypoints.splice(0..0, removed);
+            changes.kept = place;
+        }
         if !waypoints.is_empty() {
-            packets.push(LocatorBarPacket { waypoints }.into());
+            packets.push(McpePacket::from(LocatorBarPacket { waypoints }).into());
         }
         (packets, changes)
     }
 
     /// The client was sent the packets that make `changes`.
     fn told(&mut self, changes: Changes) {
-        for (target, waypoint) in changes {
-            match waypoint {
-                Some(waypoint) => self.0.insert(target, waypoint),
-                None => self.0.remove(&target),
-            };
+        for (place, waypoint) in changes.known {
+            self.0[place].1 = waypoint;
         }
+        self.0.truncate(changes.kept);
+        self.0.extend(changes.new);
     }
 }
 
@@ -375,8 +412,8 @@ pub(crate) fn leave(world: &mut World, player: Entity) {
         return;
     };
     let waypoints: Vec<_> = bar
-        .values()
-        .map(|waypoint| waypoint.payload(Action::Remove, 0))
+        .iter()
+        .map(|(_, waypoint)| waypoint.payload(Action::Remove, 0))
         .collect();
     if let Some(session) = entity.get::<PlayerSession>()
         && !waypoints.is_empty()
@@ -450,8 +487,10 @@ pub fn sync_locator_bars(
             unique_id: id.0,
             colour: entry.map_or(PLAYER_COLOURS[0], RosterEntry::colour),
             eyes: position.0,
+            chunk: chunk_of(position.0),
             dimension: chunks.dimension(),
             visible: !hidden(hiding),
+            location: OnceCell::new(),
         })
         .collect();
     let off = rules
@@ -474,7 +513,7 @@ pub fn sync_locator_bars(
         };
         let (packets, changes) = bar.follow(viewer, eyes, shown, cosine);
         // What a full queue drops is worked out again next tick.
-        if packets.into_iter().all(|packet| session.send(packet)) {
+        if packets.into_iter().all(|packet| session.queue(packet)) {
             bar.told(changes);
         }
     }

@@ -123,6 +123,28 @@ impl Receiver {
 }
 
 #[cfg(test)]
+impl Receiver {
+    /// Every packet that waits, as it is queued.
+    pub(crate) fn drain(&mut self) -> Vec<Outbound> {
+        std::iter::from_fn(|| self.try_next()).collect()
+    }
+}
+
+/// How many encodings it takes to send `packets`, whichever sessions they wait for.
+#[cfg(test)]
+pub(crate) fn encodings<'a>(packets: impl IntoIterator<Item = &'a Outbound>) -> usize {
+    let mut shared = std::collections::HashSet::new();
+    let own = packets.into_iter().filter(|packet| match packet {
+        Outbound::Own(_) => true,
+        Outbound::Shared(packet) => {
+            shared.insert(Arc::as_ptr(&packet.0));
+            false
+        }
+    });
+    own.count() + shared.len()
+}
+
+#[cfg(test)]
 mod crowd_bench;
 
 #[cfg(test)]

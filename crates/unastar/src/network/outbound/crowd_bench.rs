@@ -3,7 +3,7 @@
 //! Ignored by default; run in release:
 //!
 //! ```sh
-//! cargo test -p unastar --release --lib crowd_bench -- --ignored --nocapture
+//! cargo test -p unastar --release --lib crowd_bench -- --ignored --nocapture --test-threads=1
 //! ```
 //!
 //! Every tick each of `CROWD_PLAYERS` (500) players, all in sight of each other, moves
@@ -11,18 +11,33 @@
 //! queued, the encodings and the time of putting them into every session's batch
 //! (uncompressed, on one thread), and what a queue of the server's size had no room for
 //! when no network task runs before the tick ends.
+//!
+//! `crowd_network_bench` has every session's network task run beside the tick, with
+//! Snappy batches that go nowhere: the time of a tick, that until the last batch went out,
+//! and how long the network threads worked and how often they went to sleep.
 
+use std::net::{Ipv4Addr, SocketAddr};
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use glam::{DVec3, IVec3};
-use jolyne::FlushMode;
-use jolyne::config::ConnectionOptions;
+use jolyne::config::{BedrockListenerConfig, ClientConfig, ConnectionOptions};
 use jolyne::proto::conn::{Connection, Framing, Security};
+use jolyne::stream::client::ClientHandshakeConfig;
+use jolyne::stream::transport::{Datagram, Transmit};
+use jolyne::stream::{Client, Handshake, Play, Server, Transport};
+use jolyne::{BedrockStream, FlushMode, WorldTemplate};
+use tokio::sync::{broadcast, mpsc};
 
 use super::*;
 use crate::entity::EntityRandom;
 use crate::entity::components::PlayerSession;
 use crate::entity::mob::{SpawnCause, spawn_mob};
+use crate::network::inbound::{InboundBudget, InboundQueues, connection_options, session_inbound};
+use crate::network::run_network_loop;
 use crate::server::game::test_support::tick_until_loaded;
 use crate::server::player_view::{RelayedMove, RelayedMoves};
 use crate::server::tick_log::median;
@@ -195,4 +210,172 @@ fn crowd_bench() {
             size_of::<McpePacket>(),
         );
     }
+}
+
+/// One end of a connection in memory. The batches of a `quiet` one are only counted.
+struct Pipe {
+    tx: mpsc::UnboundedSender<Transmit>,
+    rx: mpsc::UnboundedReceiver<Transmit>,
+    quiet: Arc<AtomicBool>,
+    batches: Arc<AtomicUsize>,
+}
+
+#[derive(Debug, thiserror::Error)]
+#[error("the pipe is closed")]
+struct Closed;
+
+impl Transport for Pipe {
+    type Error = Closed;
+    const FRAMING: Framing = Framing::Unprefixed;
+    const SECURITY: Security = Security::Transport;
+
+    fn poll_send_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn start_send(self: Pin<&mut Self>, message: Transmit) -> Result<(), Closed> {
+        if self.quiet.load(Ordering::Relaxed) {
+            self.batches.fetch_add(1, Ordering::Release);
+            return Ok(());
+        }
+        self.tx.send(message).map_err(|_| Closed)
+    }
+
+    fn poll_flush(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_close(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
+        Poll::Ready(Ok(()))
+    }
+
+    fn poll_recv(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Datagram, Closed>>> {
+        let received = self.rx.poll_recv(cx);
+        received.map(|message| message.map(|message| Ok(Datagram::Contiguous(message.payload))))
+    }
+
+    fn peer_addr(&self) -> SocketAddr {
+        SocketAddr::from((Ipv4Addr::LOCALHOST, 19132))
+    }
+}
+
+/// A server's side of a joined connection, and the client that keeps it open.
+async fn joined(
+    quiet: Arc<AtomicBool>,
+    batches: Arc<AtomicUsize>,
+) -> (
+    BedrockStream<Play, Server, Pipe>,
+    BedrockStream<Play, Client, Pipe>,
+) {
+    let (to_server, from_client) = mpsc::unbounded_channel();
+    let (to_client, from_server) = mpsc::unbounded_channel();
+    let pipe = |tx, rx, quiet| Pipe {
+        tx,
+        rx,
+        quiet,
+        batches: batches.clone(),
+    };
+    let ours = pipe(to_client, from_client, quiet);
+    let theirs = pipe(to_server, from_server, Arc::default());
+    let config = Arc::new(BedrockListenerConfig {
+        online_mode: false,
+        connection: connection_options(),
+        ..Default::default()
+    });
+    let server = tokio::spawn(async move {
+        let key = p384::SecretKey::random(&mut rand::thread_rng());
+        BedrockStream::<Handshake, Server, _>::from_transport(ours, config)
+            .accept_join_sequence(&WorldTemplate::default(), &key)
+            .await
+            .unwrap()
+            .0
+    });
+    let client = ClientHandshakeConfig::random(theirs.peer_addr(), "Bench");
+    let (client, _) =
+        BedrockStream::<Handshake, Client, _>::from_transport(theirs, ClientConfig::default())
+            .await
+            .unwrap()
+            .join(client)
+            .await
+            .unwrap();
+    let mut server = server.await.unwrap();
+    server.set_flush_mode(FlushMode::Manual).await.unwrap();
+    (server, client)
+}
+
+#[test]
+#[ignore = "benchmark: run in release with --ignored --nocapture"]
+fn crowd_network_bench() {
+    let (players, mobs) = (setting("CROWD_PLAYERS", 500), setting("CROWD_MOBS", 0));
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .worker_threads(setting("CROWD_THREADS", 8))
+        .thread_stack_size(8 * 1024 * 1024)
+        .enable_all()
+        .build()
+        .unwrap();
+    let mut crowd = Crowd::new(players, mobs, PACKETS);
+    let (quiet, batches) = (Arc::new(AtomicBool::new(false)), Arc::default());
+    let (ticks, _) = broadcast::channel(16);
+    let (event_tx, _events) = mpsc::channel(players);
+    let mut inbound = InboundQueues::default();
+    let budget = InboundBudget::default();
+    let mut clients = Vec::new();
+    for (index, queue) in crowd.queues.drain(..).enumerate() {
+        let (server, client) = runtime.block_on(joined(quiet.clone(), Arc::clone(&batches)));
+        clients.push(client);
+        let (inbound_tx, inbound_rx) = session_inbound();
+        inbound.register(index as u64 + 1, inbound_rx);
+        runtime.spawn(run_network_loop(
+            server,
+            index as u64 + 1,
+            event_tx.clone(),
+            inbound_tx,
+            budget.session(),
+            queue,
+            ticks.subscribe(),
+            None,
+        ));
+    }
+    quiet.store(true, Ordering::Relaxed);
+    let work = || {
+        let metrics = runtime.metrics();
+        (0..metrics.num_workers()).fold((Duration::ZERO, 0), |(busy, parks), worker| {
+            (
+                busy + metrics.worker_total_busy_duration(worker),
+                parks + metrics.worker_park_count(worker),
+            )
+        })
+    };
+    let (mut times, mut sent, mut before) = (Vec::new(), Vec::new(), work());
+    for tick in 0..WARMUP_TICKS + TICKS {
+        if tick == WARMUP_TICKS {
+            before = work();
+            times.clear();
+            sent.clear();
+        }
+        let out: usize = batches.load(Ordering::Acquire);
+        let started = Instant::now();
+        times.push(crowd.tick(tick as u64));
+        ticks.send(()).unwrap();
+        while batches.load(Ordering::Acquire) < out + players {
+            assert!(started.elapsed() < Duration::from_secs(20), "a batch each");
+            std::thread::sleep(Duration::from_micros(50));
+        }
+        sent.push(started.elapsed());
+        // The rest of a server's 50 ms.
+        std::thread::sleep(Duration::from_millis(50).saturating_sub(started.elapsed()));
+    }
+    let after = work();
+    println!(
+        "{players} players, {mobs} mobs: tick {:?}, sent after {:?}, network threads {:?} busy \
+         and {} times asleep per tick, {} dropped",
+        median(times),
+        median(sent),
+        (after.0 - before.0) / TICKS as u32,
+        (after.1 - before.1) / TICKS as u64,
+        crowd.dropped(),
+    );
 }

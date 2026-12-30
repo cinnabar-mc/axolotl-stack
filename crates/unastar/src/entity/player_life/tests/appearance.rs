@@ -918,6 +918,33 @@ fn a_large_skin_goes_out_one_receiver_at_a_time() {
     assert_eq!(got, [1; 4]);
 }
 
+/// Those who get a skin in one tick share its encoding.
+#[test]
+fn a_skin_is_encoded_once_for_everybody_told_in_a_tick() {
+    let mut h = harness(Difficulty::Normal);
+    let mut others: Vec<Joined> = (VIEWER..VIEWER + 4)
+        .map(|session| {
+            let at = HOME + DVec3::X * (session - SESSION) as f64;
+            join(&mut h.server, session, &format!("Other{session}"), at, None)
+        })
+        .collect();
+    let (checks, mut jobs, done) = SkinChecks::by_hand();
+    h.world().insert_resource(checks);
+    h.route(skin_change(SESSION, new_skin("shared")));
+    h.tick();
+    others.iter_mut().for_each(|other| drop(drain(other)));
+    let job = jobs.try_recv().expect("handed over");
+    assert!(done.send(job.check()).is_ok());
+    h.tick();
+    let told: Vec<_> = others
+        .iter_mut()
+        .flat_map(|other| other.rx.drain())
+        .filter(|packet| matches!(packet.data, McpePacketData::PlayerSkinPacket(_)))
+        .collect();
+    assert_eq!(told.len(), 4);
+    assert_eq!(crate::network::outbound::encodings(&told), 1);
+}
+
 /// The turn of a skin grows with its size, so that nobody can keep the
 /// others' connections busy.
 #[test]

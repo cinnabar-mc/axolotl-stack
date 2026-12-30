@@ -167,7 +167,8 @@ impl PlayerSession {
         self.queue(packet.into())
     }
 
-    fn queue(&self, packet: Outbound) -> bool {
+    /// [`Self::send`] or [`Self::share`], as the packet is.
+    pub(crate) fn queue(&self, packet: Outbound) -> bool {
         let mut owed = self.owed.lock();
         let sent = if self.settle(&mut owed.removals) {
             self.outbound_tx.try_send(packet)

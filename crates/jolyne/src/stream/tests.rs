@@ -398,6 +398,30 @@ async fn manual_and_interval_flush_batch_packets() {
     }
 }
 
+/// A server that flushes by itself queues hundreds of packets a tick for each player.
+#[tokio::test]
+async fn only_the_interval_flush_reads_the_clock_for_a_packet() {
+    let (mut server, mut client) = joined(offline()).await;
+    let packet = RawPacket::from_packet(&TextPacket::default().into()).unwrap();
+    for (mode, reads) in [
+        (FlushMode::Manual, false),
+        (FlushMode::Immediate, false),
+        (FlushMode::Interval(Duration::from_secs(60)), true),
+    ] {
+        server.set_flush_mode(mode).await.unwrap();
+        driver::CLOCK_READS.set(0);
+        // As many as the transport takes while nobody reads.
+        for _ in 0..8 {
+            server.send_packet_raw(&packet).await.unwrap();
+        }
+        assert_eq!(driver::CLOCK_READS.get() > 0, reads, "{mode:?}");
+        server.flush().await.unwrap();
+        for _ in 0..8 {
+            next_named(&mut client, McpePacketName::TextPacket).await;
+        }
+    }
+}
+
 #[tokio::test]
 async fn close_and_drop_flush_buffered_packets() {
     let (mut server, mut client) = joined(offline()).await;
