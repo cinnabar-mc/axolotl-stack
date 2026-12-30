@@ -1358,6 +1358,7 @@ impl ColumnLoads {
     ) -> Admission {
         let Some(pool) = manager.generation_pool() else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
+            self.requested.remove(&pos);
             return Admission::Unavailable;
         };
         let Some(slots) = PoolSlots::take(&self.ahead, &self.generating, usize::MAX) else {
@@ -1367,6 +1368,7 @@ impl ColumnLoads {
         let encoding = ids.into().map(|ids| self.encoding(ids));
         let Some(receiver) = pool.generate(pos.0, pos.1, None, manager.column_source()) else {
             warn!(chunk = ?pos, "Chunk generation pool is unavailable");
+            self.requested.remove(&pos);
             return Admission::Unavailable;
         };
         let tx = self.tx.clone();
@@ -2356,6 +2358,25 @@ mod tests {
         assert_eq!(rest, [(1, 0), (2, 0)]);
         assert_eq!(loads.generations_ahead(), 0);
         assert_eq!(loads.available_reads(), MAX_STORAGE_READS);
+    }
+
+    #[test]
+    fn unavailable_generation_releases_a_pending_request() {
+        use crate::world::ecs::{ColumnRequest, request_column};
+
+        let pos = (3, 4);
+        let mut loads = ColumnLoads::default();
+        loads.state.insert(pos, LoadState::Missing);
+        loads.request(pos);
+        let mut world = World::new();
+        world.insert_resource(loads);
+        world.insert_resource(StreamStats::default());
+        world.insert_resource(ChunkManager::new(
+            crate::world::WorldConfig::void_spawn_platform(1),
+        ));
+
+        assert_eq!(request_column(&mut world, pos), ColumnRequest::Failed);
+        assert!(world.resource::<ColumnLoads>().is_idle());
     }
 
     #[test]
