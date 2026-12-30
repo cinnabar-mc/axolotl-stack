@@ -123,6 +123,12 @@ pub(super) fn items_in(world: &mut World, area: Aabb) -> Vec<Entity> {
         .collect()
 }
 
+/// Whether a hopper finds neither an actor to empty in the block `pos` nor an item in
+/// `area`.
+pub(super) fn none_in(world: &mut World, pos: IVec3, area: Aabb) -> bool {
+    carrier(world, pos, true, None).is_none() && items_in(world, area).is_empty()
+}
+
 /// Put one of `stack` into the actor in the block `pos`: `None` without one,
 /// else whether it had room.
 pub(super) fn insert(world: &mut World, pos: IVec3, stack: &ItemStack) -> Option<bool> {

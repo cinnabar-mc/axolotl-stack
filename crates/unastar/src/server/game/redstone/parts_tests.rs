@@ -87,6 +87,27 @@ fn broken_by_player(h: &mut Replay, pos: IVec3) {
     commit_block_event(h.world(), &broken);
 }
 
+/// A circuit at rest notices that a player breaks what gives it power, or the dust on the
+/// way, in the chunk next door too: nobody tells it of a break.
+#[test]
+fn a_circuit_at_rest_goes_dark_when_a_player_breaks_its_source() {
+    let mut h = server();
+    // The lamp is in the next chunk to the west.
+    let (source, lamp) = (IVec3::new(4, -60, 1), IVec3::new(-3, -60, 1));
+    let dust: Vec<IVec3> = (-2..4).map(|x| IVec3::new(x, -60, 1)).collect();
+    for broken in [source, dust[4]] {
+        for at in &dust {
+            set_block(h.world(), *at, plain("minecraft:redstone_wire"), false);
+        }
+        set_block(h.world(), source, plain("minecraft:redstone_block"), false);
+        set_block(h.world(), lamp, plain("minecraft:redstone_lamp"), false);
+        assert!(lamp_turns(&mut h, lamp, true, 12));
+        ticks(&mut h, 20);
+        broken_by_player(&mut h, broken);
+        assert!(lamp_turns(&mut h, lamp, false, 16), "{broken} broken");
+    }
+}
+
 /// A snowball that hits a target lights the lamp beside it for a moment.
 #[test]
 fn a_target_gives_power_when_it_is_hit() {

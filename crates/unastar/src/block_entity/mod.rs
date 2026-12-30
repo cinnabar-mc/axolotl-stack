@@ -461,6 +461,11 @@ impl BlockContainer {
         }
     }
 
+    /// Whether [`Self::take_loot_table`] still has something to take.
+    pub fn has_loot_table(&self) -> bool {
+        self.extra.contains_key("LootTable")
+    }
+
     /// Remove a pending loot table (`LootTable` path and `LootTableSeed`,
     /// Int or Long) so it is unpacked exactly once.
     pub fn take_loot_table(&mut self) -> Option<(String, i64)> {

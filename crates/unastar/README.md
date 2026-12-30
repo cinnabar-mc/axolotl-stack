@@ -1626,6 +1626,9 @@ blocks conduct, cut climbing dust and let dust climb are measured per block
 (`unastar_data::redstone`). Levers and buttons switch through `block_use.rs`.
 Targets, daylight detectors and trapped chests give power by public references. A circuit already
 in a chunk loaded from disk starts working once a block next to it changes.
+An update looks only at the chunks where something was stirred and those their circuits reach
+into (`redstone/parts.rs`). A new source of power that no block state shows has to stir its chunk;
+in tests every update is decided again for all circuits and compared.
 
 Pressure plates (`redstone/plates.rs`) press in the tick an actor touches them and release at a
 check every 20 ticks (10 for weighted plates), replayed against BDS from the measured actor

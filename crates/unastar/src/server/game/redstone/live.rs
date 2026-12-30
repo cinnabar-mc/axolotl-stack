@@ -5,13 +5,15 @@ use std::collections::HashSet;
 
 use bevy_ecs::prelude::*;
 use glam::{IVec3, Vec3};
+use rustc_hash::FxHashSet;
 use unastar_data::actor_identifiers::ActorType;
 use zuri_nbt::tag;
 
 use super::kinds::{Kind, Table};
+use super::parts::{around, readers};
 use super::piston_actors::ActorPush;
 use super::pistons::Unfinished;
-use super::plates::{Plates, Presser};
+use super::plates::{PlateKind, Plates, Presser};
 use super::power::{self, View};
 use super::{Circuit, PowerSource, Redstone, tripwire};
 use crate::entity::cushion::Cushion;
@@ -23,7 +25,7 @@ use crate::server::game::blocks::together::{apart, in_order, tell};
 use crate::server::game::chunk_work::{Column, sides_to_come};
 use crate::server::game::types::BlockRegistryResource;
 use crate::server::game::waits::{Wait, Waiting};
-use crate::world::ecs::ChunkData;
+use crate::world::ecs::{BlockChanged, ChunkData};
 
 /// The live world as a circuit: reads and writes go through the chunk store
 /// (writes reach viewers and run no block updates).
@@ -248,6 +250,20 @@ fn late_watchers(world: &World, pos: IVec3) -> u8 {
     sides_to_come(world, pos, super::FACES.map(|face| -face.offset()))
 }
 
+/// Chunks whose circuits the next update has to look at: a block near them changed, or a
+/// chunk beside them came or went. Not every change is noted by the circuit
+/// ([`note_change`]), and it is out of the world while it steps.
+#[derive(Resource, Default)]
+struct Stirred(FxHashSet<Column>);
+
+/// Observer: the circuits near a block that changed.
+fn stir_changed(changed: On<BlockChanged>, mut stirred: ResMut<Stirred>) {
+    let event = changed.event();
+    if event.old_block != event.new_block {
+        stirred.0.extend(readers(event.block_pos));
+    }
+}
+
 /// What chunks were saved in the middle of, from their loading to the next step.
 #[derive(Resource, Default)]
 struct UnfinishedMoves {
@@ -265,6 +281,8 @@ struct UnfinishedMoves {
 /// Finish the piston moves of saved chunks when they load.
 pub(crate) fn install(world: &mut World) {
     world.init_resource::<UnfinishedMoves>();
+    world.init_resource::<Stirred>();
+    world.add_observer(stir_changed);
     world.add_observer(find_unfinished);
     world.add_observer(note_unloaded);
 }
@@ -274,9 +292,12 @@ fn note_unloaded(
     removed: On<Remove, ChunkData>,
     chunks: Query<&ChunkData>,
     mut moves: ResMut<UnfinishedMoves>,
+    mut stirred: ResMut<Stirred>,
 ) {
     if let Ok(chunk) = chunks.get(removed.entity) {
-        moves.gone.insert((chunk.inner.x, chunk.inner.z));
+        let chunk = (chunk.inner.x, chunk.inner.z);
+        moves.gone.insert(chunk);
+        stirred.0.extend(around(chunk));
     }
 }
 
@@ -315,10 +336,12 @@ fn find_unfinished(
     blocks: Option<Res<BlockRegistryResource>>,
     table: Option<Res<super::CircuitTable>>,
     mut moves: ResMut<UnfinishedMoves>,
+    mut stirred: ResMut<Stirred>,
 ) {
     let (Ok(chunk), Some(blocks)) = (chunks.get(added.entity), blocks) else {
         return;
     };
+    stirred.0.extend(around((chunk.inner.x, chunk.inner.z)));
     moves.loaded = true;
     for actor in chunk.inner.block_entities() {
         let pos = IVec3::from_array(actor.position());
@@ -551,7 +574,10 @@ pub(crate) fn finish(world: &mut World) {
 /// System (exclusive), after the entities: the circuit decides what it does in the
 /// next tick.
 pub(crate) fn decide(world: &mut World) {
+    let stirred = world.get_resource_mut::<Stirred>();
+    let stirred = stirred.map(|mut stirred| std::mem::take(&mut stirred.0));
     with_circuit(world, |redstone, registry, live| {
+        redstone.stir(stirred.into_iter().flatten());
         redstone.decide(registry, live);
     });
 }
@@ -814,13 +840,19 @@ pub(crate) fn press_plates(world: &mut World) {
         .get_resource::<Plates>()
         .map(|plates| plates.pressed().collect())
         .unwrap_or_default();
+    let air = *crate::world::chunk::blocks::AIR;
+    let pressable = |pos: &IVec3| {
+        let state = world.block_at(*pos).filter(|state| *state != air);
+        let entry = state.and_then(|state| world.registry().get_by_runtime_id(state));
+        entry.is_some_and(|entry| PlateKind::of(&entry.string_id).is_some())
+    };
     for presser in &pressers {
         let min = presser.aabb.min.floor().as_ivec3();
         let max = presser.aabb.max.floor().as_ivec3();
         for x in min.x..=max.x {
             for z in min.z..=max.z {
                 for y in min.y..=min.y.max(max.y.min(min.y + 1)) {
-                    candidates.insert(IVec3::new(x, y, z));
+                    candidates.extend(Some(IVec3::new(x, y, z)).filter(pressable));
                 }
             }
         }

@@ -163,3 +163,63 @@ fn subchunk_heightmap_work_budget() {
     assert!(entry.height_map_data.subchunk_render_height_map.is_some());
     assert_eq!(ALLOCATIONS.get(), 0);
 }
+
+/// Machines at rest cost a tick nothing worth counting: circuits that nothing happens to are
+/// not looked at, and hoppers with nothing to move copy no slots.
+#[test]
+fn machines_at_rest_work_budget() {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+    let _guard = runtime.enter();
+    let mut server = unastar::GameServer::with_config(unastar::ServerConfig {
+        world: WorldConfig {
+            generator: unastar::world::WorldGenerator::SuperFlat,
+            ..WorldConfig::default()
+        },
+        bench_seed: Some(1),
+        ..Default::default()
+    });
+    let run = |server: &mut unastar::GameServer, line: &str| {
+        let source = unastar::CommandSource::server();
+        let output = unastar::command::execute(server.ecs.world_mut(), source, line);
+        assert!(output.success_count > 0, "{line}: {:?}", output.messages);
+    };
+    let ticks = |server: &mut unastar::GameServer, count: usize| {
+        ALLOCATIONS.set(0);
+        for _ in 0..count {
+            server.tick();
+        }
+        ALLOCATIONS.get() / count
+    };
+    run(&mut server, "gamerule domobspawning false");
+    run(&mut server, "gamerule randomtickspeed 0");
+    run(&mut server, "tickingarea add 0 0 0 31 0 31 machines true");
+    ticks(&mut server, 60);
+    let bare = ticks(&mut server, 40);
+
+    // 256 empty hoppers over chests, and 32 lamps lit over dust.
+    run(&mut server, "fill 0 -60 0 15 -60 15 chest");
+    run(&mut server, "fill 0 -59 0 15 -59 15 hopper");
+    for z in (16..32).step_by(4) {
+        run(
+            &mut server,
+            &format!("fill 0 -60 {z} 15 -60 {z} redstone_wire"),
+        );
+        run(
+            &mut server,
+            &format!("fill 1 -60 {} 8 -60 {} redstone_lamp", z + 1, z + 1),
+        );
+        run(
+            &mut server,
+            &format!("setblock 0 -60 {} redstone_block", z + 1),
+        );
+    }
+    ticks(&mut server, 60);
+    let resting = ticks(&mut server, 40);
+    assert!(
+        resting <= bare + 64,
+        "{resting} allocations a tick beside {bare} without the machines"
+    );
+}

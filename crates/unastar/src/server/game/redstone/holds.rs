@@ -60,6 +60,7 @@ impl Redstone {
         self.lit.remove(&pos);
         self.held.insert(pos, Hold::Told);
         self.frontier.push(pos);
+        self.components.stir(pos);
     }
 
     /// Whether the block at `pos`, which gets no power now, may only have lost
@@ -89,7 +90,7 @@ impl Redstone {
                     && beside_unloaded(world, *at)
                     && (!lit || self.beside_missing(world, table, *at))
             };
-            let edges = self.components.iter().copied().filter(edge).collect();
+            let edges = self.components.iter().filter(edge).collect();
             self.connected(world, table, edges)
         });
         let hold = if open.contains(&pos) {
@@ -122,7 +123,7 @@ impl Redstone {
     /// Whether a known component one of [`Redstone::discover`]'s steps from the
     /// one at `from` is not loaded.
     fn beside_missing(&self, world: &(impl Circuit + ?Sized), table: &Table, from: IVec3) -> bool {
-        let missing = |at: IVec3| self.components.contains(&at) && world.block_at(at).is_none();
+        let missing = |at: IVec3| self.components.contains(at) && world.block_at(at).is_none();
         let steps = (-1..=1)
             .flat_map(|x| (-1..=1).flat_map(move |y| (-1..=1).map(move |z| IVec3::new(x, y, z))));
         steps.map(|step| from + step).any(|at| {
@@ -145,7 +146,7 @@ impl Redstone {
         let mut seen: HashSet<IVec3> = from.iter().copied().collect();
         while let Some(pos) = from.pop() {
             let mut reach = |at: IVec3| {
-                if self.components.contains(&at) && seen.insert(at) {
+                if self.components.contains(at) && seen.insert(at) {
                     from.push(at);
                 }
             };

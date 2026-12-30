@@ -51,7 +51,7 @@ enum ArmState {
     Retracting = 3,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 struct Arm {
     /// Extended or extending.
     extended: bool,
@@ -71,6 +71,7 @@ struct Moving {
 
 /// The pistons of a circuit between ticks.
 #[derive(Debug, Default)]
+#[cfg_attr(test, derive(Clone))]
 pub(crate) struct Pistons {
     arms: HashMap<IVec3, Arm>,
     /// Moves decided at an update, made a tick later: (piston, extend).
@@ -528,7 +529,7 @@ impl Pistons {
 
     /// The update read the piston at `pos` as `powered`: a piston that is
     /// not moving starts a move a tick later when its power and its arm
-    /// disagree.
+    /// disagree. Whether it is at rest where its power has it.
     pub(crate) fn powered(
         &mut self,
         world: &(impl Circuit + ?Sized),
@@ -537,14 +538,15 @@ impl Pistons {
         facing: Face,
         powered: bool,
         now: u64,
-    ) {
+    ) -> bool {
         let arm = self.arm(world, table, pos, facing);
         if now <= arm.busy_until || arm.extended == powered {
-            return;
+            return now > arm.busy_until;
         }
         if self.awaited.insert(pos) {
             self.due.entry(now + 1).or_default().push((pos, powered));
         }
+        false
     }
 
     /// What is solid of the moves after their tick `now` ([`Motion::solids`]).
@@ -589,6 +591,14 @@ impl Pistons {
     #[cfg(test)]
     pub(crate) fn queued(&self) -> [usize; 2] {
         [&self.due, &self.ends].map(|queue| queue.values().map(Vec::len).sum())
+    }
+
+    /// What an update can change is as in `other`.
+    #[cfg(test)]
+    pub(super) fn assert_like(&self, other: &Self) {
+        assert_eq!(self.arms, other.arms);
+        assert_eq!(self.due, other.due);
+        assert_eq!(self.awaited, other.awaited);
     }
 
     /// Forget a piston that is no longer there.

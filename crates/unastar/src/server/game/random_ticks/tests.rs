@@ -910,3 +910,166 @@ fn lit_redstone_ore_goes_dark() {
         }
     }
 }
+
+/// The random ticks of a game tick with every pick looked up, whatever is there.
+fn tick_with_every_pick(world: &mut bevy_ecs::prelude::World, speed: u32, sections: u32) {
+    use super::{Live, RandomTickRandom, picks};
+    use crate::server::game::blocks::together::together;
+    use crate::world::ecs::by_itself;
+
+    world.resource_scope(|world, mut rng: bevy_ecs::prelude::Mut<RandomTickRandom>| {
+        by_itself(world, |world| {
+            together(world, |world| {
+                let mut live = Live(world);
+                for _ in 0..speed * picks(sections) {
+                    let bits = rng.0.next_u32();
+                    let height = ((bits >> 4) & 15) + ((bits >> 12) << 4);
+                    let pos = IVec3::new(
+                        (bits & 15) as i32,
+                        -64 + (height % (sections * 16)) as i32,
+                        ((bits >> 8) & 15) as i32,
+                    );
+                    if let Some(state) = live.block_at(pos) {
+                        super::random_tick(&mut live, pos, state, &mut rng.0);
+                    }
+                }
+            });
+        });
+    });
+}
+
+/// A chunk with stone below, a field on top and plants that grow into a sub-chunk with
+/// nothing that ticks.
+fn planted() -> crate::command::exec::test_support::Harness {
+    use crate::world::ecs::{ChunkManager, ChunkStateFlags};
+
+    let mut h = crate::command::exec::test_support::Harness::new();
+    let world = h.world();
+    crate::server::game::seeding::seed_dimension(world, 3);
+    let chunk = world.resource::<ChunkManager>().get_by_coords(0, 0);
+    let mut flags = ChunkStateFlags::default();
+    flags.set_ticking(true);
+    world.entity_mut(chunk.unwrap()).insert(flags);
+    let mut set = |x: i32, y: i32, z: i32, name: &str| {
+        let pos = IVec3::new(x, y, z);
+        let state = id(&format!("minecraft:{name}"));
+        crate::server::game::blocks::write_block(world, pos, state, false);
+    };
+    for x in 0..16 {
+        for z in 0..16 {
+            for y in 28..32 {
+                set(x, y, z, "stone");
+            }
+            let ground = match (x, z) {
+                (4..=7, 4..=7) => "farmland",
+                (8, 4..=7) => "water",
+                (9, 4..=7) => "sand",
+                (12.., _) => "dirt",
+                _ => "grass_block",
+            };
+            set(x, 45, z, ground);
+        }
+    }
+    for z in 4..=7 {
+        for x in 4..=7 {
+            set(x, 46, z, "wheat");
+        }
+        // It grows over y 48, into the next sub-chunk.
+        set(9, 46, z, "reeds");
+        set(9, 47, z, "reeds");
+    }
+    for (x, name) in [
+        (0, "copper_block"),
+        (2, "lit_redstone_ore"),
+        (14, "oak_leaves"),
+    ] {
+        for y in 60..66 {
+            set(x, y, 12, name);
+        }
+    }
+    h
+}
+
+/// Sub-chunks with nothing that ticks are passed over, and nothing comes out otherwise:
+/// the same blocks at every tick, and the same numbers left to draw.
+#[test]
+fn passing_over_quiet_subchunks_changes_nothing() {
+    use super::{RandomTickRandom, tick_chunk};
+
+    const SPEED: u32 = 60;
+    let mut ours = planted();
+    let mut every = planted();
+    let blocks = |h: &mut crate::command::exec::test_support::Harness| -> Vec<u32> {
+        let world = h.world();
+        let cells = (28 * 256..80 * 256).map(|at| IVec3::new(at & 15, at >> 8, at >> 4 & 15));
+        cells.map(|pos| world.block_at(pos).unwrap()).collect()
+    };
+    let start = blocks(&mut ours);
+    assert_eq!(start, blocks(&mut every));
+    let mut changes = 0;
+    let mut last = start.clone();
+    for tick in 0..150 {
+        for h in [&mut ours, &mut every] {
+            super::begin(h.world());
+        }
+        // Up to the leaves at y 65.
+        let sections = (65 + 64) / 16 + 1;
+        tick_chunk(ours.world(), (0, 0), SPEED);
+        tick_with_every_pick(every.world(), SPEED, sections);
+        let now = blocks(&mut ours);
+        assert!(now == blocks(&mut every), "other blocks in tick {tick}");
+        changes += usize::from(now != last);
+        last = now;
+    }
+    assert!(changes > 20, "blocks changed in {changes} ticks only");
+    let above = |blocks: &[u32]| blocks[20 * 256..21 * 256].to_vec();
+    assert_ne!(
+        above(&start),
+        above(&last),
+        "nothing grew into the next sub-chunk"
+    );
+    let next = |h: &mut crate::command::exec::test_support::Harness| {
+        h.world().resource_mut::<RandomTickRandom>().0.next_u32()
+    };
+    assert_eq!(next(&mut ours), next(&mut every));
+}
+
+/// What a chunk has that ticks is worked out when it changed, and forgotten with it.
+#[test]
+fn a_chunk_is_looked_through_only_when_it_changed() {
+    use super::{TickedLayers, tick_chunk};
+    use crate::world::ecs::{ChunkData, ChunkManager};
+
+    let mut h = crate::command::exec::test_support::Harness::new();
+    let world = h.world();
+    super::begin(world);
+    let chunk = world
+        .resource::<ChunkManager>()
+        .get_by_coords(0, 0)
+        .unwrap();
+    world
+        .entity_mut(chunk)
+        .insert(crate::world::ecs::ChunkStateFlags::default());
+    let set = |world: &mut bevy_ecs::prelude::World, y: i32, name: &str| {
+        let pos = IVec3::new(1, y, 1);
+        crate::server::game::blocks::write_block(world, pos, id(name), false);
+    };
+    let layers = |world: &bevy_ecs::prelude::World| {
+        let layers = world.resource::<TickedLayers>().0.get(&(0, 0)).copied();
+        layers.map(|layers| (layers.of, layers.sections, layers.lively))
+    };
+    set(world, 40, "minecraft:stone");
+    tick_chunk(world, (0, 0), 1);
+    let (of, sections, lively) = layers(world).unwrap();
+    assert_eq!((sections, lively), (7, 0), "nothing ticks in stone");
+    tick_chunk(world, (0, 0), 1);
+    assert_eq!(layers(world).unwrap().0, of);
+    set(world, 70, "minecraft:wheat");
+    tick_chunk(world, (0, 0), 1);
+    assert_eq!(
+        layers(world).map(|(_, sections, lively)| (sections, lively)),
+        Some((9, 1 << 8))
+    );
+    let away = world.entity_mut(chunk).take::<ChunkData>();
+    assert!(away.is_some() && layers(world).is_none());
+}
