@@ -135,8 +135,8 @@ use crate::dimension::portal::end::SeenCredits;
 use crate::dimension::travel::{self, exchange};
 use crate::dimension::{self, ActorRef, Dimension, DimensionRules, OnlinePlayers, ParkedWorlds};
 use crate::ecs::{
-    CleanupSet, DimensionTick, EntityLogicSet, NetworkSendSet, PacketApplySet, PhysicsSet,
-    TickCounter, UnastarEcs,
+    BlockWorkSet, CleanupSet, DimensionTick, EntityLogicSet, NetworkSendSet, PacketApplySet,
+    PhysicsSet, TickCounter, UnastarEcs, entity_stage,
 };
 use crate::entity::bundles::PlayerBundle;
 use crate::entity::components::transform::{Position, Rotation};
@@ -1050,8 +1050,7 @@ impl GameServer {
                 crackle::crackle,
             )
                 .chain()
-                .after(PacketApplySet)
-                .before(PhysicsSet),
+                .in_set(BlockWorkSet),
         );
         // Falling blocks: land the ones physics stopped this tick (exclusive: edits
         // chunks).
@@ -1180,10 +1179,10 @@ impl GameServer {
             (
                 block_update::stepped::step_on_blocks,
                 boots::walk,
-                redstone::press_plates,
-                redstone::decide,
+                entity_stage("redstone", redstone::press_plates),
+                entity_stage("redstone", redstone::decide),
                 crate::entity::mob::armor_stand::tick,
-                redstone::push_actors,
+                entity_stage("redstone", redstone::push_actors),
                 // Structure blocks, after the circuit that sets them off, and minecarts
                 // with commands. Command blocks run in the turn of their chunk.
                 operator_blocks::tick,
@@ -1216,7 +1215,7 @@ impl GameServer {
                 crate::entity::mob::combat::fire::burn_in_daylight,
                 crate::entity::mob::combat::fire::burn_mobs,
                 crate::entity::end_crystal::burst_crystals,
-                crate::entity::mob::combat::explode::tick_fuses,
+                entity_stage("fuses", crate::entity::mob::combat::explode::tick_fuses),
                 crate::entity::mob::combat::death::die_at_zero_health,
                 crate::entity::mob::combat::death::tick_dying,
                 crate::entity::loose_harm::wear_loose,

@@ -25,6 +25,7 @@ use crate::entity::components::PlayerSession;
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::server::game::test_support::tick_until_loaded;
 use crate::server::player_view::{RelayedMove, RelayedMoves};
+use crate::server::tick_log::median;
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::WorldConfig;
 
@@ -159,11 +160,6 @@ impl Crowd {
             })
             .sum()
     }
-}
-
-fn median(mut times: Vec<Duration>) -> Duration {
-    times.sort_unstable();
-    times[times.len() / 2]
 }
 
 #[test]

@@ -17,6 +17,7 @@ use crate::command::{CommandSource, execute};
 use crate::entity::mob::{SpawnCause, spawn_mob};
 use crate::entity::{EntityRandom, PLAYER_EYE_HEIGHT};
 use crate::server::game::test_support::tick_until_loaded;
+use crate::server::tick_log::median;
 use crate::server::{GameServer, PlayerSpawnData, ServerConfig};
 use crate::world::WorldConfig;
 
@@ -76,11 +77,6 @@ fn measured_server() -> (GameServer, Vec<Receiver>) {
         spawn_mob(world, "minecraft:cow", spot, 0.0, SpawnCause::Spawned).expect("a cow");
     }
     (server, connections)
-}
-
-fn median(mut times: Vec<Duration>) -> Duration {
-    times.sort_unstable();
-    times[times.len() / 2]
 }
 
 /// The median tick, the connections emptied in between.

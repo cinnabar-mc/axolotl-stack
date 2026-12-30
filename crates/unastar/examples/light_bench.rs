@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 
 use glam::IVec3;
 use unastar::registry::BlockRegistry;
+use unastar::server::tick_log::median;
 use unastar::world::light::LightField;
 use unastar::world::{Chunk, ChunkData};
 
@@ -82,10 +83,9 @@ fn case(rounds: usize, name: &str, prepare: impl Fn(&mut Bench), run: impl Fn(&m
         times.push(started.elapsed());
         visited = bench.field.cells_visited() - before;
     }
-    times.sort_unstable();
     println!(
         "{name:<44} {:>10.2} us {visited:>8} cells",
-        times[rounds / 2].as_secs_f64() * 1e6
+        median(times).as_secs_f64() * 1e6
     );
 }
 

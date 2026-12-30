@@ -11,7 +11,7 @@
 //! 4. wait until B's chunks unloaded, then `/tp` to B again (storage).
 //!
 //! Ticks run at the real 50 ms cadence. Each phase reports ticks until the
-//! view is complete, tick time p50/p99/max, the slowest stages of the worst
+//! view is complete, tick time p50/p95/p99/max, the slowest stages of the worst
 //! tick, and the link's peak queue. `--assert` exits with an error when a tick
 //! exceeds 50 ms or the queue exceeds the terrain budget.
 //!
@@ -29,6 +29,7 @@ use std::time::{Duration, Instant};
 use glam::DVec3;
 use serde::Serialize;
 use stream_sim::SimPlayer;
+use unastar::server::tick_log::TimingSummary;
 use unastar::world::ecs::{ChunkManager, SendWindow};
 use unastar::world::{WorldConfig, WorldGenerator};
 use unastar::{CommandSource, GameServer, ServerConfig};
@@ -43,6 +44,7 @@ struct Phase {
     name: &'static str,
     ticks_to_view: Option<usize>,
     p50_ms: f64,
+    p95_ms: f64,
     p99_ms: f64,
     max_ms: f64,
     worst_tick_stages: String,
@@ -88,6 +90,7 @@ fn server(dir: &std::path::Path) -> GameServer {
             generator: WorldGenerator::Java { seed: 12345 },
             ..WorldConfig::default()
         },
+        bench_seed: Some(12345),
         max_chunk_radius: RADIUS,
         ..ServerConfig::default()
     });
@@ -143,15 +146,14 @@ fn run_phase(
         }
         std::thread::sleep(TICK.saturating_sub(started.elapsed()));
     }
-    let mut sorted = times.clone();
-    sorted.sort_by(f64::total_cmp);
-    let pct = |p: f64| sorted[((sorted.len() as f64 - 1.0) * p).round() as usize];
+    let timing = TimingSummary::of(&mut times).expect("ticks > 0");
     Phase {
         name,
         ticks_to_view,
-        p50_ms: pct(0.5),
-        p99_ms: pct(0.99),
-        max_ms: *sorted.last().expect("ticks"),
+        p50_ms: timing.p50,
+        p95_ms: timing.p95,
+        p99_ms: timing.p99,
+        max_ms: timing.max,
         worst_tick_stages: worst.1,
         peak_queue_kib: player.link.peak as f64 / 1024.0,
     }

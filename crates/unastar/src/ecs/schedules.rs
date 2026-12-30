@@ -14,6 +14,10 @@ pub struct DimensionTick;
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PacketApplySet;
 
+/// Chunk turns and other block work after packet application and before physics.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BlockWorkSet;
+
 /// System set for physics and movement.
 #[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
 pub struct PhysicsSet;
