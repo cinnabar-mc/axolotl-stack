@@ -202,8 +202,8 @@ fn on_all_cores<T: Send>(items: Vec<T>, work: impl Fn(T) + Sync) {
 /// Ordered terrain and its biome history use the original 32×32 window.
 pub const DEFAULT_PROTO_CACHE: usize = 1024;
 
-// Room for a moving frontier around 100 disjoint views. Large payloads hit
-// the byte limits first, and a completed interior occupies no slots.
+// Per dimension, each replay cache limits idle entries and their estimated
+// payload bytes. Active readers pin their data outside the idle byte budget.
 const REPLAY_CAPACITY: usize = 16_384;
 const PROTO_BYTES: usize = 256 << 20;
 const JOURNAL_BYTES: usize = 64 << 20;
@@ -229,7 +229,8 @@ impl ChunkPipeline {
         Self::with_capacity(generator, capacity)
     }
 
-    /// Pipeline caching up to `proto_capacity` protos and as many decorations.
+    /// Independent replay limits each idle cache by count and payload bytes.
+    /// Ordered sessions use the entry count for their history window.
     pub fn with_capacity(generator: Arc<dyn Generator>, proto_capacity: usize) -> Self {
         let native = generator
             .decorates_in_order()

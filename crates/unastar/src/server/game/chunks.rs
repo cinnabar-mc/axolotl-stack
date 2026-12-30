@@ -1410,6 +1410,73 @@ mod tests {
         request
     }
 
+    /// A LevelChunk sent on the last grace tick must still have its terrain next tick.
+    #[tokio::test]
+    async fn returning_viewer_gets_terrain_after_the_last_grace_tick() {
+        use crate::entity::components::Player;
+        use crate::world::ecs::{ChunkLoadConfig, ChunkPendingUnload, LastPublisherState, systems};
+
+        let mut client = Flooded::with_queue(1, 1);
+        let world = &mut client.world;
+        world.init_resource::<ChunkLoadConfig>();
+        let entity = world.get_or_create_chunk(0, 0).unwrap();
+        let ids = world.resource::<ChunkLoadConfig>().block_network_ids;
+        let encoded = {
+            let mut data = world.get_mut::<ChunkData>(entity).unwrap();
+            data.inner.set_block(1, -61, 1, *blocks::STONE);
+            EncodedColumn::encode(&data.inner, ids)
+        };
+        world.entity_mut(entity).insert((
+            ChunkNetCache::new(Arc::new(encoded)),
+            ChunkPendingUnload::new(2),
+        ));
+        world
+            .run_system_cached(systems::schedule_chunk_unloads)
+            .unwrap();
+        let mut loader = ChunkLoader::new_at(1, (0, 0));
+        for x in -1..=1 {
+            for z in -1..=1 {
+                if (x, z) != (0, 0) {
+                    loader.mark_loaded(x, z);
+                }
+            }
+        }
+        world.entity_mut(client.player).insert((
+            Player,
+            loader,
+            LastPublisherState {
+                radius: 16,
+                ..Default::default()
+            },
+        ));
+        for _ in 0..2 {
+            world
+                .run_system_cached(systems::flush_pending_viewers)
+                .unwrap();
+            world
+                .run_system_cached(systems::apply_loaded_columns)
+                .unwrap();
+            world.run_system_cached(systems::stream_chunks).unwrap();
+            world
+                .run_system_cached(systems::schedule_chunk_unloads)
+                .unwrap();
+            world
+                .run_system_cached(systems::cancel_chunk_unloads)
+                .unwrap();
+            systems::process_chunk_unloads(world);
+        }
+        assert_eq!(world.resource::<StreamStats>().reencoded.count(), 1);
+        assert!(matches!(
+            client.rx.try_recv().unwrap().data,
+            McpePacketData::LevelChunkPacket(_)
+        ));
+        world
+            .run_system_cached(systems::flush_pending_viewers)
+            .unwrap();
+        client.ask([columns([(0, 0)], -4..-3)]);
+        assert_eq!(client.tick(), [([0, -4, 0], RequestResult::Success)]);
+    }
+
     /// A column is acknowledged when all that was asked of it is answered, also when its
     /// heights come in two requests and there was only room for the first.
     #[test]

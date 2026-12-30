@@ -53,6 +53,8 @@ impl Slots {
 #[derive(Debug, Default)]
 pub(in crate::world::ecs) struct LoadQueue {
     order: Vec<Column>,
+    /// The same priority must order both this queue and the cross-player merge.
+    pub(in crate::world::ecs) lookahead: (f32, f32),
     // One-based slots in the view square. Sent and failed columns have no slot.
     by_column: Vec<u32>,
     pub(super) len: usize,
@@ -66,6 +68,9 @@ pub(in crate::world::ecs) struct LoadQueue {
 }
 
 impl ChunkLoader {
+    /// Limit synchronous snapshot copies and outstanding worker jobs per view.
+    pub(in crate::world::ecs) const MAX_DEFERRED_ENCODINGS: usize = 16;
+
     /// Index relative to the current view, including for changes far outside it.
     fn cell(&self, (x, z): Column) -> Option<usize> {
         let r = i64::from(self.radius);
@@ -81,7 +86,7 @@ impl ChunkLoader {
     }
 
     /// Reset the cursors whenever the view or its ordering changes.
-    pub(super) fn reset_queue(&mut self, order: Vec<Column>) {
+    pub(super) fn reset_queue(&mut self, order: Vec<Column>, lookahead: (f32, f32)) {
         let len = order.len();
         if len == 0 {
             self.load_queue = LoadQueue::default();
@@ -94,6 +99,7 @@ impl ChunkLoader {
         }
         self.load_queue = LoadQueue {
             order,
+            lookahead,
             by_column,
             len,
             new: Slots::full(len),
@@ -144,9 +150,16 @@ impl ChunkLoader {
         queue.resident.set(i, false);
     }
 
+    /// Pending snapshots share the space left by unacknowledged columns.
+    pub(in crate::world::ecs) fn has_encoding_room(&self) -> bool {
+        self.encoding.len() < Self::MAX_DEFERRED_ENCODINGS
+            && self.encoding.len() + self.window.in_flight() < self.window.limit()
+    }
+
     /// Installation of the background encoding makes the column eligible again.
     pub(in crate::world::ecs) fn wait_for_encoding(&mut self, pos: Column) {
         if let Some(i) = self.slot(pos) {
+            self.encoding.insert(pos);
             self.load_queue.resident.set(i, false);
         }
     }
@@ -158,7 +171,7 @@ impl ChunkLoader {
         }
         let cell = self.cell(pos).unwrap();
         if self.load_queue.by_column.is_empty() {
-            self.reset_queue(vec![pos]);
+            self.reset_queue(vec![pos], self.lookahead());
             return;
         }
         let queue = &mut self.load_queue;
@@ -175,6 +188,12 @@ impl ChunkLoader {
         manager: &ChunkManager,
         loads: &ColumnLoads,
     ) {
+        // Completion, failure and removal all wake a column through this list.
+        if !self.encoding.is_empty() {
+            for pos in &manager.changed {
+                self.encoding.remove(pos);
+            }
+        }
         if !self.has_pending() {
             return;
         }
@@ -228,6 +247,11 @@ impl LoadQueue {
         let i = self.resident.from(*cursor).next()?;
         *cursor = i + 1;
         Some(self.column(i))
+    }
+
+    /// Resident columns whose sends are still pending.
+    pub(in crate::world::ecs) fn unsent(&self) -> impl Iterator<Item = Column> + '_ {
+        self.resident.from(0).map(|i| self.order[i])
     }
 
     /// Unscheduled columns in the order the view was built.

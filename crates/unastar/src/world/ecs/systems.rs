@@ -414,22 +414,16 @@ pub fn apply_loaded_columns(
     }
 }
 
-/// Sends a column's `LevelChunk` to one player (by the id of its blob when
-/// the player has a blob `cache` with room for it) and records it in the
-/// player's loader. Returns `false` when the session's queue has no room for what can wait.
+/// Reserve session room before offering a blob, since the cache records it as sent.
 fn send_column(
-    session: &PlayerSession,
+    room: tokio::sync::mpsc::Permit<'_, crate::network::outbound::Outbound>,
     loader: &mut ChunkLoader,
     cache: Option<&mut BlobCache>,
     encoded: &EncodedColumn,
     pos: (i32, i32),
     dimension: i32,
     now: Instant,
-) -> bool {
-    // First of all: the blob cache remembers what it offers as sent.
-    let Some(room) = session.reserve() else {
-        return false;
-    };
+) {
     let by_id = cache.is_some_and(|cache| cache.offer(encoded.biome_blob(), now));
     let packet = if by_id {
         encoded.cached_level_chunk(pos.0, pos.1, dimension)
@@ -441,7 +435,6 @@ fn send_column(
         .window_mut()
         .sent(pos, encoded.highest_subchunk() > 0, now);
     loader.mark_loaded(pos.0, pos.1);
-    true
 }
 
 /// System: streams every player's view.
@@ -528,7 +521,15 @@ pub fn stream_chunks(
         let started = Instant::now();
         let mut cursor = 0;
         let mut sent = 0;
-        while let Some(pos) = loader.load_queue.next_resident(&mut cursor) {
+        while loader.has_encoding_room()
+            && let Some(pos) = loader.load_queue.next_resident(&mut cursor)
+        {
+            if !loader.window_mut().may_send(transport_queued, now) {
+                break;
+            }
+            let Some(room) = session.reserve() else {
+                break;
+            };
             if let Some(entity) = manager.get_by_coords(pos.0, pos.1) {
                 // Spawned by this tick's loads only once commands apply.
                 let Ok((data, net_cache)) = chunks.get_mut(entity) else {
@@ -549,21 +550,15 @@ pub fn stream_chunks(
                     loader.wait_for_encoding(pos);
                     continue;
                 };
-                if !loader.window_mut().may_send(transport_queued, now) {
-                    break;
-                }
-                if !send_column(
-                    session,
+                send_column(
+                    room,
                     &mut loader,
                     cache.as_deref_mut(),
                     &encoded,
                     pos,
                     config.dimension,
                     now,
-                ) {
-                    debug!(chunk = ?pos, player = ?player, "Session queue full; the chunk waits for the next tick");
-                    break;
-                }
+                );
                 sent += 1;
                 pending_viewers.push((pos, player));
             }
@@ -703,7 +698,7 @@ impl Wish {
         let queue = &loader.load_queue;
         let view = Self {
             center: loader.position(),
-            lookahead: loader.lookahead(),
+            lookahead: queue.lookahead,
             ..Self::default()
         };
         if budget.loads_first {
@@ -775,9 +770,15 @@ fn admit(
     let mut heads: BinaryHeap<_> = (0..wishes.len())
         .filter_map(|turn| candidate(turn, 0))
         .collect();
-    while let Some(Reverse((_, turn, index, pos))) = heads.pop() {
+    while let Some(Reverse((distance, turn, index, pos))) = heads.pop() {
         if start(pos) {
-            *next = (first + turn + 1) % wishes.len();
+            // Only a tie spends a player's turn.
+            if heads
+                .peek()
+                .is_some_and(|Reverse((other, ..))| *other == distance)
+            {
+                *next = (first + turn + 1) % wishes.len();
+            }
             *slots -= 1;
             if *slots == 0 {
                 break;
@@ -916,6 +917,7 @@ pub fn schedule_chunk_unloads(
     config: Res<ChunkLoadConfig>,
     manager: Res<ChunkManager>,
     loaders: Query<&ChunkLoader>,
+    mut unsent: Local<rustc_hash::FxHashSet<(i32, i32)>>,
     mut chunks: Query<
         (
             Entity,
@@ -927,16 +929,19 @@ pub fn schedule_chunk_unloads(
         With<ChunkState>,
     >,
 ) {
+    // Only build the index when a viewerless column has bytes to reclaim.
+    let demand = std::cell::LazyCell::new(move || {
+        unsent.clear();
+        unsent.extend(loaders.iter().flat_map(|loader| loader.load_queue.unsent()));
+        unsent
+    });
     for (entity, pos, viewers, unloading, cache) in &mut chunks {
-        if !viewers.is_empty() {
+        if !viewers.is_empty() || manager.pending_viewers.contains_key(&pos.as_tuple()) {
             continue;
         }
-        // A sent column gains its viewer next tick. A blocked send still
-        // needs its bytes, even during unload grace or in a ticking area.
         if let Some(mut cache) = cache
             && cache.is_resident()
-            && !manager.pending_viewers.contains_key(&pos.as_tuple())
-            && !loaders.iter().any(|loader| loader.wants(pos.as_tuple()))
+            && !demand.contains(&pos.as_tuple())
         {
             *cache = ChunkNetCache::default();
         }
@@ -961,7 +966,10 @@ pub fn cancel_chunk_unloads(
     chunks: Query<(Entity, &ChunkPosition, &ChunkViewers), With<ChunkPendingUnload>>,
 ) {
     for (entity, pos, viewers) in chunks.iter() {
-        if !viewers.is_empty() || manager.keeps(pos.as_tuple()) {
+        if !viewers.is_empty()
+            || manager.pending_viewers.contains_key(&pos.as_tuple())
+            || manager.keeps(pos.as_tuple())
+        {
             commands.entity(entity).remove::<ChunkPendingUnload>();
 
             trace!(
@@ -1696,6 +1704,144 @@ mod tests {
     }
 
     #[test]
+    fn a_nearer_admission_preserves_the_turn_among_tied_players() {
+        let mut wishes = [0, 10, 20].map(|x| Wish {
+            center: (x, 0),
+            reads: vec![(x, 1)],
+            ..Wish::default()
+        });
+        wishes[0].reads = vec![(0, 0)];
+        let mut next = 2;
+        let mut seen = Vec::new();
+        for _ in 0..2 {
+            admit(
+                &wishes,
+                |w| &w.reads,
+                &mut next,
+                &mut 1,
+                |pos| {
+                    seen.push(pos);
+                    true
+                },
+            );
+            wishes[0].reads.clear();
+        }
+        assert_eq!(seen, [(0, 0), (20, 1)]);
+    }
+
+    #[test]
+    fn stopping_with_one_slot_still_admits_the_centre() {
+        let mut loader = ChunkLoader::new_at(8, (-1, 0));
+        loader.observe_position(-6.4, 0.0);
+        loader.observe_position(0.0, 0.0);
+        loader.set_view((0, 0), 8);
+        assert_eq!(loader.queue()[0], (4, 0));
+        for _ in 0..12 {
+            loader.observe_position(0.0, 0.0);
+        }
+        assert!(loader.lookahead().0 < 0.3);
+        let mut next = 0;
+        let mut admitted = Vec::new();
+        let budget = LoadBudget {
+            reads: 0,
+            generations: 1,
+            loads_first: false,
+        };
+        for z in [2, -2] {
+            let outer = Wish {
+                center: (100, 0),
+                generations: vec![(100, z)],
+                ..Wish::default()
+            };
+            let wishes = [Wish::for_view(&loader, &budget), outer];
+            admit(
+                &wishes,
+                |w| &w.generations,
+                &mut next,
+                &mut 1,
+                |pos| {
+                    loader.dequeue(pos);
+                    admitted.push(pos);
+                    true
+                },
+            );
+        }
+        assert!(admitted.contains(&(0, 0)), "{admitted:?}");
+    }
+
+    /// A returning player's whole view is resident but has no cached network bytes.
+    fn uncached_view(room: usize) -> (World, Entity, crate::network::outbound::Receiver) {
+        let (mut world, _) = gated_world(1);
+        let loader = ChunkLoader::new_at(10, (0, 0));
+        for &(x, z) in loader.queue() {
+            let data = ChunkData::new(crate::world::Chunk::new(x, z));
+            let chunk = world.spawn((data, ChunkNetCache::default())).id();
+            world
+                .resource_mut::<ChunkManager>()
+                .insert(ChunkPosition::new(x, z), chunk);
+        }
+        let (tx, rx) = crate::network::outbound::channel(room);
+        let player = world
+            .spawn((
+                Player,
+                PlayerSession::new(1, String::new(), None, None, tx),
+                loader,
+                LastPublisherState {
+                    radius: 160,
+                    ..Default::default()
+                },
+            ))
+            .id();
+        (world, player, rx)
+    }
+
+    #[tokio::test]
+    async fn blocked_uncached_views_start_no_encodes() {
+        use crate::world::ecs::SendWindow;
+        use jolyne::stream::transport::SendQueueProbe;
+        use jolyne::valentine::ChunkRadiusUpdatedPacket;
+        for transport in [true, false] {
+            let (mut world, player, _rx) = uncached_view(1);
+            let mut session = world.get_mut::<PlayerSession>(player).unwrap();
+            if transport {
+                session.set_send_queue(SendQueueProbe::new(|| SendWindow::BYTE_BUDGET));
+            } else {
+                assert!(session.send(McpePacket::from(ChunkRadiusUpdatedPacket {
+                    chunk_radius: 10
+                })));
+            }
+            world.run_system_cached(stream_chunks).unwrap();
+            world.run_system_cached(apply_loaded_columns).unwrap();
+            assert_eq!(world.resource::<StreamStats>().reencoded.count(), 0);
+        }
+    }
+
+    #[tokio::test]
+    async fn returning_view_bounds_snapshots_until_they_land() {
+        use crate::world::ecs::SendWindow;
+        for room in [SendWindow::INITIAL, 3] {
+            let (mut world, player, mut rx) = uncached_view(256);
+            let now = Instant::now();
+            let mut loader = world.get_mut::<ChunkLoader>(player).unwrap();
+            for i in room..SendWindow::INITIAL {
+                loader.window_mut().sent((100, i as i32), true, now);
+            }
+            for _ in 0..4 {
+                world.run_system_cached(stream_chunks).unwrap();
+            }
+            world.run_system_cached(apply_loaded_columns).unwrap();
+            let count = world.resource::<StreamStats>().reencoded.count() as usize;
+            assert!(
+                (1..=room.min(ChunkLoader::MAX_DEFERRED_ENCODINGS)).contains(&count),
+                "{count} for {room} slots"
+            );
+            world.run_system_cached(stream_chunks).unwrap();
+            assert!(rx.try_recv().is_ok());
+            assert!(world.get::<ChunkLoader>(player).unwrap().is_loaded(0, 0));
+        }
+    }
+
+    #[test]
     fn short_read_refills_rotate_ties_across_ticks() {
         let mut wishes = [10, 20, 30].map(|x| Wish {
             center: (x, 0),
@@ -1809,6 +1955,20 @@ mod tests {
         }
         world.run_system_cached(stream_chunks).unwrap();
         world.run_system_cached(apply_loaded_columns).unwrap();
+
+        // Both sessions fill before the first send. Keep the bytes for their retry.
+        for (player, _) in &viewers {
+            let session = world.get::<PlayerSession>(*player).unwrap();
+            assert!(session.send(McpePacket::from(
+                jolyne::valentine::ChunkRadiusUpdatedPacket { chunk_radius: 1 }
+            )));
+        }
+        world.run_system_cached(stream_chunks).unwrap();
+        world.run_system_cached(schedule_chunk_unloads).unwrap();
+        assert!(world.get::<ChunkNetCache>(entity).unwrap().is_resident());
+        for (_, rx) in &mut viewers {
+            rx.try_recv().unwrap();
+        }
         world.run_system_cached(stream_chunks).unwrap();
         world.run_system_cached(flush_pending_viewers).unwrap();
         assert_eq!(stats.encoded.count() + stats.reencoded.count(), 1);
