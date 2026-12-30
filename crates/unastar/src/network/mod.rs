@@ -6,6 +6,7 @@ pub mod outbound;
 pub mod packet_limits;
 pub mod violation;
 
+use std::pin::Pin;
 use std::time::Duration;
 
 use jolyne::raw::{BatchEvent, PacketEvent, PacketObserver};
@@ -17,6 +18,7 @@ use jolyne::valentine::{
 use jolyne::{BedrockStream, JolyneError};
 use parking_lot::Mutex;
 use tokio::sync::{OwnedSemaphorePermit, broadcast, mpsc};
+use tokio::time::Sleep;
 use tracing::{info, trace, warn};
 
 // Re-export types
@@ -121,6 +123,14 @@ async fn queue_waiting<T: jolyne::stream::Transport>(
     Ok(false)
 }
 
+/// Ends when `wait` does; never if there is none.
+async fn ended(wait: Pin<&mut Option<Sleep>>) {
+    match wait.as_pin_mut() {
+        Some(wait) => wait.await,
+        None => std::future::pending().await,
+    }
+}
+
 /// Reports a session's end to the tick loop, however its connection task ends. Without
 /// the report the player would stay in the world, and its place and account taken, until
 /// the server restarts; so a task that panics makes it from here.
@@ -200,9 +210,11 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     let mut failure = None;
     // Set when the client sent what no honest client sends.
     let mut refusal = None;
-    let gathered = tokio::time::sleep(Duration::ZERO);
-    tokio::pin!(gathered);
-    let mut gathering = false;
+    // Set when the server went away: what it queued before that still goes out.
+    let mut server_gone = false;
+    // Set while the queue fills ([`GATHER`]).
+    let gathering = None;
+    tokio::pin!(gathering);
     loop {
         tokio::select! {
             biased;
@@ -225,6 +237,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                             tracing::error!(session_id, "Flush failed: {:?}", e);
                             break;
                         }
+                        gathering.set(None);
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
                         trace!(session_id, lagged = n, "Tick receiver lagged");
@@ -232,6 +245,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                     Err(broadcast::error::RecvError::Closed) => {
                         // Server shutting down
                         tracing::error!(session_id, "Tick receiver closed - server shutdown or sender dropped");
+                        server_gone = true;
                         break;
                     }
                 }
@@ -256,6 +270,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                     }
                     Ok(Inbound::Closed) => {
                         tracing::error!(session_id, "Main thread dropped inbound queue");
+                        server_gone = true;
                         break;
                     }
                     Err(e) => Err(e),
@@ -297,11 +312,11 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                 }
             }
 
-            () = &mut gathered, if gathering => gathering = false,
+            () = ended(gathering.as_mut()) => gathering.set(None),
 
             // Priority 3: Queue outbound packets. They go out with the tick signal, as one
             // batch that is compressed once.
-            Some(packet) = outbound_rx.next(), if !gathering => {
+            Some(packet) = outbound_rx.next(), if gathering.is_none() => {
                 let queued =
                     queue_waiting(&mut stream, &mut gate, &mut outbound_rx, Some(packet));
                 match queued.await {
@@ -312,12 +327,17 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                         break;
                     }
                 }
-                gathered.as_mut().reset(tokio::time::Instant::now() + GATHER);
-                gathering = true;
+                gathering.set(Some(tokio::time::sleep(GATHER)));
             }
         }
     }
 
+    if server_gone {
+        let queued = queue_waiting(&mut stream, &mut gate, &mut outbound_rx, None);
+        if let Err(e) = queued.await {
+            tracing::error!(session_id, "Send failed (server gone): {:?}", e);
+        }
+    }
     // Close drains the terminal packet and earlier buffered output, never
     // packets queued after it. Every failure path also reaches this epilogue,
     // with the failure's reasoned `Disconnect` when it has one.

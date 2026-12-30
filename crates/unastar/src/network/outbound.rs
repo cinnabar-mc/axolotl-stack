@@ -40,10 +40,20 @@ impl SharedPacket {
     /// not encode.
     pub(super) fn frame(&self) -> Option<&RawPacket> {
         let Shared { packet, frame } = &*self.0;
-        frame
-            .get_or_init(|| RawPacket::from_packet(packet).ok())
-            .as_ref()
+        frame.get_or_init(|| encode(packet)).as_ref()
     }
+}
+
+fn encode(packet: &McpePacket) -> Option<RawPacket> {
+    #[cfg(test)]
+    ENCODED.set(ENCODED.get() + 1);
+    RawPacket::from_packet(packet).ok()
+}
+
+#[cfg(test)]
+thread_local! {
+    /// Calls of [`encode`].
+    static ENCODED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl Deref for SharedPacket {
@@ -130,18 +140,24 @@ impl Receiver {
     }
 }
 
-/// How many encodings it takes to send `packets`, whichever sessions they wait for.
+/// Encodes `packets` as the sessions they wait for do. Returns how many encodings that took,
+/// and checks that each session sends the bytes it would have made by itself.
 #[cfg(test)]
 pub(crate) fn encodings<'a>(packets: impl IntoIterator<Item = &'a Outbound>) -> usize {
-    let mut shared = std::collections::HashSet::new();
-    let own = packets.into_iter().filter(|packet| match packet {
-        Outbound::Own(_) => true,
-        Outbound::Shared(packet) => {
-            shared.insert(Arc::as_ptr(&packet.0));
-            false
-        }
-    });
-    own.count() + shared.len()
+    let before = ENCODED.get();
+    for packet in packets {
+        let own;
+        let sent = match packet {
+            Outbound::Own(packet) => {
+                own = encode(packet);
+                own.as_ref()
+            }
+            Outbound::Shared(packet) => packet.frame(),
+        };
+        let alone = RawPacket::from_packet(packet).expect("it encodes");
+        assert_eq!(sent.expect("it encodes").inner_frame(), alone.inner_frame());
+    }
+    ENCODED.get() - before
 }
 
 #[cfg(test)]

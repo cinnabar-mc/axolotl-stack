@@ -317,14 +317,18 @@ fn crowd_network_bench() {
         .build()
         .unwrap();
     let mut crowd = Crowd::new(players, mobs, PACKETS);
-    let (quiet, batches) = (Arc::new(AtomicBool::new(false)), Arc::default());
+    let quiet = Arc::new(AtomicBool::new(false));
+    // What each session sent.
+    let mut batches: Vec<Arc<AtomicUsize>> = Vec::new();
     let (ticks, _) = broadcast::channel(16);
     let (event_tx, _events) = mpsc::channel(players);
     let mut inbound = InboundQueues::default();
     let budget = InboundBudget::default();
     let mut clients = Vec::new();
     for (index, queue) in crowd.queues.drain(..).enumerate() {
-        let (server, client) = runtime.block_on(joined(quiet.clone(), Arc::clone(&batches)));
+        let sent = Arc::<AtomicUsize>::default();
+        let (server, client) = runtime.block_on(joined(quiet.clone(), sent.clone()));
+        batches.push(sent);
         clients.push(client);
         let (inbound_tx, inbound_rx) = session_inbound();
         inbound.register(index as u64 + 1, inbound_rx);
@@ -356,11 +360,19 @@ fn crowd_network_bench() {
             times.clear();
             sent.clear();
         }
-        let out: usize = batches.load(Ordering::Acquire);
         let started = Instant::now();
         times.push(crowd.tick(tick as u64));
+        // After the tick: a batch that was full before its end is not the session's last.
+        let mut waited_for: Vec<_> = batches
+            .iter()
+            .map(|sent| (sent, sent.load(Ordering::Acquire)))
+            .collect();
         ticks.send(()).unwrap();
-        while batches.load(Ordering::Acquire) < out + players {
+        loop {
+            waited_for.retain(|(sent, before)| sent.load(Ordering::Acquire) == *before);
+            if waited_for.is_empty() {
+                break;
+            }
             assert!(started.elapsed() < Duration::from_secs(20), "a batch each");
             std::thread::sleep(Duration::from_micros(50));
         }

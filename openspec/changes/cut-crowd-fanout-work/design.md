@@ -6,7 +6,7 @@ Profiles of `crowd_bench` and `crowd_network_bench` with 500 players in sight of
 
 ## Decisions
 
-**When a network task looks at its queue.** A task that waits for every packet is woken again and again while the tick queues one packet for each viewer in turn. Waiting for the tick signal alone would wake it once, but a disconnect without a tick would stay unsent and a long tick could fill the queue. So the task takes the first packet at once and then looks again every 10 ms while packets keep coming. With 500 players the network threads worked 60 ms a tick without a wait, 43 with 2 or 5 ms and 33 with 10; 25 ms gained nothing more.
+**When a network task looks at its queue.** A task that waits for every packet is woken again and again while the tick queues one packet for each viewer in turn. Waiting for the tick signal alone would wake it once, but a disconnect without a tick would stay unsent and a long tick could fill the queue. So the task takes the first packet at once and then looks again every 10 ms while packets keep coming. With 500 players the network threads worked 60 ms a tick without a wait, 43 with 2 or 5 ms and 33 with 10; 25 ms gained nothing more. A task that finds the server gone takes what waits before it closes: a queue that is let fill may hold a disconnect.
 
 **How a bar finds a waypoint.** An entity-keyed hash map is a small change but still jumps through memory for each of 250,000 pairs. A list in the order of the players is walked front to back. When the order changes, the waypoint that is found further on trades places with the one in its way, so the next tick finds it at once.
 

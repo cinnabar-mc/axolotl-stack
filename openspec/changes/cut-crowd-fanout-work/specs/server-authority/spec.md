@@ -23,7 +23,7 @@ Bringing a player's locator bar up to date SHALL look at one waypoint for each o
 Evidence: crates/unastar/src/server/game/locator/tests.rs (tests `a_settled_bar_finds_each_player_at_once`, `a_bar_keeps_up_with_players_in_any_order`, `other_players_show_on_the_locator_bar_like_bds`)
 
 ### Requirement: A network task lets the packets of a tick gather
-A session's network task SHALL take the first packet of an idle queue at once and then let the queue fill for 10 ms before it looks again, unless the tick signal comes first. It MUST take what waits without a tick signal too, and all packets of a tick MUST leave as they were queued, in one batch.
+A session's network task SHALL take the first packet of an idle queue at once and then let the queue fill for 10 ms before it looks again, unless the tick signal comes first. It MUST take what waits without a tick signal too, and all packets of a tick MUST leave as they were queued, in one batch. Nothing gathers after a tick. When the server goes away first, what was queued up to a packet that ends the connection MUST still go out, in order.
 
 #### Scenario: Packets queued one by one
 - **WHEN** a packet follows one the task has just taken
@@ -31,6 +31,10 @@ A session's network task SHALL take the first packet of an idle queue at once an
 
 #### Scenario: A disconnect between ticks
 - **WHEN** a packet that ends the connection is queued and no tick follows
-- **THEN** the client still gets it and what was queued before it
+- **THEN** the client still gets it and what was queued before it, at the latest once the queue was let fill
 
-Evidence: crates/unastar/src/network/mod.rs (`GATHER`, `run_network_loop`), crates/unastar/src/network/tests.rs (tests `packets_queued_one_by_one_are_taken_together`, `traffic_has_what_is_sent_as_the_connection_closes`)
+#### Scenario: The server stops while packets gather
+- **WHEN** the tick signal or the inbound queue closes while a packet and a disconnect wait in a queue that is let fill
+- **THEN** the client gets both, in order, without waiting for the rest of the 10 ms
+
+Evidence: crates/unastar/src/network/mod.rs (`GATHER`, `run_network_loop`), crates/unastar/src/network/tests.rs (tests `packets_queued_one_by_one_are_taken_together`, `an_end_while_packets_gather_needs_no_tick`, `ticks_that_end_while_packets_gather_lose_none`, `an_inbound_queue_that_closes_while_packets_gather_loses_none`, `nothing_gathers_after_a_tick`, `traffic_has_what_is_sent_as_the_connection_closes`)
