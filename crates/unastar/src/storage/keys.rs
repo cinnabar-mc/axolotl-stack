@@ -56,24 +56,28 @@ pub const KEY_UNSHAPED: &[u8] = b"unastar_unshaped";
 /// Chunk version we write, and always wrote; BDS 1.26.51 writes 42.
 pub const CHUNK_VERSION: u8 = 41;
 
-/// Encode chunk index prefix bytes (x, z, dim).
-///
-/// Overworld (dim=0) uses 8-byte keys, other dimensions use 12-byte keys.
-pub fn chunk_prefix(pos: ChunkPos, dim: i32) -> Vec<u8> {
-    let mut buf = Vec::with_capacity(12);
-    buf.extend_from_slice(&(pos.x as u32).to_le_bytes());
-    buf.extend_from_slice(&(pos.z as u32).to_le_bytes());
+/// Allocate the whole key once, including any namespace and record tag.
+fn chunk_record(prefix: &[u8], pos: ChunkPos, dim: i32, suffix: &[u8]) -> Vec<u8> {
+    let coords = if dim == 0 { 8 } else { 12 };
+    let mut key = Vec::with_capacity(prefix.len() + coords + suffix.len());
+    key.extend_from_slice(prefix);
+    key.extend_from_slice(&pos.x.to_le_bytes());
+    key.extend_from_slice(&pos.z.to_le_bytes());
     if dim != 0 {
-        buf.extend_from_slice(&(dim as u32).to_le_bytes());
+        key.extend_from_slice(&dim.to_le_bytes());
     }
-    buf
+    key.extend_from_slice(suffix);
+    key
+}
+
+/// Overworld keys omit the dimension.
+pub fn chunk_prefix(pos: ChunkPos, dim: i32) -> Vec<u8> {
+    chunk_record(&[], pos, dim, &[])
 }
 
 /// Build a chunk key with suffix bytes.
 pub fn chunk_key(pos: ChunkPos, dim: i32, suffix: &[u8]) -> Vec<u8> {
-    let mut key = chunk_prefix(pos, dim);
-    key.extend_from_slice(suffix);
-    key
+    chunk_record(&[], pos, dim, suffix)
 }
 
 /// Build the key of BDS's record of a chunk's structures.
@@ -124,30 +128,22 @@ pub fn finalisation_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
 
 /// Build the key of the structures that reach into a chunk.
 pub fn structures_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
-    let mut key = KEY_STRUCTURES.to_vec();
-    key.extend_from_slice(&chunk_prefix(pos, dim));
-    key
+    chunk_record(KEY_STRUCTURES, pos, dim, &[])
 }
 
 /// Build the key of our note that an old BDS made the chunk.
 pub fn of_bds_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
-    let mut key = KEY_OF_BDS.to_vec();
-    key.extend_from_slice(&chunk_prefix(pos, dim));
-    key
+    chunk_record(KEY_OF_BDS, pos, dim, &[])
 }
 
 /// Build the key of our note about blocks from an older game.
 pub fn unshaped_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
-    let mut key = KEY_UNSHAPED.to_vec();
-    key.extend_from_slice(&chunk_prefix(pos, dim));
-    key
+    chunk_record(KEY_UNSHAPED, pos, dim, &[])
 }
 
 /// Build the entity IDs key for a chunk (digp prefix).
 pub fn entity_ids_key(pos: ChunkPos, dim: i32) -> Vec<u8> {
-    let mut key = KEY_ENTITY_IDS.to_vec();
-    key.extend_from_slice(&chunk_prefix(pos, dim));
-    key
+    chunk_record(KEY_ENTITY_IDS, pos, dim, &[])
 }
 
 /// The eight bytes BDS stores the actor `unique_id` under, behind
@@ -180,9 +176,7 @@ pub fn actor_of_former_key(key: [u8; 8]) -> i64 {
 
 /// Build the entity data key for the eight bytes `actor` ([`actor_key`]).
 pub fn entity_data_key(actor: [u8; 8]) -> Vec<u8> {
-    let mut key = KEY_ENTITY_DATA.to_vec();
-    key.extend_from_slice(&actor);
-    key
+    [KEY_ENTITY_DATA, &actor].concat()
 }
 
 #[cfg(test)]

@@ -98,8 +98,8 @@ use crate::world::inhabitants::FirstHome;
 use crate::world::level_data;
 
 const TICKS_PER_SECOND: u64 = 20;
-/// Background writes at most. Each holds a copy of what it writes and a
-/// thread of the blocking pool, which unload writes and storage reads share.
+/// Bound the snapshots retained by background writes. Only the active
+/// LevelDB column save occupies a blocking worker.
 const MAX_WRITES_IN_FLIGHT: usize = 32;
 /// Changed chunks copied in a pass's closing tick at most, next to every
 /// player. Not measured, like the budget per tick.
