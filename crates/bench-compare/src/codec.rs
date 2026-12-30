@@ -21,7 +21,7 @@ pub struct Case {
 pub fn load() -> Result<Vec<Case>> {
     let mut cases = Vec::new();
     for entry in crate::Fixture::manifest()? {
-        let batch = entry.upgraded()?;
+        let (batch, input_changed) = entry.upgraded()?;
         let mut rest = batch.slice(1..);
         let mut frames = Vec::new();
         let mut payload_bytes = 0;
@@ -124,7 +124,10 @@ pub fn load() -> Result<Vec<Case>> {
             Ok(case) => {
                 eprintln!(
                     "{}",
-                    serde_json::json!({"area": "coverage", "name": entry.name, "implementation": "rust-owned", "status": "supported_decode_encode"})
+                    serde_json::json!({
+                        "area": "coverage", "name": entry.name, "implementation": "rust-owned",
+                        "status": "supported_decode_encode", "input_changed": input_changed,
+                    })
                 );
                 cases.push(case);
             }

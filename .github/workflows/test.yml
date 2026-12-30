@@ -118,6 +118,8 @@ jobs:
           # Every committed BDS recording round-trips, those of protocol 2193 in
           # the 2259 layout `bedrock-recordings` gives them.
           cargo test -p bedrock-recordings -p bds-extractor
+          cargo test -p bench-compare
+          python3 tools/bench-compare/test_report.py
           # The movement differential: unastar against the committed BDS
           # traces, the known answers and the other BDS runs.
           cargo test -p bds-sweep

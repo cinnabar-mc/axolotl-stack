@@ -250,6 +250,7 @@ fn nearest_rank<T: Copy>(sorted: &[T], percent: usize) -> T {
 
 /// The lower median of a non-empty series of benchmark durations.
 pub fn median(mut samples: Vec<Duration>) -> Duration {
+    assert!(!samples.is_empty(), "median requires at least one sample");
     samples.sort_unstable();
     nearest_rank(&samples, 50)
 }

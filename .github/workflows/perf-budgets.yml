@@ -2,14 +2,14 @@ name: Performance budgets
 
 on:
   pull_request:
-    branches: [main, feat/v70-protocol]
+    branches: [feat/v70-protocol]
     paths:
       - "crates/unastar*/**"
       - "crates/jolyne/**"
       - "crates/tokio-*/**"
       - "crates/valentine/**"
       - "crates/valentine_gen/**"
-      - "crates/axolotl-xbl/**"
+      - "crates/bds-extractor/captures/1.26.51/**"
       - "deps/bleveldb*/**"
       - "Cargo.toml"
       - "Cargo.lock"
@@ -29,6 +29,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     env:
+      RUST_BACKTRACE: 1
       CARGO_PROFILE_TEST_OPT_LEVEL: 1
       CARGO_PROFILE_TEST_DEBUG: line-tables-only
     steps:

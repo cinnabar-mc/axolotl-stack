@@ -54,14 +54,15 @@ impl Fixture {
         Ok(batch)
     }
 
-    /// Typed benchmarks consume current-layout frames, including their new length prefixes.
-    fn upgraded(&self) -> anyhow::Result<Bytes> {
+    /// Return current-layout frames and whether any bytes changed, even at equal length.
+    fn upgraded(&self) -> anyhow::Result<(Bytes, bool)> {
         let mut batch = self.recorded()?;
         let entries =
             bedrock_recordings::upgrade_framed(&batch[1..]).with_context(|| self.name.clone())?;
+        let changed = entries != batch[1..];
         batch.truncate(1);
         batch.extend_from_slice(&entries);
-        Ok(batch.into())
+        Ok((batch.into(), changed))
     }
 }
 

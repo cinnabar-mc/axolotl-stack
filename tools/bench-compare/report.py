@@ -28,10 +28,33 @@ def main():
                 rows.append(row)
     if not rows:
         raise ValueError('No measured rows')
+    excluded = set()
+    upgraded = set()
+    for log in source.glob('[0-9]*-*.stderr.log'):
+        if not 1 <= int(log.name.split('-')[0]) <= metadata['rounds']:
+            continue
+        for line in log.read_text(encoding='utf-8-sig').splitlines():
+            if not line.startswith('{'):
+                continue
+            record = json.loads(line)
+            if record.get('area') != 'coverage':
+                continue
+            if record.get('input_changed'):
+                upgraded.add(record['name'])
+            if record.get('status') == 'unavailable':
+                excluded.add((record['name'], record['implementation'], record.get('reason', 'no public typed API')))
+
     groups = {}
+    # Check every round before taking medians, which can hide a changed fixture.
+    inputs = {}
     for row in rows:
         key = row['area'], row['name'], row['operation'], row['implementation']
         groups.setdefault(key, []).append(row)
+        changed = (row['area'] == 'codec' and row['name'] in upgraded
+                   and row['implementation'] in ('rust-owned', 'rust-borrowed'))
+        inputs.setdefault(key[:3], set()).add((row.get('payload_bytes'), changed))
+    comparable = {key for key, variants in inputs.items()
+                  if len(variants) == 1 and all(size is not None for size, _ in variants)}
     metrics = ('ns_per_op', 'allocs_per_op', 'bytes_per_op', 'payload_bytes',
                'msgs_per_sec', 'mb_per_sec', 'p50_us', 'p99_us', 'max_us')
     aggregate = [{**dict(zip(('area','name','operation','implementation'), key)),
@@ -68,6 +91,8 @@ def main():
                    '| ---: | --- | ---: | ---: | ---: |']
         report += [f"| {number} | {clock['clock']} | {clock['frequency_hz']} | {fmt(clock['tick_ns'])} | {fmt(clock['minimum_positive_ns'])} |" for number, clock in clocks]
         report += ['', 'Startup validation is outside timing. Windows transport uses QueryPerformanceCounter; codec/batch aggregate Go benchmarks retain Go testing.Benchmark over long intervals.', '']
+    if len(comparable) != len(inputs):
+        report += ['Rankings and Go ratios require matching payload sizes and framing in every round.', '']
     ratios = []
     sides = ('rust-owned', 'rust-borrowed', 'contract', 'cinnabar', 'go', 'flate2-rust')
     for area in sorted({r['area'] for r in aggregate}):
@@ -77,7 +102,10 @@ def main():
                        '| --- | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |']
             for r in (r for r in aggregate if r['area'] == area):
                 go = index.get((area, r['name'], r['operation'], 'go'))
-                ratio = r['ns_per_op'] / go['ns_per_op'] if go and go['ns_per_op'] and r['implementation'] != 'go' else None
+                ratio = None
+                if ((area, r['name'], r['operation']) in comparable
+                        and go and go['ns_per_op'] and r['implementation'] != 'go'):
+                    ratio = r['ns_per_op'] / go['ns_per_op']
                 setup = r['operation'] == 'setup'
                 samples = 1 if setup else metadata.get('split_count', metadata['count']) if r['payload_bytes'] >= 4096 else metadata['count']
                 tail = fmt(r['p99_us']) + (' †' if 1 < samples < 100 else '')
@@ -92,8 +120,15 @@ def main():
         for name, operation in cases:
             records = [index.get((area, name, operation, side)) for side in sides]
             available = [r for r in records if r is not None]
-            winner = min(available, key=lambda r: r['ns_per_op'])['implementation'] if len(available) > 1 else 'unmatched'
+            if len(available) < 2:
+                winner = 'unmatched'
+            elif (area, name, operation) not in comparable:
+                winner = 'different inputs'
+            else:
+                winner = min(available, key=lambda r: r['ns_per_op'])['implementation']
             report.append(f"| {name} | {operation} | " + ' | '.join(fmt(r['ns_per_op']) if r else '—' for r in records) + f' | {winner} |')
+            if (area, name, operation) not in comparable:
+                continue
             go = index.get((area, name, operation, 'go'))
             if go and go['ns_per_op']:
                 ratios.extend((r['ns_per_op'] / go['ns_per_op'], area, name, operation, r['implementation']) for r in available if r['implementation'] != 'go')
@@ -103,16 +138,6 @@ def main():
         for r in (r for r in aggregate if r['area'] == area):
             report.append(f"| {r['name']} | {r['operation']} | {r['implementation']} | {fmt(r['allocs_per_op'])} | {fmt(r['bytes_per_op'])} |")
         report += ['', '</details>', '']
-    excluded = set()
-    for log in source.glob('[0-9]*-*.stderr.log'):
-        if not 1 <= int(log.name.split('-')[0]) <= metadata['rounds']:
-            continue
-        for line in log.read_text(encoding='utf-8-sig').splitlines():
-            if not line.startswith('{'):
-                continue
-            record = json.loads(line)
-            if record.get('area') == 'coverage' and record.get('status') == 'unavailable':
-                excluded.add((record['name'], record['implementation'], record.get('reason', 'no public typed API')))
     report += ['## Corpus exclusions and API coverage', '',
                f"Corpus encoder: gophertunnel `85d4022854e1` (`v1.25.3-0.20261019151115-85d4022854e1`), as pinned by protocolgen retail/go.mod. Requested live-master reference: HashimTheArab/gophertunnel `80c811b6186016b3860c358368cfa47e507f26e9`; go-raknet: `{metadata.get('go_raknet', 'not recorded')}`. The newer corpus encoder is not silently substituted for the requested reference.", '',
                '| Case | Implementation | Excluded because |', '| --- | --- | --- |']

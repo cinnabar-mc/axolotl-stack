@@ -217,3 +217,9 @@ fn benchmark_durations_use_the_lower_median() {
         Duration::ZERO
     );
 }
+
+#[test]
+#[should_panic(expected = "median requires at least one sample")]
+fn empty_benchmark_has_no_median() {
+    median(Vec::new());
+}

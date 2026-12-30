@@ -36,10 +36,9 @@ fn timed_codecs_use_the_validated_frames() {
     }
 }
 
-#[test]
-fn stream_round_trips_upgraded_batches() {
+fn run_once(command: &str) -> (Vec<serde_json::Value>, Vec<serde_json::Value>) {
     let output = std::process::Command::new(env!("CARGO_BIN_EXE_bench-compare"))
-        .args(["stream", "--iterations", "1"])
+        .args([command, "--iterations", "1"])
         .output()
         .unwrap();
     assert!(
@@ -47,10 +46,44 @@ fn stream_round_trips_upgraded_batches() {
         "{}",
         String::from_utf8_lossy(&output.stderr)
     );
-    let rows: Vec<serde_json::Value> = serde_json::Deserializer::from_slice(&output.stdout)
-        .into_iter()
-        .collect::<Result<_, _>>()
-        .unwrap();
+    let rows = |input: &[u8]| {
+        serde_json::Deserializer::from_slice(input)
+            .into_iter()
+            .collect::<Result<_, _>>()
+            .unwrap()
+    };
+    (rows(&output.stdout), rows(&output.stderr))
+}
+
+/// ItemStackRequest changes bytes without changing length.
+#[test]
+fn codec_reports_rewritten_inputs() {
+    let (_, coverage) = run_once("codec");
+    for (name, changed) in [("ItemStackRequest", true), ("ServerTick", false)] {
+        let case = coverage
+            .iter()
+            .find(|row| row["name"] == name && row["implementation"] == "rust-owned")
+            .unwrap();
+        assert_eq!(case["input_changed"], changed, "{name}");
+    }
+}
+
+#[test]
+fn stream_round_trips_upgraded_batches() {
+    let (rows, modes) = run_once("stream");
+    // ChunkRadius exceeds even the largest compression threshold.
+    for (operation, compressed, encrypted) in [
+        ("raw_deflate", true, false),
+        ("raw_encrypted", false, true),
+        ("raw_deflate_encrypted", true, true),
+    ] {
+        let mode = modes
+            .iter()
+            .find(|row| row["name"] == "ChunkRadius" && row["operation"] == operation)
+            .unwrap();
+        assert_eq!(mode["encrypted"], encrypted, "{operation}");
+        assert_eq!(mode["compressed"], compressed, "{operation}");
+    }
     let cases = bench_compare::codec::load().unwrap();
     for batch in cases.iter().filter(|case| case.frames.len() > 1) {
         let mut matches = rows.iter().filter(|row| row["name"] == batch.name);

@@ -136,9 +136,11 @@ pub(crate) fn entity_stage<M>(
     name: &'static str,
     system: impl IntoSystem<(), (), M>,
 ) -> impl System<In = (), Out = ()> {
-    IntoSystem::into_system(
+    let wrapped = IntoSystem::into_system(
         stage_marker(name)
             .pipe(system)
             .pipe(stage_marker("entities")),
-    )
+    );
+    debug_assert!(wrapped.is_exclusive());
+    wrapped
 }

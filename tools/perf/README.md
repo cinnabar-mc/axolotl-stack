@@ -9,7 +9,7 @@ generatable" to "on the client". Generation speed alone is measured by
 | Tool | What it does |
 |---|---|
 | `crates/unastar/examples/load_bench.rs` | Real jolyne clients join over loopback RakNet, request a render radius, answer every `LevelChunk` with sub-chunk requests (batched per client tick, relative to the player's chunk, like a client), and record join, first chunk, render disk complete and streamed square complete. `--fly-seconds` then flies in a straight line at elytra speed (30 blocks/s) and samples how much of the render disk is missing. `--world generated` loads the same view once, stops the server with `stop` (chunks saved), restarts it and measures the second join, so terrain comes from storage. `--jump tp|respawn` then moves the whole view `--jump-distance` blocks (default 3000) with `/tp`, or with `/spawnpoint` + `/kill` and a client-like respawn, and records how the new view arrives (`LevelChunk`s and completed columns per 50 ms, header distances from the new centre). With `--world generated` the jump target is generated and saved in the first run too, so both views come from storage. |
-| `crates/unastar/examples/stream_bench.rs` | Headless: stores a Java world in a temp directory, then joins a radius-12 player, respawns it 3000 blocks away, teleports it back and away again, ticking at the 50 ms cadence over a simulated link (`--link-kib-per-tick`, default 200). Prints per phase the ticks until the view is complete, tick p50/p95/p99/max, the slowest tick's stages and the peak send queue; `--assert` fails on a tick over 50 ms or a queue over the 1 MiB session limit. |
+| `crates/unastar/examples/stream_bench.rs` | Headless: stores a Java world in a temp directory, then joins a radius-12 player, respawns it 4,000 blocks away, teleports it back and away again, ticking at the 50 ms cadence over a simulated link (`--link-kib-per-tick`, default 200). Prints per phase the ticks until the view is complete, tick p50/p95/p99/max, the slowest tick's stages and the peak send queue; `--assert` fails on a tick over 50 ms or a queue over the 512 KiB terrain budget. |
 | `tools/perf/load_matrix.sh` | Runs the standard matrix (radius 8/12/16, fresh and generated, flight, 1 and 8 players) for one server executable into one JSON file. |
 | `tools/perf/load_summary.py` | Markdown table of one or more result files (times in ms from the RakNet connection; several players: the slowest). |
 | `tools/perf/bds_reference.py` | The same client against BDS 1.26.51 on port 19140 (never 19132), fresh world then restarted on the stored world; always restores `server.properties`. Needs the native lock. |
@@ -72,14 +72,15 @@ over the scheduled time including skips. Whole ticks and each entry of `stages_m
 p50, p95, p99 and maximum times. Only ticks reporting a stage contribute to it.
 Leave the warm-up out with `tail -n +201 run.jsonl > steady.jsonl`.
 
-`blocks` covers chunk turns between packet handling and physics. During entity work, `fuses` covers
-TNT and other burning fuses, and `redstone` covers plates, circuit decisions and piston pushes.
-The remaining entity time stays under `entities`.
+`blocks` covers chunk turns between packets and physics, including circuit setup, piston
+starts and landings, circuit updates and finalization. During entity work, `redstone` covers
+pressure plates, circuit decisions and piston pushes on actors. `fuses` covers burning fuses
+and their explosions. The remaining entity time stays under `entities`.
 
 `tick_bench` and `stream_bench` seed tick randomness with 12345. Build with
 `cargo build --profile profiling -p unastar` for release optimizations with symbols and line numbers.
-Pull requests into `main` and `feat/v70-protocol` that touch server dependencies run
-`cargo test -p unastar --test perf_budgets` to check deterministic work counts.
+Server changes targeting `feat/v70-protocol` run `cargo test -p unastar --test perf_budgets`.
+Pull requests into `main` run the same budgets in the full integration suite.
 
 `--bench-seed` starts every random source of the ticks from the number: explosions, drops, spawns
 and mobs, fire, random ticks, the order of the chunks and the weather, and the enchanting seeds of
