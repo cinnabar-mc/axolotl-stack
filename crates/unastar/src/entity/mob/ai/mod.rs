@@ -116,9 +116,10 @@ pub use self::vex::tick_charge_hits;
 pub(crate) use self::wither::SkullShot;
 
 use bevy_ecs::prelude::*;
-use glam::DVec3;
+use glam::{DVec3, IVec3};
 use jolyne::valentine::actor_flags;
 use jolyne::valentine::types::EnumsActorEvent;
+use rustc_hash::FxHashMap;
 
 use self::control::{Body, LookControl, MoveControl, PathFollower, travel};
 use self::goals::{Effects, Goal, GoalContext, GoalStates, goal_specs};
@@ -264,6 +265,7 @@ pub struct AiScratch {
     /// Door collision boxes for [`break_door`].
     boxes: Vec<Aabb>,
     paths: PathfinderScratch,
+    targets: targeting::TargetSearch,
 }
 
 /// What a mob does with an item it admires this tick.
@@ -446,6 +448,7 @@ pub fn tick_mob_ai(
                     tick,
                     &scratch.nearby,
                     &mut scratch.paths,
+                    &mut scratch.targets,
                 );
                 if turn == Turn::Die {
                     world.entity_mut(entity).remove::<MobBrain>();
@@ -639,6 +642,7 @@ fn think(
     tick: u64,
     nearby: &Nearby,
     paths: &mut PathfinderScratch,
+    targets: &mut targeting::TargetSearch,
 ) -> Option<Output> {
     let mob = world.entity(entity);
     let kind = mob.get::<MobKind>()?;
@@ -760,6 +764,7 @@ fn think(
         nearby,
         states: &mut *states,
         scratch: paths,
+        targets,
         nav: &mut *nav,
         movement: &mut *movement,
         look: &mut *look,
@@ -1781,7 +1786,7 @@ pub fn push_mobs(
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
-    mut ends: Local<Vec<(f64, usize)>>,
+    mut grid: Local<PushGrid>,
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
@@ -1809,15 +1814,16 @@ pub fn push_mobs(
     if pushers.len() < 2 || !pushers.iter().any(|p| p.pushable && p.entity.is_some()) {
         return;
     }
-    pushers.sort_by(|a, b| a.aabb.min.x.total_cmp(&b.aabb.min.x));
-    push_apart(&pushers, &mut ends, &mut impulses);
-    for (pusher, impulse) in pushers.iter().zip(impulses.iter()) {
+    push_apart(&pushers, &mut grid, &mut impulses);
+    for &i in &grid.order {
+        let pusher = &pushers[i];
+        let impulse = impulses[i];
         if let Some(entity) = pusher.entity
             && pusher.pushable
-            && *impulse != DVec3::ZERO
+            && impulse != DVec3::ZERO
             && let Ok((.., mut velocity)) = mobs.get_mut(entity)
         {
-            velocity.0 += *impulse;
+            velocity.0 += impulse;
         }
     }
 }
@@ -1827,37 +1833,164 @@ thread_local! {
     static PUSH_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// What each of `pushers` is pushed by. They are sorted by the start of their boxes
-/// on x, so each is compared only with those within its reach on that axis.
-/// `ends` is scratch space.
-fn push_apart(pushers: &[Pusher], ends: &mut Vec<(f64, usize)>, impulses: &mut Vec<DVec3>) {
-    // How far the boxes up to each one go: unlike their own ends, these are in order.
-    let mut end = f64::NEG_INFINITY;
-    ends.clear();
-    // A fixed actor can still push. Only the recipients may be skipped.
-    for (index, pusher) in pushers.iter().enumerate() {
-        if pusher.pushable {
-            end = end.max(pusher.aabb.max.x);
-            ends.push((end, index));
-        }
-    }
-    impulses.clear();
-    impulses.resize(pushers.len(), DVec3::ZERO);
-    let reach = DVec3::new(ENTITY_PUSH_REACH, 0.0, ENTITY_PUSH_REACH);
-    for i in 0..pushers.len() {
-        let pusher = pushers[i];
-        let area = pusher.aabb.inflate(reach);
-        let first = ends.partition_point(|&(end, _)| end <= area.min.x);
-        for &(_, j) in &ends[first..] {
-            #[cfg(test)]
-            PUSH_VISITS.set(PUSH_VISITS.get() + 1);
-            let other = &pushers[j];
-            if other.aabb.min.x >= area.max.x {
-                break;
-            }
-            if j == i || !area.intersects(&other.aabb) {
+/// A recipient belongs to the four-block cell of its minimum corner.
+#[derive(Default)]
+pub struct PushGrid {
+    order: Vec<usize>,
+    heads: FxHashMap<IVec3, usize>,
+    columns: FxHashMap<(IVec3, u64, u64), usize>,
+    groups: Vec<PushGroup>,
+    links: Vec<Option<usize>>,
+    span: IVec3,
+    near: Vec<usize>,
+}
+
+/// Recipients sharing X and Z in one cell can have different sizes and heights.
+struct PushGroup {
+    bounds: Aabb,
+    head: usize,
+    next: Option<usize>,
+}
+
+/// Use the same equality for signed zero as the push distance check.
+fn column_key(v: f64) -> u64 {
+    if v == 0.0 { 0 } else { v.to_bits() }
+}
+
+/// Actors at the same horizontal position never push each other.
+fn same_column(a: DVec3, b: DVec3) -> bool {
+    a.x == b.x && a.z == b.z
+}
+
+/// Round down on both sides of zero.
+fn push_cell(point: DVec3) -> IVec3 {
+    point.floor().as_ivec3() >> 2
+}
+
+impl PushGrid {
+    /// Preserve the stable X order for both halves of every directed push.
+    fn rebuild(&mut self, pushers: &[Pusher]) {
+        self.order.clear();
+        self.order.extend(0..pushers.len());
+        self.order.sort_unstable_by(|&a, &b| {
+            pushers[a]
+                .aabb
+                .min
+                .x
+                .total_cmp(&pushers[b].aabb.min.x)
+                .then(a.cmp(&b))
+        });
+        self.heads.clear();
+        self.columns.clear();
+        self.groups.clear();
+        self.links.resize(pushers.len(), None);
+        self.span = IVec3::ZERO;
+        for (rank, &i) in self.order.iter().enumerate() {
+            let pusher = &pushers[i];
+            // Fixed actors still push, but never receive a push.
+            if !pusher.pushable {
                 continue;
             }
+            let cell = push_cell(pusher.aabb.min);
+            self.span = self.span.max(push_cell(pusher.aabb.max) - cell);
+            let key = (
+                cell,
+                column_key(pusher.centre.x),
+                column_key(pusher.centre.z),
+            );
+            let id = *self.columns.entry(key).or_insert(self.groups.len());
+            if let Some(group) = self.groups.get_mut(id) {
+                group.bounds.min = group.bounds.min.min(pusher.aabb.min);
+                group.bounds.max = group.bounds.max.max(pusher.aabb.max);
+                self.links[rank] = Some(group.head);
+                group.head = rank;
+            } else {
+                self.groups.push(PushGroup {
+                    bounds: pusher.aabb,
+                    head: rank,
+                    next: None,
+                });
+                self.links[rank] = None;
+            }
+        }
+        // First encounter is the group's least X. Prepend in reverse to keep that order.
+        for (id, group) in self.groups.iter_mut().enumerate().rev() {
+            group.next = self.heads.insert(push_cell(group.bounds.min), id);
+        }
+    }
+
+    /// Include cells before the search box that a wider or taller recipient can span.
+    fn gather(&mut self, area: Aabb, centre: DVec3, pushers: &[Pusher]) {
+        self.near.clear();
+        let low = push_cell(area.min) - self.span;
+        let high = push_cell(area.max);
+        let mut visit = |head: usize| {
+            let mut current = Some(head);
+            while let Some(id) = current {
+                #[cfg(test)]
+                PUSH_VISITS.set(PUSH_VISITS.get() + 1);
+                let group = &self.groups[id];
+                if group.bounds.min.x >= area.max.x {
+                    break;
+                }
+                current = group.next;
+                let mut rank = group.head;
+                if same_column(centre, pushers[self.order[rank]].centre)
+                    || !area.intersects(&group.bounds)
+                {
+                    continue;
+                }
+                if self.links[rank].is_none() {
+                    self.near.push(rank);
+                    continue;
+                }
+                loop {
+                    if area.intersects(&pushers[self.order[rank]].aabb) {
+                        self.near.push(rank);
+                    }
+                    let Some(next) = self.links[rank] else { break };
+                    rank = next;
+                    #[cfg(test)]
+                    PUSH_VISITS.set(PUSH_VISITS.get() + 1);
+                }
+            }
+        };
+        let size = (high - low + IVec3::ONE).as_i64vec3();
+        if size.x.saturating_mul(size.y).saturating_mul(size.z) > self.heads.len() as i64 {
+            for (&cell, &head) in &self.heads {
+                if cell.cmpge(low).all() && cell.cmple(high).all() {
+                    visit(head);
+                }
+            }
+        } else {
+            for x in low.x..=high.x {
+                for y in low.y..=high.y {
+                    for z in low.z..=high.z {
+                        if let Some(&head) = self.heads.get(&IVec3::new(x, y, z)) {
+                            visit(head);
+                        }
+                    }
+                }
+            }
+        }
+        self.near.sort_unstable();
+    }
+}
+
+/// Accumulate in the original pair order even when neighbours span several cells.
+fn push_apart(pushers: &[Pusher], grid: &mut PushGrid, impulses: &mut Vec<DVec3>) {
+    impulses.clear();
+    impulses.resize(pushers.len(), DVec3::ZERO);
+    grid.rebuild(pushers);
+    let reach = DVec3::new(ENTITY_PUSH_REACH, 0.0, ENTITY_PUSH_REACH);
+    for rank in 0..grid.order.len() {
+        let i = grid.order[rank];
+        let pusher = &pushers[i];
+        let area = pusher.aabb.inflate(reach);
+        grid.gather(area, pusher.centre, pushers);
+        for &other_rank in &grid.near {
+            let j = grid.order[other_rank];
+            let other = &pushers[j];
             if pusher.ball && other.entity.is_none() || other.ball && pusher.entity.is_none() {
                 continue;
             }
