@@ -1,18 +1,12 @@
 //! Message transports the async layer drives the protocol core over.
 //!
-//! A transport moves whole Bedrock batches. RakNet and NetherNet adapters are
-//! provided; anything else (in-memory pipes, custom relays) implements
-//! [`Transport`] directly.
+//! NetherNet carries whole batches. Custom transports implement [`Transport`] directly.
 
 #[cfg(feature = "nethernet")]
 pub mod nethernet;
-#[cfg(feature = "raknet")]
-pub mod raknet;
 
 #[cfg(feature = "nethernet")]
 pub use nethernet::NetherNetTransport;
-#[cfg(feature = "raknet")]
-pub use raknet::RakNetTransport;
 
 use std::net::SocketAddr;
 use std::pin::Pin;
@@ -65,8 +59,7 @@ pub trait Transport: Unpin + Send {
     }
 
     /// A handle reporting the bytes this transport has queued towards the
-    /// peer, when it tracks them (RakNet: reliable data its session counts
-    /// against the queue limit that disconnects the peer).
+    /// peer, when it tracks them.
     fn send_queue_probe(&self) -> Option<SendQueueProbe> {
         None
     }
@@ -80,9 +73,7 @@ pub trait Transport: Unpin + Send {
     }
 
     /// Whether a `poll_recv` error is the peer closing the connection
-    /// normally (RakNet: its disconnection notification, which vanilla
-    /// clients send on Save and Quit without a Bedrock `Disconnect`) rather
-    /// than a failure. Receives report such an error as
+    /// normally. Such a close maps to
     /// [`JolyneError::ConnectionClosed`](crate::JolyneError::ConnectionClosed).
     fn is_peer_close(_error: &Self::Error) -> bool {
         false

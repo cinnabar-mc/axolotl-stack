@@ -12,8 +12,7 @@ param(
     [string]$Runtime = (Join-Path $PSScriptRoot 'endstone-capture/runtime'),
     [string]$Output = (Join-Path $PSScriptRoot ('runs/' + (Get-Date -Format 'yyyyMMdd-HHmmss-fff'))),
     [string]$UnastarCommand = '',
-    # IPv4 game port of the vanilla server (IPv6 uses Port+1); written into the
-    # harness-owned runtime server.properties.
+    # HTTP signaling and shared UDP port.
     [int]$Port = 19132,
     [int]$StartupTimeoutSeconds = 180
 )
@@ -69,19 +68,23 @@ function Invoke-Checked([string]$Exe, [string[]]$Arguments, [string]$WorkingDire
     Save-Logs $job
     if ($job.Process.ExitCode -ne 0) { throw "Command failed ($($job.Process.ExitCode)): $Exe (see $Log.*.log)" }
 }
-function Test-LocalPort {
-    return @((Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue)).Count -gt 0
+function Test-LocalPort([switch]$Ready) {
+    $udp = @(Get-NetUDPEndpoint -LocalPort $Port -ErrorAction SilentlyContinue).Count -gt 0
+    $tcp = @(Get-NetTCPConnection -State Listen -LocalPort $Port -ErrorAction SilentlyContinue).Count -gt 0
+    if ($Ready) { return $udp -and $tcp }
+    return $udp -or $tcp
 }
 function Set-ServerPort {
     $properties = Join-Path $Bds 'server.properties'
     $text = [IO.File]::ReadAllText($properties)
-    $text = $text -replace '(?m)^server-port=\d+', "server-port=$Port" -replace '(?m)^server-portv6=\d+', "server-portv6=$($Port + 1)"
+    $text = $text -replace '(?m)^(server-port|server-portv6|transport|server-ip|server-udp-ports|allow-list)=.*\n?', ''
+    $text += "`ntransport=nethernet`nserver-ip=127.0.0.1`nserver-port=$Port`nserver-udp-ports=$Port`nallow-list=false`n"
     [IO.File]::WriteAllText($properties, $text)
 }
 function Initialize-WorldTemplate {
     $template = Join-Path $Runtime 'world-template'
     if (Test-Path $template) { return }
-    if (Test-LocalPort) { throw 'UDP port 19132 is already occupied; cannot initialize the world template.' }
+    if (Test-LocalPort) { throw "TCP or UDP port $Port is already occupied." }
     $world = Join-Path $Bds 'worlds/client-diff'
     if (Test-Path $world) { Remove-Item -Recurse -Force $world }
     $captureDir = Join-Path $Output 'template-server'
@@ -107,7 +110,7 @@ function Initialize-WorldTemplate {
     Copy-Item -Recurse $world $template
 }
 function Invoke-Capture([string]$Backend, [string]$Client, [string]$Scenario) {
-    if (Test-LocalPort) { throw "UDP port $Port is already occupied; refusing to touch an unrelated server." }
+    if (Test-LocalPort) { throw "TCP or UDP port $Port is already occupied." }
     $name = "$Scenario-$Backend-$Client"
     $captureDir = Join-Path $Output "$name-server"
     New-Item -ItemType Directory $captureDir | Out-Null
@@ -125,8 +128,7 @@ function Invoke-Capture([string]$Backend, [string]$Client, [string]$Scenario) {
             # Isolated cwd keeps generated world/player data away from the repo.
             $cwd = Join-Path $captureDir 'unastar'
             New-Item -ItemType Directory $cwd | Out-Null
-            # The client here speaks RakNet.
-            (Get-Content -Raw (Join-Path $Repo 'unastar.toml')).Replace('transport = "nethernet"', 'transport = "raknet"') |
+            (Get-Content -Raw (Join-Path $Repo 'unastar.toml')).Replace('online_mode = true', 'online_mode = false') |
                 Set-Content -NoNewline (Join-Path $cwd 'unastar.toml')
             if (!$env:VCPKG_ROOT -and (Test-Path 'C:/Users/jvigu/vcpkg')) { $env:VCPKG_ROOT = 'C:/Users/jvigu/vcpkg' }
             if ($UnastarCommand) {
@@ -141,7 +143,7 @@ function Invoke-Capture([string]$Backend, [string]$Client, [string]$Scenario) {
             if (Test-Path (Join-Path $captureDir 'error.txt')) { throw (Get-Content -Raw (Join-Path $captureDir 'error.txt')) }
             if ($Backend -eq 'vanilla') {
                 if (Test-Path (Join-Path $captureDir 'ready.json')) { break }
-            } elseif (Test-LocalPort) { break }
+            } elseif (Test-LocalPort -Ready) { break }
             if ([DateTime]::UtcNow -gt $deadline) { throw "$Backend startup timed out" }
             Start-Sleep -Milliseconds 200
         }

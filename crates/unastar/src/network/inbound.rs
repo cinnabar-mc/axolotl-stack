@@ -15,10 +15,9 @@
 //! the queue and the tick's own queues. The charge is [`packet_cost`], the most memory a
 //! packet of that size can decode to, not a measurement.
 //!
-//! A session without room stops reading. Its client's data then waits in RakNet, which
-//! has byte limits of its own ([`raknet_config`]), and nobody is disconnected for a slow
-//! server. A client is disconnected when it sends what no honest client does: packets far
-//! faster than real time allows ([`Inbound::Flooding`]) or one that could never fit
+//! A session without room stops reading. NetherNet backpressures the client
+//! through the receive window ([`nethernet_config`]). A client is disconnected
+//! when it sends packets far faster than real time allows ([`Inbound::Flooding`]) or one that could never fit
 //! ([`Inbound::TooLarge`]).
 //!
 //! All limits are ours, not measured from BDS, and they are all in this module. What one
@@ -42,7 +41,6 @@ use jolyne::valentine::{BorrowedMcpePacket, McpePacketArgs, McpePacketName, Star
 use jolyne::{BedrockStream, JolyneError};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, mpsc};
 use tokio_nethernet::NetherNetStreamConfig;
-use tokio_raknet::transport::RaknetListenerConfig;
 use valentine::bedrock::borrowed::BorrowedStr;
 use valentine::bedrock::codec::BedrockString;
 
@@ -58,13 +56,6 @@ pub const PACKETS_PER_SESSION_PER_TICK: usize = 256;
 const _: () = assert!(INBOUND_PACKETS_PER_SESSION >= DEFAULT_MAX_PACKETS_PER_BATCH);
 
 const MIB: usize = 1024 * 1024;
-
-/// Received bytes one session may hold in RakNet: fragments, messages waiting for an
-/// earlier one, and messages its network task has not read. The largest message RakNet
-/// reassembles is about 732 KiB.
-pub const RAKNET_SESSION_BYTES: usize = 2 * MIB;
-/// The same for all sessions together, on every address the server listens at.
-pub const RAKNET_TOTAL_BYTES: usize = 128 * MIB;
 
 /// Largest decompressed batch, before the login is answered and after it. The largest one
 /// holds a login: its images are in base64 twice, so a 512x512 skin with a cape, 100 KB of
@@ -152,17 +143,6 @@ pub fn connection_options() -> ConnectionOptions {
     }
 }
 
-/// The options of each of the server's RakNet `listeners`, which share
-/// [`RAKNET_TOTAL_BYTES`].
-pub fn raknet_config(listeners: usize) -> RaknetListenerConfig {
-    RaknetListenerConfig {
-        max_inbound_bytes: RAKNET_SESSION_BYTES,
-        max_total_inbound_bytes: (RAKNET_TOTAL_BYTES / listeners.max(1)).max(RAKNET_SESSION_BYTES),
-        ..RaknetListenerConfig::default()
-    }
-}
-
-/// The most a NetherNet message may be: what RakNet's largest is, rounded up.
 const NETHERNET_MESSAGE_BYTES: usize = 768 * 1024;
 /// NetherNet messages that wait for the network task. The rest waits in the connection's
 /// receive window of 1 MiB, and with the client when that is full.

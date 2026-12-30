@@ -7,7 +7,7 @@ sequenceDiagram
     participant Client
     participant Server
 
-    Note over Client, Server: RakNet Connection Established
+    Note over Client, Server: NetherNet Connection Established
 
     Client->>Server: RequestNetworkSettings
     Server->>Client: NetworkSettings

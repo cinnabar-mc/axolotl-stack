@@ -38,13 +38,16 @@
 //! a temporary directory that is the process working directory for the run,
 //! so the tests take turns ([`LOOPBACK`]).
 
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::collections::HashMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use jolyne::stream::RakNetTransport;
+use jolyne::stream::NetherNetTransport;
 use jolyne::valentine::actor_data_i_ds::PLAYER_LAST_DEATH_POS;
 use jolyne::valentine::types::{
     ActorRuntimeId, BlockPos, DataItemEntryPayload, EnumsActorEvent, EnumsCommandPermissionLevel,
@@ -305,14 +308,9 @@ fn run_loopback(scenario: Scenario, configure: impl FnOnce(&mut UnastarConfig)) 
     // the working directory; keep them inside the temporary directory.
     std::env::set_current_dir(dir.path()).expect("enter the temporary directory");
 
-    let port = std::net::UdpSocket::bind("127.0.0.1:0")
-        .and_then(|socket| socket.local_addr())
-        .expect("free loopback port")
-        .port();
-    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    let addr = loopback::address();
 
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = 2;
@@ -423,16 +421,15 @@ async fn run_client(
 }
 
 /// Connects (retrying until the listener is up) and completes the join.
-async fn join(addr: SocketAddr) -> (BedrockStream<Play, Client, RakNetTransport>, GameData) {
+async fn join(addr: SocketAddr) -> (BedrockStream<Play, Client, NetherNetTransport>, GameData) {
+    let handshake = ClientHandshakeConfig::random(addr, BOT);
     let started = Instant::now();
     loop {
-        let attempt = tokio::time::timeout(Duration::from_secs(3), BedrockStream::connect(addr));
+        let attempt =
+            tokio::time::timeout(Duration::from_secs(3), BedrockStream::connect(&handshake));
         match attempt.await {
             Ok(Ok(stream)) => {
-                let (play, game_data) = stream
-                    .join(ClientHandshakeConfig::random(addr, BOT))
-                    .await
-                    .expect("join completes");
+                let (play, game_data) = stream.join(handshake).await.expect("join completes");
                 println!(
                     "[{:>6} ms] joined as {BOT}: runtime id {}, spawn {:?}",
                     started.elapsed().as_millis(),
@@ -1594,7 +1591,10 @@ struct Bot {
 }
 
 impl Bot {
-    fn start(mut play: BedrockStream<Play, Client, RakNetTransport>, game_data: &GameData) -> Self {
+    fn start(
+        mut play: BedrockStream<Play, Client, NetherNetTransport>,
+        game_data: &GameData,
+    ) -> Self {
         let (outbound, mut outbound_rx) = mpsc::unbounded_channel::<McpePacket>();
         let (inbound_tx, inbound) = mpsc::unbounded_channel();
         let runtime_id = play.runtime_id();

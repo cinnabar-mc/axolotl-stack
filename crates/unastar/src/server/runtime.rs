@@ -878,12 +878,11 @@ fn spawn_accept_loops(
     doors: listeners::Doors,
     state: Arc<AcceptLoopState>,
 ) -> tokio::task::JoinHandle<()> {
-    let raknet = doors.raknet.into_iter();
-    let nethernet = doors.nethernet.into_iter();
-    let raknet = raknet.map(|listener| spawn_accept_loop(listener, state.clone()));
-    let mut loops: Vec<_> = raknet.collect();
-    loops.extend(nethernet.map(|listener| spawn_accept_loop(listener, state.clone())));
-    loops.swap_remove(0)
+    let endpoint = spawn_accept_loop(doors.endpoint, state.clone());
+    if let Some(lan) = doors.lan {
+        drop(spawn_accept_loop(lan, state));
+    }
+    endpoint
 }
 
 /// Spawn the accept loop of one listener as a background task.

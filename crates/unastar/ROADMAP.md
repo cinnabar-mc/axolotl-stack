@@ -27,7 +27,7 @@ Unastar should not claim broad vanilla compatibility until the gates below pass 
 
 ### Current Review Findings Driving The Gates
 
-- `jolyne` has the typestate protocol foundation, RakNet/NetherNet transports, compression/encryption batching, and online/offline auth paths, but online-mode key trust, resource-pack sequencing, cache-status handling, and handshake timeouts need hardening before compatibility claims.
+- `jolyne` has the typestate protocol foundation, NetherNet transport, compression/encryption batching, and online/offline auth paths, but online-mode key trust, resource-pack sequencing, cache-status handling, and handshake timeouts need hardening before compatibility claims.
 - `unastar` has the tick runtime, ECS packet queues, chunk radius/subchunk responses, async chunk generation, player spawn/movement/despawn broadcast, basic creative inventory/container handling, block break/place broadcasts, and LevelDB persistence scaffolding.
 - `unastar` is not yet vanilla-authoritative: inventory requests, movement, and block interactions still trust too much client input; chunk streaming can hide errors; entity replication is player-centric; persistence omits several vanilla state domains.
 - Existing tests are mostly unit/source-boundary level. Add scripted protocol smoke tests before marking any gate complete.
@@ -38,7 +38,7 @@ Unastar should not claim broad vanilla compatibility until the gates below pass 
 
 These are implemented foundations, not proof of the compatibility gates above. Keep each checked item paired with a smoke/integration test before using it as compatibility evidence.
 
-- [x] Basic networking (RakNet via `jolyne`)
+- [x] Basic networking (NetherNet via `jolyne`)
 - [x] Player join/leave and authentication (Xbox Live + offline)
 - [x] ECS architecture (`bevy_ecs`)
 - [x] Chunk generation (flat world) and streaming

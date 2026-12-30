@@ -21,7 +21,6 @@ using it are in [AGENTS.md](../AGENTS.md).
 |---|---|---|
 | [protocol-codec](../openspec/specs/protocol-codec/spec.md) | `valentine`, `bedrock_core` | wire primitives, bounds, frame decoding |
 | [protocol-generator](../openspec/specs/protocol-generator/spec.md) | `valentine_gen` | inputs, phases, fail-fast generation, never hand-edited output |
-| [raknet](../openspec/specs/raknet/spec.md) | `tokio-raknet` | reliability, ordering, windows, MTU, timeouts |
 | [nethernet](../openspec/specs/nethernet/spec.md) | `tokio-nethernet` | WebRTC transport, signaling, discovery, bounds |
 | [session-handshake](../openspec/specs/session-handshake/spec.md) | `jolyne` | join order, compression, encryption, batching, deadlines |
 | [xbl-auth](../openspec/specs/xbl-auth/spec.md) | `axolotl-xbl`, `jolyne` | token flows, key trust, online/offline identity |

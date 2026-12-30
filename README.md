@@ -30,10 +30,9 @@ Unastar is the flagship server implementation built on top of Jolyne. It aims to
 Valentine manages the version-specific packet definitions and data schemas. It includes `valentine_gen`, a code generator that reads the pinned protocolgen canonical manifest by default, resolves discriminator and argument types once for signatures and codec args, and emits formatted Rust structs and enums for packet serialization. The workspace currently defaults to `v1_26_70`. In application code, prefer `valentine::bedrock::version::v1_26_70` as the canonical import path.
 *   **Use for**: Accessing raw packet definitions or generating code for new protocol versions.
 
-### 📡 [Tokio-RakNet](crates/tokio-raknet)
-**The Transport Layer.**
-A pure Rust, asynchronous implementation of the RakNet reliability protocol. It provides `RaknetListener` and `RaknetStream` abstractions that feel like standard TCP sockets but offer the features of UDP (unreliable messages, ordering channels, and packet splitting).
-*   **Use for**: Any UDP-based reliable networking, not just Minecraft.
+### 📡 [Tokio-NetherNet](crates/tokio-nethernet)
+
+NetherNet carries live connections over WebRTC. Unastar accepts HTTP signaling and optional LAN discovery.
 
 ### 🚀 [Axelerator](crates/axelerator)
 **The High-Performance Gateway.**
@@ -133,7 +132,7 @@ areas already claimed in [`docs/parity/claims.toml`](docs/parity/claims.toml). S
 
 ## 🤝 Contributing
 
-We welcome contributions! Whether it's fixing a protocol bug in Valentine, optimizing the transport in RakNet, or adding features to Jolyne, your help is appreciated.
+We welcome contributions! Whether it's fixing a protocol bug in Valentine, optimizing NetherNet, or adding features to Jolyne, your help is appreciated.
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md) first; the individual crate directories have crate-specific guidelines.
 A gameplay feature is not finished until its rows in `docs/parity/` are updated in the same commit.
@@ -148,7 +147,7 @@ quirks, lessons and research in [`docs/`](docs/README.md).
 
 We are building towards a production-ready, open-source Bedrock server stack. Here is the high-level plan:
 
-1.  **Transport Independence (Completed)**: `Jolyne` is now decoupled from `RakNet`. We support `NetherNet` (via `tokio-nethernet`) and generic `Framed<Stream>` abstractions.
+1.  **Transport (Completed)**: Jolyne runs over NetherNet or a custom `Transport`.
 2.  **Xbox Live Integration (In Progress)**: `axolotl-xbl` provides the authentication primitives. Full integration into `Jolyne` for "Online Mode" is underway.
 3.  **Data Completeness**: Expand `Valentine` to include block states, collision geometry, and entity metadata schemas.
 4.  **High-Performance Server (`Unastar`)**: Build a modular, ECS-driven server foundation.

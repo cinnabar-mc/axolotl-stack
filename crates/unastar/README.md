@@ -142,23 +142,20 @@ Queued packets are also bounded in bytes (`network/inbound.rs`,
 [decision 0078](../../docs/decisions/0078-bound-inbound-memory-by-decoded-size.md)). Before a
 packet is decoded, its session is charged the most memory it can decode to (48 bytes per
 wire byte), and the charge is held until the game tick that applied it is over. A session
-has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. With RakNet's
-and jolyne's limits and what is kept of the login and of changed skins, that is at most about 120 MiB for a joined
-session, 17 MiB before its login is answered, and `max_players × 22 MiB + 438 MiB` for the
-server. Outbound queues and what a handler allocates are not counted. The limits are constants,
-not settings.
+has 4 MiB of its own and may take up to 96 MiB of the 256 MiB all sessions share. NetherNet holds up to
+3.25 MiB of received messages per session, including the receive window.
 
 A session whose queue is full or that has no room stops reading; it keeps sending and stays
 connected, so a slow tick delays players instead of disconnecting them. Two things no honest
 client does end the connection with a `Disconnect`: sending more than 3,200 packets ahead of 1,280 per second
 of real time (reason `Kicked`, "Too many packets."), and a packet over 2 MiB (reason `Badpacket`,
-"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). A client that keeps sending to a session that does not read is
-dropped by RakNet at 2 MiB or 1,024 messages.
+"Packet too large."; a split-screen guest's login may be 3.5 MiB, like any batch). NetherNet's receive window
+applies backpressure while a session waits.
 
 The server takes players over NetherNet: HTTP at the TCP port of `server.bind_address`, then WebRTC at
-`server.udp_ports`, and discovery on the local network at UDP port 7551. With `server.transport = "raknet"` it
-listens on `server.bind_address`, on `server.bind_address_v6`, and for the local network at the default ports
-instead ([which ports](../../docs/guides/server-properties.md#which-ports-are-open),
+`server.udp_ports`, and discovery on the local network at UDP port 7551. Remove old
+`transport = "raknet"` settings or change them to `"nethernet"` before starting
+([which ports](../../docs/guides/server-properties.md#which-ports-are-open),
 [decision 0157](../../docs/decisions/0157-every-listener-is-a-door-to-one-server.md)). All
 listeners share the limits above.
 
@@ -256,8 +253,7 @@ Each player may send as many inputs as the time that went by has ticks
 (`unastar_rules::movement::pace`, `server/game/movement.rs` `InputPace`): 20 a second of
 real time (`RealTime`), whatever the server's ticks do. It keeps its time when it changes
 dimension or gets on a mount, and a mount hears only of inputs that are played. One that was silent for a
-while (a lag spike) catches up on up to 100, the five seconds after which RakNet gives
-the connection up, and on all it played while the server itself stood still: that time
+while (a lag spike) catches up on up to 100 inputs, plus all it played while the server itself stood still: that time
 counts for the ticks it takes to read it at 16 inputs a tick, a quarter of the packets
 read, and is gone then, whatever the client sends. An input past that is not played: the copy stays, the
 client is corrected, never disconnected, and only what it sends once counts (rotation,
@@ -322,7 +318,7 @@ reaches within two seconds are loaded before they enter it. The loader indexes
 unscheduled columns, storage misses and resident columns in the same view order.
 A stationary view updates only changed entries. Sending is not capped
 per tick: a send window of unacknowledged columns and a 512 KiB budget on what the
-RakNet session still holds bound it. That is an intended deviation from BDS's
+transport still holds bound it. That is an intended deviation from BDS's
 bursts of 20 `LevelChunk`s (see `docs/quirks/bds.md`). Unloaded chunks are written
 in the background; a column whose write fails comes back loaded and is retried.
 Up to 256 columns per dimension are queued, generating or generated and not spawned

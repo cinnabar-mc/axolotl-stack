@@ -1,13 +1,11 @@
 //! Bedrock server listeners.
 //!
 //! ```ignore
-//! let mut listener = BedrockListener::raknet().addr("0.0.0.0:19132").bind().await?;
 //! let mut listener = BedrockListener::nethernet().lan("0.0.0.0:7551").bind().await?;
 //! ```
 //!
 //! A listener counts joined players against `max_players` and publishes the
-//! [`StatusProvider`] status (RakNet pong,
-//! NetherNet LAN server data) at bind, every `status_refresh`, and whenever
+//! [`StatusProvider`] status at bind, every `status_refresh`, and whenever
 //! a player joins or leaves. Refreshes run while `accept` is awaited.
 
 use std::future::poll_fn;
@@ -33,16 +31,6 @@ pub trait RawListener: Unpin + Send {
 
     /// The bound socket address; `None` for transports without one (NetherNet).
     fn local_addr(&self) -> Option<SocketAddr>;
-
-    /// Publishes `status` wherever this listener answers pings. `ports` are where the
-    /// server takes IPv4 and IPv6 players, when that is not only here.
-    fn publish_status(
-        &self,
-        _status: &ServerStatus,
-        _ports: Option<(u16, u16)>,
-    ) -> Result<(), JolyneError> {
-        Ok(())
-    }
 }
 
 /// A server listener yielding connections in the [`Handshake`] phase.
@@ -51,7 +39,6 @@ pub struct BedrockListener<L: RawListener> {
     config: Arc<BedrockListenerConfig>,
     slots: PlayerSlots,
     changes: tokio::sync::watch::Receiver<()>,
-    ports: Option<(u16, u16)>,
     status: Arc<dyn StatusProvider>,
     next_refresh: tokio::time::Instant,
     #[cfg(feature = "discovery")]
@@ -72,7 +59,6 @@ impl<L: RawListener> BedrockListener<L> {
             inner,
             changes: slots.changes(),
             slots,
-            ports: None,
             config: Arc::new(config),
             status,
             next_refresh: tokio::time::Instant::now(),
@@ -90,12 +76,6 @@ impl<L: RawListener> BedrockListener<L> {
         self.slots = slots;
     }
 
-    /// Tells who pings that the server takes IPv4 players at port `v4` and IPv6 players at
-    /// `v6`, whatever port this listener has.
-    pub fn advertise_ports(&mut self, v4: u16, v6: u16) {
-        self.ports = Some((v4, v6));
-    }
-
     /// The status the listener currently advertises.
     pub fn status(&self) -> ServerStatus {
         self.status.status(self.slots.count(), self.slots.max())
@@ -103,8 +83,8 @@ impl<L: RawListener> BedrockListener<L> {
 
     /// Recomputes and publishes the status now.
     pub async fn refresh_status(&self) -> Result<(), JolyneError> {
+        #[cfg(any(feature = "endpoint", feature = "discovery"))]
         let status = self.status();
-        self.inner.publish_status(&status, self.ports)?;
         #[cfg(feature = "discovery")]
         if let Some(lan) = &self.lan {
             let mut data = status.lan_server_data();
@@ -165,8 +145,12 @@ impl<L: RawListener> BedrockListener<L> {
         }
     }
 
-    /// The bound socket address; `None` for NetherNet listeners.
+    /// The HTTP signaling address, or the raw listener's own socket.
     pub fn local_addr(&self) -> Option<SocketAddr> {
+        #[cfg(feature = "endpoint")]
+        if let Some(handler) = &self.endpoint {
+            return handler.local_addr();
+        }
         self.inner.local_addr()
     }
 
@@ -187,20 +171,36 @@ impl<L: RawListener> BedrockListener<L> {
     }
 }
 
-#[cfg(feature = "raknet")]
-impl BedrockListener<tokio_raknet::transport::RaknetListener> {
-    /// Starts building a RakNet (UDP) listener.
-    pub fn raknet() -> RakNetBuilder {
-        RakNetBuilder {
-            addr: None,
-            config: BedrockListenerConfig::default(),
-            raknet: tokio_raknet::transport::RaknetListenerConfig::default(),
-        }
-    }
-}
-
 #[cfg(feature = "nethernet")]
 impl BedrockListener<tokio_nethernet::NetherNetListener> {
+    /// Opens HTTP signaling on `addr`, keeping loopback servers local.
+    #[cfg(feature = "endpoint")]
+    pub async fn bind_endpoint(
+        addr: SocketAddr,
+        config: BedrockListenerConfig,
+    ) -> Result<Self, JolyneError> {
+        use tokio_nethernet::{NetherNetListenerConfig, TransportConfig, endpoint::HandlerConfig};
+        let handler = HandlerConfig::default()
+            .serve_at(addr)
+            .await
+            .map_err(|error| JolyneError::Transport(error.into()))?;
+        let transport = TransportConfig {
+            include_loopback: addr.ip().is_loopback(),
+            addresses: addr.ip().is_loopback().then(|| vec![addr.ip()]),
+            resolve_mdns: false,
+            ..Default::default()
+        };
+        let listener = NetherNetListenerConfig {
+            transport,
+            ..Default::default()
+        };
+        Self::nethernet()
+            .endpoint(handler, listener)
+            .config(config)
+            .bind()
+            .await
+    }
+
     /// Starts building a NetherNet (WebRTC) listener.
     pub fn nethernet() -> NetherNetBuilder {
         NetherNetBuilder {
@@ -218,69 +218,8 @@ impl BedrockListener<tokio_nethernet::NetherNetListener> {
     }
 }
 
-#[cfg(all(
-    feature = "server",
-    not(any(feature = "raknet", feature = "nethernet"))
-))]
-compile_error!(
-    "The `server` feature requires at least one transport feature: `raknet` or `nethernet`"
-);
-
-/// Builder for RakNet listeners.
-#[cfg(feature = "raknet")]
-pub struct RakNetBuilder {
-    addr: Option<String>,
-    config: BedrockListenerConfig,
-    raknet: tokio_raknet::transport::RaknetListenerConfig,
-}
-
-#[cfg(feature = "raknet")]
-impl RakNetBuilder {
-    /// Bind address, e.g. `"0.0.0.0:19132"`. Required.
-    pub fn addr(mut self, addr: impl Into<String>) -> Self {
-        self.addr = Some(addr.into());
-        self
-    }
-
-    /// Bedrock configuration applied to accepted connections.
-    pub fn config(mut self, config: BedrockListenerConfig) -> Self {
-        self.config = config;
-        self
-    }
-
-    /// RakNet session options (timeouts, MTU, connection caps).
-    pub fn raknet_config(mut self, raknet: tokio_raknet::transport::RaknetListenerConfig) -> Self {
-        self.raknet = raknet;
-        self
-    }
-
-    /// Binds the UDP socket and publishes the initial status. Fails when no
-    /// address was set, the address does not parse, or online mode is on with
-    /// encryption off.
-    pub async fn bind(
-        self,
-    ) -> Result<BedrockListener<tokio_raknet::transport::RaknetListener>, JolyneError> {
-        let addr = self.addr.ok_or_else(|| {
-            JolyneError::Io(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                "RakNet listener requires .addr() before .bind()",
-            ))
-        })?;
-        // RakNet cannot prove the client's key, so online mode depends on the
-        // encryption handshake to stop replayed logins.
-        if self.config.online_mode && !self.config.encryption_enabled {
-            return Err(crate::error::AuthError::OnlineModeRequiresEncryption.into());
-        }
-        let addr: SocketAddr = addr.parse().map_err(|error| {
-            JolyneError::Io(std::io::Error::new(std::io::ErrorKind::InvalidInput, error))
-        })?;
-        let inner =
-            tokio_raknet::transport::RaknetListener::bind_with_config(addr, self.raknet).await?;
-        let listener = BedrockListener::from_listener(inner, self.config);
-        listener.refresh_status().await?;
-        Ok(listener)
-    }
-}
+#[cfg(not(feature = "nethernet"))]
+compile_error!("The `server` feature requires `nethernet`");
 
 /// Builder for NetherNet listeners.
 #[cfg(feature = "nethernet")]
@@ -491,41 +430,6 @@ impl NetherNetBuilder {
         }
         listener.refresh_status().await?;
         Ok(listener)
-    }
-}
-
-#[cfg(feature = "raknet")]
-mod raknet_impl {
-    use super::*;
-    use crate::stream::transport::RakNetTransport;
-    use tokio_raknet::transport::RaknetListener;
-
-    impl RawListener for RaknetListener {
-        type Transport = RakNetTransport;
-
-        fn poll_accept(
-            mut self: Pin<&mut Self>,
-            cx: &mut Context<'_>,
-        ) -> Poll<Option<Self::Transport>> {
-            RaknetListener::poll_accept(&mut self, cx)
-                .map(|stream| stream.map(RakNetTransport::new))
-        }
-
-        fn local_addr(&self) -> Option<SocketAddr> {
-            Some(RaknetListener::local_addr(self))
-        }
-
-        fn publish_status(
-            &self,
-            status: &ServerStatus,
-            ports: Option<(u16, u16)>,
-        ) -> Result<(), JolyneError> {
-            let own = RaknetListener::local_addr(self).port();
-            let (v4, v6) = ports.unwrap_or((own, own));
-            // The pong string's GUID must match the RakNet pong header.
-            self.set_advertisement(status.raknet_pong(self.guid(), v4, v6).into_bytes())
-                .map_err(JolyneError::transport)
-        }
     }
 }
 

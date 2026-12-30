@@ -6,7 +6,7 @@
 //! client: one request per tick, relative to a nearby column, at most 1024
 //! sub-chunks per request), and records which columns are complete.
 //!
-//! Its [`SimLink`] stands in for the RakNet session: everything the server
+//! Its [`SimLink`] stands in for the transport queue: everything the server
 //! sends in a tick is compressed with the server defaults and added to
 //! the link's queue, which drains a fixed number of
 //! bytes per tick. The link reports that queue to the server like a real

@@ -401,8 +401,6 @@ impl From<CompressionAlgorithm> for jolyne::proto::batch::BatchCompression {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ServerTransport {
-    /// UDP at the server's ports. Clients since 1.26.70 do not speak it; tools of ours do.
-    RakNet,
     /// WebRTC: HTTP at the server's TCP port, then UDP at a port the players share.
     #[default]
     NetherNet,
@@ -418,8 +416,7 @@ pub struct ServerConfigFile {
     /// Where the server listens (BDS `server-ip` and `server-port`): over NetherNet that is
     /// HTTP, and the game's UDP ports are on every address of the machine.
     pub bind_address: String,
-    /// Where IPv6 players are taken, besides `bind_address` (BDS `server-portv6`); empty
-    /// for nowhere.
+    /// A nonempty value enables IPv6 on the shared port (BDS `server-portv6`).
     pub bind_address_v6: String,
     /// Where players from outside reach the machine, behind a router that passes the ports
     /// on (BDS `server-public-ip`); empty for its own addresses.

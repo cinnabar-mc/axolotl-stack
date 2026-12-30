@@ -20,16 +20,16 @@
 use std::sync::Arc;
 
 use jolyne::status::StaticStatus;
-use jolyne::stream::raknet_types::ServerHandshakeStream;
+use jolyne::stream::nethernet_types::ServerHandshakeStream;
 use jolyne::valentine::{McpePacketData, TextPacketBody};
 use jolyne::{BedrockListener, BedrockListenerConfig, JolyneError, WorldTemplate};
 use p384::SecretKey;
-use tokio_raknet::transport::RaknetListener;
+use tokio_nethernet::NetherNetListener;
 use tracing::{info, warn};
 use tracing_subscriber::EnvFilter;
 
-/// The listener `BedrockListener::raknet().bind()` returns.
-pub type Listener = BedrockListener<RaknetListener>;
+/// The listener `BedrockListener::bind_endpoint()` returns.
+pub type Listener = BedrockListener<NetherNetListener>;
 
 /// The listener configuration: the knobs a Tier 1 server turns.
 pub fn config(online_mode: bool) -> BedrockListenerConfig {
@@ -40,20 +40,20 @@ pub fn config(online_mode: bool) -> BedrockListenerConfig {
         // The 21st player is refused with "server full" before login
         // verification runs.
         max_players: 20,
-        // The MOTD and player counts shown in the server list (RakNet pong);
+        // The MOTD and player counts shown in the server list (HTTP status);
         // implement `StatusProvider` for a dynamic one.
         status: Some(Arc::new(StaticStatus::new("Jolyne example", "01_server"))),
         ..BedrockListenerConfig::default()
     }
 }
 
-/// Binds a RakNet listener on `addr` (`127.0.0.1:0` picks a free port).
+/// Binds a NetherNet listener on `addr` (`127.0.0.1:0` picks a free port).
 pub async fn bind(addr: &str, online_mode: bool) -> Result<Listener, JolyneError> {
-    BedrockListener::raknet()
-        .addr(addr)
-        .config(config(online_mode))
-        .bind()
-        .await
+    BedrockListener::bind_endpoint(
+        addr.parse().map_err(JolyneError::transport)?,
+        config(online_mode),
+    )
+    .await
 }
 
 /// The accept loop: one task per player, so a slow join never blocks the

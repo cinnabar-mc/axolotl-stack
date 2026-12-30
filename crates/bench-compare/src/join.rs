@@ -1,10 +1,10 @@
-//! End-to-end jolyne join + echo over RakNet loopback.
+//! End-to-end jolyne join + echo over NetherNet loopback.
 //!
 //! One process runs a jolyne listener and a jolyne client. Each round dials,
-//! completes the full join (settings, offline login, ECDH encryption, packs,
+//! completes the full join (settings, offline login, DTLS, packs,
 //! StartGame, spawn) and then echoes `count` Text packets through the
-//! server's typed receive/send path. Rows: `join/raknet/join` (dial → play)
-//! and `join/raknet/echo` (one Text round trip). The first round is a
+//! server's typed receive/send path. Rows: `join/nethernet/join` (dial → play)
+//! and `join/nethernet/echo` (one Text round trip). The first round is a
 //! discarded warm-up.
 
 use std::net::SocketAddr;
@@ -32,9 +32,7 @@ fn config() -> BedrockListenerConfig {
     }
 }
 
-async fn serve(
-    mut listener: BedrockListener<tokio_raknet::transport::RaknetListener>,
-) -> Result<()> {
+async fn serve(mut listener: BedrockListener<tokio_nethernet::NetherNetListener>) -> Result<()> {
     let template = Arc::new(WorldTemplate::default());
     let key = SecretKey::random(&mut rand::thread_rng());
     loop {
@@ -67,7 +65,7 @@ fn emit(operation: &str, mut samples: Vec<f64>) -> Result<()> {
     let mean_us = samples.iter().sum::<f64>() / samples.len() as f64;
     super::Row {
         area: "join",
-        name: "raknet",
+        name: "nethernet",
         operation,
         implementation: "rust-owned",
         ns_per_op: mean_us * 1e3,
@@ -86,11 +84,7 @@ fn emit(operation: &str, mut samples: Vec<f64>) -> Result<()> {
 /// Runs `joins` measured joins, each followed by `count` echoes.
 pub async fn loopback(joins: usize, count: usize) -> Result<()> {
     ensure!(joins > 0 && count > 0, "joins and count must be positive");
-    let listener = BedrockListener::raknet()
-        .addr("127.0.0.1:0")
-        .config(config())
-        .bind()
-        .await?;
+    let listener = BedrockListener::bind_endpoint("127.0.0.1:0".parse()?, config()).await?;
     let addr: SocketAddr = listener.local_addr().context("listener address")?;
     let server = tokio::spawn(serve(listener));
     let text = McpePacket::from(TextPacket::default());
@@ -98,12 +92,9 @@ pub async fn loopback(joins: usize, count: usize) -> Result<()> {
     let mut echo_samples = Vec::with_capacity(joins * count);
     for round in 0..=joins {
         let started = Instant::now();
-        let stream = timeout(TIMEOUT, BedrockStream::connect(addr)).await??;
-        let (mut play, _) = timeout(
-            TIMEOUT,
-            stream.join(ClientHandshakeConfig::random(addr, "Bench")),
-        )
-        .await??;
+        let identity = ClientHandshakeConfig::random(addr, "Bench");
+        let stream = timeout(TIMEOUT, BedrockStream::connect(&identity)).await??;
+        let (mut play, _) = timeout(TIMEOUT, stream.join(identity)).await??;
         let joined = started.elapsed();
         for _ in 0..count {
             let tick = Instant::now();

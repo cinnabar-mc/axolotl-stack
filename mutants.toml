@@ -42,4 +42,4 @@ exclude_re = [
 
 # Only mutate these packages by default (high-priority crates)
 # Override with: cargo mutants -p <package>
-# packages = ["tokio-raknet", "valentine", "jolyne", "axolotl-xbl", "tokio-nethernet"]
+# packages = ["valentine", "jolyne", "axolotl-xbl", "tokio-nethernet"]

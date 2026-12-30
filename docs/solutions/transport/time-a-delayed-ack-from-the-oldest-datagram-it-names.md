@@ -47,7 +47,7 @@ on its own captures before trusting it.
 
 ## Where it lives
 
-`crates/tokio-raknet/examples/raknet_capture/analysis.rs` (`Side::ack_delays_after_rtt`);
-`crates/tokio-raknet/tests/capture_diff.rs` (`baseline_session_matches_bds`,
-`ack_delay_counts_from_the_oldest_datagram_like_mojang`); `crates/tokio-raknet/PARITY.md` ACK-1;
+`archive/tokio-raknet/examples/raknet_capture/analysis.rs` (`Side::ack_delays_after_rtt`);
+`archive/tokio-raknet/tests/capture_diff.rs` (`baseline_session_matches_bds`,
+`ack_delay_counts_from_the_oldest_datagram_like_mojang`); `archive/tokio-raknet/PARITY.md` ACK-1;
 `docs/quirks/bds.md` (Network / RakNet).

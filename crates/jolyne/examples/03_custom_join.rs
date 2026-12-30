@@ -28,8 +28,8 @@ use std::time::Duration;
 use clap::Parser;
 use jolyne::proto::packs::{ResourcePack, ServerPacks};
 use jolyne::stream::Failed;
-use jolyne::stream::RakNetTransport;
-use jolyne::stream::raknet_types::{ServerHandshakeStream, ServerPlayStream};
+use jolyne::stream::NetherNetTransport;
+use jolyne::stream::nethernet_types::{ServerHandshakeStream, ServerPlayStream};
 use jolyne::valentine::{EnumsConnectionDisconnectFailReason, Vec3};
 use jolyne::{
     AuthenticatedLogin, BedrockListener, BedrockListenerConfig, JolyneError, WorldTemplate,
@@ -127,7 +127,7 @@ async fn join(
     world: &WorldTemplate,
     server_key: &SecretKey,
     packs: &PackSets,
-) -> Result<Option<ServerPlayStream>, Failed<RakNetTransport>> {
+) -> Result<Option<ServerPlayStream>, Failed<NetherNetTransport>> {
     // 1. `RequestNetworkSettings` -> `NetworkSettings`; compression is on
     //    from here.
     let login = stream.accept_network_settings().await?;
@@ -211,14 +211,14 @@ async fn main() -> anyhow::Result<()> {
 
     let args = Args::parse();
     let packs = Arc::new(PackSets::load(&args)?);
-    let mut listener = BedrockListener::raknet()
-        .addr(args.addr.as_str())
-        .config(BedrockListenerConfig {
+    let mut listener = BedrockListener::bind_endpoint(
+        args.addr.parse()?,
+        BedrockListenerConfig {
             online_mode: false,
             ..BedrockListenerConfig::default()
-        })
-        .bind()
-        .await?;
+        },
+    )
+    .await?;
     info!(addr = ?listener.local_addr(), "listening");
 
     let world = Arc::new(WorldTemplate::default());

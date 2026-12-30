@@ -52,7 +52,8 @@ openspec validate --all --strict                          # when openspec/ chang
 | `crates/valentine` (+ `bedrock_core`, `bedrock_versions/v1_26_70`) | Protocol surface, codec runtime, generated packets. Import via `valentine::bedrock::version::v1_26_70`. |
 | `crates/valentine_gen` | Protocol generator. **Read [its AGENTS.md](crates/valentine_gen/AGENTS.md) before editing.** |
 | `crates/jolyne` | Protocol engine: login, encryption, compression, batching, state machine. |
-| `crates/tokio-raknet`, `crates/tokio-nethernet` | Async RakNet and NetherNet (WebRTC) transports. |
+| `crates/tokio-nethernet` | NetherNet (WebRTC), the only live transport. |
+| `archive/tokio-raknet` | Archived and unused. Do not search or modify it. |
 | `crates/axolotl-xbl` | Xbox Live / Minecraft services auth. |
 | `crates/axelerator` | Friend-broadcast gateway (NetherNet + Xbox sessions, then transfer). |
 | `crates/unastar` | The server. **Read [its AGENTS.md](crates/unastar/AGENTS.md) before editing.** |

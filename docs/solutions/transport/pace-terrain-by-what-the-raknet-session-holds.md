@@ -36,5 +36,5 @@ client "just stopping" at a few hundred columns.
 
 `crates/unastar/src/world/ecs/streaming.rs` (`SendWindow`), `crates/unastar/src/server/game/chunks.rs`
 (`handle_subchunk_request`, `SUBCHUNK_ANSWER_BYTES`), `crates/jolyne/src/config.rs`
-(`max_pending_bytes`), `crates/tokio-raknet/src/transport/mod.rs` (`LinkMonitor`).
+(`max_pending_bytes`), `archive/tokio-raknet/src/transport/mod.rs` (`LinkMonitor`).
 Measurements: `tools/perf/README.md`.

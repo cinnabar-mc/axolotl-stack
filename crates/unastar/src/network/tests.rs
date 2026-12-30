@@ -50,8 +50,8 @@ struct Closed;
 
 impl Transport for Memory {
     type Error = Closed;
-    const FRAMING: Framing = Framing::RakNet;
-    const SECURITY: jolyne::proto::conn::Security = jolyne::proto::conn::Security::Game;
+    const FRAMING: Framing = Framing::Unprefixed;
+    const SECURITY: jolyne::proto::conn::Security = jolyne::proto::conn::Security::Transport;
 
     fn poll_send_ready(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<Result<(), Closed>> {
         Poll::Ready(Ok(()))

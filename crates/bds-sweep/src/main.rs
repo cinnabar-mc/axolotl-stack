@@ -160,9 +160,9 @@ mod dimension;
 mod lockstep;
 
 use anyhow::{Context, Result, bail, ensure};
-use bds_extractor::transport::{self, TransportKind};
+use bds_extractor::transport::TransportKind;
 use clap::Parser;
-use client_diff::recording::{self, Recorder, RecordingTransport};
+use client_diff::recording::{Recorder, RecordingTransport};
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
     BedrockStream, Client, ClientConfig, GameData, JolyneError, Play,
@@ -213,8 +213,7 @@ mod vehicle;
 struct Args {
     #[arg(long, default_value = "127.0.0.1:19132")]
     addr: SocketAddr,
-    /// What the server speaks: BDS 1.26.51 is measured over RakNet, 1.26.71
-    /// knows only NetherNet.
+    /// Transport for the live session.
     #[arg(long, value_enum, default_value_t)]
     transport: TransportKind,
     #[arg(long, default_value = "BDSSweep")]
@@ -3647,27 +3646,16 @@ async fn connect_and_play(
         link,
     };
     let session = async {
-        match (args.transport, &recorder) {
-            (TransportKind::Raknet, Some(recorder)) => {
-                let local = args.from.map(|ip| SocketAddr::new(ip, 0));
-                play.on(recording::connect_from(args.addr, local, recorder.clone()).await?)
+        let connected = args
+            .transport
+            .connect(args.addr, args.from, &play.config.identity_key)
+            .await?;
+        match &recorder {
+            Some(recorder) => {
+                play.on(RecordingTransport::new(connected, recorder.clone()))
                     .await
             }
-            (TransportKind::Raknet, None) => {
-                play.on(transport::raknet(args.addr, args.from).await?)
-                    .await
-            }
-            (TransportKind::Nethernet, recorder) => {
-                let key = &play.config.identity_key;
-                let connected = transport::nethernet(args.addr, args.from, key).await?;
-                match recorder {
-                    Some(recorder) => {
-                        play.on(RecordingTransport::new(connected, recorder.clone()))
-                            .await
-                    }
-                    None => play.on(connected).await,
-                }
-            }
+            None => play.on(connected).await,
         }
     }
     .await;

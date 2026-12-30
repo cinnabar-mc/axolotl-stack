@@ -1,30 +1,35 @@
-//! One session an account, over loopback RakNet: a second login is refused
+//! One session an account, over loopback NetherNet: a second login is refused
 //! while the first session plays, and once that one left the account joins
 //! again, with what the first session was saved with.
 //!
 //! Exclusive loopback socket run, like `container_loopback.rs`.
 
-use std::net::{SocketAddr, UdpSocket};
+#[path = "support/loopback.rs"]
+mod loopback;
+
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 
 use jolyne::stream::client::ClientHandshakeConfig;
-use jolyne::stream::transport::RakNetTransport;
+use jolyne::stream::transport::NetherNetTransport;
 use jolyne::stream::{Client, Handshake, Play};
 use jolyne::valentine::*;
 use jolyne::{BedrockStream, JolyneError};
 use unastar::config::{SpawnLocation, SpawnRule, UnastarConfig};
 
-type ClientPlay = BedrockStream<Play, Client, RakNetTransport>;
+type ClientPlay = BedrockStream<Play, Client, NetherNetTransport>;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 const NAME: &str = "Twice";
 
 /// Log in as `account`; the play stream and the network id of the diamond.
 async fn join(address: SocketAddr, account: uuid::Uuid) -> Result<(ClientPlay, i16), JolyneError> {
+    let mut handshake = ClientHandshakeConfig::random(address, NAME);
+    handshake.uuid = account;
     let mut attempts = 0;
     let client = loop {
-        match BedrockStream::<Handshake, Client, RakNetTransport>::connect(address).await {
+        match BedrockStream::<Handshake, Client, NetherNetTransport>::connect(&handshake).await {
             Ok(client) => break client,
             Err(_) if attempts < 50 => {
                 attempts += 1;
@@ -33,8 +38,6 @@ async fn join(address: SocketAddr, account: uuid::Uuid) -> Result<(ClientPlay, i
             Err(error) => panic!("connect: {error}"),
         }
     };
-    let mut handshake = ClientHandshakeConfig::random(address, NAME);
-    handshake.uuid = account;
     let (client, game) = tokio::time::timeout(TIMEOUT, client.join(handshake))
         .await
         .expect("join in time")?;
@@ -109,14 +112,9 @@ async fn shown(client: &mut ClientPlay, item: i16) -> u16 {
 fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
     let directory = tempfile::tempdir().unwrap();
     std::env::set_current_dir(directory.path()).unwrap();
-    let port = UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port();
+    let address = loopback::address();
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
-    config.server.bind_address = format!("127.0.0.1:{port}");
+    config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
     config.server.max_chunk_radius = 2;
@@ -141,7 +139,6 @@ fn an_account_plays_once_and_comes_back_with_what_it_left_with() {
         server.set_console(lines);
         let server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
-        let address: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
         let account = uuid::Uuid::new_v4();
         let (mut first, diamond) = join(address, account).await.expect("the first login");
         spawn(&mut first).await;

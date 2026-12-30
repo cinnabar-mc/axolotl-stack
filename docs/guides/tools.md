@@ -26,17 +26,17 @@ full instructions. Several need a local BDS or Java server and are run by hand, 
 | [`tools/agents/gate.ts`](../../tools/agents/gate.ts) | Whether CI built exactly what merging a reviewed PR would land | by hand, before and after a merge |
 | [`tools/agents/red-green.sh`](../../tools/agents/red-green.sh) | That a regression test fails without its fix | by hand, one at a time |
 | `openspec validate --all --strict` | Specs and changes are well-formed | CI: `knowledge` job |
-| `cargo mutants` (`mutants.toml`) | Mutation testing of the diff for tokio-raknet, valentine, jolyne | CI: `mutation-test` job on PRs (advisory) |
+| `cargo mutants` (`mutants.toml`) | Mutation testing of the diff for valentine, jolyne | CI: `mutation-test` job on PRs (advisory) |
 | Worldgen parity and output-hash tests (`crates/unastar/tests/worldgen_parity.rs`, `worldgen_output_hash.rs`) | Generated chunks against BDS and Java fixtures; parity metrics only ratchet up | CI: `cargo test -p unastar` |
 
 ## Performance
 
 | Tool | Measures | Report |
 |---|---|---|
-| [`tools/bench-compare`](../../tools/bench-compare/README.md) + [`crates/bench-compare`](../../crates/bench-compare/README.md) | Valentine codecs, jolyne batch framing and tokio-raknet against Cinnabar and the Go implementations | `tools/bench-compare/report.md` |
+| [`tools/bench-compare`](../../tools/bench-compare/README.md) + [`crates/bench-compare`](../../crates/bench-compare/README.md) | Valentine codecs, jolyne batch framing and tokio-nethernet against Cinnabar and the Go implementations | `tools/bench-compare/report.md` |
 | [`tools/worldgen-perf`](../../tools/worldgen-perf/README.md) | Per-stage worldgen time and allocations on the 68 BDS fixture positions | `tools/worldgen-perf/report.md` |
 | `unastar --bench-out`, `--bench-seed`, `--bench-summary` ([how](../../tools/perf/README.md#measuring-a-running-server)) | Tick time by stage, chunks and bytes sent and skipped ticks of a server real clients play on, with repeatable random rolls | JSON on the console |
-| `cargo bench` in `crates/tokio-raknet`, `crates/tokio-nethernet`, `crates/valentine` | Transport latency and codec microbenchmarks | `crates/tokio-raknet/LATENCY_REPORT.md` |
+| `cargo bench` in `crates/tokio-nethernet`, `crates/valentine` | Transport latency and codec microbenchmarks | Criterion output |
 
 ## Keeping inputs current
 

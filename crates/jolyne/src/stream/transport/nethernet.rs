@@ -18,6 +18,38 @@ pub struct NetherNetTransport {
 }
 
 impl NetherNetTransport {
+    /// Signs the HTTP offer with the login key, optionally restricting local ICE candidates.
+    #[cfg(feature = "endpoint")]
+    pub async fn connect(
+        addr: SocketAddr,
+        local: Option<std::net::IpAddr>,
+        login_key: &p384::SecretKey,
+    ) -> Result<Self, crate::JolyneError> {
+        use crate::JolyneError;
+        use tokio_nethernet::{
+            NetherNetDialer, NetherNetDialerConfig, TransportConfig, endpoint::Client,
+            identity::Identity,
+        };
+        let identity =
+            Identity::generate_client(login_key.into()).map_err(JolyneError::transport)?;
+        let config = NetherNetDialerConfig {
+            connection_timeout: std::time::Duration::from_secs(30),
+            transport: TransportConfig {
+                addresses: local.map(|ip| vec![ip]),
+                include_loopback: addr.ip().is_loopback(),
+                resolve_mdns: false,
+                ..Default::default()
+            },
+            identity: Some(identity.into()),
+            ..Default::default()
+        };
+        let stream = NetherNetDialer::connect_with_signaling(Client::new(), config)
+            .dial(format!("http://{addr}"))
+            .await
+            .map_err(JolyneError::transport)?;
+        Ok(Self::with_addr(stream, addr))
+    }
+
     /// Wraps `stream` with an unspecified (`0.0.0.0:0`) logging address.
     pub fn new(stream: NetherNetStream) -> Self {
         Self::with_addr(stream, SocketAddr::from((Ipv4Addr::UNSPECIFIED, 0)))

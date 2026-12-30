@@ -1,6 +1,6 @@
 //! Tier 1 (crate root): a Bedrock client that joins, chats and leaves.
 //!
-//! `BedrockStream::connect` opens the RakNet session and `join` runs the
+//! `BedrockStream::connect` opens the NetherNet session and `join` runs the
 //! whole vanilla join (settings, login, encryption, packs, `StartGame`,
 //! spawn), returning the play stream plus the `GameData` captured on the
 //! way. Who the client logs in as is a [`ClientHandshakeConfig`]: a random
@@ -39,14 +39,11 @@ const READ_PACKETS: usize = 20;
 /// Leave early once the server has been quiet this long.
 const READ_IDLE: Duration = Duration::from_secs(1);
 
-/// Joins `addr` as `identity`, says hello in chat, prints the first few
+/// Joins as `identity`, says hello in chat, prints the first few
 /// packets the server sends and disconnects.
-pub async fn run_client(
-    addr: SocketAddr,
-    identity: ClientHandshakeConfig,
-) -> Result<(), JolyneError> {
+pub async fn run_client(identity: ClientHandshakeConfig) -> Result<(), JolyneError> {
     let name = identity.display_name.clone();
-    let stream = BedrockStream::connect(addr).await?;
+    let stream = BedrockStream::connect(&identity).await?;
     let (mut play, game_data) = stream.join(identity).await?;
     println!(
         "joined {:?} as {name} (runtime id {}, {} items)",
@@ -77,7 +74,7 @@ pub async fn run_client(
     }
 
     // Tells the server we left on purpose, drains pending writes and closes
-    // the RakNet session (`close()` would skip the `Disconnect`).
+    // the NetherNet session (`close()` would skip the `Disconnect`).
     play.disconnect(EnumsConnectionDisconnectFailReason::Disconnected, "")
         .await
 }
@@ -170,6 +167,6 @@ async fn main() -> anyhow::Result<()> {
         // Offline: accepted by offline-mode servers (`01_server` default).
         ClientHandshakeConfig::random(addr, "JolyneClient")
     };
-    run_client(addr, identity).await?;
+    run_client(identity).await?;
     Ok(())
 }

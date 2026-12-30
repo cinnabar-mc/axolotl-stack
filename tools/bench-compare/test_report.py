@@ -5,6 +5,8 @@ import sys
 import tempfile
 import unittest
 
+from nethernet_report import MARKER
+
 
 class ReportIsolation(unittest.TestCase):
     def test_previous_extra_round_does_not_change_current_median(self):
@@ -20,9 +22,14 @@ class ReportIsolation(unittest.TestCase):
                                implementation='go' if side == 'go' else 'rust-owned', ns_per_op=value)
                     (root / f'{number}-{side}-codec.jsonl').write_text(json.dumps(row))
             (root / 'interop.json').write_text('[]')
+            transport = f'{MARKER}\n\nNetherNet measurements\n'
+            (root / 'report.md').write_text('Old codec report\n' + transport)
             result = subprocess.run([sys.executable, str(Path(__file__).with_name('report.py')),
                                      str(root), str(root / 'report.md')], capture_output=True, text=True)
             self.assertEqual(result.returncode, 0, result.stderr)
+            report = (root / 'report.md').read_text()
+            self.assertTrue(report.endswith(transport))
+            self.assertNotIn('Old codec report', report)
             summary = json.loads((root / 'summary.json').read_text())
             ours = next(row for row in summary['rows'] if row['implementation'] == 'rust-owned')
             self.assertEqual(ours['ns_per_op'], 50)

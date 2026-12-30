@@ -14,9 +14,8 @@ path = "src/main.rs"
 
 [dependencies]
 # Workspace crates
-jolyne = { workspace = true, features = ["client", "raknet", "endpoint"] }
+jolyne = { workspace = true, features = ["client", "endpoint"] }
 tokio-nethernet = { workspace = true, features = ["endpoint"] }
-tokio-raknet.workspace = true
 valentine = { workspace = true, default-features = false, features = ["bedrock_1_26_70"] }
 
 # Async runtime

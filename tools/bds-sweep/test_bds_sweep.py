@@ -438,11 +438,11 @@ class RuntimeSlotTest(unittest.TestCase):
     def test_session_ports_follow_the_runtime_port(self):
         properties = bds_runtime.base_properties('level')
         self.assertEqual(properties['server-port'], bds_runtime.PORT)
-        self.assertEqual(properties['server-portv6'], bds_runtime.PORT + 1)
+        self.assertEqual(properties['server-udp-ports'], bds_runtime.PORT)
         self.assertEqual(properties['enable-lan-visibility'], 'false')
         self.assertEqual(bds_runtime.ADDR, f'127.0.0.1:{bds_runtime.PORT}')
 
-    def test_the_version_decides_the_transport(self):
+    def test_versions_with_a_transport_setting_select_nethernet(self):
         def session(**env: str) -> dict:
             code = ('import json, bds_runtime as r; print(json.dumps([r.CLIENT_ADDRESS, r.base_properties("level"), '
                     'r.EXPECTED_VERSION, r.CAPTURES.name]))')
@@ -451,11 +451,11 @@ class RuntimeSlotTest(unittest.TestCase):
                                  env={**clean, 'BDS_PORT': '19140', **env}, capture_output=True, text=True, check=True)
             return json.loads(out.stdout)
 
-        # The recordings of 1.26.51 stay repeatable: nothing new is said to the client or the server.
         address, properties, version, captures = session()
-        self.assertEqual((address, version, captures), (['--addr', '127.0.0.1:19140'], '26.51', '1.26.51'))
-        self.assertEqual(properties['server-portv6'], 19141)
-        self.assertFalse({'transport', 'server-ip', 'server-udp-ports', 'allow-list'} & set(properties))
+        self.assertEqual((version, captures), ('26.51', '1.26.51'))
+        self.assertEqual(address, ['--addr', '127.0.0.1:19140', '--transport', 'nethernet'])
+        self.assertEqual(properties['transport'], 'nethernet')
+        self.assertEqual((properties['server-ip'], properties['server-udp-ports']), ('127.0.0.1', 19140))
 
         address, properties, version, captures = session(BDS_VERSION='1.26.71')
         self.assertEqual(address, ['--addr', '127.0.0.1:19140', '--transport', 'nethernet'])
@@ -463,8 +463,8 @@ class RuntimeSlotTest(unittest.TestCase):
         self.assertEqual((properties['server-ip'], properties['server-udp-ports']), ('127.0.0.1', 19140))
         self.assertFalse({'transport', 'server-portv6'} & set(properties))
 
-        address, properties, *_ = session(BDS_TRANSPORT='nethernet')
-        self.assertEqual((address[-1], properties['transport']), ('nethernet', 'nethernet'))
+        with self.assertRaises(subprocess.CalledProcessError):
+            session(BDS_TRANSPORT='raknet')
 
 
 class UnbreakingTable(unittest.TestCase):

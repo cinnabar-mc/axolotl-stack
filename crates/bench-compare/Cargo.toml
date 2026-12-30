@@ -15,11 +15,10 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 flate2.workspace = true
-jolyne = { workspace = true, features = ["full", "raknet", "bench"] }
+jolyne = { workspace = true, features = ["full", "endpoint", "bench"] }
 p384.workspace = true
 rand.workspace = true
 tokio = { workspace = true, features = ["rt-multi-thread", "time", "net", "sync", "macros", "io-util"] }
-tokio-raknet.workspace = true
 tokio-nethernet = { workspace = true, features = ["discovery"] }
 valentine = { workspace = true, features = ["bedrock_1_26_70"] }
 

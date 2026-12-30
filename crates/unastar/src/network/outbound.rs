@@ -141,7 +141,7 @@ mod tests {
             flush: FlushMode::Manual,
             ..ConnectionOptions::default()
         };
-        Connection::new(Framing::RakNet, Security::Game, options)
+        Connection::new(Framing::Unprefixed, Security::Transport, options)
     }
 
     /// Every session sends the same encoding of a shared packet, and the batch is the one

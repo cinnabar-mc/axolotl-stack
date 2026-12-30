@@ -4,6 +4,8 @@
 
 use glam::DVec3;
 use jolyne::auth::ValidatedIdentity;
+use jolyne::error::AuthError;
+use jolyne::proto::conn::Security;
 use jolyne::stream::{Failed, Handshake, Play, Server, Transport};
 use jolyne::valentine::types::{BlockPos, Vec2, Vec3};
 use jolyne::{BedrockStream, JolyneError, WorldTemplate};
@@ -137,10 +139,15 @@ pub async fn accept_join_sequence<T: Transport>(
     // Whatever it came over: a login whose key nobody proved may be a copy of
     // somebody's, and would play with what that player has.
     if config.server.online_mode && !identity.is_authenticated() {
+        let message = if T::SECURITY == Security::Transport && packs.proven_peer_key().is_none() {
+            JolyneError::Auth(AuthError::KeyNotProven).disconnect_message()
+        } else {
+            NOT_AUTHENTICATED_MESSAGE
+        };
         let _ = packs
             .disconnect(
                 jolyne::valentine::EnumsConnectionDisconnectFailReason::NotAuthenticated,
-                NOT_AUTHENTICATED_MESSAGE,
+                message,
             )
             .await;
         return Err(JoinError::UnprovenAccount);

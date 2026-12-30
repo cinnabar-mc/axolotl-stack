@@ -19,6 +19,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/df-mc/go-nethernet/endpoint"
 	"github.com/google/uuid"
 	"github.com/sandertv/gophertunnel/minecraft"
 	"github.com/sandertv/gophertunnel/minecraft/protocol"
@@ -292,7 +293,7 @@ func run(ctx context.Context, address, scenarioName, scenariosPath, output strin
 	}
 	joinCtx, joinCancel := context.WithTimeout(ctx, 60*time.Second)
 	defer joinCancel()
-	conn, err := dialer.DialContext(joinCtx, "raknet", remote.String())
+	conn, err := dialer.DialContextNetwork(joinCtx, minecraft.NetherNet{Signaling: endpoint.NewClient()}, "http://"+remote.String())
 	if err != nil {
 		return fmt.Errorf("offline login: %w", err)
 	}
@@ -448,11 +449,10 @@ func run(ctx context.Context, address, scenarioName, scenariosPath, output strin
 }
 
 func main() {
-	address := flag.String("address", "127.0.0.1:19132", "BDS RakNet endpoint (offline authentication required)")
+	address := flag.String("address", "127.0.0.1:19132", "BDS NetherNet endpoint (offline authentication required)")
 	scenario := flag.String("scenario", "join-idle", "shared scenario name")
 	scenarios := flag.String("scenarios", "../scenarios.json", "shared scenario JSON")
 	output := flag.String("output", "", "output packet JSONL path (required)")
-	linger := flag.Duration("linger", 0, "keep the process alive this long after the scenario so go-raknet can finish its close handshake (RakNet captures)")
 	flag.Parse()
 	if *output == "" || flag.NArg() != 0 {
 		flag.Usage()
@@ -461,7 +461,6 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
 	err := run(ctx, *address, *scenario, *scenarios, *output)
-	time.Sleep(*linger)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

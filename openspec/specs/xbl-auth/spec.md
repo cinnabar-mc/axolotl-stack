@@ -228,7 +228,7 @@ A string of the client data SHALL be at most 64 KiB, unless it is itself the val
 Evidence: crates/jolyne/src/auth/client_data.rs (`check_string_lengths`, `MAX_GEOMETRY_BYTES`, `MAX_SKIN_JSON_DEPTH`, `skin_json_is_bounded_in_depth_and_size`, `only_the_long_fields_may_hold_long_strings`), crates/unastar/src/server/game/roster/skin.rs (`geometry_that_nests_or_goes_on_without_end_is_refused`)
 
 ### Requirement: Authenticated only after key proof
-A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connection proves the client holds the token's key, by completing the encryption handshake or through `Transport::proven_peer_key`. `xuid()`, `playfab_id()` and `title_id()` MUST return `None` unless the identity is `Authenticated`. Online mode with encryption off MUST be refused on RakNet; on a message transport that does not encrypt by itself an unproven identity MUST be downgraded to `Unauthenticated`.
+A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connection proves the client holds the token's key, by completing the encryption handshake or through `Transport::proven_peer_key`. `xuid()`, `playfab_id()` and `title_id()` MUST return `None` unless the identity is `Authenticated`. Online mode with game security MUST require encryption; on a message transport that does not encrypt by itself an unproven identity MUST be downgraded to `Unauthenticated`.
 
 #### Scenario: Handshake completes
 - **WHEN** an online login finishes the encryption handshake
@@ -238,15 +238,15 @@ A provider-verified identity SHALL be `Trust::AwaitingKeyProof` until the connec
 - **WHEN** a valid token is sent by a client that does not hold its key
 - **THEN** its handshake reply fails the checksum, the identity stays `AwaitingKeyProof`, and the join times out at the login deadline
 
-#### Scenario: RakNet without encryption
-- **WHEN** a RakNet listener is bound with `online_mode` and without `encryption_enabled`
-- **THEN** `bind` fails with `AuthError::OnlineModeRequiresEncryption`
+#### Scenario: Game security without encryption
+- **WHEN** online authentication on a `Security::Game` connection reaches the handshake with encryption disabled
+- **THEN** it fails with `AuthError::OnlineModeRequiresEncryption`
 
 #### Scenario: Transport-proven key
 - **WHEN** encryption is off on a message transport that does not encrypt by itself
 - **THEN** the identity is `Authenticated` only if the transport-proven key equals the login's key, else `Unauthenticated`
 
-Evidence: crates/jolyne/src/auth/types.rs (`Trust`, `ValidatedIdentity`), crates/jolyne/src/proto/server.rs (`Authenticated::start_encryption`, `ServerEncryption`), crates/jolyne/src/listener.rs, crates/jolyne/src/proto/tests.rs (`online_identity_is_authenticated_only_after_the_encryption_handshake`, `replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline`, `online_mode_without_encryption_is_refused_on_raknet`, `unencrypted_online_login_trusts_only_a_transport_proven_key`), crates/jolyne/tests/raknet_listener.rs (`online_raknet_listener_requires_encryption`), crates/jolyne/src/auth/security_tests.rs (`online_identity_carries_playfab_and_title_ids`)
+Evidence: crates/jolyne/src/auth/types.rs (`Trust`, `ValidatedIdentity`), crates/jolyne/src/proto/server.rs (`Authenticated::start_encryption`, `ServerEncryption`), crates/jolyne/src/listener.rs, crates/jolyne/src/proto/tests.rs (`online_identity_is_authenticated_only_after_the_encryption_handshake`, `replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline`, `online_mode_without_encryption_is_refused_on_raknet`, `unencrypted_online_login_trusts_only_a_transport_proven_key`), crates/jolyne/src/auth/security_tests.rs (`online_identity_carries_playfab_and_title_ids`)
 
 ### Requirement: Login key bound to the connection
 Over `Security::Transport` the server SHALL accept a login only if its key equals `Transport::proven_peer_key` (NetherNet: the key that signed the offer's DTLS fingerprint), online and offline; another MUST be refused with `AuthError::KeyMismatch`. Without a proven key online mode MUST refuse with `AuthError::KeyNotProven` and tell the player to join by address. The answer to the handshake MUST NOT count as a proof there.

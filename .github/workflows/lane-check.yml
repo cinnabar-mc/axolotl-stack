@@ -89,7 +89,7 @@ jobs:
 
       - name: Clippy
         run: >-
-          cargo clippy -p tokio-raknet -p tokio-nethernet -p jolyne -p axolotl-xbl -p axelerator
+          cargo clippy -p tokio-nethernet -p jolyne -p axolotl-xbl -p axelerator
           -p bds-sweep --all-targets --keep-going -- -D warnings
 
       - name: Test
@@ -97,7 +97,7 @@ jobs:
         # Every step also after one that fails.
         run: |
           failed=0
-          cargo test --no-fail-fast -p tokio-raknet -p axolotl-xbl -p axelerator -p unastar-rules -p unastar-packs -p unastar-data -p parity -p bds-sweep || failed=1
+          cargo test --no-fail-fast -p axolotl-xbl -p axelerator -p unastar-rules -p unastar-packs -p unastar-data -p parity -p bds-sweep || failed=1
           cargo test --no-fail-fast -p jolyne --all-features || failed=1
           cargo test --no-fail-fast -p tokio-nethernet || failed=1
           cargo test --no-fail-fast -p tokio-nethernet --all-features || failed=1

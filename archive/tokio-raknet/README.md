@@ -1,3 +1,5 @@
+> **Archived and unused.** This crate is outside the workspace. Use [tokio-nethernet](../../crates/tokio-nethernet) for live connections.
+
 # tokio-raknet
 
 [![Crates.io](https://img.shields.io/crates/v/tokio-raknet.svg)](https://crates.io/crates/tokio-raknet)

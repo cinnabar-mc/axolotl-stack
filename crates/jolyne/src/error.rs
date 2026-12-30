@@ -2,7 +2,7 @@
 //!
 //! Everything here is runtime-free. Transport errors are carried as boxed
 //! sources (never stringified) so callers can downcast to the concrete
-//! RakNet/NetherNet error.
+//! transport error.
 
 use std::fmt;
 
@@ -467,7 +467,7 @@ pub enum JolyneError {
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 
-    /// The underlying transport (RakNet/NetherNet) failed; downcast the source
+    /// The underlying transport failed; downcast the source
     /// for the concrete error.
     #[error("transport error: {0}")]
     Transport(#[source] Box<dyn std::error::Error + Send + Sync>),
