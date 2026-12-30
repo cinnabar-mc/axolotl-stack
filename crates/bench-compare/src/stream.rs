@@ -22,8 +22,6 @@ use jolyne::proto::batch::{BatchCompression, decode_batch_raw};
 use jolyne::stream::BedrockTransport;
 use jolyne::stream::transport::{Datagram, Framing, Transmit, Transport};
 use jolyne::valentine::McpePacket;
-use serde::Deserialize;
-use std::path::Path;
 
 #[derive(Debug)]
 struct Never;
@@ -74,13 +72,6 @@ impl Transport for SelfLoop {
     }
 }
 
-#[derive(Deserialize)]
-struct Fixture {
-    name: String,
-    file: String,
-    set: String,
-}
-
 fn link() -> Result<BedrockTransport<SelfLoop>> {
     link_with(256, true)
 }
@@ -104,12 +95,9 @@ fn link_with(threshold: u16, encrypted: bool) -> Result<BedrockTransport<SelfLoo
 }
 
 pub fn run(iterations: usize) -> Result<()> {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../valentine_gen/protocolgen/testdata/bench");
-    let manifest: Vec<Fixture> =
-        serde_json::from_slice(&std::fs::read(dir.join("manifest.json"))?)?;
+    let manifest = crate::Fixture::manifest()?;
     for fixture in manifest.into_iter().filter(|entry| entry.set == "batch") {
-        let mut batch = Bytes::from(std::fs::read(dir.join(&fixture.file))?);
+        let mut batch = fixture.upgraded()?;
         let payload = batch.len();
         let raw = decode_batch_raw(&mut batch, false, usize::MAX)?;
         let typed: Vec<McpePacket> = raw
@@ -118,6 +106,11 @@ pub fn run(iterations: usize) -> Result<()> {
             .map(|packet| packet.decode())
             .collect::<Result<_, _>>()?;
         let count = raw.len();
+        ensure!(
+            count == fixture.packets.len(),
+            "{}: packet count differs",
+            fixture.name
+        );
 
         for (operation, threshold, encrypted) in [
             ("raw_deflate", 256, false),
