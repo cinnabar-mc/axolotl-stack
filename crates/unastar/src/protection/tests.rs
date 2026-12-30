@@ -279,6 +279,8 @@ const DISTANCES: &[(&str, &str, Option<Exploit>)] = &[
     ("server/game/power/beacon.rs", "REACH", None),
     ("server/game/power/conduit.rs", "ATTACK_REACH", None),
     ("server/game/power/conduit.rs", "REACH", None),
+    // How far a part of a circuit reads, not what a client may reach.
+    ("server/game/redstone/parts.rs", "REACH", None),
     ("server/game/sculk/catalyst.rs", "REACH", None),
     ("server/game/utility/beehive.rs", "SMOKE_REACH", None),
     (
