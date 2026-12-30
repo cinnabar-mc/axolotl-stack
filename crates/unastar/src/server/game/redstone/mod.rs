@@ -56,6 +56,7 @@ mod turns;
 #[cfg(test)]
 mod work_tests;
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
@@ -615,7 +616,10 @@ impl Redstone {
             }
         }
         for (at, reading) in self.behind_comparators(world, &table) {
-            self.containers.entry(at).or_insert((reading, reading));
+            if let Entry::Vacant(new) = self.containers.entry(at) {
+                new.insert((reading, reading));
+                self.components.stir(at);
+            }
         }
     }
 
@@ -988,6 +992,8 @@ impl Redstone {
     /// see it a step late.
     fn read_containers(&mut self, world: &mut (impl Circuit + ?Sized), table: &Table) {
         let readings = self.behind_comparators(world, table);
+        #[cfg(test)]
+        self.assert_all_read(world, table, &readings);
         self.containers.retain(|at, _| readings.contains_key(at));
         for (at, now) in readings {
             let before = self.containers.get(&at).copied();
@@ -999,14 +1005,26 @@ impl Redstone {
         }
     }
 
-    /// What the containers that comparators read give now.
+    /// What the containers that comparators read give now. A part that changed since the
+    /// tick began may be a comparator that is not listed as one yet.
     fn behind_comparators(
         &self,
         world: &mut (impl Circuit + ?Sized),
         table: &Table,
     ) -> HashMap<IVec3, u8> {
+        let changed = self.changed.iter().map(|(pos, ..)| *pos);
+        let changed = changed.filter(|pos| self.components.contains(*pos));
+        Self::readings(world, table, self.components.comparators().chain(changed))
+    }
+
+    /// What the containers behind the comparators among `parts` give now.
+    fn readings(
+        world: &mut (impl Circuit + ?Sized),
+        table: &Table,
+        parts: impl Iterator<Item = IVec3>,
+    ) -> HashMap<IVec3, u8> {
         let mut readings = HashMap::new();
-        for pos in self.components.comparators() {
+        for pos in parts {
             let Some(state) = world.block_at(pos) else {
                 continue;
             };
@@ -1027,11 +1045,21 @@ impl Redstone {
 
     /// Stir what an update acts on though nothing changed near it: repeaters whose wait is
     /// over, and blocks whose loss of power is held back. The rest that goes on by itself
-    /// is stirred when an update has looked at it.
-    fn stir_waiting(&mut self) {
+    /// is stirred when an update has looked at it. What waits where its block went without
+    /// the circuit being told, or is not loaded, wakes nothing.
+    fn stir_waiting(&mut self, world: &(impl BlockSource + ?Sized), table: &Table) {
+        let kind = |pos: IVec3| world.block_at(pos).map(|state| table.get(state).kind);
         let due = self.repeaters.iter().filter(|(_, at)| **at <= self.now);
-        for pos in due.map(|(pos, _)| pos).chain(self.held.keys()) {
-            self.components.stir(*pos);
+        let repeaters = due
+            .map(|(pos, _)| *pos)
+            .filter(|pos| matches!(kind(*pos), Some(Kind::Repeater { .. })));
+        let held = self
+            .held
+            .keys()
+            .copied()
+            .filter(|pos| matches!(kind(*pos), Some(Kind::Consumer(Consumer::OperatorBlock))));
+        for pos in repeaters.chain(held) {
+            self.components.stir(pos);
         }
     }
 

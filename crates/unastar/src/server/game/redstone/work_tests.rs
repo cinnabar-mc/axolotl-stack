@@ -119,6 +119,43 @@ fn circuits_at_rest_are_not_read() {
     assert_eq!(reads(&mut cell, 40), 0);
 }
 
+/// A repeater that goes while it waits, as a player's break takes it without a word to the
+/// circuit, leaves nothing that keeps its chunk awake.
+#[test]
+fn a_repeater_that_went_while_it_waited_wakes_nothing() {
+    let repeater = registry()
+        .get_by_name("minecraft:unpowered_repeater")
+        .unwrap();
+    let (input, delay) = (StateValue::Str("west"), StateValue::Int(3));
+    let slow = repeater
+        .with_state_value(repeater.default_state_id, "repeater_delay", delay)
+        .and_then(|slow| repeater.with_state_value(slow, "minecraft:cardinal_direction", input))
+        .unwrap();
+    let mut cell = Cell::new(Redstone::new(table()));
+    let at = IVec3::new(4, 0, 8);
+    line(&mut cell, 5, 8);
+    cell.set(IVec3::new(5, 0, 8), id("redstone_wire"), false);
+    cell.set(at, slow, false);
+    for _ in 0..12 {
+        cell.step();
+    }
+    cell.set(IVec3::new(3, 0, 8), id("redstone_block"), false);
+    for _ in 0..4 {
+        cell.step();
+    }
+    let circuit = cell.redstone.as_mut().unwrap();
+    assert!(circuit.repeaters.contains_key(&at), "it waits");
+    // All that is heard of the break is that a block changed.
+    circuit.stir(super::parts::readers(at));
+    cell.blocks.insert(at, id("air"));
+    for _ in 0..20 {
+        cell.step();
+    }
+    // It is asked after once an update.
+    let idle = reads(&mut cell, 40);
+    assert!(idle <= 20, "{idle} blocks read for a repeater that is gone");
+}
+
 /// Circuits over chunk borders, of all that waits by itself: whatever is switched in one of
 /// them, every update decides what one of the whole world would.
 #[test]

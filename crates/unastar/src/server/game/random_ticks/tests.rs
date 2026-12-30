@@ -938,8 +938,8 @@ fn tick_with_every_pick(world: &mut bevy_ecs::prelude::World, speed: u32, sectio
     });
 }
 
-/// A chunk with stone below, a field on top and plants that grow into a sub-chunk with
-/// nothing that ticks.
+/// A chunk with stone below, a field on top and cane that grows over y 48 into a sub-chunk of
+/// air, with blocks that tick in the one above that.
 fn planted() -> crate::command::exec::test_support::Harness {
     use crate::world::ecs::{ChunkManager, ChunkStateFlags};
 
@@ -962,8 +962,6 @@ fn planted() -> crate::command::exec::test_support::Harness {
             }
             let ground = match (x, z) {
                 (4..=7, 4..=7) => "farmland",
-                (8, 4..=7) => "water",
-                (9, 4..=7) => "sand",
                 (12.., _) => "dirt",
                 _ => "grass_block",
             };
@@ -974,8 +972,8 @@ fn planted() -> crate::command::exec::test_support::Harness {
         for x in 4..=7 {
             set(x, 46, z, "wheat");
         }
-        // It grows over y 48, into the next sub-chunk.
-        set(9, 46, z, "reeds");
+        set(8, 46, z, "water");
+        set(9, 46, z, "sand");
         set(9, 47, z, "reeds");
     }
     for (x, name) in [
@@ -983,7 +981,7 @@ fn planted() -> crate::command::exec::test_support::Harness {
         (2, "lit_redstone_ore"),
         (14, "oak_leaves"),
     ] {
-        for y in 60..66 {
+        for y in 64..66 {
             set(x, y, 12, name);
         }
     }
@@ -994,16 +992,20 @@ fn planted() -> crate::command::exec::test_support::Harness {
 /// the same blocks at every tick, and the same numbers left to draw.
 #[test]
 fn passing_over_quiet_subchunks_changes_nothing() {
-    use super::{RandomTickRandom, tick_chunk};
+    use super::{RandomTickRandom, TickedLayers, tick_chunk};
 
     // Cane grows at its sixteenth random tick.
-    const SPEED: u32 = 400;
+    const SPEED: u32 = 600;
     let mut ours = planted();
     let mut every = planted();
     let blocks = |h: &mut crate::command::exec::test_support::Harness| -> Vec<u32> {
         let world = h.world();
         let cells = (28 * 256..80 * 256).map(|at| IVec3::new(at & 15, at >> 8, at >> 4 & 15));
         cells.map(|pos| world.block_at(pos).unwrap()).collect()
+    };
+    // Whether the sub-chunk from y 48 on is known to hold a block that ticks.
+    let lively = |h: &mut crate::command::exec::test_support::Harness| {
+        h.world().resource::<TickedLayers>().0[&(0, 0)].lively >> 7 & 1 == 1
     };
     let start = blocks(&mut ours);
     assert_eq!(start, blocks(&mut every));
@@ -1019,16 +1021,17 @@ fn passing_over_quiet_subchunks_changes_nothing() {
         tick_with_every_pick(every.world(), SPEED, sections);
         let now = blocks(&mut ours);
         assert!(now == blocks(&mut every), "other blocks in tick {tick}");
+        assert!(tick > 0 || !lively(&mut ours), "only air so far");
         changes += usize::from(now != last);
         last = now;
     }
     assert!(changes > 20, "blocks changed in {changes} ticks only");
-    let above = |blocks: &[u32]| blocks[20 * 256..21 * 256].to_vec();
-    assert_ne!(
-        above(&start),
-        above(&last),
-        "nothing grew into the next sub-chunk"
-    );
+    // The second block over the border grew from the first, which had to tick there.
+    let row = |blocks: &[u32], y: usize| blocks[(y - 28) * 256..(y - 27) * 256].to_vec();
+    for y in [48, 49] {
+        assert_ne!(row(&start, y), row(&last, y), "nothing grew at y {y}");
+    }
+    assert!(lively(&mut ours));
     let next = |h: &mut crate::command::exec::test_support::Harness| {
         h.world().resource_mut::<RandomTickRandom>().0.next_u32()
     };

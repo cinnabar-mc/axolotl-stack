@@ -37,13 +37,26 @@ pub(super) fn around((x, z): Column) -> impl Iterator<Item = Column> {
     std::iter::once((x, z)).chain(AROUND.map(|(dx, dz)| (x + dx, z + dz)))
 }
 
+/// The chunks of [`AROUND`], by number, within reach of the part at `pos`.
+fn borders(pos: IVec3) -> impl Iterator<Item = usize> {
+    let near = |step: i32, at: i32| match step {
+        -1 => at & 15 < REACH,
+        1 => at & 15 > 15 - REACH,
+        _ => true,
+    };
+    let around = AROUND.into_iter().enumerate();
+    around
+        .filter(move |(_, (dx, dz))| near(*dx, pos.x) && near(*dz, pos.z))
+        .map(|(number, _)| number)
+}
+
 #[derive(Debug, Default)]
 #[cfg_attr(test, derive(Clone))]
 struct InChunk {
     parts: FxHashSet<IVec3>,
     comparators: FxHashSet<IVec3>,
-    /// The chunks of [`AROUND`], a bit each, that a part here came within reach of.
-    borders: u8,
+    /// How many parts here are within reach of each chunk of [`AROUND`].
+    borders: [u32; AROUND.len()],
 }
 
 /// The blocks that take part in circuits.
@@ -63,22 +76,17 @@ impl Parts {
 
     /// Whether the part at `pos`, now of `kind`, was not known.
     pub(super) fn insert(&mut self, pos: IVec3, kind: Kind) -> bool {
-        let (x, z) = (pos.x & 15, pos.z & 15);
-        let near = |step: i32, at: i32| match step {
-            -1 => at < REACH,
-            1 => at > 15 - REACH,
-            _ => true,
-        };
         let chunk = self.chunks.entry(column_of(pos)).or_default();
-        for (bit, (dx, dz)) in AROUND.into_iter().enumerate() {
-            chunk.borders |= u8::from(near(dx, x) && near(dz, z)) << bit;
-        }
         if matches!(kind, Kind::Comparator { .. }) {
             chunk.comparators.insert(pos);
         } else {
             chunk.comparators.remove(&pos);
         }
-        chunk.parts.insert(pos)
+        let new = chunk.parts.insert(pos);
+        if new {
+            borders(pos).for_each(|border| chunk.borders[border] += 1);
+        }
+        new
     }
 
     pub(super) fn remove(&mut self, pos: IVec3) {
@@ -86,7 +94,9 @@ impl Parts {
         let Some(chunk) = self.chunks.get_mut(&column) else {
             return;
         };
-        chunk.parts.remove(&pos);
+        if chunk.parts.remove(&pos) {
+            borders(pos).for_each(|border| chunk.borders[border] -= 1);
+        }
         chunk.comparators.remove(&pos);
         if chunk.parts.is_empty() {
             self.chunks.remove(&column);
@@ -136,10 +146,10 @@ impl Parts {
         let mut open: Vec<Column> = stirred.iter().copied().collect();
         while let Some((x, z)) = open.pop() {
             let borders = self.chunks[&(x, z)].borders;
-            for (bit, (dx, dz)) in AROUND.into_iter().enumerate() {
+            for (border, (dx, dz)) in AROUND.into_iter().enumerate() {
                 let next = (x + dx, z + dz);
-                let meets = |chunk: &InChunk| chunk.borders >> (7 - bit) & 1 == 1;
-                if borders >> bit & 1 == 1
+                let meets = |chunk: &InChunk| chunk.borders[7 - border] > 0;
+                if borders[border] > 0
                     && self.chunks.get(&next).is_some_and(meets)
                     && stirred.insert(next)
                 {
@@ -204,6 +214,31 @@ mod tests {
         assert_eq!(stirred(&mut parts), [(-1, -1), (-1, 0), (0, 0)]);
         parts.stir(at(20, 20));
         assert!(stirred(&mut parts).is_empty(), "no part is near");
+    }
+
+    /// Chunks wake each other while both have a part by the border, and no longer.
+    #[test]
+    fn chunks_part_when_the_last_part_by_the_border_goes() {
+        let mut parts = Parts::default();
+        let (inside, beyond) = (at(8, 8), at(24, 8));
+        for pos in [inside, at(15, 8), at(14, 9), at(17, 8), beyond] {
+            parts.insert(pos, Kind::RedstoneBlock);
+        }
+        // One that is known counts once.
+        parts.insert(at(15, 8), Kind::RedstoneBlock);
+        parts.remove(at(15, 8));
+        parts.stir(inside);
+        assert_eq!(stirred(&mut parts), [(0, 0), (1, 0)], "one is left");
+        parts.remove(at(14, 9));
+        // It is gone already.
+        parts.remove(at(14, 9));
+        for (pos, alone) in [(inside, (0, 0)), (beyond, (1, 0))] {
+            parts.stir(pos);
+            assert_eq!(stirred(&mut parts), [alone]);
+        }
+        parts.insert(at(13, 8), Kind::RedstoneBlock);
+        parts.stir(beyond);
+        assert_eq!(stirred(&mut parts), [(0, 0), (1, 0)]);
     }
 
     #[test]

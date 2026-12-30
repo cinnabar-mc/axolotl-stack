@@ -568,7 +568,7 @@ impl Redstone {
             return;
         };
         self.now += 1;
-        self.stir_waiting();
+        self.stir_waiting(world, &table);
         self.now -= 1;
         let stirred = self.components.take_stirred();
         self.decided.acts.clear();
@@ -597,12 +597,16 @@ impl Redstone {
 }
 
 /// Every update a test runs is decided a second time with all circuits stirred, as if each
-/// were looked at in every update: nothing may come of what was left out.
+/// were looked at in every update: nothing may come of what was left out. What both share,
+/// the readings of containers, is taken a second time from every part.
 #[cfg(test)]
 mod whole {
     use std::cell::Cell;
+    use std::collections::HashMap;
 
-    use super::Redstone;
+    use glam::IVec3;
+
+    use super::{Circuit, Redstone, Table};
 
     thread_local! {
         static COMPARES: Cell<bool> = const { Cell::new(true) };
@@ -617,6 +621,18 @@ mod whole {
     }
 
     impl Redstone {
+        pub(in crate::server::game::redstone) fn assert_all_read(
+            &self,
+            world: &mut (impl Circuit + ?Sized),
+            table: &Table,
+            readings: &HashMap<IVec3, u8>,
+        ) {
+            if COMPARES.get() {
+                let all = Self::readings(world, table, self.components.iter());
+                assert_eq!(*readings, all);
+            }
+        }
+
         pub(super) fn with_all_stirred(&self) -> Option<Self> {
             COMPARES.get().then(|| {
                 let mut whole = self.clone();
