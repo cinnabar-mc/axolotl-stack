@@ -348,7 +348,7 @@ Evidence: crates/tokio-nethernet/src/xbox_signaling.rs (`XboxSignaling::connect_
 Verified by: `cargo test -p tokio-nethernet --features xbox-signaling`
 
 ### Requirement: Authenticated ICE path changes
-The transport SHALL admit DTLS only on local and remote address pairs with a successful ICE check. After nomination, only authenticated DTLS application data with a strictly newer epoch and sequence tuple MAY move the send path. Consent checks SHALL follow the active pair. The session MUST stop sending after 30 seconds of silence on that pair and preserve messages for readers to drain.
+The transport SHALL admit DTLS only on local and remote address pairs with a successful ICE check. After nomination, only authenticated DTLS application data with a strictly newer epoch and sequence tuple MAY move the send path. Consent checks SHALL follow the active pair. The session MUST stop sending 30 seconds after the last matching authenticated STUN success on that pair and preserve messages for readers to drain.
 
 #### Scenario: A peer moves from IPv4 to IPv6
 - **WHEN** fresh application data arrives over checked IPv6 and delayed IPv4 data follows
@@ -368,12 +368,16 @@ The transport SHALL admit DTLS only on local and remote address pairs with a suc
 - **THEN** the session survives those 60 seconds
 - **AND** activity on the old pair alone cannot extend the new pair's deadline
 
+#### Scenario: Only incoming traffic works
+- **WHEN** the peer sends valid DTLS data and STUN requests but no replies to local checks
+- **THEN** outbound consent still expires and late candidates leave received messages available
+
 #### Scenario: A final DTLS flight repeats
 - **WHEN** a peer retransmits one datagram containing several handshake records
 - **THEN** it costs at most one retransmission of the reply
 - **AND** a close alert ends processing before any trailing application records
 
-Evidence: crates/tokio-nethernet/src/transport/ice.rs (`fresh_application_data_moves_replies_to_checked_ipv6`, `rejected_and_replayed_records_cannot_steer_a_checked_pair`, `migrated_idle_path_stays_alive_on_authenticated_keepalive_replies`, `expired_path_discards_sends_but_preserves_received_messages`, `compacted_client_flights_survive_three_lost_server_replies`), crates/tokio-nethernet/src/transport/shared.rs (`changing_routes_preserves_interest_and_a_replacement_owner`)
+Evidence: crates/tokio-nethernet/src/transport/ice.rs (`fresh_application_data_moves_replies_to_checked_ipv6`, `rejected_and_replayed_records_cannot_steer_a_checked_pair`, `migrated_idle_path_stays_alive_on_authenticated_keepalive_replies`, `inbound_data_and_checks_cannot_renew_outbound_consent`, `expired_path_discards_sends_but_preserves_received_messages`, `compacted_client_flights_survive_three_lost_server_replies`), crates/tokio-nethernet/src/transport/shared.rs (`changing_routes_preserves_interest_and_a_replacement_owner`)
 
 ### Requirement: Nonblocking transport observations
 A connection monitor SHALL report the last published queue size and round trip without waiting for a session operation.
@@ -382,4 +386,8 @@ A connection monitor SHALL report the last published queue size and round trip w
 - **WHEN** the session lock is held during a send
 - **THEN** both readings complete and after closure they return zero and no round trip
 
-Evidence: crates/tokio-nethernet/src/transport/mod.rs (`monitor_reads_while_session_is_locked`)
+#### Scenario: The driver timer panics
+- **WHEN** the driver's deadline poll panics with a chosen shared address
+- **THEN** the connection releases that route, clears both readings and wakes signaling cleanup
+
+Evidence: crates/tokio-nethernet/src/transport/mod.rs (`monitor_reads_while_session_is_locked`), crates/tokio-nethernet/src/transport/shared.rs (`driver_timer_panic_retires_the_route_and_notifies_waiters`)

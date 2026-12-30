@@ -360,6 +360,9 @@ pub(crate) fn add_candidate(
     data: &str,
     budget: &CandidateBudget,
 ) -> Result<(), NetherNetError> {
+    if connection.is_finished() {
+        return Ok(());
+    }
     let candidate = data.trim().strip_prefix("a=").unwrap_or(data.trim());
     if parse_ice_candidate(candidate).is_err() {
         debug!(candidate, "Ignoring invalid remote ICE candidate");

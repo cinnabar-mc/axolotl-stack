@@ -122,9 +122,10 @@ flowchart LR
   redirect replies. Old paths retain their shared socket subscriptions.
 - A STUN response must match the sending socket, peer and transaction within
   four seconds. The session tracks up to 4,096 outstanding checks.
-- Timer-driven consent checks follow the active pair. Only authenticated
-  traffic there renews its 30 s deadline. On expiry, readers can drain the
-  receive queue and the transport stops retransmitting.
+- Consent checks follow the active pair at rtc-ice's 2 s interval. Only a
+  matching authenticated STUN success renews that pair's 30 s consent
+  deadline (RFC 7675 §5.1). A migration inherits the new pair's deadline.
+  Expiry stops retransmissions and leaves queued messages for the reader.
 - DTLS sees whole handshake flights. Once established, only application
   records need separate reads to bind a decrypted packet to its sequence.
 

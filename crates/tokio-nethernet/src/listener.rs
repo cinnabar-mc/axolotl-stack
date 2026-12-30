@@ -316,17 +316,11 @@ impl ListenerActor {
                         debug!(conn_id, "Ignoring a candidate at another address");
                         return Ok(());
                     }
-                    if let Err(error) = crate::dialer::add_candidate(
+                    crate::dialer::add_candidate(
                         &handle.connection,
                         &signal.data,
                         &handle.candidate_budget,
-                    ) {
-                        // Panics are contained by the transport and fail only this connection.
-                        if handle.connection.is_finished() {
-                            handle.connection.close();
-                        }
-                        return Err(error.into());
-                    }
+                    )?;
                 } else {
                     debug!(conn_id, "Received CANDIDATE for unknown connection");
                 }

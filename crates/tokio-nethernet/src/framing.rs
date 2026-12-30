@@ -93,21 +93,16 @@ fn frame(remaining: u8, payload: &[u8]) -> Bytes {
 
 /// Reuse an exclusive allocation with room for the countdown byte.
 pub(crate) fn single_segment(payload: Bytes) -> Bytes {
-    match payload.try_into_mut() {
-        // SCTP retains the allocation while only the framed length counts toward backpressure.
-        Ok(mut buf)
-            if buf.capacity() > buf.len()
-                && buf.capacity() <= buf.len().saturating_mul(2).max(256) =>
-        {
-            let len = buf.len();
-            buf.resize(len + 1, 0);
-            buf.copy_within(..len, 1);
-            buf[0] = 0;
-            buf.freeze()
-        }
-        Ok(buf) => frame(0, &buf),
-        Err(shared) => frame(0, &shared),
+    if !payload.is_unique() {
+        return frame(0, &payload);
     }
+    // A slice hides its prefix from BytesMut::capacity(). SCTP retains the whole allocation.
+    let mut buf = Vec::from(payload);
+    if buf.capacity() == buf.len() || buf.capacity() > buf.len().saturating_mul(2).max(256) {
+        return frame(0, &buf);
+    }
+    buf.insert(0, 0);
+    Bytes::from(buf)
 }
 
 /// Reassembles reliable segments and unwraps unreliable ones.
@@ -280,6 +275,17 @@ mod tests {
             assert_eq!(framed.as_ref(), b"\0abc");
             assert_eq!(framed.capacity(), 4);
         }
+    }
+
+    #[test]
+    fn a_short_suffix_does_not_pin_the_original_allocation() {
+        let mut large = BytesMut::with_capacity(65_536);
+        let mut suffix = large.split_off(65_530);
+        suffix.extend_from_slice(b"abc");
+        drop(large);
+        let frame = Vec::from(single_segment(suffix.freeze()));
+        assert_eq!(frame, b"\0abc");
+        assert_eq!(frame.capacity(), frame.len());
     }
 
     #[test]

@@ -775,6 +775,35 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn driver_timer_panic_retires_the_route_and_notifies_waiters() {
+        use super::super::{ConnectionMonitor, drive};
+        let ports = shared();
+        let (sockets, _) = ports.open().unwrap();
+        let (leases, inbox) = ports.register(&sockets, "owner");
+        let connection = crate::test_support::idle_connection();
+        let peer = "127.0.0.1:9".parse().unwrap();
+        {
+            let mut state = connection.session.lock();
+            state.leases = leases;
+            state.tell_chosen(Some((sockets[0].local(), peer)));
+            state.session.panic_on_poll_timeout = true;
+        }
+        let chosen = || sockets[0].routes.lock().by_peer[&peer].chosen.is_some();
+        assert!(chosen());
+        connection.queued_bytes.store(42, Ordering::Relaxed);
+        connection.rtt_millis.store(7, Ordering::Relaxed);
+        let monitor = ConnectionMonitor::new(&connection);
+        let finished = connection.finished();
+        tokio::pin!(finished);
+        assert!(futures::poll!(&mut finished).is_pending());
+        assert!(futures::poll!(std::pin::pin!(drive(connection.clone(), Some(inbox)))).is_ready());
+        assert!(!chosen());
+        assert_eq!(monitor.queued_bytes(), 0);
+        assert_eq!(monitor.rtt(), None);
+        assert!(futures::poll!(&mut finished).is_ready());
+    }
+
+    #[tokio::test]
     async fn shared_driver_needs_no_receive_buffer_until_it_reads_a_socket() {
         let ports = shared();
         let (sockets, _) = ports.open().unwrap();

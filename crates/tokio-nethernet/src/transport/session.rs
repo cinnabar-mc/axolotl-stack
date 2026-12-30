@@ -116,6 +116,8 @@ pub(crate) struct Session {
     gatherer: Option<Waker>,
     trickle: Option<Waker>,
     driver_deadline: Option<Instant>,
+    #[cfg(test)]
+    pub(super) panic_on_poll_timeout: bool,
 }
 
 fn transport(error: impl std::fmt::Display) -> NetherNetError {
@@ -189,6 +191,8 @@ impl Session {
             gatherer: None,
             trickle: None,
             driver_deadline: None,
+            #[cfg(test)]
+            panic_on_poll_timeout: false,
         })
     }
 
@@ -326,8 +330,9 @@ impl Session {
         now: Instant,
         line: &str,
     ) -> Result<(), NetherNetError> {
+        // A late signal must leave the last received messages available to the reader.
         if self.is_finished() {
-            return Err(NetherNetError::ConnectionClosed);
+            return Ok(());
         }
         self.ice.add_remote_candidate(line)?;
         self.after_input(now);
@@ -910,6 +915,8 @@ impl Session {
         if self.is_finished() {
             return None;
         }
+        #[cfg(test)]
+        assert!(!self.panic_on_poll_timeout, "timer panic");
         let mut deadline = self.ice.poll_timeout();
         if self.dtls_config.is_some() {
             deadline = min_instant(deadline, self.dtls.poll_timeout(&TUNNEL));
