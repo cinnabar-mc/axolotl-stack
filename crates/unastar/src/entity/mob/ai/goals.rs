@@ -1325,6 +1325,7 @@ pub struct GoalContext<'a> {
     pub tick: u64,
     pub rng: &'a mut StdRng,
     pub nearby: &'a Nearby,
+    pub(super) targets: &'a mut super::targeting::TargetSearch,
     pub states: &'a mut GoalStates,
     pub scratch: &'a mut PathfinderScratch,
     pub nav: &'a mut PathFollower,

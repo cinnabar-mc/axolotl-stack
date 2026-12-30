@@ -112,6 +112,10 @@ fn senses(
     } else {
         Aabb::new(feet - sensor.range, feet + sensor.range)
     };
+    let minimum_only = sensor.maximum.is_none() && !sensor.require_all;
+    if minimum_only && sensor.minimum == 0 {
+        return true;
+    }
     let centre = (area.min + area.max) / 2.0;
     let reach = (area.max - area.min).length() / 2.0 + PLAYER_BOX_HEIGHT;
     let seen_players = nearby
@@ -124,12 +128,13 @@ fn senses(
             ))
         })
         .map(|player| player.entity);
-    let seen_mobs = nearby
-        .mobs_in(area)
-        .filter(|_| !config.players_only)
+    let seen_mobs = (!config.players_only)
+        .then(|| nearby.mobs_in(area))
+        .into_iter()
+        .flatten()
         .map(|seen| seen.entity)
         .filter(|&seen| seen != mob);
-    let (mut passed, mut failed) = (0, 0);
+    let mut passed = 0;
     for other in seen_players.chain(seen_mobs) {
         let passes = sensor.filter.evaluate(&MobFacts {
             world,
@@ -138,11 +143,76 @@ fn senses(
         });
         if passes {
             passed += 1;
-        } else {
-            failed += 1;
+            if sensor.maximum.is_some_and(|maximum| passed > maximum) {
+                return false;
+            }
+            if minimum_only && passed >= sensor.minimum {
+                return true;
+            }
+        } else if sensor.require_all {
+            return false;
         }
     }
     passed >= sensor.minimum
-        && sensor.maximum.is_none_or(|maximum| passed <= maximum)
-        && !(sensor.require_all && failed > 0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::entity::mob::components::SelfEvent;
+    use crate::registry::collision::OVERLAP_TESTS;
+    use unastar_rules::filter::Filter;
+
+    #[test]
+    fn decided_sensor_work_budget() {
+        let mut world = World::new();
+        let mob = world
+            .spawn((Position(DVec3::ZERO), PhysicsBody::living(0.6, 1.8)))
+            .id();
+        let mut nearby = Nearby::default();
+        nearby.rebuild(
+            std::iter::empty(),
+            (0..2048).map(|_| MobView {
+                entity: world.spawn_empty().id(),
+                feet: DVec3::X,
+                width: 0.6,
+                height: 1.8,
+                baby: false,
+                in_love: false,
+                dead: false,
+            }),
+        );
+        let mut config = EntitySensorConfig {
+            players_only: false,
+            relative_range: false,
+            subsensors: [].into(),
+        };
+        let mut sensor = Subsensor {
+            event: SelfEvent("seen".into()),
+            filter: Filter::always(),
+            range: DVec3::splat(3.0),
+            y_offset: 0.0,
+            minimum: 2,
+            maximum: None,
+            require_all: false,
+            interval: 1,
+        };
+        let check = |config: &EntitySensorConfig, sensor: &Subsensor, expected, visits| {
+            OVERLAP_TESTS.set(0);
+            assert_eq!(senses(&world, mob, config, sensor, &nearby), expected);
+            assert_eq!(OVERLAP_TESTS.get(), visits);
+        };
+        check(&config, &sensor, true, 2);
+        sensor.maximum = Some(2);
+        check(&config, &sensor, false, 3);
+        sensor.maximum = Some(2048);
+        check(&config, &sensor, true, 2048);
+        sensor.minimum = 0;
+        sensor.maximum = None;
+        sensor.require_all = true;
+        sensor.filter = Filter::never();
+        check(&config, &sensor, false, 1);
+        config.players_only = true;
+        check(&config, &sensor, true, 0);
+    }
 }
