@@ -13,3 +13,9 @@
 - [x] 2.4 Verify a continuously edited 157-column view completes and the simulated queue stays within 512 KiB.
 - [x] 2.5 Run `stream_bench --link-kib-per-tick 200 --assert` with the tighter queue limit.
 - [ ] 2.6 Pass the full `cargo test -p unastar` suite. Four tests failed across LAN login, container persistence, item use and source boundaries.
+
+## 3. Bound TNT chain work
+
+- [x] 3.1 Compare sight, block order, random draws and pushes against the original calculations.
+- [x] 3.2 Count spatial candidates, sight rays, cell reads, hurt calls, push pairs and selector builds.
+- [x] 3.3 Run the formatter, Clippy, parity check and strict spec validation plus `cargo test -p unastar explosion`, `cargo test -p unastar selector` and `cargo test -p unastar --test perf_budgets`.

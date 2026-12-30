@@ -1717,9 +1717,10 @@ pub(crate) fn set_flag(mob: &mut EntityWorldMut<'_>, flag: u32, on: bool) {
     let Some(mut flags) = mob.get_mut::<ActorFlags>() else {
         return;
     };
-    if !flags.update(flag, on).expect("catalogue flag index") {
+    if flags.get(flag).expect("catalogue flag index") == on {
         return;
     }
+    flags.update(flag, on).expect("catalogue flag index");
     let words = *flags.snapshot().words();
     if let Some(mut metadata) = mob.get_mut::<EntityMetadata>() {
         metadata.set_flags(&words);
@@ -1780,7 +1781,7 @@ pub fn push_mobs(
     >,
     players: Query<&Position, (With<Player>, Without<Riding>)>,
     mut pushers: Local<Vec<Pusher>>,
-    mut ends: Local<Vec<f64>>,
+    mut ends: Local<Vec<(f64, usize)>>,
     mut impulses: Local<Vec<DVec3>>,
 ) {
     pushers.clear();
@@ -1805,7 +1806,7 @@ pub fn push_mobs(
             steady: false,
         });
     }
-    if pushers.len() < 2 {
+    if pushers.len() < 2 || !pushers.iter().any(|p| p.pushable && p.entity.is_some()) {
         return;
     }
     pushers.sort_by(|a, b| a.aabb.min.x.total_cmp(&b.aabb.min.x));
@@ -1821,29 +1822,40 @@ pub fn push_mobs(
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    static PUSH_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What each of `pushers` is pushed by. They are sorted by the start of their boxes
 /// on x, so each is compared only with those within its reach on that axis.
 /// `ends` is scratch space.
-fn push_apart(pushers: &[Pusher], ends: &mut Vec<f64>, impulses: &mut Vec<DVec3>) {
+fn push_apart(pushers: &[Pusher], ends: &mut Vec<(f64, usize)>, impulses: &mut Vec<DVec3>) {
     // How far the boxes up to each one go: unlike their own ends, these are in order.
     let mut end = f64::NEG_INFINITY;
     ends.clear();
-    ends.extend(pushers.iter().map(|pusher| {
-        end = end.max(pusher.aabb.max.x);
-        end
-    }));
+    // A fixed actor can still push. Only the recipients may be skipped.
+    for (index, pusher) in pushers.iter().enumerate() {
+        if pusher.pushable {
+            end = end.max(pusher.aabb.max.x);
+            ends.push((end, index));
+        }
+    }
     impulses.clear();
     impulses.resize(pushers.len(), DVec3::ZERO);
     let reach = DVec3::new(ENTITY_PUSH_REACH, 0.0, ENTITY_PUSH_REACH);
     for i in 0..pushers.len() {
         let pusher = pushers[i];
         let area = pusher.aabb.inflate(reach);
-        let first = ends.partition_point(|end| *end <= area.min.x);
-        for (j, other) in pushers.iter().enumerate().skip(first) {
+        let first = ends.partition_point(|&(end, _)| end <= area.min.x);
+        for &(_, j) in &ends[first..] {
+            #[cfg(test)]
+            PUSH_VISITS.set(PUSH_VISITS.get() + 1);
+            let other = &pushers[j];
             if other.aabb.min.x >= area.max.x {
                 break;
             }
-            if j == i || !other.pushable || !area.intersects(&other.aabb) {
+            if j == i || !area.intersects(&other.aabb) {
                 continue;
             }
             if pusher.ball && other.entity.is_none() || other.ball && pusher.entity.is_none() {

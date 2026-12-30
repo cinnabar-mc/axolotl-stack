@@ -222,12 +222,13 @@ fn cell_cost(blocks: &impl LayeredBlocks, cell: IVec3, air: u32) -> Option<(f32,
 #[derive(Clone, Copy, Default)]
 struct RayCell {
     cost: Option<(f32, bool)>,
-    broken: bool,
-    reached: bool,
+    broken: u32,
+    reached: u32,
 }
 
 #[derive(Default)]
 struct Rays {
+    stamp: u32,
     costs: CellCache<RayCell>,
     outside: rustc_hash::FxHashMap<IVec3, RayCell>,
     broken: Vec<IVec3>,
@@ -246,8 +247,14 @@ pub(crate) fn blasted_blocks(
     reached: Option<&mut Vec<IVec3>>,
 ) -> Vec<IVec3> {
     let mut rays = Rays::default();
+    rays.costs.reset(centre, ray_length(power));
     rays.trace(blocks, ids, centre, power, max_resistance, rng, reached);
     rays.broken
+}
+
+/// The strongest ray in the open, with a step to spare.
+fn ray_length(power: f32) -> f64 {
+    f64::from(power * (RAY_BASE + RAY_SPREAD) / STEP_COST * STEP + STEP)
 }
 
 impl Rays {
@@ -264,13 +271,18 @@ impl Rays {
         mut reached: Option<&mut Vec<IVec3>>,
     ) {
         let start = centre.as_vec3();
-        // The length of the strongest ray in the open, with a step to spare.
-        let length = power * (RAY_BASE + RAY_SPREAD) / STEP_COST * STEP + STEP;
-        self.costs.reset(centre, f64::from(length));
+        self.stamp = self.stamp.wrapping_add(1);
+        if self.stamp == 0 {
+            self.costs.reset(centre, ray_length(power));
+            self.stamp = 1;
+        }
         self.broken.clear();
         self.outside.clear();
-        for direction in ray_directions() {
+        static DIRECTIONS: std::sync::LazyLock<Vec<glam::Vec3>> =
+            std::sync::LazyLock::new(|| ray_directions().collect());
+        for &direction in DIRECTIONS.iter() {
             let mut strength = power * (RAY_BASE + RAY_SPREAD * rng.r#gen::<f32>());
+            let step = direction * STEP;
             let mut point = start;
             while strength > 0.0 {
                 let cell = point.floor().as_ivec3();
@@ -282,65 +294,136 @@ impl Rays {
                     .costs
                     .entry(cell, read)
                     .unwrap_or_else(|| self.outside.entry(cell).or_insert_with(read));
-                if let Some((resistance, breaks)) = visited.cost {
-                    strength -=
-                        (resistance.min(max_resistance) + RESISTANCE_OFFSET) * RESISTANCE_FACTOR;
-                    if breaks && strength > 0.0 && !visited.broken {
-                        visited.broken = true;
-                        self.broken.push(cell);
+                let loss = visited.cost.map(|(resistance, breaks)| {
+                    (
+                        (resistance.min(max_resistance) + RESISTANCE_OFFSET) * RESISTANCE_FACTOR,
+                        breaks,
+                    )
+                });
+                // Keep the two f32 subtractions and the rounded position of every step.
+                loop {
+                    if let Some((cost, breaks)) = loss {
+                        strength -= cost;
+                        if breaks && strength > 0.0 && visited.broken != self.stamp {
+                            visited.broken = self.stamp;
+                            self.broken.push(cell);
+                        }
+                    }
+                    if strength > 0.0
+                        && visited.reached != self.stamp
+                        && let Some(reached) = reached.as_deref_mut()
+                    {
+                        visited.reached = self.stamp;
+                        reached.push(cell);
+                    }
+                    point += step;
+                    strength -= STEP_COST;
+                    if strength <= 0.0 || point.floor().as_ivec3() != cell {
+                        break;
                     }
                 }
-                if strength > 0.0
-                    && let Some(reached) = reached.as_deref_mut()
-                    && !visited.reached
-                {
-                    visited.reached = true;
-                    reached.push(cell);
-                }
-                point += direction * STEP;
-                strength -= STEP_COST;
             }
         }
     }
 }
 
-/// The share of sample points on `aabb` with a clear line to `centre`.
-pub(crate) fn exposure(sight: &mut Sight<'_, impl BlockSource>, centre: DVec3, aabb: &Aabb) -> f64 {
-    let size = aabb.max - aabb.min;
-    let step = DVec3::ONE / (size * 2.0 + DVec3::ONE);
-    if step.x < 0.0 || step.y < 0.0 || step.z < 0.0 {
-        return 0.0;
-    }
-    // Centre the sample grid on the box's horizontal faces.
-    let offset_x = (1.0 - (1.0 / step.x).floor() * step.x) / 2.0;
-    let offset_z = (1.0 - (1.0 / step.z).floor() * step.z) / 2.0;
-    let (mut seen, mut total) = (0u32, 0u32);
-    let mut x = 0.0;
-    while x <= 1.0 {
-        let mut y = 0.0;
-        while y <= 1.0 {
-            let mut z = 0.0;
-            while z <= 1.0 {
-                let point = DVec3::new(
-                    aabb.min.x + size.x * x + offset_x,
-                    aabb.min.y + size.y * y + EXPOSURE_LIFT,
-                    aabb.min.z + size.z * z + offset_z,
-                );
-                if sight.clear(point, centre) {
-                    seen += 1;
-                }
-                total += 1;
-                z += step.z;
-            }
-            y += step.y;
+/// The exposure grid's last point need not be the upper corner of the body.
+struct Samples {
+    min: DVec3,
+    size: DVec3,
+    step: DVec3,
+    offset: DVec3,
+}
+
+impl Samples {
+    /// Keep the horizontal centring and vertical lift of the traced points.
+    fn new(aabb: &Aabb) -> Self {
+        let size = aabb.max - aabb.min;
+        let step = DVec3::ONE / (size * 2.0 + DVec3::ONE);
+        let shift = |step: f64| (1.0 - (1.0 / step).floor() * step) / 2.0;
+        Self {
+            min: aabb.min,
+            size,
+            step,
+            offset: DVec3::new(shift(step.x), EXPOSURE_LIFT, shift(step.z)),
         }
-        x += step.x;
     }
-    if total == 0 {
-        0.0
-    } else {
+
+    /// Both the certificate and the ray must round the point the same way.
+    fn point(&self, t: DVec3) -> DVec3 {
+        self.min + self.size * t + self.offset
+    }
+
+    /// Repeated addition can land either side of an integer boundary.
+    fn span(&self) -> Option<(IVec3, IVec3)> {
+        if !self.step.is_finite() || self.step.min_element() <= 0.0 {
+            return None;
+        }
+        let last = |step: f64| {
+            let mut t = 0.0;
+            while t + step <= 1.0 {
+                t += step;
+            }
+            t
+        };
+        let first = self.point(DVec3::ZERO);
+        let last = self.point(self.step.map(last));
+        (first.is_finite() && last.is_finite()).then(|| {
+            (
+                first.min(last).floor().as_ivec3(),
+                first.max(last).floor().as_ivec3(),
+            )
+        })
+    }
+
+    /// The exact fraction of unobstructed grid points.
+    fn trace(&self, mut clear: impl FnMut(DVec3) -> bool) -> f64 {
+        let (mut seen, mut total) = (0u32, 0u32);
+        let mut x = 0.0;
+        while x <= 1.0 {
+            let mut y = 0.0;
+            while y <= 1.0 {
+                let mut z = 0.0;
+                while z <= 1.0 {
+                    if clear(self.point(DVec3::new(x, y, z))) {
+                        seen += 1;
+                    }
+                    total += 1;
+                    z += self.step.z;
+                }
+                y += self.step.y;
+            }
+            x += self.step.x;
+        }
         f64::from(seen) / f64::from(total)
     }
+}
+
+/// Try one certificate for the whole group before checking individual targets.
+fn open_blast(sight: &mut Sight<'_, impl BlockSource>, centre: DVec3, targets: &[Target]) -> bool {
+    let mut min = centre.floor().as_ivec3();
+    let mut max = min;
+    for target in targets {
+        let Some((first, last)) = Samples::new(&target.aabb).span() else {
+            return false;
+        };
+        min = min.min(first);
+        max = max.max(last);
+    }
+    centre.is_finite() && sight.open(min, max)
+}
+
+/// The share of sample points on `aabb` with a clear line to `centre`.
+pub(crate) fn exposure(sight: &mut Sight<'_, impl BlockSource>, centre: DVec3, aabb: &Aabb) -> f64 {
+    let samples = Samples::new(aabb);
+    let Some((first, last)) = samples.span() else {
+        return 0.0;
+    };
+    let cell = centre.floor().as_ivec3();
+    if centre.is_finite() && sight.open(first.min(cell), last.max(cell)) {
+        return 1.0;
+    }
+    samples.trace(|point| sight.clear(point, centre))
 }
 
 /// The impact on an actor `distance` blocks from an explosion of `power`
@@ -587,6 +670,10 @@ pub(crate) fn explode(world: &mut World, blast: &Blast) {
     if let Some(ids) = &ids {
         world.init_resource::<ExplosionRandom>();
         world.resource_scope(|world, mut rng: Mut<ExplosionRandom>| {
+            scratch
+                .rays
+                .costs
+                .reuse(world, blast.centre, ray_length(blast.power));
             scratch.rays.trace(
                 &*world,
                 ids,
@@ -680,6 +767,31 @@ fn own_attacker(world: &World, blast: &Blast) -> Option<Entity> {
         .then_some(source)
 }
 
+/// Healthless vehicles and cushions still react to hits. Shells and crystals resist pushes.
+fn push_only(world: &World, entity: Entity) -> bool {
+    use crate::entity::components::{ArmourInventory, Health};
+    use crate::entity::mob::attributes::KnockbackResistance;
+    use crate::entity::mob::gear::MobEquipment;
+
+    let Ok(actor) = world.get_entity(entity) else {
+        return false;
+    };
+    !actor.contains::<Health>()
+        && !actor.contains::<crate::entity::vehicle::Vehicle>()
+        && !actor.contains::<crate::entity::cushion::Cushion>()
+        && !actor.contains::<crate::entity::mob::life::shulker::Shell>()
+        && !actor.contains::<crate::entity::end_crystal::EndCrystal>()
+        && !actor.contains::<KnockbackResistance>()
+        && !actor.contains::<ArmourInventory>()
+        && !actor.contains::<MobEquipment>()
+        && crate::entity::mob::mounts::storage::body_armour(world, entity).is_none()
+}
+
+#[cfg(test)]
+thread_local! {
+    static MOB_HITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// Damage and push every actor within reach. How much of each the blast
 /// sees is worked out for all of them first, on the blocks as they stand
 /// when it goes off.
@@ -702,12 +814,16 @@ fn hurt_actors(world: &mut World, blast: &Blast, scratch: &mut ExplosionScratch)
         std::mem::take(&mut scratch.sight),
     );
     scratch.exposures.clear();
-    scratch.exposures.extend(
-        scratch
-            .targets
-            .iter()
-            .map(|target| exposure(&mut sight, blast.centre, &target.aabb)),
-    );
+    if open_blast(&mut sight, blast.centre, &scratch.targets) {
+        scratch.exposures.resize(scratch.targets.len(), 1.0);
+    } else {
+        scratch.exposures.extend(
+            scratch
+                .targets
+                .iter()
+                .map(|target| exposure(&mut sight, blast.centre, &target.aabb)),
+        );
+    }
     scratch.sight = sight.scratch;
     for (target, &seen) in scratch.targets.iter().zip(&scratch.exposures) {
         let distance = target.distance(blast.damage_centre);
@@ -740,7 +856,14 @@ fn hurt_actors(world: &mut World, blast: &Blast, scratch: &mut ExplosionScratch)
                 }
             }
             hurt::worn_knockback_resistance(world, target.entity)
+        } else if push_only(world, target.entity) {
+            if let Some(mut velocity) = world.get_mut::<Velocity>(target.entity) {
+                velocity.0 += push(blast.centre, target.eyes, impact, 0.0);
+            }
+            continue;
         } else {
+            #[cfg(test)]
+            MOB_HITS.set(MOB_HITS.get() + 1);
             hurt_mob(world, target.entity, hit);
             worn_knockback_resistance(world, target.entity)
         };

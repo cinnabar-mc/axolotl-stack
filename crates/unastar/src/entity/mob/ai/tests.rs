@@ -769,3 +769,54 @@ fn a_mob_killed_since_it_chose_an_item_leaves_it() {
         "a living zombie takes a sword"
     );
 }
+
+#[test]
+fn explosion_fuse_does_not_dirty_an_unchanged_flag() {
+    let mut world = World::new();
+    let tnt = world.spawn(ActorFlags::default()).id();
+    super::set_flag(&mut world.entity_mut(tnt), actor_flags::IGNITED, true);
+    world.clear_trackers();
+    super::set_flag(&mut world.entity_mut(tnt), actor_flags::IGNITED, true);
+    assert!(
+        !world
+            .entity(tnt)
+            .get_ref::<ActorFlags>()
+            .unwrap()
+            .is_changed()
+    );
+    super::set_flag(&mut world.entity_mut(tnt), actor_flags::IGNITED, false);
+    assert!(
+        world
+            .entity(tnt)
+            .get_ref::<ActorFlags>()
+            .unwrap()
+            .is_changed()
+    );
+}
+
+#[test]
+fn explosion_crowd_only_visits_pushable_recipients() {
+    let mut pushers = vec![
+        super::Pusher {
+            entity: Some(Entity::PLACEHOLDER),
+            aabb: Aabb::from_feet(DVec3::ZERO, 0.98, 0.98),
+            centre: DVec3::ZERO,
+            pushable: false,
+            ball: false,
+            steady: false,
+        };
+        512
+    ];
+    let (mut ends, mut impulses) = (Vec::new(), Vec::new());
+    super::PUSH_VISITS.set(0);
+    super::push_apart(&pushers, &mut ends, &mut impulses);
+    assert_eq!(super::PUSH_VISITS.get(), 0);
+    let last = pushers.last_mut().unwrap();
+    last.pushable = true;
+    last.centre = DVec3::X * 0.5;
+    last.aabb = Aabb::from_feet(last.centre, 0.6, 1.8);
+    super::push_apart(&pushers, &mut ends, &mut impulses);
+    assert_eq!(super::PUSH_VISITS.get(), pushers.len());
+    assert_eq!(impulses, pushes_of_every_pair(&pushers));
+    assert!(impulses.last().unwrap().x > 0.0);
+}
