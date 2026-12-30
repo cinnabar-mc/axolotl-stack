@@ -14,10 +14,12 @@
 
 use std::future::poll_fn;
 use std::pin::Pin;
+use std::sync::LazyLock;
 use std::task::{Context, Poll};
 use std::time::{Duration, Instant};
 
 use super::transport::{Datagram, Transport};
+use crate::config::FlushMode;
 #[cfg(any(feature = "server", feature = "client"))]
 use crate::error::HandshakePhase;
 use crate::error::{JolyneError, ProtocolError};
@@ -34,7 +36,24 @@ fn transport_error(error: impl std::error::Error + Send + Sync + 'static) -> Jol
 /// read from Tokio's clock so they agree with the Tokio timers the driver
 /// waits on (and with `tokio::time::pause` in tests).
 pub(crate) fn now() -> Instant {
+    #[cfg(test)]
+    CLOCK_READS.set(CLOCK_READS.get() + 1);
     tokio::time::Instant::now().into_std()
+}
+
+#[cfg(test)]
+thread_local! {
+    pub(super) static CLOCK_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// When a packet is queued. Only the interval flush asks, so in the other modes it is just
+/// some earlier time: a server queues too many packets to read the clock for each.
+pub(crate) fn queued_at(conn: &Connection) -> Instant {
+    static EARLIER: LazyLock<Instant> = LazyLock::new(Instant::now);
+    match conn.flush_mode() {
+        FlushMode::Interval(_) => now(),
+        FlushMode::Immediate | FlushMode::Manual => *EARLIER,
+    }
 }
 
 /// Writes every sealed batch to the transport and flushes it.
@@ -110,7 +129,7 @@ pub(crate) async fn flush_out_by<T: Transport>(
 
 /// How long closing may spend draining output to a peer that stopped
 /// reading.
-pub(crate) const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
+pub const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Seals pending packets, drains them and closes the transport, giving up
 /// after [`CLOSE_TIMEOUT`].

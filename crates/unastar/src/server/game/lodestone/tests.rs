@@ -9,6 +9,7 @@ use jolyne::valentine::{InventoryTransactionPacket, McpePacketData};
 use super::*;
 use crate::entity::components::MainInventory;
 use crate::item::enchant::{custom_name, with_custom_name};
+use crate::network::outbound;
 use crate::server::game::capture_replay::Replay;
 use crate::server::game::world_stack;
 use crate::world::block_entity::NetworkReader;
@@ -275,6 +276,25 @@ fn only_a_player_with_its_compass_is_told_where_a_lodestone_is() {
     h.set(LODESTONE, "minecraft:air");
     h.tick();
     assert!(told(&mut h).is_empty());
+}
+
+#[test]
+fn players_who_know_a_lodestone_share_the_news_of_it() {
+    let mut h = Replay::new();
+    let mut queues: Vec<_> = (0..4)
+        .map(|index| {
+            let (tx, rx) = outbound::channel(8);
+            let session = PlayerSession::new(90 + index, String::new(), None, None, tx);
+            h.world().spawn((session, Asked(VecDeque::from([7]))));
+            rx
+        })
+        .collect();
+    tell(h.world(), Action::Update, 7, Place::new(0, LODESTONE));
+    let told: Vec<_> = queues
+        .iter_mut()
+        .flat_map(outbound::Receiver::drain)
+        .collect();
+    assert_eq!((told.len(), outbound::encodings(&told)), (4, 1));
 }
 
 #[test]

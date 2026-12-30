@@ -118,9 +118,10 @@ phase with `ProtocolError::DeferredOverflow`.
   `proto::batch::BatchCodec` (compression once negotiated and the batch reaches
   the threshold; the private `proto::compression` engines do the work), then
   `proto::crypto::BatchCipher` (AES-CTR plus checksum, in place), and pushes a
-  `Transmit` onto the outbound queue (bounded by `max_queued_bytes`; a batch
-  that would exceed it fails with `ProtocolError::WriteBufferFull` and leaves
-  the connection consistent).
+  copy of the batch's own size as a `Transmit` onto the outbound queue (bounded
+  by `max_queued_bytes`; a batch that would exceed it fails with
+  `ProtocolError::WriteBufferFull` and leaves the connection consistent). The
+  batch buffer stays with the connection.
 - **When a batch is sealed.** `FlushMode::Immediate` seals every queued packet;
   `Manual` waits for `flush()`; `Interval(d)` arms a timer at the first queued
   packet (`poll_timeout` / `handle_timeout`). In every mode the pending batch is

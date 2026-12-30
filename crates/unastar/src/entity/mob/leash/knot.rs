@@ -21,7 +21,7 @@ use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use glam::{DVec3, IVec3};
 use jolyne::valentine::types::{ActorRuntimeId, ActorUniqueId, Vec2, Vec3};
-use jolyne::valentine::{AddActorPacket, McpePacket, RemoveActorPacket, actor_data_i_ds as ids};
+use jolyne::valentine::{AddActorPacket, actor_data_i_ds as ids};
 use zuri_nbt::{NBTTag, tag};
 
 use super::{break_lead, held_by};
@@ -35,6 +35,7 @@ use crate::item::nbt::write_sorted;
 use crate::network::outbound::SharedPacket;
 use crate::registry::BlockRegistry;
 use crate::registry::collision::{Connectable, connectable};
+use crate::server::broadcast::build_remove_actor_packet;
 use crate::server::game::types::BlockRegistryResource;
 use crate::world::ecs::BlockChanged;
 
@@ -236,13 +237,12 @@ pub fn sync_knot_viewers(
     for (runtime_id, position, metadata, mut viewers) in &mut knots {
         let desired = candidates.in_range_of(position.0, None);
         let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
-        for viewer in &changes.gone {
-            if let Ok((_, session, _)) = sessions.get(*viewer) {
-                let _ = session.send(McpePacket::from(RemoveActorPacket {
-                    target_actor_id: ActorUniqueId {
-                        actor_unique_id: runtime_id.0,
-                    },
-                }));
+        if !changes.gone.is_empty() {
+            let remove = SharedPacket::new(build_remove_actor_packet(runtime_id.0));
+            for viewer in &changes.gone {
+                if let Ok((_, session, _)) = sessions.get(*viewer) {
+                    let _ = session.share(&remove);
+                }
             }
         }
         if changes.fresh.is_empty() {

@@ -10,13 +10,13 @@ use jolyne::config::{BedrockListenerConfig, ClientConfig};
 use jolyne::proto::raw::DEFAULT_MAX_PACKETS_PER_BATCH;
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::stream::transport::{Datagram, Framing, Transmit};
-use jolyne::stream::{Client, Handshake, Transport};
+use jolyne::stream::{CLOSE_TIMEOUT, Client, Handshake, Transport};
 use jolyne::valentine::types::{
     SubChunkPacketPayloadSubChunkPacketData, SubChunkPacketPayloadSubChunkPosOffset, SubChunkPos,
 };
 use jolyne::valentine::{
-    AnimatePacket, BorrowedMcpePacketData, LevelChunkPacket, McpePacketName, SubChunkPacket,
-    SubChunkRequestPacket, SubClientLoginPacket, TextPacket,
+    AnimatePacket, BorrowedMcpePacketData, DisconnectPacket, LevelChunkPacket, McpePacketName,
+    SubChunkPacket, SubChunkRequestPacket, SubClientLoginPacket, TextPacket,
 };
 use jolyne::{BedrockStream, WorldTemplate};
 use p384::SecretKey;
@@ -480,6 +480,179 @@ impl Session {
         }
         self.settle().await;
     }
+
+    /// How many packets the task has not taken.
+    fn waiting(&self) -> usize {
+        self.outbound.max_capacity() - self.outbound.capacity()
+    }
+
+    /// Queues a packet, and two more one by one while the task lets the queue fill: a chunk
+    /// and the end of the connection.
+    async fn end_while_gathering(&self) {
+        tokio::time::pause();
+        self.queue([own(TextPacket::default())]).await;
+        assert_eq!(self.waiting(), 0);
+        self.queue([own(LevelChunkPacket::default())]).await;
+        self.queue([own(DisconnectPacket::default())]).await;
+        assert_eq!(self.waiting(), 2, "they gather");
+    }
+
+    /// The last two packets the client gets before it is told that the connection ends.
+    async fn before_the_end(&mut self) -> Vec<McpePacketName> {
+        let mut arrived = Vec::new();
+        loop {
+            match self.client.recv_packet_raw().await {
+                Ok(packet) => arrived.push(packet.name().unwrap()),
+                Err(JolyneError::Disconnected(_)) => break,
+                Err(error) => panic!("no Disconnect after {arrived:?}: {error}"),
+            }
+        }
+        // What is left of the join comes first.
+        arrived.split_off(arrived.len() - 2)
+    }
+
+    /// The task ends without waiting for the queue to fill, and the client has everything.
+    async fn assert_ended_at_once(&mut self) {
+        let stopped = tokio::time::Instant::now();
+        self.settle().await;
+        assert!(self.task.is_finished());
+        assert_eq!(self.before_the_end().await, ENDED);
+        assert_eq!(tokio::time::Instant::now(), stopped);
+    }
+}
+
+const ENDED: [McpePacketName; 2] = [McpePacketName::TextPacket, McpePacketName::LevelChunkPacket];
+
+/// No tick follows what ends the connection: it goes out once the queue was let fill.
+#[test]
+fn an_end_while_packets_gather_needs_no_tick() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        session.end_while_gathering().await;
+        tokio::time::advance(GATHER + Duration::from_millis(1)).await;
+        session.settle().await;
+        assert_eq!(session.waiting(), 0);
+        assert_eq!(session.before_the_end().await, ENDED);
+    });
+}
+
+/// The server stops while packets gather: what was queued still goes out, in order and at
+/// once.
+#[test]
+fn ticks_that_end_while_packets_gather_lose_none() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        session.end_while_gathering().await;
+        session.ticks = broadcast::channel(1).0;
+        session.assert_ended_at_once().await;
+    });
+}
+
+/// As above, when the task learns it from its inbound queue: also while the client is silent.
+#[test]
+fn an_inbound_queue_that_closes_while_packets_gather_loses_none() {
+    for silent in [true, false] {
+        on_big_stack(move || async move {
+            let mut session = session().await;
+            session.end_while_gathering().await;
+            session.queues = InboundQueues::default();
+            if !silent {
+                let packet = TextPacket::default().into();
+                session.client.send_packet(packet).await.unwrap();
+            }
+            session.assert_ended_at_once().await;
+        });
+    }
+}
+
+/// A client that takes nothing holds the task of a stopped server only as long as any close,
+/// also when what waits fills a batch.
+#[test]
+fn a_stalled_client_does_not_hold_a_stopped_server() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        tokio::time::pause();
+        session.queue([own(TextPacket::default())]).await;
+        let chunk = LevelChunkPacket {
+            serialized_chunk_data: vec![7; 300 * 1024].into(),
+            ..Default::default()
+        };
+        session.queue([own(chunk)]).await;
+        session.queue([own(DisconnectPacket::default())]).await;
+        assert_eq!(session.waiting(), 2, "they gather");
+        session.stall.ticks.set(broadcast::channel(1).0).unwrap();
+        let stopped = tokio::time::Instant::now();
+        session.ticks = broadcast::channel(1).0;
+        let ended = timeout(2 * CLOSE_TIMEOUT, &mut session.task).await;
+        ended.expect("the task gives up").unwrap();
+        // Timers are a millisecond coarse.
+        assert!(stopped.elapsed() <= CLOSE_TIMEOUT + Duration::from_millis(1));
+        assert!(matches!(
+            session.events.try_recv(),
+            Ok(NetworkEvent::Disconnected { place: Some(_), .. })
+        ));
+    });
+}
+
+/// A tick takes everything there is, so nothing gathers after it: a packet that ends the
+/// connection right then is taken at once.
+#[test]
+fn nothing_gathers_after_a_tick() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        tokio::time::pause();
+        session.queue([own(TextPacket::default())]).await;
+        session.queue([own(LevelChunkPacket::default())]).await;
+        assert_eq!(session.waiting(), 1);
+        session.ticks.send(()).unwrap();
+        session.settle().await;
+        assert_eq!(session.waiting(), 0);
+        session.queue([own(DisconnectPacket::default())]).await;
+        assert_eq!(session.waiting(), 0);
+        assert_eq!(session.before_the_end().await, ENDED);
+    });
+}
+
+/// A tick queues the packets of a crowd one by one. The task takes the first and lets the
+/// rest gather instead of waking for each, and needs no tick to take those too. A tick sends
+/// all of them as one batch, in order.
+#[test]
+fn packets_queued_one_by_one_are_taken_together() {
+    on_big_stack(|| async {
+        let mut session = session().await;
+        tokio::time::pause();
+        let shared = outbound::SharedPacket::new(TextPacket::default());
+        session.queue([Outbound::from(&shared)]).await;
+        assert_eq!(session.waiting(), 0);
+        session.queue([own(LevelChunkPacket::default())]).await;
+        session.queue([Outbound::from(&shared)]).await;
+        assert_eq!(session.waiting(), 2, "they gather");
+        // Timers are a millisecond coarse.
+        tokio::time::advance(GATHER + Duration::from_millis(1)).await;
+        session.settle().await;
+        assert_eq!(session.waiting(), 0);
+        session.queue([own(AnimatePacket::default())]).await;
+        assert_eq!(session.waiting(), 1);
+
+        session.ticks.send(()).unwrap();
+        session.settle().await;
+        assert_eq!(session.waiting(), 0);
+        // What is left of the join comes first.
+        let mut arrived = Vec::new();
+        while !arrived.ends_with(&[(Some(McpePacketName::AnimatePacket), true)]) {
+            let packet = session.client.recv_packet_raw().await.unwrap();
+            arrived.push((packet.name(), packet.batch_end()));
+        }
+        let sent = arrived.split_off(arrived.len() - 4);
+        let batch = [
+            (Some(McpePacketName::TextPacket), false),
+            (Some(McpePacketName::LevelChunkPacket), false),
+            (Some(McpePacketName::TextPacket), false),
+            (Some(McpePacketName::AnimatePacket), true),
+        ];
+        assert_eq!(sent, batch);
+        assert!(arrived.last().is_none_or(|(_, batch_end)| *batch_end));
+    });
 }
 
 /// `packet` for one session.
@@ -527,7 +700,7 @@ fn traffic_has_what_is_sent_as_the_connection_closes() {
     on_big_stack(|| async {
         let mut session = session().await;
         let join = session.traffic.take();
-        let farewell = jolyne::valentine::DisconnectPacket::default();
+        let farewell = DisconnectPacket::default();
         let packets = [own(LevelChunkPacket::default()), own(farewell)];
         session.queue(packets).await;
         session.disconnect().await;

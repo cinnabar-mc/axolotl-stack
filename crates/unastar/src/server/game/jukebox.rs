@@ -60,6 +60,7 @@ use crate::block_entity::{item_from_nbt, item_to_nbt};
 use crate::entity::components::{GameMode, PlayerSession, PlayerState};
 use crate::entity::{EntityRandom, PhysicsBody, spawn_item_drop};
 use crate::item::ItemStack;
+use crate::network::outbound::SharedPacket;
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::{
     ChunkData, ChunkManager, ChunkStateFlags, ChunkViewers, world_to_chunk_coords,
@@ -321,16 +322,21 @@ fn send_state(world: &World, pos: IVec3) {
         },
         actor_data_tags: actor.network_nbt().clone(),
     });
-    let update = block_update(world, pos);
+    let told: Vec<SharedPacket> = block_update(world, pos)
+        .into_iter()
+        .chain([data])
+        .map(SharedPacket::new)
+        .collect();
     let Some(viewers) = chunk_entity(world, pos).and_then(|chunk| world.get::<ChunkViewers>(chunk))
     else {
         return;
     };
     for viewer in viewers.iter() {
-        if let Some(update) = &update {
-            send(world, viewer, update.clone());
+        if let Some(session) = world.get::<PlayerSession>(viewer) {
+            for packet in &told {
+                let _ = session.share(packet);
+            }
         }
-        send(world, viewer, data.clone());
     }
 }
 

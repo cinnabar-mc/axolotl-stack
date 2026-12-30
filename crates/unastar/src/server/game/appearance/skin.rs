@@ -16,15 +16,16 @@
 //! - **Memory:** the thread has one skin at a time. What waits for it waits on
 //!   its player ([`WaitingSkin`]), so there is one per player online and it is
 //!   gone when the player is, before its place is given to another connection.
-//! - **The others' connections:** a skin is copied for each receiver, so they
-//!   get theirs one after the other, [`SKIN_BYTES_PER_TICK`] for the whole
-//!   server. A large skin of a joining or online player comes this way too
-//!   instead of in the player list ([`owe_large_skins`]).
+//! - **The others' connections:** each receiver is sent a skin of its own size, so
+//!   they get theirs one after the other, [`SKIN_BYTES_PER_TICK`] for the whole
+//!   server. Those whose turn comes in one tick share one copy. A large skin of a
+//!   joining or online player comes this way too instead of in the player list
+//!   ([`owe_large_skins`]).
 //!
 //! No capture has a `PlayerSkin`: who gets it, the two names in it (sent
 //! empty here) and BDS's limits are not measured.
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 
 use bevy_ecs::prelude::*;
 use jolyne::valentine::types::SerializedSkinRef;
@@ -37,6 +38,7 @@ use crate::dimension::{ActorRef, OnlinePlayers};
 use crate::ecs::resources::TickCounter;
 use crate::entity::components::PlayerSession;
 use crate::network::SessionId;
+use crate::network::outbound::SharedPacket;
 use crate::server::game::roster::{MAX_SKIN_BYTES, RosterEntry, SkinRefusal, checked, online};
 
 /// Ticks between two skin changes of a player (ten seconds), for every
@@ -45,7 +47,7 @@ pub const SKIN_CHANGE_TICKS: u64 = 200;
 /// What a player may have sent to each other one in [`SKIN_CHANGE_TICKS`]: 52
 /// kbit/s if it never stops.
 const SKIN_TURN_BYTES: u64 = 64 * 1024;
-/// Skin bytes the server copies and sends per tick, over all players (20 MiB a
+/// Skin bytes the server sends per tick, over all players (20 MiB a
 /// second); one skin may go over it. A 64 KiB skin shown to 100 players takes
 /// seven ticks.
 pub const SKIN_BYTES_PER_TICK: u64 = 1024 * 1024;
@@ -198,6 +200,7 @@ impl SkinDeliveries {
         let online = world.resource::<OnlinePlayers>();
         let actor = |session| online.get(session)?.get(world);
         let mut sent = std::mem::take(&mut self.over);
+        let mut skins: HashMap<SessionId, SharedPacket> = HashMap::new();
         for _ in 0..self.due.len() {
             if sent >= SKIN_BYTES_PER_TICK {
                 break;
@@ -216,7 +219,13 @@ impl SkinDeliveries {
                 continue;
             };
             // Looked at before the skin is copied for nothing.
-            if !session.has_room() || !session.send(skin_packet(entry)) {
+            let told = session.has_room() && {
+                let skin = skins
+                    .entry(pair.1)
+                    .or_insert_with(|| SharedPacket::new(skin_packet(entry)));
+                session.share(skin)
+            };
+            if !told {
                 self.due.push_back(pair);
                 continue;
             }

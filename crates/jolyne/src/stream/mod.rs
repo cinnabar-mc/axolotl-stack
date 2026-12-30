@@ -47,6 +47,7 @@ pub mod client;
 #[cfg(feature = "server")]
 pub mod server;
 
+pub use driver::CLOSE_TIMEOUT;
 pub use failed::Failed;
 pub use link::BedrockTransport;
 use slots::Seat;
@@ -305,21 +306,21 @@ macro_rules! packet_send {
         /// is active (or the pending batch hit its limits).
         pub async fn send_packet(&mut self, packet: McpePacket) -> Result<(), JolyneError> {
             let (transport, conn) = self.io();
-            conn.queue_packet(&packet, driver::now())?;
+            conn.queue_packet(&packet, driver::queued_at(conn))?;
             driver::after_send(transport, conn).await
         }
 
         /// Queues a packet by reference.
         pub async fn send_packet_ref(&mut self, packet: &McpePacket) -> Result<(), JolyneError> {
             let (transport, conn) = self.io();
-            conn.queue_packet(packet, driver::now())?;
+            conn.queue_packet(packet, driver::queued_at(conn))?;
             driver::after_send(transport, conn).await
         }
 
         /// Queues a raw packet (forwarded bytes, unknown IDs).
         pub async fn send_packet_raw(&mut self, packet: &RawPacket) -> Result<(), JolyneError> {
             let (transport, conn) = self.io();
-            conn.queue_raw(packet, driver::now())?;
+            conn.queue_raw(packet, driver::queued_at(conn))?;
             driver::after_send(transport, conn).await
         }
 
@@ -329,7 +330,7 @@ macro_rules! packet_send {
             packet: &P,
         ) -> Result<(), JolyneError> {
             let (transport, conn) = self.io();
-            conn.queue_custom(packet, driver::now())?;
+            conn.queue_custom(packet, driver::queued_at(conn))?;
             driver::after_send(transport, conn).await
         }
 
@@ -341,7 +342,7 @@ macro_rules! packet_send {
             reliable: bool,
         ) -> Result<(), JolyneError> {
             let (transport, conn) = self.io();
-            conn.send_batch(packets, reliable, driver::now())?;
+            conn.send_batch(packets, reliable, driver::queued_at(conn))?;
             driver::after_send(transport, conn).await
         }
 
@@ -352,7 +353,7 @@ macro_rules! packet_send {
             reliable: bool,
         ) -> Result<(), JolyneError> {
             let (transport, conn) = self.io();
-            conn.send_batch_raw(packets, reliable, driver::now())?;
+            conn.send_batch_raw(packets, reliable, driver::queued_at(conn))?;
             driver::after_send(transport, conn).await
         }
     };

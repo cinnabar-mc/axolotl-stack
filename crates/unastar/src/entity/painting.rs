@@ -28,8 +28,8 @@ use bevy_ecs::lifecycle::HookContext;
 use bevy_ecs::prelude::*;
 use bevy_ecs::world::DeferredWorld;
 use glam::{DVec3, IVec3};
+use jolyne::valentine::AddPaintingPacket;
 use jolyne::valentine::types::{ActorRuntimeId, ActorUniqueId, Vec3};
-use jolyne::valentine::{AddPaintingPacket, McpePacket, RemoveActorPacket};
 use rand::seq::SliceRandom;
 use unastar_data::game_rules::GameRuleValue;
 use unastar_data::paintings::{self, Motif};
@@ -50,6 +50,7 @@ use crate::item::nbt::write_sorted;
 use crate::network::outbound::SharedPacket;
 use crate::registry::block::BlockId;
 use crate::registry::collision::{Aabb, block_collision_aabbs};
+use crate::server::broadcast::build_remove_actor_packet;
 use crate::server::game::client_packets::permissions::{Ability, may};
 use crate::server::game::placement::{Horizontal, horizontal_of_face};
 use crate::server::game::world_stack;
@@ -542,13 +543,12 @@ pub fn sync_viewers(
     for (runtime_id, position, painting, mut viewers) in &mut paintings {
         let desired = candidates.in_range_of(position.0, None);
         let changes = ViewerChanges::update(&mut viewers, desired, &candidates);
-        for viewer in &changes.gone {
-            if let Ok((_, session, _)) = sessions.get(*viewer) {
-                let _ = session.send(McpePacket::from(RemoveActorPacket {
-                    target_actor_id: ActorUniqueId {
-                        actor_unique_id: runtime_id.0,
-                    },
-                }));
+        if !changes.gone.is_empty() {
+            let remove = SharedPacket::new(build_remove_actor_packet(runtime_id.0));
+            for viewer in &changes.gone {
+                if let Ok((_, session, _)) = sessions.get(*viewer) {
+                    let _ = session.share(&remove);
+                }
             }
         }
         if changes.fresh.is_empty() {

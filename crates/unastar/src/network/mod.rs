@@ -6,8 +6,11 @@ pub mod outbound;
 pub mod packet_limits;
 pub mod violation;
 
+use std::pin::Pin;
+use std::time::Duration;
+
 use jolyne::raw::{BatchEvent, PacketEvent, PacketObserver};
-use jolyne::stream::{Play, Server as ServerRole};
+use jolyne::stream::{CLOSE_TIMEOUT, Play, Server as ServerRole};
 use jolyne::valentine::types::EnumsConnectionDisconnectFailReason;
 use jolyne::valentine::{
     EnumsPacketViolationSeverity, McpePacket, McpePacketArgs, McpePacketData, McpePacketName,
@@ -15,6 +18,7 @@ use jolyne::valentine::{
 use jolyne::{BedrockStream, JolyneError};
 use parking_lot::Mutex;
 use tokio::sync::{OwnedSemaphorePermit, broadcast, mpsc};
+use tokio::time::Sleep;
 use tracing::{info, trace, warn};
 
 // Re-export types
@@ -81,6 +85,11 @@ impl PacketObserver for Traffic {
     }
 }
 
+/// How long a session's queue fills before its task looks at it again. A tick queues the
+/// packets of a crowd one by one, and tasks that take each as it comes work nearly twice as
+/// long and slow the tick down (`crowd_network_bench`).
+const GATHER: Duration = Duration::from_millis(10);
+
 /// Puts `packet` into the stream's batch. One for several sessions is encoded by the first of them.
 async fn send<T: jolyne::stream::Transport>(
     stream: &mut BedrockStream<Play, ServerRole, T>,
@@ -93,6 +102,33 @@ async fn send<T: jolyne::stream::Transport>(
     }
     // Also a shared one that does not encode: this says why.
     stream.send_packet_ref(packet).await
+}
+
+/// Puts `first` and everything that waits into the stream's batch. Returns whether that ends
+/// the connection: nothing goes out after the packet that does.
+async fn queue_waiting<T: jolyne::stream::Transport>(
+    stream: &mut BedrockStream<Play, ServerRole, T>,
+    gate: &mut InboundGate,
+    outbound_rx: &mut outbound::Receiver,
+    first: Option<Outbound>,
+) -> Result<bool, JolyneError> {
+    let mut next = first.or_else(|| outbound_rx.try_next());
+    while let Some(packet) = next {
+        gate.drive_io(send(stream, &packet)).await?;
+        if terminates_connection(&packet) {
+            return Ok(true);
+        }
+        next = outbound_rx.try_next();
+    }
+    Ok(false)
+}
+
+/// Ends when `wait` does; never if there is none.
+async fn ended(wait: Pin<&mut Option<Sleep>>) {
+    match wait.as_pin_mut() {
+        Some(wait) => wait.await,
+        None => std::future::pending().await,
+    }
 }
 
 /// Reports a session's end to the tick loop, however its connection task ends. Without
@@ -168,13 +204,20 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
     // The first local, so the last one a panic drops.
     let goodbye = Goodbye::new(event_tx, session_id, place);
     let mut stream = stream;
+    // A client that says nothing would not let the gate find out.
+    let mut inbound_closed = Box::pin(inbound_tx.closed());
     let mut gate = InboundGate::new(inbound_tx, budget, stream.metrics().packets_in);
     // An inbound failure the client should be told about (e.g. a streamed
     // spawn's `Timeout(Spawn)` or runtime ID mismatch).
     let mut failure = None;
     // Set when the client sent what no honest client sends.
     let mut refusal = None;
-    'network: loop {
+    // Set when the server went away: what it queued before that still goes out.
+    let mut server_gone = false;
+    // Set while the queue fills ([`GATHER`]).
+    let gathering = None;
+    tokio::pin!(gathering);
+    loop {
         tokio::select! {
             biased;
 
@@ -182,22 +225,21 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             result = tick_rx.recv() => {
                 match result {
                     Ok(()) => {
-                        // Drain any remaining packets and queue them
-                        while let Some(packet) = outbound_rx.try_next() {
-                            let terminating = terminates_connection(&packet);
-                            if let Err(e) = gate.drive_io(send(&mut stream, &packet)).await {
+                        let queued = queue_waiting(&mut stream, &mut gate, &mut outbound_rx, None);
+                        match queued.await {
+                            Ok(false) => {}
+                            Ok(true) => break,
+                            Err(e) => {
                                 tracing::error!(session_id, "Send failed (tick flush): {:?}", e);
-                                break 'network;
-                            }
-                            if terminating {
-                                break 'network;
+                                break;
                             }
                         }
                         // Flush all queued packets as a single batch
                         if let Err(e) = gate.drive_io(stream.flush()).await {
                             tracing::error!(session_id, "Flush failed: {:?}", e);
-                            break 'network;
+                            break;
                         }
+                        gathering.set(None);
                     }
                     Err(broadcast::error::RecvError::Lagged(n)) => {
                         trace!(session_id, lagged = n, "Tick receiver lagged");
@@ -205,6 +247,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                     Err(broadcast::error::RecvError::Closed) => {
                         // Server shutting down
                         tracing::error!(session_id, "Tick receiver closed - server shutdown or sender dropped");
+                        server_gone = true;
                         break;
                     }
                 }
@@ -229,6 +272,7 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                     }
                     Ok(Inbound::Closed) => {
                         tracing::error!(session_id, "Main thread dropped inbound queue");
+                        server_gone = true;
                         break;
                     }
                     Err(e) => Err(e),
@@ -270,29 +314,28 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
                 }
             }
 
-            // Priority 3: Queue outbound packets (batched flush on tick signal)
-            Some(packet) = outbound_rx.next() => {
-                let terminating = terminates_connection(&packet);
-                if let Err(e) = gate.drive_io(send(&mut stream, &packet)).await {
-                    tracing::error!(session_id, "Send failed (immediate): {:?}", e);
-                    break;
-                }
-                if terminating {
-                    break 'network;
-                }
-                // Drain any other pending packets into buffer
-                while let Some(p) = outbound_rx.try_next() {
-                    let terminating = terminates_connection(&p);
-                    if let Err(e) = gate.drive_io(send(&mut stream, &p)).await {
-                        warn!(session_id, "Send failed: {:?}", e);
-                        break 'network;
+            () = &mut inbound_closed => {
+                tracing::error!(session_id, "Main thread dropped inbound queue");
+                server_gone = true;
+                break;
+            }
+
+            () = ended(gathering.as_mut()) => gathering.set(None),
+
+            // Priority 3: Queue outbound packets. They go out with the tick signal, as one
+            // batch that is compressed once.
+            Some(packet) = outbound_rx.next(), if gathering.is_none() => {
+                let queued =
+                    queue_waiting(&mut stream, &mut gate, &mut outbound_rx, Some(packet));
+                match queued.await {
+                    Ok(false) => {}
+                    Ok(true) => break,
+                    Err(e) => {
+                        tracing::error!(session_id, "Send failed (immediate): {:?}", e);
+                        break;
                     }
-                    if terminating {
-                        break 'network;
-                    }
                 }
-                // NO flush here - packets accumulate until tick signal for efficient batching
-                // This reduces compression operations from N per tick to 1 per tick
+                gathering.set(Some(tokio::time::sleep(GATHER)));
             }
         }
     }
@@ -305,15 +348,27 @@ pub async fn run_network_loop<T: jolyne::stream::Transport>(
             .as_ref()
             .and_then(|e| Some((e.disconnect_reason()?, e.disconnect_message())))
     });
-    let closed = match reason {
-        Some((reason, message)) => gate.drive_io(stream.disconnect(reason, message)).await,
-        None => gate.drive_io(stream.close()).await,
+    let closing = async {
+        if server_gone {
+            let queued = queue_waiting(&mut stream, &mut gate, &mut outbound_rx, None);
+            if let Err(e) = queued.await {
+                tracing::error!(session_id, "Send failed (server gone): {:?}", e);
+            }
+        }
+        match reason {
+            Some((reason, message)) => gate.drive_io(stream.disconnect(reason, message)).await,
+            None => gate.drive_io(stream.close()).await,
+        }
     };
-    if let Err(e) = closed {
-        trace!(session_id, "Closing connection failed: {e}");
+    // One limit for all of it: what waits can fill a batch, and the client may take none.
+    match tokio::time::timeout(CLOSE_TIMEOUT, closing).await {
+        Ok(Ok(())) => {}
+        Ok(Err(e)) => trace!(session_id, "Closing connection failed: {e}"),
+        Err(e) => trace!(session_id, "Closing connection failed: {e}"),
     }
     // Close the inbound queue before reporting `Disconnected`, so what the tick
     // loop drops on `Disconnected` is all this session will ever send.
+    drop(inbound_closed);
     drop(gate);
     goodbye.say().await;
     info!(session_id, "Network task ended");

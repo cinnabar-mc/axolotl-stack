@@ -25,7 +25,8 @@ use jolyne::valentine::types::{TextPacketBody, TextPacketPayloadMessageAndParams
 use jolyne::valentine::{McpePacket, McpePacketData};
 use zuri_nbt::NBTTag;
 
-use crate::entity::components::{DroppedItem, GameMode};
+use crate::entity::components::{DroppedItem, GameMode, PlayerSession};
+use crate::network::outbound;
 use crate::server::game::capture_replay::{Replay, records};
 use crate::world::block_entity::BlockEntity;
 use crate::world::ecs::ChunkViewers;
@@ -405,4 +406,41 @@ fn survival_inserts_use_up_the_disc_and_creative_keeps_it() {
         assert!((-58.98..=-58.27).contains(&drops[0]), "{drops:?}");
         kill_items(&mut h);
     }
+}
+
+/// Everybody around a jukebox gets the block, then its data, each encoded once.
+#[test]
+fn viewers_share_the_state_of_a_jukebox() {
+    let mut h = Replay::new();
+    h.set(JUKEBOX, "minecraft:jukebox");
+    h.tick();
+    let chunk = super::chunk_entity(h.world(), JUKEBOX).expect("loaded");
+    let mut queues: Vec<_> = (0..4)
+        .map(|index| {
+            let (tx, rx) = outbound::channel(64);
+            let session = PlayerSession::new(90 + index, String::new(), None, None, tx);
+            let viewer = h.world().spawn(session).id();
+            let mut viewers = h.world().get_mut::<ChunkViewers>(chunk).unwrap();
+            viewers.insert(viewer);
+            rx
+        })
+        .collect();
+    let playing = super::Jukebox::with(crate::item::test_support::stack(&disc("cat"), 1));
+    let mut jukeboxes = h.world().get_resource_or_init::<super::Jukeboxes>();
+    jukeboxes.live.insert(JUKEBOX, playing);
+    super::send_state(h.world(), JUKEBOX);
+    let told: Vec<_> = queues.iter_mut().map(outbound::Receiver::drain).collect();
+    for told in &told {
+        assert!(matches!(
+            told[..]
+                .iter()
+                .map(|packet| &packet.data)
+                .collect::<Vec<_>>()[..],
+            [
+                McpePacketData::UpdateBlockPacket(_),
+                McpePacketData::BlockActorDataPacket(_)
+            ]
+        ));
+    }
+    assert_eq!(outbound::encodings(told.iter().flatten()), 2);
 }
