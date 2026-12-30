@@ -13,11 +13,11 @@ so dropping down never means re-implementing what the tier above did.
 ## Tier 1: high-level (default)
 
 ```text
-BedrockListener::raknet() / ::nethernet()  -> .config(..).bind()
+BedrockListener::bind_endpoint(addr, config) / BedrockListener::nethernet().lan(addr).bind()
   listener.accept()                        -> BedrockStream<Handshake, Server, _>
   stream.accept_join_sequence(&world, &key) -> (BedrockStream<Play, Server, _>, AuthenticatedLogin)
-BedrockStream::connect(addr) / connect_with(addr, ClientConfig)
-  stream.join(ClientHandshakeConfig)        -> (BedrockStream<Play, Client, _>, GameData)
+BedrockStream::connect(&identity) / connect_with(&identity, ClientConfig)
+  stream.join(identity)        -> (BedrockStream<Play, Client, _>, GameData)
 play.recv_packet() / send_packet(..) / disconnect(..) / close()
 ```
 
@@ -70,8 +70,8 @@ reasoned `Disconnect` (fixed, non-leaking message) and closes;
 
 `jolyne::stream` holds the phase markers (`Handshake`, `Login`,
 `SecurePending`, `ResourcePacks`, `StartGame`, `Play`), `Failed`, the
-`Transport` trait with `RakNetTransport`/`NetherNetTransport`,
-`raknet_types`/`nethernet_types` aliases, and `stream::{server, client}` with
+`Transport` trait with `NetherNetTransport`,
+`nethernet_types` aliases, and `stream::{server, client}` with
 `from_transport` for transports you construct. `listener::RawListener` lets a
 `BedrockListener` accept from any transport source.
 
@@ -113,6 +113,6 @@ performs I/O.
 |---|---|
 | `RawPacket`, `PacketHeader`, `CustomPacket`, `UnknownPacketPolicy`, `BedrockTransport` | `jolyne::raw` |
 | `Failed` | `jolyne::stream` |
-| `RawListener`, `RakNetBuilder`, `NetherNetBuilder` | `jolyne::listener` |
+| `RawListener`, `NetherNetBuilder` | `jolyne::listener` |
 | `ConnectionOptions` | `jolyne::config` |
 | `ClientHandshakeConfig` | crate root (also `jolyne::stream::client`) |

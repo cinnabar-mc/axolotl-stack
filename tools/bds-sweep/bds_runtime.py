@@ -12,10 +12,7 @@ runner (`sweep.py`, BDS under Endstone). Rules this module enforces:
   backup is restored first);
 * the session world is a harness-owned name (`level-name`), never the
   client-diff world;
-* BDS 1.26.51 is played over RakNet, as every recording of it was; 1.26.70 and
-  later over NetherNet, the only transport they have (`BDS_TRANSPORT` chooses
-  for the versions that have both). NetherNet's HTTP signaling listens on
-  loopback; its UDP ports BDS opens on the machine's own addresses, and no
+* NetherNet's HTTP signaling listens on loopback; its UDP ports BDS opens on the machine's own addresses, and no
   property changes that: run it only while recording;
 * the server is stopped with the `stop` console command (graceful LevelDB
   close), killed only after a timeout.
@@ -47,10 +44,11 @@ VERSION = os.environ.get('BDS_VERSION', '1.26.51')
 # As Endstone writes it in `server/version.txt`.
 EXPECTED_VERSION = VERSION.removeprefix('1.')
 NETHERNET_ONLY = tuple(map(int, VERSION.split('.'))) >= (1, 26, 70)
-TRANSPORT = os.environ.get('BDS_TRANSPORT', 'nethernet' if NETHERNET_ONLY else 'raknet')
+if os.environ.get('BDS_TRANSPORT', 'nethernet') != 'nethernet':
+    raise ValueError('BDS_TRANSPORT must be nethernet')
 # How a client of ours (bds-extractor, bds-sweep-client, order_probe) is told
 # where the server is.
-CLIENT_ADDRESS = ['--addr', ADDR, *(['--transport', TRANSPORT] if TRANSPORT != 'raknet' else [])]
+CLIENT_ADDRESS = ['--addr', ADDR, '--transport', 'nethernet']
 # Untracked caches shared by every worktree (Mojang-derived bulk data, raw
 # sweep logs).
 CAPTURES = RUNTIME / 'captures' / VERSION
@@ -132,7 +130,7 @@ class Bds:
             raise RuntimeError(f'a bedrock_server process from {SERVER} is already running; one BDS per runtime')
         if udp_port_bound(self.port):
             raise RuntimeError(f'UDP port {self.port} is bound by another process')
-        if TRANSPORT == 'nethernet' and tcp_port_listening(self.port):
+        if tcp_port_listening(self.port):
             raise RuntimeError(f'TCP port {self.port} is bound by another process')
         restore_properties()
         shutil.copyfile(PROPERTIES, BACKUP)
@@ -216,7 +214,9 @@ def base_properties(level_name: str, **overrides: object) -> dict[str, object]:
     values: dict[str, object] = {
         'server-name': f'bds-sweep {level_name}',
         'server-port': PORT,
-        'server-portv6': PORT + 1,
+        'server-ip': '127.0.0.1',
+        'server-udp-ports': PORT,
+        'allow-list': 'false',
         'online-mode': 'false',
         'enable-lan-visibility': 'false',
         'allow-cheats': 'true',
@@ -224,10 +224,7 @@ def base_properties(level_name: str, **overrides: object) -> dict[str, object]:
         'max-players': 2,
         'content-log-file-enabled': 'false',
     }
-    if TRANSPORT == 'nethernet':
-        del values['server-portv6']
-        values |= {'server-ip': '127.0.0.1', 'server-udp-ports': PORT, 'allow-list': 'false'}
-        if not NETHERNET_ONLY:
-            values['transport'] = 'nethernet'
+    if not NETHERNET_ONLY:
+        values['transport'] = 'nethernet'
     values.update({key.replace('_', '-'): value for key, value in overrides.items()})
     return values

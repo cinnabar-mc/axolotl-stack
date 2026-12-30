@@ -10,6 +10,9 @@
 //! cargo test -p unastar --test commands_e2e -- --ignored --nocapture
 //! ```
 
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
@@ -39,14 +42,9 @@ const AVAILABLE_COMMANDS_ID: u8 = 76;
 fn operator_commands_answer_like_bds_over_loopback() {
     let dir = tempfile::tempdir().expect("temporary server directory");
     std::env::set_current_dir(dir.path()).expect("enter the temporary directory");
-    let port = std::net::UdpSocket::bind("127.0.0.1:0")
-        .and_then(|socket| socket.local_addr())
-        .expect("free loopback port")
-        .port();
-    let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+    let addr = loopback::address();
 
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
     config.server.bind_address = addr.to_string();
     config.server.online_mode = false;
     config.server.max_players = 2;
@@ -120,7 +118,7 @@ fn captured_commands_sha256() -> String {
 }
 
 struct Client {
-    play: BedrockStream<jolyne::Play, jolyne::Client, jolyne::stream::RakNetTransport>,
+    play: BedrockStream<jolyne::Play, jolyne::Client, jolyne::stream::NetherNetTransport>,
 }
 
 impl Client {
@@ -194,16 +192,15 @@ fn texts(packets: &[McpePacketData]) -> Vec<String> {
 }
 
 async fn run_client(addr: SocketAddr, console: std::sync::mpsc::Sender<String>) {
+    let handshake = ClientHandshakeConfig::random(addr, BOT);
     let stream = loop {
-        match tokio::time::timeout(Duration::from_secs(3), BedrockStream::connect(addr)).await {
+        match tokio::time::timeout(Duration::from_secs(3), BedrockStream::connect(&handshake)).await
+        {
             Ok(Ok(stream)) => break stream,
             _ => tokio::time::sleep(Duration::from_millis(250)).await,
         }
     };
-    let (play, _game) = stream
-        .join(ClientHandshakeConfig::random(addr, BOT))
-        .await
-        .expect("join completes");
+    let (play, _game) = stream.join(handshake).await.expect("join completes");
     let mut client = Client { play };
 
     // The join ends with BDS's command list, byte for byte, and behind it `/speed`, ours.

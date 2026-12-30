@@ -1,26 +1,22 @@
-//! Whoever comes in by the second door, or over NetherNet, meets what the first one asks: the same player
-//! limit, one session an account, a sign-in that is proven. Each test would let somebody
-//! in if a listener had a gate, a roster or a configuration of its own.
+//! The HTTP endpoint and LAN discovery enforce the same limits and login checks.
 
 use std::net::SocketAddr;
 
 use jolyne::BedrockStream;
 use jolyne::stream::client::ClientHandshakeConfig;
-use jolyne::stream::{Client, Handshake, NetherNetTransport, RakNetTransport};
+use jolyne::stream::{Client, Handshake, NetherNetTransport};
 use jolyne::valentine::EnumsConnectionDisconnectFailReason as Reason;
-use tokio_nethernet::identity::Identity;
 use tokio_nethernet::{NetherNetDialer, NetherNetDialerConfig, TransportConfig};
 
 use super::*;
-use crate::config::{ServerTransport, SpawnLocation, SpawnRule};
-use crate::server::listeners::tests::{has_v6, on_loopback};
+use crate::config::{SpawnLocation, SpawnRule};
+use crate::server::listeners::tests::on_loopback;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
 
 /// The network side of a server; the tests take the place of its tick loop.
 struct Net {
-    /// The first door and the one for IPv6; over NetherNet the HTTP port, and the one for
-    /// the local network if asked for.
+    /// HTTP and, if requested, LAN.
     doors: Vec<SocketAddr>,
     events: mpsc::Receiver<NetworkEvent>,
     state: Arc<AcceptLoopState>,
@@ -45,7 +41,6 @@ async fn net_at(
     lan: bool,
 ) -> Net {
     let mut config = UnastarConfig::default();
-    config.server.transport = ServerTransport::RakNet;
     config.server.bind_address = "127.0.0.1:0".into();
     config.server.bind_address_v6 = "[::1]:0".into();
     config.server.online_mode = false;
@@ -63,16 +58,11 @@ async fn net_at(
         listener_config(&config.server, Default::default(), Duration::from_secs(30));
     listening(&mut listener_config);
     let key = SecretKey::random(&mut thread_rng());
-    let open = if config.server.transport == ServerTransport::NetherNet {
-        listeners::bind_nethernet(&config.server, on_loopback(lan), &key, listener_config).await
-    } else {
-        listeners::bind(&config.server, &key, listener_config).await
-    };
-    let open = open.unwrap();
+    let open = listeners::bind_nethernet(&config.server, on_loopback(lan), &key, listener_config)
+        .await
+        .unwrap();
     let mut doors = vec![open.address];
-    doors.extend(open.nethernet.iter().filter_map(BedrockListener::lan_addr));
-    let further = open.raknet.iter().skip(1);
-    doors.extend(further.map(|listener| listener.local_addr().unwrap()));
+    doors.extend(open.lan.as_ref().and_then(BedrockListener::lan_addr));
     let game = GameServer::with_config(config.server_config());
     let (event_tx, events) = mpsc::channel(16);
     let state = Arc::new(AcceptLoopState::new(
@@ -94,37 +84,12 @@ async fn net_at(
     }
 }
 
-/// How a login at `door` ends for the client. One that is let in waits for the world,
-/// which nobody runs here.
-fn login_over(
-    transport: ServerTransport,
+/// An unsigned offer to the HTTP endpoint.
+async fn unsigned_offer(
     door: SocketAddr,
-    name: &str,
-    account: uuid::Uuid,
-) -> tokio::task::JoinHandle<Result<(), JolyneError>> {
-    let mut handshake = ClientHandshakeConfig::random(door, name);
-    handshake.uuid = account;
-    tokio::spawn(async move {
-        if transport == ServerTransport::RakNet {
-            let client = BedrockStream::<Handshake, Client, RakNetTransport>::connect(door);
-            return client.await?.join(handshake).await.map(|_| ());
-        }
-        // The offer is signed with the key of the login.
-        let key = handshake.identity_key.clone().into();
-        let identity = Identity::generate_client(key).unwrap();
-        let client = dial(door, Some(identity)).await?;
-        client.join(handshake).await.map(|_| ())
-    })
-}
-
-/// A NetherNet connection to `door`, offered by `identity`.
-async fn dial(
-    door: SocketAddr,
-    identity: Option<Identity>,
 ) -> Result<BedrockStream<Handshake, Client, NetherNetTransport>, JolyneError> {
     let config = NetherNetDialerConfig {
         transport: TransportConfig::loopback_v4(),
-        identity: identity.map(Arc::new),
         ..NetherNetDialerConfig::default()
     };
     let signaling = tokio_nethernet::endpoint::Client::new();
@@ -145,7 +110,15 @@ impl Net {
         name: &str,
         account: uuid::Uuid,
     ) -> tokio::task::JoinHandle<Result<(), JolyneError>> {
-        login_over(self.state.config.server.transport, door, name, account)
+        let mut handshake = ClientHandshakeConfig::random(door, name);
+        handshake.uuid = account;
+        tokio::spawn(async move {
+            BedrockStream::connect(&handshake)
+                .await?
+                .join(handshake)
+                .await
+                .map(|_| ())
+        })
     }
 
     /// The number of the session the next login that is let in has; its event has to
@@ -195,44 +168,19 @@ fn with_stack(test: impl Future<Output = ()> + Send + 'static) {
     thread.spawn(run).unwrap().join().unwrap();
 }
 
-/// Runs `test` if there is IPv6 for a second door.
-fn with_two_doors(test: impl Future<Output = ()> + Send + 'static) {
-    if has_v6() {
-        with_stack(test);
-    } else {
-        eprintln!("no IPv6 on this machine: not tested");
-    }
-}
-
-#[test]
-fn a_full_server_is_full_at_every_door() {
-    with_two_doors(async {
-        let one = |config: &mut UnastarConfig| config.server.max_players = 1;
-        let mut net = net(one, |_| {}).await;
-        let [v4, v6] = net.doors[..] else {
-            panic!("two doors");
-        };
-        let _first = net.login(v4, "First", uuid::Uuid::new_v4());
-        let _stays = net.joined().await;
-        net.refused(v6, "Second", uuid::Uuid::new_v4()).await;
-        net.refused(v4, "Third", uuid::Uuid::new_v4()).await;
-    });
-}
-
 #[test]
 fn an_account_plays_once_whatever_door_it_takes() {
-    with_two_doors(async {
-        let mut net = net(|_| {}, |_| {}).await;
-        let [v4, v6] = net.doors[..] else {
+    with_stack(async {
+        let mut net = net_at(|_| {}, |_| {}, true).await;
+        let [http, lan] = net.doors[..] else {
             panic!("two doors");
         };
         let account = uuid::Uuid::new_v4();
-        let _first = net.login(v6, "Twice", account);
+        let _first = tokio::spawn(login_lan(lan, "Twice", account));
         let (first, _stays) = net.joined().await;
-        let again = net.refused(v4, "Twice", account).await;
+        let again = net.refused(http, "Twice", account).await;
         assert_eq!(reason(again), Reason::LoggedInOtherLocation);
-        // Somebody else plays with it, in one list and under a number of its own.
-        let _other = net.login(v4, "Other", uuid::Uuid::new_v4());
+        let _other = net.login(http, "Other", uuid::Uuid::new_v4());
         let (other, _stays_too) = net.joined().await;
         assert_ne!(first, other);
         assert_eq!(net.state.roster.len(), 2);
@@ -240,31 +188,9 @@ fn an_account_plays_once_whatever_door_it_takes() {
 }
 
 #[test]
-fn a_server_for_signed_in_players_is_one_at_every_door() {
-    with_two_doors(async {
-        let online = |config: &mut UnastarConfig| config.server.online_mode = true;
-        let mut asking = net(online, |_| {}).await;
-        for door in asking.doors.clone() {
-            asking.refused(door, "Nobody", uuid::Uuid::new_v4()).await;
-        }
-        // A listener that let a login pass without a proof does not open the server.
-        let mut careless = net(online, |listener| listener.online_mode = false).await;
-        for door in careless.doors.clone() {
-            let refused = careless.refused(door, "Nobody", uuid::Uuid::new_v4()).await;
-            assert_eq!(reason(refused), Reason::NotAuthenticated);
-        }
-    });
-}
-
-fn over_nethernet(config: &mut UnastarConfig) {
-    config.server.transport = ServerTransport::NetherNet;
-}
-
-#[test]
 fn nethernet_players_meet_the_same_limits() {
     with_stack(async {
         let two = |config: &mut UnastarConfig| {
-            over_nethernet(config);
             config.server.max_players = 2;
         };
         let mut net = net(two, |_| {}).await;
@@ -289,7 +215,6 @@ fn nethernet_players_meet_the_same_limits() {
 fn nethernet_logins_are_proven_as_well() {
     with_stack(async {
         let online = |config: &mut UnastarConfig| {
-            over_nethernet(config);
             config.server.online_mode = true;
         };
         let mut asking = net(online, |_| {}).await;
@@ -301,7 +226,7 @@ fn nethernet_logins_are_proven_as_well() {
         let refused = careless.refused(door, "Nobody", uuid::Uuid::new_v4()).await;
         assert_eq!(reason(refused), Reason::NotAuthenticated);
         // An offer nobody signed gets no connection.
-        assert!(dial(door, None).await.is_err());
+        assert!(unsigned_offer(door).await.is_err());
         assert_eq!(careless.state.sessions.load(Ordering::Relaxed), 1);
     });
 }
@@ -357,7 +282,6 @@ async fn login_lan(door: SocketAddr, name: &str, account: uuid::Uuid) -> Result<
 fn players_from_the_local_network_meet_the_same_limits() {
     with_stack(async {
         let one = |config: &mut UnastarConfig| {
-            over_nethernet(config);
             config.server.max_players = 1;
         };
         let mut net = net_at(one, |_| {}, true).await;
@@ -380,7 +304,6 @@ fn players_from_the_local_network_meet_the_same_limits() {
 fn the_local_network_has_to_sign_in_as_well() {
     with_stack(async {
         let online = |config: &mut UnastarConfig| {
-            over_nethernet(config);
             config.server.online_mode = true;
         };
         let mut asking = net_at(online, |_| {}, true).await;
@@ -411,12 +334,12 @@ fn the_local_network_has_to_sign_in_as_well() {
 struct Shut;
 
 impl RawListener for Shut {
-    type Transport = RakNetTransport;
+    type Transport = NetherNetTransport;
 
     fn poll_accept(
         self: std::pin::Pin<&mut Self>,
         _: &mut std::task::Context<'_>,
-    ) -> std::task::Poll<Option<RakNetTransport>> {
+    ) -> std::task::Poll<Option<NetherNetTransport>> {
         std::task::Poll::Ready(None)
     }
 
@@ -455,9 +378,10 @@ fn a_benchmarks_seed_decides_a_new_players_enchantments() {
 fn a_server_stops_when_its_first_door_closes() {
     with_stack(async {
         let data = tempfile::tempdir().unwrap();
-        let mut config = UnastarConfig::default();
-        over_nethernet(&mut config);
-        config.world = crate::world::WorldConfig::void_spawn_platform(1);
+        let mut config = UnastarConfig {
+            world: crate::world::WorldConfig::void_spawn_platform(1),
+            ..Default::default()
+        };
         config.players.data_dir = data.path().to_owned();
         config.spawn_rules = vec![SpawnRule {
             always_at_location: true,
@@ -489,8 +413,8 @@ fn a_server_stops_when_its_first_door_closes() {
         let doors = listeners::Doors {
             address: port.local_addr().unwrap(),
             slots: door.player_slots(),
-            raknet: Vec::new(),
-            nethernet: vec![door],
+            endpoint: door,
+            lan: None,
         };
         let closes = async {
             tokio::time::sleep(Duration::from_millis(300)).await;

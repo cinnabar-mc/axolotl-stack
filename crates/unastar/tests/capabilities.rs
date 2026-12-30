@@ -31,7 +31,7 @@ fn capabilities_need_no_config_and_create_no_files() {
             "protocol": jolyne::PROTOCOL_VERSION,
             "game_version": jolyne::GAME_VERSION,
             "generators": generators,
-            "transports": ["raknet", "nethernet"],
+            "transports": ["nethernet"],
         })
     );
     assert_eq!(output.stdout, format!("{actual}\n").as_bytes());

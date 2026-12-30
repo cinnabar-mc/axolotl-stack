@@ -51,7 +51,7 @@ class NetherNetReport(unittest.TestCase):
     def test_append_preserves_existing_report_without_duplicate_sections(self):
         with tempfile.TemporaryDirectory() as directory:
             destination = Path(directory) / 'report.md'
-            destination.write_text('# Existing RakNet report\n\nMeasured data.\n')
+            destination.write_text('# Existing codec report\n\nMeasured data.\n')
             report.update(destination, 'First measurement\n')
             report.update(destination, 'Second measurement\n')
             text = destination.read_text()

@@ -9,7 +9,7 @@ Jolyne is considered compatibility-ready for the pinned Bedrock version only whe
 ## Current Foundation
 
 - Sans-IO protocol core (`src/proto`) with consuming phase typestates and mandatory deadlines; async driver in `src/stream`.
-- RakNet and NetherNet transport abstraction.
+- NetherNet transport abstraction.
 - Compression, encryption, and packet batching primitives.
 - Online/offline auth paths.
 - `WorldTemplate` injection point used by Unastar for real registries.
@@ -20,7 +20,7 @@ Jolyne is considered compatibility-ready for the pinned Bedrock version only whe
 - [x] Validate online-mode tokens only against the discovered Minecraft OpenID JWKS; header-selected `x5u`/`x5c` key material is never trusted, and Mojang-rooted legacy chains are rejected online (BDS 1.26.51 no longer carries the Mojang root key). Tests: `auth::security_tests::{self_signed_header_key_is_not_online_trust, trusted_signatures_do_not_override_claim_validation, legacy_self_signed_chain_is_offline_only}`.
 - [x] Negative tests for forged key headers, malformed envelopes/chains/JWTs and invalid client data. Tests: `auth::security_tests::{malformed_envelopes_never_panic, malformed_tokens_and_client_data_never_panic, signed_but_invalid_client_data_is_rejected}`, `auth::client_data::tests::*`.
 - [x] HTTP timeout/refresh policy for auth metadata and key fetches: lock-free cached key set, single-flight refresh in a spawned task (a cancelled login keeps its outcome and backoff), rate-limited unknown-`kid` refresh, stale-key fallback, failure backoff and per-fetch timeout (`auth::openid::RefreshPolicy`). Tests: `auth::provider_tests::*` (incl. `cancelled_login_does_not_abort_or_forget_the_fetch`).
-- [x] Replay resistance: a verified token is `Trust::AwaitingKeyProof` until the encryption handshake (or a transport-proven key) shows the client holds it; RakNet refuses online mode without encryption. Tests: `proto::tests::{online_identity_is_authenticated_only_after_the_encryption_handshake, replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline, online_mode_without_encryption_is_refused_on_raknet, unencrypted_online_login_trusts_only_a_transport_proven_key}`, `tests/raknet_listener.rs::online_raknet_listener_requires_encryption`.
+- [x] Replay resistance: a verified token is `Trust::AwaitingKeyProof` until the encryption handshake (or a transport-proven key) shows the client holds it. Tests: `proto::tests::{online_identity_is_authenticated_only_after_the_encryption_handshake, replayed_online_login_never_authenticates_and_times_out_at_the_login_deadline, online_mode_without_encryption_is_refused_on_raknet, unencrypted_online_login_trusts_only_a_transport_proven_key}`.
 - [x] Typed, validated `ClientData` and PlayFab/title IDs returned with the identity; offline identities cannot expose a trusted XUID.
 - [x] The Xbox client path sends the modern `AuthenticationType: 0` multiplayer token.
 
@@ -38,7 +38,7 @@ Jolyne is considered compatibility-ready for the pinned Bedrock version only whe
 
 ### JOLYNE-M4: Example And CI Health (done)
 - [x] Examples compile against the current API; `cargo test -p jolyne --all-features` runs in CI.
-- [x] CI checks jolyne feature combinations (`client,raknet`, `client,nethernet`, `server,raknet`, `server,nethernet`, `server,discovery`, all features) with clippy.
+- [x] CI checks jolyne feature combinations (`client,endpoint`, `client,nethernet`, `server,endpoint`, `server,nethernet`, `server,discovery`, all features) with clippy.
 - [x] The pinned version (Bedrock 1.26.51, protocol 2193) is documented in `README.md`; the protocol check is exact in `proto::server::ServerHandshake` and is the single place an accepted-versions list would go.
 
 ## Documentation Rules

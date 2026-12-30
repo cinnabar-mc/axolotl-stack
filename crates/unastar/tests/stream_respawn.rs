@@ -1,6 +1,6 @@
 //! A player whose whole view changes at once (a respawn far away, a `/tp`
 //! back) into a fully stored world is streamed without ever filling the
-//! RakNet session queue that disconnects a player, even over a slow link.
+//! simulated send queue, even over a slow link.
 //!
 //! Headless: the client and its link are simulated (`support/stream_sim.rs`);
 //! the world's storage returns dense, poorly compressible terrain for every

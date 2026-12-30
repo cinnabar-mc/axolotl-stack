@@ -3,7 +3,7 @@
 jolyne is two layers. `jolyne::proto` is a sans-IO protocol core: it turns
 bytes and instants into packets, phase transitions and bytes to send, and
 nothing else. `jolyne::stream` is an async driver that runs the core over a
-`Transport` (RakNet, NetherNet or your own) on Tokio. The public API tiers
+`Transport` (NetherNet or your own) on Tokio. The public API tiers
 ([API.md](API.md)) sit on top: Tier 1 runs the whole join, Tier 2 exposes each
 step, Tier 3 exposes the codec and the core.
 
@@ -14,7 +14,7 @@ graph TD
         Stream["BedrockStream&lt;Phase, Role, Transport&gt;"]
         Link["BedrockTransport: codec outside the typestate"]
         Driver["driver: drive · recv_raw · flush_out · close"]
-        Transport["Transport: RakNet · NetherNet · custom"]
+        Transport["Transport: NetherNet · custom"]
     end
     subgraph "jolyne::proto (sans-IO)"
         Phases["server / client phases<br/>handle_datagram · poll_timeout · advance(now)"]
@@ -125,8 +125,7 @@ phase with `ProtocolError::DeferredOverflow`.
   `Manual` waits for `flush()`; `Interval(d)` arms a timer at the first queued
   packet (`poll_timeout` / `handle_timeout`). In every mode the pending batch is
   also sealed when it reaches `max_packets_per_outbound_batch` (812) or
-  `max_pending_bytes` (256 KiB, so a sealed batch stays under the 512 split
-  parts a RakNet peer reassembles), and before compression or encryption is enabled:
+  `max_pending_bytes` (256 KiB), and before compression or encryption is enabled:
   `NetworkSettings` and `ServerToClientHandshake` therefore always leave in the
   old format. `send_batch` / `send_batch_raw` seal what is pending and then send
   their packets as one batch (split only at the per-batch limits).
@@ -308,6 +307,6 @@ timeouts (`Duration::MAX`) are capped rather than overflowing `Instant`.
 `poll_recv`, plus `peer_addr`, `latency` and `proven_peer_key` (NetherNet's
 DTLS-bound identity key, which lets an online login authenticate without
 Bedrock encryption). `Transport::FRAMING` picks `Framing::RakNet` (`0xFE`
-prefix) or `Framing::Unprefixed`. `RakNetTransport` and `NetherNetTransport`
-are provided; `listener::RawListener` lets a `BedrockListener` accept from any
+prefix) or `Framing::Unprefixed`. `NetherNetTransport`
+is provided; `listener::RawListener` lets a `BedrockListener` accept from any
 transport source.

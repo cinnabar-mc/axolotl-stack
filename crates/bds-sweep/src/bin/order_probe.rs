@@ -42,7 +42,7 @@
 //! (header included, no batch length).
 
 use anyhow::{Context, Result, bail, ensure};
-use bds_extractor::transport::{self, TransportKind};
+use bds_extractor::transport::TransportKind;
 use clap::Parser;
 use jolyne::raw::RawPacket;
 use jolyne::stream::client::ClientHandshakeConfig;
@@ -86,7 +86,7 @@ use tracing::info;
 struct Args {
     #[arg(long, default_value = "127.0.0.1:19132")]
     addr: SocketAddr,
-    /// What the server speaks: BDS 1.26.51 RakNet, 1.26.71 only NetherNet.
+    /// Transport for the live session.
     #[arg(long, value_enum, default_value_t)]
     transport: TransportKind,
     /// The script to play.
@@ -1100,20 +1100,11 @@ async fn run(args: Args) -> Result<()> {
         batch: 0,
     };
     let addr = args.addr;
-    match args.transport {
-        TransportKind::Raknet => {
-            play(args, script, log, async |_| {
-                transport::raknet(addr, None).await
-            })
-            .await
-        }
-        TransportKind::Nethernet => {
-            play(args, script, log, async |config: &ClientHandshakeConfig| {
-                transport::nethernet(addr, None, &config.identity_key).await
-            })
-            .await
-        }
-    }
+    let transport = args.transport;
+    play(args, script, log, async |config: &ClientHandshakeConfig| {
+        transport.connect(addr, None, &config.identity_key).await
+    })
+    .await
 }
 
 /// Joins the players over what `connect` opens for each and plays the script.

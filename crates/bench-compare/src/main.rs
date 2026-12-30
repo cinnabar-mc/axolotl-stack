@@ -48,33 +48,10 @@ enum Command {
         #[arg(long, default_value_t = 5000)]
         iterations: usize,
     },
-    Micro {
-        #[arg(long, default_value_t = 5000)]
-        iterations: usize,
-        /// Run only RakNet wire codecs and split reassembly, excluding batch codecs.
-        #[arg(long)]
-        wire_only: bool,
-    },
-    Loopback {
-        #[arg(long, default_value_t = 100)]
-        count: usize,
-    },
-    /// Full jolyne join plus Text echoes over RakNet loopback.
+    /// Full jolyne join plus Text echoes over NetherNet loopback.
     Join {
         #[arg(long, default_value_t = 20)]
         joins: usize,
-        #[arg(long, default_value_t = 100)]
-        count: usize,
-    },
-    Serve {
-        #[arg(long)]
-        address: SocketAddr,
-        #[arg(long, default_value_t = 100)]
-        count: usize,
-    },
-    Client {
-        #[arg(long)]
-        address: SocketAddr,
         #[arg(long, default_value_t = 100)]
         count: usize,
     },
@@ -87,17 +64,6 @@ fn main() -> Result<()> {
         Command::Codec { iterations } => bench_compare::codec::run(iterations),
         Command::Batch { iterations } => bench_compare::batch::run(iterations),
         Command::Stream { iterations } => bench_compare::stream::run(iterations),
-        Command::Micro {
-            iterations,
-            wire_only,
-        } => {
-            bench_compare::micro::run(iterations)?;
-            if wire_only {
-                Ok(())
-            } else {
-                bench_compare::batch::run(iterations)
-            }
-        }
         command => tokio::runtime::Builder::new_multi_thread()
             .enable_all()
             .build()?
@@ -117,15 +83,6 @@ fn main() -> Result<()> {
                         }
                         Command::Join { joins, count } => {
                             bench_compare::join::loopback(joins, count).await
-                        }
-                        Command::Loopback { count } => {
-                            bench_compare::transport::loopback(count).await
-                        }
-                        Command::Serve { address, count } => {
-                            bench_compare::transport::serve(address, count).await
-                        }
-                        Command::Client { address, count } => {
-                            bench_compare::transport::client(address, count).await
                         }
                         _ => unreachable!(),
                     }

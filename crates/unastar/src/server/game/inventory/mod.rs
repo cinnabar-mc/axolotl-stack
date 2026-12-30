@@ -566,7 +566,7 @@ fn handle_item_stack_request(
 }
 
 /// BDS 1.26.51, entity-player-drop-20261026-v4 seq 468/471: positive ID 1
-/// receives this terminating warning, then RakNet closes. There is no
+/// receives this terminating warning, then the connection closes. There is no
 /// Minecraft Disconnect packet. The network loop owns flushing the warning
 /// and closing the transport when it sees Terminatingconnection. The message
 /// omits BDS's reader-failure suffix (`crate::network::violation`).

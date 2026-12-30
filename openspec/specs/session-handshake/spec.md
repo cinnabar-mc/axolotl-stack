@@ -1,7 +1,7 @@
 # session-handshake Specification
 
 ## Purpose
-`crates/jolyne` is the Bedrock protocol engine: a sans-IO core (`jolyne::proto`) that turns datagrams and instants into packets, phase transitions and sealed batches, and an async driver (`jolyne::stream`, `jolyne::listener`) that runs the core over a `Transport` on Tokio. This spec covers the server and client join state machines, batch framing, compression, encryption, limits, deadlines and disconnect behaviour. Packet byte layouts belong to `protocol-codec` (checked by `tools/wire-conformance`), the RakNet transport to `raknet`, and login verification and Xbox tokens to `xbl-auth`.
+`crates/jolyne` is the Bedrock protocol engine: a sans-IO core (`jolyne::proto`) that turns datagrams and instants into packets, phase transitions and sealed batches, and an async driver (`jolyne::stream`, `jolyne::listener`) that runs the core over a `Transport` on Tokio. This spec covers the server and client join state machines, batch framing, compression, encryption, limits, deadlines and disconnect behaviour. Packet byte layouts belong to `protocol-codec` (checked by `tools/wire-conformance`), the NetherNet transport to `nethernet`, and login verification and Xbox tokens to `xbl-auth`.
 
 ## Requirements
 
@@ -146,7 +146,7 @@ Outbound packets SHALL be framed into a pending batch sealed by the `FlushMode` 
 
 #### Scenario: Default bounds
 - **WHEN** `ConnectionOptions::default()` is used
-- **THEN** batches auto-seal at 812 packets or 256 KiB pending (well under the 512 split parts a RakNet peer reassembles), and sealed output is capped at 64 MiB
+- **THEN** batches auto-seal at 812 packets or 256 KiB pending, and sealed output is capped at 64 MiB
 
 #### Scenario: Interval flush
 - **WHEN** packets are queued under `FlushMode::Interval(50 ms)`
@@ -278,22 +278,22 @@ A failed step SHALL keep its connection in `Failed`; `Failed::disconnect()` MUST
 - **WHEN** `close` or `disconnect` runs while the peer has stopped reading
 - **THEN** it returns within the 5 s close timeout
 
-Evidence: crates/jolyne/src/error.rs (`disconnect_reason`, `disconnect_message`), crates/jolyne/src/stream/failed.rs (`Failed::disconnect`), crates/jolyne/src/stream/driver.rs (`CLOSE_TIMEOUT`), crates/jolyne/src/stream/slots.rs (`slots_cap_and_release`), crates/jolyne/src/proto/tests.rs (`failure_disconnects_never_send_internal_error_text`, `server_full_and_admission_refusals_reach_the_client_typed`), crates/jolyne/src/proto/conn.rs (`inbound_disconnect_is_a_typed_error_then_closed`), crates/jolyne/src/stream/tests.rs (`join_echo_and_typed_disconnect`, `close_is_bounded_when_the_peer_stops_reading`, `close_and_drop_flush_buffered_packets`), crates/jolyne/tests/raknet_listener.rs (`listener_advertises_status_and_enforces_max_players`)
+Evidence: crates/jolyne/src/error.rs (`disconnect_reason`, `disconnect_message`), crates/jolyne/src/stream/failed.rs (`Failed::disconnect`), crates/jolyne/src/stream/driver.rs (`CLOSE_TIMEOUT`), crates/jolyne/src/stream/slots.rs (`slots_cap_and_release`), crates/jolyne/src/proto/tests.rs (`failure_disconnects_never_send_internal_error_text`, `server_full_and_admission_refusals_reach_the_client_typed`), crates/jolyne/src/proto/conn.rs (`inbound_disconnect_is_a_typed_error_then_closed`), crates/jolyne/src/stream/tests.rs (`join_echo_and_typed_disconnect`, `close_is_bounded_when_the_peer_stops_reading`, `close_and_drop_flush_buffered_packets`), crates/jolyne/tests/endpoint_listener.rs (`listener_advertises_status_and_enforces_max_players`)
 
 ### Requirement: Transport independence
-The join and play logic SHALL run over any `stream::Transport`, whose `FRAMING` selects `Framing::RakNet` or `Framing::Unprefixed`; RakNet (feature `raknet`) and NetherNet (feature `nethernet`) adapters MUST be provided behind their features. Sends MUST wait for `poll_send_ready`, reliable transmits MUST map to RakNet `ReliableOrdered`, and a RakNet disconnection notification MUST surface as `ConnectionClosed`, not a transport error.
+The join and play logic SHALL run over any `stream::Transport`. NetherNet MUST send unprefixed batches over DTLS and wait for `poll_send_ready`. The HTTP client MUST sign the offer with the login key.
 
 #### Scenario: Join over NetherNet
 - **WHEN** a client and listener join over a loopback NetherNet connection
 - **THEN** the join completes and play packets are exchanged
 
-#### Scenario: Join over RakNet
-- **WHEN** the example client joins the example server over RakNet loopback
-- **THEN** the join completes
+#### Scenario: Join by address
+- **WHEN** the example client joins the example server over HTTP signaling
+- **THEN** the join completes and the server receives the client's chat
 
 #### Scenario: Normal peer close
-- **WHEN** a RakNet peer closes with `ClosedByRemotePeer`
-- **THEN** the receive reports `JolyneError::ConnectionClosed`; a timeout stays an error
+- **WHEN** a custom transport identifies a normal peer close
+- **THEN** the receive reports `JolyneError::ConnectionClosed`
 
-Evidence: crates/jolyne/src/stream/transport/mod.rs (`Transport`), crates/jolyne/src/stream/transport/raknet.rs (`only_the_peers_disconnection_notification_is_a_normal_close`), crates/jolyne/src/stream/transport/nethernet.rs, crates/jolyne/Cargo.toml (features), crates/jolyne/tests/nethernet_loopback.rs (`full_join_over_nethernet_loopback`), crates/jolyne/tests/examples_smoke.rs (`example_client_joins_example_server`), crates/jolyne/src/stream/tests.rs (`a_normal_peer_close_is_connection_closed_not_a_transport_error`, `cancelled_receive_keeps_queued_packets`)
-Verified by: `.github/workflows/test.yml` (clippy for each `client`/`server` × `raknet`/`nethernet`/`discovery` feature set, `cargo test -p jolyne --all-features`)
+Evidence: crates/jolyne/src/stream/transport/mod.rs (`Transport`), crates/jolyne/src/stream/transport/nethernet.rs, crates/jolyne/Cargo.toml (features), crates/jolyne/tests/nethernet_loopback.rs (`full_join_over_nethernet_loopback`), crates/jolyne/tests/examples_smoke.rs (`example_client_joins_example_server`), crates/jolyne/src/stream/tests.rs (`a_normal_peer_close_is_connection_closed_not_a_transport_error`, `cancelled_receive_keeps_queued_packets`)
+Verified by: `.github/workflows/test.yml` (clippy for each `client`/`server` × `endpoint`/`nethernet`/`discovery` feature set, `cargo test -p jolyne --all-features`)

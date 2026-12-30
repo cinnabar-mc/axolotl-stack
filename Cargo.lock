@@ -431,7 +431,6 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-nethernet",
- "tokio-raknet",
  "tracing",
  "tracing-subscriber",
  "uuid",
@@ -494,7 +493,6 @@ dependencies = [
  "sha2 0.10.9",
  "tokio",
  "tokio-nethernet",
- "tokio-raknet",
  "valentine",
 ]
 
@@ -1068,7 +1066,6 @@ dependencies = [
  "sha2 0.10.9",
  "snap",
  "tokio",
- "tokio-raknet",
  "toml 0.8.23",
  "uuid",
  "valentine",
@@ -2674,7 +2671,6 @@ dependencies = [
  "thiserror 1.0.69",
  "tokio",
  "tokio-nethernet",
- "tokio-raknet",
  "tokio-util",
  "tracing",
  "tracing-subscriber",
@@ -5016,25 +5012,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "tokio-raknet"
-version = "0.3.0"
-dependencies = [
- "bitflags 2.10.0",
- "bytes",
- "criterion",
- "futures",
- "parking_lot",
- "serde",
- "serde_json",
- "socket2 0.6.1",
- "thiserror 2.0.21",
- "tokio",
- "tokio-util",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
 name = "tokio-rustls"
 version = "0.26.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5384,7 +5361,6 @@ dependencies = [
  "thiserror 2.0.21",
  "tokio",
  "tokio-nethernet",
- "tokio-raknet",
  "toml_edit 0.22.27",
  "tracing",
  "tracing-subscriber",
@@ -5667,7 +5643,6 @@ dependencies = [
  "futures",
  "serde_json",
  "tokio",
- "tokio-raknet",
  "tracing-subscriber",
  "uuid",
  "valentine_bedrock_1_26_70",

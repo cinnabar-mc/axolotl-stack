@@ -9,10 +9,10 @@ use std::{
 
 use anyhow::{Context, Result, bail, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use client_diff::recording::{self, Recorder};
+use client_diff::recording::{Recorder, RecordingTransport};
 use jolyne::{
     ClientConfig, JolyneError,
-    stream::{BedrockStream, Client, Handshake},
+    stream::{BedrockStream, Client, Handshake, NetherNetTransport},
     valentine::*,
 };
 use p384::{
@@ -243,7 +243,8 @@ pub async fn run(
     let key = SecretKey::random(&mut p384::elliptic_curve::rand_core::OsRng);
     let (chain, token) = offline_tokens(&key, &config.identity, address)?;
     let capture = Arc::new(Mutex::new(Recorder::create(output, key.clone())?));
-    let transport = recording::connect(address, capture.clone()).await?;
+    let inner = NetherNetTransport::connect(address, None, &key).await?;
+    let transport = RecordingTransport::new(inner, capture.clone());
     // `ClientConfig::join_timeout` (120 s by default) bounds the whole login.
     let stream =
         BedrockStream::<Handshake, Client, _>::from_transport(transport, ClientConfig::default())
@@ -329,7 +330,7 @@ pub async fn run(
             }
         }
     }
-    // Closing drains pending writes and shuts the RakNet connection; no
+    // Closing drains pending writes and shuts the NetherNet connection; no
     // invented Bedrock Disconnect packet is sent (that packet is server-to-client).
     play.close().await?;
     capture

@@ -1,33 +1,27 @@
-//! End to end over loopback RakNet: a real client joins the real server
+//! End to end over loopback NetherNet: a real client joins the real server
 //! runtime as a saved survival player, eats an apple, mines stone with an
 //! iron pickaxe (the pickaxe wears) and shoots a cow with a bow.
 //!
 //! Exclusive loopback socket run: take the native lock first
 //! (`native-lock.sh acquire items ...`).
 
-use std::net::{SocketAddr, UdpSocket};
+#[path = "support/loopback.rs"]
+mod loopback;
+
 use std::sync::Arc;
 use std::time::Duration;
 
 use jolyne::BedrockStream;
 use jolyne::stream::client::ClientHandshakeConfig;
-use jolyne::stream::transport::RakNetTransport;
+use jolyne::stream::transport::NetherNetTransport;
 use jolyne::stream::{Client, Handshake, Play};
 use jolyne::valentine::*;
 use unastar::config::{SpawnLocation, SpawnRule, UnastarConfig};
 use unastar::storage::{LevelDBPlayerProvider, PlayerData, PlayerProvider, StoredItemStack};
 
-type ClientPlay = BedrockStream<Play, Client, RakNetTransport>;
+type ClientPlay = BedrockStream<Play, Client, NetherNetTransport>;
 
 const TIMEOUT: Duration = Duration::from_secs(20);
-
-fn free_port() -> u16 {
-    UdpSocket::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
 
 async fn recv_until<T>(
     client: &mut ClientPlay,
@@ -149,10 +143,9 @@ fn eat_mine_and_shoot_over_loopback() {
             provider.close().await.unwrap();
         });
     }
-    let port = free_port();
+    let address = loopback::address();
     let mut config = UnastarConfig::default();
-    config.server.transport = unastar::config::ServerTransport::RakNet;
-    config.server.bind_address = format!("127.0.0.1:{port}");
+    config.server.bind_address = address.to_string();
     config.server.online_mode = false;
     config.server.default_gamemode = unastar::entity::components::GameMode::Survival;
     config.server.max_chunk_radius = 2;
@@ -177,10 +170,12 @@ fn eat_mine_and_shoot_over_loopback() {
         server.set_console(lines);
         let server_task =
             tokio::spawn(async move { server.run().await.map_err(|e| e.to_string()) });
-        let address: SocketAddr = format!("127.0.0.1:{port}").parse().unwrap();
+        let mut handshake = ClientHandshakeConfig::random(address, name);
+        handshake.uuid = uuid;
         let mut attempts = 0;
         let client = loop {
-            match BedrockStream::<Handshake, Client, RakNetTransport>::connect(address).await {
+            match BedrockStream::<Handshake, Client, NetherNetTransport>::connect(&handshake).await
+            {
                 Ok(client) => break client,
                 Err(_) if attempts < 50 => {
                     attempts += 1;
@@ -189,8 +184,6 @@ fn eat_mine_and_shoot_over_loopback() {
                 Err(error) => panic!("connect: {error}"),
             }
         };
-        let mut handshake = ClientHandshakeConfig::random(address, name);
-        handshake.uuid = uuid;
         let (mut client, game) = tokio::time::timeout(TIMEOUT, client.join(handshake))
             .await
             .expect("join in time")

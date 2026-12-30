@@ -70,11 +70,10 @@ span.record("uuid", &uuid.to_string());
 
 ```toml
 [features]
-default = ["full", "raknet"]
+default = ["full", "endpoint"]
 client = ["dep:jsonwebtoken"]
 server = ["dep:reqwest", "dep:jsonwebtoken", "dep:md-5"]
 full = ["client", "server"]
-raknet = ["dep:tokio-raknet"]
 nethernet = ["dep:tokio-nethernet"]
 discovery = ["nethernet", "tokio-nethernet/discovery"]
 xbox-signaling = ["nethernet", "tokio-nethernet/xbox-signaling"]
@@ -88,7 +87,7 @@ bench = []
   openid, types}`) require `server`.
 - `proto::client`, `stream::client`, `auth::client` require `client`;
   `proxy` requires both.
-- The `server` feature requires at least one transport (`compile_error!`).
+- The `server` feature requires `nethernet` (`compile_error!`).
 - CI (`.github/workflows/test.yml`) runs `clippy --lib -D warnings` on
-  `client,raknet`, `client,nethernet`, `server,raknet`, `server,nethernet`,
+  `client,endpoint`, `client,nethernet`, `server,endpoint`, `server,nethernet`,
   `server,discovery`, plus `--all-targets --all-features`.

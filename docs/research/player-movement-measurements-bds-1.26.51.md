@@ -63,7 +63,7 @@ else a client says of its sprint (`controls` in `entity/player_life/authority.rs
 
 **What the game client sends is not proven.** No capture in this repository has a real client's
 `PlayerAuthInput` with two keys held. All 15,736 committed ones come from scripted clients and none has both
-parts of the move vector; the committed real-client captures (`crates/tokio-raknet/tests/captures/real-client`)
+parts of the move vector; the committed real-client captures (`archive/tokio-raknet/tests/captures/real-client`)
 keep only the first byte of each game packet. The rule above gives the same diagonal sprint whether a client
 fills the analog vector or leaves it at zero.
 

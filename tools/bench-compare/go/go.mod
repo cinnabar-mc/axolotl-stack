@@ -6,7 +6,6 @@ require (
 	github.com/df-mc/go-nethernet v1.0.25-0.20260928201420-215e46422b58
 	github.com/pion/ice/v4 v4.4.4
 	github.com/pion/webrtc/v4 v4.2.21-0.20260920133716-91bfc6c2039f
-	github.com/sandertv/go-raknet v1.15.2-0.20260705184311-0d1fd09e2cf6
 	github.com/sandertv/gophertunnel v1.25.3-0.20260928233358-80c811b61860
 )
 
@@ -40,5 +39,3 @@ require (
 )
 
 replace github.com/sandertv/gophertunnel => github.com/HashimTheArab/gophertunnel v1.25.3-0.20260928233358-80c811b61860
-
-replace github.com/sandertv/go-raknet => github.com/lunar-bedrock/go-raknet v1.15.1-0.20261011190141-6124f52657d4

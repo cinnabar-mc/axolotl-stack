@@ -1,7 +1,7 @@
 //! The `01_server` and `02_client` examples joined against each other over
-//! real RakNet loopback, so the Tier 1 examples keep compiling and working.
+//! real NetherNet loopback, so the Tier 1 examples keep compiling and working.
 
-#![cfg(all(feature = "server", feature = "client", feature = "raknet"))]
+#![cfg(all(feature = "server", feature = "client", feature = "endpoint"))]
 
 use std::time::Duration;
 
@@ -33,7 +33,7 @@ async fn example_client_joins_example_server() {
 
     tokio::time::timeout(
         Duration::from_secs(30),
-        client::run_client(addr, ClientHandshakeConfig::random(addr, "Smoke")),
+        client::run_client(ClientHandshakeConfig::random(addr, "Smoke")),
     )
     .await
     .expect("example client timed out")

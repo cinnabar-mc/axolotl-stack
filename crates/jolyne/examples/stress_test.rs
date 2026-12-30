@@ -122,11 +122,8 @@ async fn main() -> anyhow::Result<()> {
 async fn spawn_client(addr: SocketAddr, name: &str, duration: u64) -> anyhow::Result<()> {
     use jolyne::valentine::{PlayerAuthInputPacket, PlayerInputTick, Vec2, Vec3};
 
-    // Connect
-    let handshake = BedrockStream::connect(addr).await?;
-
-    // Configure with random identity
     let config = ClientHandshakeConfig::random(addr, name);
+    let handshake = BedrockStream::connect(&config).await?;
 
     // Join (handles settings, auth, encryption, packs, start game)
     let (mut play, _game_data) = handshake.join(config).await?;
@@ -197,9 +194,9 @@ async fn spawn_client(addr: SocketAddr, name: &str, duration: u64) -> anyhow::Re
             return Err(anyhow::anyhow!("Failed to send movement: {:?}", e));
         }
 
-        // Drain ALL incoming packets to prevent RakNet backpressure
+        // Drain ALL incoming packets to prevent NetherNet backpressure
         // This is critical - if we don't read, the receive buffer fills up
-        // and RakNet flow control throttles the connection
+        // and NetherNet flow control throttles the connection
         loop {
             match tokio::time::timeout(Duration::from_millis(1), play.recv_packet()).await {
                 Ok(Ok(_)) => continue, // Got a packet, try for more

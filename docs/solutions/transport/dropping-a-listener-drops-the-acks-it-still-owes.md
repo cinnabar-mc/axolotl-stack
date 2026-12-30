@@ -33,8 +33,8 @@ is done.
 
 ## Where it lives
 
-`crates/tokio-raknet/tests/capture_diff.rs` (`session`); refusal of writes while closing:
-`crates/tokio-raknet/src/session/manager.rs` (`queue_app_buffer`) and
-`crates/tokio-raknet/src/transport/listener/online.rs` (`handle_outgoing_msg`); the muxer stops
-when every outbound sender is gone: `crates/tokio-raknet/src/transport/listener.rs`
+`archive/tokio-raknet/tests/capture_diff.rs` (`session`); refusal of writes while closing:
+`archive/tokio-raknet/src/session/manager.rs` (`queue_app_buffer`) and
+`archive/tokio-raknet/src/transport/listener/online.rs` (`handle_outgoing_msg`); the muxer stops
+when every outbound sender is gone: `archive/tokio-raknet/src/transport/listener.rs`
 (`run_listener_muxer`).

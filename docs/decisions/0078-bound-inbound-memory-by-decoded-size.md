@@ -137,7 +137,7 @@ extra allowance. RakNet holds up to 1,024 unread messages.
 
 `crates/unastar/tests/inbound_packet_cost.rs` measures the packets that grow most with a counting
 allocator and fails when one takes more than its charge. `crates/jolyne/tests/login_memory.rs` does the
-same for verifying a login, and `crates/tokio-raknet/src/session/held.rs` for what RakNet keeps.
+same for verifying a login, and `archive/tokio-raknet/src/session/held.rs` for what RakNet keeps.
 `crates/unastar/src/network/inbound/tests.rs` and `crates/unastar/src/network/tests.rs` check the
 limits, the backpressure and the release.
 

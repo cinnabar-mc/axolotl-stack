@@ -30,9 +30,9 @@ A listener at a default port lets players in. The text of BDS says that the serv
 at the port that answered it; whether BDS does is a question in
 [the backlog](../research/verification-backlog.md#k2-where-bds-listens).
 
-`server.transport` is `nethernet` unless `unastar.toml` or a `server.properties` says otherwise. It was `raknet` until
+`server.transport` originally allowed both protocols. The default was `raknet` until
 the server moved to 1.26.70: Minecraft and the Cinnabar client speak RakNet no more, and BDS 1.26.71 has no setting for it.
-RakNet stays because our own tools use it.
+The live tools have since moved to NetherNet. Unastar now rejects other transport names.
 
 Players share UDP ports, one by default, as on BDS: one port to let through is what an owner expects, and a port for each
 player was the reason against NetherNet as a default.

@@ -333,11 +333,7 @@ const SYSTEMS: &[(&str, &str, &str)] = &[
         "platform.login_auth",
         "Xbox Live authentication, encryption and login sequence",
     ),
-    (
-        "platform",
-        "platform.transports",
-        "RakNet and NetherNet transports",
-    ),
+    ("platform", "platform.transports", "NetherNet transport"),
     (
         "platform",
         "platform.resource_packs",

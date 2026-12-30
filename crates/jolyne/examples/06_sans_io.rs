@@ -16,7 +16,7 @@
 //! ```
 //!
 //! With a real transport, each phase is driven by the same four calls (this
-//! is what `jolyne::stream` does for RakNet and NetherNet):
+//! is what `jolyne::stream` does for NetherNet):
 //!
 //! ```text
 //! loop {
@@ -99,12 +99,11 @@ async fn main() -> anyhow::Result<()> {
     // Only used as the peer address shown to the admission hook.
     let peer: SocketAddr = "127.0.0.1:0".parse()?;
 
-    // Both sides start with a plain connection; `Framing::RakNet` puts the
-    // `0xFE` batch marker RakNet carries in front of every batch.
+    // Both sides use unprefixed batches.
     let now = Instant::now();
     let mut server = ServerHandshake::new(
         Connection::new(
-            Framing::RakNet,
+            Framing::Unprefixed,
             jolyne::proto::conn::Security::Game,
             server_config.connection.clone(),
         ),
@@ -114,7 +113,7 @@ async fn main() -> anyhow::Result<()> {
     // Queues `RequestNetworkSettings`.
     let mut client = ClientSettings::new(
         Connection::new(
-            Framing::RakNet,
+            Framing::Unprefixed,
             jolyne::proto::conn::Security::Game,
             client_config.connection.clone(),
         ),

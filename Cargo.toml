@@ -1,5 +1,6 @@
 [workspace]
 resolver = "3"
+exclude = ["archive/tokio-raknet"]
 members = [
     "crates/valentine",
     "crates/valentine/bedrock_core",
@@ -15,7 +16,6 @@ members = [
     "crates/unastar-rules",
     "crates/unastar-data/codegen",
     "crates/valentine_gen",
-    "crates/tokio-raknet",
     "crates/tokio-nethernet",
     "crates/axolotl-xbl",
     "crates/axelerator",
@@ -148,7 +148,6 @@ hex = "0.4"
 valentine = { path = "crates/valentine", default-features = false }
 valentine_bedrock_core = { path = "crates/valentine/bedrock_core" }
 jolyne = { path = "crates/jolyne", default-features = false }
-tokio-raknet = { path = "crates/tokio-raknet", version = "0.3" }
 tokio-nethernet = { path = "crates/tokio-nethernet", default-features = false }
 axolotl-xbl = { path = "crates/axolotl-xbl" }
 unastar_noise = { path = "crates/unastar_noise" }

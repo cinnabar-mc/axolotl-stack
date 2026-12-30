@@ -88,7 +88,7 @@ After a successful parse `load_or_create` SHALL call `UnastarConfig::validate` a
 Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerConfigFile::default_chunk_radius`), crates/unastar/src/server/runtime.rs (`UnastarServer::new`), crates/unastar/src/config/tests.rs (`compression_level_accepts_zero_and_rejects_ten`, `legacy_default_chunk_radius_still_loads`, `java_world_requires_the_java_worldgen_feature`, `bedrock_without_packs_requires_the_build_time_feature`, `empty_rect_world_bounds_are_refused`, `fixed_spawn_locations_outside_the_world_bounds_are_refused`)
 
 ### Requirement: Online mode is on unless explicitly disabled
-`server.online_mode` SHALL default to `true` in the Rust default, the embedded template and the root sample; offline mode MUST require an explicit `online_mode = false`. `online_mode`, `allow_legacy_auth` (default `true`), `encryption_enabled` (default `true`) and `require_resource_packs` (default `false`) MUST be passed unchanged to the jolyne listener.
+`server.online_mode` SHALL default to `true` in the Rust default, the embedded template and the root sample; offline mode MUST require an explicit `online_mode = false`. `online_mode`, `allow_legacy_auth` (default `true`) and `require_resource_packs` (default `false`) MUST be passed unchanged to the jolyne listener.
 
 #### Scenario: Explicit opt-out
 - **WHEN** `[server] online_mode = false` is loaded
@@ -97,13 +97,13 @@ Evidence: crates/unastar/src/config/mod.rs (`UnastarConfig::validate`, `ServerCo
 Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile::default`), crates/unastar/src/server/runtime.rs (`run`, `BedrockListenerConfig`), crates/unastar/src/config/tests.rs (`offline_mode_requires_an_explicit_opt_out`, `generated_and_shipped_configs_load_with_the_same_safe_defaults`)
 
 ### Requirement: Listener address and player limit
-The RakNet listener SHALL bind `server.bind_address`, which MUST default to the loopback address `127.0.0.1:19132` so a default run opens no public port. `server.motd` and `server.max_players` MUST be advertised in the server status; `max_players` (at least 1) also MUST size the connection gate, which with the per-session inbound queues in `server-authority` caps queued inbound packets at `max_players × 512`.
+The NetherNet HTTP endpoint SHALL bind `server.bind_address`, which MUST default to the loopback address `127.0.0.1:19132` so only local clients can join by default. `server.motd` and `server.max_players` MUST be advertised in the server status; `max_players` (at least 1) also MUST size the connection gate, which with the per-session inbound queues in `server-authority` caps queued inbound packets at `max_players × 512`.
 
 #### Scenario: Default bind
 - **WHEN** the server starts with the default configuration
 - **THEN** it listens on `127.0.0.1:19132` and advertises `Unastar Server` with a limit of 20
 
-Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile::default`), crates/unastar/src/server/config.rs (`ServerConfig::default`), crates/unastar/src/server/runtime.rs (`run`), crates/jolyne/tests/raknet_listener.rs (`listener_advertises_status_and_enforces_max_players`)
+Evidence: crates/unastar/src/config/mod.rs (`ServerConfigFile::default`), crates/unastar/src/server/config.rs (`ServerConfig::default`), crates/unastar/src/server/runtime.rs (`run`), crates/jolyne/tests/endpoint_listener.rs (`listener_advertises_status_and_enforces_max_players`)
 
 ### Requirement: World bounds are inclusive chunk ranges
 `world.bounds` SHALL be `infinite`, `radius` (`radius_chunks`: every chunk with `|x|` and `|z|` at most the radius) or `rect` (`min_x..=max_x`, `min_z..=max_z`), all in chunk coordinates and inclusive. Every generator, inline or on the generation pool, MUST produce an all-air chunk for a position outside the bounds instead of terrain. A chunk already in storage MUST load as stored, inside or outside the bounds.

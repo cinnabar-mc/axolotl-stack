@@ -28,11 +28,7 @@ use jolyne::valentine::{
     ChunkRadiusUpdatedPacket, McpePacket, SubChunkPacket, SubChunkRequestPacket,
 };
 
-/// Sub-chunk payload bytes per `SubChunk` packet. A request naming many
-/// columns is answered in several packets (same center, entries in request
-/// order) so no packet nears the RakNet reassembly limit (512 split parts,
-/// about 700 KB), past which a peer drops the message and the ordered channel
-/// stalls.
+/// Split large answers at column boundaries, preserving the center and request order.
 const SUBCHUNK_ANSWER_BYTES: usize = 128 * 1024;
 
 /// Entries per `SubChunk` packet. An entry takes about 800 bytes in memory

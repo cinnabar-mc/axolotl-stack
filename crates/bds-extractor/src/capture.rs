@@ -37,10 +37,10 @@ use crate::actions::{self, Actors};
 use crate::debug_json;
 use crate::input::InputStream;
 use anyhow::{Context, Result, bail, ensure};
-use bds_extractor::transport::{self, TransportKind};
+use bds_extractor::transport::TransportKind;
 use client_diff::{
     Record,
-    recording::{self, Recorder, RecordingTransport},
+    recording::{Recorder, RecordingTransport},
 };
 use jolyne::stream::client::ClientHandshakeConfig;
 use jolyne::{
@@ -264,17 +264,12 @@ pub async fn run(options: &Options) -> Result<()> {
         &packets_path,
         config.identity_key.clone(),
     )?));
-    match options.transport {
-        TransportKind::Raknet => {
-            let transport = recording::connect(options.addr, recorder.clone()).await?;
-            record(options, config, transport, recorder).await
-        }
-        TransportKind::Nethernet => {
-            let inner = transport::nethernet(options.addr, None, &config.identity_key).await?;
-            let transport = RecordingTransport::new(inner, recorder.clone());
-            record(options, config, transport, recorder).await
-        }
-    }
+    let inner = options
+        .transport
+        .connect(options.addr, None, &config.identity_key)
+        .await?;
+    let transport = RecordingTransport::new(inner, recorder.clone());
+    record(options, config, transport, recorder).await
 }
 
 /// [`run`] on a connected transport that records into `recorder`.
@@ -633,17 +628,9 @@ async fn join_other(
     let recorder = Arc::new(Mutex::new(
         Recorder::create(&path, config.identity_key.clone())?.with_start(started),
     ));
-    match kind {
-        TransportKind::Raknet => {
-            let transport = recording::connect(addr, recorder.clone()).await?;
-            stay_online(transport, config, name, timeout, recorder).await
-        }
-        TransportKind::Nethernet => {
-            let inner = transport::nethernet(addr, None, &config.identity_key).await?;
-            let transport = RecordingTransport::new(inner, recorder.clone());
-            stay_online(transport, config, name, timeout, recorder).await
-        }
-    }
+    let inner = kind.connect(addr, None, &config.identity_key).await?;
+    let transport = RecordingTransport::new(inner, recorder.clone());
+    stay_online(transport, config, name, timeout, recorder).await
 }
 
 /// [`join_other`] on a connected transport.

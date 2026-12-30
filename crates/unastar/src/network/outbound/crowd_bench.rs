@@ -84,7 +84,7 @@ impl Crowd {
                 flush: FlushMode::Manual,
                 ..ConnectionOptions::default()
             };
-            let connection = Connection::new(Framing::RakNet, Security::Game, options);
+            let connection = Connection::new(Framing::Unprefixed, Security::Transport, options);
             crowd.connections.push(connection);
         }
         let along = |index: usize| (index % 32) as f64 * 2.0 - 31.5;

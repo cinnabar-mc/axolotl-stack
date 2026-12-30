@@ -8,10 +8,10 @@ generatable" to "on the client". Generation speed alone is measured by
 
 | Tool | What it does |
 |---|---|
-| `crates/unastar/examples/load_bench.rs` | Real jolyne clients join over loopback RakNet, request a render radius, answer every `LevelChunk` with sub-chunk requests (batched per client tick, relative to the player's chunk, like a client), and record join, first chunk, render disk complete and streamed square complete. `--fly-seconds` then flies in a straight line at elytra speed (30 blocks/s) and samples how much of the render disk is missing. `--world generated` loads the same view once, stops the server with `stop` (chunks saved), restarts it and measures the second join, so terrain comes from storage. `--jump tp|respawn` then moves the whole view `--jump-distance` blocks (default 3000) with `/tp`, or with `/spawnpoint` + `/kill` and a client-like respawn, and records how the new view arrives (`LevelChunk`s and completed columns per 50 ms, header distances from the new centre). With `--world generated` the jump target is generated and saved in the first run too, so both views come from storage. |
+| `crates/unastar/examples/load_bench.rs` | Real jolyne clients join over loopback NetherNet, request a render radius, answer every `LevelChunk` with sub-chunk requests (batched per client tick, relative to the player's chunk, like a client), and record join, first chunk, render disk complete and streamed square complete. `--fly-seconds` then flies in a straight line at elytra speed (30 blocks/s) and samples how much of the render disk is missing. `--world generated` loads the same view once, stops the server with `stop` (chunks saved), restarts it and measures the second join, so terrain comes from storage. `--jump tp|respawn` then moves the whole view `--jump-distance` blocks (default 3000) with `/tp`, or with `/spawnpoint` + `/kill` and a client-like respawn, and records how the new view arrives (`LevelChunk`s and completed columns per 50 ms, header distances from the new centre). With `--world generated` the jump target is generated and saved in the first run too, so both views come from storage. |
 | `crates/unastar/examples/stream_bench.rs` | Headless: stores a Java world in a temp directory, then joins a radius-12 player, respawns it 3000 blocks away, teleports it back and away again, ticking at the 50 ms cadence over a simulated link (`--link-kib-per-tick`, default 200). Prints per phase the ticks until the view is complete, tick p50/p99/max, the slowest tick's stages and the peak send queue; `--assert` fails on a tick over 50 ms or a queue over the 1 MiB session limit. |
 | `tools/perf/load_matrix.sh` | Runs the standard matrix (radius 8/12/16, fresh and generated, flight, 1 and 8 players) for one server executable into one JSON file. |
-| `tools/perf/load_summary.py` | Markdown table of one or more result files (times in ms from the RakNet connection; several players: the slowest). |
+| `tools/perf/load_summary.py` | Markdown table of one or more result files (times in ms from the NetherNet connection; several players: the slowest). |
 | `tools/perf/bds_reference.py` | The same client against BDS 1.26.51 on port 19140 (never 19132), fresh world then restarted on the stored world; always restores `server.properties`. Needs the native lock. |
 
 Build:
@@ -100,15 +100,12 @@ Sending is not capped per tick; two bounds apply per player. Columns: a send
 window of columns sent but not yet answered, which starts at 128, grows with
 prompt acknowledgements (up to 256) and halves when they come late. Bytes: a
 sub-chunk request is answered column by column only while the bytes the
-player's RakNet session still holds, plus answers queued in the last 45 ms,
-stay within 512 KiB (half the session's 1 MiB limit, past which RakNet
-disconnects with `QueueTooLong`); the rest of the request waits for the next
+player's transport still holds, plus answers queued in the last 45 ms,
+stay within 512 KiB; the rest of the request waits for the next
 tick, and no new columns are sent while the queue is at the budget. The view
 is what BDS streams around the player's chunk: no farther than `r` along
 either axis, with the corners cut off (`dx² + dz² <= (r + 1.25)²`). Sealed batches stay under 256 KiB and
-sub-chunk answers are split between columns at 128 KiB, because a RakNet peer
-drops messages of more than 512 split parts, which stalls the ordered channel
-for good.
+sub-chunk answers are split between columns at 128 KiB.
 
 ## Results
 

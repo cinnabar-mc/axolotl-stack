@@ -476,9 +476,7 @@ impl ChunkNetCache {
 ///   transport), plus this answer stay within [`SendWindow::BYTE_BUDGET`]
 ///   (one answer always goes out when nothing is queued); otherwise it waits
 ///   for the next tick. New columns are not sent while that queue is at the
-///   budget. The budget is half of the RakNet session's queue limit, so
-///   terrain can never fill the queue that disconnects a player: only a peer
-///   that stops acknowledging lets the queue grow.
+///   budget.
 #[derive(Debug)]
 pub struct SendWindow {
     limit: usize,
@@ -510,14 +508,11 @@ impl SendWindow {
     /// behind, and the window shrinks.
     pub const TARGET_ACK: Duration = Duration::from_millis(400);
     pub const ACK_TIMEOUT: Duration = Duration::from_secs(3);
-    /// Terrain bytes queued towards one player at most: half of the RakNet
-    /// session's 1 MiB queue limit.
+    /// Terrain bytes queued towards one player.
     pub const BYTE_BUDGET: usize = 512 * 1024;
     /// How long queued answers are counted before the transport's reported
     /// queue is trusted to include them. Answers leave on the flush that ends
-    /// their tick, so the next tick (50 ms later) sees them in the transport;
-    /// if a flush ran late, the 2x margin of the budget to the session limit
-    /// still holds.
+    /// their tick, so the next tick normally sees them in the transport.
     pub const ANSWER_VISIBLE: Duration = Duration::from_millis(45);
 
     /// Current limit of unacknowledged columns.
