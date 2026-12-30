@@ -525,18 +525,17 @@ async fn perform_dial(
                 }
             }
         }
+        let finished = pending.connection().finished();
         let connection = Arc::downgrade(pending.connection());
         let stream = pending.into_stream(remote_identity);
         // Keep routing post-establishment ICE/errors without retaining the connection.
         tokio::spawn(async move {
+            tokio::pin!(finished);
             loop {
                 // Ended connections must release their bounded subscription even with no new signals.
                 let signal = tokio::select! {
                     signal = signal_rx.recv() => signal,
-                    _ = tokio::time::sleep(Duration::from_secs(1)) => {
-                        if connection.upgrade().is_none_or(|c| c.is_finished()) { break; }
-                        continue;
-                    }
+                    _ = &mut finished => break,
                 };
                 let (Some(signal), Some(connection)) = (signal, connection.upgrade()) else {
                     break;

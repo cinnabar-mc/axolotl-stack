@@ -10,7 +10,9 @@ use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 use rtc_crypto::RTCCryptoProvider;
+use rtc_dtls::record_layer::record_layer_header::{RECORD_LAYER_HEADER_SIZE, RecordLayerHeader};
 use rtc_ice::candidate::candidate_host::CandidateHostConfig;
+use rtc_ice::candidate::candidate_pair::CandidatePairState;
 use rtc_ice::candidate::candidate_relay::CandidateRelayConfig;
 use rtc_ice::candidate::candidate_server_reflexive::CandidateServerReflexiveConfig;
 use rtc_ice::candidate::{Candidate, CandidateConfig, CandidateType, unmarshal_candidate};
@@ -19,7 +21,7 @@ use rtc_ice::network_type::NetworkType;
 use rtc_ice::state::ConnectionState;
 use rtc_ice::{Agent, AgentConfig, Event as AgentEvent};
 use rtc_shared::{TaggedBytesMut, TransportContext, TransportProtocol};
-use rtc_stun::message::TransactionId;
+use rtc_stun::message::{BINDING_REQUEST, BINDING_SUCCESS, TransactionId};
 use rtc_turn::client::{Client as TurnClient, ClientConfig as TurnConfig, Event as TurnEvent};
 use sansio::Protocol;
 
@@ -59,6 +61,8 @@ pub(crate) enum IceServerAddr {
 const MAX_QUEUED_PER_PEER: usize = 64;
 /// srflx/relay gathering deadline (pion `SetSTUNGatherTimeout` default 5 s).
 const GATHER_TIMEOUT: Duration = Duration::from_secs(5);
+/// The agent's default 5 s disconnected plus 25 s failed, across all checked paths.
+const ICE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Bound for DTLS records held until pair selection (one flight fits).
 const MAX_EARLY_DTLS: usize = 16;
 
@@ -75,7 +79,7 @@ const LISTENER_CHECKS: u16 = 60;
 /// Agent timing tuned so nomination never waits on a timer once the first
 /// pair succeeds: zero acceptance waits (rtc defaults are 0.5-2 s for
 /// srflx/prflx/relay) and a 50 ms check interval with enough attempts to cover
-/// a slow answer. Keepalive/disconnected/failed keep rtc's pion-like defaults.
+/// a slow answer.
 fn agent_config(controlling: bool, resolve_mdns: bool) -> AgentConfig {
     AgentConfig {
         // pion/webrtc-rs default: resolve peers' `.local` host candidates,
@@ -93,6 +97,8 @@ fn agent_config(controlling: bool, resolve_mdns: bool) -> AgentConfig {
         } else {
             LISTENER_CHECKS
         }),
+        // The agent only times its first nomination. Expiry here would delete every pair.
+        failed_timeout: Some(Duration::ZERO),
         is_controlling: controlling,
         host_acceptance_min_wait: Some(Duration::ZERO),
         srflx_acceptance_min_wait: Some(Duration::ZERO),
@@ -128,7 +134,34 @@ pub(crate) enum IceEvent {
     Failed,
 }
 
-pub(crate) struct IceLayer {
+pub(super) type Pair = (SocketAddr, SocketAddr);
+
+/// Keep the source until DTLS authenticates the record.
+pub(super) struct DtlsDatagram {
+    pub(super) pair: Pair,
+    data: BytesMut,
+}
+
+impl DtlsDatagram {
+    /// A datagram can contain both discarded and decrypted records.
+    pub(super) fn records(mut self) -> impl Iterator<Item = (RecordLayerHeader, BytesMut)> {
+        std::iter::from_fn(move || {
+            if self.data.is_empty() {
+                return None;
+            }
+            let header = RecordLayerHeader::unmarshal(&mut &self.data[..]).ok()?;
+            let len = RECORD_LAYER_HEADER_SIZE + usize::from(header.content_len);
+            let record = match len.cmp(&self.data.len()) {
+                std::cmp::Ordering::Greater => return None,
+                std::cmp::Ordering::Equal => std::mem::take(&mut self.data),
+                std::cmp::Ordering::Less => self.data.split_to(len),
+            };
+            Some((header, record))
+        })
+    }
+}
+
+pub(super) struct IceLayer {
     agent: Agent,
     hosts: Vec<SocketAddr>,
     servers: Vec<TurnServer>,
@@ -138,11 +171,14 @@ pub(crate) struct IceLayer {
     /// Candidates not yet handed to trickle signaling.
     new_candidates: Vec<LocalCandidate>,
     gather_deadline: Option<Instant>,
-    selected: Option<(SocketAddr, SocketAddr)>,
+    selected: Option<Pair>,
+    /// Successful STUN response count on each checked pair.
+    validated: HashMap<Pair, u64>,
+    newest_application: Option<(u16, u64)>,
+    dropped_unvalidated: u64,
+    fail_at: Option<Instant>,
     events: VecDeque<IceEvent>,
-    started: bool,
-    /// DTLS records from known remotes received before pair selection.
-    early_dtls: Vec<(SocketAddr, SocketAddr, BytesMut)>,
+    early_dtls: Vec<DtlsDatagram>,
 }
 
 fn context(local_addr: SocketAddr, peer_addr: SocketAddr) -> TransportContext {
@@ -219,7 +255,10 @@ impl IceLayer {
             gather_deadline: None,
             selected: None,
             events: VecDeque::new(),
-            started: false,
+            validated: HashMap::new(),
+            newest_application: None,
+            dropped_unvalidated: 0,
+            fail_at: None,
             early_dtls: Vec::new(),
         })
     }
@@ -387,7 +426,7 @@ impl IceLayer {
         self.agent
             .start_connectivity_checks(now, controlling, remote_ufrag, remote_pwd)
             .map_err(transport)?;
-        self.started = true;
+        self.fail_at = Some(now + ICE_TIMEOUT);
         Ok(())
     }
 
@@ -410,14 +449,14 @@ impl IceLayer {
     }
 
     /// Feed one datagram received on `socket` from `from`. DTLS records for the
-    /// selected pair are appended to `dtls`.
+    /// checked pairs are appended to `dtls`.
     pub(crate) fn handle_datagram(
         &mut self,
         now: Instant,
         socket: usize,
         from: SocketAddr,
         data: BytesMut,
-        dtls: &mut Vec<BytesMut>,
+        dtls: &mut Vec<DtlsDatagram>,
         out: &mut Vec<Transmit>,
     ) {
         if socket == MDNS_SOCKET {
@@ -476,34 +515,100 @@ impl IceLayer {
         local: SocketAddr,
         from: SocketAddr,
         data: BytesMut,
-        dtls: &mut Vec<BytesMut>,
+        dtls: &mut Vec<DtlsDatagram>,
     ) {
+        // A readiness wake may win the race with the expiry timer.
+        if self.fail_at.is_none_or(|deadline| now >= deadline) {
+            return;
+        }
+        let pair = (local, from);
         if rtc_stun::message::is_stun_message(&data) {
-            if self.is_one_too_many(from) {
+            if self.is_one_too_many(from) || from.port() == MDNS_PORT {
                 return;
             }
-            let _ = self.agent.handle_read(TaggedBytesMut {
-                now,
-                transport: context(local, from),
-                message: data,
-            });
-        } else if matches!(data.first(), Some(20..=63)) {
+            let request = data.starts_with(&BINDING_REQUEST.value().to_be_bytes());
+            let success = data.starts_with(&BINDING_SUCCESS.value().to_be_bytes());
             if self
-                .selected
-                .is_some_and(|(selected_local, remote)| selected_local == local && remote == from)
+                .agent
+                .handle_read(TaggedBytesMut {
+                    now,
+                    transport: context(local, from),
+                    message: data,
+                })
+                .is_err()
             {
-                dtls.push(data);
-            } else if self.selected.is_none()
-                && self.early_dtls.len() < MAX_EARLY_DTLS
-                && self
-                    .agent
-                    .is_valid_non_stun_traffic(now, context(local, from))
-            {
-                // A peer that selected first may send its first flight before
-                // our selection; replay it on selection instead of waiting
-                // for its retransmission.
-                self.early_dtls.push((local, from, data));
+                return;
             }
+            // Indications carry no proof. A success with an unknown transaction ID
+            // also returns Ok, but does not increment the pair's response count.
+            if (request && self.validated.contains_key(&pair))
+                || (success && self.checked_response(now, pair))
+            {
+                self.fail_at = Some(now + ICE_TIMEOUT);
+            }
+        } else if matches!(data.first(), Some(20..=63)) {
+            let datagram = DtlsDatagram { pair, data };
+            if !self.validated.contains_key(&pair) {
+                let dropped = datagram.records().count().max(1) as u64;
+                self.dropped_unvalidated = self.dropped_unvalidated.saturating_add(dropped);
+                if self.dropped_unvalidated.is_power_of_two() {
+                    tracing::debug!(
+                        dropped = self.dropped_unvalidated,
+                        "DTLS from unchecked ICE pair"
+                    );
+                }
+                return;
+            }
+            if self.selected.is_some() {
+                dtls.push(datagram);
+            } else if self.early_dtls.len() < MAX_EARLY_DTLS {
+                self.early_dtls.push(datagram);
+            }
+        }
+    }
+
+    /// Cache a pair only when ICE matched a response to our authenticated check.
+    fn checked_response(&mut self, now: Instant, pair: Pair) -> bool {
+        let Some(local) = self
+            .agent
+            .get_local_candidates()
+            .iter()
+            .find(|c| c.base_addr() == pair.0)
+        else {
+            return false;
+        };
+        let Some(remote) = self
+            .agent
+            .get_remote_candidates()
+            .iter()
+            .find(|c| c.addr() == pair.1)
+        else {
+            return false;
+        };
+        let Some(stat) = self
+            .agent
+            .get_candidate_pairs_stats(now)
+            .into_iter()
+            .find(|stat| {
+                stat.local_candidate_id == local.id()
+                    && stat.remote_candidate_id == remote.id()
+                    && stat.state == CandidatePairState::Succeeded
+            })
+        else {
+            return false;
+        };
+        self.validated.insert(pair, stat.responses_received) != Some(stat.responses_received)
+    }
+
+    /// Only a decrypted application record can move the path after nomination.
+    pub(super) fn authenticated(&mut self, now: Instant, pair: Pair, number: (u16, u64)) {
+        if !self.validated.contains_key(&pair) {
+            return;
+        }
+        self.fail_at = Some(now + ICE_TIMEOUT);
+        if self.newest_application.is_none_or(|last| number > last) {
+            self.newest_application = Some(number);
+            self.selected = Some(pair);
         }
     }
 
@@ -511,7 +616,7 @@ impl IceLayer {
         &mut self,
         now: Instant,
         index: usize,
-        dtls: &mut Vec<BytesMut>,
+        dtls: &mut Vec<DtlsDatagram>,
         out: &mut Vec<Transmit>,
     ) {
         while let Some(event) = self.servers[index].client.poll_event() {
@@ -526,7 +631,7 @@ impl IceLayer {
         now: Instant,
         index: usize,
         event: TurnEvent,
-        dtls: &mut Vec<BytesMut>,
+        dtls: &mut Vec<DtlsDatagram>,
     ) {
         let host = self.hosts[self.servers[index].socket];
         let server = &mut self.servers[index];
@@ -604,20 +709,14 @@ impl IceLayer {
         }
     }
 
-    fn drain_agent_events(&mut self, dtls: &mut Vec<BytesMut>) {
+    fn drain_agent_events(&mut self, dtls: &mut Vec<DtlsDatagram>) {
         while let Some(event) = self.agent.poll_event() {
             match event.event {
                 AgentEvent::SelectedCandidatePairChange(local, remote) => {
-                    let first = self.selected.is_none();
                     let pair = (local.base_addr(), remote.addr());
-                    self.selected = Some(pair);
-                    for (early_local, early_remote, record) in std::mem::take(&mut self.early_dtls)
-                    {
-                        if (early_local, early_remote) == pair {
-                            dtls.push(record);
-                        }
-                    }
-                    if first {
+                    if self.selected.is_none() && self.validated.contains_key(&pair) {
+                        self.selected = Some(pair);
+                        dtls.append(&mut self.early_dtls);
                         self.events.push_back(IceEvent::Selected);
                     }
                 }
@@ -696,8 +795,8 @@ impl IceLayer {
     }
 
     pub(crate) fn poll_timeout(&mut self) -> Option<Instant> {
-        let mut deadline = if self.started {
-            self.agent.poll_timeout()
+        let mut deadline = if self.fail_at.is_some() {
+            min_instant(self.agent.poll_timeout(), self.fail_at)
         } else {
             None
         };
@@ -710,10 +809,15 @@ impl IceLayer {
     pub(crate) fn handle_timeout(
         &mut self,
         now: Instant,
-        dtls: &mut Vec<BytesMut>,
+        dtls: &mut Vec<DtlsDatagram>,
         out: &mut Vec<Transmit>,
     ) {
-        if self.started {
+        if let Some(deadline) = self.fail_at {
+            if now >= deadline {
+                self.fail_at = None;
+                self.events.push_back(IceEvent::Failed);
+                return;
+            }
             let _ = self.agent.handle_timeout(now);
         }
         for index in 0..self.servers.len() {
@@ -815,7 +919,11 @@ pub(crate) async fn resolve_servers(servers: &[crate::signaling::IceServer]) -> 
 
 #[cfg(test)]
 mod tests {
+    use super::super::certificate::{FingerprintAlgorithm, LocalCertificate};
+    use super::super::sdp::{MAX_MESSAGE_SIZE, RemoteDescription, Setup};
+    use super::super::session::{Role, Session, SessionParams};
     use super::*;
+    use std::task::{Context, Poll, Waker};
 
     /// DNS response carrying one A record `name` -> `ip` (RFC 6762 §6).
     fn mdns_answer(name: &str, ip: [u8; 4]) -> BytesMut {
@@ -1032,5 +1140,249 @@ mod tests {
             out.iter().all(|transmit| transmit.socket != MDNS_SOCKET),
             "{out:?}"
         );
+    }
+
+    /// Two real transports exchanging datagrams without sockets or a wall clock.
+    fn connected(begin: Instant, check_v6: bool) -> (Session, Session) {
+        let provider = rtc_crypto::default_provider().unwrap();
+        let make = |role, port| {
+            Session::new(
+                begin,
+                SessionParams {
+                    role,
+                    hosts: addresses(port).to_vec(),
+                    public: Vec::new(),
+                    relay_only: false,
+                    resolve_mdns: false,
+                    certificate: LocalCertificate::generate(&provider).unwrap(),
+                    provider: provider.clone(),
+                    max_segment_payload: crate::framing::MAX_SEGMENT_PAYLOAD,
+                    max_reassembly_size: 1024,
+                    reassembly_timeout: Duration::from_secs(1),
+                    inbound_capacity: 16,
+                },
+            )
+            .unwrap()
+        };
+        let describe = |session: &Session, setup| {
+            let (ufrag, pwd) = session.local_credentials();
+            let candidates = session
+                .local_candidates()
+                .iter()
+                .map(|c| c.format(1, &ufrag))
+                .collect();
+            RemoteDescription {
+                ufrag,
+                pwd,
+                setup,
+                candidates,
+                fingerprint_algorithm: FingerprintAlgorithm::Sha256,
+                fingerprint: session.fingerprint().into(),
+                max_message_size: MAX_MESSAGE_SIZE,
+            }
+        };
+        let mut dialer = make(Role::Dialer, 41000);
+        let mut listener = make(Role::Listener, 42000);
+        let offer = describe(&dialer, Setup::ActPass);
+        let answer = describe(&listener, Setup::Active);
+        listener.start(begin, &offer, Setup::Active).unwrap();
+        dialer.start(begin, &answer, Setup::ActPass).unwrap();
+        for tick in 0..100 {
+            let now = begin + Duration::from_millis(10) * tick;
+            let deliver = |sender: &mut Session, port, receiver: &mut Session| {
+                sender.handle_timeout(now);
+                let mut packets = std::mem::take(sender.transmits_mut());
+                packets.sort_by_key(|p| p.socket);
+                for packet in packets {
+                    if packet.socket == 0 || check_v6 {
+                        let from = addresses(port)[packet.socket];
+                        receiver.handle_datagram(now, packet.socket, from, packet.data);
+                    }
+                }
+                receiver.after_input(now);
+            };
+            deliver(&mut dialer, 41000, &mut listener);
+            deliver(&mut listener, 42000, &mut dialer);
+        }
+        for session in [&mut dialer, &mut listener] {
+            assert!(matches!(
+                session.poll_open(&mut Context::from_waker(Waker::noop())),
+                Poll::Ready(Ok(()))
+            ));
+            session.transmits_mut().clear();
+        }
+        assert_eq!(
+            listener.chosen_pair(),
+            Some((addresses(42000)[0], addresses(41000)[0]))
+        );
+        (dialer, listener)
+    }
+
+    /// Endpoints in the same order as the simulated sockets.
+    fn addresses(port: u16) -> [SocketAddr; 2] {
+        [
+            SocketAddr::from(([127, 0, 0, 1], port)),
+            SocketAddr::from((std::net::Ipv6Addr::LOCALHOST, port)),
+        ]
+    }
+
+    /// Sends one single-segment message and captures its encrypted application record.
+    fn encrypted(sender: &mut Session, now: Instant, byte: u8) -> BytesMut {
+        sender.write_raw_segment(now, true, &[0, byte]);
+        std::mem::take(sender.transmits_mut())
+            .into_iter()
+            .find(|p| p.data.first() == Some(&23))
+            .expect("DTLS application record")
+            .data
+    }
+
+    #[test]
+    fn fresh_application_data_moves_replies_to_checked_ipv6() {
+        let begin = Instant::now();
+        let (mut dialer, mut listener) = connected(begin, true);
+        let now = begin + Duration::from_secs(1);
+        let delayed = encrypted(&mut dialer, now, 1);
+        let fresh = encrypted(&mut dialer, now, 2);
+        let [v4, v6] = addresses(41000);
+        let new_pair = Some((addresses(42000)[1], v6));
+        listener.handle_datagram(now, 1, v6, fresh);
+        assert_eq!(listener.chosen_pair(), new_pair);
+        listener.handle_datagram(now, 0, v4, delayed);
+        listener.after_input(now);
+        assert_eq!(listener.chosen_pair(), new_pair);
+        for expected in [1, 2] {
+            let Poll::Ready(Some(Ok(message))) =
+                listener.poll_recv(now, &mut Context::from_waker(Waker::noop()))
+            else {
+                panic!("missing message {expected}");
+            };
+            assert_eq!(message.buffer[..], [expected]);
+        }
+        listener.write_raw_segment(now, true, &[0, 3]);
+        assert!(
+            listener
+                .transmits_mut()
+                .iter()
+                .any(|p| p.socket == 1 && p.to == v6 && p.data[0] == 23)
+        );
+    }
+
+    #[test]
+    fn unchecked_addresses_cannot_consume_an_authenticated_record() {
+        let begin = Instant::now();
+        let (mut dialer, mut listener) = connected(begin, false);
+        let now = begin + Duration::from_secs(1);
+        let record = encrypted(&mut dialer, now, 7);
+        let [v4, v6] = addresses(41000);
+        let original = listener.chosen_pair();
+        // IPv6 was in SDP but received no checks. The other port was never described.
+        listener.handle_datagram(now, 1, v6, record.clone());
+        listener.handle_datagram(now, 0, addresses(41001)[0], record.clone());
+        listener.after_input(now);
+        assert!(!listener.has_unread());
+        assert_eq!(listener.chosen_pair(), original);
+        listener.handle_datagram(now, 0, v4, record);
+        listener.after_input(now);
+        assert!(listener.has_unread(), "the valid path can still deliver it");
+    }
+
+    #[test]
+    fn a_wrong_password_nomination_does_not_validate_or_extend_the_path() {
+        use rtc_ice::attributes::use_candidate::UseCandidateAttr;
+        use rtc_stun::attributes::ATTR_USERNAME;
+        use rtc_stun::fingerprint::FINGERPRINT;
+        use rtc_stun::integrity::MessageIntegrity;
+        use rtc_stun::message::Message;
+        use rtc_stun::textattrs::Username;
+        let now = Instant::now();
+        let mut ice = layer(now, false, "[::1]:42000");
+        ice.start(now, false, PEER.0.into(), PEER.1.into()).unwrap();
+        ice.add_remote_candidate("candidate:1 1 udp 2113937151 ::1 41000 typ host")
+            .unwrap();
+        let (ufrag, _) = ice.local_credentials();
+        let provider = rtc_crypto::default_provider().unwrap();
+        let mut message = Message::new();
+        message
+            .build(&[
+                Box::new(BINDING_REQUEST),
+                Box::new(TransactionId::new()),
+                Box::new(Username::new(ATTR_USERNAME, format!("{ufrag}:{}", PEER.0))),
+                Box::new(UseCandidateAttr::new()),
+                Box::new(MessageIntegrity::new_short_term_integrity_with_provider(
+                    "wrong password".into(),
+                    provider.crypto(),
+                )),
+                Box::new(FINGERPRINT),
+            ])
+            .unwrap();
+        let (mut dtls, mut out) = (Vec::new(), Vec::new());
+        let later = now + Duration::from_secs(29);
+        let from = addresses(41000)[1];
+        let record = [23, 0xfe, 0xfd, 0, 1, 0, 0, 0, 0, 0, 1, 0, 1, b'a'];
+        let records = BytesMut::from(&record.repeat(2)[..]);
+        for data in [BytesMut::from(&message.raw[..]), records] {
+            ice.handle_datagram(later, 0, from, data, &mut dtls, &mut out);
+        }
+        ice.flush(later, &mut out);
+        assert!(out.is_empty());
+        assert!(dtls.is_empty() && ice.early_dtls.is_empty());
+        assert_eq!(ice.dropped_unvalidated, 2);
+        assert_eq!(ice.chosen_pair(), None);
+        ice.handle_timeout(now + ICE_TIMEOUT, &mut dtls, &mut out);
+        assert!(matches!(ice.poll_event(), Some(IceEvent::Failed)));
+    }
+
+    #[test]
+    fn rejected_and_replayed_records_cannot_steer_a_checked_pair() {
+        let begin = Instant::now();
+        let (mut dialer, mut listener) = connected(begin, true);
+        let now = begin + Duration::from_secs(1);
+        let [v4, v6] = addresses(41000);
+        let original = listener.chosen_pair();
+        let mut delayed = encrypted(&mut dialer, now, 1);
+        let current = encrypted(&mut dialer, now, 2);
+        let fresh = encrypted(&mut dialer, now, 3);
+        let mut invalid = fresh.clone();
+        *invalid.last_mut().unwrap() ^= 1;
+        listener.handle_datagram(now, 0, v4, current.clone());
+        listener.handle_datagram(now, 1, v6, current);
+        assert_eq!(listener.chosen_pair(), original);
+        delayed.extend_from_slice(&invalid);
+        listener.handle_datagram(now, 1, v6, delayed);
+        assert_eq!(listener.chosen_pair(), original);
+        listener.handle_datagram(now, 1, v6, fresh);
+        assert_eq!(listener.chosen_pair(), Some((addresses(42000)[1], v6)));
+        let newer = encrypted(&mut dialer, now, 4);
+        listener.handle_datagram(now, 0, v4, newer);
+        assert_eq!(listener.chosen_pair(), original);
+    }
+
+    #[test]
+    fn silence_expires_only_after_thirty_seconds_on_all_checked_pairs() {
+        let begin = Instant::now();
+        let (mut dialer, mut listener) = connected(begin, true);
+        let v6 = addresses(41000)[1];
+        for second in 1..=60 {
+            let now = begin + Duration::from_secs(second);
+            if second % 15 == 0 {
+                let record = encrypted(&mut dialer, now, second as u8);
+                listener.handle_datagram(now, 1, v6, record);
+                listener.after_input(now);
+            }
+            listener.handle_timeout(now);
+            assert!(!listener.is_finished(), "disconnected after {second}s");
+        }
+        let end = begin + Duration::from_secs(90);
+        let before = end - Duration::from_millis(1);
+        let mut invalid = encrypted(&mut dialer, before, 5);
+        *invalid.last_mut().unwrap() ^= 1;
+        listener.handle_datagram(before, 1, v6, invalid);
+        listener.handle_timeout(before);
+        assert!(!listener.is_finished());
+        assert!(listener.poll_timeout().is_some_and(|due| due <= end));
+        let too_late = encrypted(&mut dialer, end, 6);
+        listener.handle_datagram(end, 1, v6, too_late);
+        listener.handle_timeout(end);
+        assert!(listener.is_finished());
     }
 }

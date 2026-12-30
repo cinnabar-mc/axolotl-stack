@@ -75,13 +75,14 @@ src/listener.rs   Answer side: validation, ICE controlled, DCEP acceptor
 flowchart LR
   App[NetherNetStream poll_next / Sink] -- inline send: lock, write, flush --> Core
   Driver[driver task] -- datagrams, timers --> Core
-  Core[(Mutex Session)] -- try_send_to --> Sock[UDP sockets]
+  Core[(Session and leases)] -- try_send_to --> Sock[UDP sockets]
   Sock -- readiness --> Driver
   Core -- inbound queue + waker --> App
 ```
 
-- `Connection { core: parking_lot::Mutex<Session>, sockets, wake }` is shared
-  by the stream and its driver. Nothing holds the lock across an `.await`.
+- The stream and driver share one lock for the session and its socket leases.
+  Nothing holds it across an `.await`. Queue size and RTT are independent
+  atomic snapshots. Signaling cleanup wakes on failure or close.
 - **Send** runs inline in `start_send`/`poll_flush`: lock, segment, write to
   the SCTP streams, drain SCTP -> DTLS -> ICE transmits straight to the
   socket with `try_send_to`. If the earliest timer moved earlier the driver is
@@ -90,6 +91,8 @@ flowchart LR
   datagram through the session, and pushes completed NetherNet messages into
   a bounded queue, waking the reader. When the queue is full it stops draining
   SCTP streams, so the advertised receive window applies backpressure.
+- A shared socket reads for all its leases. A driver allocates its own receive
+  buffer only when polling a private socket, including mDNS.
 - Timers: `min(ice, stun/turn, dtls, sctp)` deadline per loop.
 - Peer-triggered panics inside `rtc` calls (including `poll_timeout`) are
   caught at the session boundary and fail only that connection
@@ -114,6 +117,11 @@ flowchart LR
   ICE/DTLS for the relay candidate wrapped by the TURN client.
 - ICE acceptance min-waits are zero and the check interval is short so
   nomination never waits on a timer when the first pair succeeds.
+- Only successful local/remote pairs feed DTLS. After nomination, an authenticated
+  application record must exceed the session's highest epoch and sequence to
+  redirect replies. Old paths retain their shared socket subscriptions.
+- The agent monitors its first nomination. The session owns the 30 s deadline
+  so authenticated traffic on any checked path keeps the connection alive.
 
 ## Public API changes
 

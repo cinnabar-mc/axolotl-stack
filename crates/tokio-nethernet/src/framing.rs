@@ -71,11 +71,8 @@ impl Iterator for Segments<'_> {
         let len = self.payload.len().min(self.max_segment_payload);
         let (fragment, rest) = self.payload.split_at(len);
         self.payload = rest;
-        let mut frame = Vec::with_capacity(len + 1);
         // `segment_count` bounded the count to 255, so this cannot truncate.
-        frame.push(self.remaining as u8);
-        frame.extend_from_slice(fragment);
-        Some(Bytes::from(frame))
+        Some(frame(self.remaining as u8, fragment))
     }
 
     #[inline]
@@ -85,6 +82,29 @@ impl Iterator for Segments<'_> {
 }
 
 impl ExactSizeIterator for Segments<'_> {}
+
+/// SCTP retains one contiguous buffer per segment until acknowledgement.
+fn frame(remaining: u8, payload: &[u8]) -> Bytes {
+    let mut frame = Vec::with_capacity(payload.len() + 1);
+    frame.push(remaining);
+    frame.extend_from_slice(payload);
+    Bytes::from(frame)
+}
+
+/// Reuse an exclusive allocation with room for the countdown byte.
+pub(crate) fn single_segment(payload: Bytes) -> Bytes {
+    match payload.try_into_mut() {
+        Ok(mut buf) if buf.capacity() > buf.len() => {
+            let len = buf.len();
+            buf.resize(len + 1, 0);
+            buf.copy_within(..len, 1);
+            buf[0] = 0;
+            buf.freeze()
+        }
+        Ok(buf) => frame(0, &buf),
+        Err(shared) => frame(0, &shared),
+    }
+}
 
 /// Reassembles reliable segments and unwraps unreliable ones.
 ///
@@ -233,6 +253,21 @@ mod tests {
 
     fn reassembler(max_message_size: usize, timeout: Duration) -> Reassembler {
         Reassembler::new(10, max_message_size, timeout)
+    }
+
+    #[test]
+    fn single_segment_reuses_exclusive_storage_and_preserves_shared_payloads() {
+        let mut payload = BytesMut::with_capacity(4);
+        payload.extend_from_slice(b"abc");
+        let allocation = payload.as_ptr();
+        let framed = single_segment(payload.freeze());
+        assert_eq!(framed.as_ptr(), allocation);
+        assert_eq!(framed.as_ref(), b"\0abc");
+
+        let shared = Bytes::copy_from_slice(b"abc");
+        assert_eq!(single_segment(shared.clone()), framed);
+        assert_eq!(shared.as_ref(), b"abc");
+        assert_eq!(single_segment(Bytes::from_static(b"abc")), framed);
     }
 
     #[test]

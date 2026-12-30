@@ -250,7 +250,7 @@ impl SharedPorts {
                 socket: socket.clone(),
                 route,
                 name: name.to_owned(),
-                expected: Mutex::default(),
+                expected: HashSet::new(),
             }
         });
         (leases.collect(), inbound)
@@ -426,7 +426,7 @@ pub(crate) struct Lease {
     socket: Arc<SharedSocket>,
     route: Route,
     name: String,
-    expected: Mutex<Vec<SocketAddr>>,
+    expected: HashSet<SocketAddr>,
 }
 
 impl Lease {
@@ -435,25 +435,41 @@ impl Lease {
     }
 
     /// The connection sends to `peer`: what comes from there may be for it.
-    pub(super) fn expect(&self, peer: SocketAddr) {
-        let mut expected = self.expected.lock();
-        if expected.contains(&peer) || expected.len() >= MAX_EXPECTED {
-            return;
+    pub(super) fn expect(&mut self, peer: SocketAddr) -> bool {
+        if self.expected.contains(&peer) {
+            return true;
+        }
+        if self.expected.len() >= MAX_EXPECTED {
+            return false;
         }
         let mut routes = self.socket.routes.lock();
         let interested = &mut routes.by_peer.entry(peer).or_default().interested;
-        if interested.len() < MAX_INTERESTED {
-            interested.push(self.route.clone());
-            expected.push(peer);
+        if interested.len() >= MAX_INTERESTED {
+            return false;
+        }
+        interested.push(self.route.clone());
+        self.expected.insert(peer);
+        true
+    }
+
+    /// Only registered routes can be removed again on drop.
+    pub(super) fn choose(&mut self, peer: SocketAddr) {
+        if self.expect(peer)
+            && let Some(peer) = self.socket.routes.lock().by_peer.get_mut(&peer)
+        {
+            peer.chosen = Some(self.route.clone());
         }
     }
 
-    /// `peer` answered the connection's check and is where it goes on.
-    pub(super) fn choose(&self, peer: SocketAddr) {
-        self.expect(peer);
-        let mut routes = self.socket.routes.lock();
-        if let Some(peer) = routes.by_peer.get_mut(&peer) {
-            peer.chosen = Some(self.route.clone());
+    /// Another connection may have claimed the address since we chose it.
+    pub(super) fn retire(&self, peer: SocketAddr) {
+        if let Some(peer) = self.socket.routes.lock().by_peer.get_mut(&peer)
+            && peer
+                .chosen
+                .as_ref()
+                .is_some_and(|route| route.id == self.route.id)
+        {
+            peer.chosen = None;
         }
     }
 }
@@ -465,7 +481,7 @@ impl Drop for Lease {
         if routes.by_name.get(&self.name).is_some_and(ours) {
             routes.by_name.remove(&self.name);
         }
-        for address in self.expected.get_mut().iter() {
+        for address in &self.expected {
             let Some(peer) = routes.by_peer.get_mut(address) else {
                 continue;
             };
@@ -566,8 +582,8 @@ mod tests {
     async fn an_address_belongs_to_who_chose_it() {
         let ports = shared();
         let (sockets, _) = ports.open().unwrap();
-        let (first, mut to_first) = ports.register(&sockets, "first");
-        let (second, mut to_second) = ports.register(&sockets, "second");
+        let (mut first, mut to_first) = ports.register(&sockets, "first");
+        let (mut second, mut to_second) = ports.register(&sockets, "second");
         let from = "127.0.0.1:9".parse().unwrap();
         let record = b"\x16\xfe\xfd record";
         let mut answer = check("x:y");
@@ -711,5 +727,66 @@ mod tests {
         let taken = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
         let port = taken.local_addr().unwrap().port();
         assert!(!bind(port, port, 1), "taken");
+    }
+
+    #[tokio::test]
+    async fn changing_routes_preserves_interest_and_a_replacement_owner() {
+        let ports = shared();
+        let (sockets, _) = ports.open().unwrap();
+        let (first, mut to_first) = ports.register(&sockets, "first");
+        let (mut second, mut to_second) = ports.register(&sockets, "second");
+        let connection = crate::test_support::idle_connection();
+        let mut state = connection.session.lock();
+        state.leases = first;
+        let local = sockets[0].local();
+        let old = "127.0.0.1:9".parse().unwrap();
+        let new = "127.0.0.1:10".parse().unwrap();
+        let record = b"\x17\xfe\xfd record";
+        second[0].expect(old);
+        state.tell_chosen(Some((local, old)));
+        state.tell_chosen(Some((local, new)));
+        sockets[0].deliver(record, old);
+        assert!(to_first.try_recv().is_ok() && to_second.try_recv().is_ok());
+        sockets[0].deliver(record, new);
+        assert!(to_first.try_recv().is_ok() && to_second.try_recv().is_err());
+
+        second[0].choose(new);
+        state.tell_chosen(Some((local, old)));
+        sockets[0].deliver(record, new);
+        assert!(to_first.try_recv().is_err() && to_second.try_recv().is_ok());
+        let mut response = check("x:y");
+        response[0] = 1;
+        sockets[0].deliver(&response, new);
+        assert!(to_first.try_recv().is_ok() && to_second.try_recv().is_ok());
+    }
+
+    #[tokio::test]
+    async fn shared_driver_needs_no_receive_buffer_until_it_reads_a_socket() {
+        let ports = shared();
+        let (sockets, _) = ports.open().unwrap();
+        let mut connection = crate::test_support::idle_connection();
+        Arc::get_mut(&mut connection)
+            .unwrap()
+            .sockets
+            .push(sockets[0].socket.clone());
+        let mut buf = Vec::new();
+        assert!(
+            futures::poll!(std::pin::pin!(super::super::recv_any(
+                &connection,
+                true,
+                &mut buf
+            )))
+            .is_pending()
+        );
+        assert_eq!(buf.capacity(), 0);
+        assert!(
+            futures::poll!(std::pin::pin!(super::super::recv_any(
+                &connection,
+                false,
+                &mut buf
+            )))
+            .is_pending()
+        );
+        assert_eq!(buf.len(), RECV_BUFFER);
     }
 }

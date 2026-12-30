@@ -1,0 +1,17 @@
+## Context
+
+The controlled ICE agent nominates once. It times out that address even while another checked pair delivers application data.
+
+## Goals / Non-Goals
+
+Preserve the DTLS association and shared socket subscriptions across a move. Keep the existing signaling, admission bounds and game protocol.
+
+## Decisions
+
+The session tracks successful checks by endpoint pair and compares authenticated DTLS record numbers across paths. SDP membership alone proves no connectivity. The session owns the 30-second deadline because the agent only observes its original nomination.
+
+The connection publishes independent measurements at the end of each operation. Shared sockets own receive storage until a driver needs its own socket. Closing or failing a session wakes signaling cleanup.
+
+## Risks / Trade-offs
+
+One datagram can contain several DTLS records. Authenticate each application record separately so a rejected header cannot advance the path. A shared route can change owners before cleanup, so clear only a matching lease. These changes take effect on new connections without migration.

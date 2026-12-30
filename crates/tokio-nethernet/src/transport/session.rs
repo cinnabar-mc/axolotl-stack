@@ -17,8 +17,10 @@ use rtc_datachannel::message::Message as Dcep;
 use rtc_datachannel::message::message_channel_ack::DataChannelAck;
 use rtc_datachannel::message::message_channel_open::{ChannelType, DataChannelOpen};
 use rtc_dtls::config::{ClientAuthType, ConfigBuilder, ExtendedMasterSecretType, HandshakeConfig};
+use rtc_dtls::content::ContentType;
 use rtc_dtls::endpoint::{Endpoint as DtlsEndpoint, EndpointEvent};
 use rtc_dtls::extension::extension_use_srtp::SrtpProtectionProfile;
+use rtc_dtls::record_layer::record_layer_header::RecordLayerHeader;
 use rtc_sctp::{
     Association, AssociationHandle, ClientConfig, DatagramEvent, Endpoint as SctpEndpoint,
     EndpointConfig, Event, Payload, PayloadProtocolIdentifier as Ppi, ReliabilityType,
@@ -28,10 +30,10 @@ use rtc_shared::TransportProtocol;
 use rtc_shared::marshal::{Marshal, Unmarshal};
 
 use super::certificate::{LocalCertificate, fingerprint};
-use super::ice::{IceEvent, IceLayer, IceServerAddr, Transmit, min_instant};
+use super::ice::{DtlsDatagram, IceEvent, IceLayer, IceServerAddr, Pair, Transmit, min_instant};
 use super::sdp::{LocalCandidate, MAX_MESSAGE_SIZE, RemoteDescription, Setup};
 use crate::error::NetherNetError;
-use crate::framing::{MAX_SEGMENT_PAYLOAD, Reassembler, encode_segments, segment_count};
+use crate::framing::{MAX_SEGMENT_PAYLOAD, Reassembler, encode_segments, single_segment};
 use crate::stream::Message;
 
 /// DTLS and SCTP run over one fixed tunnel address, as in rtc's own peer
@@ -104,7 +106,7 @@ pub(crate) struct Session {
     inbound: VecDeque<Result<Message, NetherNetError>>,
     inbound_capacity: usize,
     transmits: Vec<Transmit>,
-    dtls_scratch: Vec<BytesMut>,
+    dtls_scratch: Vec<DtlsDatagram>,
     failure: Option<NetherNetError>,
     failure_reported: bool,
     closed: bool,
@@ -385,7 +387,23 @@ impl Session {
         }
     }
 
-    fn handle_dtls(&mut self, now: Instant, record: BytesMut) {
+    /// Match every application event to the header that produced it.
+    fn handle_dtls(&mut self, now: Instant, datagram: DtlsDatagram) {
+        let pair = datagram.pair;
+        for (header, record) in datagram.records() {
+            self.read_record(now, pair, header, record);
+        }
+    }
+
+    /// Handshake processing may also release previously queued, out-of-order records.
+    fn read_record(
+        &mut self,
+        now: Instant,
+        pair: Pair,
+        header: RecordLayerHeader,
+        record: BytesMut,
+    ) {
+        let application = self.dtls_done && header.content_type == ContentType::ApplicationData;
         let events = match self.dtls.read(now, TUNNEL, None, record) {
             Ok(events) => events,
             Err(error) => {
@@ -413,6 +431,10 @@ impl Session {
                     }
                 }
                 EndpointEvent::ApplicationData(packet) => {
+                    if application {
+                        self.ice
+                            .authenticated(now, pair, (header.epoch, header.sequence_number));
+                    }
                     match self.sctp.handle(now, TUNNEL, None, packet.freeze()) {
                         Some((handle, DatagramEvent::NewAssociation(association)))
                             if self.association.is_none() =>
@@ -734,7 +756,7 @@ impl Session {
 
     /// Queue one NetherNet message: each segment is one SCTP message on the
     /// channel's stream (`conn.go:Conn.Send`). Empty bodies write nothing.
-    pub(crate) fn send(&mut self, now: Instant, message: &Message) -> Result<(), NetherNetError> {
+    pub(crate) fn send(&mut self, now: Instant, message: Message) -> Result<(), NetherNetError> {
         if let Some(error) = self.report_failure() {
             return Err(error);
         }
@@ -748,7 +770,6 @@ impl Session {
                 limit: self.segment_payload,
             });
         }
-        segment_count(message.buffer.len(), self.segment_payload)?;
         let id = self.channels[index]
             .id
             .ok_or(NetherNetError::ConnectionClosed)?;
@@ -756,10 +777,20 @@ impl Session {
             return Err(NetherNetError::ConnectionClosed);
         };
         let mut stream = association.stream(id).map_err(transport)?;
-        for segment in encode_segments(&message.buffer, self.segment_payload)? {
+        if message.buffer.is_empty() {
+            return Ok(());
+        }
+        if message.buffer.len() <= self.segment_payload {
+            let segment = single_segment(message.buffer);
             stream
                 .write_chunk_with_ppi(now, &segment, Ppi::Binary)
                 .map_err(transport)?;
+        } else {
+            for segment in encode_segments(&message.buffer, self.segment_payload)? {
+                stream
+                    .write_chunk_with_ppi(now, &segment, Ppi::Binary)
+                    .map_err(transport)?;
+            }
         }
         self.flush(now);
         Ok(())

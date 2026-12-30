@@ -645,7 +645,7 @@ impl Offer {
             Ok(Ok(())) => {
                 debug!(conn_id, "Data channels ready");
                 let stream = pending.into_stream(remote_identity);
-                let weak = Arc::downgrade(stream.connection());
+                let finished = stream.connection().finished();
                 // An unaccepted stream is dropped by the failed send, closing its transport.
                 if let Ok(Ok(())) =
                     timeout(self.connection_timeout, self.accept_tx.send(stream)).await
@@ -653,9 +653,7 @@ impl Offer {
                     // Accepted connections no longer count as negotiations.
                     self.accepted.store(true, Ordering::Release);
                     // listener.go:listenerNegotiator.finish retains accepted signal ownership.
-                    while weak.upgrade().is_some_and(|c| !c.is_finished()) {
-                        tokio::time::sleep(Duration::from_secs(1)).await;
-                    }
+                    finished.await;
                 }
             }
             Ok(Err(error)) => {
