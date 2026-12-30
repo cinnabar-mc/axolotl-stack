@@ -131,7 +131,7 @@ impl BdsSource {
     /// SHA-256 of the pack files, once they were loaded.
     pub(crate) fn digest(self) -> Option<[u8; 32]> {
         let installs = INSTALLS.lock().unwrap_or_else(|e| e.into_inner());
-        Some(installs[self.0].tables.as_ref()?.data.digest)
+        Some(installs[self.0].tables.as_ref()?.digest)
     }
 
     /// Resolve the installation before settling or writing the world's generator record.
@@ -256,7 +256,7 @@ impl RuntimeBedrock {
 
     /// The distribution version, with the build number when the source records it.
     pub fn version(&self) -> Option<unastar_bedrock_codegen::runtime::Version> {
-        self.tables.data.version
+        self.tables.version
     }
 
     /// Supply a density and biome generator whose proto chunks already use Bedrock IDs.
@@ -303,16 +303,8 @@ impl RuntimeBedrock {
     /// The standalone substrate uses a seed field when no density provider was supplied.
     fn substrate(&self, pos: ChunkPos) -> (DenseSurface, QuartBiomes) {
         let dim = self.pack_dimension();
-        let biome = self
-            .tables
-            .data
-            .model
-            .biomes_in(dim)
-            .find(|b| b.id == crate::world::chunk::DEFAULT_BIOME_ID as u16)
-            .or_else(|| self.tables.data.model.biomes_in(dim).next())
-            .unwrap_or(&self.tables.data.model.biomes[0]);
         let bounds = self.world_bounds();
-        let mut biomes = QuartBiomes::filled(biome.id);
+        let mut biomes = QuartBiomes::filled(self.tables.default_biomes[dim as usize]);
         biomes.set_block_bounds(bounds.clone());
         let mut surface = DenseSurface::new(DenseBlocks::filled_with_bounds(
             BlockId::AIR.0,
