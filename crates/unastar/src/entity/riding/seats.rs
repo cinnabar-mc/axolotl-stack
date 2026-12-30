@@ -267,11 +267,7 @@ fn sit(
     } else {
         at.y -= sink;
     }
-    if let Some(mut position) = rider.get_mut::<Position>()
-        && position.0 != at
-    {
-        position.0 = at;
-    }
+    Position::relocate(&mut rider, at);
     if let Some(mut velocity) = rider.get_mut::<Velocity>()
         && velocity.0 != DVec3::ZERO
     {

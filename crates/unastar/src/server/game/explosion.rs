@@ -318,7 +318,7 @@ impl Rays {
                     }
                     point += step;
                     strength -= STEP_COST;
-                    if strength <= 0.0 || point.floor().as_ivec3() != cell {
+                    if !(strength > 0.0 && point.floor().as_ivec3() == cell) {
                         break;
                     }
                 }

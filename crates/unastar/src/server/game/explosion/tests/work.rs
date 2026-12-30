@@ -14,6 +14,7 @@ use super::{Cell, Reads, TNT_POWER, id, registry, uncached};
 use crate::entity::components::{PhysicsBody, Position, Velocity};
 use crate::entity::mob::ai::sensing::cell_boxes;
 use crate::entity::systems::BlockSource;
+use crate::registry::BlockRegistry;
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_reach};
 use crate::server::game::respawn_anchor::anchor_blast;
 use crate::world::Chunk;
@@ -256,6 +257,16 @@ fn ray_steps_preserve_first_hit_order_and_all_draws() {
     }
 }
 
+/// A world with the chosen palette and no loaded columns.
+fn empty_world(registry: std::sync::Arc<BlockRegistry>) -> World {
+    let mut world = World::new();
+    world.insert_resource(ChunkManager::new(
+        crate::world::WorldConfig::void_spawn_platform(1),
+    ));
+    world.insert_resource(crate::server::game::types::BlockRegistryResource(registry));
+    world
+}
+
 /// Load an air column and return it for direct revision-changing edits.
 fn load(world: &mut World, x: i32) -> Entity {
     let column = world.spawn(ChunkData::new(Chunk::new(x, 0))).id();
@@ -267,13 +278,7 @@ fn load(world: &mut World, x: i32) -> Entity {
 
 #[test]
 fn next_blast_sees_a_fence_arm_change_across_a_chunk_border() {
-    let mut world = World::new();
-    world.insert_resource(ChunkManager::new(
-        crate::world::WorldConfig::void_spawn_platform(1),
-    ));
-    world.insert_resource(crate::server::game::types::BlockRegistryResource(
-        std::sync::Arc::new(registry().clone()),
-    ));
+    let mut world = empty_world(BlockRegistry::shared_vanilla());
     let west = load(&mut world, 0);
     let east = load(&mut world, 1);
     world
@@ -357,13 +362,7 @@ fn chained_tnt_pushes_match_the_full_hurt_path_bit_for_bit() {
 #[test]
 fn shared_costs_keep_separate_hit_order_and_forget_edited_blocks() {
     use super::super::{Rays, ray_length};
-    let mut world = World::new();
-    world.insert_resource(ChunkManager::new(
-        crate::world::WorldConfig::void_spawn_platform(1),
-    ));
-    world.insert_resource(crate::server::game::types::BlockRegistryResource(
-        std::sync::Arc::new(registry().clone()),
-    ));
+    let mut world = empty_world(BlockRegistry::shared_vanilla());
     let column = load(&mut world, 0);
     let ids = ExplosionBlocks::resolve(registry()).unwrap();
     let centre = DVec3::new(8.5, 64.5, 8.5);
@@ -404,5 +403,244 @@ fn shared_costs_keep_separate_hit_order_and_forget_edited_blocks() {
         assert_eq!(rays.broken, broken);
         assert_eq!(reached, expected);
         assert_eq!(broken.is_empty(), change == Some("air"));
+    }
+}
+
+/// A fresh index must agree on who the second blast hit and where.
+fn check_second_blast(
+    world: &mut World,
+    blast: &super::super::Blast,
+    scratch: &mut ExplosionScratch,
+    moved: Entity,
+) {
+    hurt_actors(world, blast, scratch);
+    BlastIndex::end(world);
+    let mut fresh = Vec::new();
+    BlastIndex::targets(world, blast, &mut scratch.near, &mut fresh);
+    assert!(fresh.iter().any(|t| t.entity == moved));
+    let positions = |targets: &[Target]| {
+        targets
+            .iter()
+            .map(|t| (t.entity, t.feet, t.eyes))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(positions(&scratch.targets), positions(&fresh));
+}
+
+/// A first blast breaks the minecart. Its rider steps down three blocks before the next hit.
+fn blasts_on_a_ledge(player: bool) {
+    use crate::entity::components::Health;
+    use crate::entity::mob::{SpawnCause, spawn_mob};
+    use crate::entity::riding::{self, Boarding};
+    use crate::server::game::capture_replay::Replay;
+
+    let mut replay = Replay::new();
+    let floor = if player { 63 } else { 64 };
+    for x in 5..=11 {
+        for z in 5..=11 {
+            replay.set(IVec3::new(x, floor, z), "minecraft:stone");
+        }
+    }
+    let who = replay.player;
+    let world = replay.world();
+    let at = DVec3::new(8.5, f64::from(floor) + 3.99, 8.5);
+    let cart = spawn_mob(world, "minecraft:minecart", at, 0.0, SpawnCause::Spawned).unwrap();
+    let rider = if player {
+        who
+    } else {
+        spawn_mob(world, "minecraft:cow", at, 0.0, SpawnCause::Spawned).unwrap()
+    };
+    world.entity_mut(rider).insert(Health {
+        current: 200.0,
+        max: 200.0,
+    });
+    riding::mount(world, rider, cart, Boarding::Belongs).unwrap();
+    assert!(world.get::<Position>(rider).unwrap().0.y >= 68.0);
+    let mut scratch = ExplosionScratch::default();
+    BlastIndex::begin(world);
+    let mut blast = anchor_blast(IVec3::new(8, 68, 8));
+    blast.power = 2.0;
+    hurt_actors(world, &blast, &mut scratch);
+    assert!(world.get_entity(cart).is_err());
+    assert!(riding::mount_of(world, rider).is_none());
+    let mut feet = world.get::<Position>(rider).unwrap().0;
+    if player {
+        feet.y -= crate::entity::PLAYER_EYE_HEIGHT;
+    }
+    assert_eq!(feet.y, f64::from(floor) + 1.0);
+    blast.centre = feet - DVec3::Y * if player { 3.9 } else { 4.3 };
+    blast.damage_centre = blast.centre;
+    check_second_blast(world, &blast, &mut scratch, rider);
+}
+
+#[test]
+fn next_blast_finds_a_mob_below_its_shattered_cart() {
+    blasts_on_a_ledge(false);
+}
+
+#[test]
+fn next_blast_finds_a_player_below_their_shattered_cart() {
+    blasts_on_a_ledge(true);
+}
+
+#[test]
+fn next_blast_finds_a_woken_player_across_a_bucket_boundary() {
+    use crate::entity::player_life::sleep::{Sleeping, sleeping_eye};
+    use crate::registry::block::StateValue;
+    use crate::server::game::{blocks::write_block, capture_replay::Replay};
+
+    let mut replay = Replay::new();
+    let player = replay.player;
+    let head = IVec3::new(8, 65, 8);
+    // Only the spot behind the foot has ground.
+    replay.set(head - IVec3::Z * 2 - IVec3::Y, "minecraft:stone");
+    let world = replay.world();
+    let bed = registry().get_by_name("minecraft:bed").unwrap();
+    let foot = bed
+        .with_state_value(id("bed"), "direction", StateValue::Int(0))
+        .unwrap();
+    let pillow = bed
+        .with_state_value(foot, "head_piece_bit", StateValue::Byte(1))
+        .unwrap();
+    write_block(world, head - IVec3::Z, foot, false);
+    write_block(world, head, pillow, false);
+    world
+        .entity_mut(player)
+        .insert((Sleeping { head, since: 0 }, Position(sleeping_eye(head))));
+    let mut scratch = ExplosionScratch::default();
+    BlastIndex::begin(world);
+    let mut blast = anchor_blast(head + IVec3::Y * 3);
+    blast.power = 2.0;
+    hurt_actors(world, &blast, &mut scratch);
+    assert!(world.get::<Sleeping>(player).is_none());
+    let eyes = world.get::<Position>(player).unwrap().0;
+    assert_eq!(eyes.z, 6.5);
+    blast.centre = eyes - DVec3::Y * crate::entity::PLAYER_EYE_HEIGHT - DVec3::Z * 3.95;
+    blast.damage_centre = blast.centre;
+    check_second_blast(world, &blast, &mut scratch, player);
+}
+
+#[test]
+fn next_blast_sees_an_overhanging_pack_block_across_a_column_boundary() {
+    use crate::registry::{
+        addons::{Addons, tests::pack},
+        block::BlockNetworkIds,
+        tables::Tables,
+    };
+    let block = serde_json::json!({"format_version": "1.21.100", "minecraft:block": {
+        "description": {"identifier":"test:overhang"},
+        "components": {"minecraft:collision_box":{"origin":[-24,0,-8],"size":[16,16,16]}}
+    }});
+    let mut addons = Addons::read(vec![pack("test", &[("blocks/overhang.json", block)])]);
+    let registry = addons.blocks(BlockNetworkIds::Hashed, Tables::vanilla());
+    let state = registry.default_state_id_by_name("test:overhang").unwrap();
+    let mut world = empty_world(registry);
+    load(&mut world, 0);
+    let east = load(&mut world, 1);
+    let centre = DVec3::new(15.5, 64.5, 6.5);
+    let target = Aabb::from_feet(DVec3::new(15.5, 64.0, 10.5), 0.25, 0.25);
+    let mut sight = Sight::reuse(&world, centre, 8.0, Default::default());
+    assert_eq!(exposure(&mut sight, centre, &target), 1.0);
+    let scratch = sight.scratch;
+    world
+        .get_mut::<ChunkData>(east)
+        .unwrap()
+        .inner
+        .set_block(0, 64, 8, state);
+    let mut sight = Sight::reuse(&world, centre, 8.0, scratch);
+    let expected = full_exposure(&world, centre, &target);
+    assert_eq!(expected, 0.0);
+    assert_eq!(exposure(&mut sight, centre, &target), expected);
+}
+
+#[test]
+fn sight_refreshes_when_a_column_loads_or_unloads_between_blasts() {
+    let mut world = empty_world(BlockRegistry::shared_vanilla());
+    load(&mut world, 0);
+    let from = DVec3::new(15.5, 64.5, 8.5);
+    let cell = from.floor().as_ivec3();
+    let check = |world: &World, scratch, loaded| {
+        let mut sight = Sight::reuse(world, from, 8.0, scratch);
+        assert_eq!(sight.open(cell, cell), loaded);
+        assert_eq!(sight.clear(from, from + DVec3::X), loaded);
+        sight.scratch
+    };
+    let scratch = check(&world, Default::default(), false);
+    let east = load(&mut world, 1);
+    let scratch = check(&world, scratch, true);
+    world.resource_mut::<ChunkManager>().remove_by_coords(1, 0);
+    world.despawn(east);
+    check(&world, scratch, false);
+}
+
+#[test]
+fn healthless_special_hits_and_resisted_pushes_take_the_full_path() {
+    use super::super::{blast_push, hit_for, push_only, worn_knockback_resistance};
+    use crate::entity::components::{ArmourInventory, Health};
+    use crate::entity::cushion::Cushion;
+    use crate::entity::end_crystal::EndCrystal;
+    use crate::entity::mob::attributes::KnockbackResistance;
+    use crate::entity::mob::gear::{GearSlot, MobEquipment, body::BodyGear};
+    use crate::entity::mob::life::shulker::Shell;
+    use crate::entity::vehicle::{Vehicle, VehicleClass};
+    use crate::item::{enchant::with_enchantments, test_support::stack};
+    use unastar_rules::ids::Enchantment;
+
+    // Start each case with the same unprotected body so just one component excludes it.
+    fn actor(world: &mut World, part: impl Component) -> Entity {
+        let entity = prime_tnt(world, IVec3::new(8, 65, 8), Some("from_explosion")).unwrap();
+        assert!(world.get::<Health>(entity).is_none());
+        assert!(push_only(world, entity));
+        world.entity_mut(entity).insert((part, Velocity::default()));
+        assert!(!push_only(world, entity));
+        entity
+    }
+
+    let mut server = crate::GameServer::with_config(crate::ServerConfig {
+        world: crate::world::WorldConfig::void_spawn_platform(1),
+        ..Default::default()
+    });
+    let world = server.ecs.world_mut();
+    load(world, 0);
+    let boots = with_enchantments(
+        &stack("minecraft:netherite_boots", 1),
+        [(Enchantment::BlastProtection, 4)],
+    );
+    let mut gear = MobEquipment::default();
+    gear.set(GearSlot::Feet, boots.clone(), false);
+    let mut armour = ArmourInventory::new();
+    armour.set_boots(boots).unwrap();
+    let vehicle = actor(world, Vehicle::new(VehicleClass::Minecart));
+    let cushion = actor(world, Cushion);
+    let crystal = actor(world, EndCrystal);
+    let shell = actor(world, Shell::default());
+    let resistant = actor(
+        world,
+        KnockbackResistance {
+            base: 0.5,
+            spawn_bonus: None,
+        },
+    );
+    let equipped = actor(world, gear);
+    let armoured = actor(world, armour);
+    let mount = actor(world, BodyGear(stack("minecraft:netherite_horse_armor", 1)));
+    let blast = anchor_blast(IVec3::new(6, 65, 8));
+    let mut scratch = ExplosionScratch::default();
+    MOB_HITS.set(0);
+    hurt_actors(world, &blast, &mut scratch);
+    assert_eq!(MOB_HITS.get(), 8);
+    assert!(world.get_entity(vehicle).is_err());
+    assert!(world.get_entity(cushion).is_err());
+    for entity in [crystal, shell, resistant, equipped, armoured, mount] {
+        let target = scratch.targets.iter().find(|t| t.entity == entity).unwrap();
+        let (_, impact) = hit_for(world, &blast, target.distance(blast.damage_centre), 1.0);
+        let resistance = worn_knockback_resistance(world, entity).value();
+        let protection = blast_push(world, entity);
+        let expected = push(blast.centre, target.eyes, impact, resistance) * protection;
+        assert_eq!(world.get::<Velocity>(entity).unwrap().0, expected);
+        assert!(impact > 0.0);
+        assert_eq!(protection < 1.0, [equipped, armoured].contains(&entity));
+        assert_eq!(resistance > 0.0, entity != armoured);
+        assert_eq!(expected == DVec3::ZERO, [crystal, shell].contains(&entity));
     }
 }

@@ -847,9 +847,7 @@ pub fn wake(world: &mut World, player: Entity, cause: WakeCause) {
     let bed = bed.filter(|bed| bed.head == sleeping.head);
     if matches!(cause, WakeCause::Woken | WakeCause::Morning) {
         let eye = standing_eye(world, player, sleeping.head);
-        if let Some(mut position) = world.get_mut::<Position>(player) {
-            position.0 = eye;
-        }
+        Position::relocate(&mut world.entity_mut(player), eye);
         // The movement authority corrects the client from there on its
         // next input, as BDS's does.
         if let Some(mut motion) = world.get_mut::<PlayerMotion>(player) {

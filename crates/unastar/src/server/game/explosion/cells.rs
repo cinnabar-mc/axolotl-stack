@@ -39,7 +39,10 @@ impl<T: Copy + Default> CellCache<T> {
         let radius = (radius.ceil() as i32).clamp(0, MOST_RADIUS);
         self.revisions.clear();
         self.side = 2 * radius + 1;
-        self.min = centre.floor().as_ivec3() - IVec3::splat(radius);
+        self.min = centre
+            .floor()
+            .as_ivec3()
+            .saturating_sub(IVec3::splat(radius));
         self.generation = self.generation.wrapping_add(1);
         if self.generation == 0 {
             self.cells.clear();
@@ -58,8 +61,8 @@ impl<T: Copy + Default> CellCache<T> {
         let extent = IVec3::splat((radius.ceil() as i32).clamp(0, MOST_RADIUS));
         let at = centre.floor().as_ivec3();
         if !self.revisions.is_empty()
-            && self.index(at - extent).is_some()
-            && self.index(at + extent).is_some()
+            && self.index(at.saturating_sub(extent)).is_some()
+            && self.index(at.saturating_add(extent)).is_some()
             && self
                 .revisions
                 .iter()
@@ -68,15 +71,21 @@ impl<T: Copy + Default> CellCache<T> {
             return true;
         }
         self.reset(centre, f64::from(MOST_RADIUS));
-        let max = self.min + IVec3::splat(self.side);
-        for column in columns(self.min - IVec3::ONE, max) {
+        // The full physics scan includes the positive neighbour and its connections.
+        let extra = world
+            .get_resource::<crate::server::game::types::BlockRegistryResource>()
+            .is_some_and(|registry| registry.0.collision_overhangs);
+        let max = self
+            .min
+            .saturating_add(IVec3::splat(self.side + i32::from(extra)));
+        for column in columns(self.min.saturating_sub(IVec3::ONE), max) {
             self.revisions.push((column, revision(column)));
         }
         false
     }
 
     fn index(&self, cell: IVec3) -> Option<usize> {
-        let at = cell - self.min;
+        let at = cell.checked_sub(self.min)?;
         (at.min_element() >= 0 && at.max_element() < self.side)
             .then(|| ((at.y * self.side + at.z) * self.side + at.x) as usize)
     }
@@ -179,7 +188,10 @@ impl<'a, B: BlockSource> Sight<'a, B> {
         if cells.index(min).is_none() || cells.index(max).is_none() {
             return false;
         }
-        for column in columns(min - IVec3::ONE, max + IVec3::ONE) {
+        for column in columns(
+            min.saturating_sub(IVec3::ONE),
+            max.saturating_add(IVec3::ONE),
+        ) {
             let present = loaded
                 .iter()
                 .find(|(key, _)| *key == column)
@@ -192,6 +204,9 @@ impl<'a, B: BlockSource> Sight<'a, B> {
             if !present {
                 return false;
             }
+        }
+        if self.blocks.registry().collision_overhangs {
+            return false;
         }
         for y in min.y..=max.y {
             for z in min.z..=max.z {
@@ -260,6 +275,19 @@ thread_local! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opposite_coordinate_limits_never_alias() {
+        let world = World::new();
+        let mut cells = CellCache::<u32>::default();
+        for edge in [IVec3::MIN, IVec3::MAX] {
+            let centre = edge.as_dvec3();
+            assert!(!cells.reuse(&world, centre, 8.0));
+            assert_eq!(cells.entry(edge, || 7).copied(), Some(7));
+            assert!(cells.entry(!edge, || 8).is_none());
+            assert!(cells.reuse(&world, centre, 8.0));
+        }
+    }
 
     #[test]
     fn warm_cells_survive_resize_and_forget_old_generations() {

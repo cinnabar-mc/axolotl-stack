@@ -9,7 +9,7 @@
 
 use glam::{DVec3, IVec3};
 
-use crate::entity::systems::physics::BlockSource;
+use crate::entity::systems::physics::{BlockSource, collect_block_boxes};
 use crate::registry::collision::{Aabb, block_collision_aabbs, collision_reach, collision_state};
 
 /// What a segment meets first along its way.
@@ -55,21 +55,31 @@ pub fn first_hit(blocks: &impl BlockSource, from: DVec3, to: DVec3) -> Sight {
 
 /// Possible blockers at, below and above a sight cell, before resolving connections.
 #[derive(Clone, Copy)]
-pub(crate) struct CellShapes([Option<u32>; 3]);
+pub(crate) enum CellShapes {
+    Column([Option<u32>; 3]),
+    Neighbours,
+}
 
 impl CellShapes {
     /// Whether even the largest connected shape misses this cell.
     pub(crate) fn empty(self) -> bool {
-        self.0 == [None; 3]
+        matches!(self, Self::Column([None, None, None]))
     }
 
     /// Resolve neighbours only when a ray actually reaches a possible blocker.
     pub(crate) fn append(self, blocks: &impl BlockSource, cell: IVec3, out: &mut Vec<Aabb>) {
         let min = cell.as_dvec3();
         let area = Aabb::new(min, min + DVec3::ONE);
-        for (pos, state) in [cell, cell - IVec3::Y, cell + IVec3::Y]
-            .into_iter()
-            .zip(self.0)
+        let Self::Column(states) = self else {
+            return collect_block_boxes(blocks, area, out);
+        };
+        for (pos, state) in [
+            cell,
+            cell.saturating_sub(IVec3::Y),
+            cell.saturating_add(IVec3::Y),
+        ]
+        .into_iter()
+        .zip(states)
         {
             let Some(state) = state else { continue };
             let state = collision_state(blocks.registry(), pos, state, |p| blocks.block_at(p));
@@ -82,19 +92,22 @@ impl CellShapes {
     }
 }
 
-/// Only three blocks can reach a cell. Fences rise above theirs and pitcher crops dip below.
+/// Vanilla fences rise above their cells and pitcher crops dip below. Packs may reach farther.
 pub(crate) fn cell_boxes(blocks: &impl BlockSource, cell: IVec3) -> Option<CellShapes> {
     let state = blocks.block_at(cell)?;
     let registry = blocks.registry();
-    Some(CellShapes([
+    if registry.collision_overhangs {
+        return Some(CellShapes::Neighbours);
+    }
+    Some(CellShapes::Column([
         collision_reach(registry, state)
             .has_collision_box
             .then_some(state),
-        blocks
-            .block_at(cell - IVec3::Y)
+        cell.checked_sub(IVec3::Y)
+            .and_then(|pos| blocks.block_at(pos))
             .filter(|&s| collision_reach(registry, s).reaches_above_cell),
-        blocks
-            .block_at(cell + IVec3::Y)
+        cell.checked_add(IVec3::Y)
+            .and_then(|pos| blocks.block_at(pos))
             .filter(|&s| collision_reach(registry, s).reaches_below_cell),
     ]))
 }

@@ -411,9 +411,7 @@ fn stand_beside(world: &mut World, rider: Entity, place: &MountPlace, mut fallin
     let spot = place::beside(&*world, place, width, height);
     falling.distance += (place.feet.y - spot.feet.y).max(0.0);
     if world.get::<Player>(rider).is_none() {
-        if let Some(mut position) = world.get_mut::<Position>(rider) {
-            position.0 = spot.feet;
-        }
+        Position::relocate(&mut world.entity_mut(rider), spot.feet);
         falls::go_on(world, rider, falling);
         return;
     }

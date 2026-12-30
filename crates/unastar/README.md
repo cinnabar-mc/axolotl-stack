@@ -1634,9 +1634,9 @@ blocks; clients get the `PistonArm` and `MovingBlock` actors. Actors are not pus
 Explosions (`server/game/explosion.rs`) break blocks along 1352 rays, drop every block they
 break (and what a broken container held) and hurt and push actors by distance and exposure,
 compared with BDS (`explosion/tests.rs`, `crates/unastar-data/data/measured/explosions/`): the
-blocks by distribution, each hurt and push exactly. The rays and lines of sight of one explosion
-read each cell around it once (`explosion/cells.rs`). Simultaneous fuses share a
-column index and reuse scratch storage. A later blast sees drops from earlier ones.
+blocks by distribution, each hurt and push exactly. Simultaneous fuses index actors in
+4×4×4 buckets. Each blast sees earlier drops and moves. Rays and sight lines reuse cells
+while the surrounding chunk revisions match (`explosion/cells.rs`).
 Power primes TNT in the circuit update; the
 primed TNT (`minecraft:explode`, `entity/mob/combat/explode.rs`) explodes 81 ticks later a
 sixteenth of its height above its feet. With the `tntExplodes` game rule off, players, power and

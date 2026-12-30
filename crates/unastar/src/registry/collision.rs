@@ -408,6 +408,15 @@ fn outline_shape(runtime_id: u32) -> &'static [ShapeBox] {
     }
 }
 
+/// Whether a sight cell can be hit from outside its own column and the two adjacent heights.
+pub(super) fn overhangs_column(state: u32) -> bool {
+    collision_shape(state)
+        .iter()
+        .any(|&[x, y, z, right, top, back]| {
+            x < 0.0 || z < 0.0 || y < -1.0 || right > 1.0 || back > 1.0 || top > 2.0
+        })
+}
+
 /// Conservative vertical reach, including every connection a stored state can acquire.
 #[derive(Debug, Default, Clone, Copy)]
 pub(crate) struct CollisionReach {

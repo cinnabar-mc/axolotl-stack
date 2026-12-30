@@ -23,7 +23,7 @@ pub(crate) struct BlastIndex {
 
 impl FromWorld for BlastIndex {
     fn from_world(world: &mut World) -> Self {
-        world.add_observer(index_spawn);
+        world.add_observer(index_insert);
         Self {
             actors: world.query(),
             buckets: Buckets::default(),
@@ -33,8 +33,8 @@ impl FromWorld for BlastIndex {
     }
 }
 
-/// Include drops and newly primed actors in the next query of this pass.
-fn index_spawn(event: On<Insert, (Position, PhysicsBody)>, mut index: ResMut<BlastIndex>) {
+/// Drops, new fuses and riders or sleepers moved by an earlier hit enter the next query.
+fn index_insert(event: On<Insert, (Position, PhysicsBody)>, mut index: ResMut<BlastIndex>) {
     if index.batching {
         // New TNT starts with a zero-sized body until its definition applies.
         index.inserted.push(event.entity);
