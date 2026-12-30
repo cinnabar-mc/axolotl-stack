@@ -53,7 +53,8 @@ parity rows ─► lane + claim ─► measure BDS ─► build ─► independe
   the PR what was not compiled or run. The coordinator tests the merged lanes. One agent working alone
   still runs the checks in [AGENTS.md](../../AGENTS.md).
 - **CI runs are shared.** The organisation's repositories draw on one small pool of runners. In a wave, PRs
-  target the staging branch, where CI does not run, and CI is spent on the staging branch's own PR.
+  target the staging branch, where the full suite runs only on the staging branch's own PR.
+  The work budgets also run on server changes targeting `feat/v70-protocol`.
   A lane's own type-check runs on GitHub too: push its head to `check/<lane>` and read the one job of
   `.github/workflows/lane-check.yml`; `check-tests/<lane>` adds the server's library tests, only when the
   coordinator says so, and `check-crates/<lane>` checks and tests the transports, the protocol engine and
@@ -79,7 +80,7 @@ Choose one per program of work and say which.
 |---|---|---|
 | For | independent fixes, a quiet week | a wave of related or conflicting PRs |
 | PRs merge into | `main` | `staging/<name>` |
-| Before that merge | review and gate | review and a clean merge; the ledger lists it as "not compiled" (CI runs only for PRs into `main`) |
+| Before that merge | review and gate | review and a clean merge; the ledger lists it as "not compiled" (full CI runs only for PRs into `main`) |
 | `main` gets | one PR at a time | the staging branch, by one PR with a green gate on its exact tip |
 
 Nothing reaches `main` without a green gate on the tree that lands. After every merge of `main` or of
