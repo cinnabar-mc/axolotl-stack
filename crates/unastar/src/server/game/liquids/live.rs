@@ -23,6 +23,7 @@ use jolyne::valentine::{
     McpePacket, UpdateBlockPacket, UpdateBlockSyncedPacket, UpdateSubChunkBlocksPacket,
 };
 use rand::Rng;
+use rustc_hash::FxHashMap;
 
 use super::{LiquidStates, LiquidTarget, Liquids, evaporate};
 use crate::entity::components::PlayerSession;
@@ -593,19 +594,17 @@ pub(crate) fn batch_packets(
     to_wire: impl Fn(u32) -> u32,
 ) -> Vec<((i32, i32), McpePacket)> {
     let mut subchunks: Vec<Subchunk> = Vec::new();
+    let mut known: FxHashMap<IVec3, usize> = FxHashMap::default();
     for change in changes {
         let origin = (change.pos >> 4) << 4;
-        let index = match subchunks.iter().position(|s| s.origin == origin) {
-            Some(index) => index,
-            None => {
-                subchunks.push(Subchunk {
-                    origin,
-                    changes: Vec::new(),
-                    places: HashMap::new(),
-                });
-                subchunks.len() - 1
-            }
-        };
+        let index = *known.entry(origin).or_insert_with(|| {
+            subchunks.push(Subchunk {
+                origin,
+                changes: Vec::new(),
+                places: HashMap::new(),
+            });
+            subchunks.len() - 1
+        });
         subchunks[index].record(*change, repeats);
     }
     subchunks

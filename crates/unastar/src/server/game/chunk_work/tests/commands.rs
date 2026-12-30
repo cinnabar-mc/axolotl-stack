@@ -2,7 +2,7 @@
 //! that a turn outlasts whatever they do to the world.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use jolyne::valentine::McpePacketData;
 
@@ -207,6 +207,49 @@ fn a_chunk_that_goes_in_its_own_turn_ends_nothing_but_itself() {
             "it has no more turns"
         );
         assert_eq!(name(scene.world(), [20, 0, 4]), "stone");
+    }
+}
+
+/// A comparator that a command puts in the place of dust, in the turn of its chunk, has
+/// read the chest behind it when the next update is decided.
+#[test]
+fn a_comparator_set_in_a_turn_reads_its_chest_in_that_tick() {
+    const SPOT: Offset = [4, 0, 4];
+    const CHEST: Offset = [4, 0, 3];
+    // An update is decided at the end of every odd tick and carried out in the next.
+    for (odd, ticks) in [(true, 1), (false, 2)] {
+        let mut scene = Scene::new(1);
+        let world = scene.world();
+        put(world, [4, -1, 4], state("stone", &[]));
+        put(world, CHEST, state("chest", &[]));
+        let stones = world_stack(world, "minecraft:stone", 64).unwrap();
+        assert!(containers::command_set_container_slot(
+            world,
+            at(CHEST),
+            0,
+            stones
+        ));
+        put(world, SPOT, state("redstone_wire", &[]));
+        // Up to an odd tick.
+        scene.settle();
+        if odd {
+            scene.tick();
+        }
+        let north = ("minecraft:cardinal_direction", StateValue::Str("north"));
+        let comparator = state("unpowered_comparator", &[north]);
+        let set = AtomicBool::new(false);
+        scene
+            .world()
+            .insert_resource(Meddling(Arc::new(move |world, chunk| {
+                if chunk == (0, 0) && !set.swap(true, Ordering::Relaxed) {
+                    put(world, SPOT, comparator);
+                }
+            })));
+        let powered = (0..8).find(|_| {
+            scene.tick();
+            name(scene.world(), SPOT) == "powered_comparator"
+        });
+        assert_eq!(powered, Some(ticks), "set in an odd tick: {odd}");
     }
 }
 

@@ -66,6 +66,8 @@ struct Grid {
     written: Vec<IVec3>,
     /// Where lava hissed.
     hissed: Vec<IVec3>,
+    /// How often a block was read.
+    reads: std::cell::Cell<usize>,
 }
 
 impl Grid {
@@ -77,6 +79,7 @@ impl Grid {
             washed: Vec::new(),
             written: Vec::new(),
             hissed: Vec::new(),
+            reads: Default::default(),
         }
     }
 
@@ -117,6 +120,7 @@ impl Grid {
 
 impl BlockSource for Grid {
     fn block_at(&self, pos: IVec3) -> Option<u32> {
+        self.reads.set(self.reads.get() + 1);
         Some(
             self.blocks
                 .get(&pos)
@@ -994,4 +998,99 @@ fn lava_that_hardens_hisses_once() {
     assert_eq!(at, glam::Vec3::new(6.5, 64.5, 5.5));
     // Every pitch the formula gives; the recordings have 1908 to 3336.
     assert!((1800..=3400).contains(&data), "{data}");
+}
+
+/// The search for a drop as it was before each cell was asked for once: every way anew.
+fn directions_of_every_way(grid: &Grid, pos: IVec3, kind: LiquidKind) -> [bool; 4] {
+    use super::{LAVA_SLOPE, SIDES, WATER_SLOPE};
+
+    fn cost(grid: &Grid, pos: IVec3, steps: i32, came: usize, kind: LiquidKind, slope: i32) -> i32 {
+        let mut cheapest = 1000;
+        for (i, offset) in SIDES.iter().enumerate() {
+            let next = pos + *offset;
+            if i == came ^ 1
+                || Liquids::blocks_flow(grid, next, kind)
+                || Liquids::is_source(grid, next, kind)
+            {
+                continue;
+            }
+            if !Liquids::blocks_flow(grid, next + IVec3::NEG_Y, kind) {
+                return steps;
+            }
+            if steps < slope {
+                cheapest = cheapest.min(cost(grid, next, steps + 1, i, kind, slope));
+            }
+        }
+        cheapest
+    }
+
+    let slope = match kind {
+        LiquidKind::Water => WATER_SLOPE,
+        LiquidKind::Lava => LAVA_SLOPE,
+    };
+    let costs: [i32; 4] = std::array::from_fn(|i| {
+        let next = pos + SIDES[i];
+        if Liquids::blocks_flow(grid, next, kind) || Liquids::is_source(grid, next, kind) {
+            1000
+        } else if !Liquids::blocks_flow(grid, next + IVec3::NEG_Y, kind) {
+            0
+        } else {
+            cost(grid, next, 1, i, kind, slope)
+        }
+    });
+    let low = *costs.iter().min().unwrap();
+    costs.map(|cost| cost == low)
+}
+
+/// A liquid spreads the ways it did when it looked at every way anew, for a fraction of
+/// the looks.
+#[test]
+fn a_search_for_a_drop_asks_for_each_block_once() {
+    use rand::rngs::StdRng;
+    use rand::{Rng, SeedableRng};
+
+    let mut rng = StdRng::seed_from_u64(11);
+    let level = [
+        id("minecraft:stone"),
+        id("minecraft:water"),
+        id("minecraft:lava"),
+        id("minecraft:torch"),
+        id("minecraft:oak_stairs"),
+    ];
+    let mut seen = HashSet::new();
+    for scene in 0..600 {
+        let mut grid = Grid::new(None);
+        // Few holes and walls, or the nearest way is always short.
+        for x in -7..=7 {
+            for z in -7..=7 {
+                if rng.gen_ratio(1 + scene % 5, 14) {
+                    let block = level[rng.gen_range(0..level.len())];
+                    grid.set(IVec3::new(x, -60, z), block);
+                }
+                if rng.gen_ratio(scene % 3, 40) {
+                    grid.set(IVec3::new(x, -61, z), id("minecraft:air"));
+                }
+            }
+        }
+        for kind in [LiquidKind::Water, LiquidKind::Lava] {
+            let pos = IVec3::new(rng.gen_range(-2..=2), -60, rng.gen_range(-2..=2));
+            let ways = Liquids::directions(&grid, pos, kind);
+            assert_eq!(ways, directions_of_every_way(&grid, pos, kind), "{scene}");
+            seen.insert((kind == LiquidKind::Water, ways));
+        }
+    }
+    assert!(seen.len() > 20, "{} ways to spread", seen.len());
+
+    let grid = Grid::new(None);
+    let reads = |search: &dyn Fn() -> [bool; 4]| {
+        grid.reads.set(0);
+        assert_eq!(search(), [true; 4]);
+        grid.reads.get()
+    };
+    let at = IVec3::new(0, -60, 0);
+    let once = reads(&|| Liquids::directions(&grid, at, LiquidKind::Water));
+    let every = reads(&|| directions_of_every_way(&grid, at, LiquidKind::Water));
+    // 61 cells and the source, each with the block below.
+    assert!(once <= 62 * 8, "{once} reads on flat ground");
+    assert!(once * 5 < every, "{once} reads, {every} before");
 }

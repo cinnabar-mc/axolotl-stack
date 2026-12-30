@@ -25,7 +25,7 @@
 //!   beside it in that tick, and that water still finds the sand (2) that loses its
 //!   ground (`technical/order_rest.json`).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -34,6 +34,7 @@ use glam::IVec3;
 use rand::SeedableRng;
 use rand::rngs::StdRng;
 use rand::seq::SliceRandom;
+use rustc_hash::FxHashMap;
 
 use super::utility::campfire;
 use super::{
@@ -62,7 +63,7 @@ pub(crate) fn column_of(pos: IVec3) -> Column {
 pub(crate) struct Clock {
     ticks: u64,
     /// Each ticking chunk's place in the order of the tick.
-    places: Arc<HashMap<Column, u32>>,
+    places: Arc<FxHashMap<Column, u32>>,
     /// The place of the chunk that works now.
     turn: Option<u32>,
 }
@@ -177,9 +178,9 @@ const NEVER: Due = (u64::MAX, u64::MAX);
 /// Positions waiting for a tick, by the chunk whose turn they come in.
 #[derive(Debug, Default)]
 pub(crate) struct ChunkWaits {
-    due: HashMap<Column, BTreeMap<Due, IVec3>>,
+    due: FxHashMap<Column, BTreeMap<Due, IVec3>>,
     /// How many wait in each chunk that is not loaded, and in all of them.
-    away: HashMap<Column, usize>,
+    away: FxHashMap<Column, usize>,
     away_total: usize,
 }
 
@@ -306,11 +307,15 @@ fn chunk_unloaded(
     scheduled: Option<ResMut<scheduled::ScheduledBlocks>>,
     liquids: Option<ResMut<liquids::Liquids>>,
     fires: Option<ResMut<fire::FireTicks>>,
+    layers: Option<ResMut<random_ticks::TickedLayers>>,
 ) {
     let Ok(chunk) = chunks.get(removed.entity) else {
         return;
     };
     let at = (chunk.inner.x, chunk.inner.z);
+    if let Some(mut layers) = layers {
+        layers.unloaded(at);
+    }
     if let Some(mut gravity) = gravity {
         gravity.unloaded(at);
     }
@@ -333,9 +338,10 @@ fn ticking_chunks(world: &World) -> Vec<Column> {
     chunks
         .iter()
         .filter(|(_, chunk)| {
-            let flags = world.get::<ChunkStateFlags>(*chunk);
-            world.get::<ChunkData>(*chunk).is_some()
-                && flags.is_none_or(ChunkStateFlags::is_ticking)
+            world.get_entity(*chunk).is_ok_and(|chunk| {
+                let flags = chunk.get::<ChunkStateFlags>();
+                flags.is_none_or(ChunkStateFlags::is_ticking) && chunk.contains::<ChunkData>()
+            })
         })
         .map(|(at, _)| at)
         .collect()

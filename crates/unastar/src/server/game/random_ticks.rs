@@ -41,14 +41,19 @@
 use std::ops::Range;
 use std::sync::LazyLock;
 
+use bevy_ecs::prelude::{Mut, Resource, World};
 use glam::IVec3;
 use rand::Rng;
+use rustc_hash::FxHashMap;
 
 use crate::entity::systems::BlockSource;
 use crate::registry::BlockRegistry;
 use crate::registry::block::{BlockEntry, BlockId, StateValue};
 use crate::server::game::block_update::UpdateTarget;
-use crate::server::game::chunk_work::Column;
+use crate::server::game::blocks::together::together;
+use crate::server::game::chunk_work::{Column, column_of};
+use crate::world::chunk::{Chunk, ChunkRevision};
+use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags, by_itself};
 
 /// Random picks a chunk gets in a game tick for each step of `randomtickspeed`,
 /// its highest sub-chunk with a block being the `sections`th from the bottom (BDS
@@ -115,6 +120,12 @@ pub(crate) trait LitTarget: UpdateTarget {
     /// The random tick of a [`Rule::World`] block: one that needs more of the
     /// world than its blocks and light.
     fn world_tick(&mut self, _pos: IVec3, _state: u32, _rng: &mut impl Rng) {}
+
+    /// The sub-chunks over `origin`, a bit each from it up, that may hold a block a
+    /// random tick acts on.
+    fn lively(&mut self, _origin: IVec3) -> u32 {
+        u32::MAX
+    }
 }
 
 /// What a block does on a random tick.
@@ -142,6 +153,13 @@ enum Rule {
     },
     /// A plant of [`super::growth`].
     Growth(super::growth::Kind),
+}
+
+impl Rule {
+    /// Whether a random tick can do something to the block.
+    fn acts(self) -> bool {
+        !matches!(self, Self::None | Self::Oxidised)
+    }
 }
 
 struct Rules {
@@ -601,6 +619,7 @@ pub(crate) fn tick_subchunk<T: LitTarget>(
 
 /// Give the lowest `sections` sub-chunks of the chunk with the minimum corner
 /// `origin` their random ticks of a game tick at `speed`.
+#[cfg(test)]
 pub(crate) fn tick_column<T: LitTarget>(
     world: &mut T,
     origin: IVec3,
@@ -608,26 +627,141 @@ pub(crate) fn tick_column<T: LitTarget>(
     speed: u32,
     rng: &mut impl Rng,
 ) {
-    let most = MAX_PICKS.saturating_mul(sections);
-    for _ in 0..speed.saturating_mul(picks(sections)).min(most) {
-        // One draw: 8 bits for the column, 24 for the height.
-        let bits = rng.next_u32();
-        let height = ((bits >> 4) & 15) + ((bits >> 12) << 4);
-        let pos = origin
-            + IVec3::new(
-                (bits & 15) as i32,
-                (height % (sections * 16)) as i32,
-                ((bits >> 8) & 15) as i32,
-            );
-        if let Some(state) = world.block_at(pos) {
+    let Some(rules) = rules(world.registry()) else {
+        return;
+    };
+    let mut picks = Picks::new(origin, sections, speed);
+    if let Some(met) = picks.next(world, rules, rng) {
+        picks.tick_from(met, world, rules, rng);
+    }
+}
+
+/// The random picks a chunk has left in a game tick.
+struct Picks {
+    origin: IVec3,
+    sections: u32,
+    left: u32,
+}
+
+impl Picks {
+    fn new(origin: IVec3, sections: u32, speed: u32) -> Self {
+        let most = MAX_PICKS.saturating_mul(sections);
+        Self {
+            origin,
+            sections,
+            left: speed.saturating_mul(picks(sections)).min(most),
+        }
+    }
+
+    /// Go on to the next pick that meets a block it does something to. Every pick is
+    /// drawn, but only one in a lively sub-chunk is looked up. Asked anew after each
+    /// block that ticked: it may have changed which are.
+    fn next(
+        &mut self,
+        world: &mut impl LitTarget,
+        rules: &Rules,
+        rng: &mut impl Rng,
+    ) -> Option<(IVec3, u32)> {
+        let lively = world.lively(self.origin);
+        while self.left > 0 {
+            self.left -= 1;
+            // One draw: 8 bits for the column, 24 for the height.
+            let bits = rng.next_u32();
+            let height = ((bits >> 4) & 15) + ((bits >> 12) << 4);
+            let height = height % (self.sections * 16);
+            if lively >> (height / 16) & 1 == 0 {
+                continue;
+            }
+            let pos = self.origin
+                + IVec3::new((bits & 15) as i32, height as i32, ((bits >> 8) & 15) as i32);
+            if let Some(state) = world.block_at(pos)
+                && rules.get(state).acts()
+            {
+                return Some((pos, state));
+            }
+        }
+        None
+    }
+
+    /// Give the block `met` ([`Self::next`]) its random tick, and those met after it.
+    fn tick_from(
+        &mut self,
+        met: (IVec3, u32),
+        world: &mut impl LitTarget,
+        rules: &Rules,
+        rng: &mut impl Rng,
+    ) {
+        let mut next = Some(met);
+        while let Some((pos, state)) = next {
             random_tick(world, pos, state, rng);
+            next = self.next(world, rules, rng);
         }
     }
 }
 
+/// What random ticks have to know of a chunk, worked out when it changed.
+#[derive(Debug, Clone, Copy)]
+struct Layers {
+    of: ChunkRevision,
+    /// The lowest block.
+    bottom: i32,
+    /// Its sub-chunks from the bottom of the world up to the highest with a block.
+    sections: u32,
+    /// [`LitTarget::lively`].
+    lively: u32,
+}
+
+impl Layers {
+    fn new(chunk: &Chunk, rules: &Rules) -> Self {
+        // `highest_subchunk` counts from the bottom of the storage, below that of
+        // the Nether and the End.
+        let bottom = chunk.block_bounds().start;
+        let below = (bottom - Chunk::STORAGE.start) as u32 / 16;
+        let sections = u32::from(chunk.highest_subchunk()).saturating_sub(below);
+        let acts = |state| rules.get(state).acts();
+        let lively = (0..sections)
+            .filter(|section| chunk.section_may_contain(bottom + *section as i32 * 16, acts))
+            .fold(0, |lively, section| lively | 1 << section);
+        Self {
+            of: chunk.revision(),
+            bottom,
+            sections,
+            lively,
+        }
+    }
+}
+
+/// The [`Layers`] of the chunks that tick.
+#[derive(Resource, Debug, Default)]
+pub(super) struct TickedLayers(FxHashMap<Column, Layers>);
+
+impl TickedLayers {
+    pub(super) fn unloaded(&mut self, chunk: Column) {
+        self.0.remove(&chunk);
+    }
+}
+
+/// The [`Layers`] of the loaded chunk at `column`, kept while it does not change.
+fn layers(world: &mut World, column: Column, rules: &Rules) -> Option<Layers> {
+    let chunk = world
+        .get_resource::<ChunkManager>()?
+        .get_by_coords(column.0, column.1)?;
+    let chunk = &world.get::<ChunkData>(chunk)?.inner;
+    let kept = world.get_resource::<TickedLayers>()?.0.get(&column);
+    if let Some(layers) = kept.filter(|layers| layers.of == chunk.revision()) {
+        return Some(*layers);
+    }
+    let layers = Layers::new(chunk, rules);
+    world
+        .resource_mut::<TickedLayers>()
+        .0
+        .insert(column, layers);
+    Some(layers)
+}
+
 /// The live world: random tick changes go through the chunk store with
 /// block updates; pops break with drops.
-pub(super) struct Live<'w>(pub(super) &'w mut bevy_ecs::prelude::World);
+pub(super) struct Live<'w>(pub(super) &'w mut World);
 
 impl BlockSource for Live<'_> {
     fn block_at(&self, pos: IVec3) -> Option<u32> {
@@ -697,6 +831,12 @@ impl LitTarget for Live<'_> {
         super::utility::populate_nest(self.0, pos, bees);
     }
 
+    fn lively(&mut self, origin: IVec3) -> u32 {
+        let layers =
+            rules(self.0.registry()).and_then(|rules| layers(self.0, column_of(origin), rules));
+        layers.map_or(0, |layers| layers.lively)
+    }
+
     fn world_tick(&mut self, pos: IVec3, state: u32, rng: &mut impl Rng) {
         if super::nature::random_tick(self.0, pos, state, rng) {
             return;
@@ -720,7 +860,7 @@ impl LitTarget for Live<'_> {
 }
 
 /// How many trees random ticks may still try in this game tick.
-#[derive(bevy_ecs::prelude::Resource)]
+#[derive(Resource)]
 struct TreesLeft(u32);
 
 impl Default for TreesLeft {
@@ -730,7 +870,7 @@ impl Default for TreesLeft {
 }
 
 /// The `randomTickSpeed` rule, which also sets the pace of fire ([`super::fire`]).
-pub(super) fn tick_speed(world: &bevy_ecs::prelude::World) -> u32 {
+pub(super) fn tick_speed(world: &World) -> u32 {
     use unastar_data::game_rules::GameRuleValue;
     world
         .get_resource::<crate::world::rules::GameRules>()
@@ -743,7 +883,7 @@ pub(super) fn tick_speed(world: &bevy_ecs::prelude::World) -> u32 {
 
 /// Begin the random ticks of a game tick: the speed they come at, `None` when there
 /// are none.
-pub(super) fn begin(world: &mut bevy_ecs::prelude::World) -> Option<u32> {
+pub(super) fn begin(world: &mut World) -> Option<u32> {
     let registry = world.get_resource::<super::types::BlockRegistryResource>()?;
     if rules(&registry.0).is_none() {
         // Fail fast once: the rules only know the vanilla blocks.
@@ -755,37 +895,43 @@ pub(super) fn begin(world: &mut bevy_ecs::prelude::World) -> Option<u32> {
     }
     let speed = tick_speed(world);
     world.init_resource::<RandomTickRandom>();
+    world.init_resource::<TickedLayers>();
     world.insert_resource(TreesLeft::default());
     (speed > 0).then_some(speed)
 }
 
 /// Give the chunk at `column` its random ticks at `speed`, in its turn. A chunk
 /// without flags, which only tests have, gets none.
-pub(super) fn tick_chunk(world: &mut bevy_ecs::prelude::World, column: Column, speed: u32) {
-    use crate::world::ecs::{ChunkData, ChunkManager, ChunkStateFlags};
-
+pub(super) fn tick_chunk(world: &mut World, column: Column, speed: u32) {
     let chunk = world
         .get_resource::<ChunkManager>()
         .and_then(|chunks| chunks.get_by_coords(column.0, column.1));
-    let Some(chunk) = chunk.filter(|chunk| world.get::<ChunkStateFlags>(*chunk).is_some()) else {
+    if chunk.is_none_or(|chunk| world.get::<ChunkStateFlags>(chunk).is_none()) {
+        return;
+    }
+    let Some(rules) = rules(world.registry()) else {
         return;
     };
-    let Some(data) = world.get::<ChunkData>(chunk) else {
+    let Some(Layers {
+        bottom, sections, ..
+    }) = layers(world, column, rules)
+    else {
         return;
     };
-    // `highest_subchunk` counts from the bottom of the storage, below that of
-    // the Nether and the End.
-    let bottom = data.inner.block_bounds().start;
-    let below = (bottom - crate::world::Chunk::STORAGE.start) as u32 / 16;
-    let sections = u32::from(data.inner.highest_subchunk()).saturating_sub(below);
     if sections == 0 {
         return;
     }
     let origin = IVec3::new(column.0 * 16, bottom, column.1 * 16);
-    world.resource_scope(|world, mut rng: bevy_ecs::prelude::Mut<RandomTickRandom>| {
-        crate::world::ecs::by_itself(world, |world| {
-            super::blocks::together::together(world, |world| {
-                tick_column(&mut Live(world), origin, sections, speed, &mut rng.0);
+    world.resource_scope(|world, mut rng: Mut<RandomTickRandom>| {
+        let rng = &mut rng.0;
+        let mut picks = Picks::new(origin, sections, speed);
+        // Most chunks have nothing that ticks now, and nothing to tell of it.
+        let Some(met) = picks.next(&mut Live(world), rules, rng) else {
+            return;
+        };
+        by_itself(world, |world| {
+            together(world, |world| {
+                picks.tick_from(met, &mut Live(world), rules, rng);
             });
         });
     });
@@ -794,7 +940,7 @@ pub(super) fn tick_chunk(world: &mut bevy_ecs::prelude::World, column: Column, s
 /// The random source of random block ticks, its own: drawing the picks from
 /// [`crate::entity::EntityRandom`] moved every item drop's offset and
 /// velocity whenever a ticking sub-chunk existed. Seeded from entropy.
-#[derive(bevy_ecs::prelude::Resource)]
+#[derive(Resource)]
 pub(crate) struct RandomTickRandom(pub(crate) rand::rngs::StdRng);
 
 impl Default for RandomTickRandom {

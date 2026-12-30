@@ -20,7 +20,10 @@
 use std::collections::HashMap;
 
 use glam::IVec3;
+use rustc_hash::FxHashMap;
 
+#[cfg(test)]
+pub(super) use self::whole::without as without_whole_updates;
 use super::kinds::{Consumer, Kind, Table};
 use super::{Circuit, OBSERVER_PULSE, PowerSource, Redstone, renamed, with_byte};
 use crate::entity::systems::BlockSource;
@@ -28,7 +31,7 @@ use crate::registry::BlockRegistry;
 use crate::server::game::chunk_work::{Column, column_of};
 
 /// One thing an update does to the world.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Act {
     /// `old` becomes `new`.
     Write { pos: IVec3, old: u32, new: u32 },
@@ -38,7 +41,7 @@ enum Act {
     Effect { pos: IVec3, on: u32, what: Effect },
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 enum Effect {
     Head(bool),
     NoteBlock,
@@ -100,6 +103,7 @@ fn same_block(registry: &BlockRegistry, one: u32, other: u32) -> bool {
 
 /// What an update decided, for the next tick.
 #[derive(Debug, Default)]
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct Decided {
     acts: Vec<Act>,
     /// Positions the acts write, whose block updates come a tick after them.
@@ -245,17 +249,18 @@ impl Work {
 /// Things to do in a tick, for each chunk in its turn, numbered in the order they came
 /// up.
 #[derive(Debug)]
-pub(super) struct ByChunk<T>(HashMap<Column, Vec<(usize, T)>>);
+#[cfg_attr(test, derive(Clone))]
+pub(super) struct ByChunk<T>(FxHashMap<Column, Vec<(usize, T)>>);
 
 impl<T> Default for ByChunk<T> {
     fn default() -> Self {
-        Self(HashMap::new())
+        Self(FxHashMap::default())
     }
 }
 
 impl<T> ByChunk<T> {
     pub(super) fn new(all: Vec<T>, pos: impl Fn(&T) -> IVec3) -> Self {
-        let mut chunks: HashMap<Column, Vec<(usize, T)>> = HashMap::new();
+        let mut chunks: FxHashMap<Column, Vec<(usize, T)>> = FxHashMap::default();
         for (number, one) in all.into_iter().enumerate() {
             let chunk = chunks.entry(column_of(pos(&one))).or_default();
             chunk.push((number, one));
@@ -283,6 +288,7 @@ impl<T> ByChunk<T> {
 
 /// What is left to do in the running tick.
 #[derive(Debug, Default)]
+#[cfg_attr(test, derive(Clone))]
 pub(super) struct Turn {
     work: ByChunk<Work>,
     changed: Vec<(IVec3, u64, u8)>,
@@ -454,6 +460,7 @@ impl Redstone {
             (Work::Act(act), _) => {
                 if act.carry_out(world) {
                     let (pos, late) = (act.pos(), world.late_watchers(act.pos()));
+                    self.components.stir(pos);
                     self.wake_watchers(world, table, pos, self.now, late);
                 }
             }
@@ -535,13 +542,38 @@ impl Redstone {
 
     /// The end of a tick: decide what the update of the next one does, if it has one.
     pub(crate) fn decide(&mut self, registry: &BlockRegistry, world: &(impl Circuit + ?Sized)) {
-        self.decided.powered.clone_from(&self.powered);
+        // Only the lamps that are to go out in the next tick ask for it.
+        let lamps = self.lamps_off.get(&(self.now + 1)).into_iter().flatten();
+        self.decided.powered = lamps
+            .filter_map(|pos| Some((*pos, *self.powered.get(pos)?)))
+            .collect();
         self.decided.acted_on.clear();
         self.decided.gave.clear();
+        if !Self::update_tick(self.now + 1) {
+            return;
+        }
+        #[cfg(test)]
+        let whole = self.with_all_stirred();
+        self.decide_stirred(registry, world);
+        #[cfg(test)]
+        if let Some(mut whole) = whole {
+            whole.decide_stirred(registry, world);
+            self.assert_decided_like(&whole);
+        }
+    }
+
+    /// The update of the next tick, in the circuits that something stirred.
+    fn decide_stirred(&mut self, registry: &BlockRegistry, world: &(impl Circuit + ?Sized)) {
         let Some(table) = self.table.clone() else {
             return;
         };
-        if !Self::update_tick(self.now + 1) {
+        self.now += 1;
+        self.stir_waiting(world, &table);
+        self.now -= 1;
+        let stirred = self.components.take_stirred();
+        self.decided.acts.clear();
+        self.decided.written.clear();
+        if stirred.is_empty() {
             return;
         }
         let before = std::mem::take(&mut self.written);
@@ -555,11 +587,80 @@ impl Redstone {
         };
         self.now += 1;
         self.deciding = true;
-        self.update(registry, &mut overlay, &table);
+        self.update(registry, &mut overlay, &table, &stirred);
         self.deciding = false;
         self.now -= 1;
         self.pending = pending;
         self.decided.acts = overlay.acts;
         self.decided.written = std::mem::replace(&mut self.written, before);
+    }
+}
+
+/// Every update a test runs is decided a second time with all circuits stirred, as if each
+/// were looked at in every update: nothing may come of what was left out. What both share,
+/// the readings of containers, is taken a second time from every part.
+#[cfg(test)]
+mod whole {
+    use std::cell::Cell;
+    use std::collections::HashMap;
+
+    use glam::IVec3;
+
+    use super::{Circuit, Redstone, Table};
+
+    thread_local! {
+        static COMPARES: Cell<bool> = const { Cell::new(true) };
+    }
+
+    /// Run `measured` without the second update, for its work to be counted.
+    pub(in crate::server::game::redstone) fn without<R>(measured: impl FnOnce() -> R) -> R {
+        COMPARES.set(false);
+        let done = measured();
+        COMPARES.set(true);
+        done
+    }
+
+    impl Redstone {
+        pub(in crate::server::game::redstone) fn assert_all_read(
+            &self,
+            world: &mut (impl Circuit + ?Sized),
+            table: &Table,
+            readings: &HashMap<IVec3, u8>,
+        ) {
+            if COMPARES.get() {
+                let all = Self::readings(world, table, self.components.iter());
+                assert_eq!(*readings, all);
+            }
+        }
+
+        pub(super) fn with_all_stirred(&self) -> Option<Self> {
+            COMPARES.get().then(|| {
+                let mut whole = self.clone();
+                whole.components.stir_all();
+                whole
+            })
+        }
+
+        pub(super) fn assert_decided_like(&self, whole: &Self) {
+            assert_eq!(self.decided.acts, whole.decided.acts);
+            assert_eq!(self.decided.written, whole.decided.written);
+            assert_eq!(self.decided.acted_on, whole.decided.acted_on);
+            assert_eq!(self.decided.gave, whole.decided.gave);
+            assert_eq!(self.powered, whole.powered);
+            assert_eq!(self.comparators, whole.comparators);
+            assert_eq!(self.observers, whole.observers);
+            assert_eq!(self.repeaters, whole.repeaters);
+            assert_eq!(self.fresh, whole.fresh);
+            assert_eq!(self.lamps_off, whole.lamps_off);
+            assert_eq!(self.bulbs, whole.bulbs);
+            assert_eq!(self.bells, whole.bells);
+            assert_eq!(self.burnt, whole.burnt);
+            assert_eq!(self.torch_offs, whole.torch_offs);
+            assert_eq!(self.held, whole.held);
+            assert_eq!(self.lit, whole.lit);
+            assert_eq!(self.unseen, whole.unseen);
+            assert_eq!(self.was, whole.was);
+            self.pistons.assert_like(&whole.pistons);
+        }
     }
 }

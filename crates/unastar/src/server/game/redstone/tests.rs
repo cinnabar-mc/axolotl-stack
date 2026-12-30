@@ -22,12 +22,12 @@ use crate::registry::BlockRegistry;
 use crate::registry::block::StateValue;
 use crate::server::game::block_update::{UpdateTarget, changed};
 
-fn registry() -> &'static BlockRegistry {
+pub(super) fn registry() -> &'static BlockRegistry {
     BlockRegistry::vanilla()
 }
 
 /// The circuit table of the vanilla registry, built once.
-fn table() -> std::sync::Arc<super::kinds::Table> {
+pub(super) fn table() -> std::sync::Arc<super::kinds::Table> {
     static TABLE: std::sync::LazyLock<std::sync::Arc<super::kinds::Table>> =
         std::sync::LazyLock::new(|| {
             std::sync::Arc::new(super::kinds::Table::build(registry()).unwrap())
@@ -42,20 +42,20 @@ fn air() -> u32 {
 }
 
 /// A superflat cell: grass at y = -1, dirt below, bedrock at -4.
-struct Cell {
-    blocks: HashMap<IVec3, u32>,
-    redstone: Option<Redstone>,
+pub(super) struct Cell {
+    pub(super) blocks: HashMap<IVec3, u32>,
+    pub(super) redstone: Option<Redstone>,
     /// Outside changes made while the circuit steps (block updates of its
     /// own changes).
     deferred: Vec<(IVec3, u32)>,
     /// Container contents: slot -> (count, max stack).
-    containers: HashMap<IVec3, HashMap<usize, (u32, u32)>>,
+    pub(super) containers: HashMap<IVec3, HashMap<usize, (u32, u32)>>,
     /// What changes now changes in a chunk that has its turn before the observer's.
     observers_late: bool,
 }
 
 impl Cell {
-    fn new(redstone: Redstone) -> Self {
+    pub(super) fn new(redstone: Redstone) -> Self {
         Self {
             blocks: HashMap::new(),
             redstone: Some(redstone),
@@ -76,7 +76,7 @@ impl Cell {
 
     /// Set `state` at `pos` from outside the circuit, with the block update
     /// a placement triggers when `physics`.
-    fn set(&mut self, pos: IVec3, state: u32, physics: bool) {
+    pub(super) fn set(&mut self, pos: IVec3, state: u32, physics: bool) {
         UpdateTarget::write(self, pos, state);
         if physics {
             changed(self, pos, true);
@@ -90,7 +90,7 @@ impl Cell {
         changed(self, pos, false);
     }
 
-    fn step(&mut self) {
+    pub(super) fn step(&mut self) {
         // The block updates of the circuit's changes of the last tick.
         let written = self.redstone.as_mut().expect("circuit").take_written();
         for pos in written {

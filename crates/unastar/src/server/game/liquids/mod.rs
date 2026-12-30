@@ -222,6 +222,74 @@ enum Meets {
     Blocked,
 }
 
+/// What a liquid that looks for a drop finds at a position.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Cell {
+    /// The liquid cannot go there, or is there as a source.
+    Closed,
+    /// It could go on down from there.
+    Drop,
+    /// It could go on sideways only.
+    Flat,
+}
+
+/// The cells of a search for a drop along each axis: as far as water looks both ways.
+const SEARCHED: usize = 2 * (WATER_SLOPE as usize + 1) + 1;
+
+/// The search of a liquid at `from` for the nearest drop. Its ways cross, on flat ground
+/// some hundred times: each cell is asked for once.
+struct DropSearch<'a, T: ?Sized> {
+    target: &'a T,
+    kind: LiquidKind,
+    slope: i32,
+    from: IVec3,
+    cells: [Option<Cell>; SEARCHED * SEARCHED],
+}
+
+impl<T: LiquidTarget + ?Sized> DropSearch<'_, T> {
+    /// What is at `pos`, on the level of `from`.
+    fn cell(&mut self, pos: IVec3) -> Cell {
+        let at = pos - self.from + IVec3::splat(WATER_SLOPE + 1);
+        let index = at.z as usize * SEARCHED + at.x as usize;
+        if let Some(cell) = self.cells[index] {
+            return cell;
+        }
+        let (target, kind) = (self.target, self.kind);
+        let cell =
+            if Liquids::blocks_flow(target, pos, kind) || Liquids::is_source(target, pos, kind) {
+                Cell::Closed
+            } else if Liquids::blocks_flow(target, pos + IVec3::NEG_Y, kind) {
+                Cell::Flat
+            } else {
+                Cell::Drop
+            };
+        self.cells[index] = Some(cell);
+        cell
+    }
+
+    /// The cheapest way to a drop from `pos` (Beta-era flow cost), reached by side
+    /// `came`: the number of steps past the first block, or 1000 when none is within
+    /// `slope`.
+    fn cost(&mut self, pos: IVec3, steps: i32, came: usize) -> i32 {
+        let mut cost = 1000;
+        for (i, offset) in SIDES.iter().enumerate() {
+            if i == came ^ 1 {
+                continue;
+            }
+            let next = pos + *offset;
+            match self.cell(next) {
+                Cell::Closed => {}
+                Cell::Drop => return steps,
+                Cell::Flat if steps < self.slope => {
+                    cost = cost.min(self.cost(next, steps + 1, i));
+                }
+                Cell::Flat => {}
+            }
+        }
+        cost
+    }
+}
+
 /// What a rewritten block still has to do to the blocks around it, kept on a
 /// stack instead of the call stack: in a sheet of powder or lava under water
 /// every block that hardens wakes the next one, 32,761 deep after one `/fill`.
@@ -596,36 +664,6 @@ impl Liquids {
         .then_some(states.basalt)
     }
 
-    /// The cheapest way to a drop from `pos` (Beta-era flow cost): the
-    /// number of steps past the first block, or 1000 when none is within
-    /// `slope`.
-    fn flow_cost<T: LiquidTarget + ?Sized>(
-        target: &T,
-        pos: IVec3,
-        steps: i32,
-        came: usize,
-        kind: LiquidKind,
-        slope: i32,
-    ) -> i32 {
-        let mut cost = 1000;
-        for (i, offset) in SIDES.iter().enumerate() {
-            if i == came ^ 1 {
-                continue;
-            }
-            let next = pos + *offset;
-            if Self::blocks_flow(target, next, kind) || Self::is_source(target, next, kind) {
-                continue;
-            }
-            if !Self::blocks_flow(target, next + IVec3::NEG_Y, kind) {
-                return steps;
-            }
-            if steps < slope {
-                cost = cost.min(Self::flow_cost(target, next, steps + 1, i, kind, slope));
-            }
-        }
-        cost
-    }
-
     /// The sides a liquid at `pos` spreads to: those with the cheapest way
     /// to a drop.
     fn directions<T: LiquidTarget + ?Sized>(target: &T, pos: IVec3, kind: LiquidKind) -> [bool; 4] {
@@ -633,16 +671,17 @@ impl Liquids {
             LiquidKind::Water => WATER_SLOPE,
             LiquidKind::Lava => LAVA_SLOPE,
         };
-        let costs: [i32; 4] = std::array::from_fn(|i| {
-            let next = pos + SIDES[i];
-            if Self::blocks_flow(target, next, kind) || Self::is_source(target, next, kind) {
-                return 1000;
-            }
-            if !Self::blocks_flow(target, next + IVec3::NEG_Y, kind) {
-                0
-            } else {
-                Self::flow_cost(target, next, 1, i, kind, slope)
-            }
+        let mut search = DropSearch {
+            target,
+            kind,
+            slope,
+            from: pos,
+            cells: [None; SEARCHED * SEARCHED],
+        };
+        let costs: [i32; 4] = std::array::from_fn(|i| match search.cell(pos + SIDES[i]) {
+            Cell::Closed => 1000,
+            Cell::Drop => 0,
+            Cell::Flat => search.cost(pos + SIDES[i], 1, i),
         });
         let low = *costs.iter().min().unwrap_or(&1000);
         costs.map(|cost| cost == low)

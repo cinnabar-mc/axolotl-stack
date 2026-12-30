@@ -14,10 +14,11 @@
 //! (`item_use/on_block.rs`), and players standing in it are hurt
 //! (`entity/player_life/environment.rs`).
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 
 use bevy_ecs::prelude::*;
 use glam::IVec3;
+use rustc_hash::FxHashMap;
 use unastar_data::recipes::SmeltingStation;
 use zuri_nbt::NBTTag;
 
@@ -148,8 +149,8 @@ pub(super) fn used(world: &mut World, click: &Click) -> Option<bool> {
 }
 
 /// The campfires with food on them, by chunk.
-pub(in crate::server::game) fn cooking_by_chunk(world: &World) -> HashMap<Column, Vec<IVec3>> {
-    let mut out: HashMap<Column, Vec<IVec3>> = HashMap::new();
+pub(in crate::server::game) fn cooking_by_chunk(world: &World) -> FxHashMap<Column, Vec<IVec3>> {
+    let mut out: FxHashMap<Column, Vec<IVec3>> = FxHashMap::default();
     if let Some(fires) = world.get_resource::<Campfires>() {
         for pos in fires.cooking.keys() {
             let pos = IVec3::from_array(*pos);

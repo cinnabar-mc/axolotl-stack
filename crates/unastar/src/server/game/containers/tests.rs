@@ -1415,3 +1415,216 @@ fn a_full_queue_tells_nobody_what_a_container_holds() {
         }
     });
 }
+
+/// What a stack is, to compare slots by.
+fn what(stack: &ItemStack) -> (String, u8, i32) {
+    (stack.item_id().to_owned(), stack.count, stack.net_id)
+}
+
+/// A hopper that is passed over is one that would have moved nothing, whatever stands
+/// above it and below or beside it.
+#[test]
+fn hoppers_that_are_passed_over_would_have_moved_nothing() {
+    with_world(GameMode::Creative, |h| {
+        use rand::SeedableRng;
+
+        let mut rng = rand::rngs::StdRng::seed_from_u64(5);
+        let kinds = [
+            "minecraft:chest",
+            "minecraft:hopper",
+            "minecraft:furnace",
+            "minecraft:brewing_stand",
+            "minecraft:undyed_shulker_box",
+            "minecraft:ender_chest",
+            "minecraft:crafter",
+            "minecraft:barrel",
+            "minecraft:composter",
+            "minecraft:air",
+            "minecraft:stone",
+        ];
+        let items = [
+            "minecraft:stone",
+            "minecraft:coal",
+            "minecraft:bucket",
+            "minecraft:diamond_sword",
+            "minecraft:undyed_shulker_box",
+            "minecraft:potion",
+            "minecraft:blaze_powder",
+        ];
+        let hopper = IVec3::new(4, 70, 4);
+        let above = hopper + IVec3::Y;
+        // By way: pushed down, pushed aside, pulled.
+        let (mut passed, mut moved) = ([0; 3], [0; 3]);
+        for scene in 0..1200 {
+            let from_above = scene % 2 == 0;
+            let sides = [IVec3::NEG_Y, IVec3::X].map(|side| hopper + side);
+            for pos in sides {
+                h.place(pos, "minecraft:air", &[]);
+            }
+            let target = sides[usize::from(!from_above)];
+            let spots = [above, hopper, target];
+            for pos in spots {
+                let name = match pos == hopper {
+                    true => "minecraft:hopper",
+                    false => kinds[rng.gen_range(0..kinds.len())],
+                };
+                h.place(pos, "minecraft:air", &[]);
+                h.place(pos, name, &[]);
+                let world = h.world();
+                let fill = [0.0, 0.3, 1.0][rng.gen_range(0..3)];
+                let slots = command_container_slots(world, pos).map_or(0, |slots| slots.len());
+                for slot in 0..slots {
+                    if rng.gen_bool(fill) {
+                        let one = stack(items[rng.gen_range(0..items.len())], 1);
+                        let count = [1, one.max_stack_size()][rng.gen_range(0..2)];
+                        command_set_container_slot(world, pos, slot, one.with_count(count));
+                    }
+                }
+            }
+            let world = h.world();
+            let slots = |world: &World| {
+                spots.map(|pos| {
+                    let items = container(world, pos).map(|c| c.items.slots());
+                    items.map(|items| items.iter().map(what).collect::<Vec<_>>())
+                })
+            };
+            let items = container(world, hopper).unwrap().items.clone();
+            let nothing = [
+                pushes_nothing(world, &items, target, from_above),
+                pulls_nothing(world, &items, above),
+            ];
+            let before = slots(world);
+            let pushed = push_into(world, hopper, target, from_above);
+            // Once it pushed, what it can take in is another question.
+            let pulled = !pushed && pull_from(world, hopper, above, above_hopper(hopper));
+            let push = usize::from(!from_above);
+            for (way, did, nothing) in [(push, pushed, nothing[0]), (2, pulled, nothing[1])] {
+                assert!(!(did && nothing), "{scene}: {before:?}");
+                moved[way] += usize::from(did);
+                passed[way] += usize::from(nothing);
+            }
+            if !pushed && !pulled {
+                assert_eq!(slots(world), before, "{scene}");
+            }
+        }
+        assert!(passed.iter().all(|n| *n > 100), "passed over: {passed:?}");
+        assert!(moved.iter().all(|n| *n > 40), "moved: {moved:?}");
+    });
+}
+
+/// A hopper beside a furnace or a brewing stand is judged by what goes in from the side:
+/// fuel, and nothing that only the top takes.
+#[test]
+fn a_hopper_at_a_side_is_passed_over_by_what_the_side_takes() {
+    with_world(GameMode::Creative, |h| {
+        let hopper = IVec3::new(4, 70, 4);
+        let beside = hopper + IVec3::X;
+        for (block, item, slot) in [
+            ("minecraft:furnace", "minecraft:coal", Some(1)),
+            ("minecraft:furnace", "minecraft:cobblestone", None),
+            ("minecraft:brewing_stand", "minecraft:blaze_powder", Some(4)),
+            ("minecraft:brewing_stand", "minecraft:nether_wart", None),
+        ] {
+            for pos in [hopper, beside] {
+                h.place(pos, "minecraft:air", &[]);
+            }
+            let east = ("facing_direction", StateValue::Int(5));
+            h.place(hopper, "minecraft:hopper", &[east]);
+            h.place(beside, block, &[]);
+            let world = h.world();
+            assert!(command_set_container_slot(world, hopper, 0, stack(item, 2)));
+            assert!(load(world, beside).is_some());
+            let nothing = |world: &World, from_above| {
+                let items = &container(world, hopper).unwrap().items;
+                pushes_nothing(world, items, beside, from_above)
+            };
+            let takes = slot.is_some();
+            assert_eq!(nothing(world, false), !takes, "{item} into {block}");
+            assert_eq!(hopper_push(world, hopper), takes, "{item} into {block}");
+            let slots = |world: &World| container(world, beside).unwrap().items.clone();
+            let Some(slot) = slot else {
+                assert!(slots(world).slots().iter().all(ItemStack::is_empty));
+                assert!(!nothing(world, true), "{block} takes {item} from above");
+                continue;
+            };
+            assert_eq!(slots(world).item(slot).unwrap().item_id(), item);
+            assert!(!nothing(world, false), "there is room for more");
+            let full = stack(item, 64);
+            assert!(command_set_container_slot(world, beside, slot, full));
+            assert!(nothing(world, false), "{block} is full of {item}");
+            assert!(!hopper_push(world, hopper));
+        }
+    });
+}
+
+/// A chest that is loaded but has its loot yet to roll is not passed over: a hopper that
+/// reaches it rolls the loot, also one with nothing to give.
+#[test]
+fn a_hopper_rolls_the_loot_of_a_chest_that_is_loaded() {
+    use crate::world::block_entity::LootTable;
+    with_world(GameMode::Creative, |h| {
+        let hopper = IVec3::new(4, 70, 4);
+        let sides = [hopper - IVec3::Y, hopper + IVec3::Y];
+        for chest in sides {
+            for pos in sides {
+                h.place(pos, "minecraft:air", &[]);
+            }
+            h.place(hopper, "minecraft:hopper", &[]);
+            let state = h.state("minecraft:chest", &[north()]);
+            let chunk = h.chunk;
+            let world = h.world();
+            super::super::blocks::set_block(world, chest, state, false);
+            let table = LootTable::Bedrock("loot_tables/chests/simple_dungeon.json", 4242);
+            let actor = BlockEntity::generated(chest.to_array(), "Chest", &[], Some(table), None);
+            let mut data = world.get_mut::<ChunkData>(chunk).unwrap();
+            data.inner.set_block_entity(actor);
+            for pos in [hopper, chest] {
+                assert!(load(world, pos).is_some());
+            }
+            let waits = |world: &World| container(world, chest).unwrap().has_loot_table();
+            assert!(waits(world));
+            assert!(settled_view(world, chest).is_none());
+            let items = container(world, hopper).unwrap().items.clone();
+            assert!(!pushes_nothing(world, &items, chest, true));
+            assert!(!pulls_nothing(world, &items, chest));
+            let under = chest.y < hopper.y;
+            let moved = match under {
+                true => hopper_push(world, hopper),
+                false => hopper_pull(world, hopper),
+            };
+            assert_eq!(moved, !under, "it is empty, and takes what was rolled");
+            assert!(!waits(world));
+            let rolled = &container(world, chest).unwrap().items;
+            assert!(rolled.slots().iter().any(|stack| !stack.is_empty()));
+        }
+    });
+}
+
+/// The slots seen where they lie are those of a view, of both halves of a double chest too.
+/// What a view would have to make ready first is not seen.
+#[test]
+fn slots_are_seen_where_they_lie_as_a_view_shows_them() {
+    with_world(GameMode::Creative, |h| {
+        let halves = [IVec3::new(4, 70, 4), IVec3::new(5, 70, 4)];
+        for (count, pos) in (1..).zip(halves) {
+            h.place(pos, "minecraft:chest", &[north()]);
+            let one = stack("minecraft:stone", count);
+            assert!(command_set_container_slot(h.world(), pos, 3, one));
+        }
+        for pos in halves {
+            let world = h.world();
+            let (kind, copied) = view(world, pos).unwrap();
+            assert_eq!(copied.size(), 54);
+            let (lies, slots) = settled_view(world, pos).unwrap();
+            assert_eq!(lies, kind);
+            let lying: Vec<_> = slots.into_iter().flatten().map(what).collect();
+            assert_eq!(lying, copied.slots().iter().map(what).collect::<Vec<_>>());
+        }
+        let world = h.world();
+        world.resource_mut::<BlockContainers>().live.clear();
+        assert!(
+            settled_view(world, halves[0]).is_none(),
+            "nobody read it yet"
+        );
+    });
+}

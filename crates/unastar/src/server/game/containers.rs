@@ -52,6 +52,7 @@ use jolyne::valentine::{
     McpePacket, Vec3,
 };
 use rand::Rng;
+use rustc_hash::FxHashMap;
 use tracing::warn;
 
 use crate::block_entity::{BlockContainer, ContainerKind, Pair, burn_ticks, is_shulker_box};
@@ -391,6 +392,27 @@ fn view(world: &mut World, pos: IVec3) -> Option<(ContainerKind, Inventory)> {
         slots.extend_from_slice(container(world, other)?.items.slots());
     }
     Some((kind, Inventory::from_slots(slots)))
+}
+
+/// The slots of [`view`] where they lie, those of the lead first. `None` without a
+/// container, and when a view would have to make something ready first: read the actor,
+/// roll its loot or part a pair.
+fn settled_view(world: &World, pos: IVec3) -> Option<(ContainerKind, [&[ItemStack]; 2])> {
+    let (kind, _) = kind_at(world, pos)?;
+    let settled =
+        |pos| container(world, pos).filter(|half| half.kind == kind && !half.has_loot_table());
+    let half = settled(pos)?;
+    let loaded = |other: &IVec3| chunk_entity(world, *other).is_some();
+    let Some(other) = pair_pos(half).filter(loaded) else {
+        return Some((kind, [half.items.slots(), &[]]));
+    };
+    let pairs = kind.pairs() && kind_at(world, other)?.0 == kind;
+    let second = settled(other).filter(|other| pairs && pair_pos(other) == Some(pos))?;
+    let mut halves = [half.items.slots(), second.items.slots()];
+    if !half.pair?.lead {
+        halves.reverse();
+    }
+    Some((kind, halves))
 }
 
 /// Store a view back into the halves it came from and save them.
@@ -1504,8 +1526,8 @@ pub(crate) fn begin_tick(world: &mut World) {
 }
 
 /// The furnaces, hoppers and brewing stands of each chunk.
-pub(super) fn ticking_by_chunk(world: &World) -> HashMap<Column, Vec<IVec3>> {
-    let mut out: HashMap<Column, Vec<IVec3>> = HashMap::new();
+pub(super) fn ticking_by_chunk(world: &World) -> FxHashMap<Column, Vec<IVec3>> {
+    let mut out: FxHashMap<Column, Vec<IVec3>> = FxHashMap::default();
     if let Some(containers) = world.get_resource::<BlockContainers>() {
         for pos in &containers.ticking {
             let pos = IVec3::from_array(*pos);
@@ -1726,12 +1748,16 @@ pub(crate) fn settle_furnaces(world: &mut World, min: IVec3, max: IVec3) {
 fn tick_furnace(world: &mut World, pos: IVec3, kind: ContainerKind) {
     let smelter = kind.smelter().expect("furnace kinds smelt");
     let cook = i32::from(smelter.cook_ticks);
-    let Some(snapshot) = container(world, pos).cloned() else {
+    let Some(furnace) = container(world, pos) else {
         return;
     };
+    let mut can = can_burn(world, furnace);
+    if !can && furnace.furnace.lit_time == 0 && furnace.furnace.cook_time == 0 {
+        return;
+    }
+    let snapshot = furnace.clone();
     let mut furnace = snapshot.clone();
     let was_lit = furnace.furnace.lit_time > 0;
-    let mut can = can_burn(world, &furnace);
     let mut slots_changed = false;
     if furnace.furnace.lit_time > 0 {
         furnace.furnace.lit_time -= 1;
@@ -1859,6 +1885,12 @@ fn insert_one(slots: &mut Inventory, range: std::ops::Range<usize>, stack: &Item
     false
 }
 
+/// Whether one item of `stack` finds room in `slots` ([`insert_one`]).
+fn has_room<'a>(mut slots: impl Iterator<Item = &'a ItemStack>, stack: &ItemStack) -> bool {
+    slots
+        .any(|slot| slot.is_empty() || slot.count < slot.max_stack_size() && slot.comparable(stack))
+}
+
 /// Slots of a container a hopper may insert `stack` into, entering from
 /// above (`from_above`) or a side.
 fn insert_range(
@@ -1899,23 +1931,29 @@ fn insert_into(
         .is_some_and(|range| insert_one(slots, range, stack))
 }
 
-/// Slots a hopper below may pull from.
-fn extract_slots(kind: ContainerKind, slots: &Inventory) -> Vec<usize> {
+/// Whether a hopper below may pull `stack` from `slot`.
+fn gives(kind: ContainerKind, slot: usize, stack: &ItemStack) -> bool {
     match kind {
-        ContainerKind::EnderChest => Vec::new(),
+        ContainerKind::EnderChest => false,
         _ if kind.smelter().is_some() => {
-            let mut out = vec![2];
-            if slots
-                .item(1)
-                .is_some_and(|fuel| fuel.item_id() == "minecraft:bucket")
-            {
-                out.push(1);
-            }
-            out
+            slot == 2 || slot == 1 && stack.item_id() == "minecraft:bucket"
         }
-        ContainerKind::BrewingStand => brewing::BOTTLES.collect(),
-        _ => (0..slots.size()).collect(),
+        ContainerKind::BrewingStand => brewing::BOTTLES.contains(&slot),
+        _ => true,
     }
+}
+
+/// Slots a hopper below may pull from, in the order it does: what a furnace made first.
+fn extract_slots(kind: ContainerKind, slots: &Inventory) -> Vec<usize> {
+    let stacks = slots.slots().iter().enumerate();
+    let mut out: Vec<usize> = stacks
+        .filter(|(slot, stack)| gives(kind, *slot, stack))
+        .map(|(slot, _)| slot)
+        .collect();
+    if kind.smelter().is_some() {
+        out.reverse();
+    }
+    out
 }
 
 /// A hopper's cooldown runs in every tick; it moves items in every second one, when
@@ -1954,8 +1992,40 @@ fn tick_hopper(world: &mut World, pos: IVec3, moves: bool) {
     }
 }
 
+/// Whether a hopper with `items` surely puts nothing into what is at `target`: most have
+/// nothing to give, or stand over a full chest. Told without a copy of the slots.
+fn pushes_nothing(world: &World, items: &Inventory, target: IVec3, from_above: bool) -> bool {
+    let mut stacks = items.slots().iter().filter(|stack| !stack.is_empty());
+    let Some((kind, slots)) = settled_view(world, target) else {
+        return stacks.next().is_none() && kind_at(world, target).is_none();
+    };
+    let slots = || slots.into_iter().flatten();
+    stacks.all(|stack| {
+        // A crafter chooses the slot itself.
+        kind != ContainerKind::Crafter
+            && insert_range(world, kind, slots().count(), stack, from_above)
+                .is_none_or(|range| !has_room(slots().take(range.end).skip(range.start), stack))
+    })
+}
+
+/// Whether a hopper with `items` surely takes nothing out of the container at `above`.
+fn pulls_nothing(world: &World, items: &Inventory, above: IVec3) -> bool {
+    settled_view(world, above).is_some_and(|(kind, slots)| {
+        (slots.into_iter().flatten().enumerate()).all(|(slot, stack)| {
+            stack.is_empty() || !gives(kind, slot, stack) || !has_room(items.slots().iter(), stack)
+        })
+    })
+}
+
 fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     let target = hopper_target(world, pos);
+    let from_above = target == pos + IVec3::NEG_Y;
+    let idle = |hopper: &BlockContainer| pushes_nothing(world, &hopper.items, target, from_above);
+    !container(world, pos).is_none_or(idle) && push_into(world, pos, target, from_above)
+}
+
+/// Push one item of the hopper at `pos` into what is at `target`.
+fn push_into(world: &mut World, pos: IVec3, target: IVec3, from_above: bool) -> bool {
     let Some((target_kind, mut target_slots)) =
         load(world, target).and_then(|_| view(world, target))
     else {
@@ -1964,7 +2034,6 @@ fn hopper_push(world: &mut World, pos: IVec3) -> bool {
     let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
         return false;
     };
-    let from_above = target == pos + IVec3::NEG_Y;
     let wakes = target_kind == ContainerKind::Hopper
         && (0..target_slots.size()).all(|slot| target_slots.item(slot).unwrap().is_empty());
     for slot in 0..hopper.size() {
@@ -2025,15 +2094,33 @@ fn push_into_actor(world: &mut World, pos: IVec3, target: IVec3) -> bool {
     false
 }
 
-fn hopper_pull(world: &mut World, pos: IVec3) -> bool {
-    let above = pos + IVec3::Y;
-    let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
-        return false;
-    };
-    // The block space above the hopper, where items rest on it.
-    let area = Aabb {
+/// The block space above the hopper at `pos`, where items rest on it.
+fn above_hopper(pos: IVec3) -> Aabb {
+    Aabb {
         min: pos.as_dvec3() + DVec3::new(0.0, 0.5, 0.0),
         max: pos.as_dvec3() + DVec3::new(1.0, 2.0, 1.0),
+    }
+}
+
+fn hopper_pull(world: &mut World, pos: IVec3) -> bool {
+    let above = pos + IVec3::Y;
+    if container(world, pos).is_none_or(|hopper| pulls_nothing(world, &hopper.items, above)) {
+        return false;
+    }
+    let area = above_hopper(pos);
+    if super::blocks::block_at(world, above.into()) == Some(*crate::world::chunk::blocks::AIR)
+        && actors::none_in(world, above, area)
+    {
+        return false;
+    }
+    pull_from(world, pos, above, area)
+}
+
+/// Pull one item of the container at `above`, or the items in `area`, into the hopper at
+/// `pos`.
+fn pull_from(world: &mut World, pos: IVec3, above: IVec3, area: Aabb) -> bool {
+    let Some(mut hopper) = container(world, pos).map(|c| c.items.clone()) else {
+        return false;
     };
     let pulled = pull_from_container(world, above, &mut hopper, None)
         .unwrap_or_else(|| pull_items(world, area, &mut hopper));

@@ -42,6 +42,7 @@ use std::collections::{BTreeMap, HashMap};
 
 use bevy_ecs::prelude::*;
 use glam::{DVec3, IVec3};
+use rustc_hash::FxHashMap;
 use unastar_data::commands::CommandPermission;
 
 use super::command_block::{CommandBlock, Mode, Output};
@@ -84,7 +85,7 @@ pub(crate) struct CommandBlocks {
     starts: BTreeMap<u64, usize>,
     live: HashMap<IVec3, CommandBlock>,
     /// By chunk, then by tick, then in the order they were asked for.
-    due: HashMap<Column, BTreeMap<u64, BTreeMap<u64, IVec3>>>,
+    due: FxHashMap<Column, BTreeMap<u64, BTreeMap<u64, IVec3>>>,
     /// The tick each waiting block is due in, one at most, and its place there.
     waiting: HashMap<IVec3, (u64, u64)>,
     /// How often a block was asked for.
