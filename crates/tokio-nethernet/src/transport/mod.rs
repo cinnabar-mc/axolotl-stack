@@ -15,14 +15,16 @@ use std::io;
 use std::net::{IpAddr, SocketAddr};
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::task::Poll;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use bytes::BytesMut;
 use parking_lot::Mutex;
 use tokio::io::ReadBuf;
 use tokio::net::UdpSocket;
 use tokio::sync::{Notify, mpsc};
+use tokio_util::sync::CancellationToken;
 
 use crate::error::{NetherNetError, panic_message};
 use session::Session;
@@ -48,9 +50,9 @@ impl ConnectionMonitor {
 
     /// Bytes awaiting acknowledgement on both data channels.
     pub fn queued_bytes(&self) -> usize {
-        self.0
-            .upgrade()
-            .map_or(0, |connection| connection.session.lock().buffered())
+        self.0.upgrade().map_or(0, |connection| {
+            connection.queued_bytes.load(Ordering::Relaxed)
+        })
     }
 
     /// Smoothed SCTP round trip once measured.
@@ -59,15 +61,20 @@ impl ConnectionMonitor {
     }
 }
 
+/// Route changes and session output share a lock so a send cannot overtake registration.
+struct ConnectionState {
+    session: Session,
+    leases: Vec<Lease>,
+    chosen: Option<ice::Pair>,
+}
+
 /// One NetherNet connection shared by its stream, negotiation and driver.
 pub(crate) struct Connection {
-    session: Mutex<Session>,
+    session: Mutex<ConnectionState>,
+    queued_bytes: AtomicUsize,
+    rtt_millis: AtomicU64,
+    finished: CancellationToken,
     sockets: Vec<Arc<UdpSocket>>,
-    /// Its part in each of `sockets`, when it shares them with others. It does not read them
-    /// itself then.
-    leases: Vec<Lease>,
-    /// The address it goes on at, as its leases know it.
-    chosen: Mutex<Option<(SocketAddr, SocketAddr)>>,
     /// Shared mDNS socket, bound on the first query (`None` if binding failed).
     mdns: std::sync::OnceLock<Option<UdpSocket>>,
     driver: Notify,
@@ -80,18 +87,36 @@ impl Connection {
         leases: Vec<Lease>,
     ) -> Arc<Self> {
         Arc::new(Self {
-            session: Mutex::new(session),
+            session: Mutex::new(ConnectionState {
+                session,
+                leases,
+                chosen: None,
+            }),
+            queued_bytes: AtomicUsize::new(0),
+            rtt_millis: AtomicU64::new(0),
+            finished: CancellationToken::new(),
             sockets,
-            leases,
-            chosen: Mutex::default(),
             mdns: std::sync::OnceLock::new(),
             driver: Notify::new(),
         })
     }
 
-    /// SCTP smoothed round-trip time; a plain lock, no timer or transmit work.
-    pub(crate) fn rtt(&self) -> Option<std::time::Duration> {
-        self.session.lock().rtt()
+    /// Zero denotes an unavailable measurement.
+    pub(crate) fn rtt(&self) -> Option<Duration> {
+        let millis = self.rtt_millis.load(Ordering::Relaxed);
+        (millis != 0).then(|| Duration::from_millis(millis))
+    }
+
+    /// Wake signaling cleanup even if the stream closed before the waiter started.
+    fn finish(&self) {
+        self.queued_bytes.store(0, Ordering::Relaxed);
+        self.rtt_millis.store(0, Ordering::Relaxed);
+        self.finished.cancel();
+    }
+
+    /// Wait for termination without keeping this connection alive.
+    pub(crate) fn finished(&self) -> impl Future<Output = ()> + use<> {
+        self.finished.clone().cancelled_owned()
     }
 
     /// Run `f` on the session with panic containment, then send every datagram
@@ -101,50 +126,48 @@ impl Connection {
         context: &'static str,
         f: impl FnOnce(&mut Session, Instant) -> R,
     ) -> Result<R, NetherNetError> {
-        let mut session = self.session.lock();
+        let mut state = self.session.lock();
+        let session = &mut state.session;
         let now = Instant::now();
-        let result = guarded(&mut session, context, |session| f(session, now));
+        let result = guarded(session, context, |session| f(session, now));
         // Timers made due by this call (e.g. ICE checks after `start`) run
         // here rather than waiting for the driver to be scheduled.
-        let wake = guarded(&mut session, "timer", |session| {
+        let wake = guarded(session, "timer", |session| {
             for _ in 0..4 {
                 if session.poll_timeout().is_none_or(|due| due > now) {
                     break;
                 }
                 session.handle_timeout(now);
             }
+            if !session.is_finished() {
+                self.queued_bytes
+                    .store(session.buffered(), Ordering::Relaxed);
+                let rtt = session.rtt().unwrap_or_default().as_millis();
+                self.rtt_millis.store(rtt as u64, Ordering::Relaxed);
+            }
             session.driver_needs_wake()
         })
         .unwrap_or(true);
-        self.tell_chosen(&session);
-        let blocked = self.send_transmits(&mut session);
-        if blocked || wake || session.is_finished() {
+        let finished = session.is_finished();
+        let pair = if finished {
+            None
+        } else {
+            session.chosen_pair()
+        };
+        state.tell_chosen(pair);
+        let blocked = self.send_transmits(&mut state);
+        if finished {
+            self.finish();
+        }
+        if blocked || wake || finished {
             self.driver.notify_one();
         }
         result
     }
 
-    /// Lets a shared socket know at which address the session goes on.
-    fn tell_chosen(&self, session: &Session) {
-        if self.leases.is_empty() {
-            return;
-        }
-        let pair = session.chosen_pair();
-        let mut chosen = self.chosen.lock();
-        if pair != *chosen {
-            *chosen = pair;
-            let lease = |local| self.leases.iter().find(|lease| lease.local() == local);
-            if let Some((local, remote)) = pair
-                && let Some(lease) = lease(local)
-            {
-                lease.choose(remote);
-            }
-        }
-    }
-
     /// Send queued datagrams in order; returns whether the socket blocked.
-    fn send_transmits(&self, session: &mut Session) -> bool {
-        let transmits = session.transmits_mut();
+    fn send_transmits(&self, state: &mut ConnectionState) -> bool {
+        let transmits = state.session.transmits_mut();
         let mut sent = 0;
         for transmit in transmits.iter() {
             let socket = if transmit.socket == ice::MDNS_SOCKET {
@@ -156,7 +179,7 @@ impl Connection {
                 };
                 socket
             } else {
-                if let Some(lease) = self.leases.get(transmit.socket) {
+                if let Some(lease) = state.leases.get_mut(transmit.socket) {
                     lease.expect(transmit.to);
                 }
                 &*self.sockets[transmit.socket]
@@ -173,6 +196,15 @@ impl Connection {
 
     pub(crate) fn close(&self) {
         let _ = self.with("close", |session, now| session.close(now));
+    }
+
+    /// A concurrent failure leaves unread messages for the stream to drain.
+    pub(crate) fn close_if_open(&self) {
+        let _ = self.with("close", |session, now| {
+            if !session.is_finished() {
+                session.close(now);
+            }
+        });
     }
 
     fn mdns_socket(&self) -> Option<&UdpSocket> {
@@ -193,6 +225,26 @@ impl Connection {
         } else {
             self.sockets.get(index).map(|socket| &**socket)
         }
+    }
+}
+
+impl ConnectionState {
+    /// Relinquish only this lease's old route. Its STUN and fallback subscriptions stay.
+    fn tell_chosen(&mut self, pair: Option<ice::Pair>) {
+        if self.leases.is_empty() || pair == self.chosen {
+            return;
+        }
+        if let Some((local, remote)) = self.chosen
+            && let Some(lease) = self.leases.iter().find(|lease| lease.local() == local)
+        {
+            lease.retire(remote);
+        }
+        if let Some((local, remote)) = pair
+            && let Some(lease) = self.leases.iter_mut().find(|lease| lease.local() == local)
+        {
+            lease.choose(remote);
+        }
+        self.chosen = pair;
     }
 }
 
@@ -297,7 +349,11 @@ fn bind(address: SocketAddr) -> io::Result<UdpSocket> {
 /// skipped until the next wake, so a persistent error cannot spin the driver.
 const MAX_RECV_ERRORS: usize = 16;
 
-async fn recv_any(connection: &Connection, buf: &mut [u8]) -> (usize, usize, SocketAddr) {
+async fn recv_any(
+    connection: &Connection,
+    shared: bool,
+    buf: &mut Vec<u8>,
+) -> (usize, usize, SocketAddr) {
     poll_fn(|cx| {
         let mut errored = false;
         let mdns = connection
@@ -306,13 +362,16 @@ async fn recv_any(connection: &Connection, buf: &mut [u8]) -> (usize, usize, Soc
             .and_then(Option::as_ref)
             .map(|socket| (ice::MDNS_SOCKET, socket));
         // Shared sockets are read by their own tasks.
-        let own = if connection.leases.is_empty() {
+        let own = if !shared {
             &connection.sockets[..]
         } else {
             &[]
         };
         let own = own.iter().map(|socket| &**socket).enumerate();
         for (index, socket) in own.chain(mdns) {
+            if buf.is_empty() {
+                buf.resize(RECV_BUFFER, 0);
+            }
             for _ in 0..MAX_RECV_ERRORS {
                 let mut read = ReadBuf::new(buf);
                 match socket.poll_recv_from(cx, &mut read) {
@@ -335,20 +394,23 @@ async fn recv_any(connection: &Connection, buf: &mut [u8]) -> (usize, usize, Soc
 }
 
 /// The per-connection driver: socket input, timers and blocked output. Exits
-/// once the session is closed.
+/// once the session closes or fails.
 async fn drive(connection: Arc<Connection>, mut inbox: Option<mpsc::Receiver<Inbound>>) {
-    let mut buf = vec![0u8; RECV_BUFFER];
+    let mut buf = Vec::new();
+    let shared = inbox.is_some();
     let sleep = tokio::time::sleep(std::time::Duration::from_secs(3600));
     let mut last_due = None;
     tokio::pin!(sleep);
     loop {
         let (deadline, blocked_socket) = {
-            let mut session = connection.session.lock();
-            if session.is_closed() {
+            let mut state = connection.session.lock();
+            let session = &mut state.session;
+            if session.is_finished() {
                 return;
             }
-            let Ok(deadline) = guarded(&mut session, "timer", |session| session.poll_timeout())
-            else {
+            let Ok(deadline) = guarded(session, "timer", |session| session.poll_timeout()) else {
+                state.tell_chosen(None);
+                connection.finish();
                 return;
             };
             session.set_driver_deadline(deadline);
@@ -371,7 +433,7 @@ async fn drive(connection: Arc<Connection>, mut inbox: Option<mpsc::Receiver<Inb
         }
         tokio::select! {
             biased;
-            (index, len, from) = recv_any(&connection, &mut buf) => {
+            (index, len, from) = recv_any(&connection, shared, &mut buf) => {
                 let Some(socket) = connection.socket(index) else { continue };
                 let mut first = Some((len, from));
                 let _ = connection.with("receive", |session, now| {
@@ -603,6 +665,47 @@ impl Connection {
     }
 
     pub(crate) fn is_finished(&self) -> bool {
-        self.with("state", |s, _| s.is_finished()).unwrap_or(true)
+        self.finished.is_cancelled()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn monitor_reads_while_session_is_locked() {
+        let connection = crate::test_support::idle_connection();
+        let monitor = ConnectionMonitor::new(&connection);
+        let (tx, rx) = std::sync::mpsc::channel();
+        let guard = connection.session.lock();
+        let reader = std::thread::spawn(move || {
+            tx.send((monitor.queued_bytes(), monitor.rtt())).unwrap();
+        });
+        let result = rx.recv_timeout(std::time::Duration::from_secs(2));
+        drop(guard);
+        reader.join().unwrap();
+        assert_eq!(result.unwrap(), (0, None));
+    }
+
+    #[tokio::test]
+    async fn signaling_waiters_observe_early_and_late_termination() {
+        for failed in [false, true] {
+            let connection = crate::test_support::idle_connection();
+            let before = connection.finished();
+            tokio::pin!(before);
+            assert!(futures::poll!(&mut before).is_pending());
+            if failed {
+                connection
+                    .with("fail", |session, _| {
+                        session.fail(NetherNetError::ConnectionClosed)
+                    })
+                    .unwrap();
+            } else {
+                connection.close();
+            }
+            assert!(futures::poll!(&mut before).is_ready());
+            assert!(futures::poll!(std::pin::pin!(connection.finished())).is_ready());
+        }
     }
 }

@@ -71,11 +71,8 @@ impl Iterator for Segments<'_> {
         let len = self.payload.len().min(self.max_segment_payload);
         let (fragment, rest) = self.payload.split_at(len);
         self.payload = rest;
-        let mut frame = Vec::with_capacity(len + 1);
         // `segment_count` bounded the count to 255, so this cannot truncate.
-        frame.push(self.remaining as u8);
-        frame.extend_from_slice(fragment);
-        Some(Bytes::from(frame))
+        Some(frame(self.remaining as u8, fragment))
     }
 
     #[inline]
@@ -85,6 +82,28 @@ impl Iterator for Segments<'_> {
 }
 
 impl ExactSizeIterator for Segments<'_> {}
+
+/// SCTP retains one contiguous buffer per segment until acknowledgement.
+fn frame(remaining: u8, payload: &[u8]) -> Bytes {
+    let mut frame = Vec::with_capacity(payload.len() + 1);
+    frame.push(remaining);
+    frame.extend_from_slice(payload);
+    Bytes::from(frame)
+}
+
+/// Reuse an exclusive allocation with room for the countdown byte.
+pub(crate) fn single_segment(payload: Bytes) -> Bytes {
+    if !payload.is_unique() {
+        return frame(0, &payload);
+    }
+    // A slice hides its prefix from BytesMut::capacity(). SCTP retains the whole allocation.
+    let mut buf = Vec::from(payload);
+    if buf.capacity() == buf.len() || buf.capacity() > buf.len().saturating_mul(2).max(256) {
+        return frame(0, &buf);
+    }
+    buf.insert(0, 0);
+    Bytes::from(buf)
+}
 
 /// Reassembles reliable segments and unwraps unreliable ones.
 ///
@@ -233,6 +252,40 @@ mod tests {
 
     fn reassembler(max_message_size: usize, timeout: Duration) -> Reassembler {
         Reassembler::new(10, max_message_size, timeout)
+    }
+
+    #[test]
+    fn single_segment_reuses_exclusive_storage_and_preserves_shared_payloads() {
+        let mut payload = BytesMut::with_capacity(4);
+        payload.extend_from_slice(b"abc");
+        let allocation = payload.as_ptr();
+        let framed = single_segment(payload.freeze());
+        assert_eq!(framed.as_ptr(), allocation);
+        assert_eq!(framed.as_ref(), b"\0abc");
+
+        let shared = Bytes::copy_from_slice(b"abc");
+        assert_eq!(single_segment(shared.clone()), framed);
+        assert_eq!(shared.as_ref(), b"abc");
+        assert_eq!(single_segment(Bytes::from_static(b"abc")), framed);
+
+        for capacity in [3, 65536] {
+            let mut buf = BytesMut::with_capacity(capacity);
+            buf.extend_from_slice(b"abc");
+            let framed = single_segment(buf.freeze()).try_into_mut().unwrap();
+            assert_eq!(framed.as_ref(), b"\0abc");
+            assert_eq!(framed.capacity(), 4);
+        }
+    }
+
+    #[test]
+    fn a_short_suffix_does_not_pin_the_original_allocation() {
+        let mut large = BytesMut::with_capacity(65_536);
+        let mut suffix = large.split_off(65_530);
+        suffix.extend_from_slice(b"abc");
+        drop(large);
+        let frame = Vec::from(single_segment(suffix.freeze()));
+        assert_eq!(frame, b"\0abc");
+        assert_eq!(frame.capacity(), frame.len());
     }
 
     #[test]
