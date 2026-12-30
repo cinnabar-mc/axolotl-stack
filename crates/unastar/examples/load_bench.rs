@@ -42,6 +42,7 @@ use jolyne::valentine::{McpePacket, McpePacketData, McpePacketName, PlayerAuthIn
 use jolyne::{BedrockStream, Client, ClientConfig, ClientHandshakeConfig, Play};
 use serde::Serialize;
 use tokio::time::Instant;
+use unastar::server::tick_log::TimingSummary;
 
 /// Elytra cruising speed in blocks per second (a rocket-boosted glide).
 const DEFAULT_FLY_SPEED: f32 = 30.0;
@@ -902,13 +903,7 @@ async fn fly(
     let flown = ((position.x - start.x).powi(2) + (position.z - start.z).powi(2)).sqrt();
     let now = Instant::now();
     latencies.extend(waiting.values().map(|(at, _)| ms(now - *at)));
-    latencies.sort_by(f64::total_cmp);
-    let percentile = |p: f64| {
-        latencies
-            .get(((latencies.len() as f64 - 1.0) * p).round() as usize)
-            .copied()
-            .unwrap_or(0.0)
-    };
+    let latency = TimingSummary::of(&mut latencies).unwrap_or_default();
     FlightResult {
         seconds: args.fly_seconds,
         speed: args.fly_speed,
@@ -923,9 +918,9 @@ async fn fly(
         nearest_missing_at_worst: worst.1,
         columns_entered: entered,
         holes_per_second: holes as f64 / f64::from(args.fly_seconds),
-        view_latency_p50_ms: percentile(0.5),
-        view_latency_p99_ms: percentile(0.99),
-        view_latency_max_ms: latencies.last().copied().unwrap_or(0.0),
+        view_latency_p50_ms: latency.p50,
+        view_latency_p99_ms: latency.p99,
+        view_latency_max_ms: latency.max,
         hole_samples,
         catch_up_ms,
     }

@@ -38,6 +38,7 @@ use crate::item::test_support::stack;
 use crate::registry::block::BlockNetworkIds;
 use crate::server::game::inventory::wire_item;
 use crate::server::game::{GameServer, PlayerSpawnData, ServerConfig};
+use crate::server::tick_log::median;
 
 const WARMUP_TICKS: usize = 40;
 const MEASURED_TICKS: usize = 200;
@@ -138,7 +139,7 @@ fn players(count: usize) -> Players {
     schedule.add_systems(
         stage_end
             .after(PacketApplySet)
-            .before(crate::ecs::PhysicsSet),
+            .before(crate::ecs::BlockWorkSet),
     );
     Players {
         server,
@@ -264,11 +265,6 @@ fn borrowed(packet: &McpePacketData) -> BorrowedMcpePacket {
     let mut buf = BytesMut::new();
     packet.encode_inner(&mut buf, 0, 0).unwrap();
     BorrowedMcpePacket::decode_inner(&mut buf.freeze()).unwrap()
-}
-
-fn median(mut samples: Vec<Duration>) -> Duration {
-    samples.sort_unstable();
-    samples[samples.len() / 2]
 }
 
 /// What a run took, in microseconds, and what came of a tick.

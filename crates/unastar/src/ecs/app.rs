@@ -34,6 +34,7 @@ impl UnastarEcs {
         tick_schedule.configure_sets(
             (
                 PacketApplySet,
+                BlockWorkSet,
                 PhysicsSet,
                 EntityLogicSet,
                 ChunkSet,
@@ -50,8 +51,11 @@ impl UnastarEcs {
                 stages.mark("packets");
             })
             .before(PacketApplySet),
-            stage_marker("physics")
+            stage_marker("blocks")
                 .after(PacketApplySet)
+                .before(BlockWorkSet),
+            stage_marker("physics")
+                .after(BlockWorkSet)
                 .before(PhysicsSet),
             stage_marker("entities")
                 .after(PhysicsSet)

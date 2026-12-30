@@ -86,9 +86,11 @@ cargo bench -p bench-compare --bench codec -- --warm-up-time 1 --measurement-tim
 
 ## Inputs and boundaries
 
-The committed corpus is `crates/valentine_gen/protocolgen/testdata/bench`, pinned by submodule commit `7b2e47c463fa425e25004673cf8960753dd2ff12`. It contains 26 single-packet cases and four realistic batches, generated deterministically by protocolgen from typed Go packets. Both implementations consume those exact files, not independently generated lookalikes. Both validate typed decoding outside timing; encoder preparation is outside timing and output buffers are reused. Packet operations include the length prefix, header varint and typed body. Batch operations include the `0xfe` marker and all entries. Rust borrowed cases are reported only where the public view API produces genuinely typed views; raw payload variants are omitted rather than misrepresented as typed decoding. See the crate README for exact coverage.
+The pinned `crates/valentine_gen/protocolgen/testdata/bench` corpus contains 26 single packets and four batches generated from typed Go packets in protocol 2193. The Go and Cinnabar contract codecs use the original frames. Valentine checks the recording digest and upgrades the frames to protocol 2259 before validation and timing. Raw batch microbenchmarks keep the original bytes.
 
-Protocolgen's `differential/retail/bench_test.go`, `bench/benches/codec.rs` and counting allocator establish the benchmark shape. This harness joins normalized per-round JSONL to support transport metrics, borrowed coverage, and alternating paired measurements. The contract crate consumes exactly the same committed corpus and includes identical packet/batch length framing.
+Timed packet operations include the length prefix, header and typed body. Single-packet `payload_bytes` counts the header and body. Batches count every prefix and the `0xfe` marker. The encoders reuse output buffers. Valentine omits borrowed cases that lack typed views.
+
+The report keeps timings but withholds winners and Go ratios when payload sizes differ across implementations or rounds. Valentine also flags changes to the framed bytes in its coverage log, so an equal-length rewrite cannot compete with a recorded input. See [codec measurement](../../crates/bench-compare/README.md#codec-measurement) for the validation checks.
 
 ## Reading the report
 

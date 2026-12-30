@@ -1,8 +1,6 @@
 use anyhow::{Context, Result, ensure};
 use bytes::{Buf, Bytes, BytesMut};
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
-use std::{hint::black_box, path::Path};
+use std::hint::black_box;
 use valentine::bedrock::borrowed::BorrowedReader;
 use valentine::{
     bedrock::version::v1_26_70::{
@@ -10,14 +8,6 @@ use valentine::{
     },
     protocol::wire,
 };
-
-#[derive(Deserialize)]
-struct Entry {
-    name: String,
-    file: String,
-    sha256: String,
-    packets: Vec<u32>,
-}
 
 pub struct Case {
     pub name: String,
@@ -29,22 +19,9 @@ pub struct Case {
 }
 
 pub fn load() -> Result<Vec<Case>> {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../valentine_gen/protocolgen/testdata/bench");
-    let manifest: Vec<Entry> = serde_json::from_slice(&std::fs::read(dir.join("manifest.json"))?)?;
     let mut cases = Vec::new();
-    for entry in manifest {
-        let batch = Bytes::from(std::fs::read(dir.join(&entry.file))?);
-        ensure!(
-            format!("{:x}", Sha256::digest(&batch)) == entry.sha256,
-            "{}: corpus digest mismatch",
-            entry.name
-        );
-        ensure!(
-            batch.first() == Some(&0xfe),
-            "{}: missing batch marker",
-            entry.name
-        );
+    for entry in crate::Fixture::manifest()? {
+        let (batch, input_changed) = entry.upgraded()?;
         let mut rest = batch.slice(1..);
         let mut frames = Vec::new();
         let mut payload_bytes = 0;
@@ -53,11 +30,7 @@ pub fn load() -> Result<Vec<Case>> {
             let length = wire::read_var_u32(&mut rest)? as usize;
             let prefix = start.len() - rest.len();
             ensure!(length <= rest.len(), "{}: truncated frame", entry.name);
-            // The corpus is of protocol 2193: every packet in its current layout.
-            frames.push(Bytes::from(
-                bedrock_recordings::upgrade_framed(&start[..prefix + length])
-                    .with_context(|| entry.name.clone())?,
-            ));
+            frames.push(start.slice(..prefix + length));
             rest.advance(length);
             payload_bytes += length;
         }
@@ -97,7 +70,7 @@ pub fn load() -> Result<Vec<Case>> {
                 ensure!(encoded == canonical, "unstable reserialization");
                 ensure!(
                     encoded.as_ref() == frame.as_ref(),
-                    "typed encoding differs from committed corpus"
+                    "typed encoding differs from upgraded frame"
                 );
                 let borrowed_result = (|| -> Result<()> {
                     let mut cursor = BorrowedReader::new(frame, frame.len());
@@ -132,10 +105,8 @@ pub fn load() -> Result<Vec<Case>> {
                     "reason": borrowed_error, "encode": "unavailable: no public borrowed encoder"
                 })
             );
-            if frames.len() > 1 {
-                payload_bytes = batch.len();
-            }
             let batch_entries = if frames.len() > 1 {
+                payload_bytes = batch.len();
                 batch
             } else {
                 batch.slice(1..)
@@ -153,7 +124,10 @@ pub fn load() -> Result<Vec<Case>> {
             Ok(case) => {
                 eprintln!(
                     "{}",
-                    serde_json::json!({"area": "coverage", "name": entry.name, "implementation": "rust-owned", "status": "supported_decode_encode"})
+                    serde_json::json!({
+                        "area": "coverage", "name": entry.name, "implementation": "rust-owned",
+                        "status": "supported_decode_encode", "input_changed": input_changed,
+                    })
                 );
                 cases.push(case);
             }

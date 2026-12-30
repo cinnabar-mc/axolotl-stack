@@ -5,7 +5,7 @@
 //! area, `--cows` cows and `--zombies` zombies
 //! summoned evenly around them, and natural spawning on. After the players'
 //! views load and the mobs are summoned, the benchmark runs `--ticks` ticks
-//! and reports ms per tick (mean, p50, p99, max) and allocations per tick.
+//! and reports ms per tick (mean, p50, p95, p99, max) and allocations per tick.
 //! Night time is set so zombies stay active.
 //!
 //! ```text
@@ -22,6 +22,7 @@ use std::time::Instant;
 
 use glam::DVec3;
 use serde::Serialize;
+use unastar::server::tick_log::TimingSummary;
 use unastar::world::{WorldConfig, WorldGenerator};
 use unastar::{CommandSource, GameServer, PlayerSpawnData, ServerConfig};
 
@@ -68,6 +69,7 @@ struct Result {
     mobs_at_start: usize,
     mean_ms: f64,
     p50_ms: f64,
+    p95_ms: f64,
     p99_ms: f64,
     max_ms: f64,
     allocations_per_tick: f64,
@@ -113,6 +115,7 @@ fn run() -> Result {
             generator: WorldGenerator::SuperFlat,
             ..WorldConfig::default()
         },
+        bench_seed: Some(12345),
         max_chunk_radius: 8,
         ..ServerConfig::default()
     });
@@ -193,9 +196,7 @@ fn run() -> Result {
         BYTES.load(Ordering::Relaxed),
     );
     let mean = times.iter().sum::<f64>() / ticks as f64;
-    let mut sorted = times.clone();
-    sorted.sort_by(f64::total_cmp);
-    let pct = |p: f64| sorted[((ticks as f64 - 1.0) * p).round() as usize];
+    let timing = TimingSummary::of(&mut times).expect("ticks > 0");
     Result {
         players,
         cows,
@@ -203,9 +204,10 @@ fn run() -> Result {
         ticks,
         mobs_at_start,
         mean_ms: mean,
-        p50_ms: pct(0.5),
-        p99_ms: pct(0.99),
-        max_ms: *sorted.last().expect("ticks > 0"),
+        p50_ms: timing.p50,
+        p95_ms: timing.p95,
+        p99_ms: timing.p99,
+        max_ms: timing.max,
         allocations_per_tick: (a1 - a0) as f64 / ticks as f64,
         kib_per_tick: (b1 - b0) as f64 / ticks as f64 / 1024.0,
     }

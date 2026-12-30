@@ -5,12 +5,65 @@ pub mod nethernet;
 pub mod stream;
 pub mod transport;
 
-use serde::Serialize;
+use anyhow::{Context, ensure};
+use bytes::Bytes;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::{
     alloc::{GlobalAlloc, Layout, System},
+    path::Path,
     sync::atomic::{AtomicBool, AtomicU64, Ordering},
     time::Instant,
 };
+
+const CORPUS: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../valentine_gen/protocolgen/testdata/bench"
+);
+
+#[derive(Deserialize)]
+struct Fixture {
+    name: String,
+    file: String,
+    set: String,
+    sha256: String,
+    packets: Vec<u32>,
+}
+
+impl Fixture {
+    /// The recorded cases in benchmark order.
+    fn manifest() -> anyhow::Result<Vec<Self>> {
+        let bytes = std::fs::read(Path::new(CORPUS).join("manifest.json"))?;
+        Ok(serde_json::from_slice(&bytes)?)
+    }
+
+    /// Verify the original recording before changing any framing.
+    fn recorded(&self) -> anyhow::Result<Vec<u8>> {
+        let batch = std::fs::read(Path::new(CORPUS).join(&self.file))?;
+        ensure!(
+            format!("{:x}", Sha256::digest(&batch)) == self.sha256,
+            "{}: corpus digest mismatch",
+            self.name
+        );
+        ensure!(
+            batch.first() == Some(&0xfe),
+            "{}: missing batch marker",
+            self.name
+        );
+        Ok(batch)
+    }
+
+    /// Return current-layout frames and whether any bytes changed, even at equal length.
+    fn upgraded(&self) -> anyhow::Result<(Bytes, bool)> {
+        let mut batch = self.recorded()?;
+        let entries =
+            bedrock_recordings::upgrade_framed(&batch[1..]).with_context(|| self.name.clone())?;
+        let changed = entries != batch[1..];
+        batch.truncate(1);
+        batch.extend_from_slice(&entries);
+        Ok((batch.into(), changed))
+    }
+}
 
 pub struct CountingAllocator;
 static ALLOCS: AtomicU64 = AtomicU64::new(0);

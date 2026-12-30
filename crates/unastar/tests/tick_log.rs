@@ -11,7 +11,8 @@ use std::process::{Child, Command, Output, Stdio};
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use unastar::server::tick_log::TickRecord;
+use unastar::ecs::TickStages;
+use unastar::server::tick_log::{TickRecord, TickSummary, median};
 
 /// A debug build takes a while to load its registries.
 const DEADLINE: Duration = Duration::from_secs(120);
@@ -105,7 +106,11 @@ fn a_server_logs_its_ticks_only_when_asked() {
         assert!(records.iter().map(|record| record.tick).eq(1..=ticks));
         for record in &records {
             assert!(record.mspt_ms > 0.0, "{record:?}");
-            assert!(record.stages_ms.contains_key("chunks"), "{record:?}");
+            for stage in [
+                "packets", "blocks", "physics", "entities", "fuses", "redstone", "chunks",
+            ] {
+                assert!(record.stages_ms.contains_key(stage), "{stage}: {record:?}");
+            }
             assert_eq!(record.players_online, 0);
             assert_eq!(record.wire_bytes_out, 0);
         }
@@ -149,4 +154,65 @@ fn a_misspelt_benchmark_option_stops_the_start() {
         assert!(stderr(&output).contains(complaint), "{}", stderr(&output));
         assert!(!directory.path().join("worlds").exists());
     }
+}
+
+/// Old logs can have fewer samples for a stage than for the whole tick.
+#[test]
+fn summary_ranks_recorded_samples_and_counts_only_ticks_over_budget() {
+    let records = (1..=100)
+        .rev()
+        .map(|tick| {
+            let mut record = TickRecord {
+                tick,
+                mspt_ms: tick as f64,
+                ..TickRecord::default()
+            };
+            if tick <= 20 {
+                record.stages_ms.insert("blocks".into(), tick as f64);
+            }
+            record
+        })
+        .collect::<Vec<_>>();
+    let summary = TickSummary::of(&records).unwrap();
+    let json = serde_json::to_value(summary).unwrap();
+    assert_eq!(json["mspt_p50_ms"], 50.0);
+    assert_eq!(json["mspt_p95_ms"], 95.0);
+    assert_eq!(json["mspt_p99_ms"], 99.0);
+    assert_eq!(json["ticks_over_50ms"], 50);
+    assert_eq!(
+        json["stages_ms"]["blocks"],
+        serde_json::json!({"p50": 10.0, "p95": 19.0, "p99": 20.0, "max": 20.0})
+    );
+}
+
+#[test]
+fn slow_ticks_rank_the_total_time_of_each_stage() {
+    let mut stages = TickStages::default();
+    let start = Instant::now();
+    for (stage, at) in [
+        ("entities", 0),
+        ("redstone", 6),
+        ("entities", 15),
+        ("fuses", 21),
+    ] {
+        stages.mark_at(stage, start + Duration::from_millis(at));
+    }
+    assert_eq!(
+        stages.slowest(start + Duration::from_millis(23), 2),
+        "entities=12.0 redstone=9.0"
+    );
+}
+
+#[test]
+fn benchmark_durations_use_the_lower_median() {
+    assert_eq!(
+        median(vec![Duration::from_secs(1), Duration::ZERO]),
+        Duration::ZERO
+    );
+}
+
+#[test]
+#[should_panic(expected = "median requires at least one sample")]
+fn empty_benchmark_has_no_median() {
+    median(Vec::new());
 }

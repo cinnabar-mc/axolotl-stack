@@ -2,8 +2,8 @@
 //! through a `BedrockTransport` over a self-loop transport (send queue = receive
 //! queue) and every packet is received again. Rows (`area = "stream"`):
 //!
-//! - `raw_deflate_encrypted`: `send_batch_raw` + `recv_packet_raw` per packet
-//!   with DEFLATE 6 (threshold 256) and AES-CTR, the proxy path;
+//! - `raw_deflate`, `raw_encrypted`, `raw_deflate_encrypted`: raw packets with
+//!   DEFLATE 6 (threshold 256), AES-CTR, or both.
 //! - `typed_deflate_encrypted`: `send_batch` of owned packets + owned
 //!   `recv_packet` decode, the server path.
 //!
@@ -22,8 +22,6 @@ use jolyne::proto::batch::{BatchCompression, decode_batch_raw};
 use jolyne::stream::BedrockTransport;
 use jolyne::stream::transport::{Datagram, Framing, Transmit, Transport};
 use jolyne::valentine::McpePacket;
-use serde::Deserialize;
-use std::path::Path;
 
 #[derive(Debug)]
 struct Never;
@@ -74,18 +72,7 @@ impl Transport for SelfLoop {
     }
 }
 
-#[derive(Deserialize)]
-struct Fixture {
-    name: String,
-    file: String,
-    set: String,
-}
-
-fn link() -> Result<BedrockTransport<SelfLoop>> {
-    link_with(256, true)
-}
-
-fn link_with(threshold: u16, encrypted: bool) -> Result<BedrockTransport<SelfLoop>> {
+fn link(deflate: bool, encrypted: bool) -> Result<BedrockTransport<SelfLoop>> {
     let mut link = BedrockTransport::new(
         SelfLoop::default(),
         ConnectionOptions {
@@ -94,8 +81,10 @@ fn link_with(threshold: u16, encrypted: bool) -> Result<BedrockTransport<SelfLoo
             ..ConnectionOptions::default()
         },
     );
-    link.connection_mut()
-        .enable_compression(BatchCompression::Deflate, 6, threshold)?;
+    if deflate {
+        link.connection_mut()
+            .enable_compression(BatchCompression::Deflate, 6, 256)?;
+    }
     if encrypted {
         link.connection_mut()
             .enable_encryption([0x42; 32], [0x42; 12])?;
@@ -104,12 +93,9 @@ fn link_with(threshold: u16, encrypted: bool) -> Result<BedrockTransport<SelfLoo
 }
 
 pub fn run(iterations: usize) -> Result<()> {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../valentine_gen/protocolgen/testdata/bench");
-    let manifest: Vec<Fixture> =
-        serde_json::from_slice(&std::fs::read(dir.join("manifest.json"))?)?;
+    let manifest = crate::Fixture::manifest()?;
     for fixture in manifest.into_iter().filter(|entry| entry.set == "batch") {
-        let mut batch = Bytes::from(std::fs::read(dir.join(&fixture.file))?);
+        let (mut batch, _) = fixture.upgraded()?;
         let payload = batch.len();
         let raw = decode_batch_raw(&mut batch, false, usize::MAX)?;
         let typed: Vec<McpePacket> = raw
@@ -118,12 +104,26 @@ pub fn run(iterations: usize) -> Result<()> {
             .map(|packet| packet.decode())
             .collect::<Result<_, _>>()?;
         let count = raw.len();
+        ensure!(
+            count == fixture.packets.len(),
+            "{}: packet count differs",
+            fixture.name
+        );
 
-        for (operation, threshold, encrypted) in [
-            ("raw_deflate", 256, false),
-            ("raw_encrypted", u16::MAX, true),
+        for (operation, deflate, encrypted) in [
+            ("raw_deflate", true, false),
+            ("raw_encrypted", false, true),
+            ("raw_deflate_encrypted", true, true),
         ] {
-            let mut stream = link_with(threshold, encrypted)?;
+            let mut stream = link(deflate, encrypted)?;
+            eprintln!(
+                "{}",
+                serde_json::json!({
+                    "area": "stream_mode", "name": fixture.name, "operation": operation,
+                    "compressed": stream.connection().is_compressed(),
+                    "encrypted": stream.connection().is_encrypted(),
+                })
+            );
             super::measure(
                 "stream",
                 &fixture.name,
@@ -142,25 +142,7 @@ pub fn run(iterations: usize) -> Result<()> {
             )?;
         }
 
-        let mut stream = link()?;
-        super::measure(
-            "stream",
-            &fixture.name,
-            "raw_deflate_encrypted",
-            "rust-owned",
-            payload,
-            iterations,
-            || {
-                futures::executor::block_on(async {
-                    stream.send_batch_raw(&raw, true).await.unwrap();
-                    for _ in 0..count {
-                        std::hint::black_box(stream.recv_packet_raw().await.unwrap());
-                    }
-                })
-            },
-        )?;
-
-        let mut stream = link()?;
+        let mut stream = link(true, true)?;
         let mut received = 0;
         super::measure(
             "stream",

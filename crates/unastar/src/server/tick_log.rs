@@ -215,28 +215,67 @@ fn ms(time: Duration) -> f64 {
     (time.as_secs_f64() * 1e6).round() / 1e3
 }
 
-/// Where the time of a tick went. The dimensions tick one after the other, in the order of
-/// [`Dimension`], so their marks follow each other too; one that rested still has those of an
-/// earlier tick.
-fn stages(times: &TickTimes, world: &World) -> BTreeMap<Cow<'static, str>, f64> {
+/// The dimensions tick in order. A resting dimension still has marks from an older tick.
+pub(super) fn game_stages(world: &World, start: Instant) -> TickStages {
     let mut marks = TickStages::default();
-    marks.mark_at("network events", times.start);
-    // Until the first stage: long when a dimension ticks for the first time.
-    marks.mark_at("schedule start", times.game);
-    // They lie in another order, which changes whenever one is entered.
+    marks.mark_at("schedule start", start);
     let mut ticked: Vec<&World> = worlds(world).collect();
     ticked.sort_unstable_by_key(|world| Dimension::of(world));
     for world in ticked {
-        marks.extend_since(world.resource::<TickStages>(), times.game);
+        marks.extend_since(world.resource::<TickStages>(), start);
     }
+    marks
+}
+
+/// Round only after adding all intervals of a stage.
+fn stages(times: &TickTimes, world: &World) -> BTreeMap<Cow<'static, str>, f64> {
+    let mut marks = game_stages(world, times.game);
     marks.mark_at("plugins", times.plugins);
     marks.mark_at("saving", times.saving);
-    let mut stages: BTreeMap<_, Duration> = BTreeMap::new();
-    for (name, time) in marks.durations(times.start + times.took) {
-        *stages.entry(Cow::Borrowed(name)).or_default() += time;
+    let mut totals = marks.totals(times.start + times.took);
+    totals.insert(
+        "network events",
+        times.game.saturating_duration_since(times.start),
+    );
+    totals
+        .into_iter()
+        .map(|(name, time)| (Cow::Borrowed(name), ms(time)))
+        .collect()
+}
+
+/// Nearest rank for a non-empty sorted series and a percentage from 1 to 100.
+fn nearest_rank<T: Copy>(sorted: &[T], percent: usize) -> T {
+    sorted[(sorted.len() * percent).div_ceil(100) - 1]
+}
+
+/// The lower median of a non-empty series of benchmark durations.
+pub fn median(mut samples: Vec<Duration>) -> Duration {
+    assert!(!samples.is_empty(), "median requires at least one sample");
+    samples.sort_unstable();
+    nearest_rank(&samples, 50)
+}
+
+/// Nearest-rank timings in milliseconds.
+#[derive(Debug, Default, PartialEq, Serialize)]
+pub struct TimingSummary {
+    pub p50: f64,
+    pub p95: f64,
+    pub p99: f64,
+    pub max: f64,
+}
+
+impl TimingSummary {
+    /// Sorts the samples in place and returns `None` for an empty series.
+    pub fn of(samples: &mut [f64]) -> Option<Self> {
+        samples.sort_unstable_by(f64::total_cmp);
+        let max = *samples.last()?;
+        Some(Self {
+            p50: nearest_rank(samples, 50),
+            p95: nearest_rank(samples, 95),
+            p99: nearest_rank(samples, 99),
+            max,
+        })
     }
-    let stages = stages.into_iter();
-    stages.map(|(name, time)| (name, ms(time))).collect()
 }
 
 /// What a tick log says as a whole.
@@ -246,8 +285,12 @@ pub struct TickSummary {
     pub skipped_ticks: u128,
     pub mspt_mean_ms: f64,
     pub mspt_p50_ms: f64,
+    pub mspt_p95_ms: f64,
     pub mspt_p99_ms: f64,
     pub mspt_max_ms: f64,
+    pub ticks_over_50ms: usize,
+    /// A missing stage contributes no sample.
+    pub stages_ms: BTreeMap<String, TimingSummary>,
     pub chunks_per_s: f64,
     pub wire_bytes_per_s: f64,
     pub packets_dropped: u128,
@@ -279,9 +322,19 @@ impl TickSummary {
     /// were due in.
     pub fn of(records: &[TickRecord]) -> Option<Self> {
         let mut mspt: Vec<f64> = records.iter().map(|record| record.mspt_ms).collect();
-        mspt.sort_by(f64::total_cmp);
-        let max = *mspt.last()?;
-        let percentile = |share: f64| mspt[((mspt.len() - 1) as f64 * share).round() as usize];
+        let times = TimingSummary::of(&mut mspt)?;
+        let mut stages: BTreeMap<&str, Vec<f64>> = BTreeMap::new();
+        for record in records {
+            for (name, &time) in &record.stages_ms {
+                stages.entry(name).or_default().push(time);
+            }
+        }
+        let stages_ms = stages
+            .into_iter()
+            .filter_map(|(name, mut samples)| {
+                Some((name.to_owned(), TimingSummary::of(&mut samples)?))
+            })
+            .collect();
         // Wide enough for whatever a log says.
         let sum = |count: fn(&TickRecord) -> u64| -> u128 {
             records.iter().map(|record| u128::from(count(record))).sum()
@@ -292,9 +345,15 @@ impl TickSummary {
             ticks: mspt.len(),
             skipped_ticks,
             mspt_mean_ms: mspt.iter().sum::<f64>() / mspt.len() as f64,
-            mspt_p50_ms: percentile(0.5),
-            mspt_p99_ms: percentile(0.99),
-            mspt_max_ms: max,
+            mspt_p50_ms: times.p50,
+            mspt_p95_ms: times.p95,
+            mspt_p99_ms: times.p99,
+            mspt_max_ms: times.max,
+            ticks_over_50ms: mspt
+                .iter()
+                .filter(|&&time| time > ms(TICK_DURATION))
+                .count(),
+            stages_ms,
             chunks_per_s: sum(|record| record.chunks_sent) as f64 / seconds,
             wire_bytes_per_s: sum(|record| record.wire_bytes_out) as f64 / seconds,
             packets_dropped: sum(|record| record.packets_dropped),
@@ -598,8 +657,11 @@ mod tests {
             skipped_ticks: 1,
             mspt_mean_ms: 50.0,
             mspt_p50_ms: 50.0,
-            mspt_p99_ms: 98.0,
+            mspt_p95_ms: 95.0,
+            mspt_p99_ms: 99.0,
             mspt_max_ms: 99.0,
+            ticks_over_50ms: 49,
+            stages_ms: BTreeMap::new(),
             chunks_per_s: 198.0 / 5.0,
             wire_bytes_per_s: 99_000.0 / 5.0,
             packets_dropped: 1,

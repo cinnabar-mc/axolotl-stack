@@ -24,7 +24,7 @@ use crate::plugin::PluginManager;
 use crate::server::connect::{accept_join_sequence, search_spawn_ahead, spawn_to_dvec3};
 use crate::server::listeners;
 use crate::server::stop_signal::StopSignals;
-use crate::server::tick_log::{TickLog, TickTimes};
+use crate::server::tick_log::{TickLog, TickTimes, game_stages};
 use crate::server::{GameServer, PlayerSpawnData};
 use crate::storage::LevelDBPlayerProvider;
 use crate::world::generator::ahead::{Helper, ReadAhead};
@@ -530,12 +530,7 @@ impl UnastarServer {
                     }
                     // Over the 50 ms tick budget: name the slow stages.
                     if total_elapsed > TICK_DURATION {
-                        let stages = self
-                            .server
-                            .ecs
-                            .world()
-                            .resource::<crate::ecs::TickStages>()
-                            .slowest(ecs_end, 4);
+                        let stages = game_stages(self.server.ecs.world(), ecs_start).slowest(ecs_end, 4);
                         warn!(
                             tick = tick_count,
                             total_ms = total_elapsed.as_millis(),

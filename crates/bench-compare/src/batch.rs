@@ -6,22 +6,10 @@ use jolyne::proto::{
     crypto::BatchCipher,
     raw::RawPacket,
 };
-use serde::Deserialize;
-use sha2::{Digest, Sha256};
 use std::{
     hint::black_box,
     io::{Read, Write},
-    path::Path,
 };
-
-#[derive(Deserialize)]
-struct Fixture {
-    name: String,
-    file: String,
-    set: String,
-    sha256: String,
-    packets: Vec<u32>,
-}
 
 struct Case {
     name: String,
@@ -31,23 +19,10 @@ struct Case {
 }
 
 fn load() -> Result<Vec<Case>> {
-    let dir =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("../valentine_gen/protocolgen/testdata/bench");
-    let manifest: Vec<Fixture> =
-        serde_json::from_slice(&std::fs::read(dir.join("manifest.json"))?)?;
+    let manifest = crate::Fixture::manifest()?;
     let mut cases = Vec::new();
     for fixture in manifest.into_iter().filter(|entry| entry.set == "batch") {
-        let batch = Bytes::from(std::fs::read(dir.join(&fixture.file))?);
-        ensure!(
-            format!("{:x}", Sha256::digest(&batch)) == fixture.sha256,
-            "{}: corpus digest mismatch",
-            fixture.name
-        );
-        ensure!(
-            batch.first() == Some(&0xfe),
-            "{}: invalid marker",
-            fixture.name
-        );
+        let batch = Bytes::from(fixture.recorded()?);
         let packets = decode_batch_raw(&mut batch.clone(), false, usize::MAX)?;
         ensure!(
             packets.len() == fixture.packets.len(),

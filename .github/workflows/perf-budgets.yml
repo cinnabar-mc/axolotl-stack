@@ -1,0 +1,45 @@
+name: Performance budgets
+
+on:
+  pull_request:
+    branches: [feat/v70-protocol]
+    paths:
+      - "crates/unastar*/**"
+      - "crates/jolyne/**"
+      - "crates/tokio-*/**"
+      - "crates/valentine/**"
+      - "crates/valentine_gen/**"
+      - "crates/bds-extractor/captures/1.26.51/**"
+      - "deps/bleveldb*/**"
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "rust-toolchain.toml"
+      - ".github/actions/rust-setup/**"
+      - ".github/workflows/perf-budgets.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: perf-budgets-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  perf-budgets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      RUST_BACKTRACE: 1
+      CARGO_PROFILE_TEST_OPT_LEVEL: 1
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/rust-setup
+        with:
+          cache-key: test-unastar
+
+      - name: Check deterministic work budgets
+        run: cargo test -p unastar --test perf_budgets

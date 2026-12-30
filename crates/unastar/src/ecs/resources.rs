@@ -1,5 +1,7 @@
 //! Global ECS resources.
 
+use std::collections::BTreeMap;
+
 use bevy_ecs::prelude::*;
 
 /// Current game tick counter. It counts server ticks, whatever dimensions ran
@@ -99,9 +101,21 @@ impl TickStages {
             .collect()
     }
 
+    /// A stage can resume after another system or in another dimension.
+    pub(crate) fn totals(
+        &self,
+        end: std::time::Instant,
+    ) -> BTreeMap<&'static str, std::time::Duration> {
+        let mut totals = BTreeMap::new();
+        for (name, duration) in self.durations(end) {
+            *totals.entry(name).or_default() += duration;
+        }
+        totals
+    }
+
     /// The `count` slowest stages, slowest first, as `name=ms` text.
     pub fn slowest(&self, end: std::time::Instant, count: usize) -> String {
-        let mut stages = self.durations(end);
+        let mut stages: Vec<_> = self.totals(end).into_iter().collect();
         stages.sort_by_key(|&(_, duration)| std::cmp::Reverse(duration));
         stages
             .iter()
@@ -115,4 +129,18 @@ impl TickStages {
 /// A system that marks the start of stage `name` in [`TickStages`].
 pub fn stage_marker(name: &'static str) -> impl FnMut(ResMut<TickStages>) {
     move |mut stages: ResMut<TickStages>| stages.mark(name)
+}
+
+/// Keep the markers inside the exclusive system so no other chain can run between them.
+pub(crate) fn entity_stage<M>(
+    name: &'static str,
+    system: impl IntoSystem<(), (), M>,
+) -> impl System<In = (), Out = ()> {
+    let wrapped = IntoSystem::into_system(
+        stage_marker(name)
+            .pipe(system)
+            .pipe(stage_marker("entities")),
+    );
+    debug_assert!(wrapped.is_exclusive());
+    wrapped
 }
