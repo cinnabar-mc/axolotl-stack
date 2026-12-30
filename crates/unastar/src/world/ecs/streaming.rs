@@ -22,7 +22,7 @@
 //! by every player and every sub-chunk answer; an edited chunk is re-encoded
 //! the next time it is sent or requested.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -862,7 +862,7 @@ pub struct ColumnLoads {
     ahead: Arc<AtomicUsize>,
     /// Columns [`request_column`](super::systems::request_column) waits for,
     /// outside every view.
-    requested: HashSet<(i32, i32)>,
+    requested: BTreeSet<(i32, i32)>,
     /// Columns dropped from the pool's queue whose load has not ended yet.
     cancelled: HashSet<(i32, i32)>,
     saves: usize,
@@ -899,7 +899,7 @@ impl ColumnLoads {
             reads: 0,
             generating: Arc::new(AtomicUsize::new(0)),
             ahead: Arc::new(AtomicUsize::new(0)),
-            requested: HashSet::new(),
+            requested: BTreeSet::new(),
             cancelled: HashSet::new(),
             saves: 0,
             held: Vec::new(),
@@ -963,6 +963,7 @@ impl ColumnLoads {
             && self.generations_in_flight() == 0
             && self.saves == 0
             && self.ready.is_empty()
+            && self.requested.is_empty()
     }
 
     /// Collects finished loads (non-blocking); failures are logged for
@@ -1230,14 +1231,16 @@ impl ColumnLoads {
     /// failed column is asked for again only after it left every view.
     pub fn forget_unwanted(&mut self, mut wanted: impl FnMut((i32, i32)) -> bool) {
         self.state.retain(|&pos, state| {
-            let keep = !matches!(state, LoadState::Missing | LoadState::Failed) || wanted(pos);
+            let keep = !matches!(state, LoadState::Missing | LoadState::Failed)
+                || self.requested.contains(&pos)
+                || wanted(pos);
             if !keep {
                 self.changed.push(pos);
             }
             keep
         });
-        self.retries.retain(|&pos, _| wanted(pos));
-        self.requested.retain(|pos| self.state.contains_key(pos));
+        self.retries
+            .retain(|pos, _| self.requested.contains(pos) || wanted(*pos));
     }
 
     /// Keeps the load of `pos` going although no player views it.
@@ -1245,12 +1248,14 @@ impl ColumnLoads {
         self.requested.insert(pos);
     }
 
-    /// The requested columns that are not stored and still wait for room.
-    pub(super) fn requested_missing(&self) -> Vec<(i32, i32)> {
-        let missing = |pos: &&(i32, i32)| self.state(**pos) == Some(LoadState::Missing);
-        let mut columns: Vec<_> = self.requested.iter().filter(missing).copied().collect();
-        columns.sort_unstable();
-        columns
+    /// A synchronous load may have filled a request while it waited for admission.
+    pub(super) fn requests(
+        &mut self,
+        manager: &ChunkManager,
+    ) -> impl Iterator<Item = ((i32, i32), Option<LoadState>)> {
+        self.requested
+            .retain(|&(x, z)| !manager.contains_coords(x, z));
+        self.requested.iter().map(|&pos| (pos, self.state(pos)))
     }
 
     /// Orders the columns waiting for the pool by `rank`, requested ones first,

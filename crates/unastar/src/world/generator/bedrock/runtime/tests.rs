@@ -395,6 +395,20 @@ fn validated_assets_survive_removal_and_decorate_supplied_terrain() {
         template(true),
     )
     .unwrap();
+    // Pool templates are indexed first, so pruning this one moves the marker from 1 to 0.
+    let pools = dir.path().join("definitions/worldgen/template_pools");
+    fs::create_dir_all(&pools).unwrap();
+    fs::write(
+        pools.join("unused.json"),
+        json!({"minecraft:template_pool":{
+            "description":{"identifier":"test:unused"},
+            "elements":[{"weight":1,"element":{
+                "element_type":"minecraft:single_pool_element","location":"demo/unused"
+            }}]
+        }})
+        .to_string(),
+    )
+    .unwrap();
     config.validate().unwrap();
     let runtime = RuntimeBedrock::load(7, dir.path())
         .unwrap()

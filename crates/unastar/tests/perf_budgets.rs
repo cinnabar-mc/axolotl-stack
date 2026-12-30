@@ -227,7 +227,7 @@ fn runtime_pack_retained_bytes() {
     let dir = pack();
     let before = LIVE_BYTES.load(Ordering::Relaxed);
     let runtime = RuntimeBedrock::load(7, dir.path()).unwrap();
-    let retained = LIVE_BYTES.load(Ordering::Relaxed) - before;
+    let retained = LIVE_BYTES.load(Ordering::Relaxed).saturating_sub(before);
     eprintln!("retained {retained} bytes for a one-biome pack");
     assert!(
         (1..64 * 1024).contains(&retained),

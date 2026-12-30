@@ -334,14 +334,22 @@ impl Tables {
                 });
             }
         }
-        tracing::info!(version=?data.version, biomes=m.biomes.len(), rules=rules.len(), features=m.features.len(), templates=m.structures.templates.len(), "Loaded BDS world generation");
         if !unsupported.is_empty() || unavailable > 0 || !data.unbound_biomes.is_empty() {
             tracing::warn!(?unsupported, skipped_rules=unavailable, unbound_biomes=?data.unbound_biomes.iter().map(|b| &b.identifier).collect::<Vec<_>>(),"BDS definitions without runtime bindings");
         }
+        let templates = bound_templates(data.model.structures.templates, &mut features)?;
+        tracing::info!(
+            version = ?data.version,
+            biomes = data.model.biomes.len(),
+            rules = rules.len(),
+            features = data.model.features.len(),
+            templates = templates.len(),
+            "Loaded BDS world generation"
+        );
         Ok(Self {
             version: data.version,
             digest: data.digest,
-            templates: bound_templates(data.model.structures.templates, &mut features)?,
+            templates,
             biomes: data.model.biomes,
             default_biomes,
             biome_indices,
